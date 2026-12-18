@@ -1452,6 +1452,8 @@ spaces). Ticked items stay as the record.
             that links NAME (with `affected-tests` above).
       - [ ] `size_check.py` reports each file's headroom against its entry, so a worker
             sees a header near its limit before the tests.
+- [ ] From the live log self-review (2026-12-18):
+      - [ ] `readme_image.py sources` names both differing lines.
 - [ ] From the server-sent events self-review (2026-12-17):
       - [ ] `source_lint.py` reports an unparenthesized `requires` clause itself, not
             findings on untouched lines after it.
