@@ -49,7 +49,7 @@ using namespace vtr::time;
 
 namespace {
 
-using router_t = web::router<api, store, web::tls_identity, web::wall_clock>;
+using router_t = web::router<api, store, web::tls_identity, web::wall_clock, web::host_view>;
 
 // Whether this build elides coroutine frames as the image's compiler does (Clang,
 // optimized): then the connection's frame counts are exact, else only bounded.
@@ -145,7 +145,8 @@ struct fixture {
   web::tls_identity identity;
   vtr::timebase::leap_table leaps = vtr::timebase::leap_table::builtin();
   web::wall_clock wall{&never_set, nullptr, leaps, 60};
-  router_t router{db, identity, wall};
+  web::host_view view;
+  router_t router{db, identity, wall, view};
 };
 
 // Sends `text` on a new connection to the router, half-closes, and reads to EOF; counts
