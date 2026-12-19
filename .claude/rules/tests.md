@@ -26,6 +26,8 @@ to 4). This file is how tests are written here.
 - Image resource checks use the image's selected features independently of the probes
   a scenario requests. Convert every caller when adding a profile declaration, and
   test feature presence and absence across probe selections.
+- Connection-reuse checks pin the transport's identity and disable client automatic
+  reconnection. Reusing a client wrapper alone does not prove TCP continuity.
 
 ## Cases
 

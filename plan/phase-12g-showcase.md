@@ -1693,6 +1693,14 @@ line), each part's absence still proven by a footprint gate.
       rows for the rest of the file, which add up to its size.
   - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
     per-stream boundary calls it (`http2_awaited_test`).
+  - [ ] Prove TCP continuity in `hello_qemu_test.check_fail`: it reuses an
+    `HTTPConnection` object but permits automatic reconnection, so its claimed
+    same-connection recovery can pass after a server closes. Assert socket identity
+    with automatic reopening disabled across the 500 and following response; retain
+    page/body checks and separate new-connection liveness. A forced-close case must
+    fail the strengthened oracle; run the registered native cases on both UEFI
+    architectures. This is a test gap, not an observed server failure (native UEFI
+    events self-review, 2026-12-19).
   - From its "strict pay-for-use" sub-item:
     - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
       toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
