@@ -17,7 +17,7 @@ SPEC.loader.exec_module(events)
 
 @contextlib.contextmanager
 def peer(busy=2, status=200, body=b'Hello from vtr!\n', fetch=200, upstream=None,
-         close=False, fetch_body=None):
+         close=False, fetch_body=None, fetch_delay=0):
     """Hold reclamation pending for `busy` accepts, then release exactly one slot.
 
     An admitted connection owns that slot until teardown. A fresh connection remains
@@ -42,6 +42,8 @@ def peer(busy=2, status=200, body=b'Hello from vtr!\n', fetch=200, upstream=None
                     else body) if code == 200 or self.path == '/fetch' else b''
             if self.path == '/fetch' and fetch_body is not None:
                 data = fetch_body
+            if self.path == '/fetch':
+                threading.Event().wait(fetch_delay)
             self.send_response(code)
             self.send_header('Content-Length', str(len(data)))
             if code == 503 or close:
@@ -138,6 +140,26 @@ class AdmissionTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "wanted 200"):
                     events.check_fetch(upstream, '::1')
             self.assertEqual([path for path, _ in calls].count('/fetch'), 1)
+
+    def test_near_deadline_admission_preserves_fetch_io_budget(self):
+        upstream = type('Upstream', (), {'peers': []})()
+        # Admission begins at zero but its successful attempt starts with only
+        # half a second left. The fetch peer deliberately responds later than that.
+        clock = iter((0, 2.5))
+        fake_time = SimpleNamespace(monotonic=lambda: next(clock))
+        with peer(busy=0, upstream=upstream, fetch_delay=0.8) as (port, calls):
+            original = events.admitted_connection
+
+            def admit():
+                with patch.object(events, 'time', fake_time):
+                    conn = original(port)
+                self.assertEqual(conn.sock.gettimeout(), 0.5)
+                return conn
+
+            with patch.object(events, 'admitted_connection', admit):
+                events.check_fetch(upstream, '::1')
+            self.assertEqual([path for path, _ in calls], ['/', '/fetch'])
+            self.assertEqual(calls[0][1], calls[1][1])
 
 
 if __name__ == '__main__':

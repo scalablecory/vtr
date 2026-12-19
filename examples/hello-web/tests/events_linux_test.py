@@ -156,6 +156,7 @@ def check_fetch(upstream, peer):
     conn = admitted_connection()
     transport = conn.sock
     try:
+        transport.settimeout(10)  # fetch has its own I/O budget, as hello_linux_test.get
         conn.request('GET', '/fetch', headers={'Host': 'vtr.local'})
         if conn.sock is not transport:
             raise RuntimeError('fetch reconnected after admission')

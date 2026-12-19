@@ -2015,11 +2015,15 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     The successful greeting keeps its admitted socket for the single real fetch,
     with automatic reconnection disabled and identity checked. Fetch status, Date,
     upstream family/count, DNS and shutdown assertions remain independent.
-    Eight focused fixture cases pass; all six harness mutants and the existing
+    Nine focused fixture cases pass; all seven harness mutants and the existing
     HTTPS-budget mutant are killed. Named IPv4/IPv6 events tests pass on both
     GCC and Clang (1.1/1.7 s each). Worker `ci.sh deps` stopped in 2 s only on the
     generated PLAN.md left-list becoming stale from this tick; lead regeneration
     and outer validation remain required.
+    Premerge review also caught the admission remainder leaking into the fetch's
+    socket timeout. Resetting the live retained socket to the original 10 seconds
+    preserves its independent budget; a controlled near-deadline admission and
+    delayed fetch response kills removal of that reset.
 - [ ] Repair the remaining cold GitHub GCC prerequisites and failures
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
   ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded

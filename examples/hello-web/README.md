@@ -249,6 +249,8 @@ waits only on empty admission 503s, then retains the admitted greeting transport
 one independently checked fetch. A closing greeting, unexpected response and permanent
 refusal fail; the latter uses a deterministic clock. Socket identity and disabled
 automatic reconnect prevent the probe itself from recreating the cleanup race.
+The retained socket receives the fetch's independent 10-second I/O timeout; a
+near-deadline admission fixture delays its fetch response beyond admission's remainder.
 `tools/tests/events_linux_admission_mutations.json` proves these guards.
 
 `tools/tests/test_hello_qemu_keepalive.py` exercises the error-page oracle over owned
