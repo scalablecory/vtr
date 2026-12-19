@@ -58,14 +58,17 @@ class Capture(unittest.TestCase):
         def launch(command, **kwargs):
             commands.append(command)
             snapshot = int(command[command.index('-s') + 1])
+            packet = ('1.0 lo In IP6 ::1.1234 > ::1.443: Flags [R.], seq 771, ack 2, length 0'
+                      if snapshot == 80 else
+                      '1.0 lo In IP 127.0.0.1.1234 > 127.0.0.1.443: '
+                      'Flags [R.], seq 771, ack 2, length 0')
             read_fd, write_fd = os.pipe()
             script = ('import os,signal,sys; signal.signal(signal.SIGINT,signal.SIG_IGN); '
                       'print("listening on any, link-type LINUX_SLL2 (Linux cooked v2), '
                       'snapshot length %d bytes",file=sys.stderr,flush=True); '
-                      'print("1.0 lo In IP 127.0.0.1.1234 > 127.0.0.1.443: '
-                      'Flags [R.], seq 771, ack 2, length 0",flush=True); '
+                      'print(%r,flush=True); '
                       'print("OLD"+"x"*100000,flush=True); '
-                      'os.write(%d,b"R"); signal.pause()' % (snapshot, write_fd))
+                      'os.write(%d,b"R"); signal.pause()' % (snapshot, packet, write_fd))
             child = real_popen([sys.executable, '-c', script], pass_fds=(write_fd,), **kwargs)
             children.append(child)
             if len(children) == 1:
@@ -107,6 +110,12 @@ class Capture(unittest.TestCase):
             selected = capture.evidence('TCP local=[127.0.0.1]:1234 remote=[127.0.0.1]:443')
             self.assertIn('primary_packets=1', selected)
             self.assertIn('--- primary control ---\n1.0 lo In IP', selected)
+            sock = mock.Mock()
+            sock.getsockname.return_value = ('::1', 1234, 0, 0)
+            sock.getpeername.return_value = ('::1', 443, 0, 0)
+            selected6 = capture.evidence(tcp_control.tuple_of(sock)).split('TCP control IPv6:')[1]
+            self.assertIn('primary_packets=1', selected6)
+            self.assertIn('--- primary control ---\n1.0 lo In IP6 ::1.1234', selected6)
             self.assertIn('kernel_drops=unknown', selected)
             self.assertIn('seq 771', text)
             self.assertNotIn('OLD', text)
