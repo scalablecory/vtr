@@ -2183,6 +2183,20 @@ An unqualified full-tier pass remains unproven while required invocations are he
     Tidy 809 passed with 67 compiler contracts current, plus TSan, FMA and native lint.
     This verifies that tree's repairs, not an HTTPS cause or an unqualified full-tier
     pass; the intermittent scenarios and optional verification gaps remain open.
+    Run 50544202294 at `02df375e`, with the selected server reasons, again failed only
+    M1 HTTPS on GCC (3.86717 s), concurrent curl 14. Artifact 17332686752 retains the
+    first server report:
+    `code=connection reset stopping=0 has_alert=0 alert=0 peer=0`.
+    The client connected and sent ClientHello (512 bytes), then reported
+    SSL_ERROR_SYSCALL with no incoming TLS flight shown. Counters were nine completed
+    handshakes, one failure, TLS peak seven, no refusals and zero held slots. GCC ran
+    1137 tests: 1129 passed, seven skipped, one failed, in 206 s at load 4.46/3.25/1.37.
+    The error category does not identify a peer TCP reset or the failing operation:
+    tls-stream maps transport EOF and handshake close_notify to `connection_reset`;
+    uring maps both ECONNRESET and EPIPE to it. Preserve this distinction before a runtime
+    correction; the other two original scenarios also remain open. Retained local
+    artifact: `/tmp/vtr-m5-02df-gcc-diagnostics.zip`, JUnit
+    `ci-state/linux-gcc.junit.xml`.
     - [x] Retain diagnostic evidence before further causal investigation:
       hello reports the failed operation phase and bounded remaining server log;
       M1 keeps file-backed verbose curl stderr separate from response stdout and

@@ -569,8 +569,9 @@ Final document verification: /tmp/vtr-m5-upkeep-diagnostics-final-docs.log.
 Fresh text-only audit at ccba82bd after eight implementation/review merges. The
 checking window began at 21:57:35 UTC with metadata setup and ended at 21:59:51 UTC
 with final document verification (2 min 16 s). This includes scans and initial record
-editing; final timing transcription and commit verification follow separately in the
-handoff. The linux-gcc configure built no targets (1.3 s configure, 1.1 s generate).
+editing. Worker final record/commit verification ended at 22:00:02 UTC, total
+2 min 27 s; later lead integration checks are separate. The linux-gcc configure
+built no targets (1.3 s configure, 1.1 s generate).
 Dependency-stage composition was read first; its covered size/source, decision,
 index, document and tool checks were reused. No new stale entry or generator repair
 was indicated. This pass changes only this record, with no source behavior changes,
@@ -623,7 +624,7 @@ Counts and passing audit checks do not establish tier or milestone completion.
   and branch/worktree disposal; this audit requests none of these actions.
 
 Logs: /tmp/vtr-m5-upkeep-reasons-{configure,deps,release,coverage,compliance,
-summary,adhoc}.log; detailed dependency/release output is in this audit worktree's
+summary,adhoc,final-docs}.log; detailed dependency/release output is in this audit worktree's
 build/ci-logs/. No source/runtime/cryptographic investigation, full-tree build,
 QEMU, footprint, performance, mutation execution, scanner suite, held invocation,
 outer or last line ran. Not-yet-landed clone and uncalled-public-API scans were not
@@ -633,5 +634,5 @@ dependency tool self-tests are recorded separately as scan evidence.
 Dependencies passed in 105 s: 1213 tool tests in 84.095 s, 120 libraries with zero
 errors, source checks over 2032 files and size self-test passed. Linux-gcc's 1139
 ctest names match its manifest; 21 tests name no targets, all held by the ratchet.
-No source prune or generator repair was needed. Final document verification follows
-the record edit, so the covered document scan alone is repeated for that change.
+No source prune or generator repair was needed. Final document verification passed
+after the record edit; only the covered document scan was repeated for that change.
