@@ -61,8 +61,14 @@ class Upstream:
 
     def __init__(self, dual):
         peers = self.peers = []
+        dates = self.dates = []
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            def date_time_string(self, timestamp=None):
+                value = super().date_time_string(timestamp)
+                dates.append(value)
+                return value
+
             def do_GET(self):  # noqa: N802 (http.server's name)
                 peers.append(self.client_address[0])
                 body = b'upstream\n'

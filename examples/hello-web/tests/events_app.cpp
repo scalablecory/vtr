@@ -1,5 +1,5 @@
 // hello_web_events: a test program of the web hosts' wiring that hello.cpp does not reach,
-// built for the Linux and simulated hosts only. It passes web::event_log and web::https
+// built for Linux, simulated and UEFI hosts. It passes web::event_log and web::https
 // (the web-app's public TEST credentials; never deploy them) and no web::ntp, and serves:
 //
 //   /             the greeting

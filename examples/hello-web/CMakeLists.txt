@@ -126,10 +126,10 @@ if(TARGET hello_web_sim)
 endif()
 
 # A test program (tests/events_app.cpp): the hosts' wiring hello.cpp does not reach, on the
-# Linux and simulated hosts. An awaited route and a fetch, web::https on given credentials
+# Linux, simulated and UEFI hosts. An awaited route and a fetch, web::https on given credentials
 # and web::event_log, no web::ntp.
 vtr_app(NAME hello_web_events SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509 random
-  telemetry HOSTS linux sim EVENT_LOG)
+  telemetry HOSTS linux sim uefi EVENT_LOG)
 if(TARGET hello_web_events_sim)
   # The twin: the awaited answers and throws, the fetcher's lookups and the TLS handshakes
   # in the event log.
@@ -173,6 +173,13 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
     LABELS "netns;build-target:hello_web_events" TIMEOUT 60)
 endif()
 if(VTR_BUILD_TESTS AND TARGET hello_web_events)
+  if(VTR_FREESTANDING)
+    add_test(NAME hello_web_events_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/events_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web_events>/hello_web_events.img --arch ${VTR_UEFI_ARCH})
+    set_tests_properties(hello_web_events_qemu PROPERTIES
+      LABELS "netns;qemu;build-target:hello_web_events" TIMEOUT 60)
+  endif()
   # web::https given credentials (web::https<web::tls_credentials>): the TLS server, and
   # nothing of the self-signed identity or x509's writer, which hello_web_footprint_https
   # requires of web::https{}.
