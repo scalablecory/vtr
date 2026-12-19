@@ -91,7 +91,11 @@ gives a cost over the tier. A flaky-test brief asks for the failed run's console
 transcript or saved log) and a deterministic reproduction, not a pass count. A CI
 bootstrap brief identifies the restored cache, state produced in this checkout,
 installed prerequisites of its full builds, and available failed cloud diagnostics;
-a warm local pass does not establish cold-job readiness. A diagnostics carrier
+a warm local pass does not establish cold-job readiness. Distinguish installed
+package versions and runner inventories from the executable actually selected
+by PATH; record its path and full version in a reproduction. Use the verified
+inventory to choose an explicitly versioned external probe, without changing
+production installer policy just to make a fixture pass. A diagnostics carrier
 must have an available retrieval interface for the complete payload; distinguish
 that API contract from an observed upload and download on a real run. A footprint
 check of a program without a feature names one that links the code it changes (`nm`

@@ -11,6 +11,13 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the cold build-check self-review (2026-12-19): an explicit-executable
+  Ninja build-check probe, taking an already installed executable and reporting
+  its resolved path/full version, the existing owned fixture's relevant dry-run
+  explanation and build-check verdict. Do not install or silently choose a tool.
+  Reuse the fixture rather than repeating ad-hoc setup/build/teardown commands
+  when another version investigation is needed.
+
 - [ ] From the error-page keepalive self-review (2026-12-19): a read-only
   `readme_image.py embedded-file` comparison, taking an EFI path, expected source
   file and optional payload delimiters. Report source bytes/digest, exact embedded

@@ -2197,8 +2197,9 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
   - [x] Both local Ninja variants pass all 13 focused build tests after the fix;
     fixtures exercise explanation variants through the build result, exclude
     unrelated/symbolic/always-dirty explanations, and reject changed commands.
-    All 18 build-oracle entries in `tools/tests/check_mutations.json` are killed
-    with each Ninja variant, including restoration of the missing grammar.
-    Source and Python lint pass. Worker `ci.sh deps` stops at the intentionally
-    stale generated `PLAN.md` after 5 s; the lead owns regeneration and the full
-    dependency/tool-suite verification after merge.
+    All 17 build-oracle entries in `tools/tests/check_mutations.json` are killed
+    with each Ninja variant, including restoration of the missing grammar;
+    post-review consolidation removed a duplicate membership-guard mutation
+    while retaining its new negative fixture. Source and Python lint pass.
+    Lead regeneration and full dependencies pass in 95 s after the implementation
+    merge, completing the worker's stale-plan-blocked check.

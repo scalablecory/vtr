@@ -1,6 +1,5 @@
 [
  {"file": "tools/check.py", "why": "recorded-mtime Ninja explanations let a stale custom output pass", "from": "|recorded mtime of )", "to": ")", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
- {"file": "tools/check.py", "why": "unrelated recorded-mtime explanations reject an otherwise allowed custom build", "from": "        if path not in outputs:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
  {"file": "tools/check.py", "why": "a format failure names no rewrap command for a long comment", "from": "            hints = refill_hints(files)", "to": "            hints = []", "cmd": "python3 -m unittest -q -f tools/tests/test_check_lint.py"},
  {"file": "tools/check.py", "why": "the --fix advice speaks of refilled comments when there are none", "from": "before clang-format)' if hints\n", "to": "before clang-format)' if True\n", "cmd": "python3 -m unittest -q -f tools/tests/test_check_lint.py"},
  {"file": "tools/check.py", "why": "lint builds the whole linux-clang tree before clang-tidy", "from": "        if not build(preset, ['build.ninja']):", "to": "        if not build(preset, []):", "cmd": "python3 -m unittest -q -f tools/tests/test_check_targets.py"},
