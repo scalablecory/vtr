@@ -3,6 +3,8 @@
 
 Uses the real TAP lab and DHCP-selected DNS; outgoing fetch is plain HTTP.
 """
+from contextlib import closing
+import http.client
 import os
 import re
 import ssl
@@ -38,14 +40,36 @@ def resolver(answer):
         '--dhcp-option=option:dns-server,' + hello.HOST_ADDR, '--log-queries'])
 
 
+def throw_then_fetch(address, upstream):
+    """Consume the 500 and fetch successfully on the very same TCP connection."""
+    before = len(upstream.peers)
+    with closing(http.client.HTTPConnection(address, 80, timeout=20)) as connection:
+        connection.connect()
+        connected = connection.sock
+        # HTTPConnection normally reconnects after a Connection: close response.
+        connection.auto_open = False
+        connection.request('GET', '/fetch/fail', headers={'Host': 'vtr.local'})
+        response = connection.getresponse()
+        response.read()
+        if response.status != 500 or len(upstream.peers) != before + 1:
+            raise RuntimeError('awaited throw did not fetch then answer 500')
+        if connection.sock is not connected:
+            raise RuntimeError('awaited throw closed the HTTP connection')
+        connection.request('GET', '/fetch', headers={'Host': 'vtr.local'})
+        response = connection.getresponse()
+        body = response.read().decode('utf-8', 'replace')
+        if response.status != 200 or len(upstream.peers) != before + 2 or \
+                body != upstream.dates[-1] or connection.sock is not connected:
+            raise RuntimeError('same-connection fetch after awaited throw: %r' %
+                               ((response.status, body),))
+
+
 def exercise(address, upstream, out, guest):
     got = hello.get(address, '/', fields=('Date',))
     if got != (200, 'Hello from vtr!\n', {'Date': None}):
         raise RuntimeError('no-clock HTTP greeting/Date: %r' % (got,))
-    fetch(address, upstream)
-    before = len(upstream.peers)
-    if hello.get(address, '/fetch/fail')[0] != 500 or len(upstream.peers) != before + 1:
-        raise RuntimeError('awaited throw did not fetch then answer 500')
+    throw_then_fetch(address, upstream)
+    # A separate connection still works after the throw and persistent fetch.
     fetch(address, upstream)
     ticks = hello.get(address, '/ticks')
     if ticks != (200, 'event:tick\ndata:1\n\nevent:tick\ndata:2\n\nevent:tick\ndata:3\n\n'):

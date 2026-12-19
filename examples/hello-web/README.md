@@ -351,7 +351,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   and `/fetch` by name over IPv4 though the name has an AAAA record.
   `hello_web_events_qemu` (`tests/events_qemu_test.py`), on x86-64 and AArch64,
   runs the native image with DHCP-selected DNS and a real HTTP upstream. It checks
-  the copied upstream Date body, an awaited throw logged once as 500, refusal and
+  the copied upstream Date body, an awaited throw logged once as 500 followed by a
+  successful fetch on the same connection and on a new connection, refusal and
   resolver failure yielding 502 followed by recovery, `/ticks`, and repeated `/log`
   connections closed by the client. The credentialed HTTPS listener serves too.
   Without `web::ntp`, UEFI selects no clock and sends no Date header on either scheme;
