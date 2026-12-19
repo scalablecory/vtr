@@ -107,3 +107,27 @@ decision and compliance case scans; 1208 tool tests (75.371 s); check-deps 120 l
 zero errors. Existing tool ResourceWarnings and 21 held build-target labels remain in
 build/ci-logs/deps.log. Python lint, byte compilation and whitespace checks pass.
 No PLAN.md regeneration or changes were needed; no full outer/last-line run was launched.
+
+## Resumed investigation at 2fe7630b (2026-12-19)
+
+Merged main and read the updated worker rules, validation anchor and non-normative
+session holds. Those two optional invocations remain held; no global filter changes.
+Artifact 17327058086, /tmp/vtr-m5-bcb-checks-diagnostics.zip, independently confirms
+the Clang M1 failure at bcb663a0: 3.91522 s, curl 12 connected and sent ClientHello
+(512 bytes), then SSL_ERROR_SYSCALL without a shown incoming TLS flight. Shutdown
+reports eight handshakes, two failures, peak six, zero refusals and zero held slots.
+Cleanup cancellations remain a possible contributor to those counters.
+
+One bounded registered Clang M1 run at resumed main passed 20.5 s after a one-step
+build (2.3 s). Its separately inspected plan selected only web_app_linux_tls.
+Local load before execution was 0.28/0.54/0.61, unlike the retained failing CI run's
+4.20/2.66/1.10; this is not a matching-load reproduction or a causal pass.
+
+Next evidence boundary: run_tls discards the caught failure code, and M1 selects
+no_reports. Client pre-flight EOF cannot distinguish a transport failure, cancellation
+or an internal TLS failure without server evidence before cleanup. Investigate a
+compile-time-selected reason callback, preserving zero opt-out cost, that records only
+the public failure code and whether shutdown had already been requested. A forced
+transport/cancellation fixture must prove the report occurs before cleanup and preserves
+existing failures. This would be additional instrumentation, not a runtime correction.
+Do not launch further pass-count stress before resolving this observation gap.
