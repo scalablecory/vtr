@@ -1237,14 +1237,12 @@ line), each part's absence still proven by a footprint gate.
       - [x] Retaken by the lead under the lock at load 0.95 (build 86b8c32f): the mDNS
         reason line, the peers on every request line, and `/fail`'s frames #10 to #17
         marked "(awaited)".
-      - [ ] Investigate the event-log GIF's delay before HTTP activity (the owner,
-        2026-12-18): the current animation pauses for about 50 seconds before HTTP
-        starts, much worse than the earlier capture. Compare the current and earlier
-        capture timelines, measure boot to the first HTTP request and response, and
-        identify where the wait occurs in the capture driver, guest readiness and
-        animation timing. Record the cause and evidence, fix the regression, and
-        verify the new capture's time to first HTTP activity. This investigation
-        comes before further showcase polish and the next retake.
+      - [x] Investigated and repaired the event-log GIF's delay before HTTP activity (the owner,
+        2026-12-18): the reported roughly 50-second wait came from the capture
+        driver withholding HTTP until live ensemble refinement. HTTP now starts
+        after basic readiness and the first clock adjustment; genuine refinement
+        remains visible later. The capture records real request/response timing
+        separately from playback and restores the earlier first-HTTP timing.
         - The encoded GIF first shows HTTP at 18.78 s in `f51c6186` (99 frames,
           24.75 s total), versus 3.48 s in `ba9bc9ab` (36 frames, 9.34 s total)
           and 3.54 s in `aee85452` (37 frames, 9.77 s total). Decoded font pixels
@@ -1253,9 +1251,15 @@ line), each part's absence still proven by a footprint gate.
           the capture driver withheld traffic until refinement, about 64 s later.
           Browser playback was not measured; the owner's approximate 50 s remains
           their observation, separate from these encoded timings.
-        - [ ] Retake the fixed capture under the lock, preserving genuine refinement
-          in the animation. Verify encoded first HTTP and total duration, the size
-          cap, and real boot-to-first-request/response from `capture-timing.json`.
+        - [x] Retaken once under the lock, load 0.64 at start and 5.22 after encoding
+          and optimization. First HTTP is at 3.55 s encoded (97 frames, 23.43 s
+          total, 366,873 bytes), with genuine later refinement retained. Real
+          boot-to-first-request is 15.628150 s, first response 15.630461 s and
+          ensemble readiness 79.626610 s (`docs/capture-timing.json`). All four real
+          peers answered six requests each; the live dashboard's panels filled.
+          Ordinary HTTP now precedes refinement by about 64 s; background convergence
+          retains 4x playback and driven HTTP 2x. First-HTTP and final frames and
+          the filled dashboard were inspected; browser playback remains unmeasured.
       - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
         10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
         So the host's load was not what made them long. Find where a request's time goes
