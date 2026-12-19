@@ -329,7 +329,9 @@ resolver uses unicast DNS even for `.local` names.
   while refused is bounded (no spin), and the host then holds the pages, arena runs and
   TCP slabs of a twin never refused.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
-  (`tests/events_linux_test.py`): an awaited answer and an awaited throw each logged once,
+  (`tests/events_linux_test.py`): the twin's 16 cases include the application's fetcher
+  type selected only when a route binds it; an awaited answer and an awaited throw
+  each logged once,
   an events route (`/ticks`) streamed through the host's logged handler, its events in
   order and the request logged once when its stream ends, the live log (`/log`, with
   `web::live_log`) streaming each record in order as the console colours it, a stalled

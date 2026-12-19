@@ -28,7 +28,10 @@ for the server's life, the router over them with the NTP clock bound after them 
 `web::metrics` (`view_for`: the hooks a handler reads the stability record and the
 counters through, set by the host once its parts are built; decision 0116 amendment A1),
 and `web::fetcher` bound last only when a route takes one (`web::binds_state`), and the
-server's settings. Each host names `web::fetcher` as
+server's settings. An unselected fetcher is replaced by `no_fetcher` before forming
+the concrete application type and constructor pointer, so even retained constructor
+symbols name no resolver or client. Selected fetchers keep their concrete type.
+Each host names `web::fetcher` as
 `web::basic_fetcher` over its own resolver, connector and timers. With `web::ntp` (below)
 the NTP clock, `web::wall_clock`, is the Date source on every host, and no Date is sent
 until it is set. Without it the Linux host passes its realtime clock as the last state

@@ -1095,12 +1095,17 @@ line), each part's absence still proven by a footprint gate.
       `_no_test_services`, `_no_trace`, and on Linux `_no_mdns` and `_no_ipv6` (there
       `hello_web_footprint_mdns_ipv6` forbids both: the Linux host serves neither).
       - [ ] `h3` and `json` gates: with (d)'s HTTP/3 and (a)'s JSON, which add them.
-      - [ ] Repair `hello_minimal_footprint_no_fetch` on linux-gcc (outer tier,
-        2026-12-18): the minimal application's retained constructor symbols name
-        `basic_fetcher` and `vtr::dns::` through its template arguments. Determine
-        the unused fetcher's code, state and construction costs, remove the
-        unselected dependency through the host composition, and keep the absence
-        gate intact. Verify the selected fetcher still works on both compilers.
+      - [x] `hello_minimal_footprint_no_fetch` passes unchanged on GCC and Clang
+        (2026-12-19): unselected concrete fetchers become an empty marker before
+        forming the application type and constructor pointer. The former GCC
+        constructor aliases shared one 99-byte implementation and ignored that
+        pointer; no fetcher object or resolver implementation was linked. Hosted
+        minimal/selected-events and x86-64/AArch64 minimal section sizes remain
+        identical; both native minimal images serve the greeting and stored item.
+        `hello_web_events_twin` checks both type selections and kills the selector
+        mutation; it and both selected-fetch Linux host tests pass on GCC/Clang.
+        Actual UEFI selected types compile on both compilers; selected native
+        fetching remains the separate UEFI-events coverage item above.
     - [x] hello.cpp passes `web::tls_identity{}`, `web::https{}` and `web::h2{}` and
       routes `/cert` to the host's `web::tls_identity_page` (decision 0108 item 32 lists
       `/cert`; a library handler like `web::time_status_page` keeps hello.cpp short).

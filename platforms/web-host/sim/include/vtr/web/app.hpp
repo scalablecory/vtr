@@ -396,7 +396,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
       return &part<log_option>().events();
   }
 
-  static fetcher* pointer(parts_type& built) noexcept {
+  static typename application_type::fetcher_type* pointer(parts_type& built) noexcept {
     if constexpr (application_type::fetches)
       return &built.fetch;
     else

@@ -33,6 +33,9 @@ inline http::server_config server_config() noexcept { return http::server_config
 // No host clock (the `Clock` of an application without web::ntp).
 struct no_clock {};
 
+// No fetcher dependency in an application whose routes never bind one.
+struct no_fetcher {};
+
 // The host clock an application with host options `Options...` is given: the NTP
 // service's web::wall_clock with web::ntp (<vtr/web/ntp.hpp>), none otherwise.
 template <class... Options>
@@ -71,8 +74,9 @@ struct router_over<Api, type_list<Bound...>> {
 // null. The clock is bound whether or not a route takes it: it is the router's Date
 // source. Neither copied nor moved: the router refers to the state objects and the view.
 template <class Api, class Fetcher, class Clock, class View, class... State>
-class application {
+class application_state {
 public:
+  using fetcher_type = Fetcher;
   static constexpr bool fetches = web::binds_state<Api, Fetcher>;
   static constexpr bool clocked = !std::is_same_v<Clock, no_clock>;
   static constexpr bool viewed = !std::is_same_v<View, no_view>;
@@ -84,11 +88,11 @@ public:
   // `fetcher` must outlive the application (null when `fetches` is false), and so must
   // `clock` (null without one).
   template <class... Args>
-  explicit application(Fetcher* fetcher, Clock* clock, Args&&... args)
+  explicit application_state(Fetcher* fetcher, Clock* clock, Args&&... args)
       : states_(std::forward<Args>(args)...),
         router_(make(fetcher, clock, std::index_sequence_for<State...>{})) {}
-  application(const application&) = delete;
-  application& operator=(const application&) = delete;
+  application_state(const application_state&) = delete;
+  application_state& operator=(const application_state&) = delete;
 
   [[nodiscard]] router_type& handler() noexcept { return router_; }
   [[nodiscard]] const web::router_stats& stats() const noexcept { return router_.stats(); }
@@ -145,5 +149,11 @@ private:
   [[no_unique_address]] View view_{};
   router_type router_;
 };
+
+// Remove the concrete fetcher type before forming an unselected application's ABI.
+template <class Api, class Fetcher, class Clock, class View, class... State>
+using application =
+    application_state<Api, std::conditional_t<web::binds_state<Api, Fetcher>, Fetcher, no_fetcher>,
+                      Clock, View, State...>;
 
 } // namespace vtr::web_host

@@ -1,4 +1,10 @@
 [
+ {"file": "platforms/web-host/common/include/vtr/web_host/application.hpp",
+  "from": "std::conditional_t<web::binds_state<Api, Fetcher>, Fetcher, no_fetcher>",
+  "to": "std::conditional_t<true, Fetcher, no_fetcher>",
+  "test": "hello_web_events_twin",
+  "filter": "the application names a fetcher only when a route binds it",
+  "why": "an unused concrete fetcher survives in the application type"},
  {"file": "platforms/web-host/common/include/vtr/web_host/event_log.hpp",
   "from": "          !requires { sink.set_utc_offset(utc); },",
   "to": "          true || !requires { sink.set_utc_offset(utc); },",
