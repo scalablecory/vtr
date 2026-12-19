@@ -269,6 +269,8 @@ Merge main into your branch (main gains checks and conventions while you work), 
   `TEST_CASE` or ctest test;
 - a composition's mutation spec with `--only branch`, not `--since main` (an edit to a
   shared test changes most entries' oracle, so `--since` selects them all);
+  this shortcut applies to the composition spec, not affected library or runtime
+  specs, whose closing selection is `--since main` as `tests.md` requires;
 - grep again for every API you removed or renamed.
 
 ## Your report

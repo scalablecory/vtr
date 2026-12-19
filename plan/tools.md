@@ -11,6 +11,27 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the 12d HTTPS-on-host self-review (2026-12-14), repeated after the
+  cold-prerequisite and M5 trace-lifetime reviews (2026-12-19), moved up:
+  `check.py test` identifies unlabelled script tests and their whole-tree fallback
+  before compiling, requiring explicit opt-in for that fallback. The existing
+  `--plan` already exposes it; T2 caught a 156-step M1 fallback before launching it.
+- [ ] From the M5 trace-lifetime self-review (2026-12-19): compare required
+  since-main mutation indices with completed per-entry results and report missing
+  coverage before closeout. Retain expected survivors and distinguish unchecked
+  script/native compiler oracles from invalid mutations. Branch-only development
+  results must not masquerade as the full affected selection.
+- [ ] From the M5 trace-lifetime self-review (2026-12-19): a runtime-selection
+  report taking preset/binary/map paths and expected capacity, showing actual link
+  graph archives, retained members, capacity symbols, sections and effective GC
+  mode. Symbol presence alone does not prove whole-archive coverage.
+- [ ] From the 12g (e) IPv6/mDNS self-review (2026-12-15), repeated by the M5
+  trace-lifetime review (2026-12-19), moved up: replace mutation estimate build/boot
+  constants (30 s host, 120 s image) with measured per-preset baseline/build/mutant
+  costs, distinguishing cached and cold runs. T2's Linux/cxxabi/trace estimates
+  were 16/32/66 minutes; actual affected scopes took 35.46/119.89/115.33 seconds.
+  Extend existing `--estimate`; do not add another estimate command.
+
 - [ ] From the ordinary interoperability peers self-review (2026-12-19): a bounded
   prerequisite report taking a declared interpreter and peer list, printing the
   selected executable paths, versions, import origins and required capabilities.
@@ -23,10 +44,6 @@ spaces). Ticked items stay as the record.
   extending the hashed-wheel installer, add a tiny offline wheel fixture proving
   artifact rejection independently of host packages and network access.
 
-- [ ] From the 12d HTTPS-on-host self-review (2026-12-14), repeated after the
-  cold-prerequisite review (2026-12-19) and moved up: `check.py test` identifies
-  unlabelled script tests and their whole-tree fallback before compiling, requiring
-  explicit opt-in for that fallback. The existing `--plan` already exposes it.
 - [ ] From the cold-prerequisite self-review (2026-12-19), repeated by the nginx
   startup review: a bounded package
   extraction evidence helper taking an image digest, package names and output
@@ -987,8 +1004,6 @@ spaces). Ticked items stay as the record.
             (`tools/mutate/estimate.py`, `tools/tests/test_mutate_estimate.py`); several
             specs run one after another with a summary line each, a spec whose baseline
             fails is refused and the others run (`tools/tests/test_mutate_cli.py`);
-            - [ ] the estimate's build and boot constants (30 s per host mutant, 120 s
-                  per image) are guesses: replace them with times measured per preset;
       - [x] `mutate.py --since` does not reselect a spec when its oracle changed only in
             comments. Done 2026-12-15: an oracle input (not the mutated file) whose C,
             C++ or Python change is only to comments and blank lines does not count

@@ -23,6 +23,9 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
   `examples/hello-web/CMakeLists.txt`.
 - A component's `CMakeLists.txt` is a project of its own (`tools/ci.sh standalone`
   builds it alone; `check_release.py` checks it).
+- Targets using test-only dependencies share their test guard. Check a proportional
+  real configuration with tests enabled and disabled: the new test targets disappear
+  while ordinary targets remain. A configure-only check needs no tree build.
 - A post-link step that reads debug information (`vtr_trace_names`, the images' name
   tables) adds `-g` to its target itself: the standalone build has no build type, so
   nothing else gives it one.
