@@ -23,6 +23,9 @@ to 4). This file is how tests are written here.
 - A component's test file is `tests/<component>_<topic>.cpp` (`uring_ipv6_test.cpp`).
 - Network tests re-exec themselves under `unshare -Urn` through `tools/netns/netns.py`;
   dnsmasq there needs the `nosetgroups` preload shim that helper builds.
+- Image resource checks use the image's selected features independently of the probes
+  a scenario requests. Convert every caller when adding a profile declaration, and
+  test feature presence and absence across probe selections.
 
 ## Cases
 

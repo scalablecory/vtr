@@ -44,6 +44,9 @@ its marker and hanging indent.
   conflict there is resolved by taking either side and running it again, never by hand:
   `tools/plan.py resolve` does both and stages `PLAN.md` (it refuses a conflict
   elsewhere in the file).
+  When a worker brief reserves generated PLAN.md for the lead, the worker leaves it
+  unchanged and reports any stale-plan dependency-check failure. The lead regenerates
+  after merging, then runs the complete dependency check.
   `tools/plan.py left [PHASE...]` lists what is left; never count by hand.
 - Update the status row and the "Last updated" date in `PLAN.md`.
 - Add a line to `plan/history.md` when a phase or milestone changes status.

@@ -11,6 +11,12 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the KVM DNS limits self-review (2026-12-19): a concise named-test result
+  query in `check.py`, showing the preset's registered command, build target, recorded
+  status and exact elapsed time. Reuse existing metadata and test logs to replace
+  repeated manual path and timing lookups; distinguish a recorded result from a
+  current result at this tree.
+
 - [ ] From the Tidy reporting self-review (2026-12-19), repeated after upkeep's
   unsupported help probes: make `tools/ci/run.py --help` print usage without starting
   stages, and reject unsupported options before choosing a default tier. Prove both
