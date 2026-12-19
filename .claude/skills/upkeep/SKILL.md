@@ -17,12 +17,16 @@ which work the elapsed time includes. In a fresh worktree, configure linux-gcc f
 metadata before compliance: without its test manifest, missing-name findings are
 provisional and ctest names are not checked. This configure builds no targets.
 
-Each prints a short result; keep the counts for step 4.
+Read the current dependency-stage composition before choosing separate scans.
+`ci.sh deps` already runs source checks (including size), decisions, indexes and
+document checks. Record those results once, with their log path and units; run a
+covered scan separately only when a change or failure justifies it. Some reports,
+including coverage, also print component rows; retain the totals needed below.
 
 | Scan | Command | Count to record |
 |---|---|---|
 | Size rule | `tools/size/size_check.py` | failures; entries in `tools/size/exceptions.json` |
-| Source checks | `tools/lint/source_lint.py --all`, then `--prune` if it names fixed entries | failures; items per check in `tools/lint/ratchet.json` |
+| Source checks | `tools/lint/source_lint.py --all`, then `--prune` if it names fixed entries | failures; ratcheted files per check in `tools/lint/ratchet.json` |
 | Public API comment coverage | `tools/lint/source_lint.py --coverage` | the `all` row (types, functions, one-line) |
 | Dependency rules, links, hooks' self-tests | `tools/ci.sh deps` (reconfigure linux-gcc first if it names files nobody touched) | failures |
 | Decision records | `tools/decisions.py check`; `ls design/decisions` against the `proposed` rows of its README | failures; records still `proposed` |
@@ -32,6 +36,10 @@ Each prints a short result; keep the counts for step 4.
 | Ad-hoc branches | `tools/adhoc.py list` | open branches; index and document disagreements |
 | Outer tier | `tools/ci.sh status outer` | units not passed at this tree |
 | Worktrees and branches | `git worktree list`; `git branch --merged main` | count (deleting them needs the owner's go-ahead, phase 13h's E4) |
+
+In an isolated audit worktree, take the outer-tier snapshot from the lead's
+read-only cache, recording its revision and time. Later validation is a separate
+observation; it does not replace the recorded snapshot.
 
 The scans that phase 13h's wave 3 and E1 add (component rows, anchors, review ids in
 comments, comment coverage, cross-component clones, same-named test structs, uncalled

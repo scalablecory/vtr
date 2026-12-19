@@ -11,6 +11,16 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the upkeep-after-cache self-review (2026-12-19): a read-only upkeep
+  count report by revision, with explicit units for ratcheted files, individual
+  findings, held components and proposed numbered decisions (excluding the
+  template). Reuse existing ratchet reporting where suitable; report data without
+  modifying ratchets or accepting decisions.
+- [ ] From the same review: an explicit aggregate-only API-comment coverage
+  report. `source_lint.py` already has a component substring filter and always
+  prints the all row; reuse that reporting path without printing every component
+  or relying on a magic nonmatching filter.
+
 - [ ] From the KVM DNS limits self-review (2026-12-19): a concise named-test result
   query in `check.py`, showing the preset's registered command, build target, recorded
   status and exact elapsed time. Reuse existing metadata and test logs to replace
