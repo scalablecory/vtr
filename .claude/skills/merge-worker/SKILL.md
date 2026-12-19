@@ -89,6 +89,9 @@ measured input is named by its benchmark. A brief offering a fallback asks the w
 size every part before starting the first. A sweep brief leaves out items whose plan text
 gives a cost over the tier. A flaky-test brief asks for the failed run's console (from a
 transcript or saved log) and a deterministic reproduction, not a pass count.
+Before repeated reproduction runs, check that failures retain the client operation
+stage and relevant server output in retrievable logs. Diagnostic stderr stays
+separate from response stdout so it cannot satisfy a response assertion.
 For a resource-readiness observer, name the resource the observation consumes
 and the event that makes it usable by the following operation; the probe can
 otherwise recreate the exhaustion it observed. A CI

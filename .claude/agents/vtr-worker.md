@@ -200,6 +200,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Plan and records
 
+- Replace superseded current-status evidence in place. If retaining chronological
+  history, label it as superseded and identify the current observation; do not leave
+  contradictory artifact, tool-version or validation claims as current facts.
 - Tick what landed, and record each gap as an unticked sub-item, as
   `.claude/rules/plan.md` says ("When work lands"). Findings you leave open are unticked
   sub-items too, under the brief's anchor line when it gives one. In an item with several
