@@ -1,6 +1,13 @@
 [
  {
   "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "finally:\n            if process.poll() is None:",
+  "to": "finally:\n            if False:",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "successful peer context exit must terminate and reap; oracle independently cleans up mutants"
+ },
+ {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
   "from": "except subprocess.TimeoutExpired:\n                process.kill()\n                process.wait(timeout=1)",
   "to": "except subprocess.TimeoutExpired:\n                process.wait(timeout=1)",
   "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",

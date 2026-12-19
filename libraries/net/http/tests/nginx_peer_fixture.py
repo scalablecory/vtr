@@ -7,7 +7,6 @@ import time
 from pathlib import Path
 
 mode, root = sys.argv[1:3]
-Path(root, 'fixture.pid').write_text(str(os.getpid()))
 config = Path(root, 'nginx.conf').read_text()
 for name in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi'):
     if '%s_temp_path %s/%s;' % (name, root, name) not in config:
@@ -16,6 +15,7 @@ if mode == 'fail':
     sys.exit('fixture startup diagnostic')
 if mode == 'stubborn':
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    print('fixture ignores SIGTERM', flush=True)
 if mode in ('never', 'stubborn'):
     while True:
         time.sleep(1)
@@ -27,6 +27,12 @@ with socket.socket(fileno=int(os.environ['NGINX'].strip(';'))) as listener:
         with connection:
             connection.recv(4096)
             try:
-                connection.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nfile 0\n')
+                response = b'HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nfile 0\n'
+                if mode == 'fragmented':
+                    for byte in response:
+                        connection.sendall(bytes([byte]))
+                        time.sleep(0.001)
+                else:
+                    connection.sendall(response)
             except BrokenPipeError:
                 pass
