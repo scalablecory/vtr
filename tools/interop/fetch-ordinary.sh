@@ -5,10 +5,14 @@ cd "$(dirname "$0")/../.."
 test "$(uname -m)" = x86_64
 python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
 openssl version
-/usr/bin/curl --version | grep -w HTTP2
+curl=$(command -v curl)
+echo "ordinary peers: selected curl $curl"
+features=$("$curl" --version)
+echo "$features"
+echo "$features" | grep -w HTTP2 >/dev/null
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -fLsS --retry 2 -o "$tmp/h2spec.tar.gz" \
+"$curl" -fLsS --retry 2 -o "$tmp/h2spec.tar.gz" \
   https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz
 echo "157ee0de702e01ad40e752dbf074b366027e550c8e7504f9450da2809e279318  $tmp/h2spec.tar.gz" \
   | sha256sum -c -

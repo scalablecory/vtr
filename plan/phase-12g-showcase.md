@@ -2125,15 +2125,18 @@ An unqualified full-tier pass remains unproven while required invocations are he
       Owned-host evidence (2026-12-19, Mint 22.3/Noble, Python 3.12.3): the real
       helper downloaded fresh with no cache into `/tmp/vtr-ordinary-home`, printed
       its imported aioquic origin under that HOME, and passed dependency checks.
-      All four unchanged tests passed on GCC and Clang using that HOME and system
-      curl. Each HTTP2 variant and HTTPS/H2 passed all 146 h2spec cases, zero skips;
+      All four unchanged tests passed on GCC and Clang using that HOME and PATH
+      selecting `/usr/bin/curl` 8.5.0 (nghttp2 1.59.0). Bootstrap now checks the
+      actual curl selected from PATH, reports its path/features, and rejects a
+      shadowing non-HTTP2 curl before any artifact download. Each HTTP2 variant
+      and HTTPS/H2 passed all 146 h2spec cases, zero skips;
       QUIC passed all 16 original checks, payloads, ALPN, resumption, HRR and Retry.
-      Test seconds (GCC/Clang): HTTP2 0.43/0.40, streaming 0.40/0.39,
-      HTTPS/H2 5.58/5.09, QUIC 5.68/5.46. Complete direct outputs remain in
+      Rerun seconds (GCC/Clang): HTTP2 0.47/0.44, streaming 0.47/0.40,
+      HTTPS/H2 5.48/5.04, QUIC 5.74/5.52. Complete direct outputs remain in
       `build/logs/<preset>-test-<test>.log` in the worker tree.
       Fixture evidence separately covers all 16 setup flag combinations, profile
       omission and fail-fast, missing/wrong artifacts, install/import failures and
-      actual isolated import origins. Six ordinary-peer mutations and 21 related
+      actual isolated import origins. Eight ordinary-peer mutations and 21 related
       cold-prerequisite/GitHub mutations were killed.
       - [ ] Verify a new actual GitHub GCC and checks/Clang run after push; owned
         host and fixture checks above do not establish a cloud pass. Other skips

@@ -39,7 +39,8 @@ class OrdinaryPeers(unittest.TestCase):
                     self.assertIn(str(env), result.stdout)
 
     def test_artifact_and_environment_failures(self):
-        for failure in ('', 'download', 'archive', 'binary', 'missing', 'install', 'import'):
+        for failure in ('', 'curl', 'download', 'archive', 'binary', 'missing',
+                        'install', 'import'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root / 'tools/interop').mkdir(parents=True)
@@ -62,8 +63,11 @@ class OrdinaryPeers(unittest.TestCase):
                 shutil.copy(ROOT / 'tools/interop/aioquic-requirements.txt',
                             root / 'tools/interop')
                 scripts = {
-                    'curl': 'exit 71\n' if failure == 'download' else
-                            'cp "$HOME/archive" "$5"\n',
+                    'curl': 'if [ "$1" = --version ]; then echo "Features: '
+                            + ('HTTPS' if failure == 'curl' else 'HTTPS HTTP2')
+                            + '"; exit; fi\ntouch "$HOME/download-attempted"\n'
+                            + ('exit 71\n' if failure == 'download' else
+                               'cp "$HOME/archive" "$5"\n'),
                     'python3': 'case "$*" in\n*-m\\ venv*)\n'
                                'mkdir -p "$4/bin"\ncp "$HOME/venv-python" "$4/bin/python"\n'
                                ';;\nesac\n',
@@ -82,6 +86,8 @@ class OrdinaryPeers(unittest.TestCase):
                                              'PATH': tmp + ':/usr/bin:/bin'},
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, not failure, result.stderr)
+                self.assertIn('selected curl ' + str(root / 'curl'), result.stdout)
+                self.assertEqual((root / 'download-attempted').exists(), failure != 'curl')
                 if not failure:
                     log = (root / 'python-log').read_text()
                     for option in ('--isolated', '--require-hashes', '--only-binary=:all:',
