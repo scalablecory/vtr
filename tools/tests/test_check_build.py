@@ -141,6 +141,39 @@ class Build(unittest.TestCase):
             self.assertTrue(ok, out)
             self.assertNotIn('still out of date', out)
 
+    def test_custom_explanation_variants_reach_build_result(self):
+        noop = lambda cmd: (0, '', 0.2)  # noqa: E731
+        for prefix in ('output ', 'restat of output ', 'recorded mtime of '):
+            with self.subTest(prefix=prefix):
+                explanation = ('ninja explain: ' + prefix + 'gen.hpp older than most recent '
+                               'input ../../gen.in (100 vs 200)\n')
+                result = subprocess.CompletedProcess([], 0, '[1/1] Generating gen.hpp\n',
+                                                     explanation)
+                with patch.object(check.subprocess, 'run', return_value=result):
+                    ok, out = self.build(['gen'], fake_build=noop)
+                self.assertFalse(ok, out)
+                self.assertIn('gen.hpp (older than ../../gen.in)', out)
+        for explanation in ('ninja explain: gen.hpp is dirty\n',
+                            'ninja explain: output CMakeFiles/always_t doesn\'t exist\n',
+                            'ninja explain: recorded mtime of unrelated.hpp older than most '
+                            'recent input ../../gen.in (100 vs 200)\n'):
+            with self.subTest(explanation=explanation):
+                result = subprocess.CompletedProcess([], 0, '[1/1] Generating gen.hpp\n',
+                                                     explanation)
+                with patch.object(check.subprocess, 'run', return_value=result):
+                    ok, out = self.build(['gen'], fake_build=noop)
+                self.assertTrue(ok, out)
+
+    def test_custom_command_line_change_left_undone_fails(self):
+        self.assertTrue(self.build(['gen'])[0])
+        path = Path(self.bdir, 'build.ninja')
+        path.write_text(path.read_text().replace('cp ../../gen.in gen.hpp',
+                                                'cp ../../gen.in gen.hpp && true'))
+        ok, out = self.build(['gen'], fake_build=lambda cmd: (0, '', 0.2))
+        self.assertFalse(ok, out)
+        self.assertIn('gen.hpp (command line changed)', out)
+        self.assertTrue(self.build(['gen'])[0])
+
     def test_custom_outputs_leave_out_symbolic_ones(self):
         text = ('build a$ b.efi c.img | ${w}a$ b.efi: CUSTOM_COMMAND x\n'
                 'build CMakeFiles/t | ${w}CMakeFiles/t: CUSTOM_COMMAND\n'

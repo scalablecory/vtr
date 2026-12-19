@@ -282,7 +282,8 @@ REAL_STEP_RX = re.compile(r'^(Building \S+ object|Linking \S+ (executable|static
 # command line; one dirty only because an `add_custom_target` it depends on always runs
 # is explained only as "is dirty", which is not counted (that target's symbolic outputs
 # under CMakeFiles/ never exist, and are left out).
-EXPLAIN_RX = re.compile(r"^ninja explain: (?:output (\S+) doesn't exist|(?:restat of )?output "
+EXPLAIN_RX = re.compile(r"^ninja explain: (?:output (\S+) doesn't exist|"
+                        r"(?:(?:restat of )?output |recorded mtime of )"
                         r"(\S+) older than most recent input (\S+)|command line changed for "
                         r"(\S+))", re.M)
 _NINJA_PATH = re.compile(r'(?:\$.|[^\s$|:])+')

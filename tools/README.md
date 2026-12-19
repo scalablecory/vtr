@@ -215,6 +215,12 @@ a file reference to the full ZIP bytes. Inspect `ci-logs/ci-deps.log` for the or
 unittest traceback, rather than inferring an assertion from the terminal summary.
 Missing files after bootstrap failure are ignored; the failed prerequisite stays failed.
 
+The custom-output build check accepts Ninja's `output`, `restat of output` and
+`recorded mtime of` explanations for an output older than its input. The last form
+uses the build log's timestamp, so a newer file on disk alone does not establish
+that the command completed. The build fixtures cover these forms, command changes,
+missing outputs and always-run dependencies through the build result.
+
 ## Build targets of script tests
 
 Script tests with known build prerequisites can declare CTest labels such as
