@@ -1930,6 +1930,13 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         trace, on Linux and on the five no-OS presets, and 0105's "a record older
         than four throws is gone" is retired (its consequence and the throw-trace
         README).
+        - [ ] Reconcile the image test's exception budget: current
+              `libraries/core/cxxabi/include/vtr/cxxabi/runtime.hpp` fixes
+              `slots_per_core` at four, and `abi.cpp` panics when that pool is
+              exhausted. Four retained primary exceptions leave no slot for the
+              next fresh throw on a single core. Establish how the required
+              lifetime case is provisioned and measure any capacity/configuration
+              change; do not silently grow every image or weaken the lifetime test.
   - [ ] T3. The full tier, `VTR_ASYNC_FRAMES` (0107 items 4 and 5): a build-wide
         option in `vtr_profile`; a per-core current frame (a global on single-core
         images, `thread_local` on Linux, `vtr_cpu_index()` on multicore images until
