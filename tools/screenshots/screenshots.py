@@ -60,8 +60,9 @@ server panel and the log show it, and the page taken whole. Any script exception
 failed request or status of 400 or more on the page fails the run, naming each.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
-the rectangle that changed, played faster than the run took (BOOT_SPEED until the traffic
-starts, PLAYBACK_SPEED after), a wait with nothing changing played at most IDLE_CAP_CS of
+the rectangle that changed, played faster than the run took (PLAYBACK_SPEED during driven
+HTTP, BOOT_SPEED during boot and later convergence), a wait with nothing changing at
+most IDLE_CAP_CS of
 the run's time,
 the last frame held LAST_FRAME_CS, looping; over MAX_GIF_BYTES it refuses (take frames
 less often). Every PNG is written indexed when it has at most 256 colors, then optimized
