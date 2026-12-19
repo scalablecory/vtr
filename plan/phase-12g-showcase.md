@@ -1365,6 +1365,12 @@ line), each part's absence still proven by a footprint gate.
         (`sim/twin_metrics.cpp`: the mDNS counters as the part keeps them, the DHCP fill
         on counters of the client's shape), `hello_web_qemu` (kvm-x86_64: a lease
         acknowledged, the name probed and announced) and `hello_web_linux` check it.
+      - [ ] Repair `hello_web_memory`'s router fixture after the dashboard routes
+        gained `web::host_view` handlers: the outer tier's linux-gcc build fails in
+        `sim/memory_test.cpp` because its router binds only `store`,
+        `web::tls_identity` and `web::wall_clock` (2026-12-18). Bind the current
+        handler state, run the memory test with GCC and Clang, and verify its
+        measured request-memory claims before the outer tier is called passed.
       - [ ] The memory gauges (page heap, each pool's pages and leases, the request
         arenas): `hello_web_report`'s pools gauge is compiled only under
         `VTR_WEB_HOST_MEMORY_REPORT` on UEFI (`memory_report.hpp`, a list the pools
