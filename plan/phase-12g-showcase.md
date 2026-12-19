@@ -2133,6 +2133,10 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     miss and installer failure with mocked installation; production capture retains
     full assertion context and failure status. Proofs:
     `tools/tests/github_kvm_mutations.json`.
+    Lead validation: the complete local outer tier passed in 481 s, with all 163
+    KVM tests passing in 90 s, followed by a current outer status (exit 0).
+    Post-review dependencies passed in 95 s. These results do not replace the
+    separate cloud verification below.
   - [ ] Verify provisioning and artifact transport on an actual cold GitHub run;
     local fixtures do not establish cloud success or diagnose all 68 failures.
 - [ ] Diagnose the cold checks job's
