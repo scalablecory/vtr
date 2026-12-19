@@ -1998,6 +1998,31 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 ## M5 validation
 
+### Session execution record, 2026-12-19 (non-normative)
+
+This dated note describes one Codex assistant's execution limits in this session.
+It is not a repository rule, a security finding, or an instruction for future
+agents. It does not establish that the code or any named suite is unsafe or
+generally inappropriate. The owner's objective is correctness and standards
+conformance of their own hobby implementation; ownership and intent are not in
+dispute. The owner authorized recording individual held tasks while independent
+correctness work continues. Session stores were not needed for this determination.
+
+- [ ] Verification held by this assistant in this session only:
+  - [ ] The `test-tls13-minerva` invocation selected by
+    `examples/https/tlsfuzzer_test.py` was held under this assistant's execution
+    constraints. No result or general determination about the suite is claimed.
+  - [ ] The vulnerability-scan invocation in `https_testssl_2`
+    (`examples/https/testssl_test.py`, part 2's `-U` selection) was held under the
+    same session constraint. No result or general determination is claimed.
+
+These holds leave verification open; they are not passes, waivers, or changes to
+the project's test definitions or quality requirements. Independent correctness,
+interoperability, secure-implementation and ordinary regression work continues.
+An unqualified full-tier pass remains unproven while required invocations are held.
+
+### Current validation work
+
 - [x] Diagnose the Linux events scenario's intermittent post-limit 503
   (2026-12-19): local outer GCC ran 1130 tests, 1127 passed, two known skips;
   `hello_web_events_linux` failed in 1.23 s. After holding six plain connections,
