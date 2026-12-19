@@ -2131,10 +2131,13 @@ An unqualified full-tier pass remains unproven while required invocations are he
     all four real profiles in 4.955 s after metadata preparation. Original evidence:
     lint job 155899243731 in run 50525223065 passed host/KVM Tidy then failed
     qemu-cortex-m configuration; the bounded excerpt omits the compiler value.
-    - [ ] Verify the pushed cold lint job's installer/version checks, all native
-      profile configurations and actual native-source smoke AST execution separately.
-      Local fixture compilers and Tidy stand-ins establish orchestration only;
-      a documentation-only lint pass does not establish native-source readiness.
+    - [x] Verified cold lint in run 50532306073 at `b49c1e89`, job 155921339818:
+      installer output reports devkitARM GCC 16.1.0 and xPack GCC 15.2.0.
+      Real metadata configuration identifies Clang 20.1.2 for KVM/AArch64 and
+      those GCC versions for Cortex-M/RV32. The separate smoke command runs
+      native AST analysis on all four machine.cpp units: KVM 1.0 s, AArch64
+      0.9 s, Cortex-M 0.8 s and RV32 0.8 s, all passed; the event-base lint also
+      passes. These are real cold-run observations, separate from local fixtures.
   - [ ] Diagnose intermittent host HTTPS handshake failures (2026-12-19):
     `hello_web_linux`
     failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
