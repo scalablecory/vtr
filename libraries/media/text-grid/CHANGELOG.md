@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `text_grid_bench --paint-passes` samples maximum observed individual pass times
+  for initial painting and twenty scroll repaints at five framebuffer sizes.
+
 - `log_sink` and `marked_log_sink` draw a line's time as it was when its record was
   logged: their offset setters take the change's instant (`log::line_clock`), so the
   display draws a record as the console printed it though the offset changed in between.

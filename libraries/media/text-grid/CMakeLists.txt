@@ -9,6 +9,12 @@ vtr_test(NAME text_grid_log_test SOURCES tests/text_grid_log_test.cpp DEPS text-
 vtr_test(NAME text_grid_pixels_test SOURCES tests/text_grid_pixels_test.cpp DEPS text-grid)
 vtr_fuzz(NAME text_grid_render_fuzz SOURCES fuzz/render_fuzz.cpp DEPS text-grid
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
-vtr_benchmark(NAME text_grid_bench SOURCES benchmarks/text_grid_bench.cpp DEPS text-grid)
+vtr_benchmark(NAME text_grid_bench SOURCES benchmarks/text_grid_bench.cpp
+  benchmarks/paint_passes.cpp DEPS text-grid)
+if(TARGET text_grid_bench)
+  add_test(NAME text_grid_paint_passes_smoke COMMAND text_grid_bench --paint-passes-quick)
+  set_tests_properties(text_grid_paint_passes_smoke PROPERTIES
+    LABELS "bench-smoke;build-target:text_grid_bench" TIMEOUT 60)
+endif()
 vtr_example(NAME text_grid_example SOURCES examples/text_grid_example.cpp DEPS text-grid RUN
   FOOTPRINT text-grid)
