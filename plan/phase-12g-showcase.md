@@ -2116,8 +2116,9 @@ An unqualified full-tier pass remains unproven while required invocations are he
     Mutations: capacity_contract 0-1, ci_tidy 3-26, cxxabi 95, throw-trace 59/64 all
     killed, none invalid (the latter two specs selected with `--since main`). No runtime
     code or image flags changed; no footprint measurement or image runtime claim.
-    - [ ] Verify the pushed KVM CI job reaches its registered tests after this repair;
-      retain any independent runtime or prerequisite failure as separate evidence.
+    - [x] Verified pushed KVM execution after the repair: run 50530745254 at
+      `bcb663a0`, job 155916456317, ran all 171 registered tests and passed all
+      171 in 229 s. The independent Clang/M1 failure below remains open.
   - [x] Provision native toolchains for changed-file lint: the workflow invokes the
     established --cross installers and configures all native TIDY_CROSS metadata
     before a bounded four-architecture machine.cpp native AST smoke check and the
@@ -2161,8 +2162,16 @@ An unqualified full-tier pass remains unproven while required invocations are he
     index 11 with SSL_ERROR_SYSCALL. Artifact 17325461410 records seven completed
     handshakes, three failures, peak eight and zero refusals. Shutdown can cancel
     other pending handshakes after the first failure; these counters do not prove
-    three independent defects. Both recent checks jobs passed Clang (1133 run,
-    1126 passed, seven skipped) and Tidy (809 passed, 67 compiler contracts current).
+    three independent defects. Checks jobs in runs 50525223065 and 50525998561
+    passed Clang (1133 run, 1126 passed, seven skipped) and Tidy (809 passed,
+    67 compiler contracts current).
+    Run 50530745254 at `bcb663a0` instead fails only M1 HTTPS on Clang (3.91522 s),
+    concurrent HTTPS curl 12, with the new diagnostics retained in artifact
+    17327058086. Its transcript shows TCP connected and ClientHello sent, then
+    SSL_ERROR_SYSCALL, with no incoming server TLS flight shown. App counters were
+    eight completed handshakes, two failures, peak six and zero refusals; cleanup
+    cancellations may contribute to the failure count. This narrows the observed
+    phase, not the cause. GCC passed; KVM passed all 171 tests as recorded above.
     - [x] Retain diagnostic evidence before further causal investigation:
       hello reports the failed operation phase and bounded remaining server log;
       M1 keeps file-backed verbose curl stderr separate from response stdout and
