@@ -80,7 +80,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: tools/ci/setup-github.sh
+      - run: tools/ci/setup-github.sh --cross
+      # Configure every supported native AST profile before changed-file selection.
+      - run: python3 -u tools/ci/prepare-tidy.py
+      # Bounded native AST smoke check, independent of this event's changed files.
+      - run: tools/check.py lint hal/x86_64/src/machine.cpp hal/aarch64/src/machine.cpp hal/cortex_m/src/machine.cpp hal/riscv/src/machine.cpp
       - name: tools/check.py lint on the changed files
         env:
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}

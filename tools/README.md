@@ -212,6 +212,17 @@ full build. Fixtures: `tools/tests/test_github_tidy.py`; proofs:
 `tools/tests/github_tidy_mutations.json`. These local fixtures do not establish a cold
 GitHub runner pass.
 
+The changed-file lint job also installs cross toolchains and configures every native
+metadata profile before running its event-base selection. It retains native profile
+mapping and header-consumer expansion. A separate bounded smoke check lints each of
+the four native architectures' `machine.cpp` units, including on documentation pushes.
+Cold fixtures run the production workflow and
+`check.py` selection with real CMake/Ninja, fixture compilers and bounded installer/Tidy
+executables, including prerequisite and analysis failures. Tests:
+`tools/tests/test_github_lint.py`; proofs: `tools/tests/github_lint_mutations.json`.
+These fixtures establish orchestration and selection; actual installed compiler versions,
+native AST analysis and a cold GitHub pass require the pushed job's evidence.
+
 All setup profiles install AArch64 C++ headers for the host assembly probes and
 NumPy and SciPy. `tools/ci/check-python.cmake` repeats interpreter discovery and imports
 the calibration dependencies in that executable, failing on an import error. This helper
