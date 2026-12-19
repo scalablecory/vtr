@@ -45,7 +45,10 @@ class Capture(unittest.TestCase):
         finally:
             for child in children:
                 if child.poll() is None:
-                    child.kill()
+                    try:
+                        child.kill()
+                    except ProcessLookupError:
+                        pass
                 child.wait(timeout=3)
 
     def test_command_contract_retention_and_cleanup(self):
@@ -119,7 +122,10 @@ class Capture(unittest.TestCase):
         finally:
             for child in children:
                 if child.poll() is None:
-                    child.kill()
+                    try:
+                        child.kill()
+                    except ProcessLookupError:
+                        pass
                 child.wait(timeout=3)
 
     def test_start_failure_is_reported_without_preventing_the_caller(self):

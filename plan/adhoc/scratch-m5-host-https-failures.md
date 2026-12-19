@@ -291,3 +291,62 @@ event 690 follows fd 10's zero-byte recv at event 689 and precedes its close at 
 this occurs during the intended silent-peer flood. It validates exact-operation and
 release-order observation on that known path, without explaining the spontaneous
 early CI failure. No further pass-count runs are planned.
+
+## Bounded TCP metadata delivery (validation in progress)
+
+Commit 42d9b35a adds a Python test-harness collector and explicit --peers tcpdump
+provisioning under existing decision 0008. It changes no C++ source, runtime API,
+shared header, image, protocol assertion, concurrency, retry or functional timeout.
+Two fixed-family collectors confirm actual SLL2 and snapshot 60/80 readiness through
+stderr before diagnosed connections; file-backed output keeps application response
+stdout separate. Curl write-out sends only public local/remote tuples to stderr.
+Python records its tuple before TLS wrapping; pre-connect failure keeps its original
+exception with tuple unknown. The actual M1 failure carrier retains primary-flow
+control events separately from unrelated noise, plus readiness, cap, drop and truncation
+provenance. Diagnostic startup/stop errors do not replace a primary functional failure.
+
+Four deterministic collector fixtures pass, including graceful success, ignored SIGINT,
+one-shot stop failure, raced kill with terminal reap, wrong profile/start failure and
+bounded output. Eight host diagnostic cases pass, including actual m1.main primary
+assertion despite failed collection, actual m1.fail carrier with an early RST followed
+by three thousand unrelated controls, and actual mDNS pre-connect failure. The cold
+installer fixture proves tcpdump is present only in the selected peer profile.
+Local actual collector is /usr/bin/tcpdump 4.99.4, libpcap 1.10.4 with TPACKET_V3.
+
+After separately inspected zero-step named plans, actual scenarios pass:
+
+| preset | diagnostic fixtures | M1 HTTPS | hello Linux | mDNS conflict |
+| --- | --- | --- | --- | --- |
+| GCC | 0.5 s | 20.6 s | 8.7 s | 9.6 s |
+| Clang | 0.5 s | 20.6 s | 8.6 s | 9.4 s |
+| ASan+UBSan | 0.5 s | 20.6 s | 9.2 s | 9.5 s |
+
+Logs are build/logs/linux-{gcc,clang,asan}-test-TEST.log for each named test. These
+passes validate integration, not a causal correction. No original spontaneous failure
+was reproduced. All three original obligations remain open, as do the prior selected
+diagnostic costs and canonical ASan m1_sim_week duration item.
+
+Global check-spec passes 160 specs/5505 entries. The complete --since main estimate
+selects 196 entries: 127 hello composition and 17 M1 composition entries are unchanged
+composition source, so the worker rule's composition-only --only branch selection is
+zero of 384 and zero of 43 respectively. No library/runtime spec is selected. Required
+closing scope remains 52 entries: host diagnostics 0-12, reasons 0-13, collector 0-12,
+cold prerequisites 1-4, GitHub tidy 5-6, ordinary peers 3, runner 20-24. Closing kills
+initially passed all 52 selected entries. Per-spec ledgers (killed/built/unchecked,
+baseline oracles with zero failures) were: diagnostics 13/13/0, one baseline;
+collector 13/12/1, three; reasons 14/14/0, three; cold 4/0/4, two; tidy 2/0/2,
+one; ordinary 1/0/1, one; runner 5/5/0, one. No invalid mutant or failed compile.
+Unchecked entries are shell/CMake/workflow compile-pass limitations, not unchecked
+oracle verdicts: each selected entry was killed. Logs are
+build/logs/m5-tcp-{host-diagnostic,collector,reason,cold,tidy,ordinary,run}-mutations.log.
+
+Before final deps, fixture-only ownership was tightened: the actual M1 driver fixture
+routes its credential directory into its own TemporaryDirectory; independent child
+cleanup tolerates the deliberately raced kill. Collector fixtures pass in 0.084 s.
+After separately inspecting the four-step post-mutation GCC plan, rebuilding the actual
+fixture and demo took 0.2 s (cached); final reason oracles pass 0.1/0.2/1.2/0.4 s,
+and diagnostic cases pass GCC 0.6 s, Clang 0.5 s, ASan+UBSan 0.5 s. Thus no GCC
+mutant binary is reused for the final baseline. Diagnostic/collector mutation logs
+above are historical until their final-fixture closing reruns; their actual oracles
+changed only for fixture cleanup. Reason oracles and the other tool oracles are unchanged.
+Final diagnostics/collector reruns, focused TSan and deps/compliance remain pending.

@@ -5,6 +5,7 @@ import os
 import ssl
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -65,6 +66,14 @@ class Diagnostics(unittest.TestCase):
 
         output = io.StringIO()
         with contextlib.ExitStack() as patches:
+            credentials = patches.enter_context(tempfile.TemporaryDirectory())
+            actual_mkdtemp = tempfile.mkdtemp
+
+            def owned_directory(*args, **kwargs):
+                if kwargs.get('prefix') == 'vtr-m1-tls-':
+                    return credentials
+                return actual_mkdtemp(*args, **kwargs)
+
             for owner, name, value in [
                     (sys, 'argv', ['m1_test.py', 'linux-sockets', 'fixture', '--https']),
                     (m1.netns, 'reexec_in_netns', mock.Mock()),
@@ -74,6 +83,7 @@ class Diagnostics(unittest.TestCase):
                     (m1.qemu_run, 'output_file', mock.Mock(return_value=io.StringIO('SERVER LOG'))),
                     (m1.subprocess, 'Popen', launch)]:
                 patches.enter_context(mock.patch.object(owner, name, value))
+            patches.enter_context(mock.patch.object(m1.tempfile, 'mkdtemp', owned_directory))
             patches.enter_context(contextlib.redirect_stderr(output))
             with self.assertRaises(SystemExit) as raised:
                 m1.main()
@@ -82,6 +92,7 @@ class Diagnostics(unittest.TestCase):
         self.assertIn('SERVER LOG', output.getvalue())
         app.terminate.assert_called()
         app.wait.assert_called()
+        self.assertFalse(os.path.exists(credentials))
 
     def test_primary_flow_control_survives_noise_through_actual_m1_failure_carrier(self):
         actual_popen = subprocess.Popen
