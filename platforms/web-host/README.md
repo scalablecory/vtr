@@ -601,7 +601,9 @@ the image's life.
   deadline and shutdown cancellation, public peer/local alerts and bounded reports.
   `host_https_reason_carrier` checks reason and alert metadata before transport close
   through M1's failure-output carrier. `host_https_reason_throwing_refused` rejects a
-  throwing reporter.
+  throwing reporter. `host_https_reason_success` checks the actual Linux M1's successful
+  clients produce no error reports. Mutations are in
+  `examples/web-app/tests/host_https_reason_mutations.json`.
 - `hello_web_twin` (`examples/hello-web`): the sim host on a simulated segment with DNS,
   simulated NTP servers as a rotating pool (DENY, RSTR, unreachable and falseticker
   sources replaced, 503 before the clock is set, step then slews; an RTC's time before

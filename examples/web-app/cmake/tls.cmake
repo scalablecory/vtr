@@ -140,6 +140,11 @@ elseif(NOT VTR_FREESTANDING)
     # The TLS builds serve HTTP on 80 and HTTPS on 443 (curl, TLS 1.3, a certificate made
     # fresh for vtr.local), both at once and each under a flood of the other.
     if(VTR_URING_RUNS)
+      add_test(NAME host_https_reason_success COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_reason_success_test.py
+        $<TARGET_FILE:web_app_linux_tls>)
+      set_tests_properties(host_https_reason_success PROPERTIES
+        LABELS "netns;m1;build-target:web_app_linux_tls" TIMEOUT 30)
       add_test(NAME m1_linux_sockets_https COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py linux-sockets $<TARGET_FILE:web_app_linux_tls> --https)
       add_test(NAME m1_linux_tap_https COMMAND ${Python3_EXECUTABLE}

@@ -37,9 +37,9 @@ Acceptance: explain all three failures using reproduced stage evidence and valid
 oracles. No retries, sleeps, concurrency reductions, disabled checks or raised limits.
 Remove this scratch plan once durable evidence is recorded. PLAN.md belongs to lead.
 
-## Investigation evidence (partial, 2026-12-19)
+## Initial diagnostic delivery evidence (partial, 2026-12-19)
 
-Current main 0a9ea4e5 still fails M1 in CI run 50525998561 (retained artifact
+The initial baseline 0a9ea4e5 still fails M1 in CI run 50525998561 (retained artifact
 17325461410); therefore the later trace-lifetime fix does not close this task.
 Local selected curl is /usr/bin/curl 8.5.0, HTTP2 enabled, OpenSSL 3.0.13;
 CMake selects /usr/bin/python3.12 (3.12.3, ssl OpenSSL 3.0.13) and g++-14.
@@ -159,4 +159,30 @@ metadata before close; ten failed connections produce only eight reason lines.
 Slots and budget return to zero. Initial fixture builds exposed missing telemetry in
 its explicit dependencies and the need to give the host a legacy stream listener;
 both were corrected. Both compilers build the selected M1 and initial fixture.
-Remaining validation, mutation proof and final footprint confirmation are open.
+Final four image comparisons were repeated after the static_assert refactor and again
+passed with the same sections and identical symbol counts. Selected runtime code has
+not changed since those measurements.
+
+Final reason fixtures now contain eight cases, including an I/O failure racing shutdown.
+The converted transport throws at await_resume, returning its borrowed lease first.
+The fixture reuses this composition's test_credentials.hpp and compiled_chain/key helpers;
+a foreign TLS examples include was rejected by deps and removed. That initial deps run
+failed in 99 s; the focused dependency suite then passed ten tests in 0.398 s. Full deps
+rerun remains due. Limited web-host and web-app release/lint steps passed.
+
+Named GCC/Clang validation passed respectively: eight reason cases 0.1/0.1 s, carrier
+0.2/0.2 s, throwing refusal 1.1/2.1 s, prior diagnostics 0.4/0.4 s, M1 HTTPS 20.6/20.5 s,
+hello Linux 8.7/8.7 s, mDNS conflict 9.6/9.7 s. Separate positive-success oracle passed
+GCC 0.4 s: the actual M1 helper's eight HTTP plus eight verified HTTPS clients require
+eight completed handshakes, zero handshake failures/held slots and no error report.
+Its complete bounded fixture app log is retained, including on assertion failure.
+
+Closing mutation ledger: examples/web-app/tests/host_https_reason_mutations.json,
+--since main, indices 0-13, all fourteen killed; fourteen built, zero unbuilt/unchecked,
+three baseline oracles with zero failures. Indices 0/1 remove throw/false reports;
+2-8 change code, stopping, alert presence/value or origin; 9 changes the bound;
+10/11 remove output or nonblocking selection; 12 admits a throwing hook; 13 reports
+successful handshakes as errors. The first run killed thirteen but had an ambiguous
+entry 0; its full call anchor was corrected before the complete successful rerun with
+stable full-log oracles. Global spec check includes the staged new spec: 159 specs,
+5486 entries, zero problems. Sanitizers, remaining gates and native integration are due.

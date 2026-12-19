@@ -1,0 +1,100 @@
+[
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "\n          self.reports_.handshake_error(error.code(), stop.requested(), alert.has_value(),",
+    "to": "\n          if (false) self.reports_.handshake_error(error.code(), stop.requested(), alert.has_value(),",
+    "test": "host_https_reason_carrier",
+    "why": "a thrown handshake's first reason survives the real M1 failure carrier"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "if (!ok) {",
+    "to": "if (false) {",
+    "test": "host_https_reason_carrier",
+    "why": "a handshake returning cancellation false reports before cleanup"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "self.reports_.handshake_error(error.code(), stop.requested(), alert.has_value(),",
+    "to": "self.reports_.handshake_error(io::error::canceled, stop.requested(), alert.has_value(),",
+    "test": "host_https_reason_carrier",
+    "why": "a thrown transport error keeps its public code"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "self.reports_.handshake_error(error.code(), stop.requested(), alert.has_value(),",
+    "to": "self.reports_.handshake_error(error.code(), false, alert.has_value(),",
+    "test": "host_https_reason_carrier",
+    "why": "a transport failure racing shutdown keeps the stopping flag"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "io::error::canceled, stop.requested(), alert.has_value(),",
+    "to": "io::error::canceled, false, alert.has_value(),",
+    "test": "host_https_reason_carrier",
+    "why": "a false handshake outcome distinguishes local deadline from shutdown"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "self.reports_.handshake_error(error.code(), stop.requested(), alert.has_value(),",
+    "to": "self.reports_.handshake_error(error.code(), stop.requested(), false,",
+    "test": "host_https_reason_carrier",
+    "why": "known public peer and local alerts retain presence"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "alert ? static_cast<std::uint8_t>(*alert) : std::uint8_t{},\n                                        state.peer_failed());",
+    "to": "std::uint8_t{},\n                                        state.peer_failed());",
+    "test": "host_https_reason_carrier",
+    "why": "known public peer and local alerts retain their distinct values"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "\n                                        state.peer_failed());",
+    "to": "\n                                        false);",
+    "test": "host_https_reason_carrier",
+    "why": "a known peer alert retains its origin"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "\n                                        state.peer_failed());",
+    "to": "\n                                        true);",
+    "test": "host_https_reason_carrier",
+    "why": "a known locally generated alert is not reported as a peer alert"
+  },
+  {
+    "file": "examples/web-app/host_https_reports.hpp",
+    "from": "emitted == 8",
+    "to": "emitted == 9",
+    "test": "host_https_reason_carrier",
+    "why": "ten failed connections retain only the first eight reason lines"
+  },
+  {
+    "file": "examples/web-app/host_https_reports.hpp",
+    "from": "output.write({line, static_cast<unsigned>(size)});",
+    "to": "(void)line;",
+    "test": "host_https_reason_carrier",
+    "why": "the selected reporter actually writes reasons into the output carrier"
+  },
+  {
+    "file": "examples/web-app/host_https_reports.hpp",
+    "from": "vtr::log::linux_stderr::fd_out::never_blocking()",
+    "to": "vtr::log::linux_stderr::fd_out{}",
+    "test": "host_https_reason_carrier",
+    "why": "a blocking stderr pipe is reopened for nonblocking reason output"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "static_assert(noexcept(self.reports_.handshake_error",
+    "to": "static_assert(true || noexcept(self.reports_.handshake_error",
+    "test": "host_https_reason_throwing_refused",
+    "why": "the actual server instantiation rejects a throwing diagnostic hook"
+  },
+  {
+    "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+    "from": "if (!ok) {",
+    "to": "if (true) {",
+    "test": "host_https_reason_success",
+    "why": "successful actual M1 handshakes must not be reported as errors"
+  }
+]

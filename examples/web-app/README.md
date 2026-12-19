@@ -355,6 +355,9 @@ devices, firmware or KVM.
   `host_https_reports.hpp`: at most eight 192-byte reason lines through log-linux's
   nonblocking output, with no packet bodies or secrets. If a nonblocking output cannot
   be obtained, it drops diagnostics rather than wait for a reader.
+  `host_https_reason_success` runs the existing sixteen verified clients against the
+  actual Linux demo and requires eight handshakes, zero failures, zero held slots and no
+  error report. Mutations: `tests/host_https_reason_mutations.json`.
 - `host_https_diagnostics` (`tests/host_https_diagnostics_test.py`, five fixtures): forced
   TLS EOF phase reporting, bounded server and failed-client transcripts, and response
   stdout kept separate from verbose curl stderr, even beyond pipe capacity. The concurrent
