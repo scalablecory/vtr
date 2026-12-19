@@ -11,6 +11,18 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the ordinary interoperability peers self-review (2026-12-19): a bounded
+  prerequisite report taking a declared interpreter and peer list, printing the
+  selected executable paths, versions, import origins and required capabilities.
+  Reuse the existing explicit-executable probe request where appropriate; add this
+  when another provisioning task repeats the inspection.
+- [ ] From the ordinary interoperability peers self-review (2026-12-19): a retained
+  test-log summary taking preset and test names, reporting assertion totals, skips
+  and timings from complete logs without rerunning tests.
+- [ ] From the ordinary interoperability peers self-review (2026-12-19): when
+  extending the hashed-wheel installer, add a tiny offline wheel fixture proving
+  artifact rejection independently of host packages and network access.
+
 - [ ] From the 12d HTTPS-on-host self-review (2026-12-14), repeated after the
   cold-prerequisite review (2026-12-19) and moved up: `check.py test` identifies
   unlabelled script tests and their whole-tree fallback before compiling, requiring
