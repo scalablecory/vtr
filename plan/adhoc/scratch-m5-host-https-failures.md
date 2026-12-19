@@ -86,8 +86,8 @@ CTest output. All sixteen response checks remain; all owned children are reaped 
 finally block. Five pure Python fixtures force TLS failure, oversized diagnostics and
 failed stdout contracts. The new test's inspected GCC plan is zero build steps.
 Seven diagnostic mutations (indices 0 through 6) were killed with --since main in
-examples/web-app/tests/host_https_diagnostics_mutations.json; global spec check passed
-154 specs, 5450 entries. This verifies diagnostics only; no spontaneous failure or
+examples/web-app/tests/host_https_diagnostics_mutations.json; the final dependency
+check passed 155 specs, 5457 entries. This verifies diagnostics only; no spontaneous failure or
 runtime correction has been established, and all three original cases remain open.
 
 Diagnostic unit validation: registered host_https_diagnostics passes GCC, Clang and
@@ -101,3 +101,9 @@ measurements and full gates are not claimed for this diagnostics-only delivery.
 Main 0a9ea4e5 remains an ancestor. No decision record, copied implementation or shared
 registry/index changes; only the two composition READMEs and test registration changed.
 The original causal investigation and its broader verification obligations remain open.
+
+Final diagnostics-only dependency stage passes in 96 s: documentation, indexes, plan,
+decision and compliance case scans; 1208 tool tests (75.371 s); check-deps 120 libraries,
+zero errors. Existing tool ResourceWarnings and 21 held build-target labels remain in
+build/ci-logs/deps.log. Python lint, byte compilation and whitespace checks pass.
+No PLAN.md regeneration or changes were needed; no full outer/last-line run was launched.
