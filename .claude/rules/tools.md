@@ -22,6 +22,9 @@ a decision record (`CLAUDE.md`, "From scratch"). Mutation in general is
 - **Cache fixtures isolate one changed input.** Establish a clean baseline before each
   change; cover an earlier variant while the final variant stays unchanged, and resolve
   relative files in the declared working directory.
+- **Stage result tests reach the real caller.** Exercise a nonempty work result through
+  its caller's conversion, including success, failure and unfinished work. Metadata
+  selection and early-return fixtures do not prove the reporting adapter.
 - **Import a tool by path** in a `tools/tests/` test
   (`importlib.util.spec_from_file_location`) when its module name could clash with
   another tool's (`tools/run.py` and `tools/ci/run.py` both import as `run`).

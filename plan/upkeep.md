@@ -344,7 +344,9 @@ status was not used as main's progress.
       no partial extraction. Existing release and comment backlogs remain ratcheted.
 - [ ] Dependency self-tests emitted unclosed-file `ResourceWarning`s at
       `tools/check.py:1035`, `tools/tests/test_decisions.py:165` and
-      `tools/interim.py:85`. Fix the file lifetimes with their tool tests in a
+      `tools/interim.py:85`. The Tidy reporting self-review also exposes the
+      `Ledger` and `excerpt` readers in `tools/ci/run.py`; retain their persisted
+      ledger and diagnostic-log tests. Fix the file lifetimes with their tool tests in a
       separate tool item; the warnings do not change the audit's check outcomes.
 - [ ] Carry the existing 13h C7 note claiming none of the skills has run: the upkeep
       part is stale (the trend table records three passes); the board-skill portion

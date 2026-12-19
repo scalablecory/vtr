@@ -2021,3 +2021,10 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
       unchanged clean, failed analysis with diagnostics and log, and deadline work
       left retain their states and counts. Three added mutations restore the tuple
       crash, break the return shape and omit the compiler contract note; all are killed.
+- [ ] Repair the KVM DNS scenarios' limits check (2026-12-19): the outer run
+  passed 157 of 160 tests, but `hello_web_qemu_dns6`, `hello_web_qemu_dns6_late`
+  and `hello_web_qemu_dns4` failed with "TLS 962 KiB with HTTPS off". They boot
+  hello_web's HTTPS-enabled image without requesting HTTPS probes. Inspect whether
+  `check_limits_line` confuses the lab's requested probes with the image's selected
+  features; retain checks for actual TLS budget presence and absence, total memory,
+  connection counts and the three scenarios' DNS behavior.

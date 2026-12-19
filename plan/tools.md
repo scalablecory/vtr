@@ -11,6 +11,13 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the Tidy reporting self-review (2026-12-19), repeated after upkeep's
+  unsupported help probes: make `tools/ci/run.py --help` print usage without starting
+  stages, and reject unsupported options before choosing a default tier. Prove both
+  with fixtures that detect stage execution. Review the filename-oriented
+  `source_lint.py` and `size_check.py` help behavior too; today an unsupported help
+  flag is counted as a filename rather than explaining usage.
+
 - [ ] From the tidy target self-review (2026-12-19): a compact Tidy ownership
   explanation using the existing compile, Ninja and CTest metadata. Summarize
   profiles, all command variants, missing header graphs, contract owners and
