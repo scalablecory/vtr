@@ -23,6 +23,13 @@ spaces). Ticked items stay as the record.
   order and final GC selection, whole-archive ranges, wrap providers, archives,
   retained members, capacity symbols and sections. Extend this report rather than
   add a separate link-policy command. Symbol presence alone does not prove coverage.
+- [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
+  validation-batch, upkeep-after-diagnostics and upkeep-after-reasons audits and moved
+  up: a read-only upkeep count report by revision, with explicit units for ratcheted
+  files, individual findings, held components and proposed numbered decisions
+  (excluding the template). Accept ratchet paths and scan logs, preserve provenance,
+  and reject unfamiliar field shapes. Reuse existing ratchet reporting where suitable;
+  report data without modifying ratchets or accepting decisions.
 - [ ] From the ordinary interoperability peers self-review (2026-12-19), repeated
   by the host HTTPS diagnostics and reason reviews and moved up: a retained test-log
   summary taking preset/test names or an artifact ZIP and testcase, reporting provenance
@@ -35,12 +42,6 @@ spaces). Ticked items stay as the record.
   an old image label remained until a named build.ninja refresh; the subsequent
   plan correctly selected only the stress archive. Preserve the mode's promise
   to build and run no test targets.
-- [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
-  validation-batch and upkeep-after-diagnostics audits and moved up: a read-only
-  upkeep count report by revision, with explicit units for ratcheted files,
-  individual findings, held components and proposed numbered decisions (excluding
-  the template). Reuse existing ratchet reporting where suitable; report data
-  without modifying ratchets or accepting decisions.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19): compare required
   since-main mutation indices with completed per-entry results and report missing
   coverage before closeout. Retain expected survivors and distinguish unchecked

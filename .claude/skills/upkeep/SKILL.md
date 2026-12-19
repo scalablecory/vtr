@@ -19,6 +19,10 @@ counts, preserving each scanner's units. In a fresh worktree, configure linux-gc
 metadata before compliance: without its test manifest, missing-name findings are
 provisional and ctest names are not checked. This configure builds no targets.
 
+Persist the start and final-scan timestamps in the audit record. The worker reports
+its final record/commit-verification end and total elapsed time in the handoff; the
+lead appends those values during integration. Label later lead checks separately.
+
 Read the current dependency-stage composition before choosing separate scans.
 `ci.sh deps` already runs source checks (including size), decisions, indexes and
 document checks. Record those results once, with their log path and units; run a

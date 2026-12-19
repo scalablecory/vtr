@@ -88,3 +88,20 @@ item anchors were effective; they prevented isolated-cache and duplicated-gap cl
 
 Text-only review: no builds, tests, mutations, scans or push performed. Other
 worktrees preserved. No implementation recommendations were applied here.
+
+## Lead disposition (2026-12-19)
+
+Clarified the upkeep skill: persist start/final-scan times in the worker record;
+the lead appends the worker's reported final verification time and total during
+integration, labeling later lead checks separately. Promoted and extended the existing
+read-only count-report request; no new tool was implemented.
+
+Declined duplicate log/polling instructions: the worker brief already requires
+completion notices and bounded log reads rather than tail filtering. Explicit outer
+snapshot provenance, canonical carry items and the audit's behavior-preserving scope
+are already required by the upkeep skill and brief; no additional rule or deferral
+was introduced. Carried correctness work remains open.
+
+Before audit-worktree cleanup, the lead retained its dependency/release detail logs
+at `/tmp/vtr-m5-upkeep-reasons-ci-logs/`, byte-compared with the originals. The other
+named audit logs already reside outside that worktree.
