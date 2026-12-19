@@ -91,7 +91,9 @@ gives a cost over the tier. A flaky-test brief asks for the failed run's console
 transcript or saved log) and a deterministic reproduction, not a pass count. A CI
 bootstrap brief identifies the restored cache, state produced in this checkout,
 installed prerequisites of its full builds, and available failed cloud diagnostics;
-a warm local pass does not establish cold-job readiness. A footprint
+a warm local pass does not establish cold-job readiness. A diagnostics carrier
+must have an available retrieval interface for the complete payload; distinguish
+that API contract from an observed upload and download on a real run. A footprint
 check of a program without a feature names one that links the code it changes (`nm`
 first). A brief whose goal step sits behind library changes puts the goal in its own
 worker, or orders it first where it can stand alone. A "bytes gone" target names an image
