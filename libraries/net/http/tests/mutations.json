@@ -1,5 +1,61 @@
 [
  {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "finally:\n            if process.poll() is None:",
+  "to": "finally:\n            if False:",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "successful peer context exit must terminate and reap; oracle independently cleans up mutants"
+ },
+ {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "except subprocess.TimeoutExpired:\n                process.kill()\n                process.wait(timeout=1)",
+  "to": "except subprocess.TimeoutExpired:\n                process.wait(timeout=1)",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "a peer ignoring SIGTERM requires kill and terminal reap"
+ },
+ {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "if process.poll() is not None:",
+  "to": "if False:",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "startup exit must be diagnosed immediately rather than wait for readiness timeout"
+ },
+ {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "for name in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi'):",
+  "to": "for name in ():",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "fixture rejects inherited unowned distro temporary paths"
+ },
+ {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "listener.bind(('127.0.0.1', 0))",
+  "to": "listener.bind(('127.0.0.1', 18089))",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "simultaneously live peers cannot share the original fixed port"
+ },
+ {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "deadline = time.monotonic() + timeout\n            while True:",
+  "to": "time.sleep(0.5)\n            deadline = time.monotonic() + timeout\n            while False:",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "restoring the old fixed sleep misses delayed readiness and mistakes listening for serving"
+ },
+ {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "(error, log.read())",
+  "to": "(error, '')",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "startup failure must retain the actual peer diagnostic"
+ },
+ {
+  "file": "libraries/net/http/tests/pipeline_interop_test.py",
+  "from": "pass_fds=(listener.fileno(),)",
+  "to": "pass_fds=()",
+  "cmd": "python3 libraries/net/http/tests/nginx_peer_test.py",
+  "why": "the owned listener must survive exec for delayed and concurrent peers"
+ },
+ {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
   "from": "      if constexpr (awaited)",
   "to": "      if constexpr (false)",

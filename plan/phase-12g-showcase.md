@@ -2070,8 +2070,17 @@ An unqualified full-tier pass remains unproven while required invocations are he
     and restores no corpus cache. A fresh owned fetch ran locally: 478 stories,
     47142 decoded blocks, 50526 re-encoded; all eleven `http2_hpack_test` cases
     passed in 1.5 s.
-  - [ ] `http_pipeline_interop_exchange` reports client exit 2, connection refused
-    on port 18089. Reproduce peer readiness or failure from its complete logs.
+  - [x] `http_pipeline_interop_exchange` nginx startup reproduced as UID 1000 on
+    Ubuntu 24.04 nginx 1.24.0: exit 1, `mkdir() "/var/lib/nginx/body" failed
+    (13: Permission denied)`. All five HTTP temporary paths now use the owned prefix;
+    inherited ephemeral listeners remove port 18089 conflicts. `http_nginx_peer`
+    covers seven lifecycle fixtures, including delayed and fragmented readiness,
+    complete diagnostics and independently owned fixture cleanup.
+    Both pipeline variants and both server interop tests pass GCC and Clang with nginx
+    exercised (0.7 s pipeline, 2.9 s fixtures, 0.2 s server interop). A barrier forced
+    simultaneous actual nginx starts on distinct ports for both compiler variants;
+    every client retained all 60 request/response assertions and exit 0. Eight
+    lifecycle mutants in `http`'s `tests/mutations.json` were killed; deps passed in 97 s.
   - [x] Extracted NTPsec colocates a relative library link beside its wrapper and
     verifies the import. Ubuntu 24.04 packages `1.2.2+dfsg1-4build2` search there
     before an installed absolute multiarch path; an owned Ubuntu container ran
