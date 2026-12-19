@@ -2097,15 +2097,14 @@ An unqualified full-tier pass remains unproven while required invocations are he
   ordinary interoperability cases. Checks/Clang ran 1132 tests: 1124 passed,
   seven skips, the same one failure in 1266 s (CTest 127 s); artifact 17321665197
   retains its diagnostics. Neither job establishes a full-tier pass.
-  - [x] Repair compiler-contract ownership for the root-defined capacity fixture
+  - [x] Repaired compiler-contract ownership for the capacity fixture
     (2026-12-19): KVM jobs 155899243606 and 155901658603 in runs 50525223065
-    and 50525998561 stop before tests with `ValueError: compiler contract has no
-    component manifest owner: /home/runner/work/vtr/vtr`. The new
-    `throw_lifetime_capacity_refused` test is defined in root CMakeLists.txt,
-    while `tools/ci/tidy_contracts.py` requires its definer to own a manifest
-    component. Preserve the compiler-contract declaration and dependency-aware
-    currentness; prove root-defined registration works and unknown owners still
-    fail. This is a CI integration defect, not evidence of a failing runtime test.
+    and 50525998561 stopped before tests with `ValueError: compiler contract has no
+    component manifest owner: /home/runner/work/vtr/vtr`. Root CMakeLists.txt had
+    registered `throw_lifetime_capacity_refused`, while the contract collector
+    required a component definer. The registration now belongs to cxxabi, retaining
+    its source declaration, dependency currentness and unknown-owner rejection.
+    The observed failure was in CI collection, before runtime tests.
     Registration now belongs to cxxabi; the ABI-only source retains its freestanding
     fixture path so hosted tidy selection stays unchanged. Real `test_units` metadata
     collection passes on all five no-OS presets and fingerprints only cxxabi, core and
@@ -2117,6 +2116,8 @@ An unqualified full-tier pass remains unproven while required invocations are he
     Mutations: capacity_contract 0-1, ci_tidy 3-26, cxxabi 95, throw-trace 59/64 all
     killed, none invalid (the latter two specs selected with `--since main`). No runtime
     code or image flags changed; no footprint measurement or image runtime claim.
+    - [ ] Verify the pushed KVM CI job reaches its registered tests after this repair;
+      retain any independent runtime or prerequisite failure as separate evidence.
   - [ ] Provision native toolchains for changed-file lint (2026-12-19): lint job
     155899243731 in run 50525223065 passes changed-source host/KVM tidy but fails
     configuring qemu-cortex-m with CMAKE_CXX_COMPILER missing. Its workflow calls
