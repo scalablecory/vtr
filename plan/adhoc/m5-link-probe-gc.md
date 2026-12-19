@@ -56,6 +56,11 @@ it is not gate evidence. Explicit build-target labels now cover the new memory t
 the existing constrained_qemu mutation oracles. Fresh metadata plans confirmed named
 prerequisites before successful reruns. No unqualified build is part of passing evidence.
 
-The lead must remeasure showcase/readme_image with `measure --build --check` after merging this
-profile selection change. No hosted TLS/network investigation, outer tier, last line or
-optional scanner suite was run for this task.
+Merged-tree lead verification: `readme_image.py measure --build --check` rebuilt
+hello_web and hello_minimal in five steps (3.4 s); published README/showcase image
+measurements match, with no document drift. The four KVM probe checks passed again
+(no-GC 0.4 s, QEMU 1.4 s, state/unwind 0.1 s each), after a two-step named build
+(5.3 s). Single-core hello_web_qemu passed in 16.8 s and m1_uefi in 22.0 s after
+the named 41-step build (44.8 s), with explicit prerequisites inspected first.
+No hosted TLS/network investigation, outer tier, last line or optional scanner suite
+was run for this task.
