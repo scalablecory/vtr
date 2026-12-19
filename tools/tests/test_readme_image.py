@@ -523,7 +523,7 @@ class Measure(unittest.TestCase):
         self.assertGreater(sections['.text'], 0)
         self.assertIn('**1,234,567 bytes**, %s bytes of them code.'
                       % format(sections['.text'], ','), block)
-        self.assertIn(' are 0.3 MB.', block)
+        self.assertIn(' is 0.3 MB.', block)
         tcp, web = self.size_of('_ZN3vtr3tcp'), self.size_of('_ZN3vtr3web')
         self.assertGreater(tcp, 0)
         self.assertGreater(web, self.size_of('_ZN3vtr3web5serve'))

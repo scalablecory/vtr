@@ -449,9 +449,9 @@ def render(m, parts, date, compiled_by):
     """The generated block's Markdown."""
     s = m['sections']
     lines = [fill(
-        '`%s.efi` for x86-64 is **%s bytes**, %s bytes of them code. Its buffers and pools, '
-        'which take no space in the file, are %.1f MB. The file holds the code grouped by '
-        'role, then its data, its tables and its headers:'
+        '`%s.efi` for x86-64 is **%s bytes**, %s bytes of them code. Its zero-initialized '
+        'storage (`.bss`), which takes no space in the file, is %.1f MB. '
+        'The file holds the code grouped by role, then its data, its tables and its headers:'
         % (APP, format(m['file'], ','), format(s['.text'], ','), s['.bss'] / 1e6)),
         '', '| Part | Contents | Size |', '|---|---|---|']
     for p in parts:

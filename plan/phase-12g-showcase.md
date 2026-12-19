@@ -1942,9 +1942,13 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               and 280 trace bytes per 64-bit core in this fixture only; default
               capacity stays four. Unselected control sections remain exactly +0
               on x86-64, AArch64 and the single-core profile.
-        - [ ] Lead after merge: remeasure hello_web's actual image size and memory,
-              update `showcases/hello-web.md` and `README.md`, and explain storage
-              per configured core. Selected throw_causes control deltas in bytes
+        - [x] Lead remeasured hello_web after merge and updated the showcase/root
+              README: x86-64 image 1,437,184 bytes, `.bss` 581,669 bytes, actual
+              capture table 17,920 bytes (1,120 per configured core); minimal image
+              remains 337,408 bytes. `hello_web_memory` passes GCC and Clang and
+              reproduces the published per-request table. The showcase explains
+              the configured-core cost and the summary labels `.bss` accurately.
+              Selected throw_causes control deltas in bytes
               (text/rodata/data/bss): x86 +672/+400/+96/+16384;
               AArch64 +0/+400/+96/+8192; single-core +432/+240/+64/+0.
               This records the selected feature cost and the reserved showcase
@@ -2073,6 +2077,15 @@ An unqualified full-tier pass remains unproven while required invocations are he
     stage except this intermittent GCC case; named reruns alone do not replace
     the required merged-tree outer verification. Keep the push pending until
     required checks pass.
+- [ ] Restore the freestanding link probe's documented no-GC coverage (2026-12-19):
+  the generated `freestanding_link_probe` link command places the profile's
+  `--gc-sections` after its explicit `--no-gc-sections` and whole-archive options.
+  Clang 20/Lld 20 accepts an unused undefined reference with that order and rejects
+  it when no-GC is last (a linker-only `tools/probe.py` experiment, not executed).
+  Make the intended whole-library undefined-symbol check effective and prove it
+  rejects an unused missing reference. Account for optional capture/wrap contracts;
+  do not weaken the documented coverage to make the probe pass. Existing T2
+  footprint controls prove actual GC-enabled runtime consumers, not no-GC coverage.
 - [ ] Repair the remaining cold GitHub GCC prerequisites and failures
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
   ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded
@@ -2084,7 +2097,8 @@ An unqualified full-tier pass remains unproven while required invocations are he
   ordinary interoperability cases. Checks/Clang ran 1132 tests: 1124 passed,
   seven skips, the same one failure in 1266 s (CTest 127 s); artifact 17321665197
   retains its diagnostics. Neither job establishes a full-tier pass.
-  - [ ] Diagnose `hello_web_linux`'s cold GCC and Clang TLS EOF (2026-12-19): the test
+  - [ ] Diagnose intermittent host HTTPS handshake failures (2026-12-19):
+    `hello_web_linux`
     failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
     `200 {"id":1,"name":"serve"}` but receiving Python SSL
     `UNEXPECTED_EOF_WHILE_READING`. Pinned curl HTTP/1.1 and HTTP/2 GETs and
@@ -2094,6 +2108,18 @@ An unqualified full-tier pass remains unproven while required invocations are he
     with a retry or infer a TLS implementation cause from the EOF alone.
     Clang failed in 7.55 s on the same HTTPS path over `::1`, after all IPv4
     HTTP/HTTPS paths and the first IPv6 HTTPS GET `/` had passed.
+    Run 50516733969 at `b2e34965` instead fails only `m1_linux_sockets_https`
+    (3.67 s), concurrent curl index 13: `SSL_ERROR_SYSCALL`. Its eight HTTP and
+    eight HTTPS clients retain all response assertions; metrics show nine TLS
+    handshakes, one handshake failure, peak eight and zero refusals. Artifact
+    17321995751 retains the full output; `hello_web_linux` passed in that run.
+    Run 50517300611 at `2b02b0f1` passes GCC (1124 passed, seven skipped) but
+    Clang fails only `hello_web_mdns_linux_conflict` (7.12 s). Rename, resolution,
+    new-leaf verification and `GET /cert` passed, then the server logged the
+    client's alert 50 before Python's EOF. Artifact 17321639619 retains this
+    output; both other HTTPS cases passed. A local named M1 GCC run passed in
+    20.4 s without rebuilding. These passing runs do not close the intermittent
+    defect; establish causes in the actual compositions and retain diagnostics.
   - [x] Host setup installs NumPy and SciPy and verifies the discovered interpreter's
     import before proceeding. Local discovery selected `/usr/bin/python3.12`,
     NumPy 1.26.4; `audio_artifact_calibration` passed in 0.8 s.
@@ -2273,7 +2299,7 @@ An unqualified full-tier pass remains unproven while required invocations are he
     current. Post-review dependencies also passed in 111 s. The native events
     coverage is included in this outer run; its separate postmerge AArch64 run
     passed in 17.0 s.
-- [ ] Prepare Tidy's prerequisites in the cold GitHub checks job (2026-12-19):
+- [x] Prepared Tidy's prerequisites in the cold GitHub checks job (2026-12-19):
   `.github/workflows/ci.yml` runs only format, regenerate, deps, compliance and
   tidy in that job; it restores only ccache, and `setup-github.sh` there installs
   only host tools. The native compile databases are absent, and Clang's separate
@@ -2293,7 +2319,7 @@ An unqualified full-tier pass remains unproven while required invocations are he
     run. Installer and workflow fixtures pass; seven mutants are killed. The
     worker's full tool suite and dependencies passed before the package-only
     correction; the affected fixtures and mutations passed again afterward.
-  - [ ] Verify the new checks job in GitHub after the independent build-check
+  - [x] Verified the new checks job in GitHub after the independent build-check
     failure below is diagnosed. The existing
     [run at 1969d94f](https://github.com/scalablecory/vtr/actions/runs/50476767694)
     confirms the missing profiles and header; fixture/local metadata evidence is
@@ -2305,7 +2331,13 @@ An unqualified full-tier pass remains unproven while required invocations are he
     Run 50514331889 passes setup, format, regeneration, dependencies, compliance
     and native Tidy metadata preparation. Clang then fails only `hello_web_linux`
     with the TLS EOF recorded above; Tidy is skipped by the intended fail-fast
-    dependency. The cold Tidy stage itself still requires a successful run.
+    dependency. The later
+    [run at b2e34965](https://github.com/scalablecory/vtr/actions/runs/50516733969)
+    passes the complete checks job: format, regeneration, dependencies, compliance,
+    native metadata preparation, Clang (1132 run, 1125 passed, seven skipped,
+    1646 s), and cold Tidy (807 passed, 67 current compiler contracts, 709 s).
+    The separate GCC job still fails the intermittent M1 HTTPS case above;
+    this verifies cold prerequisite delivery, not an overall green workflow.
 - [x] Provision the pinned QEMU for the cold KVM job (2026-12-19): that run
   executed 163 tests, with 95 passing and 68 failing, including the freestanding
   exception probes. The job installs system QEMU through `--peers` and caches
