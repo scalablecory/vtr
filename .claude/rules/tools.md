@@ -19,6 +19,9 @@ a decision record (`CLAUDE.md`, "From scratch"). Mutation in general is
   writes, and a timeout's SIGKILL skips its restore. Pass every output path in a test. In
   a git fixture, give a deleted and an added file different content, or git reports a
   rename and hides the deletion.
+- **Cache fixtures isolate one changed input.** Establish a clean baseline before each
+  change; cover an earlier variant while the final variant stays unchanged, and resolve
+  relative files in the declared working directory.
 - **Import a tool by path** in a `tools/tests/` test
   (`importlib.util.spec_from_file_location`) when its module name could clash with
   another tool's (`tools/run.py` and `tools/ci/run.py` both import as `run`).

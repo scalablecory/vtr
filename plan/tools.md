@@ -11,6 +11,12 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the tidy target self-review (2026-12-19): a compact Tidy ownership
+  explanation using the existing compile, Ninja and CTest metadata. Summarize
+  profiles, all command variants, missing header graphs, contract owners and
+  current passed coverage, with exceptional sources listed. Reuse the new
+  helpers instead of repeating ad-hoc inventory commands or growing the runner.
+
 - [ ] From the minimal no-fetch self-review (2026-12-19): clarify alias accounting
   in `footprint.py diff --symbols`. Label totals as name-summed and distinguish
   them from section sizes or distinct-address code bytes: GCC's two constructor
