@@ -3,14 +3,14 @@
 # machine, which has these in place (CLAUDE.md, design/toolchains.md).
 #
 # usage: tools/ci/setup-github.sh [--peers] [--qemu11] [--cross]
-#   (always)  the host compilers, ninja, cmake, ccache, clang-format and clang-tidy
+#   (always)  host compilers, ninja, cmake, ccache, clang-format, clang-tidy and Valgrind
 #   --peers   QEMU x86-64 and OVMF, and the network peers the namespace tests run against
 #             (dnsmasq, udhcpd, Avahi, wrk, chrony, ntpsec, curl); /dev/kvm and
 #             unprivileged user namespaces opened
 #   --qemu11  the pinned QEMU 11.1.4 (decision 0049) built into ~/.local/opt by
 #             tools/qemu/build-qemu.sh (the workflow caches that directory), AAVMF, and
 #             the AArch64 cross compiler and qemu-user for linux-aarch64
-#   --cross   the Cortex-M and RV32 compilers: devkitARM copied out of devkitPro's image
+#   --cross   AArch64 headers plus Cortex-M and RV32 compilers: devkitARM from its image
 #             into /opt/devkitpro, xPack's riscv-none-elf-gcc into ~/.local/opt/xpack
 #             (checked against the sha256 its release publishes)
 set -eu
@@ -25,7 +25,8 @@ for a in "$@"; do
   esac
 done
 
-pkgs="g++-14 clang-20 lld-20 llvm-20 clang-format-20 clang-tidy-20 ninja-build cmake ccache"
+pkgs="g++-14 clang-20 lld-20 llvm-20 clang-format-20 clang-tidy-20 ninja-build cmake ccache valgrind"
+[ "$cross" = 1 ] && pkgs="$pkgs g++-aarch64-linux-gnu"
 [ "$peers" = 1 ] && pkgs="$pkgs qemu-system-x86 ovmf mtools dosfstools dnsmasq bind9-dnsutils \
   curl wget chrony udhcpd avahi-daemon avahi-utils wrk iproute2"
 [ "$qemu11" = 1 ] && pkgs="$pkgs qemu-efi-aarch64 g++-aarch64-linux-gnu qemu-user \

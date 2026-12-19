@@ -1,0 +1,9 @@
+[
+  {"file": ".github/workflows/ci.yml", "from": "      - run: python3 tools/ci/prepare-tidy.py", "to": "      - run: true", "why": "Cold checks need every native database", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"},
+  {"file": ".github/workflows/ci.yml", "from": "      - run: tools/ci.sh outer --only linux-clang --budget 13000", "to": "      - run: true", "why": "Contracts must execute in the checks checkout", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"},
+  {"file": ".github/workflows/ci.yml", "from": "      - run: tools/ci.sh outer --only linux-clang --budget 13000", "to": "      - run: tools/ci.sh outer --only linux-clang --budget 13000 || true", "why": "Failed contracts must stop dependent analysis", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"},
+  {"file": "tools/ci/prepare-tidy.py", "from": "check=True", "to": "check=False", "why": "Failed native metadata must stop dependent analysis", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"},
+  {"file": ".github/workflows/ci.yml", "from": "tools/ci/setup-github.sh --peers --cross", "to": "tools/ci/setup-github.sh", "why": "Cold job installs peers and cross prerequisites", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"},
+  {"file": "tools/ci/setup-github.sh", "from": "[ \"$cross\" = 1 ] && pkgs=\"$pkgs g++-aarch64-linux-gnu\"", "to": "[ \"$cross\" = 1 ] && pkgs=\"$pkgs\"", "why": "AArch64 metadata needs cross standard headers", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"},
+  {"file": "tools/ci/setup-github.sh", "from": "ninja-build cmake ccache valgrind", "to": "ninja-build cmake ccache", "why": "Full Clang coverage requires the Valgrind development header even without cross flags", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"}
+]
