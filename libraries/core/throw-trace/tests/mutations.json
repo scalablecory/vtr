@@ -97,8 +97,8 @@
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  s.held = record{object};",
-  "to": "  s.held = record{};",
+  "from": "  record captured{object};",
+  "to": "  record captured{};",
   "test": "throw_trace_test",
   "filter": "application's own throw",
   "why": "a record does not hold the thrown object, so no catch finds it"
@@ -108,7 +108,7 @@
   "from": "    if (copy.object == object)",
   "to": "    if (copy.object == object || copy.object != nullptr)",
   "test": "throw_trace_test",
-  "filter": "after a newer throw",
+  "filter": "four retained exceptions",
   "why": "find answers the newest record, not the caught exception's"
  },
  {
@@ -123,10 +123,9 @@
   "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "    if (s.held.object != object)\n      continue;",
   "to": "    if (s.held.object != object || true)\n      continue;",
-  "test": "throw_trace_test",
-  "filter": "make_exception_ptr",
-  "preset": "linux-gcc",
-  "why": "an exception made at a freed one's address is answered with the freed one's record (glibc reuses the address; ASan's quarantine does not, so linux-gcc)"
+  "test": "throw_lifetime_qemu",
+  "preset": "kvm-x86_64",
+  "why": "an image make_exception_ptr reuses a primary slot and incorrectly inherits the old record without allocation invalidation"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
@@ -146,26 +145,17 @@
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  const std::uint32_t oldest = newest > ring_size ? newest - ring_size : 0;",
-  "to": "  const std::uint32_t oldest = newest > ring_size + 100000 ? newest - ring_size : 0;",
-  "test": "throw_trace_test",
-  "filter": "overwritten by slots later throws",
-  "expect": "survives",
-  "why": "equivalent but for time: past the ring's size the walk revisits the same slots (n % slots) in the same order, so it finds the same record or none; the bound only stops the walk after one lap"
- },
- {
-  "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "    if (s.sequence.load(std::memory_order_relaxed) != before) {",
   "to": "    if (s.sequence.load(std::memory_order_relaxed) != before && false) {",
   "test": "throw_trace_test",
   "filter": "throw-trace",
   "expect": "survives",
-  "why": "a record rewritten while find copies it needs a throw on another core during the copy; the tests run on one thread"
+  "why": "defensive: image interruption during a record copy is not modeled; hosted accesses are synchronized by the shared lock"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  const std::uint32_t n = thrown.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]",
-  "to": "  const std::uint32_t n = thrown.load(std::memory_order_acquire); // claims ring[n]",
+  "from": "  thrown.fetch_add(1, std::memory_order_relaxed);",
+  "to": "  (void)thrown.load(std::memory_order_relaxed);",
   "test": "throw_trace_test",
   "filter": "every throw is counted",
   "why": "throws are not counted and all write one slot"

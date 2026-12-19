@@ -5,17 +5,18 @@
 // through hal/linux/throw-trace-linux) sends every `__cxa_throw` through this component's
 // `__wrap___cxa_throw`, which walks the throwing core's machine stack with
 // `_Unwind_Backtrace` (the toolchain's unwinder when hosted, libraries/core/unwind's in an
-// image) into a record in a fixed ring (no heap, no lock; hosted, one ring per thread),
-// then throws. Every throw is
-// recorded: a `vtr::raise`, an application's own `throw`, and the standard library's
+// image) into static bounded storage, then throws. Image records are indexed by primary
+// exception pool slot per core; hosted records share a synchronized table across threads.
+// Every throw is observed: a `vtr::raise`, an application's own `throw`, and the standard library's
 // (libstdc++.so's own calls of `__cxa_throw` bind to the program's interposed one).
 // A program that does not opt in has no wrap and none of this code; `vtr::raise` holds
 // nothing for it.
 //
 // A catch finds the record of the exception it holds with `find`, by the thrown object's
-// address: the newest record of that address, whose object a later allocation of an
-// exception at the same address has not replaced (the allocation wrap forgets the old
-// record). A program that calls `find` without the wrap does not link (the undefined
+// address. Records live until final exception release; hosted table exhaustion drops a
+// new trace and counts it rather than replacing a live record. The allocation wrap
+// clears reused storage, including never-thrown objects. A call without the capture
+// does not link (the undefined
 // `__real___cxa_allocate_exception`), so a forgotten opt-in is never a silent "no trace".
 //
 // Rethrow: `throw;`, `std::rethrow_exception` and a copy of a `std::exception_ptr` raise
@@ -44,11 +45,10 @@ namespace vtr::throw_trace {
 
 // The frames a record holds; a deeper stack keeps the innermost ones (record::truncated).
 inline constexpr std::size_t max_frames = 16;
-// The records in the ring: the newest `slots` throws. Decision 0096 item 9's exception
-// pool holds four exceptions per core at once, so four records cover every exception
-// alive on one core. Hosted, where any thread may throw, each thread has a ring of its
-// own (src/capture.cpp), so the newest `slots` throws are the calling thread's.
+// Ordinary images reserve one record per primary exception pool slot per core.
 inline constexpr std::size_t slots = 4;
+// Maximum simultaneously traced live exceptions in a hosted process, across threads.
+inline constexpr std::size_t hosted_slots = 16;
 
 // One throw: the object thrown, the return addresses of the stack that threw it, and the
 // coroutines awaiting the one it left (none when it left no vtr coroutine, or not yet).
@@ -64,20 +64,19 @@ struct record {
   std::uintptr_t awaiters[max_frames]{};
 };
 
-// The record of `thrown`'s throw: the newest whose object is thrown's most derived object.
-// std::nullopt when it was never thrown (`std::make_exception_ptr`), or its record was
-// overwritten by `slots` later throws. Called from a catch on the core that threw
-// (hosted: the thread that threw; an exception carried to another thread, as a
-// `std::exception_ptr`, is answered from that thread's ring: none, unless that thread
-// threw an object at the same address among its last `slots` throws, whose record then
-// answers).
+// A copy of the live exception's original trace, matched by its most derived address.
+// std::nullopt for a never-thrown object or hosted capture dropped on exhaustion.
+// Images retain cxxabi's core-local exception ownership; hosted exception_ptrs may move
+// between threads and outlive their producing thread. No allocation; does not throw.
 [[nodiscard]] std::optional<record> find(const std::exception& thrown) noexcept;
 
-// Throws seen since the program started (hosted: by the calling thread), and the records
-// a later throw overwrote while `find` copied them (it skipped them). Both wrap at 2^32.
+// Throws observed, interrupted image record copies skipped, and hosted traces dropped
+// on exhaustion. Hosted counters are per calling thread; image counters span cores.
+// All wrap independently at 2^32; wrapping does not affect lookup or lifetime.
 struct stats {
   std::uint32_t thrown = 0;
   std::uint32_t torn = 0;
+  std::uint32_t dropped = 0;
 };
 [[nodiscard]] stats counters() noexcept;
 

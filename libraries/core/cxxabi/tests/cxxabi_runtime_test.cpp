@@ -56,6 +56,34 @@ TEST_CASE("pool: four slots per core, then refused; an oversized object is refus
   CHECK_EQ(state.pool.in_use(), 3U);
 }
 
+TEST_CASE("pool: explicit five-slot storage preserves exhaustion and core-local release") {
+  static_assert(sizeof(core_state) == sizeof(basic_core_state<4>));
+  static_assert(sizeof(exception_pool) == sizeof(basic_exception_pool<4>));
+  basic_core_state<5> state;
+  state.core = 2;
+  void* objects[5]{};
+  destroyed = 0;
+  for (auto& object : objects) {
+    object = allocate_exception(state, 64);
+    REQUIRE(object != nullptr);
+    auto* entry = init_primary(object, &type_tag, &count_destroy);
+    CHECK(add_ref(state, entry) == ref_outcome::done);
+  }
+  CHECK_EQ(state.pool.in_use(), 5U);
+  CHECK(allocate_exception(state, 1) == nullptr);
+  CHECK(allocate_exception(state, 65) == nullptr);
+  basic_core_state<5> other;
+  CHECK(release(other, record_of(objects[0])) == ref_outcome::wrong_core);
+  CHECK_EQ(destroyed, 0);
+  for (auto* object : objects)
+    CHECK(release(state, record_of(object)) == ref_outcome::done);
+  CHECK_EQ(destroyed, 5);
+  CHECK_EQ(state.pool.in_use(), 0U);
+  void* reused = allocate_exception(state, 1);
+  CHECK(reused == objects[0]);
+  free_exception(state, reused);
+}
+
 TEST_CASE("pool: a slot is zeroed when taken, and records its core") {
   core_state state;
   state.core = 3;

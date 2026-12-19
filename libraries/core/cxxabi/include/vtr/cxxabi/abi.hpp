@@ -74,6 +74,10 @@ namespace vtr::cxxabi {
 // The running core's exception state (the platform's `vtr_cpu_index()` picks it when the
 // toolchain builds more than one core, VTR_ALLOC_MAX_CPUS).
 core_state& this_core_state() noexcept;
+// Explicit static runtime compositions encode capacity in the accessor's symbol.
+// Only capacities supplied by the selected runtime archive are linkable.
+template <std::size_t Capacity>
+basic_core_state<Capacity>& configured_core_state() noexcept;
 // A native exception's unwind cleanup (the header's `cleanup`): a foreign runtime that
 // caught it lets it go (Itanium 2.4.2); any other reason terminates.
 void native_cleanup(unwind::reason why, unwind::exception_header* header) noexcept;

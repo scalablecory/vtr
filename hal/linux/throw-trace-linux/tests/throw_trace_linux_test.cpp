@@ -174,3 +174,42 @@ TEST_CASE("throw-trace-linux: bad_alloc thrown inside libstdc++.so is caught wit
   }
   CHECK(caught);
 }
+
+TEST_CASE("throw-trace-linux: retained trace crosses thread exit and final release") {
+  std::exception_ptr held;
+  vtr::throw_trace::record original;
+  std::thread producer([&] {
+    try {
+      throw_runtime_error_fn(17);
+    } catch (const std::exception& e) {
+      held = std::current_exception();
+      const auto r = vtr::throw_trace::find(e);
+      REQUIRE(r.has_value());
+      original = *r;
+    }
+  });
+  producer.join();
+  REQUIRE(held != nullptr);
+  std::thread consumer([&] {
+    for (int i = 0; i < 8; ++i) {
+      try {
+        throw_runtime_error_fn(i);
+      } catch (const std::exception& e) {
+        CHECK(vtr::throw_trace::find(e).has_value());
+      }
+    }
+    try {
+      std::rethrow_exception(held);
+    } catch (const std::exception& e) {
+      const auto r = vtr::throw_trace::find(e);
+      REQUIRE(r.has_value());
+      CHECK_EQ(r->object, original.object);
+      CHECK_EQ(r->count, original.count);
+      for (std::size_t i = 0; i < r->count; ++i)
+        CHECK_EQ(r->frames[i], original.frames[i]);
+    }
+    held = nullptr;
+  });
+  consumer.join();
+  CHECK(held == nullptr);
+}

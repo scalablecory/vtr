@@ -1,4 +1,5 @@
 // throw-trace: what a throw records, which record a catch finds, and when it finds none.
+#include <array>
 #include <cstdint>
 #include <exception>
 #include <stdexcept>
@@ -34,6 +35,25 @@ struct plain_error : std::exception {
 };
 [[gnu::noinline]] void throw_plain() { throw plain_error{}; }
 void (*volatile throw_plain_fn)() = throw_plain;
+
+// Only the final exception object's destructor runs the reentrant scenario.
+struct reentrant_error : std::exception {
+  static inline const reentrant_error* target = nullptr;
+  static inline int destroyed = 0;
+  static inline bool traced = false;
+  ~reentrant_error() noexcept override {
+    if (this != target)
+      return;
+    ++destroyed;
+    try {
+      throw_plain_fn();
+    } catch (const std::exception& e) {
+      traced = trace::find(e).has_value();
+    }
+  }
+};
+[[gnu::noinline]] void throw_reentrant() { throw reentrant_error{}; }
+void (*volatile throw_reentrant_fn)() = throw_reentrant;
 
 // The standard library's own throw: std::out_of_range from inside vector::at.
 [[gnu::noinline]] int call_at(const std::vector<int>& v) {
@@ -243,7 +263,7 @@ TEST_CASE("throw-trace: an exception made by make_exception_ptr was never thrown
   }
 }
 
-TEST_CASE("throw-trace: a record overwritten by slots later throws is not found") {
+TEST_CASE("throw-trace: a live record survives later throws") {
   try {
     outer_fn();
   } catch (const vtr::state_conflict& first) {
@@ -253,8 +273,124 @@ TEST_CASE("throw-trace: a record overwritten by slots later throws is not found"
       } catch (const std::exception&) {
       }
     }
-    CHECK(!trace::find(first).has_value());
+    CHECK(trace::find(first).has_value());
   }
+}
+
+TEST_CASE("throw-trace: four retained exceptions survive eight later throws") {
+  std::array<std::exception_ptr, 4> held;
+  std::array<trace::record, 4> original;
+  for (std::size_t i = 0; i < held.size(); ++i) {
+    try {
+      outer_fn();
+    } catch (const std::exception& e) {
+      held[i] = std::current_exception();
+      const auto r = trace::find(e);
+      REQUIRE(r.has_value());
+      original[i] = *r;
+    }
+  }
+  for (int i = 0; i < 8; ++i) {
+    try {
+      throw_plain_fn();
+    } catch (const std::exception& e) {
+      CHECK(trace::find(e).has_value());
+    }
+  }
+  for (std::size_t i = 0; i < held.size(); ++i) {
+    try {
+      rethrow_held_fn(held[i]);
+    } catch (const std::exception& e) {
+      const auto r = trace::find(e);
+      REQUIRE(r.has_value());
+      CHECK_EQ(r->object, original[i].object);
+      CHECK_EQ(r->count, original[i].count);
+      for (std::size_t frame = 0; frame < r->count; ++frame)
+        CHECK_EQ(r->frames[frame], original[i].frames[frame]);
+    }
+  }
+}
+
+TEST_CASE("throw-trace: bounded exhaustion drops traces and release restores capacity") {
+  std::array<std::exception_ptr, trace::hosted_slots> held;
+  for (auto& ptr : held) {
+    try {
+      throw_plain_fn();
+    } catch (const std::exception& e) {
+      ptr = std::current_exception();
+      REQUIRE(trace::find(e).has_value());
+    }
+  }
+  const auto before = trace::counters().dropped;
+  std::exception_ptr untraced;
+  try {
+    outer_fn();
+  } catch (const std::exception& e) {
+    CHECK(!trace::find(e).has_value());
+    untraced = std::current_exception();
+  }
+  CHECK_EQ(trace::counters().dropped, before + 1);
+  held = {};
+  try {
+    throw_plain_fn();
+  } catch (const std::exception& e) {
+    CHECK(trace::find(e).has_value());
+  }
+  try {
+    rethrow_held_fn(untraced);
+  } catch (const std::exception& e) {
+    CHECK(!trace::find(e).has_value());
+  }
+  CHECK_EQ(trace::counters().dropped, before + 1);
+}
+
+TEST_CASE("throw-trace: null destructors release their table entries") {
+  std::array<std::exception_ptr, trace::hosted_slots> held;
+  for (auto& ptr : held) {
+    try {
+      // An int's ABI throw has a null destructor.
+      void (*volatile raise_int)() = +[] { throw 7; };
+      raise_int();
+    } catch (int) {
+      ptr = std::current_exception();
+    }
+  }
+  const auto before = trace::counters().dropped;
+  held = {};
+  for (auto& ptr : held) {
+    try {
+      throw_plain_fn();
+    } catch (const std::exception& e) {
+      ptr = std::current_exception();
+      CHECK(trace::find(e).has_value());
+    }
+  }
+  CHECK_EQ(trace::counters().dropped, before);
+}
+
+TEST_CASE("throw-trace: final original destructor may throw and catch reentrantly") {
+  std::array<std::exception_ptr, trace::hosted_slots> held;
+  reentrant_error::destroyed = 0;
+  reentrant_error::traced = false;
+  for (std::size_t i = 0; i < held.size(); ++i) {
+    try {
+      if (i == 0)
+        throw_reentrant_fn();
+      throw_plain_fn();
+    } catch (const reentrant_error& e) {
+      reentrant_error::target = &e;
+      held[i] = std::current_exception();
+    } catch (const std::exception&) {
+      held[i] = std::current_exception();
+    }
+  }
+  const auto before = trace::counters().dropped;
+  CHECK_EQ(reentrant_error::destroyed, 0);
+  held[0] = nullptr; // table was full: destructor's throw needs this entry released first
+  CHECK_EQ(reentrant_error::destroyed, 1);
+  CHECK(reentrant_error::traced);
+  CHECK_EQ(trace::counters().dropped, before);
+  reentrant_error::target = nullptr;
 }
 
 TEST_CASE("throw-trace: every throw is counted") {

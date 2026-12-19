@@ -9,7 +9,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # calls find() links none of it.
 # src/awaited.cpp is the wrap of coro's boundary (decision 0107 item 3): an archive member
 # of its own, taken only by a program with the capture whose coroutines reach it.
-vtr_library(NAME throw-trace KIND portable DEPS coro
+set(trace_runtime_dep "")
+if(VTR_FREESTANDING)
+  set(trace_runtime_dep cxxabi)
+endif()
+vtr_library(NAME throw-trace KIND portable DEPS coro ${trace_runtime_dep}
   SOURCES src/capture.cpp src/names.cpp src/awaited.cpp src/causes.cpp)
 
 # The opt-in: a program linked with it sends every __cxa_throw through the capture. An

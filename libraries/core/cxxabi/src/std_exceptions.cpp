@@ -12,7 +12,7 @@
 #include <typeinfo>
 
 #include <vtr/core/panic.hpp>
-#include <vtr/cxxabi/abi.hpp>
+#include <vtr/cxxabi/detail/active_state.hpp>
 
 namespace std {
 
@@ -35,9 +35,9 @@ bad_typeid::~bad_typeid() noexcept = default;
 const char* bad_typeid::what() const noexcept { return "std::bad_typeid"; }
 
 int uncaught_exceptions() noexcept {
-  return static_cast<int>(vtr::cxxabi::this_core_state().uncaught);
+  return static_cast<int>(vtr::cxxabi::active_core_state().uncaught);
 }
-bool uncaught_exception() noexcept { return vtr::cxxabi::this_core_state().uncaught != 0; }
+bool uncaught_exception() noexcept { return vtr::cxxabi::active_core_state().uncaught != 0; }
 
 namespace __exception_ptr {
 
@@ -47,7 +47,7 @@ exception_ptr::exception_ptr(void* object) noexcept : _M_exception_object(object
 
 void exception_ptr::_M_addref() noexcept {
   if (_M_exception_object != nullptr &&
-      vtr::cxxabi::add_ref(vtr::cxxabi::this_core_state(),
+      vtr::cxxabi::add_ref(vtr::cxxabi::active_core_state(),
                            vtr::cxxabi::record_of(_M_exception_object)) ==
           vtr::cxxabi::ref_outcome::wrong_core) {
     vtr::panic("an exception_ptr copied on another core");
@@ -56,7 +56,7 @@ void exception_ptr::_M_addref() noexcept {
 
 void exception_ptr::_M_release() noexcept {
   if (_M_exception_object != nullptr &&
-      vtr::cxxabi::release(vtr::cxxabi::this_core_state(),
+      vtr::cxxabi::release(vtr::cxxabi::active_core_state(),
                            vtr::cxxabi::record_of(_M_exception_object)) ==
           vtr::cxxabi::ref_outcome::wrong_core) {
     vtr::panic("an exception_ptr released on another core");
@@ -75,14 +75,14 @@ const std::type_info* exception_ptr::__cxa_exception_type() const noexcept {
 } // namespace __exception_ptr
 
 exception_ptr current_exception() noexcept {
-  vtr::cxxabi::record* r = vtr::cxxabi::current(vtr::cxxabi::this_core_state());
+  vtr::cxxabi::record* r = vtr::cxxabi::current(vtr::cxxabi::active_core_state());
   return r == nullptr ? exception_ptr() : exception_ptr(vtr::cxxabi::object_of(r));
 }
 
 // Throws the exception `ptr` holds again through a dependent record, so each throw has
 // its own unwind header while the object is shared (Itanium 2.4.3's dependent exception).
 void rethrow_exception(exception_ptr ptr) {
-  vtr::cxxabi::core_state& state = vtr::cxxabi::this_core_state();
+  vtr::cxxabi::active_state& state = vtr::cxxabi::active_core_state();
   void* object = ptr._M_get();
   if (object == nullptr) {
     vtr::panic("std::rethrow_exception of a null exception_ptr");

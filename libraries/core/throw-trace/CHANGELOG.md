@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Trace storage follows live exceptions: images index primary slots per core; Linux
+  shares a bounded synchronized table across threads and releases entries through a
+  destructor trampoline preserving the original destructor. Exhaustion counts dropped
+  traces instead of overwriting live records. Never-thrown objects remain untraced.
+
 - `cause_of` (`vtr/throw_trace/causes.hpp`, decision 0107 item 8): an exception's cause in
   a `std::throw_with_nested` nest, each found with its own record; `made_around`, the
   class a nest was made around.

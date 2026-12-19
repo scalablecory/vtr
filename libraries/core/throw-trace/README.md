@@ -1,6 +1,6 @@
 # throw-trace
 
-Status: experimental (0.1.0). Decisions 0105 and 0107 (items 1 to 3, 7, 8 and 10).
+Status: experimental (0.1.0). Decisions 0105 and 0107 (items 1 to 3, 6 to 8 and 10).
 
 Names: target `vtr::throw-trace` (and the opt-in `vtr::throw-trace-capture`), include
 `<vtr/throw_trace/...>`, namespace `vtr::throw_trace`.
@@ -19,7 +19,8 @@ error page, decision 0105).
   earlier one was forgets the earlier record.
 - Rethrows (`throw;`, `std::rethrow_exception`, a copied `std::exception_ptr`) show the
   original throw; an exception never thrown (`std::make_exception_ptr`) shows none.
-- A fixed ring of records: no heap, no lock; a record being overwritten is skipped.
+- Records follow exception lifetime: per-primary-pool-slot storage in images, and a
+  bounded shared table on Linux. Later throws cannot overwrite a live record.
 - The awaited part (decision 0107 items 1 to 3): when the exception first leaves a vtr
   coroutine's body, the coroutines awaiting it, outward, each by the function that names
   it (its destroy function), up to sixteen.
@@ -65,7 +66,7 @@ Footprint gate: `throw-trace_footprint`.
 
 ## Files
 - `include/vtr/throw_trace/trace.hpp`: the record, its limits, `find` and the counters.
-- `src/capture.cpp`: `__wrap___cxa_throw`, `__wrap___cxa_allocate_exception`, the ring
+- `src/capture.cpp`: `__wrap___cxa_throw`, `__wrap___cxa_allocate_exception`, the storage
   and `find`; `detail::attach_awaited`, the awaited part's writer.
 - `include/vtr/throw_trace/detail/attach.hpp`: `attach_awaited`'s declaration, between
   capture.cpp and awaited.cpp.
@@ -82,10 +83,15 @@ Footprint gate: `throw-trace_footprint`.
   and the runtime's `std::nested_exception`).
 
 ## Ownership, cancellation, allocation
-The ring is static (four records of sixteen return addresses and sixteen awaited
-frames, about 1,100 bytes on a 64-bit target), written by the throwing core and read by
-a catch. Nothing allocates. `find`
-returns a copy. `cause_of` reaches a cause by rethrowing it: the C++ runtime takes one
+Storage is static: images have one record per exception slot per configured core;
+Linux has `hosted_slots` (16) entries shared by all threads, protected by a lock.
+Nothing allocates of its own. Backtrace and awaited walks happen outside the lock.
+The hosted throw installs a destructor trampoline only when a free entry exists;
+final release removes it before invoking the original destructor outside the lock.
+Null destructors and destructors that themselves throw and catch are supported.
+`find` returns a synchronized copy, including when an exception_ptr crosses threads
+or outlives the thread that threw it. `cause_of` reaches a cause by rethrowing it:
+the C++ runtime takes one
 more exception (in an image, a pool slot) until it returns, and a full pool panics there.
 The cause it returns is the nest's own object, valid while the outer exception lives.
 
@@ -93,29 +99,29 @@ The cause it returns is the nest's own object, valid while the outer exception l
 Nothing throws of its own: `find` and the allocation wrap are `noexcept`; the throw wrap
 throws what it was given. A stack the unwinder cannot walk past a frame ends the trace
 there (fewer frames, not an error). `find` answers `std::nullopt` for an exception never
-thrown or whose record is gone.
+thrown, or whose hosted capture was dropped because the table was full.
 
 ## Limits and frames
 - `max_frames` (16) per record; a deeper stack keeps the innermost and sets `truncated`;
   a longer chain of awaiting coroutines likewise, `awaited_truncated`.
-- `slots` (4) records: the exception pool's four per core (decision 0096 item 9). A fifth
-  throw before a catch overwrites the oldest, caught ones included.
-- The counters are 32-bit and wrap; at the wrap `find` looks at fewer records once.
+- `slots` (4) records per core in ordinary images: the exception pool's four per core
+  (decision 0096 item 9). A test-only typed five-slot runtime provisions the lifetime
+  stress image; it does not change ordinary images.
+- Linux admits at most `hosted_slots` live traced exceptions across all threads.
+  Further throws keep their original destructor and have no trace; `stats::dropped`
+  counts these throws. Releasing a traced exception restores admission capacity.
+- Counters are 32-bit and wrap independently of record identity and lookup. Hosted
+  counters remain per calling thread; image counters count all cores.
 
 ## Known hazards
-- In an image, several cores throwing at once share the ring (13j's T5 makes it per
-  core): a record another core overwrites while `find` copies it is skipped (counted as
-  torn), so a catch may find none; two cores writing one slot at once (more than `slots`
-  throws in flight) may leave it mixed. Hosted, each thread has its own ring.
-- Hosted, `find` on a thread that did not throw the exception (one carried over as a
-  `std::exception_ptr`) answers from its own ring: none, or the record of an object that
-  thread threw at the same address among its last `slots` throws (the allocation wrap
-  forgets records only in the allocating thread's ring).
+- Image exception references stay on their throwing core, as cxxabi requires. Storage
+  is per configured core, so a selected multicore profile reserves records for every
+  configured core even before it starts them.
 - A coroutine's machine frames are the resume path, not who awaited it; the awaited part
   says who did, but only once the exception leaves a coroutine's body: one caught in the
   coroutine that threw it has none (the full tier, 0107 item 4, is not built).
-- A record's awaited part is written at the first boundary the exception crosses; a
-  record overwritten by four later throws before then gets none.
+- A record's awaited part is written at the first boundary the exception crosses;
+  hosted table exhaustion can leave the exception without a record.
 - `made_around` knows libstdc++'s nest type by its mangled name
   (`St17_Nested_exceptionI`); another standard library's nest is named as it is.
 - On Linux, a C++ runtime that binds its own throws inside the library (built with
@@ -133,12 +139,14 @@ thrown or whose record is gone.
   README).
 
 ## Verification
-- `throw_trace_test` (12 cases): a raise through two named functions, an application's
+- `throw_trace_test` (16 cases): a raise through two named functions, an application's
   own throw, `std::vector::at`'s throw from the standard library, a catch of a base at
   another address, truncation at 16, `throw;` and a copied `exception_ptr` rethrown (the
   original throw's trace), a caught exception replaced by another (the replacement's), a
   newer throw caught inside a catch, `make_exception_ptr` (none, at a reused address), a
-  record overwritten, the counter. linux-gcc, linux-clang (optimized), linux-asan; on
+  retained record, four exceptions across eight later throws, bounded exhaustion and
+  restored capacity, null destructors, a reentrant original destructor, the counter.
+  linux-gcc, linux-clang (optimized), linux-asan; on
   Linux the standard library's throw is libstdc++.so's own, reached by interposition.
 - `throw_trace_awaited_test` (5 cases): the chain from three awaits deep, innermost first;
   a `when_all` child's through the runner to the awaiting task; none for a throw caught
@@ -154,6 +162,11 @@ thrown or whose record is gone.
   prints three traces, each level named by its class, the nest holding three pool slots
   and none after: kvm-x86_64,
   qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m.
+- `throw_lifetime_qemu` (`tests/freestanding/throw_lifetime.cpp`) retains four primaries
+  across eight more throws, compares every original frame, checks dependent-to-primary
+  slot identity, exact five/four/zero pool occupancy, and never-thrown absence on all
+  five profiles. Only this image selects the typed five-slot runtime and capture.
+  `throw_lifetime_capacity_refused` checks a mismatched six-slot accessor cannot link.
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
 - `throw_trace_names_test` (13 cases) on the table `trace_names.py --fixture` writes:

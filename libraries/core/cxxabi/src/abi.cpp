@@ -7,7 +7,7 @@
 #include <typeinfo>
 
 #include <vtr/core/panic.hpp>
-#include <vtr/cxxabi/abi.hpp>
+#include <vtr/cxxabi/detail/active_state.hpp>
 
 #ifndef VTR_ALLOC_MAX_CPUS
 #define VTR_ALLOC_MAX_CPUS 1
@@ -28,11 +28,16 @@ constexpr std::size_t max_cores = VTR_ALLOC_MAX_CPUS;
 
 // All zero, so the array costs no image bytes (.bss): each state's `core` is set by its
 // own core when it first asks for it, below.
-constinit std::array<core_state, max_cores> states{};
+constinit std::array<active_state, max_cores> states{};
 
 } // namespace
 
+#if defined(VTR_CXXABI_STRESS)
+template <>
+basic_core_state<5>& configured_core_state<5>() noexcept {
+#else
 core_state& this_core_state() noexcept {
+#endif
 #if VTR_ALLOC_MAX_CPUS > 1
   const unsigned core = vtr_cpu_index();
   VTR_ASSERT(core < max_cores);
@@ -47,7 +52,7 @@ void native_cleanup(unwind::reason why, unwind::exception_header* header) noexce
   if (why != unwind::reason::foreign_exception_caught) {
     std::terminate();
   }
-  core_state& state = this_core_state();
+  active_state& state = active_core_state();
   record* r = record_of(header);
   if (r->primary != nullptr) {
     record* primary = r->primary;
@@ -59,7 +64,7 @@ void native_cleanup(unwind::reason why, unwind::exception_header* header) noexce
   }
 }
 
-void unhandled(core_state& state, unwind::exception_header* header) noexcept {
+void unhandled(active_state& state, unwind::exception_header* header) noexcept {
   (void)begin_catch(state, header);
   std::terminate();
 }
@@ -68,14 +73,14 @@ void unhandled(core_state& state, unwind::exception_header* header) noexcept {
 
 namespace __cxxabiv1 {
 
-using vtr::cxxabi::core_state;
-using vtr::cxxabi::this_core_state;
+using vtr::cxxabi::active_core_state;
+using vtr::cxxabi::active_state;
 using vtr::unwind::exception_header;
 
 extern "C" {
 
 void* __cxa_allocate_exception(std::size_t size) noexcept {
-  void* object = vtr::cxxabi::allocate_exception(this_core_state(), size);
+  void* object = vtr::cxxabi::allocate_exception(active_core_state(), size);
   if (object == nullptr) {
     vtr::panic(size > vtr::cxxabi::object_capacity ? "exception object larger than a pool slot"
                                                    : "exception pool exhausted");
@@ -84,7 +89,7 @@ void* __cxa_allocate_exception(std::size_t size) noexcept {
 }
 
 void __cxa_free_exception(void* object) noexcept {
-  vtr::cxxabi::free_exception(this_core_state(), object);
+  vtr::cxxabi::free_exception(active_core_state(), object);
 }
 
 __cxa_refcounted_exception* __cxa_init_primary_exception(void* object, std::type_info* type,
@@ -94,7 +99,7 @@ __cxa_refcounted_exception* __cxa_init_primary_exception(void* object, std::type
 }
 
 void __cxa_throw(void* object, std::type_info* type, void (*destroy)(void*)) {
-  core_state& state = this_core_state();
+  active_state& state = active_core_state();
   exception_header* header =
       vtr::cxxabi::prepare_throw(state, object, type, destroy, &vtr::cxxabi::native_cleanup);
   (void)_Unwind_RaiseException(header);
@@ -111,17 +116,17 @@ void* __cxa_begin_catch(void* header) noexcept {
   _Unwind_Complete(static_cast<exception_header*>(header)); // the propagation ended (7.3)
 #endif
   const std::optional<void*> object =
-      vtr::cxxabi::begin_catch(this_core_state(), static_cast<exception_header*>(header));
+      vtr::cxxabi::begin_catch(active_core_state(), static_cast<exception_header*>(header));
   if (!object.has_value()) {
     vtr::panic("caught-exception stack full");
   }
   return *object;
 }
 
-void __cxa_end_catch() { vtr::cxxabi::end_catch(this_core_state()); }
+void __cxa_end_catch() { vtr::cxxabi::end_catch(active_core_state()); }
 
 void __cxa_rethrow() {
-  core_state& state = this_core_state();
+  active_state& state = active_core_state();
   exception_header* header = vtr::cxxabi::prepare_rethrow(state);
   if (header == nullptr) {
     std::terminate(); // `throw;` with nothing caught ([except.throw]/9)
@@ -131,15 +136,15 @@ void __cxa_rethrow() {
 }
 
 std::type_info* __cxa_current_exception_type() noexcept {
-  const vtr::cxxabi::record* r = vtr::cxxabi::current(this_core_state());
+  const vtr::cxxabi::record* r = vtr::cxxabi::current(active_core_state());
   return r == nullptr ? nullptr : static_cast<std::type_info*>(const_cast<void*>(r->type));
 }
 
-unsigned int __cxa_uncaught_exceptions() noexcept { return this_core_state().uncaught; }
+unsigned int __cxa_uncaught_exceptions() noexcept { return active_core_state().uncaught; }
 
 void __cxa_call_terminate(void* header) noexcept {
   if (header != nullptr) {
-    (void)vtr::cxxabi::begin_catch(this_core_state(), static_cast<exception_header*>(header));
+    (void)vtr::cxxabi::begin_catch(active_core_state(), static_cast<exception_header*>(header));
   }
   std::terminate();
 }
