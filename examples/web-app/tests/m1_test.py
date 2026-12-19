@@ -106,7 +106,7 @@ def make_credentials(work):
 
 
 def curl_https(addr, ca, path='/'):
-    return ['curl', '-sS', '--max-time', '10', '--tlsv1.3', '--cacert', ca,
+    return ['curl', '-sS', '--verbose', '--max-time', '10', '--tlsv1.3', '--cacert', ca,
             '--resolve', '%s.local:443:%s' % (NAME, addr), 'https://%s.local%s' % (NAME, path)]
 
 
@@ -120,6 +120,35 @@ def get_https(addr, ca):
     return int(m.group(1)), r.stdout
 
 
+def check_https_clients(addr, ca):
+    """Both ports at once: eight curls each, keeping verbose stderr off response stdout."""
+    commands = [['curl', '-sS', '--max-time', '20', 'http://%s/' % addr] for _ in range(8)]
+    commands += [curl_https(addr, ca) for _ in range(8)]
+    procs = []
+    with tempfile.TemporaryDirectory(prefix='vtr-m1-curl-') as directory:
+        try:
+            for i, command in enumerate(commands):
+                # A file cannot block a child when earlier clients are still awaited.
+                with open(os.path.join(directory, str(i)), 'w') as diagnostic:
+                    procs.append(subprocess.Popen(command, stdout=subprocess.PIPE,
+                                                  stderr=diagnostic, text=True))
+            for i, p in enumerate(procs):
+                out = p.communicate(timeout=30)[0]
+                if p.returncode != 0 or 'Hello from vtr!' not in out:
+                    with open(os.path.join(directory, str(i)), 'rb') as diagnostic:
+                        diagnostic.seek(0, os.SEEK_END)
+                        diagnostic.seek(max(0, diagnostic.tell() - 4000))
+                        trace = diagnostic.read().decode('utf-8', 'replace')
+                    raise RuntimeError('concurrent %s curl %d failed: response %r\n'
+                                       '--- client stderr (last 4000 bytes) ---\n%s'
+                                       % ('HTTP' if i < 8 else 'HTTPS', i, out[:200], trace))
+        finally:
+            for p in procs:
+                if p.poll() is None:
+                    p.kill()
+                p.communicate()
+
+
 def check_https(addr, ca, shipped=False):
     # Two GETs over TLS 1.3, the chain verified for vtr.local; the uptime advances.
     up1, _ = get_https(addr, ca)
@@ -127,17 +156,7 @@ def check_https(addr, ca, shipped=False):
     up2, body = get_https(addr, ca)
     if up2 - up1 < 900:
         raise RuntimeError('HTTPS uptime did not advance: %d then %d' % (up1, up2))
-    # Both ports at once: 8 curls to each.
-    procs = [subprocess.Popen(['curl', '-sS', '--max-time', '20', 'http://%s/' % addr],
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-             for _ in range(8)]
-    procs += [subprocess.Popen(curl_https(addr, ca), stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True) for _ in range(8)]
-    for i, p in enumerate(procs):
-        out = p.communicate(timeout=30)[0]
-        if p.returncode != 0 or 'Hello from vtr!' not in out:
-            raise RuntimeError('concurrent %s curl %d failed: %r'
-                               % ('HTTP' if i < 8 else 'HTTPS', i, out[:200]))
+    check_https_clients(addr, ca)
     # Neither port starves the other: 30 silent connections on one (more than it may hold),
     # then the other answers.
     for port, other in ((443, 'http'), (80, 'https')):

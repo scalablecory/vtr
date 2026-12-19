@@ -1,0 +1,109 @@
+# M5 host HTTPS failure investigation
+
+Scope: ordinary functional TLS 1.3 and HTTP interoperability for the three retained
+CI failures. No cryptanalytic work or changes to security guarantees.
+
+Registered callers: hello_web_linux and hello_web_mdns_linux_conflict run hello.cpp
+through linux_host::secure_server, with H2 and self-signed identity. The M1
+m1_linux_sockets_https registration builds linux_sockets.cpp as web_app_linux_tls;
+its listener is uring::legacy::tcp_listener and its credentials are loaded files.
+Both use web_host::https_server and its accept_tls/run_tls implementation.
+
+Ownership transitions: accept owns a stream; admission reserves the shared budget;
+take_slot obtains arena memory; run_tls constructs a server and stream state inside
+that slot. The server copies the signer and borrows the persistent certificate chain.
+A deadline bounds handshake; successful connections serve H1 or negotiated H2.
+Close then quiesce precede state/connection destruction, slot return and budget release.
+Trace the selected Linux listener and TLS stream's buffer transitions next.
+
+Initial evidence: retained GCC and Clang hello failures follow successful HTTPS
+requests and report Python unexpected EOF. M1 has one failed handshake, no admission
+or slot refusals, peak eight TLS connections, and zero slots at shutdown. The mDNS
+failure follows successful rename and leaf verification and reports peer alert 50.
+These observations do not establish a common cause. Current main includes a later
+trace-lifetime correction; a warm pass does not establish causality.
+
+- [ ] Extract bounded failing testcase artifacts with source/run provenance.
+- [ ] Trace actual listener, stream, buffers and credential lifetime; compare client
+  contracts and selected curl/Python/OpenSSL versions.
+- [ ] Establish deterministic stream/simulation reproduction or bounded diagnostic
+  instrumentation distinguishing admission, transport, framing and peer failure.
+- [ ] Correct proven cause(s), preserving certificate, route, request, concurrency,
+  TLS 1.3 and H2 assertions; regression must fail on unfixed behavior.
+- [ ] Run named integration tests and touched-component compiler, sanitizer, mutation,
+  gate and footprint checks required by the brief, recording exact outcomes and gaps.
+
+Acceptance: explain all three failures using reproduced stage evidence and valid
+oracles. No retries, sleeps, concurrency reductions, disabled checks or raised limits.
+Remove this scratch plan once durable evidence is recorded. PLAN.md belongs to lead.
+
+## Investigation evidence (partial, 2026-12-19)
+
+Current main 0a9ea4e5 still fails M1 in CI run 50525998561 (retained artifact
+17325461410); therefore the later trace-lifetime fix does not close this task.
+Local selected curl is /usr/bin/curl 8.5.0, HTTP2 enabled, OpenSSL 3.0.13;
+CMake selects /usr/bin/python3.12 (3.12.3, ssl OpenSSL 3.0.13) and g++-14.
+Cloud tool versions are recorded below from that run's setup output.
+
+Unchanged registered GCC tests passed: hello_web_linux 8.7 s, M1 HTTPS 20.6 s,
+mDNS conflict 9.8 s. Five further exact M1 attempts passed in 20.5, 20.5, 20.5,
+20.5 and 20.6 s. No cause is inferred from these passes.
+
+Private-netns scratch diagnostics against the actual hello_web binary passed 1000
+fresh verified TLS 1.3 GETs sequentially, 800 at concurrency eight, and 100 mixed
+batches of eight HTTP plus eight TLS 1.3 curl processes. No explicit SSL sessions
+were supplied; curl processes are fresh. Artifacts are local build/handshake-server.out
+and build/handshake-server.err, overwritten by each scratch experiment. These are
+bounded reproduction attempts, not permanent regression tests or closure evidence.
+
+Both actual listener aliases and the stream pump are traced. The pump borrows slot
+buffers through terminal writes; run_tls closes and quiesces before slot release.
+No lifetime defect is established. No crypto algorithms or security checks changed.
+
+Diagnostic-only source change records get()'s operation stage and prints remaining
+bounded server stderr after an early hello failure: retained CI stdout discarded
+that pipe, losing the server's handshake-failure report. All request assertions stay.
+The changed scenario passes GCC 8.6 s and Clang 8.5 s. A controlled transport fixture
+accepting ClientHello then closing produces the expected TLS handshake stage plus
+Python UNEXPECTED_EOF error; it does not reproduce the spontaneous CI defect.
+Python lint, byte-compilation, diff whitespace and docs-check pass. No runtime fix
+has been proposed. A detached owned baseline at 4edce413 was configured and hello_web
+built (80 steps, 2.9 s); no source edits or tests there, and no baseline causal claim.
+
+ASan+UBSan registered scenarios pass: hello 9.1 s, M1 HTTPS 20.5 s, mDNS conflict
+9.6 s (84-step named build 65.1 s). Current-main artifact 17325461410 is retained
+at /tmp/vtr-m5-0a-gcc-diagnostics.zip: lead extracted M1 3.58467 s, seven completed
+handshakes and three failures, peak eight and zero refusals. Cloud setup records
+/usr/bin/curl 8.5.0 with OpenSSL 3.0.13 and HTTP2, and CMake Python 3.12.3 at
+/usr/bin/python3.12, matching local version numbers; kernel equivalence is not claimed.
+The failure counters are observations at shutdown: after the first client failure,
+harness cleanup can cancel other pending handshakes, so three counted failures do not
+establish three independent spontaneous defects.
+
+Second diagnostic unit: verbose curl stderr is captured to files per concurrent client,
+separately from response stdout; failed-client tail (4000 bytes) is copied into retained
+CTest output. All sixteen response checks remain; all owned children are reaped in a
+finally block. Five pure Python fixtures force TLS failure, oversized diagnostics and
+failed stdout contracts. The new test's inspected GCC plan is zero build steps.
+Seven diagnostic mutations (indices 0 through 6) were killed with --since main in
+examples/web-app/tests/host_https_diagnostics_mutations.json; the final dependency
+check passed 155 specs, 5457 entries. This verifies diagnostics only; no spontaneous failure or
+runtime correction has been established, and all three original cases remain open.
+
+Diagnostic unit validation: registered host_https_diagnostics passes GCC, Clang and
+ASan+UBSan in 0.4 s each; M1 HTTPS with file-backed client diagnostics passes GCC
+20.4 s, Clang 20.5 s and ASan+UBSan 20.5 s. Inspected plans: fixture build-nothing,
+M1 only web_app_linux_tls (Clang two build steps, ASan/GCC up to date).
+Existing composition mutation branch selections are empty (M1 0/43, hello 0/384);
+the new diagnostic spec's closing --since main selection is 0-6, all killed.
+No library or image-linked code changed; footprint, native boots, TSan, performance
+measurements and full gates are not claimed for this diagnostics-only delivery.
+Main 0a9ea4e5 remains an ancestor. No decision record, copied implementation or shared
+registry/index changes; only the two composition READMEs and test registration changed.
+The original causal investigation and its broader verification obligations remain open.
+
+Final diagnostics-only dependency stage passes in 96 s: documentation, indexes, plan,
+decision and compliance case scans; 1208 tool tests (75.371 s); check-deps 120 libraries,
+zero errors. Existing tool ResourceWarnings and 21 held build-target labels remain in
+build/ci-logs/deps.log. Python lint, byte compilation and whitespace checks pass.
+No PLAN.md regeneration or changes were needed; no full outer/last-line run was launched.

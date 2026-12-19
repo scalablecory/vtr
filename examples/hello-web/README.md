@@ -453,7 +453,11 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   and `/fail/plain`'s pages with their traces by function name, each then `/` again;
   SIGTERM's exit 0; `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup,
   the source added and the step among the lines, and mDNS's no-default-route notice),
-  coloured on a pty, plain on a pty with `NO_COLOR`.
+  coloured on a pty, plain on a pty with `NO_COLOR`. Early failures report the client
+  operation phase and the remaining server event log (last 4000 characters).
+  `host_https_diagnostics` checks these diagnostics with forced failures; its fixtures
+  and mutations live in `examples/web-app/tests/host_https_diagnostics_test.py` and
+  `examples/web-app/tests/host_https_diagnostics_mutations.json`.
 - `hello_web_linux_routed6` (`tests/hello_routed6_test.py`, label netns, 10 to 13 s): the
   Linux process in a namespace of its own behind a router namespace whose RAs give it a
   SLAAC address and a default route; GET / to that address, and NTP over IPv6 through the
