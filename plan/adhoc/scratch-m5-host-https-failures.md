@@ -39,11 +39,11 @@ Remove this scratch plan once durable evidence is recorded. PLAN.md belongs to l
 
 ## Investigation evidence (partial, 2026-12-19)
 
-Current main 0a9ea4e5 still fails M1 in CI run 50525998561 (lead's retained
-artifact pending); therefore the later trace-lifetime fix does not close this task.
+Current main 0a9ea4e5 still fails M1 in CI run 50525998561 (retained artifact
+17325461410); therefore the later trace-lifetime fix does not close this task.
 Local selected curl is /usr/bin/curl 8.5.0, HTTP2 enabled, OpenSSL 3.0.13;
 CMake selects /usr/bin/python3.12 (3.12.3, ssl OpenSSL 3.0.13) and g++-14.
-Cloud tool versions remain unverified.
+Cloud tool versions are recorded below from that run's setup output.
 
 Unchanged registered GCC tests passed: hello_web_linux 8.7 s, M1 HTTPS 20.6 s,
 mDNS conflict 9.8 s. Five further exact M1 attempts passed in 20.5, 20.5, 20.5,
@@ -76,6 +76,9 @@ at /tmp/vtr-m5-0a-gcc-diagnostics.zip: lead extracted M1 3.58467 s, seven comple
 handshakes and three failures, peak eight and zero refusals. Cloud setup records
 /usr/bin/curl 8.5.0 with OpenSSL 3.0.13 and HTTP2, and CMake Python 3.12.3 at
 /usr/bin/python3.12, matching local version numbers; kernel equivalence is not claimed.
+The failure counters are observations at shutdown: after the first client failure,
+harness cleanup can cancel other pending handshakes, so three counted failures do not
+establish three independent spontaneous defects.
 
 Second diagnostic unit: verbose curl stderr is captured to files per concurrent client,
 separately from response stdout; failed-client tail (4000 bytes) is copied into retained
