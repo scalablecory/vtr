@@ -294,7 +294,8 @@ Entries a `--since main` rerun found not doing their job (the charconv callers' 
 
 One row per pass (the `upkeep` skill, step 4): the tree scanned and each scan's count.
 The trend says whether the tree drifts. Size: failures / files and functions excepted.
-Lint: failures / ratchet items (`history`, `type-comment`, `short-name`, the rest).
+Lint: failures / ratcheted files per check (`history`, `type-comment`, `short-name`,
+the rest, summed across checks).
 Coverage: the `all` row (types, functions, one-line). Release: ratchet entries
 (`names-line`, `headings`, `test-files`, `config-valid`, `known`). Compliance: problems;
 met / partial / unmet / untested / deviation rows. Gaps: `partial:` or `untested` lines
@@ -305,6 +306,7 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 | 2026-12-14 | 08e09f0f | 0 / 16+16 | 0 / 298, 292, 693, 81 | 53%, 51%, 26% | 0 | 0 failures, 53 of 93 proposed | 0; 1322 / 28 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 1 (phase 12's P12S-36, an accepted untestable defence) | 10 listed, 3 with worktrees | 26 / 83 of 100 |
 | 2026-12-17 | 3d3b7f14 | 0 / 11+17 | 0 / 295, 291, 726, 62 | 58%, 53%, 31% | 0 (in the push chain) | 0 failures, 59 of 103 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 23 `partial:`/`untested` lines in open phases, not classified under ticks this pass (carried over) | 3 listed in the tail, 1 with a worktree | 11 / 82 of 86 |
 | 2026-12-19 | a3f3eebe | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 |
+| 2026-12-19 | 104c363a | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 |
 
 ### 2026-12-19 pass notes and carry
 
@@ -361,3 +363,52 @@ No unimplemented clone/uncalled-API scans were approximated. No image build, tes
 QEMU run or mutation was needed for this text-only audit. Generated indexes and
 finished-phase placement were checked by the dependency/document checks; no
 regeneration repair was indicated.
+
+### 2026-12-19 pass after the trace-cache batch
+
+Fresh upkeep at 104c363a after eight worker merges since the prior audit. Counts
+remain unchanged. Checking began at 10:30:45 UTC and ended at 10:33:19 UTC
+(2 min 34 s elapsed), including instruction/entrypoint reading, metadata configure,
+scans, interim recording, merging main 1969d94f and its document check. Final
+record editing and commit verification follow that window. Dependencies passed in
+114 s, including 1,178 tool tests in 73.124 s, 120 libraries with zero errors and
+source checks over 2,019 inputs. The dependency stage's source scan includes size;
+its decision, document, index and source scans were not repeated independently.
+No stale ratchet entries were reported, so no prune was needed. Source size has
+11 file and 17 function exceptions. The linux-gcc configure was metadata only
+(1.4 s configuring, 1.2 s generating); no targets built. Coverage's `all` row remains
+types 1610/2706,
+functions 2446/4576 and one-line 1104/3433. Release passed in 25 s, with 464 findings
+held by the ratchet. The release trend columns count components held per scan,
+except `known`, which counts its three named entries. The lint trend columns count
+files per check, rather than individual findings; the label above now says so.
+
+Decisions and their index still agree on three proposed records (0053, 0054,
+0082), out of 106 numbered records. Compliance passed after configure, including
+ctest names; no provisional missing-name scan was run. The 22 partial/untested
+matches retain the prior classification: 11 in 13f, six in 11, three in 13h, one
+in 13 and one in 13c. The one open gap under a ticked ancestor remains 13h C1/C2's
+path-scoped loading. This pass does not resolve or narrow those gaps.
+
+The read-only main-cache outer snapshot at 10:31:08 UTC, main 104c363a, showed
+format, GCC, Clang, tidy, TSan and FMA done; KVM had 163 units left. Regenerate,
+deps and compliance always run. This is a snapshot of the lead's ongoing outer,
+not a claim that the full outer finished. This worker ran no outer or last line.
+
+All ten ad-hoc documents are historical merged branches with no worktrees;
+there are no index/document disagreements. Eight worktree registrations remain,
+including two prunable ones; three of seven local branches are merged into main.
+No branch or worktree was deleted. No scope, API or ratchet was changed.
+
+- [ ] Carry the earlier size extractions, release/comment backlogs, ResourceWarnings
+      and stale 13h C7 wording above. The warnings recur in this pass, including
+      `tools/ci/run.py`'s Ledger and excerpt readers. Fixing tool file lifetimes
+      needs the existing persisted-ledger and diagnostic-log tests, outside this
+      text-only pass.
+- [ ] Proposed decisions still need the owner's acceptance; deletion and published
+      API rename authority are unchanged. No owner action is needed for this audit.
+
+No clone or uncalled-public-API approximation was made. No image builds, QEMU,
+performance measurements, footprint checks or mutation execution were run:
+this pass changes only the upkeep record. Generated-index and document checks
+found no repair to make. Tests of runtime behaviour remain the lead's work.
