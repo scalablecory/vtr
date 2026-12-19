@@ -116,8 +116,8 @@ elseif(NOT VTR_FREESTANDING)
     vtr_test(NAME host_https_reason_test SOURCES tests/host_https_reason_test.cpp
       DEPS core pools random tls tls-stream http web log-linux telemetry TIMEOUT 30)
     target_include_directories(host_https_reason_test PRIVATE
-      ${VTR_ROOT}/platforms/web-host/common/include
-      ${VTR_ROOT}/libraries/security/tls/examples)
+      ${VTR_ROOT}/platforms/web-host/common/include)
+    target_compile_definitions(host_https_reason_test PRIVATE VTR_WEB_APP_TLS_TEST)
     add_test(NAME host_https_reason_carrier COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_reason_carrier_test.py
       $<TARGET_FILE:host_https_reason_test>)

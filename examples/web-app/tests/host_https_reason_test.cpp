@@ -1,7 +1,8 @@
 // Drive the actual host accept/handshake/cleanup path with immediate transport outcomes.
 // Its stderr is also checked through the M1 failure-output carrier by the Python oracle.
+#include "../credentials_check.hpp"
 #include "../host_https_reports.hpp"
-#include "credentials.hpp"
+#include "../test_credentials.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <utility>
@@ -123,15 +124,18 @@ struct handler {
   void operator()(const http::request&, http::response&) noexcept {}
 };
 
+struct fixed_clock {
+  std::uint64_t unix_ms() const noexcept { return 1780272000000ull; }
+};
+
 void exercise(const char* label, failure_mode mode, unsigned attempts = 1) {
   std::fprintf(stderr, "fixture %s begin\n", label);
-  auto leaf = example::unhex(example::leaf_hex);
-  const std::span<const std::byte> chain[] = {leaf};
-  auto key = example::leaf_key();
+  const auto chain = web_app::compiled_chain();
   random::seeded_source entropy{12};
-  example::fixed_clock clock;
+  fixed_clock clock;
   web_host::https_server<listener, alloc::default_pool, selected_reports> server(
-      web::tls_credentials(chain, key), random::entropy_ref(entropy), tls::clock_ref(clock));
+      web::tls_credentials(chain, web_app::compiled_key()), random::entropy_ref(entropy),
+      tls::clock_ref(clock));
   fixed_buffer_pool<16384, 2> cp;
   fixed_buffer_pool<4096, 2> rp;
   alloc::arena_memory memory;
