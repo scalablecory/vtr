@@ -183,3 +183,18 @@ the harness's aggregate ns/op medians or an upper bound. Clock-call overhead and
 preemption are included. The framebuffer is ordinary write-back RAM; real device
 memory and QEMU stores may cost more. `--paint-passes-quick` checks one scroll
 repaint at each size, with completion and pass bounds checked on every paint.
+
+Individual-pass sample, 2026-12-18, Intel Core i7-4810MQ at 2.8 GHz, eight hardware
+threads, not pinned, linux-clang (Clang 20.1.2, optimized):
+`tools/perf/lock.py run --wait 300 -- build/linux-clang/vtr/text-grid/text_grid_bench
+--paint-passes`, lock held at load 0.24 at both start and end. Maxima below are
+microseconds; each scroll column samples twenty repaints, the initial column one
+paint. The output's normal-harness ns/op header does not describe these maxima.
+
+| Framebuffer | Scale | Initial passes | Initial maximum (us) | Scroll passes sampled | Scroll maximum (us) |
+|---|---|---|---|---|---|
+| 800x600 | 1 | 8 | 184.863 | 80 | 185.123 |
+| 1024x768 | 1 | 12 | 178.355 | 120 | 261.694 |
+| 1920x1080 | 1 | 34 | 204.993 | 340 | 255.459 |
+| 2560x1440 | 2 | 90 | 131.003 | 880 | 115.515 |
+| 3840x2160 | 3 | 90 | 154.857 | 880 | 184.138 |

@@ -843,12 +843,13 @@ line), each part's absence still proven by a footprint gate.
                 review's probe (load 7): the longest pass 0.21, 0.22, 0.22, 0.10 and
                 0.18 ms at 800x600, 1024x768, 1920x1080, 2560x1440 s2 and 3840x2160 s3,
                 where the whole repaint is 0.75 to 6.8 ms.
-            - [ ] The text-grid README's Benchmarks still give the whole repaint only:
-                  add the longest pass per framebuffer size, taken on a quiet machine
-                  under the `measure` skill (the numbers above were at load 7).
-              - [ ] Measure `text_grid_bench --paint-passes` under the quiet-machine
-                    lock: maximum observed individual passes at 800x600, 1024x768,
-                    1920x1080, 2560x1440 and 3840x2160, with initial painting separate.
+            - [x] The text-grid README's Benchmarks record maximum observed individual
+                  passes at five framebuffer sizes, taken under the measurement lock
+                  at load 0.24 (2026-12-18, `text_grid_bench --paint-passes`): scroll
+                  maxima 185.123, 261.694, 255.459, 115.515 and 184.138 us at 800x600,
+                  1024x768, 1920x1080, 2560x1440 and 3840x2160 respectively; initial
+                  painting sampled separately. Ordinary RAM, clock overhead included;
+                  observed maxima over twenty scroll repaints, not upper bounds.
           - [x] TG-2: no host calls `set_utc_offset` on the console or the display
                 sink, so lines show uptime after NTP has set the clock: call it on the
                 first adjustment, or drop the promise from `log_sink.hpp` and
