@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: optional nginx pipeline peer owns its HTTP temporary paths and inherited
+  ephemeral listener, waits for a bounded HTTP response, captures startup diagnostics
+  and reaps its single process on every exit. Concurrent variants use distinct ports.
+
 - Added: `examples/hello_exchange.cpp` (`http_hello_exchange`), the server unchanged on
   `uring::tcp_exchange_stream` (decision 0054) through `io::stream_as_byte_stream`
   (`examples/exchange_listener.hpp`), with the interop tests run against it

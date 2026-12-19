@@ -469,6 +469,12 @@ pooling or name resolution (the composition connects the stream).
   of a stream without `abort()`, which the stream's destruction right after repeats.
 - `http_pipeline_fuzz`: the pipelined receive side over fuzzed response streams in fuzzed
   segments (no request left suspended, no spin, pools returned).
+- `tests/nginx_peer_test.py` (`http_nginx_peer`, six fixture tests): owned inherited
+  listeners, delayed HTTP readiness, startup diagnostics, bounded non-readiness,
+  terminate/kill/reap, client failure and simultaneous distinct ports. nginx uses
+  five temporary paths under its private prefix so nonroot distro installs cannot
+  inherit unwritable `/var/lib/nginx` paths. Readiness consumes a separate connection;
+  the pipeline client still owns its connection. Mutations: `tests/mutations.json`.
 - `tests/pipeline_interop_test.py` (`http_pipeline_interop`):
   `examples/pipeline_client.cpp` (eight coroutines, one io_uring connection, 60 requests,
   every fifth HEAD) against Python's http.server, nginx when installed, and the vtr
