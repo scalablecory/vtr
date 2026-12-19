@@ -2077,15 +2077,13 @@ An unqualified full-tier pass remains unproven while required invocations are he
     stage except this intermittent GCC case; named reruns alone do not replace
     the required merged-tree outer verification. Keep the push pending until
     required checks pass.
-- [ ] Restore the freestanding link probe's documented no-GC coverage (2026-12-19):
-  the generated `freestanding_link_probe` link command places the profile's
-  `--gc-sections` after its explicit `--no-gc-sections` and whole-archive options.
-  Clang 20/Lld 20 accepts an unused undefined reference with that order and rejects
-  it when no-GC is last (a linker-only `tools/probe.py` experiment, not executed).
-  Make the intended whole-library undefined-symbol check effective and prove it
-  rejects an unused missing reference. Account for optional capture/wrap contracts;
-  do not weaken the documented coverage to make the probe pass. Existing T2
-  footprint controls prove actual GC-enabled runtime consumers, not no-GC coverage.
+- [x] Restored the freestanding link probe's documented no-GC coverage (2026-12-19):
+  the profile selects final no-GC for the all-library probe, including the existing
+  capture/wrap interface. The unused undefined-reference replay rejects the missing
+  symbol and its baseline/GC controls link on all five native presets. Both missing
+  MCU `memchr` providers have actual ABI boundary tests and retained mutations;
+  ordinary consumers retain GC and verified opt-out footprints. Evidence and exact
+  scope: `plan/adhoc/m5-link-probe-gc.md`.
 - [ ] Repair the remaining cold GitHub GCC prerequisites and failures
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
   ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded

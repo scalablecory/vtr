@@ -8,6 +8,13 @@ record.
 
 ## Navigability (review 2026-12-11)
 
+- [ ] Extract the bounded C ABI `memchr` loop shared by
+  `platforms/uefi-common/src/runtime.cpp`, `platforms/rp2350-gpsdo-hat/src/runtime.cpp`,
+  `platforms/mps2-an505/src/runtime.cpp` and `platforms/riscv32-virt/src/runtime.cpp`.
+  Preserve each toolchain's builtin suppression and ABI declaration; exercise the shared
+  production provider with native boundary tests. The no-GC probe repair adds the two
+  missing MCU providers without restructuring the existing runtime translation units.
+
 From `plan/reviews/2026-12-11-navigability.md` (ad-hoc branch `nav-review`, merged
 7b194d2b). These are the eight recommendations, in the review's order of value for effort.
 Placed by Claude under the delegation, 2026-12-11.

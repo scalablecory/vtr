@@ -164,6 +164,9 @@ __attribute__((no_builtin)) int bcmp(const void* a, const void* b, std::size_t n
   return memcmp(a, b, n);
 }
 // Named through an asm label: <cstring> declares C++ overloads of memchr.
+// Mirrored in platforms/mps2-an505/src/runtime.cpp: change both.
+// Mirrored in platforms/riscv32-virt/src/runtime.cpp: change both.
+// Mirrored in platforms/rp2350-gpsdo-hat/src/runtime.cpp: change both.
 void* vtr_memchr(const void* s, int c, std::size_t n) __asm__("memchr");
 __attribute__((no_builtin)) void* vtr_memchr(const void* s, int c, std::size_t n) {
   auto* p = static_cast<const unsigned char*>(s);

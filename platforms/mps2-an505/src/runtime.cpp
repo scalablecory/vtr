@@ -81,6 +81,9 @@ int memcmp(const void* a, const void* b, std::size_t n) noexcept {
   return 0;
 }
 // An asm label avoids the C++ overloads declared by <cstring>.
+// Mirrored in platforms/riscv32-virt/src/runtime.cpp: change both.
+// Mirrored in platforms/uefi-common/src/runtime.cpp: change both.
+// Mirrored in platforms/rp2350-gpsdo-hat/src/runtime.cpp: change both.
 void* vtr_memchr(const void* s, int c, std::size_t n) noexcept __asm__("memchr");
 void* vtr_memchr(const void* s, int c, std::size_t n) noexcept {
   const auto* p = static_cast<const unsigned char*>(s);
