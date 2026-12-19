@@ -36,3 +36,36 @@ trace-lifetime correction; a warm pass does not establish causality.
 Acceptance: explain all three failures using reproduced stage evidence and valid
 oracles. No retries, sleeps, concurrency reductions, disabled checks or raised limits.
 Remove this scratch plan once durable evidence is recorded. PLAN.md belongs to lead.
+
+## Investigation evidence (partial, 2026-12-19)
+
+Current main 0a9ea4e5 still fails M1 in CI run 50525998561 (lead's retained
+artifact pending); therefore the later trace-lifetime fix does not close this task.
+Local selected curl is /usr/bin/curl 8.5.0, HTTP2 enabled, OpenSSL 3.0.13;
+CMake selects /usr/bin/python3.12 (3.12.3, ssl OpenSSL 3.0.13) and g++-14.
+Cloud tool versions remain unverified.
+
+Unchanged registered GCC tests passed: hello_web_linux 8.7 s, M1 HTTPS 20.6 s,
+mDNS conflict 9.8 s. Five further exact M1 attempts passed in 20.5, 20.5, 20.5,
+20.5 and 20.6 s. No cause is inferred from these passes.
+
+Private-netns scratch diagnostics against the actual hello_web binary passed 1000
+fresh verified TLS 1.3 GETs sequentially, 800 at concurrency eight, and 100 mixed
+batches of eight HTTP plus eight TLS 1.3 curl processes. No explicit SSL sessions
+were supplied; curl processes are fresh. Artifacts are local build/handshake-server.out
+and build/handshake-server.err, overwritten by each scratch experiment. These are
+bounded reproduction attempts, not permanent regression tests or closure evidence.
+
+Both actual listener aliases and the stream pump are traced. The pump borrows slot
+buffers through terminal writes; run_tls closes and quiesces before slot release.
+No lifetime defect is established. No crypto algorithms or security checks changed.
+
+Diagnostic-only source change records get()'s operation stage and prints remaining
+bounded server stderr after an early hello failure: retained CI stdout discarded
+that pipe, losing the server's handshake-failure report. All request assertions stay.
+The changed scenario passes GCC 8.6 s and Clang 8.5 s. A controlled transport fixture
+accepting ClientHello then closing produces the expected TLS handshake stage plus
+Python UNEXPECTED_EOF error; it does not reproduce the spontaneous CI defect.
+Python lint, byte-compilation, diff whitespace and docs-check pass. No runtime fix
+has been proposed. A detached owned baseline at 4edce413 was configured and hello_web
+built (80 steps, 2.9 s); no source edits or tests there, and no baseline causal claim.

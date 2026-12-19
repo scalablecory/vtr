@@ -145,15 +145,20 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1', 
         c = http.client.HTTPConnection(host, port, timeout=10)
     else:
         c = http.client.HTTPSConnection(host, port, timeout=10, context=tls)
+    stage = 'connect'
     try:
         if tls is not None:
             raw = socket.create_connection((host, port), timeout=10)
+            stage = 'TLS handshake'
             c.sock = tls.wrap_socket(raw, server_hostname=name)
+        stage = 'request write'
         c.request('GET', path, headers=headers)
+        stage = 'response head'
         r = c.getresponse()
+        stage = 'response body'
         return r.status, r.read().decode('utf-8', 'replace'), r.getheader(field)
     except (OSError, http.client.HTTPException) as e:
-        return None, str(e), None
+        return None, '%s: %s' % (stage, e), None
     finally:
         c.close()
 
@@ -656,6 +661,9 @@ def main():
         dns.wait(timeout=10)
     if problem:
         sys.stdout.write(proc.stdout.read()[-2000:])
+        if event_log:
+            sys.stdout.write('\n--- remaining server event log ---\n')
+            sys.stdout.write(proc.stderr.read()[-4000:])
         sys.exit('hello_linux FAILED: ' + problem)
     print('hello_linux ok')
 
