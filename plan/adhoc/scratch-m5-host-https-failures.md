@@ -69,3 +69,32 @@ Python UNEXPECTED_EOF error; it does not reproduce the spontaneous CI defect.
 Python lint, byte-compilation, diff whitespace and docs-check pass. No runtime fix
 has been proposed. A detached owned baseline at 4edce413 was configured and hello_web
 built (80 steps, 2.9 s); no source edits or tests there, and no baseline causal claim.
+
+ASan+UBSan registered scenarios pass: hello 9.1 s, M1 HTTPS 20.5 s, mDNS conflict
+9.6 s (84-step named build 65.1 s). Current-main artifact 17325461410 is retained
+at /tmp/vtr-m5-0a-gcc-diagnostics.zip: lead extracted M1 3.58467 s, seven completed
+handshakes and three failures, peak eight and zero refusals. Cloud setup records
+/usr/bin/curl 8.5.0 with OpenSSL 3.0.13 and HTTP2, and CMake Python 3.12.3 at
+/usr/bin/python3.12, matching local version numbers; kernel equivalence is not claimed.
+
+Second diagnostic unit: verbose curl stderr is captured to files per concurrent client,
+separately from response stdout; failed-client tail (4000 bytes) is copied into retained
+CTest output. All sixteen response checks remain; all owned children are reaped in a
+finally block. Five pure Python fixtures force TLS failure, oversized diagnostics and
+failed stdout contracts. The new test's inspected GCC plan is zero build steps.
+Seven diagnostic mutations (indices 0 through 6) were killed with --since main in
+examples/web-app/tests/host_https_diagnostics_mutations.json; global spec check passed
+154 specs, 5450 entries. This verifies diagnostics only; no spontaneous failure or
+runtime correction has been established, and all three original cases remain open.
+
+Diagnostic unit validation: registered host_https_diagnostics passes GCC, Clang and
+ASan+UBSan in 0.4 s each; M1 HTTPS with file-backed client diagnostics passes GCC
+20.4 s, Clang 20.5 s and ASan+UBSan 20.5 s. Inspected plans: fixture build-nothing,
+M1 only web_app_linux_tls (Clang two build steps, ASan/GCC up to date).
+Existing composition mutation branch selections are empty (M1 0/43, hello 0/384);
+the new diagnostic spec's closing --since main selection is 0-6, all killed.
+No library or image-linked code changed; footprint, native boots, TSan, performance
+measurements and full gates are not claimed for this diagnostics-only delivery.
+Main 0a9ea4e5 remains an ancestor. No decision record, copied implementation or shared
+registry/index changes; only the two composition READMEs and test registration changed.
+The original causal investigation and its broader verification obligations remain open.

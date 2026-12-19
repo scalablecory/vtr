@@ -529,6 +529,14 @@ def check_page_option(binary):
     return None
 
 
+def print_failure_output(proc, event_log):
+    """Keep bounded server evidence in CTest's output when an early request fails."""
+    sys.stdout.write(proc.stdout.read()[-2000:])
+    if event_log:
+        sys.stdout.write('\n--- remaining server event log ---\n')
+        sys.stdout.write(proc.stderr.read()[-4000:])
+
+
 def main():
     binary = sys.argv[1]
     secure = '--https' in sys.argv
@@ -660,10 +668,7 @@ def main():
         dns.terminate()
         dns.wait(timeout=10)
     if problem:
-        sys.stdout.write(proc.stdout.read()[-2000:])
-        if event_log:
-            sys.stdout.write('\n--- remaining server event log ---\n')
-            sys.stdout.write(proc.stderr.read()[-4000:])
+        print_failure_output(proc, event_log)
         sys.exit('hello_linux FAILED: ' + problem)
     print('hello_linux ok')
 

@@ -113,6 +113,9 @@ elseif(NOT VTR_FREESTANDING)
       PASS_REGULAR_EXPRESSION "web-app TLS credentials: throwaway")
   endif()
   if(TARGET web_app_linux_tls AND VTR_BUILD_TESTS)
+    add_test(NAME host_https_diagnostics COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_diagnostics_test.py)
+    set_tests_properties(host_https_diagnostics PROPERTIES LABELS "m1;build-nothing" TIMEOUT 30)
     # The TLS builds serve HTTP on 80 and HTTPS on 443 (curl, TLS 1.3, a certificate made
     # fresh for vtr.local), both at once and each under a flood of the other.
     if(VTR_URING_RUNS)

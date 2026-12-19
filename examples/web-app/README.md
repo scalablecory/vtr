@@ -347,6 +347,11 @@ that the lease was renewed throughout and never lost. It does not exercise the r
 devices, firmware or KVM.
 
 ## Tests
+- `host_https_diagnostics` (`tests/host_https_diagnostics_test.py`, five fixtures): forced
+  TLS EOF phase reporting, bounded server and failed-client transcripts, and response
+  stdout kept separate from verbose curl stderr, even beyond pipe capacity. The concurrent
+  HTTPS check writes each client's stderr to a file and copies the failed client's last
+  4000 bytes into CTest output. Mutations: `tests/host_https_diagnostics_mutations.json`.
 - `tests/m1_test.py <linux-sockets|linux-tap|uefi|kernel> <binary or image>`: the M1
   acceptance test (`m1_linux_sockets`, `m1_linux_tap`, `m1_uefi`, `m1_kernel_zcu102`); its
   docstring lists every flag (`--shipped`, `--idle`, `--arch`, `--nic`, `--https`, `--ca`,
