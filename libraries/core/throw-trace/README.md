@@ -185,19 +185,15 @@ thrown, or whose hosted capture was dropped because the table was full.
 - Mutations: `tests/mutations.json`; the ones that survive by design say why there.
 
 ## Benchmarks
-`throw_trace_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not
-pinned), linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load
-of 0.97 to 0.98, `tools/bench/collect.py --runs 5 --ab NOCAPTURE throw_trace_bench`,
-fastest median of five. NOCAPTURE is the same object files linked without the capture's
-`__cxa_throw`, `__cxa_allocate_exception` and coroutine-boundary wraps (the bench's link
-command with those three `-Xlinker` options removed), so its throw is the runtime's alone:
+`throw_trace_bench`, 2026-12-19, Intel Core i7-4810MQ (2.80 GHz, 8 hardware threads,
+not pinned), linux-clang (Ubuntu Clang 20.1.2, optimized),
+`tools/bench/collect.py --runs 5 throw_trace_bench`, fastest median of five, under the
+measurement lock in a lead quiet window. One-minute load: 0.66 at start, 0.71 at end.
 
-| Benchmark | without the capture | with it | ratio |
-|---|---|---|---|
-| `vtr::raise` caught at once (ns) | 1,731 | 4,177 | 2.41 |
-| the same, instructions (`tools/perf/insn.py`, callgrind) | 12,894 | 31,799 | 2.47 |
-| `find` of a caught failure's record (ns) | 4.0 | 19.1 | |
+| Benchmark | ns/op |
+|---|---:|
+| throw-trace: raise and catch, the trace captured | 3119.9 |
+| throw-trace: find a caught failure's record | 20.4 |
 
-The capture adds about 2.4 us and 19,000 instructions to a throw. Without it `find` has no
-record to find and returns at once, so its column is not a comparison. The capture runs
-only on a throw, never on a hot path.
+These measure the current lifetime table and destructor trampoline. There is no
+before/after comparison or instruction-count claim for this implementation.
