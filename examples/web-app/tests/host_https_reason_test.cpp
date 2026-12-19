@@ -27,7 +27,19 @@ struct immediate {
   T value;
   bool await_ready() const noexcept { return true; }
   void await_suspend(std::coroutine_handle<>) const noexcept {}
-  T await_resume() { return std::move(value); }
+  T await_resume() {
+    if constexpr (requires {
+                    value.status;
+                    value.buffer;
+                  }) {
+      if (!value.status && !io::is_outcome(value.status.error())) {
+        const auto error = value.status.error();
+        value.buffer.reset();
+        io::raise_failure(error); // the converted transport's real throwing boundary
+      }
+    }
+    return std::move(value);
+  }
 };
 
 enum class failure_mode { eof, transport, deadline, stopping, peer_alert, local_alert };
