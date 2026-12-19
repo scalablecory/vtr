@@ -419,7 +419,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   add_test(NAME hello_web_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --display ${hello_display}
-    --error-page --https --mdns vtr --ipv6)
+    --error-page --image-https --https --mdns vtr --ipv6)
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
   # The same run on hello_web_report (no display), then its memory report at idle: the page
@@ -428,7 +428,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     add_test(NAME hello_web_report_qemu COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
       $<TARGET_FILE_DIR:hello_web_report>/hello_web_report.img --arch ${VTR_UEFI_ARCH}
-      --error-page --https --mdns vtr --ipv6 --memory-report)
+      --error-page --image-https --https --mdns vtr --ipv6 --memory-report)
     set_tests_properties(hello_web_report_qemu PROPERTIES
       LABELS "netns;qemu;build-target:hello_web_report" TIMEOUT 120 SKIP_RETURN_CODE 77)
   endif()
@@ -447,7 +447,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   add_test(NAME hello_web_qemu_mdns_conflict COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --https --mdns vtr
-    --mdns-conflict)
+    --image-https --mdns-conflict)
   set_tests_properties(hello_web_qemu_mdns_conflict PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
   # tools/run.py's serve mode on this application (QEMU's user-mode network).
@@ -466,7 +466,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     add_test(NAME hello_web_qemu_dns6 COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
       $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr --ipv6
-      --dns6-only)
+      --image-https --dns6-only)
     set_tests_properties(hello_web_qemu_dns6 PROPERTIES
       LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
     # Each UEFI DNS hook alone: DHCPv6's server only after the lease is bound (the IPv6
@@ -474,11 +474,11 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     add_test(NAME hello_web_qemu_dns6_late COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
       $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr --ipv6
-      --dns6-late)
+      --image-https --dns6-late)
     add_test(NAME hello_web_qemu_dns4 COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
       $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr
-      --dns4-only)
+      --image-https --dns4-only)
     set_tests_properties(hello_web_qemu_dns6_late hello_web_qemu_dns4 PROPERTIES
       LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
     add_test(NAME hello_web_serve_uefi COMMAND ${Python3_EXECUTABLE}
