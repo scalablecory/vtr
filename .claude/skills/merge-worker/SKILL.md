@@ -152,6 +152,9 @@ for them retaken against the current base.
   45 minutes of the machine.
 - A brief evaluating a mutation-time estimate asks for the actual elapsed time and
   rebuilt targets before proposing an estimator change.
+- A custom benchmark statistic checks the shared output header too: labels for
+  medians must not describe maxima. Report permission and quiet-window waits
+  separately from command execution time.
 
 **Kinds of work.**
 - An allocator or pool brief points at the HAL README's memory and DMA paragraphs
