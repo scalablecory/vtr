@@ -2084,6 +2084,11 @@ An unqualified full-tier pass remains unproven while required invocations are he
   MCU `memchr` providers have actual ABI boundary tests and retained mutations;
   ordinary consumers retain GC and verified opt-out footprints. Evidence and exact
   scope: `plan/adhoc/m5-link-probe-gc.md`.
+- [ ] Keep `m1_sim_week` within the standing one-minute per-test objective. Its existing
+  item in [upkeep](upkeep.md#slow-and-load-sensitive-tests) now records the 2026-12-19
+  component-gate observations: GCC 22.22 s, Clang 9.30 s and ASan 96.63 s. The ASan
+  case passed functionally; its duration remains open, without a workload or budget
+  waiver. These batch observations do not establish a regression.
 - [ ] Repair the remaining cold GitHub GCC prerequisites and failures
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
   ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded
@@ -2173,6 +2178,11 @@ An unqualified full-tier pass remains unproven while required invocations are he
     eight completed handshakes, two failures, peak six and zero refusals; cleanup
     cancellations may contribute to the failure count. This narrows the observed
     phase, not the cause. GCC passed; KVM passed all 171 tests as recorded above.
+    Run 50535810183 at `0d7b95f6` subsequently passed all six jobs: GCC 1126 passed
+    of 1133 with seven skips; Clang 1127 of 1134 with seven skips; KVM 172 of 172;
+    Tidy 809 passed with 67 compiler contracts current, plus TSan, FMA and native lint.
+    This verifies that tree's repairs, not an HTTPS cause or an unqualified full-tier
+    pass; the intermittent scenarios and optional verification gaps remain open.
     - [x] Retain diagnostic evidence before further causal investigation:
       hello reports the failed operation phase and bounded remaining server log;
       M1 keeps file-backed verbose curl stderr separate from response stdout and
@@ -2183,6 +2193,24 @@ An unqualified full-tier pass remains unproven while required invocations are he
       Updated M1 passes locally in 20.4/20.5/20.5 s respectively. These checks
       establish diagnostics, not a cause or runtime correction; all three
       intermittent scenarios remain open, with their assertions unchanged.
+    - [x] Retain the server's first public handshake failure before cleanup (2026-12-19):
+      an optional compile-time-selected `noexcept` reports hook records the error code,
+      stopping state and alert presence/value/origin. The Linux M1 demo selects a
+      nonblocking reporter bounded to eight lines. Eight actual accept/handshake/cleanup
+      cases, the real M1 failure-output carrier, throwing-hook refusal and eight verified
+      successful TLS clients cover metadata, ordering, releases and no false reports.
+      All fourteen closing mutations were killed with zero invalid or unchecked entries.
+      GCC, Clang, ASan+UBSan and focused TSan checks pass; the component gate passes,
+      with the separate ASan week-duration gap above. Native hello-web and M1 integration
+      pass on single-core x86, ordinary x86 and AArch64. Unselected plaintext/ordinary
+      HTTPS images retain identical sections and symbol names on both architectures;
+      ordinary Linux GCC HTTPS is also unchanged. Detailed scope, costs and timings:
+      [the investigation record](adhoc/scratch-m5-host-https-failures.md).
+      No spontaneous failure, cause or runtime correction is claimed; all three
+      original scenarios remain open.
+      - [ ] Selected Linux M1 diagnostic byte cost remains open: GCC text +3904,
+        rodata +192, bss +32 bytes; Clang text +1936, rodata +272, data +208,
+        bss +48 bytes. Existing footprint budgets were not raised.
   - [x] Host setup installs NumPy and SciPy and verifies the discovered interpreter's
     import before proceeding. Local discovery selected `/usr/bin/python3.12`,
     NumPy 1.26.4; `audio_artifact_calibration` passed in 0.8 s.

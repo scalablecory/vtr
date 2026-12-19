@@ -270,6 +270,12 @@ change 2), each under a line naming its old parent.
     follows the same period.
   - [ ] `m1_sim_week` under a minute (68 s on linux-gcc): shrink or split it (the web
     router fixes' self-review, 2026-12-14).
+    The 2026-12-19 host HTTPS diagnostic component gate records GCC 22.22 s,
+    Clang 9.30 s and ASan 96.63 s; the ASan case functionally passes but still exceeds
+    the objective. Logs in the preserved host-HTTPS investigation worktree:
+    `build/logs/linux-{gcc,clang,asan}-gate-web-app.log`. These batch observations
+    establish no regression; optimize or split while preserving the week scenario's
+    coverage, rather than lowering its workload or raising its timeout.
 
 ## Mutation specs
 
