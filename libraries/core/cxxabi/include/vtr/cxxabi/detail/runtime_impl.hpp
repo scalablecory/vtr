@@ -1,4 +1,5 @@
 // One core's exception state and the operations on it (runtime.hpp).
+#pragma once
 #include <cstddef>
 #include <cstdint>
 #include <new>
@@ -71,24 +72,6 @@ std::size_t basic_exception_pool<Capacity>::in_use() const noexcept {
   return n;
 }
 
-bool caught_stack::push(unwind::exception_header* header) noexcept {
-  if (count_ == caught_depth) {
-    return false;
-  }
-  entries_[count_++] = header;
-  return true;
-}
-
-void caught_stack::pop() noexcept {
-  if (count_ > 0) {
-    entries_[--count_] = nullptr;
-  }
-}
-
-unwind::exception_header* caught_stack::top() const noexcept {
-  return count_ > 0 ? entries_[count_ - 1] : nullptr;
-}
-
 template <class State>
 void* allocate_exception(State& state, std::size_t size) noexcept {
   if (size > object_capacity) {
@@ -101,17 +84,6 @@ void* allocate_exception(State& state, std::size_t size) noexcept {
 template <class State>
 void free_exception(State& state, void* object) noexcept {
   state.pool.put(record_of(object));
-}
-
-record* init_primary(void* object, const void* type, destructor destroy) noexcept {
-  record* r = record_of(object);
-  r->references = 0;
-  r->type = type;
-  r->destroy = destroy;
-  r->primary = nullptr;
-  r->adjusted = object;
-  r->unwind.exception_class = primary_class;
-  return r;
 }
 
 template <class State>

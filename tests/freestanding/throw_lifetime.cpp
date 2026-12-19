@@ -23,10 +23,10 @@ bool exercise() {
   for (std::size_t i = 0; i < held.size(); ++i) {
     try {
       fresh_throw_fn();
-    } catch (const std::exception& e) {
+    } catch (const image_error& e) {
       held[i] = std::current_exception();
       const auto r = trace::find(e);
-      if (!r || r->count == 0)
+      if (!r || r->count == 0 || r->object != static_cast<const void*>(&e))
         return false;
       original[i] = *r;
     }

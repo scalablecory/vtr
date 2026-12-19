@@ -15,7 +15,7 @@ if(NOT VTR_BUILD_TESTS)
 endif()
 add_test(NAME m1_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
   uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --arch ${VTR_UEFI_ARCH})
-set_tests_properties(m1_uefi PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
+set_tests_properties(m1_uefi PROPERTIES LABELS "netns;m1;qemu;build-target:web_app_uefi_test" TIMEOUT 180)
 # The shipped image boots, takes a lease and answers HTTP and mDNS, and serves no test
 # service.
 add_test(NAME m1_uefi_shipped COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py

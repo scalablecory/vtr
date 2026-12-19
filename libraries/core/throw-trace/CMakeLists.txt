@@ -9,11 +9,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # calls find() links none of it.
 # src/awaited.cpp is the wrap of coro's boundary (decision 0107 item 3): an archive member
 # of its own, taken only by a program with the capture whose coroutines reach it.
-set(trace_runtime_dep "")
-if(VTR_FREESTANDING)
-  set(trace_runtime_dep cxxabi)
-endif()
-vtr_library(NAME throw-trace KIND portable DEPS coro ${trace_runtime_dep}
+vtr_library(NAME throw-trace KIND portable DEPS coro cxxabi
   SOURCES src/capture.cpp src/names.cpp src/awaited.cpp src/causes.cpp)
 
 # The opt-in: a program linked with it sends every __cxa_throw through the capture. An
@@ -40,6 +36,18 @@ vtr_test(NAME throw_trace_awaited_test SOURCES tests/throw_trace_awaited_test.cp
   DEPS throw-trace coro)
 vtr_test(NAME throw_trace_causes_test SOURCES tests/throw_trace_causes_test.cpp
   DEPS throw-trace core)
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  add_library(vtr_throw_trace_image_test_capture OBJECT src/capture.cpp
+    ../cxxabi/src/exception_slot.cpp)
+  target_include_directories(vtr_throw_trace_image_test_capture PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(vtr_throw_trace_image_test_capture PRIVATE
+    vtr_cxxabi vtr_warnings vtr_profile)
+  target_compile_options(vtr_throw_trace_image_test_capture PRIVATE -ffreestanding)
+  target_compile_definitions(vtr_throw_trace_image_test_capture PRIVATE VTR_ALLOC_MAX_CPUS=2)
+  vtr_test(NAME throw_trace_image_test SOURCES tests/throw_trace_image_test.cpp
+    $<TARGET_OBJECTS:vtr_throw_trace_image_test_capture> DEPS throw-trace cxxabi)
+endif()
 # The name table's reader on the table tools/image-builder/trace_names.py writes: no
 # capture (a program that names frames need not trace throws).
 vtr_test(NAME throw_trace_names_test SOURCES tests/throw_trace_names_test.cpp DEPS throw-trace)

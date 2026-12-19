@@ -3,6 +3,35 @@
 
 namespace vtr::cxxabi {
 
+bool caught_stack::push(unwind::exception_header* header) noexcept {
+  if (count_ == caught_depth) {
+    return false;
+  }
+  entries_[count_++] = header;
+  return true;
+}
+
+void caught_stack::pop() noexcept {
+  if (count_ > 0) {
+    entries_[--count_] = nullptr;
+  }
+}
+
+unwind::exception_header* caught_stack::top() const noexcept {
+  return count_ > 0 ? entries_[count_ - 1] : nullptr;
+}
+
+record* init_primary(void* object, const void* type, destructor destroy) noexcept {
+  record* r = record_of(object);
+  r->references = 0;
+  r->type = type;
+  r->destroy = destroy;
+  r->primary = nullptr;
+  r->adjusted = object;
+  r->unwind.exception_class = primary_class;
+  return r;
+}
+
 void exception_pool::put(record* entry) noexcept {
   const std::size_t i = slot_of<slots_per_core>(slots_[0].data(), entry);
   VTR_ASSERT(i < slots_per_core && used_[i]);

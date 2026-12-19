@@ -152,6 +152,11 @@ thrown, or whose hosted capture was dropped because the table was full.
   a `when_all` child's through the runner to the awaiting task; none for a throw caught
   where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
   linux-gcc and linux-clang (each frame read as the walk reads it, elided or not).
+- `throw_trace_image_test` (3 cases): actual image capture and slot accessor sources
+  over two portable runtime pools, with a stand-in platform index and final throw
+  handoff. Identical slot indices on distinct cores keep independent records;
+  dependents name their primary; foreign-core access and an invalid platform index
+  panic. This complements the five real image profiles and preserves core locality.
 - `throw_trace_causes_test` (8 cases): two wraps give three exceptions, each with its own
   trace (the cause's deeper); a cause found twice is one object; none outside a nest or in
   a nest made outside a handler; a cause of another type is there, unnamed; each level

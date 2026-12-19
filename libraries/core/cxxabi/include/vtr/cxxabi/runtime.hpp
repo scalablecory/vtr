@@ -105,7 +105,7 @@ public:
   // Puts back the slot `entry` came from. `entry` must be this pool's.
   void put(record* entry) noexcept;
   [[nodiscard]] bool owns(const record* entry) const noexcept;
-  // The live entry's slot, or slots_per_core when it is not owned by this pool.
+  // The live entry's slot, or capacity when it is not owned by this pool.
   [[nodiscard]] std::size_t index(const record* entry) const noexcept;
   [[nodiscard]] std::size_t in_use() const noexcept;
 
@@ -154,6 +154,8 @@ struct basic_core_state {
 struct core_state : basic_core_state<slots_per_core> {};
 
 // ---- The operations (the ABI layer's bodies). Each runs on the core `state` is for.
+// Supplied for the concrete core_state and the explicit basic_core_state<5> test
+// composition. Other owner types/capacities have no linked runtime implementation.
 
 // __cxa_allocate_exception: the object's storage, after a zeroed record; null when
 // `size` exceeds `object_capacity` or the pool is full.

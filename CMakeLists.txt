@@ -269,6 +269,17 @@ if(VTR_FREESTANDING)
     set_tests_properties(throw_lifetime_capacity_refused PROPERTIES TIMEOUT 60
       PASS_REGULAR_EXPRESSION "undefined (symbol:|reference to).*configured_core_state<6u(l)?>"
       LABELS "build-target:throw_lifetime;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/exception_capacity_refused.cpp")
+    foreach(both IN ITEMS 0 1)
+      add_test(NAME throw_lifetime_runtime_selection_${both} COMMAND ${CMAKE_COMMAND}
+        -DVTR_ROOT=${CMAKE_CURRENT_SOURCE_DIR} -DVTR_BOTH_RUNTIMES=${both}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/runtime_selection_refused.cmake)
+      set(expected_selection "runtime selection ok")
+      if(both)
+        set(expected_selection "an image must select exactly one cxxabi runtime")
+      endif()
+      set_tests_properties(throw_lifetime_runtime_selection_${both} PROPERTIES TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "${expected_selection}" LABELS "build-nothing")
+    endforeach()
 
     # http's handler boundary on the in-tree runtime (decision 0096 items 19 and 21):
     # throws across the handler's co_await answered 500 or aborted, on several

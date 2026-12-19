@@ -33,6 +33,13 @@ the ordinary four-slot owner, this adds 160 runtime bytes and 280 trace bytes pe
 Both maps select the stress archive, without the default cxxabi archive. nm identifies
 the capacity-five state and slot accessor symbols.
 
+The kvm-x86_64-1core comparison builds revision 4edce413 with footprint.py --base,
+then the current tree. The unselected probe is exactly unchanged: text 112727,
+rodata 7364, data 2992, bss 466978. Selected throw_causes changes text 52711 -> 53143
+(+432), rodata 6820 -> 7060 (+240), data 3840 -> 3904 (+64), bss 466978 -> 466978
+(+0). Its one-core ring stays 1120 bytes. Multicore storage growth follows configured
+topology, rather than the number of cores currently started.
+
 ## Lifecycle results
 
 The four retained primaries survive eight later sequential throws. Every original
@@ -59,3 +66,27 @@ capture/appended 10/5. Individual suites take 0.1 s, except Linux capture 0.3 s.
 Intel i7-4810MQ 2.80 GHz, 8 hardware threads, unpinned; Ubuntu Clang 20.1.2 optimized.
 Load 0.66 to 0.71; fastest median of five. Raise/catch with capture: 3119.9 ns/op;
 find a caught failure's record: 20.4 ns/op. Current timings only, no speed ratio claimed.
+
+## Adverse oracles
+
+The retained-trace test first asserts each captured record names the concrete caught
+object. Comparing later copies only to snapshots from the same lookup would accept a
+lookup that consistently returned another live exception's record; mutation testing
+found and removed that weakness in the initial oracle.
+
+The null-destructor case frees a table full of int exceptions, then retains sixteen
+larger exceptions. Different allocation sizes prevent address reuse from concealing
+missing final-release cleanup. The full-table reentrant destructor case additionally
+requires an entry to be released before the original destructor runs: its new throw
+cannot reuse the original object's still-allocated address.
+
+The image stand-in compiles actual capture and slot accessor sources with two configured
+cores over real portable runtime pools. Platform index selection and the final throw
+handoff alone are stand-ins. Same-index objects on distinct cores stay independent;
+dependent-primary identity, foreign-core refusal and invalid platform-index panic are
+checked. Real exception_ptr references remain core-local in image runtime tests.
+
+The sequence-change defensive mutant is an expected survivor: hosted record accesses
+are locked; the fixture does not mutate an image entry during a same-core record copy.
+Cross-core writers have separate storage. This is disclosed as unmodeled defensive
+coverage, rather than a killed mutant or a thread-safety proof from a seqlock.

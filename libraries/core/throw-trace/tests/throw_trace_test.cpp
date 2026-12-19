@@ -36,6 +36,14 @@ struct plain_error : std::exception {
 [[gnu::noinline]] void throw_plain() { throw plain_error{}; }
 void (*volatile throw_plain_fn)() = throw_plain;
 
+// Different allocation size from an int: allocator address reuse must not conceal
+// missing final-release cleanup in the null-destructor case.
+struct large_error : std::exception {
+  std::array<std::uintptr_t, 64> payload{};
+};
+[[gnu::noinline]] void throw_large() { throw large_error{}; }
+void (*volatile throw_large_fn)() = throw_large;
+
 // Only the final exception object's destructor runs the reentrant scenario.
 struct reentrant_error : std::exception {
   static inline const reentrant_error* target = nullptr;
@@ -283,10 +291,11 @@ TEST_CASE("throw-trace: four retained exceptions survive eight later throws") {
   for (std::size_t i = 0; i < held.size(); ++i) {
     try {
       outer_fn();
-    } catch (const std::exception& e) {
+    } catch (const vtr::state_conflict& e) {
       held[i] = std::current_exception();
       const auto r = trace::find(e);
       REQUIRE(r.has_value());
+      CHECK_EQ(r->object, static_cast<const void*>(&e));
       original[i] = *r;
     }
   }
@@ -359,7 +368,7 @@ TEST_CASE("throw-trace: null destructors release their table entries") {
   held = {};
   for (auto& ptr : held) {
     try {
-      throw_plain_fn();
+      throw_large_fn();
     } catch (const std::exception& e) {
       ptr = std::current_exception();
       CHECK(trace::find(e).has_value());

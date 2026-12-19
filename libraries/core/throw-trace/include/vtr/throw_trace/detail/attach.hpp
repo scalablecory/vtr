@@ -1,4 +1,4 @@
-// Between the ring (capture.cpp) and the coroutine boundary's wrap (awaited.cpp): the one
+// Between live storage (capture.cpp) and the coroutine boundary's wrap (awaited.cpp): the one
 // way the wrap writes a record, so capture.cpp needs nothing of coro.
 #pragma once
 

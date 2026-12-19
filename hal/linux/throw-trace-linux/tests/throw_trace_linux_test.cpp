@@ -1,6 +1,7 @@
 // throw-trace-linux: which definition a lookup answers (and the abort when there is none),
 // and that a program linked with the capture reaches the C++ runtime's throw and
 // allocation through it (libstdc++.so's own throws included), from several threads at once.
+#include <array>
 #include <atomic>
 #include <csignal>
 #include <cstddef>
@@ -138,6 +139,11 @@ namespace {
   throw std::runtime_error(round % 2 == 0 ? "even" : "odd");
 }
 void (*volatile throw_runtime_error_fn)(int) = throw_runtime_error;
+struct retained_large_error : std::exception {
+  std::array<std::uintptr_t, 64> payload{};
+};
+[[gnu::noinline]] void throw_retained_large() { throw retained_large_error{}; }
+void (*volatile throw_retained_large_fn)() = throw_retained_large;
 void throw_and_find(int rounds, std::atomic<int>& found, std::atomic<int>& missed) {
   for (int i = 0; i < rounds; ++i) {
     try {
@@ -212,4 +218,15 @@ TEST_CASE("throw-trace-linux: retained trace crosses thread exit and final relea
   });
   consumer.join();
   CHECK(held == nullptr);
+  // Different-sized objects prevent address reuse from hiding missing cross-thread
+  // final-release cleanup while every table entry is admitted again.
+  std::array<std::exception_ptr, vtr::throw_trace::hosted_slots> retained;
+  for (auto& ptr : retained) {
+    try {
+      throw_retained_large_fn();
+    } catch (const std::exception& e) {
+      ptr = std::current_exception();
+      CHECK(vtr::throw_trace::find(e).has_value());
+    }
+  }
 }

@@ -86,7 +86,7 @@
  {"file": "libraries/core/cxxabi/src/runtime.cpp",
   "from": "  if (--primary->references == 0) {", "to": "  if (--primary->references == 1) {",
   "test": "cxxabi_runtime_test", "filter": "exception_ptr", "why": "the object lives until its last reference"},
- {"file": "libraries/core/cxxabi/include/vtr/cxxabi/detail/runtime_impl.hpp",
+ {"file": "libraries/core/cxxabi/src/runtime.cpp",
   "from": "  if (count_ == caught_depth) {", "to": "  if (count_ == caught_depth + 1) {",
   "test": "cxxabi_runtime_test", "filter": "caught stack", "why": "the caught stack refuses past its depth"},
  {"file": "libraries/core/cxxabi/include/vtr/cxxabi/detail/runtime_impl.hpp",
@@ -406,5 +406,9 @@
  {"file": "CMakeLists.txt",
   "from": "set(cxxabi_core_state_bytes 896)", "to": "set(cxxabi_core_state_bytes 640)",
   "cmd": "python3 tools/check.py test freestanding_link_probe_cxxabi_state -p qemu-riscv32",
-  "why": "the per-core state gate fails a state over its budget (656 bytes on RV32)"}
+  "why": "the per-core state gate fails a state over its budget (656 bytes on RV32)"},
+ {"file":"libraries/core/cxxabi/include/vtr/cxxabi/detail/runtime_impl.hpp","from":"ref_outcome release(State& state, record* primary) noexcept {\n  // Mirrored default diagnostic site in src/runtime.cpp: change both release bodies.\n  if (primary->core != state.core)","to":"ref_outcome release(State& state, record* primary) noexcept {\n  // Mirrored default diagnostic site in src/runtime.cpp: change both release bodies.\n  if (false && primary->core != state.core)","test":"cxxabi_runtime_test","filter":"explicit five-slot storage","why":"typed five-slot release must refuse another core just as the concrete default release does"},
+ {"file":"libraries/core/cxxabi/include/vtr/cxxabi/detail/runtime_impl.hpp","from":"      primary->destroy(object_of(primary));","to":"      (void)primary;","test":"cxxabi_runtime_test","filter":"explicit five-slot storage","why":"typed five-slot final release must invoke each original destructor exactly once"},
+ {"file":"libraries/core/cxxabi/src/runtime.cpp","from":"  if (primary->core != state.core) {","to":"  if (false && primary->core != state.core) {","test":"cxxabi_runtime_test","filter":"record of another core","why":"the concrete default release must retain core-local ownership just as the typed five-slot release does"},
+ {"file":"libraries/core/cxxabi/include/vtr/cxxabi/detail/runtime_impl.hpp","from":"  return i < Capacity && used_[i] ? i : Capacity;","to":"  return i < Capacity ? i : Capacity;","test":"cxxabi_runtime_test","filter":"slot indices reject","why":"a freed slot must return the capacity sentinel at both four and five slots, never the stale index"}
 ]
