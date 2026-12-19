@@ -36,6 +36,7 @@ import threading
 import time
 
 import self_signed_check
+import tcp_control
 
 GROUP = '224.0.0.251'
 PORT = 5353
@@ -172,12 +173,17 @@ def get_cert(addr, port, ctx, server_name):
     """GET /cert over TLS to ADDR:PORT asking for SERVER_NAME (SNI, and the name the leaf is
     verified by): (status, body)."""
     conn = http.client.HTTPSConnection(addr, port, timeout=20, context=ctx)
-    conn.sock = ctx.wrap_socket(socket.create_connection((addr, port), timeout=20),
-                                server_hostname=server_name)
+    connection = 'TCP tuple unavailable'
     try:
+        raw = socket.create_connection((addr, port), timeout=20)
+        connection = tcp_control.tuple_of(raw)
+        conn.sock = ctx.wrap_socket(raw, server_hostname=server_name)
         conn.request('GET', '/cert', headers={'Host': server_name})
         response = conn.getresponse()
         return response.status, response.read().decode()
+    except (OSError, http.client.HTTPException) as error:
+        error.vtr_tcp = connection
+        raise
     finally:
         conn.close()
 
@@ -214,7 +220,8 @@ def check_renamed(name, addr, port, console, tmp, rival, dig_server, log):
     try:
         status, body = get_cert(addr, port, ctx, renamed + '.local')
     except (ssl.SSLError, OSError) as e:
-        return 'TLS asking for %s.local: %s' % (renamed, e)
+        return 'TLS asking for %s.local: %s [%s]' % (renamed, e,
+                                                    getattr(e, 'vtr_tcp', 'TCP tuple unavailable'))
     wanted = 'sha256 %s\npin %s\n' % seen
     if status != 200 or body != wanted:
         return 'GET /cert asking for %s.local: %d %r, wanted 200 %r' % (renamed, status, body,

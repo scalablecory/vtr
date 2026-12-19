@@ -236,3 +236,155 @@ helpers and the established log-linux output API; its fixed-clock value was adap
 the TLS example. No certificate/key data or crypto implementation was copied into the
 new source. No new decision record, registry entry or upkeep closure. Generated PLAN.md
 and phase evidence remain lead-owned for the final no-jobs handoff.
+
+## Resumed operation/connection probe (2026-12-19)
+
+Merged main 391eb3e8 after the diagnostic review and fresh upkeep. All three causal
+obligations remain open. Retained artifact /tmp/vtr-m5-02df-gcc-diagnostics.zip
+(17332686752, source 02df375e, run 50544202294) adds the first public server reason:
+connection reset, stopping false, no alert, while curl 14 reports ClientHello then
+SSL_ERROR_SYSCALL. That category does not distinguish transport EOF, handshake
+close_notify, ECONNRESET or EPIPE; the first reporter line alone does not identify
+the failed curl's connection rather than cleanup of another client.
+
+Selected path remains legacy TCP4 -> converted tcp_stream -> recv_ops/transfer_ops
+or send_ops/finish_send. Their finish functions still have the raw completion result;
+accept_ops retains the peer sockaddr, and fd_handle closes after canceling by operation
+key. A debugger can observe these without changing a public interface or runtime code.
+The existing GCC Debug binary has all four out-of-line symbols. A separately inspected
+named m1_linux_sockets_https plan reported zero steps/web_app_linux_tls; relevant sources
+are identical to merged aee31508. Binary SHA256 is
+8ac4c67f6089bbc3c3a34066f0d22a81e1a7859591ee5ddf97271d386b957a9d.
+
+One unchanged registered M1 invocation through a scratch GDB launcher produced 1210
+bounded operation events and 746 textual TCP lines; no cap was reached. Raw recv/send,
+accepted peer tuple and close ordering were recorded without reading transport buffers.
+Curl strace logs independently retain getsockname tuples. The two warmup and all eight
+concurrent TLS exchanges returned their verified responses: initial recv 517, first
+server send 731/732, no early failure reproduced. Later intended silent-peer floods
+produced EOF handshake errors. This does not explain the CI failure.
+
+This first probe failed later because its restricted PATH omitted /usr/sbin/nft; the
+actual tool exists there. It is not a passing registered test. The inferior exited
+normally and all owned probe children were reaped. Original attempt artifacts remain
+under build/host-causal-probe. Its textual tcpdump decoded public HTTP first lines;
+subsequent capture is restricted to a 60-byte snapshot, avoiding application data.
+GDB stops and curl strace perturb scheduling; starting load was 0.21/0.38/0.87.
+Actual tools: /usr/bin/g++-14 14.2.0, /usr/bin/gdb 15.1, /usr/bin/strace 6.8,
+/usr/bin/curl 8.5.0 with HTTP2/OpenSSL 3.0.13, /usr/bin/python3.12 3.12.3.
+No kernel/CPU equivalence with CI is assumed. No source change, build, gate or mutation
+was needed for this read-only observation boundary.
+
+One corrected-PATH invocation used the unchanged registered scenario, four owned CPU
+workers capped at thirty seconds, and a fifty-five-second outer watchdog. It passed in
+22.67 s (retained start/terminal timestamps); load changed from 0.38/0.41/0.82 to
+1.70/0.72/0.91. The load workers were terminated/reaped in finally, and the inferior
+exited normally. No live probe processes remained. This is observation coverage, not
+causal evidence or closure. Separate artifacts are in
+build/host-causal-probe/loaded-attempt: 1951 operation events, 1479 TCP lines, curl
+tuple logs and complete scenario output. Both event/capture caps were unhit.
+
+This capture reports LINUX_SLL2, twenty bytes; IPv4 and TCP each require at least twenty
+more bytes. The sixty-byte snapshot therefore retains no application payload. Output
+has truncated TCP options and no HTTP/TLS decoder lines. The first public reason at
+event 690 follows fd 10's zero-byte recv at event 689 and precedes its close at 691;
+this occurs during the intended silent-peer flood. It validates exact-operation and
+release-order observation on that known path, without explaining the spontaneous
+early CI failure. No further pass-count runs are planned.
+
+## Bounded TCP metadata delivery (source validation complete; causes open)
+
+Commit 42d9b35a adds a Python test-harness collector and explicit --peers tcpdump
+provisioning under existing decision 0008. It changes no C++ source, runtime API,
+shared header, image, protocol assertion, concurrency, retry or functional timeout.
+Two fixed-family collectors confirm actual SLL2 and snapshot 60/80 readiness through
+stderr before diagnosed connections; file-backed output keeps application response
+stdout separate. Curl write-out sends only public local/remote tuples to stderr.
+Python records its tuple before TLS wrapping; pre-connect failure keeps its original
+exception with tuple unknown. The actual M1 failure carrier retains primary-flow
+control events separately from unrelated noise, plus readiness, cap, drop and truncation
+provenance. Diagnostic startup/stop errors do not replace a primary functional failure.
+
+Four deterministic collector fixtures pass, including graceful success, ignored SIGINT,
+one-shot stop failure, raced kill with terminal reap, wrong profile/start failure and
+bounded output. Eight host diagnostic cases pass, including actual m1.main primary
+assertion despite failed collection, actual m1.fail carrier with an early RST followed
+by three thousand unrelated controls, and actual mDNS pre-connect failure. The cold
+installer fixture proves tcpdump is present only in the selected peer profile.
+Local actual collector is /usr/bin/tcpdump 4.99.4, libpcap 1.10.4 with TPACKET_V3.
+
+After separately inspected zero-step named plans, actual scenarios pass:
+
+| preset | diagnostic fixtures | M1 HTTPS | hello Linux | mDNS conflict |
+| --- | --- | --- | --- | --- |
+| GCC | 0.5 s | 20.6 s | 8.7 s | 9.6 s |
+| Clang | 0.5 s | 20.6 s | 8.6 s | 9.4 s |
+| ASan+UBSan | 0.5 s | 20.6 s | 9.2 s | 9.5 s |
+
+Logs are build/logs/linux-{gcc,clang,asan}-test-TEST.log for each named test. These
+passes validate integration, not a causal correction. No original spontaneous failure
+was reproduced. All three original obligations remain open, as do the prior selected
+diagnostic costs and canonical ASan m1_sim_week duration item.
+
+Initial check-spec at 42d9b35a passed 160 specs/5505 entries. Its --since main estimate
+selected 196 entries: 127 hello composition and 17 M1 composition entries are unchanged
+composition source, so the worker rule's composition-only --only branch selection is
+zero of 384 and zero of 43 respectively. No library/runtime spec is selected. Required
+initial closing scope was 52 entries: host diagnostics 0-12, reasons 0-13, collector 0-12,
+cold prerequisites 1-4, GitHub tidy 5-6, ordinary peers 3, runner 20-24. Closing kills
+initially passed all 52 selected entries. Per-spec ledgers (killed/built/unchecked,
+baseline oracles with zero failures) were: diagnostics 13/13/0, one baseline;
+collector 13/12/1, three; reasons 14/14/0, three; cold 4/0/4, two; tidy 2/0/2,
+one; ordinary 1/0/1, one; runner 5/5/0, one. No invalid mutant or failed compile.
+Unchecked entries are shell/CMake/workflow compile-pass limitations, not unchecked
+oracle verdicts: each selected entry was killed. Logs are
+build/logs/m5-tcp-{host-diagnostic,collector,reason,cold,tidy,ordinary,run}-mutations.log.
+
+Before final deps, fixture-only ownership was tightened: the actual M1 driver fixture
+routes its credential directory into its own TemporaryDirectory; independent child
+cleanup tolerates the deliberately raced kill. Collector fixtures pass in 0.084 s.
+After separately inspecting the four-step post-mutation GCC plan, rebuilding the actual
+fixture and demo took 0.2 s; final reason oracles pass 0.1/0.2/1.2/0.4 s,
+and diagnostic cases pass GCC 0.6 s, Clang 0.5 s, ASan+UBSan 0.5 s. Thus no GCC
+mutant binary is reused for the final baseline. Diagnostic/collector mutation logs
+above are historical until their final-fixture closing reruns; their actual oracles
+changed only for fixture cleanup. Reason oracles and the other tool oracles are unchanged.
+Final diagnostic rerun passed all thirteen kills on the owned-fixture state, with
+thirteen built, zero unchecked/invalid, one baseline and zero baseline failures:
+build/logs/m5-tcp-host-diagnostic-closing.log supersedes its historical mutation log.
+
+The first deps passed in 108 s, then a missing IPv6 forced-flow oracle was corrected
+in 71152ea1. The family-six fixture now emits IP6 controls, selects them through an
+IPv6 socket tuple and asserts the primary early RST survives noise. The new unique
+anchor mutant removes IPv6 endpoint recognition. All fourteen collector entries
+0-13 are killed on the final fixture/spec state (thirteen built, one shell unchecked,
+three baselines, zero baseline failures/invalid/failed compiles). Final log:
+build/logs/m5-tcp-collector-final-ipv6.log; both previous thirteen-entry collector logs
+are superseded. The actual production collector and all C++/reason oracles are unchanged.
+
+The final closing scope is 53 kills: diagnostics 0-12, reasons 0-13, collector 0-13,
+cold prerequisites 1-4, tidy 5-6, ordinary peers 3 and runner 20-24. Totals: 45 built,
+eight compile-unchecked shell/CMake/workflow entries, zero invalid or failed compiles;
+every selected oracle verdict is killed and all per-spec baselines pass. The other
+per-spec closing ledgers above remain valid. No library/runtime mutation spec is selected.
+
+Focused TSan's actual sixteen verified clients pass in 0.5 s after a separately
+inspected two-step plan/build (0.2 s). Compliance passes in 2 s because existing matrices
+cite m1_test.py (RFC 9110 rows 15/25, RFC 9112 row 6 and virtio 1.2 row 21). Final deps
+on 71152ea1 passes in 109 s: 1217 tool tests in 86.443 s, 160 specs/5506 entries with
+zero problems, 120 libraries with zero dependency errors. Logs:
+build/ci-logs/deps.log and build/ci-logs/compliance.log. No C++/header/CMake file changed;
+no new image/footprint gate was run for this Python-only unit. The restored GCC demo's
+SHA256 still exactly matches the pre-unit value recorded above. Earlier selected byte
+costs and the ASan week-duration gap remain open.
+
+Process gap (this session, non-normative): runner mutations 20-24 automatically ran
+their existing run_serve_uefi oracle before I separately read that test's plan. The
+post-run inspection confirms zero steps, exact target web_app_uefi; its baseline passed
+and all five mutants were killed. This late inspection does not meet the required order
+and is not an exemption for future runs. No whole-tree build was launched.
+
+All source jobs and owned probe processes are terminal. Phase evidence/generated PLAN
+remain lead-owned after source merge. This closes only the metadata delivery: there is
+no causal runtime correction, no reproduced spontaneous failure, and all three original
+HTTPS obligations remain open. Keep this worktree, scratch record and baseline intact.

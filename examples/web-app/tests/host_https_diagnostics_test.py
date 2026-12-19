@@ -5,6 +5,7 @@ import os
 import ssl
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -14,18 +15,115 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'hello-web', 'tests'))
 import m1_test as m1  # noqa: E402
 import hello_linux_test as hello  # noqa: E402
+import mdns_rival  # noqa: E402
 
 
 class Diagnostics(unittest.TestCase):
     def test_tls_failure_retains_phase(self):
         context = mock.Mock()
         context.wrap_socket.side_effect = ssl.SSLEOFError('forced transport EOF')
-        with mock.patch.object(hello.socket, 'create_connection'):
+        raw = mock.Mock()
+        raw.getsockname.return_value = ('127.0.0.1', 33333)
+        raw.getpeername.return_value = ('127.0.0.1', 8443)
+        with mock.patch.object(hello.socket, 'create_connection', return_value=raw):
             status, error, field = hello.get(8443, '/items/1', tls=context)
         self.assertIsNone(status)
         self.assertIsNone(field)
         self.assertTrue(error.startswith('TLS handshake: '), error)
         self.assertIn('forced transport EOF', error)
+        self.assertIn('TCP local=[127.0.0.1]:33333 remote=[127.0.0.1]:8443', error)
+
+    def test_mdns_connect_failure_retains_original_exception_and_unknown_tuple(self):
+        context = mock.Mock()
+        with mock.patch.object(mdns_rival.socket, 'create_connection',
+                               side_effect=ConnectionRefusedError('original connect failure')):
+            with self.assertRaises(ConnectionRefusedError) as raised:
+                mdns_rival.get_cert('127.0.0.1', 8443, context, 'vtr-2.local')
+            self.assertEqual(raised.exception.vtr_tcp, 'TCP tuple unavailable')
+            with contextlib.ExitStack() as patches:
+                patches.enter_context(mock.patch.object(m1.netns, 'mdns_query',
+                                                        return_value='127.0.0.1'))
+                patches.enter_context(mock.patch.object(mdns_rival.self_signed_check, 'identity',
+                                                        return_value=('fingerprint', 'pin')))
+                patches.enter_context(mock.patch.object(mdns_rival.self_signed_check, 'trust',
+                                                        return_value=('fixture.pem', context)))
+                patches.enter_context(mock.patch.object(mdns_rival, 'dns_names',
+                                                        return_value=['vtr-2.local']))
+                problem = mdns_rival.check_renamed('vtr', '127.0.0.1', 8443, lambda: '',
+                                                  'fixture', None, '::1', lambda text: None)
+            self.assertIn('original connect failure', problem)
+            self.assertIn('TCP tuple unavailable', problem)
+
+    def test_failed_collector_does_not_mask_actual_m1_driver_failure(self):
+        app = mock.Mock()
+        app.poll.return_value = None
+        app.wait.return_value = 0
+
+        def launch(command, **kwargs):
+            if command[0] == 'tcpdump':
+                raise OSError('collector unavailable')
+            return app
+
+        output = io.StringIO()
+        with contextlib.ExitStack() as patches:
+            credentials = patches.enter_context(tempfile.TemporaryDirectory())
+            actual_mkdtemp = tempfile.mkdtemp
+
+            def owned_directory(*args, **kwargs):
+                if kwargs.get('prefix') == 'vtr-m1-tls-':
+                    return credentials
+                return actual_mkdtemp(*args, **kwargs)
+
+            for owner, name, value in [
+                    (sys, 'argv', ['m1_test.py', 'linux-sockets', 'fixture', '--https']),
+                    (m1.netns, 'reexec_in_netns', mock.Mock()),
+                    (m1.netns, 'setup_dummy', mock.Mock()),
+                    (m1.netns, 'resolve', mock.Mock(return_value='127.0.0.9')),
+                    (m1, 'make_credentials', mock.Mock(return_value=('ca', 'chain', 'key'))),
+                    (m1.qemu_run, 'output_file', mock.Mock(return_value=io.StringIO('SERVER LOG'))),
+                    (m1.subprocess, 'Popen', launch)]:
+                patches.enter_context(mock.patch.object(owner, name, value))
+            patches.enter_context(mock.patch.object(m1.tempfile, 'mkdtemp', owned_directory))
+            patches.enter_context(contextlib.redirect_stderr(output))
+            with self.assertRaises(SystemExit) as raised:
+                m1.main()
+        self.assertIn('resolved to 127.0.0.9, expected 192.168.100.1', str(raised.exception))
+        self.assertIn('collector unavailable', output.getvalue())
+        self.assertIn('SERVER LOG', output.getvalue())
+        app.terminate.assert_called()
+        app.wait.assert_called()
+        self.assertFalse(os.path.exists(credentials))
+
+    def test_primary_flow_control_survives_noise_through_actual_m1_failure_carrier(self):
+        actual_popen = subprocess.Popen
+        primary = ('original TLS failure TCP local=[127.0.0.1]:33333 '
+                   'remote=[127.0.0.1]:443')
+        first = ('1.0 lo In IP 127.0.0.1.33333 > 127.0.0.1.443: '
+                 'Flags [R.], seq 881, ack 2, length 0')
+        noise = ('2.0 lo In IP 127.0.0.1.44444 > 127.0.0.1.443: '
+                 'Flags [R.], seq 999, ack 2, length 0\n')
+
+        def launch(command, **kwargs):
+            script = ('import sys; print("listening on any, link-type LINUX_SLL2 '
+                      '(Linux cooked v2), snapshot length 60 bytes",file=sys.stderr); '
+                      'print(%r); print(%r*3000); print("3001 packets captured\\n'
+                      '0 packets dropped by kernel",file=sys.stderr)' % (first, noise))
+            child = actual_popen([sys.executable, '-c', script], **kwargs)
+            child.wait(timeout=3)
+            return child
+
+        with mock.patch.object(m1.tcp_control.subprocess, 'Popen', launch):
+            capture = m1.tcp_control.Capture(443, families=(4,))
+        evidence = capture.evidence(primary)
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output), self.assertRaises(SystemExit) as raised:
+            m1.fail(primary, [('TCP controls before application cleanup', evidence)])
+        self.assertIn('original TLS failure', str(raised.exception))
+        self.assertIn('--- primary control ---\n' + first, output.getvalue())
+        self.assertIn('primary_packets=1', output.getvalue())
+        self.assertIn('kernel_drops=0', output.getvalue())
+        self.assertIn('OUTPUT TRUNCATED', output.getvalue())
+        self.assertLess(len(output.getvalue()), 67000)
 
     def test_failed_server_output_is_retained_and_bounded(self):
         proc = types.SimpleNamespace(stdout=io.StringIO('old-stdout' + 'o' * 2000),
@@ -73,6 +171,10 @@ class Diagnostics(unittest.TestCase):
                 self.assertIn('test-ca.pem', command)
                 self.assertIn('--resolve', command)
                 self.assertIn('https://vtr.local/', command)
+                template = command[command.index('--write-out') + 1]
+                self.assertIn('%{stderr}', template)
+                self.assertIn('local=[%{local_ip}]:%{local_port}', template)
+                self.assertIn('remote=[%{remote_ip}]:%{remote_port}', template)
 
     def test_curl_failure_retains_bounded_failed_client_transcript(self):
         with self.assertRaises(RuntimeError) as caught:

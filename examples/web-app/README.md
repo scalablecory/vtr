@@ -358,11 +358,19 @@ devices, firmware or KVM.
   `host_https_reason_success` runs the existing sixteen verified clients against the
   actual Linux demo and requires eight handshakes, zero failures, zero held slots and no
   error report. Mutations: `tests/host_https_reason_mutations.json`.
-- `host_https_diagnostics` (`tests/host_https_diagnostics_test.py`, five fixtures): forced
+- `host_https_diagnostics` (`tests/host_https_diagnostics_test.py`, eight fixtures): forced
   TLS EOF phase reporting, bounded server and failed-client transcripts, and response
   stdout kept separate from verbose curl stderr, even beyond pipe capacity. The concurrent
   HTTPS check writes each client's stderr to a file and copies the failed client's last
-  4000 bytes into CTest output. Mutations: `tests/host_https_diagnostics_mutations.json`.
+  4000 bytes into CTest output. Curl adds its public local/remote tuple to stderr alone.
+  Linux HTTPS scenarios collect bounded TCP control metadata through
+  tools/netns/tcp_control.py: confirmed SLL2 with separate 60/80-byte IPv4/IPv6 snapshots
+  excludes application payload. Failure output retains the primary flow's control
+  events before unrelated noise, with readiness, truncation, packet-cap and drop status.
+  Collector errors preserve the original functional failure. Four collector fixtures
+  cover readiness, failed start/profile, bounded retention and owned-child cleanup;
+  the scenario fixtures exercise the actual M1 failure carrier and pre-connect errors.
+  Mutations: `tests/host_https_diagnostics_mutations.json`.
 - `tests/m1_test.py <linux-sockets|linux-tap|uefi|kernel> <binary or image>`: the M1
   acceptance test (`m1_linux_sockets`, `m1_linux_tap`, `m1_uefi`, `m1_kernel_zcu102`); its
   docstring lists every flag (`--shipped`, `--idle`, `--arch`, `--nic`, `--https`, `--ca`,

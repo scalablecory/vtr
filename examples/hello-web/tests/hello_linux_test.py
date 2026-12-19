@@ -69,6 +69,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import netns  # noqa: E402
+import tcp_control  # noqa: E402
 import ntp_peer  # noqa: E402
 import self_signed_check  # noqa: E402
 
@@ -146,9 +147,11 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1', 
     else:
         c = http.client.HTTPSConnection(host, port, timeout=10, context=tls)
     stage = 'connect'
+    connection = None
     try:
         if tls is not None:
             raw = socket.create_connection((host, port), timeout=10)
+            connection = tcp_control.tuple_of(raw)
             stage = 'TLS handshake'
             c.sock = tls.wrap_socket(raw, server_hostname=name)
         stage = 'request write'
@@ -158,7 +161,7 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1', 
         stage = 'response body'
         return r.status, r.read().decode('utf-8', 'replace'), r.getheader(field)
     except (OSError, http.client.HTTPException) as e:
-        return None, '%s: %s' % (stage, e), None
+        return None, '%s: %s%s' % (stage, e, ' [%s]' % connection if connection else ''), None
     finally:
         c.close()
 
@@ -561,6 +564,7 @@ def main():
     event_log = '--event-log' in sys.argv
     proc = subprocess.Popen(args, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE if event_log else subprocess.STDOUT, text=True)
+    capture = tcp_control.Capture(8443) if secure else None
     problem = None
     hosts = ['127.0.0.1'] + (['::1'] if ipv6 else [])
     try:
@@ -661,13 +665,18 @@ def main():
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         problem = str(e)
     finally:
+        if capture:
+            capture.stop()
         if proc.poll() is None:
             proc.kill()
             proc.wait()
         peer.stop()
         dns.terminate()
         dns.wait(timeout=10)
+    problem = problem or (capture.problem() if capture else None)
     if problem:
+        if capture:
+            print('--- TCP controls before application cleanup ---\n' + capture.evidence(problem))
         print_failure_output(proc, event_log)
         sys.exit('hello_linux FAILED: ' + problem)
     print('hello_linux ok')

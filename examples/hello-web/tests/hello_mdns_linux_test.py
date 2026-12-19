@@ -54,6 +54,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import mdns_rival  # noqa: E402
 import netns  # noqa: E402
+import tcp_control  # noqa: E402
 
 ADDR = '192.168.100.1'
 ADDR6 = 'fd00::1'
@@ -234,6 +235,7 @@ def main():
     rival = None
     proc = subprocess.Popen([binary, '--port', '8080', '--https-port', '8443'],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    capture = tcp_control.Capture(8443)
     listener = None
     problem = None
     notices = ''
@@ -267,8 +269,9 @@ def main():
             elif again:
                 problem = 'ready lines after the first by that name: %r' % again
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-        problem = str(e)
+        problem = str(e) + (' [%s]' % e.vtr_tcp if hasattr(e, 'vtr_tcp') else '')
     finally:
+        capture.stop()
         if listener:
             listener.stop()
         if rival:
@@ -278,7 +281,9 @@ def main():
             proc.wait()
         if avahi:
             avahi.stop()
+    problem = problem or capture.problem()
     if problem:
+        print('--- TCP controls before application cleanup ---\n' + capture.evidence(problem))
         if proc.stderr and not proc.stderr.closed:
             sys.stdout.write(proc.stderr.read()[-2000:])
         sys.exit('hello_mdns_linux FAILED: ' + problem)
