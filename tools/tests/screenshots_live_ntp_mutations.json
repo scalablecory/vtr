@@ -1,0 +1,23 @@
+[
+    {
+      "file": "tools/screenshots/live_ntp.py",
+      "why": "live requests must stop at the per-peer budget",
+      "from": "self.requests < MAX_REQUESTS",
+      "to": "True",
+      "cmd": "python3 -m unittest -q tools/tests/test_screenshots_live_ntp.py"
+    },
+    {
+      "file": "tools/screenshots/live_ntp.py",
+      "why": "live requests must respect minimum spacing",
+      "from": "now - self.last >= MIN_INTERVAL",
+      "to": "True",
+      "cmd": "python3 -m unittest -q tools/tests/test_screenshots_live_ntp.py"
+    },
+    {
+      "file": "tools/screenshots/live_ntp.py",
+      "why": "late stale replies cannot be attributed to a new poll",
+      "from": "answer[24:32] == data[40:48]",
+      "to": "True",
+      "cmd": "python3 -m unittest -q tools/tests/test_screenshots_live_ntp.py"
+    }
+]

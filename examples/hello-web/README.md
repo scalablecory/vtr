@@ -14,7 +14,8 @@ one), `POST /items` reading an item as JSON into one of eight fixed slots (`web-
 decision 0110: 201 with the item and its id, 415 for another media type, 400 with an RFC
 9457 problem naming the bad member, 413 past the server's body limit, 507 when the slots
 are full), `/now`, the time of day as JSON with where it comes from
-(`web::ntp("pool.ntp.org")`, decision 0108 amendment A4; `vtr/web/time_json.hpp`):
+(`web::ntp("pool.ntp.org", {.local = "time.local"})`, decision 0108 amendment A4;
+`vtr/web/time_json.hpp`):
 `"quality":"synchronized"` with the stratum, the last adjustment's offset and the seconds
 since it, or `"past_holdover"` with the same; before NTP's first adjustment the RTC's
 time, `"quality":"rtc"` and nothing more, on a host with one; 503 with Retry-After, the
@@ -24,7 +25,9 @@ poll, offset, delay, jitter, kisses and selection state, as chrony's `tracking` 
 `sources` show them): text, or the same `web::time_status` as JSON when the client prefers
 `application/json` (two routes negotiated by Accept, each answer with `Vary: Accept`),
 `/stability`, the clock's ADEV, MDEV and TDEV at eight averaging times as JSON
-(`web::stability{}`: the NTP service keeps each slew's offset as a phase sample,
+(`web::stability{}`: the NTP service retains one actual slew's offset per nominal poll
+interval as a phase sample, with a 1% monotonic arrival-time tolerance; early burst or
+near-concurrent source updates are ignored and missed intervals restart the series,
 `libraries/time/stability/`), `/metrics`, the host's counters as JSON (`web::metrics{}`,
 decision 0116 amendment A1: uptime, the HTTP server's and the router's, the answers by
 HTTP version and status class, TLS handshakes, on the native stack its IP and TCP
@@ -205,7 +208,38 @@ held pages also count the request arenas, coroutine frames and the stack's table
 
 Under `tools/run.py`'s QEMU serve mode (user networking) the image leases 10.0.2.15 and
 its DNS server is slirp's 10.0.2.3, which forwards to the host's: `/now` there uses the
-real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
+real pool.ntp.org and time.local, untried by the tests (they use the netns lab and chronyd).
+The additional hostname reserves one of four associations; the other three are distinct
+pool addresses. If the local name fails, all slots remain available to the pool. Both
+names use the configured DNS resolver; LAN deployments must make time.local available
+there. The NTP engine filters each source, rejects falsetickers by interval intersection,
+clusters the survivors, and combines their offsets weighted by root distance. The
+dashboard shows which sources contribute and each source's measured offset, round-trip
+delay, jitter, dispersion, polling interval, accepted replies, sent packets and KoD count.
+Missing measurements remain absent rather than appearing as zero. The clock's stability
+charts use discipline updates, not synthetic interpolated samples.
+The event log shows every resolved address and successfully sent NTP query. The initial
+validated time adjustment is followed by `ensemble acquired` when an actual slew uses
+at least two contributing sources, then `ensemble refined` on a further multi-source
+slew at least one nominal poll later. These lines include the contributor count,
+measured offset and frequency correction; subsequent discipline continues at every
+usable update, with routine slews logged at debug level.
+If local discovery fails while the pool fills every association, the local name is
+retried on the next pool lookup after a source needs replacing; it is not polled in the
+background while the pool is full.
+
+Retake README and showcase media with `python3 tools/screenshots/screenshots.py --live-ntp`.
+Use this mode rarely: it resolves three real pool addresses and time.local separately,
+then relays NTP packets unchanged through host sockets into the private QEMU lab, with
+a single boot and a limit of 16 requests per peer. DHCP and mDNS remain local fixtures;
+the NTP responses and the displayed source measurements are real. Ordinary development
+captures and tests omit this flag and use only local chronyd fixtures.
+
+For a machine already configured by its administrator with an accessible TAP bridged
+onto the LAN, `python3 tools/screenshots/screenshots.py --lan-tap IFACE` captures one
+boot with real LAN DHCP, DNS, mDNS and NTP. This command does not configure the host's
+network or create a bridge. The LAN DNS server must resolve time.local: the NTP name
+resolver uses unicast DNS even for `.local` names.
 
 ## Verification
 

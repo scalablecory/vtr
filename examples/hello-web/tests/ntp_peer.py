@@ -11,6 +11,8 @@ import subprocess
 import time
 
 CHRONYD = '/usr/sbin/chronyd'
+CHRONYC = '/usr/bin/chronyc'
+CONTROL = '/run/chrony/hello.sock'
 
 
 def available():
@@ -20,7 +22,8 @@ def available():
 
 def own_run_chrony():
     """Mounts a tmpfs on /run/chrony (in the namespace's own mounts)."""
-    subprocess.run(['mount', '-t', 'tmpfs', 'tmpfs', '/run/chrony'], check=True)
+    subprocess.run(['mount', '-t', 'tmpfs', '-o', 'mode=0700', 'tmpfs', '/run/chrony'],
+                   check=True)
 
 
 class Chronyd:
@@ -32,6 +35,7 @@ class Chronyd:
         self.proc = subprocess.Popen(
             [CHRONYD, '-d', '-x', '-u', 'root', 'port 123', 'bindaddress ' + addr,
              'allow ' + allow] + six + ['local stratum 8', 'cmdport 0',
+                                        'bindcmdaddress ' + CONTROL,
                                         'pidfile /run/chrony/hello.pid'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1.0)  # chronyd selects its local reference before it answers
@@ -40,7 +44,13 @@ class Chronyd:
 
     def stop(self):
         if self.proc.poll() is None:
-            self.proc.terminate()
+            try:
+                self.proc.terminate()
+            except PermissionError:
+                # AppArmor may permit launching the daemon but deny signals from the
+                # caller's profile. Administer only our namespace's private daemon.
+                subprocess.run([CHRONYC, '-h', CONTROL, 'shutdown'], check=True,
+                               capture_output=True, timeout=5)
             self.proc.wait(timeout=10)
 
 

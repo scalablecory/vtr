@@ -53,6 +53,7 @@ namespace vtr::web {
 struct ntp_settings {
   std::size_t servers = 4;          // sources kept at once: 1 to ntp::max_servers
   std::uint32_t holdover_s = 86400; // the time is given this long after the last adjustment
+  const char* local = nullptr;      // optional additional hostname, one association reserved
 };
 
 // An application's request for the time from NTP (RFC 5905): the host resolves `name`
@@ -68,17 +69,25 @@ struct ntp {
   // outlive the host). Anything else, or `servers` outside 1 to max_servers or a zero
   // holdover, does not compile.
   explicit consteval ntp(const char* pool_name, ntp_settings settings = {})
-      : name(pool_name), servers(settings.servers), holdover_s(settings.holdover_s) {
+      : name(pool_name), servers(settings.servers), holdover_s(settings.holdover_s),
+        local(settings.local) {
     if (const char* problem = web_host::pool_name_problem(pool_name))
       throw problem;
     if (settings.servers == 0 || settings.servers > max_servers)
       throw "web::ntp: servers is 1 to ntp::max_servers";
     if (settings.holdover_s == 0)
       throw "web::ntp: holdover_s is not zero";
+    if (local != nullptr) {
+      if (const char* problem = web_host::pool_name_problem(local))
+        throw problem;
+      if (servers < 2)
+        throw "web::ntp: an additional hostname needs at least two servers";
+    }
   }
   const char* name;
   std::size_t servers;
   std::uint32_t holdover_s;
+  const char* local;
   // The NTP socket, and the resolver's (one query at a time).
   static constexpr web_host::option_needs needs{.udp_sockets = 2};
 };

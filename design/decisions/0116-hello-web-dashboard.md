@@ -25,7 +25,8 @@ dashboard on top of them. Constraints from the tree:
 - `/` answers "Hello from vtr!" today, and some 40 tests and examples read it.
 - `libraries/time/stability/` computes ADEV, MDEV and TDEV exactly over a uniformly
   spaced phase series (`stability::history`, `streaming.hpp`); the NTP service hears each
-  of the discipline's updates (`ntp_service::adjusted`) at the system poll interval.
+  of the discipline's updates (`ntp_service::adjusted`), including startup bursts and
+  updates from different surviving sources between system poll intervals.
 
 ## Alternatives
 
@@ -50,10 +51,13 @@ dashboard on top of them. Constraints from the tree:
   outside the opt-in (item 6).
 - **Sampling.** Stability estimators need samples spaced uniformly. (a) A timer that
   samples the last offset every fixed interval repeats one measurement between polls and
-  makes the short taus meaningless. (b) One sample per discipline update (a slew), with
-  tau0 the system poll interval at that update; a step or a change of the poll interval
-  starts a new series. Chosen: each sample is a real measurement, and the series is
-  uniform within its tau0.
+  makes the short taus meaningless. (b) Retain one actual discipline update (a slew) per
+  nominal poll interval, with monotonic arrival times within 1% of that interval. Early
+  burst and concurrent source updates are ignored; missing intervals, backwards time,
+  steps and poll changes restart the series. Chosen: every retained sample is a real
+  measurement, with bounded cadence tolerance and no interpolation. Counting every slew
+  as a full poll interval was incorrect because bursts and multiple sources update the
+  discipline more frequently (corrected 2026-12-18).
 
 ## Decision
 
@@ -98,10 +102,12 @@ dashboard on top of them. Constraints from the tree:
   each host's NTP part builds `ntp_service` with `web_host::clock_stability` as its
   `Stability` parameter (`<vtr/web_host/clock_stability.hpp>`): a 512-entry
   `stability::history<1>` (phase in nanoseconds) and the `adev`, `mdev` and `tdev`
-  estimators over 8 octave factors, about 13 KB in the service. Each slew pushes the
-  discipline's combined offset (`engine.system_offset()`, rounded to whole nanoseconds);
-  a step, or an update at a poll interval other than the series', clears the history and
-  the sums and starts a series. Without the option the parameter is an empty type: no
+  estimators over 8 octave factors, about 13 KB in the service. Retained slews push the
+  discipline's combined offset (`engine.system_offset()`, rounded to whole nanoseconds),
+  gated by the monotonic executor time and the cadence rule above. Estimators use nominal
+  tau0, so arrival jitter within the stated tolerance is an approximation. A step, poll
+  change, missing interval or backwards time clears the history and sums and starts a
+  series. Without the option the parameter is an empty type: no
   field, no call. `web::wall_clock::service_hooks` gains a `stability` entry, null
   without the option, which `wall_clock::stability(out)` calls. (Replaced by amendment
   A1: the hook is on `web::host_view`, and `stability_json` takes the view.)

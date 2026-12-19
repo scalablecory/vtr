@@ -93,7 +93,14 @@ timer, so it takes no wakeups before the lease. The twin's lease is
 `dns_server`. The association events and adjustments go to the service's counters
 (`ntp_events`), not yet to the event log (`web::event_log`).
 
-The label of `web::mdns` and the name of `web::ntp` are checked at compile time
+`web::ntp("pool.ntp.org", {.local = "time.local"})` also resolves one additional
+hostname, reserving one association for its first address and filling the remaining
+associations from the pool. Both participate in the same NTP selection and combination.
+A failed name leaves the other usable. The additional hostname must outlive the host,
+is validated at compile time, and requires at least two configured server slots.
+It uses the configured DNS server; it does not perform multicast DNS discovery.
+
+The label of `web::mdns` and the names of `web::ntp` are checked at compile time
 (`consteval`). On a host with the native stack the stack's tables are the host's own plus
 every option's `needs`, its connection table the connection limit plus theirs (below), so
 an option's sockets always bind. Each
@@ -407,7 +414,7 @@ an image on this host for a file that calls `run_services` itself.
   clock over a host's sockets, timers and resolver; `ntp_events`; `no_stability`,
   `stability_record_for`.
 - `common/include/vtr/web_host/clock_stability.hpp`: `clock_stability_record`, the
-  service's ADEV, MDEV and TDEV over each slew's offset, with `web::stability`.
+  service's ADEV, MDEV and TDEV over cadence-gated ensemble offsets, with `web::stability`.
 - `common/include/vtr/web/stability.hpp`: `web::stability` (the option),
   `web::clock_stability`, `web::stability_point`, `web::stability_json` (decision 0116).
 - `common/include/vtr/web/metrics.hpp`: `web::metrics` (the option), `web::server_metrics`
@@ -420,7 +427,7 @@ an image on this host for a file that calls `run_services` itself.
 - `{linux,sim,uefi}/include/vtr/web_host/host_metrics.hpp`: each host's part for
   `web::metrics` (none on Linux; an empty part on the twin and UEFI).
 - `common/include/vtr/web/live_log.hpp`: `web::live_log` (the option), `web::log_feed`
-  (the ring of formatted lines and the streams' wait), `web::log_stream` (the `/log`
+  (the ring of formatted lines and the streams' wait), `web::log_stream` (the log
   events route's handler) (decision 0116 amendment A2).
 - `common/include/vtr/web_host/log_feed_sink.hpp`: `log_feed_sink`, the log sink that
   prints into the feed as the console does (through a `log::text_target`; with

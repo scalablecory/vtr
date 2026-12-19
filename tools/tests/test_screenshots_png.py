@@ -256,6 +256,17 @@ class OptimizerTest(Scratch):
         with self.assertRaisesRegex(RuntimeError, 'changed the pixels'):
             png.optimize(path, ('oxipng', 'oxipng'), run=self.fake((2, 1, RED + BLACK)))
 
+    def test_balanced_compression_keeps_pixel_verification(self):
+        path = self.path('a.png')
+        png.write_png(path, 2, 1, RED + WHITE)
+        commands = []
+        def run(command, **kwargs):
+            commands.append(command)
+            return self.fake((2, 1, RED + BLACK))(command, **kwargs)
+        with self.assertRaisesRegex(RuntimeError, 'changed the pixels'):
+            png.optimize(path, ('oxipng', 'EXE'), run=run, fast=True)
+        self.assertEqual(commands, [['EXE', '-q', '-o', '2', '--strip', 'all', path]])
+
     def test_a_failing_optimizer_is_refused(self):
         path = self.path('a.png')
         png.write_png(path, 2, 1, RED + WHITE)

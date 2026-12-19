@@ -102,8 +102,10 @@ public:
   // run(), and each association event (snapshot.hpp's association_event) to `on_event`
   // as it happens, with the same `ctx`: a state change found after each request and each
   // reply (a server added or removed between them is seen at the next: from or to
-  // `unused`), and each kiss-o'-death. While the callback runs, server(i) is the
-  // association's endpoint. Only this form tracks the states (N bytes in its frame).
+  // `unused`), each kiss-o'-death, and successful request sends (`queried`). Sends completed
+  // after their slot's endpoint was replaced are omitted. During a callback, server(i) is
+  // the association's endpoint. `on_event` must not be null. Only this form tracks the states
+  // (N bytes in its frame).
   vtr::task<full_client_end> run(on_adjust_fn on_adjust, on_event_fn on_event, void* ctx,
                                  io::cancel_token stop) {
     return loop<true>(on_adjust, on_event, ctx, stop);
@@ -150,10 +152,16 @@ private:
         if (!engine_.used(i) || engine_.refused(i))
           continue;
         if (!(now < due_[i])) {
+          [[maybe_unused]] const auto before = stats_->sent;
+          [[maybe_unused]] const auto queried_server = ep_[i];
           co_await send(i, stop);
           due_[i] = timers_->now() + to_duration(engine_.interval(i));
-          if constexpr (Events)
+          if constexpr (Events) {
+            if (stats_->sent != before && ep_[i] == queried_server)
+              on_event(ctx, association_event{.what = association_event::kind::queried,
+                                              .association = i});
             notify(seen, on_event, ctx);
+          }
         }
         if (due_[i] < next)
           next = due_[i];

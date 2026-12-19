@@ -8,12 +8,13 @@ h1{font-size:30px;letter-spacing:-1px;margin:3px 0 8px}h2{font-size:15px;margin:
 #clock{background:#203b36;color:#fff;border:0}#clock h2{color:#b8cec4}#q{float:right;color:#a6e8c6;font:11px monospace}#c{font:clamp(18px,3.5vw,38px) monospace;letter-spacing:-1px;margin:20px 0 28px;white-space:nowrap}
 table{border-collapse:collapse;width:100%}td,th{text-align:right;padding:12px 10px;white-space:nowrap}th{font-size:10px;font-weight:500;color:#789087;text-transform:uppercase;letter-spacing:.7px;border-bottom:1px solid #e7ede9}td{font:11px monospace;border-bottom:1px solid #eef2ef}td:first-child,th:first-child{text-align:left;padding-left:0}#v th{color:#a3bbb0;border:0;padding:0 12px 9px 0;text-align:left}#v td{font-size:15px;border:0;padding:0 12px 0 0;text-align:left}
 #t,#u{font:11px monospace;color:#789087;margin:-8px 0 18px}.charts{display:flex;gap:24px}.charts figure{margin:0;min-width:0;flex:1}figcaption{font-size:11px;color:#657b72;margin:0 0 10px}svg{width:100%;height:auto}text{font:10px monospace;fill:#789087}#m td{white-space:normal;line-height:1.9;text-align:left}#m td:first-child{width:90px;color:#17816f}#l{max-height:180px;overflow:auto;margin:0;font:11px/1.9 monospace;color:#61796e}.stale{opacity:.45}
+#s .profile{white-space:normal;color:#657b72;line-height:1.8;text-align:left}
 @media(max-width:600px){header,main{padding:20px 16px}section{padding:18px}.charts{flex-direction:column}#v td{font-size:11px}#v th{font-size:8px}}
 </style></head><body>
 <header><b>vtr</b><span>hello-web / observatory</span></header>
 <main><label>System overview</label><h1>A little closer to the metal.</h1><p>A live view of time, network and the server beneath this page. Refreshed every 5 seconds.</p>
 <section id="clock"><span id="q">Waiting for time</span><h2>Clock / UTC</h2><div id="c">…</div><table id="v"></table></section>
-<section id="ntp"><h2><em>01</em> NTP sources</h2><table id="s"></table></section>
+<section id="ntp"><h2><em>01</em> Time ensemble</h2><p id="n">Discovering independent NTP sources…</p><table id="s"></table></section>
 <section id="stab"><h2><em>02</em> Stability</h2><div id="t"></div><div class="charts"><figure><figcaption>Frequency deviation · ADEV / MDEV</figcaption><svg id="a" viewBox="0 0 360 200" role="img" aria-label="Frequency stability"></svg></figure><figure><figcaption>Time deviation · TDEV</figcaption><svg id="d" viewBox="0 0 360 200" role="img" aria-label="Time stability"></svg></figure></div></section>
 <section id="srv"><h2><em>03</em> Server</h2><div id="u"></div><table id="m"></table></section>
 <section id="log"><h2><em>04</em> Live event log</h2><pre id="l"></pre></section></main>

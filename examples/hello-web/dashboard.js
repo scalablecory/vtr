@@ -5,6 +5,7 @@ ms=v=>v==null?'–':f(v*1e3)+' ms';
 async function get(p){const r=await fetch(p,{headers:{Accept:'application/json'}});
 if(!r.ok)throw r.status;return r.json()}
 function row(c,t){return '<tr>'+c.map(x=>`<${t}>${x}</${t}>`).join('')+'</tr>'}
+const esc=v=>String(v??'–').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 function chart(el,pts,keys,unit){
 const W=360,H=200,L=46,B=28,p=[];
 for(const k of keys)for(const q of pts)if(q[k]>0)p.push([q.tau_s,q[k]]);
@@ -25,12 +26,14 @@ $('c').textContent=t.time||'no time yet';
 $('q').textContent=t.quality||'waiting for time';
 $('v').innerHTML=row(['STRATUM','OFFSET','JITTER','FREQUENCY','POLL'],'th')+
 row([y.stratum??'–',ms(y.offset_s),ms(y.jitter_s),f(y.frequency_ppm)+' ppm',y.poll_log2_s==null?'–':2**y.poll_log2_s+' s'],'td');
-$('s').innerHTML=row(['server','state','reach','stratum','offset','delay','jitter'],'th')+
-(n.sources||[]).map(r=>row([r.server,r.state,r.reach.toString(8),r.stratum,ms(r.offset_s),
-ms(r.delay_s),ms(r.jitter_s)],'td')).join('');$('clock').className=$('ntp').className=''}
+const src=n.sources||[],used=src.filter(r=>['selected','combined'].includes(r.state)).length;
+$('n').textContent=`${used} contributing / ${src.length} discovered · ${y.synchronized?'synchronized':'acquiring'} · intersection, clustering & distance-weighted combination`;
+$('s').innerHTML=row(['server / profile','state','reach','stratum','offset','delay','jitter'],'th')+
+src.map(r=>row([esc(r.server),esc(r.state),r.reach.toString(8).padStart(3,'0'),r.stratum,ms(r.offset_s),
+ms(r.delay_s),ms(r.jitter_s)],'td')+`<tr><td class="profile" colspan="7">${esc(r.accepted)} accepted / ${esc(r.sent)} sent · ${esc(r.kisses)} KoD · poll ${r.poll_log2_s==null?'–':2**r.poll_log2_s+' s'} · dispersion ${ms(r.dispersion_s)} · root delay ${ms(r.root_delay_s)} · root dispersion ${ms(r.root_dispersion_s)} · association age ${f(r.since_added_s,0)} s</td></tr>`).join('');$('clock').className=$('ntp').className=''}
 catch(e){$('clock').className=$('ntp').className='stale'}}
 async function stab(){try{const s=await get('/stability'),p=s.points||[];
-$('t').textContent=`Series ${s.series} · ${s.samples} samples · ${s.tau0_s||'–'} s interval`;
+$('t').textContent=`Series ${s.series} · ${s.samples} samples · ${s.tau0_s||'–'} s nominal interval`;
 chart($('a'),p,['adev','mdev'],'fractional frequency');chart($('d'),p,['tdev_s'],'seconds');
 $('stab').className=''}catch(e){$('stab').className='stale'}}
 function tick(){ntp();stab()}tick();setInterval(tick,5000);

@@ -97,10 +97,9 @@ vtr::task<void> bad_batch(web::event_writer& events, feed& f) {
   co_return;
 }
 
-using api =
-    web::routes<web::get<"/", hello>, web::events<"/numbers", numbers>, web::events<"/idle", idle>,
-                web::events<"/flood", flood>, web::events<"/bad", bad>,
-                web::events<"/bad_batch", bad_batch>>;
+using api = web::routes<web::get<"/", hello>, web::events<"/numbers", numbers>,
+                        web::events<"/idle", idle>, web::events<"/flood", flood>,
+                        web::events<"/bad", bad>, web::events<"/bad_batch", bad_batch>>;
 using router_t = web::router<api, feed>;
 
 struct fixture {

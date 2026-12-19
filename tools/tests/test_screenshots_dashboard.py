@@ -130,6 +130,26 @@ class Image:
 
 @unittest.skipUnless(SHELL, 'no headless Chromium shell: npx playwright install chromium')
 class DashboardTest(unittest.TestCase):
+    def test_ensemble_profiles_use_real_values_and_escape_source_names(self):
+        source = dict(NTP['sources'][0], server='<clock>', sent=17, accepted=15,
+                      kisses=2, poll_log2_s=6, dispersion_s=0.0007,
+                      root_delay_s=0.002, root_dispersion_s=0.003, since_added_s=128)
+        image = Image(routes={'/ntp': dict(NTP, sources=[source])})
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({profile: document.getElementById('s').textContent"
+                                ".includes('15 accepted / 17 sent')})", 10)
+                text = page.evaluate("document.getElementById('ntp').textContent")
+                self.assertIn('1 contributing / 1 discovered', text)
+                self.assertIn('<clock>', text)
+                self.assertIn('2 KoD', text)
+                self.assertIn('poll 64 s', text)
+                self.assertIn('age 128 s', text)
+                self.assertEqual(page.evaluate("document.querySelectorAll('clock').length"), 0)
+
     def shoot(self, image, timeout):
         self.addCleanup(image.close)
         profile = tempfile.TemporaryDirectory()

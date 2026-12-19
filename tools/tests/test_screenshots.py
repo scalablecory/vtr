@@ -116,6 +116,15 @@ class TrafficTest(unittest.TestCase):
 
 
 class ArgsTest(unittest.TestCase):
+    def test_real_network_modes_are_explicit_and_exclusive(self):
+        args = shots.parse_args([])
+        self.assertFalse(args.live_ntp)
+        self.assertIsNone(args.lan_tap)
+        self.assertTrue(shots.parse_args(['--live-ntp']).live_ntp)
+        self.assertEqual(shots.parse_args(['--lan-tap', 'tap-lan']).lan_tap, 'tap-lan')
+        with mock.patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+            shots.parse_args(['--live-ntp', '--lan-tap', 'tap-lan'])
+
     def test_the_display_size(self):
         self.assertEqual(shots.parse_args([]).display, (800, 480))
         self.assertEqual(shots.parse_args(['--display', '640x400']).display, (640, 400))

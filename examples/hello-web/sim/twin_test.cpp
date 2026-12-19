@@ -173,6 +173,37 @@ TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is
   CHECK(t.env.fetches == nullptr); // no route takes a fetcher
 }
 
+TEST_CASE("hello-web twin: the local chrony name and pool form one four-source ensemble") {
+  twin t(1, {}, hello_twin::four);
+  t.script.hosts[0].name = "time.local";
+  REQUIRE(t.synchronize());
+  REQUIRE(t.sim.run_until(
+      [&] {
+        const auto status = t.status();
+        if (status.source_count != 4)
+          return false;
+        for (std::size_t i = 0; i < status.source_count; ++i)
+          if (status.sources[i].state.accepted == 0)
+            return false;
+        return true;
+      },
+      seconds(120)));
+  const auto status = t.status();
+  CHECK(status.sources[0].server.v4().address() == addr(10));
+  CHECK_EQ(status.pool.added, 4u);
+  CHECK(status.system.synchronized);
+}
+
+TEST_CASE("hello-web twin: local chrony can supply time when the pool name is missing") {
+  twin t(1, {}, {ntp_role::answer});
+  t.script.hosts[0].name = "time.local";
+  REQUIRE(t.synchronize());
+  const auto status = t.status();
+  CHECK_EQ(status.source_count, 1u);
+  CHECK(status.sources[0].server.v4().address() == addr(10));
+  CHECK_EQ(t.request("/now").code, 200);
+}
+
 TEST_CASE("hello-web twin: / is the dashboard for a client that prefers HTML, the greeting for "
           "one that asks for text, any type or none") {
   twin t;
@@ -215,7 +246,7 @@ TEST_CASE("hello-web twin: the stability record's ADEV, MDEV and TDEV are the se
   // AVAR(64 s) = (4e-6)^2 / (2 * 64^2); MDEV at m = 1 is ADEV; TDEV(m = 1) = tau MDEV / sqrt 3.
   // The offsets are 0.4 ns short of a microsecond: rounded to whole nanoseconds, +-1000.
   for (int i = 0; i < 9; ++i)
-    record.slewed(i % 2 == 0 ? 0.9999996e-6 : -0.9999996e-6, 6);
+    record.slewed(i % 2 == 0 ? 0.9999996e-6 : -0.9999996e-6, 6, instant{} + seconds(i * 64));
   web::clock_stability out;
   record.fill(out);
   CHECK_EQ(out.series, 1u);
@@ -237,14 +268,14 @@ TEST_CASE("hello-web twin: the stability record's ADEV, MDEV and TDEV are the se
   CHECK(!out.points[7].adev.has_value()); // 9 samples: no term at m = 128
   CHECK_EQ(out.points[7].terms, 0u);
   // An offset that is not a phase sample is dropped.
-  record.slewed(std::numeric_limits<double>::quiet_NaN(), 6);
-  record.slewed(1e6, 6);
-  record.slewed(1e-6, 18);
+  record.slewed(std::numeric_limits<double>::quiet_NaN(), 6, instant{} + seconds(576));
+  record.slewed(1e6, 6, instant{} + seconds(576));
+  record.slewed(1e-6, 18, instant{} + seconds(576));
   web::clock_stability same;
   record.fill(same);
   CHECK_EQ(same.samples, 9u);
   // A new poll interval starts a series at its tau0.
-  record.slewed(0.0, 7);
+  record.slewed(0.0, 7, instant{} + seconds(576));
   web::clock_stability polled;
   record.fill(polled);
   CHECK_EQ(polled.series, 2u);
@@ -256,7 +287,7 @@ TEST_CASE("hello-web twin: the stability record's ADEV, MDEV and TDEV are the se
   web::clock_stability stepped;
   record.fill(stepped);
   CHECK_EQ(stepped.samples, 0u);
-  record.slewed(0.0, 7);
+  record.slewed(0.0, 7, instant{} + seconds(704));
   record.fill(stepped);
   CHECK_EQ(stepped.series, 3u);
   CHECK_EQ(stepped.samples, 1u);
@@ -271,14 +302,54 @@ TEST_CASE("hello-web twin: /stability answers the record as JSON, empty before t
   CHECK_EQ(before.field("Content-Type"), "application/json");
   CHECK_EQ(before.body, R"({"samples":0,"series":0,"points":[]})"sv);
   REQUIRE(t.synchronize());
-  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 6; }, seconds(3600)));
-  const auto doc = t.request("/stability");
+  reply doc;
+  for (int i = 0; i < 60; ++i) {
+    (void)t.sim.run_until([] { return false; }, seconds(64));
+    doc = t.request("/stability");
+    if (doc.body.find("\"tdev_s\"") != std::string::npos)
+      break;
+  }
   CHECK_EQ(doc.code, 200);
   CHECK(has(doc.body, R"(^\{"tau0_s":\d+,"samples":\d+,"series":\d+,"points":\[)"
                       R"(\{"tau_s":\d+,"adev":[-0-9.e]+,"mdev":[-0-9.e]+,"tdev_s":[-0-9.e]+,)"
                       R"("terms":\d+\},)"));
   // The longest averaging time has no term yet: its deviations are absent.
   CHECK(has(doc.body, R"(\{"tau_s":\d+,"terms":0\}\]\}$)"));
+}
+
+TEST_CASE("hello-web twin: stability cadence rejects bursts and concurrent source updates, "
+          "restarts after missing polls or backwards time") {
+  web_host::clock_stability_record record;
+  record.slewed(1e-6, 6, instant{});
+  for (int i = 1; i < 32; ++i)
+    record.slewed(2e-6, 6, instant{} + seconds(i * 2));
+  // Four sources arrive in a tight group: only the first supplies a new phase sample.
+  for (int i = 0; i < 4; ++i)
+    record.slewed(-1e-6, 6, instant{} + seconds(64) + milliseconds(i * 10));
+  web::clock_stability burst;
+  record.fill(burst);
+  CHECK_EQ(burst.samples, 2u);
+  CHECK_EQ(burst.series, 1u);
+  CHECK(!burst.points[0].adev.has_value());
+  // Sub-percent arrival jitter is accepted with the declared nominal tau0.
+  record.slewed(1e-6, 6, instant{} + seconds(128) + milliseconds(500));
+  web::clock_stability regular;
+  record.fill(regular);
+  CHECK_EQ(regular.samples, 3u);
+  CHECK_EQ(regular.series, 1u);
+  CHECK(regular.points[0].adev.has_value());
+  // A missing interval cannot be silently treated as one 64-second sample.
+  record.slewed(0.0, 6, instant{} + seconds(257));
+  web::clock_stability missed;
+  record.fill(missed);
+  CHECK_EQ(missed.samples, 1u);
+  CHECK_EQ(missed.series, 2u);
+  CHECK(!missed.points[0].adev.has_value());
+  record.slewed(0.0, 6, instant{} + seconds(256));
+  web::clock_stability backwards;
+  record.fill(backwards);
+  CHECK_EQ(backwards.samples, 1u);
+  CHECK_EQ(backwards.series, 3u);
 }
 
 TEST_CASE("hello-web twin: the request arenas take pages of the host's size and give them all "
@@ -432,7 +503,7 @@ TEST_CASE("hello-web twin: /now stays 503 while the pool's name does not resolve
   CHECK(retry <= 128);
   CHECK_EQ(t.status().source_count, 0u);
   // The failed lookups wait min_retry and then twice that: not a spin.
-  CHECK(t.script.queries <= 6u);
+  CHECK(t.script.queries <= 12u); // two names, both backed off with the pool
 }
 
 TEST_CASE("hello-web twin: /ntp shows the system and four distinct sources from a rotating "
@@ -560,6 +631,14 @@ TEST_CASE("hello-web twin: a RATE kiss slows its source's polls, which the serve
   REQUIRE(t.synchronize());
   const ntp::server_stats& limited = t.servers->stats(0);
   REQUIRE(t.sim.run_until([&] { return limited.kisses >= 1; }, seconds(60)));
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->kisses >= 1; }, seconds(10)));
+  // Inspect the bounded log while the kiss is recent; an hour of actual query reports
+  // can legitimately evict it from the recording ring.
+  CHECK_EQ(t.logged_line("W ntp 10.0.0.10 "), "W ntp 10.0.0.10 sent the kiss RATE"sv);
+  std::size_t kiss_lines = 0;
+  for (const std::string& line : t.logged())
+    kiss_lines += line.find(" sent the kiss ") != std::string::npos ? 1 : 0;
+  CHECK_EQ(kiss_lines, 1u);
   // RFC 5905 7.4: the client reduces its rate. The kiss ends the burst: over the limit are
   // the kissed request and the one already due two seconds after it, none after. An hour
   // on, the server answers every poll.
@@ -585,12 +664,7 @@ TEST_CASE("hello-web twin: a RATE kiss slows its source's polls, which the serve
   CHECK(source->state.state != ntp::source_state::refused);
   CHECK(source->state.reach != 0);
   CHECK(source->state.poll > others_poll); // its floor is a step above the system's poll
-  // The log names the kiss once, as a warning, and no replacement.
-  CHECK_EQ(t.logged_line("W ntp 10.0.0.10 "), "W ntp 10.0.0.10 sent the kiss RATE"sv);
-  std::size_t kiss_lines = 0;
-  for (const std::string& line : t.logged())
-    kiss_lines += line.find(" sent the kiss ") != std::string::npos ? 1 : 0;
-  CHECK_EQ(kiss_lines, 1u);
+  // There was no replacement.
   CHECK(t.logged_line("N ntp ").empty());
   // /ntp shows the source with its kiss, as text and as JSON.
   const auto page = t.request("/ntp");
@@ -769,7 +843,8 @@ TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answe
   twin t; // no NTP servers: "pool.ntp.org" is NXDOMAIN
   CHECK_EQ(t.request("/now").code, 503);
   REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 1; }, seconds(60)));
-  CHECK_EQ(t.logged_line("W dns "), "W dns pool.ntp.org: no such name"sv);
+  CHECK_EQ(t.logged_line("W dns pool.ntp.org:"), "W dns pool.ntp.org: no such name"sv);
+  CHECK_EQ(t.logged_line("W dns time.local:"), "W dns time.local: no such name"sv);
   CHECK(!t.logged_line("W http 10.0.0.4 GET /now HTTP/1.1 503 ").empty());
 }
 
@@ -789,10 +864,37 @@ TEST_CASE("hello-web twin: the NTP pool's sources, the step and the selection ar
     selected += line.starts_with("I ntp 10.0.0.1") && line.ends_with(" → selected") ? 1 : 0;
     combined += line.starts_with("I ntp 10.0.0.1") && line.ends_with(" → combined") ? 1 : 0;
   }
-  CHECK_EQ(selected, 1u);
+  CHECK(selected >= 1u); // the system peer can change as measurements arrive
   CHECK(combined >= 1u);
   CHECK(t.logged_line("D ").empty());
   CHECK(t.logged_line("W ntp ").empty()); // every source answers
+}
+
+TEST_CASE("hello-web twin: DNS answers, actual queries and later ensemble refinement are logged") {
+  twin t(1, {}, four);
+  REQUIRE(t.synchronize());
+  REQUIRE(t.sim.run_until([&] { return !t.logged_line("I ntp ensemble acquired:").empty(); },
+                          seconds(120)));
+  for (int i = 10; i <= 13; ++i) {
+    const std::string address = "10.0.0." + std::to_string(i);
+    CHECK(!t.logged_line("I dns pool.ntp.org → " + address).empty());
+    CHECK(!t.logged_line("I ntp " + address + " queried").empty());
+  }
+  const auto acquired_at = t.sim.ex.now();
+  const auto updates = t.status().system.updates;
+  REQUIRE(t.sim.run_until([&] { return !t.logged_line("I ntp ensemble refined:").empty(); },
+                          seconds(600)));
+  CHECK(t.sim.ex.now() - acquired_at >= seconds(64) - milliseconds(10)); // log drain's delay
+  CHECK(t.status().system.updates > updates);
+  CHECK(has(t.logged_line("I ntp ensemble refined:"),
+            R"(ensemble refined: [2-4] contributors, offset .+, frequency correction -?\d+ ppb)"));
+  std::size_t acquired = 0, refined = 0;
+  for (const auto& line : t.logged()) {
+    acquired += line.starts_with("I ntp ensemble acquired:") ? 1 : 0;
+    refined += line.starts_with("I ntp ensemble refined:") ? 1 : 0;
+  }
+  CHECK_EQ(acquired, 1u);
+  CHECK_EQ(refined, 1u);
 }
 
 TEST_CASE("hello-web twin: a DENY kiss and its replacement are logged as warning and notice") {

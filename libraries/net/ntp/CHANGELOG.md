@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `association_event::kind::queried` reports successful request sends through the event
+  form of `full_client::run`; failed sends and skipped polls emit no query event.
+
 - `ntp::pool::next_lookup()`: when the pool asks its name again (a failed lookup's backoff,
   an answer's expiry), for a host's Retry-After while it has no source.
 

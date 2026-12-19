@@ -66,7 +66,10 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   dispersion, the system peer) and per association its reach, filter output and selection
   state (`source_state`: pending, unreachable, refused, unfit, falseticker, outlier,
   combined, selected). `run(on_adjust, on_event, ctx, stop)` also reports each state change
-  and each kiss-o'-death as an `association_event`; the plain `run` tracks nothing.
+  and each kiss-o'-death as an `association_event`. Its `queried` event reports a request
+  only after a successful socket send, never a refused buffer or failed send; it does not
+  claim that the peer replied. A send completed after its slot's endpoint was replaced
+  is omitted, preventing attribution to the replacement peer. The plain `run` tracks nothing.
 - **Pool** (decision 0108 amendment A1, as chrony's `pool`; `pool.hpp`): `ntp::pool` keeps up
   to `pool_config::servers` (4) distinct addresses from a name as independent sources of a
   `full_client`, and replaces one that is unreachable, ended by DENY or RSTR, or unfit or
@@ -231,7 +234,8 @@ to 450 us late (a loaded host): T1 is read before the send, and the frequency ho
 s).
 
 Snapshot, events and pool (`ntp_full_client_test`): the snapshot's system and per-source
-values; the events for state changes, a DENY kiss and a removed server; a server added
+values; the events for state changes, a DENY kiss and a removed server; successful query
+events absent on failed sends and buffer exhaustion; a server added
 during a long poll polled at once; the pool polling a duplicate address once and running
 short; an unreachable source and a DENY source replaced (and not taken again within
 `hold_out`, the refused one never, past more replacements than the hold table holds; a
