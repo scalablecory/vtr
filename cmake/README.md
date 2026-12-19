@@ -20,6 +20,10 @@ builds are in `toolchains/`.
 Every executable and compiled library the helpers below make links both privately. A
 header-only library cannot: its headers are compiled with its consumer's flags.
 
+The final consumer may set `VTR_NO_GC_SECTIONS` to select `--no-gc-sections` in the
+profile. The all-library freestanding link probe uses this to check unresolved symbols
+even in unused sections; ordinary consumers retain the default GC policy.
+
 `vtr.cmake` also turns off C++ module scanning (`CMAKE_CXX_SCAN_FOR_MODULES`, decision
 0005: no modules), which would add a scan step to every object and, on gcc, a
 `-fmodules-ts` flag that ccache refuses.

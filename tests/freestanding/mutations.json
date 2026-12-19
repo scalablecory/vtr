@@ -1,0 +1,10 @@
+[
+  {
+    "file": "CMakeLists.txt",
+    "from": "PROPERTY VTR_NO_GC_SECTIONS TRUE",
+    "to": "PROPERTY VTR_NO_GC_SECTIONS FALSE",
+    "test": "freestanding_link_probe_no_gc",
+    "preset": "kvm-x86_64",
+    "why": "Restoring the old final GC policy must discard the unused missing reference and fail the oracle."
+  }
+]

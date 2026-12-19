@@ -72,6 +72,9 @@ more than one core, and a heap.
 
 ## Verification
 
+- `cm_memchr_qemu` checks the actual runtime's C ABI search: first match, bounds,
+  unsigned conversion, misses and zero count. Mutations are in `tests/mutations.json`.
+
 `qemu-cortex-m` preset, `qemu-system-arm -machine mps2-an505` under TCG:
 - `cm_constrained_qemu`: two tickers sleeping on the timer, ten NVIC-raised lines
   handed to a waiting task, every frame back in its pool, ten device interrupts counted,

@@ -1,4 +1,7 @@
 [
+ {"file": "platforms/mps2-an505/src/runtime.cpp", "from": "i < n; ++i)\n    if (p[i]", "to": "i <= n; ++i)\n    if (p[i]", "test": "cm_memchr_qemu", "preset": "qemu-cortex-m", "why": "search stops before the excluded sentinel and reads nothing for zero count"},
+ {"file": "platforms/mps2-an505/src/runtime.cpp", "from": "p[i] == static_cast<unsigned char>(c)", "to": "p[i] == c", "test": "cm_memchr_qemu", "preset": "qemu-cortex-m", "why": "int search values are reduced to unsigned char"},
+ {"file": "platforms/mps2-an505/src/runtime.cpp", "from": "const_cast<unsigned char*>(p + i)", "to": "const_cast<unsigned char*>(p + i + 1)", "test": "cm_memchr_qemu", "preset": "qemu-cortex-m", "why": "return the exact first matching byte"},
  {"file": "platforms/mps2-an505/link.ld", "from": "  __pages_start = __bss_end;", "to": "  __pages_start = __bss_end + 4096;", "test": "cm_constrained_qemu", "preset": "qemu-cortex-m", "why": "the system pages start at the end of .bss, leaving no free RAM below them"},
  {"file": "platforms/mps2-an505/link.ld", "from": "  __pages_end = __stack_bottom;", "to": "  __pages_end = __stack_bottom - 4096;", "test": "cm_constrained_qemu", "preset": "qemu-cortex-m", "why": "the system pages reach the bottom of the main stack"},
  {"file": "platforms/mps2-an505/link.ld", "from": "  __pages_end = __stack_bottom;", "to": "  __pages_end = __stack_top;", "test": "cm_constrained_qemu", "preset": "qemu-cortex-m", "why": "the system pages stop at the main stack, not over it"},

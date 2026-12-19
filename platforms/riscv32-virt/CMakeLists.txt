@@ -14,11 +14,15 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
     "-fno-builtin;-fno-tree-loop-distribute-patterns")
 
+  vtr_mcu_image(NAME rv_memchr SOURCES ${VTR_ROOT}/tests/freestanding/memchr.cpp DEPS riscv32-virt)
+  vtr_qemu_test(NAME rv_memchr_qemu IMAGE rv_memchr TIMEOUT 60 EXPECT "memchr contract ok")
+  set_property(TEST rv_memchr_qemu APPEND PROPERTY LABELS "build-target:rv_memchr")
   vtr_mcu_image(NAME rv_constrained_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_constrained_qemu IMAGE rv_constrained_demo TIMEOUT 60
     EXPECT "riscv32-virt: RV32" "tick fast 5 at" "tick slow 2 at"
            "interrupt handoff: 10 of 10 delivered" "frames: [0-9]+ allocated, 0 in use"
            "system pages: [0-9]+ bytes of [0-9]+ free, [0-9]+ taken" "constrained demo ok")
+  set_property(TEST rv_constrained_qemu APPEND PROPERTY LABELS "build-target:rv_constrained_demo")
   # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
   vtr_mcu_image(NAME rv_overflow_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
   target_compile_definitions(rv_overflow_demo PRIVATE VTR_DEMO_OVERFLOW)

@@ -82,7 +82,9 @@ if(NOT TARGET vtr_warnings)
   # linked with section GC, so code no composition reaches (a protocol a stack's limits
   # leave out, net::stack::protocol_hooks) is not in the binary.
   target_compile_options(vtr_profile INTERFACE -ffunction-sections -fdata-sections)
-  target_link_options(vtr_profile INTERFACE LINKER:--gc-sections)
+  # Evaluate on the final consumer: direct options precede interface options.
+  target_link_options(vtr_profile INTERFACE
+    "$<IF:$<BOOL:$<TARGET_PROPERTY:VTR_NO_GC_SECTIONS>>,LINKER:--no-gc-sections,LINKER:--gc-sections>")
   # Floating point is evaluated as written: no fused multiply-add the source does not ask
   # for. GCC contracts across statements by default in C++ and clang within expressions,
   # so wherever FMA exists (x86-64-v3, every AArch64) fmath's error-free transforms and
