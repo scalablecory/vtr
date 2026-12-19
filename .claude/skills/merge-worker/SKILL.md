@@ -247,7 +247,9 @@ that each gap is an unticked sub-item.
    conflict must stop the chain (`&&`, not `;`).
 7. File the self-review's recommendations in the same turn, one commit ("File the <slug>
    self-review: ..."). Grep first: a recommendation already filed or done is skipped, and
-   one a second worker repeats moves up (say so in the entry). By kind:
+   one a second worker repeats moves up (say so in the entry). For a measured duration
+   finding, query the test name in existing upkeep and phase items; append observations
+   to its canonical item before opening a new implementation task. By kind:
    - a rule for one kind of file: `.claude/rules/<kind>.md`;
    - how workers work: `.claude/agents/vtr-worker.md`;
    - how the lead briefs or merges: this skill (section 1 or 2);

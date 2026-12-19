@@ -25,6 +25,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   For a library you only call, its README and its public header's comments, not its
   sources. Decision records and matrices are lookups: read the section cited
   (`tools/decisions.py items NNNN`, `tools/compliance/compliance.py show SPEC PATTERN`).
+- Inventory the component's own fixture providers before reusing another component's
+  example or test headers; declare a new fixture's direct dependencies before building.
 - Follow the skill for the kind of work: `new-library` (a library, driver or
   composition), `add-board`, `debug-network` (a network failure), `measure` (a benchmark
   or soak). Host or composition work reads `.claude/rules/compositions.md` before its
@@ -192,6 +194,11 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   oracle is `--cmd` with its unit tests, and the spec sits beside them. A defensive line
   no model can reach keeps its mutant, with `"expect": "survives"` and the reason in its
   `why`, and Verification says so.
+  Name a new untracked spec explicitly in `mutate.py --check-spec PATH` or
+  `--spec PATH --check`; the no-argument spec scan sees tracked files only.
+- Failure-reporting changes also test a successful operation and reject false reports.
+  Assert metadata values and origin through the actual retention path, not only the
+  isolated emitter.
 - When you change a library's behaviour, also rerun the composition twins and host tests
   that observe it.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale

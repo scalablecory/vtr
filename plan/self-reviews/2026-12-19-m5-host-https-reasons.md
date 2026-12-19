@@ -93,3 +93,19 @@ for the final documentation-only record.
 
 Main was merged first. This review started no builds, tests, mutations, fixes or pushes.
 The original scratch plan, active worktree and detached baseline remain preserved.
+
+## Lead disposition (2026-12-19)
+
+Filed fixture ownership, positive no-error oracles and real-carrier metadata checks in
+the worker instructions. Added the canonical-item lookup to the merge procedure. Promoted
+the existing retained test-log summary request with separate batch and individual timings.
+
+Declined a new untracked-spec checker: `mutate.py --check-spec PATH` and
+`--spec PATH --check` already validate explicitly named files independently of Git tracking
+(`tools/mutate/cli.py`). The worker instructions now name those existing modes; a global
+tracked-spec scan is not evidence that an untracked file was checked. No new tool was
+implemented or claimed complete.
+
+The scope recommendations reaffirm the existing task boundaries. The week-duration gap,
+selected diagnostic costs and all three causal failures remain open; no deferral or budget
+waiver was accepted. The original investigation worktrees remain preserved.
