@@ -2034,3 +2034,14 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
   `check_limits_line` confuses the lab's requested probes with the image's selected
   features; retain checks for actual TLS budget presence and absence, total memory,
   connection counts and the three scenarios' DNS behavior.
+  - [x] Separate the selected image profile (`--image-https`) from HTTPS probes
+    in all six QEMU harness callers. No runtime/image source or DNS timing changed.
+    `tools/tests/test_hello_qemu_limits.py`: 3 offline tests through the actual main
+    caller, the registered DNS arguments and exact failed limits line, TLS presence
+    and absence across probe selections, counts, arithmetic and RAM negatives.
+    `tools/tests/hello_qemu_limits_mutations.json`: 3/3 killed (original probe/profile
+    confusion, disabled TLS assertion, disabled resource sum). Named kvm-x86_64
+    tests passed: dns6 14.9 s, dns6_late 22.0 s, dns4 18.3 s; hello_web build
+    124 steps/45.2 s. DNS scenarios are registered only on x86, so no AArch64
+    DNS test exists to run. Source/Python lint and docs-check passed. Parent awaits
+    lead validation; lead refreshes generated PLAN.md after merge.

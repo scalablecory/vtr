@@ -85,7 +85,7 @@ twice beside it.
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https] [--mdns NAME] [--ipv6]
                           [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
-                          [--error-page]
+                          [--error-page] [--image-https (image selects TLS, independent of probes)]
                           [--display DEVICE] [--save-screen PNG]
 """
 import http.client
@@ -991,7 +991,7 @@ def main():
             addr, boot_ms = ready.group(1), int(ready.group(2))
         print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
               (addr, boot_ms, time.monotonic() - started))
-        limits_problem = check_limits_line(output(out), secure)
+        limits_problem = check_limits_line(output(out), '--image-https' in sys.argv)
         if limits_problem:
             raise RuntimeError(limits_problem)
         if conflict:

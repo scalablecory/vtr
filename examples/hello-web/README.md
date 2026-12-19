@@ -243,6 +243,13 @@ resolver uses unicast DNS even for `.local` names.
 
 ## Verification
 
+`tools/tests/test_hello_qemu_limits.py` exercises the QEMU harness's real caller with
+the three registered DNS scenarios and the saved limits output. `--image-https`
+declares the image's selected TLS profile independently of `--https`, which requests
+HTTPS probes. Presence and absence of TLS, both probe selections, resource arithmetic,
+connection counts and RAM bounds are checked offline; regression mutations are in
+`tools/tests/hello_qemu_limits_mutations.json`.
+
 - `hello_web_twin` (`sim/twin_ntp4.cpp`, 1 case): an IPv4-only NTP composition waits
   for its lease without polling, synchronizes through its DNS server, and follows
   lease loss and a replacement DNS server. The mutation spec is
