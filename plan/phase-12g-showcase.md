@@ -2201,10 +2201,10 @@ An unqualified full-tier pass remains unproven while required invocations are he
       hello reports the failed operation phase and bounded remaining server log;
       M1 keeps file-backed verbose curl stderr separate from response stdout and
       prints the failed client's last 4000 bytes into retained CTest output.
-      `host_https_diagnostics` passes five forced-failure fixtures on GCC, Clang
-      and ASan+UBSan (0.4 s each); all seven entries in
-      examples/web-app/tests/host_https_diagnostics_mutations.json are killed.
-      Updated M1 passes locally in 20.4/20.5/20.5 s respectively. These checks
+      The initial delivery passed five forced-failure fixtures on GCC, Clang
+      and ASan+UBSan (0.4 s each), killing its seven entries in
+      examples/web-app/tests/host_https_diagnostics_mutations.json.
+      Updated M1 passed locally in 20.4/20.5/20.5 s respectively. These checks
       establish diagnostics, not a cause or runtime correction; all three
       intermittent scenarios remain open, with their assertions unchanged.
     - [x] Retain the server's first public handshake failure before cleanup (2026-12-19):
@@ -2225,6 +2225,28 @@ An unqualified full-tier pass remains unproven while required invocations are he
       - [ ] Selected Linux M1 diagnostic byte cost remains open: GCC text +3904,
         rodata +192, bss +32 bytes; Clang text +1936, rodata +272, data +208,
         bss +48 bytes. Existing footprint budgets were not raised.
+    - [x] Retain connection tuples and bounded TCP controls for the three Linux HTTPS
+      scenarios (2026-12-19). The Python harness confirms collector readiness, SLL2
+      and separate IPv4/IPv6 snapshots, preserving primary-flow control events and
+      cap/drop/truncation status through the existing failure output. Curl metadata
+      uses stderr; Python records its tuple before TLS wrapping. Collector failures
+      preserve the primary functional error. CI explicitly installs decision 0008's
+      existing tcpdump tool under `--peers`; application code and assertions are unchanged.
+      Four collector fixtures and eight diagnostic fixtures cover positive collection,
+      IPv6 matching, early RST retention through noise, failed collection, pre-connect
+      failure, response stdout and owned-child cleanup. All 53 affected closing mutations
+      were killed: 45 built, eight compile-unchecked shell/CMake/workflow entries, zero
+      invalid or failed compiles; all baselines passed. GCC, Clang and ASan+UBSan pass
+      the diagnostic suite and all three scenarios; focused TSan passes. Compliance
+      passes in 2 s and source dependencies in 109 s. No C++/header/CMake/image inputs
+      changed, and no new footprint claim is made. Exact scope, probe limitations,
+      historical versus closing logs and timings are in
+      [the investigation record](adhoc/scratch-m5-host-https-failures.md).
+      These checks establish metadata delivery; no spontaneous failure was reproduced
+      and no cause or runtime correction is claimed.
+      - [ ] Verify the new collector's actual CI provisioning/profile and retrieve its
+        primary-flow metadata from a retained failed attempt. Fixtures establish the
+        output-carrier contract; an actual CI capture has not yet been observed.
   - [x] Host setup installs NumPy and SciPy and verifies the discovered interpreter's
     import before proceeding. Local discovery selected `/usr/bin/python3.12`,
     NumPy 1.26.4; `audio_artifact_calibration` passed in 0.8 s.
