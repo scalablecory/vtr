@@ -307,6 +307,7 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 | 2026-12-17 | 3d3b7f14 | 0 / 11+17 | 0 / 295, 291, 726, 62 | 58%, 53%, 31% | 0 (in the push chain) | 0 failures, 59 of 103 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 23 `partial:`/`untested` lines in open phases, not classified under ticks this pass (carried over) | 3 listed in the tail, 1 with a worktree | 11 / 82 of 86 |
 | 2026-12-19 | a3f3eebe | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 |
 | 2026-12-19 | 104c363a | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 |
+| 2026-12-19 | 019808f8 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 at base |
 
 ### 2026-12-19 pass notes and carry
 
@@ -407,6 +408,68 @@ No branch or worktree was deleted. No scope, API or ratchet was changed.
       text-only pass.
 - [ ] Proposed decisions still need the owner's acceptance; deletion and published
       API rename authority are unchanged. No owner action is needed for this audit.
+
+### 2026-12-19 pass after the validation-tool batch
+
+Fresh E3 audit at 019808f8 after ten implementation/review merges. Counts remain
+unchanged from 104c363a. Checking began at 12:05:00 UTC and ended at 12:07:24 UTC
+(2 min 24 s), including metadata setup, scans, initial notes, the up-to-date main
+merge check and the first document check; final recording and commit verification
+follow that window. Commands ran at nice 10. Dependencies passed in 93 s, including
+1200 tool tests in 75.326 s, 120 libraries with zero errors and source checks over
+2019 files. The covered size/source, decision, index and document scans were reused;
+no stale entries called for prune or generator repair. The linux-gcc configure was
+metadata only (1.5 s configuring,
+1.1 s generating), before compliance, which passed with ctest names checked.
+Release passed in 11 s, holding 464 findings: 82 components for names-line,
+77 for headings, 47 for test-files and 30 for config-valid, plus three known entries.
+Size exceptions remain 11 files and 17 functions. Lint's other 62 file/check entries
+are header-comment 1, header-bodies 20, stranded-comment 0, out-name 22,
+heavy-include 2, value-call 8 and await-operand 9. Coverage's sole retained `all` row
+is types 1610/2706, functions 2446/4576 and one-line 1104/3433.
+
+Compliance has zero problems: 1423 met, 30 partial, 12 unmet, two untested and
+24 deviation rows; the other statuses are 109 n/a, 14 not done and 57 not offered.
+The numbered decision records and index agree on 0053, 0054 and 0082 still proposed
+out of 106 records; the template is excluded. The 22 partial/untested matches retain
+the prior classification (11 in 13f, six in 11, three in 13h, one in 13 and one in
+13c). The one open gap beneath a ticked ancestor is 13h C1/C2's path-scoped loading;
+the other substantive gaps are under open items. No claim was promoted.
+
+The lead's read-only outer snapshot, captured at 12:04:15.814478 UTC at full revision
+019808f81ad830d5d4b061805a5d10c2eb51660b, returned exit 3. Format was done;
+six runtime stages were not current: GCC 1130 units, Clang 1131 units, tidy's
+barrier_asm_check compiler contract, TSan 8 units, FMA 11 units and KVM 163 units.
+Regenerate, deps and compliance always run. Snapshot source:
+/tmp/vtr-m5-upkeep-outer-snapshot.json. The lead reports that the earlier 488 s outer
+passed every stage except intermittent events GCC; the merged fix passed the named
+GCC/Clang IPv4/IPv6 events checks. Full outer remains pending after the coherent
+validation batch, including cold CI prerequisites; those owning gaps already live in
+phase 12g. This audit ran neither outer nor last line and makes no outer-green or
+milestone claim.
+
+All ten ad-hoc documents describe merged branches, none with worktrees; no index
+disagreement. Eight worktree registrations include this audit's own entry and the two
+existing prunable registrations. At the base, three of seven local branches are
+merged into main, including the audit branch before its documentation commit; after
+that commit the audit branch is ahead. Unrelated live worktrees and branches remain
+untouched. No generator repair, scope move, API change or ratchet change was needed.
+
+- [ ] Carry the existing size extractions, release/comment backlogs and stale 13h C7
+      wording from the preceding passes; this documentation-only pass does not perform
+      component extractions or board validation.
+- [ ] ResourceWarnings recur in check.py:1036, ci/run.py:183 and :228,
+      tests/test_decisions.py:165 and interim.py:85, plus unittest pipe readers.
+      Retain the earlier tool-file-lifetime carry and its persisted-ledger/log tests.
+- [ ] Proposed decisions remain for the owner; published renames and worktree/branch
+      deletion still require their existing authority. No owner action is needed for
+      this audit.
+
+Logs: /tmp/vtr-m5-upkeep-{configure,coverage,summary,compliance,adhoc,release,deps}.log;
+full dependency and release details are in this audit worktree's build/ci-logs/.
+Final document verification is /tmp/vtr-m5-upkeep-final-docs.log. No library build,
+QEMU test, footprint measure, mutation or unimplemented clone/uncalled-API scan ran:
+this audit changes only this record.
 
 No clone or uncalled-public-API approximation was made. No image builds, QEMU,
 performance measurements, footprint checks or mutation execution were run:
