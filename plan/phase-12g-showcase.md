@@ -2122,7 +2122,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     [run at 1969d94f](https://github.com/scalablecory/vtr/actions/runs/50476767694)
     confirms the missing profiles and header; fixture/local metadata evidence is
     not a new successful cloud run.
-- [ ] Provision the pinned QEMU for the cold KVM job (2026-12-19): that run
+- [x] Provision the pinned QEMU for the cold KVM job (2026-12-19): that run
   executed 163 tests, with 95 passing and 68 failing, including the freestanding
   exception probes. The job installs system QEMU through `--peers` and caches
   only ccache, while `qemu_run.py` requires the pinned 11.1.4 prefix. Provision
@@ -2138,8 +2138,14 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     KVM tests passing in 90 s, followed by a current outer status (exit 0).
     Post-review dependencies passed in 95 s. These results do not replace the
     separate cloud verification below.
-  - [ ] Verify provisioning and artifact transport on an actual cold GitHub run;
-    local fixtures do not establish cloud success or diagnose all 68 failures.
+  - [x] Verify provisioning and artifact transport on an actual cold GitHub run:
+    [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
+    restores the pinned QEMU cache, verifies emulator 11.1.4 and passes all 163
+    KVM tests in 225 s with no ccache hit. This proves cache-hit provisioning;
+    cache-miss installation remains covered by the local fixtures. The failed
+    checks job uploaded `checks-diagnostics`
+    (artifact 17307890210, 4374 bytes); the GitHub artifact API downloaded its ZIP,
+    and reading `ci-logs/deps.log` recovered the complete assertion below.
 - [ ] Diagnose the cold checks job's
   `Build.test_a_custom_command_left_undone_fails` failure (2026-12-19): its
   summary names the test but omits the assertion traceback. Obtain the complete
@@ -2147,3 +2153,9 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
   or assertion. Local full tool suites pass. Keep the requirements that a missing
   or stale custom output fails and a real completed build passes; do not weaken
   the oracle to make the cloud job green.
+  - [x] Retrieve the complete failure from that run's diagnostics: line 135's
+    `assertFalse(ok, out)` fails after advancing `gen.in`'s timestamp. The
+    reported result is `[ok] build p gen (up to date) (0.2 s)`. Missing-output and
+    completed-build assertions before it passed. The hand-written Ninja fixture
+    does not configure CMake. Root Ninja is 1.11.1; establish the cloud tool's
+    actual explanation before choosing a fix.
