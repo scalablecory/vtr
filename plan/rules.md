@@ -195,6 +195,10 @@ hardware is brought up one target per milestone (M10 to M17).
   `vtr-worker` agents in worktrees each merged by the lead and followed by a self-review
   whose lessons are filed before the next brief. The mechanics are the `merge-worker`
   skill (section 0). A change to the process itself is the owner's.
+- **The active execution goal** (the owner, 2026-12-18): execute the plan using the
+  defined orchestration process, with only one worker at a time. This replaces the
+  two-worker allowance for this goal; the merge, checks and post-merge self-review
+  loop still applies.
 - **Compilers as they are** (the owner, 2026-12-14): no compiler is patched and no
   feature is proposed to a compiler project; designs work with the released toolchains
   the tree uses. A design that needs a compiler change is out of scope.
