@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 
 #include <vtr/unwind/raise.hpp>
 
@@ -93,8 +94,10 @@ inline record* primary_of(record* entry) noexcept {
 }
 
 // The slots of one core: a record plus `object_capacity` bytes each.
-class exception_pool {
+template <std::size_t Capacity>
+class basic_exception_pool {
 public:
+  static constexpr std::size_t capacity = Capacity;
   static constexpr std::size_t slot_bytes = sizeof(record) + object_capacity;
 
   // A free slot's record, zeroed but for `core`; null when every slot is taken.
@@ -102,11 +105,20 @@ public:
   // Puts back the slot `entry` came from. `entry` must be this pool's.
   void put(record* entry) noexcept;
   [[nodiscard]] bool owns(const record* entry) const noexcept;
+  // The live entry's slot, or capacity when it is not owned by this pool.
+  [[nodiscard]] std::size_t index(const record* entry) const noexcept;
   [[nodiscard]] std::size_t in_use() const noexcept;
 
-private:
-  alignas(16) std::array<std::array<std::byte, slot_bytes>, slots_per_core> slots_{};
-  std::array<bool, slots_per_core> used_{};
+protected:
+  alignas(16) std::array<std::array<std::byte, slot_bytes>, Capacity> slots_{};
+  std::array<bool, Capacity> used_{};
+};
+
+// The default pool keeps its concrete type and diagnostic sites. Its typed base owns
+// exactly the same four slots; static composition adds no fields or indirection.
+class exception_pool : public basic_exception_pool<slots_per_core> {
+public:
+  void put(record* entry) noexcept;
 };
 
 // The caught exceptions, innermost last (Itanium 2.5.2's caughtExceptions as an array:
@@ -125,9 +137,11 @@ private:
 };
 
 // One core's exceptions. Constant-initialized: no static constructor runs.
-struct core_state {
+template <std::size_t Capacity>
+struct basic_core_state {
   unsigned core = 0;
-  exception_pool pool;
+  std::conditional_t<Capacity == slots_per_core, exception_pool, basic_exception_pool<Capacity>>
+      pool;
   caught_stack caught;
   unsigned uncaught = 0; // thrown and not yet caught (std::uncaught_exceptions)
   // The foreign exception on top of `caught` that its handler rethrew: the handler's
@@ -136,20 +150,27 @@ struct core_state {
   unwind::exception_header* rethrown_foreign = nullptr;
 };
 
+// The default concrete state preserves its public identity and adds no storage.
+struct core_state : basic_core_state<slots_per_core> {};
+
 // ---- The operations (the ABI layer's bodies). Each runs on the core `state` is for.
+// Supplied for the concrete core_state and the explicit basic_core_state<5> test
+// composition. Other owner types/capacities have no linked runtime implementation.
 
 // __cxa_allocate_exception: the object's storage, after a zeroed record; null when
 // `size` exceeds `object_capacity` or the pool is full.
-void* allocate_exception(core_state& state, std::size_t size) noexcept;
+template <class State>
+void* allocate_exception(State& state, std::size_t size) noexcept;
 // __cxa_free_exception: the slot back, the object not destroyed.
-void free_exception(core_state& state, void* object) noexcept;
+template <class State>
+void free_exception(State& state, void* object) noexcept;
 // __cxa_init_primary_exception: the record of a primary exception with no references.
 record* init_primary(void* object, const void* type, destructor destroy) noexcept;
 // A dependent record throwing `primary`, which gains a reference, ready to raise with
 // `cleanup` as its unwind header's (std::rethrow_exception; counted uncaught); null when
 // the pool is full or `primary` is another core's (`primary` unchanged).
-record* make_dependent(core_state& state, record* primary,
-                       unwind::exception_cleanup cleanup) noexcept;
+template <class State>
+record* make_dependent(State& state, record* primary, unwind::exception_cleanup cleanup) noexcept;
 
 // What a reference count change asks of the caller.
 enum class ref_outcome : std::uint8_t {
@@ -157,30 +178,39 @@ enum class ref_outcome : std::uint8_t {
   wrong_core // the record belongs to another core's pool (the caller panics)
 };
 // A reference to a primary record (an exception_ptr copied, a throw).
-ref_outcome add_ref(core_state& state, record* primary) noexcept;
-// One reference dropped; at none the object is destroyed and its slot freed.
+template <class State>
+ref_outcome add_ref(State& state, record* primary) noexcept;
+// Default release retains its original out-of-line diagnostic site.
 ref_outcome release(core_state& state, record* primary) noexcept;
+// One reference dropped; at none the object is destroyed and its slot freed.
+template <class State>
+ref_outcome release(State& state, record* primary) noexcept;
 
 // __cxa_throw's first step: the record of `object` initialized, its one reference the
 // throw, `cleanup` its unwind header's (what a foreign runtime that catches it deletes it
 // through), counted uncaught; the header to raise.
-unwind::exception_header* prepare_throw(core_state& state, void* object, const void* type,
+template <class State>
+unwind::exception_header* prepare_throw(State& state, void* object, const void* type,
                                         destructor destroy,
                                         unwind::exception_cleanup cleanup) noexcept;
 
 // __cxa_begin_catch: the exception goes on the caught stack (unless it is on top already)
 // and the handler's object is returned (null for a thrown null pointer, which a pointer
 // handler receives as its value); nothing when the stack is full (the caller panics).
-std::optional<void*> begin_catch(core_state& state, unwind::exception_header* header) noexcept;
+template <class State>
+std::optional<void*> begin_catch(State& state, unwind::exception_header* header) noexcept;
 // __cxa_end_catch: the innermost handler ends. A native exception's last handler drops
 // its reference (a dependent's slot is freed and its primary released); a foreign one is
 // deleted through its cleanup. Nothing happens with nothing caught.
-void end_catch(core_state& state) noexcept;
+template <class State>
+void end_catch(State& state) noexcept;
 // __cxa_rethrow's first step: the header to raise again (marked rethrown, counted
 // uncaught), or null with nothing caught (the caller terminates).
-unwind::exception_header* prepare_rethrow(core_state& state) noexcept;
+template <class State>
+unwind::exception_header* prepare_rethrow(State& state) noexcept;
 // std::current_exception: the primary record of the innermost caught native exception,
 // or null (none caught, or a foreign one).
-record* current(const core_state& state) noexcept;
+template <class State>
+record* current(const State& state) noexcept;
 
 } // namespace vtr::cxxabi

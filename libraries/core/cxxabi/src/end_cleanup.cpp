@@ -12,7 +12,7 @@
 #include <cstddef>
 
 #include <vtr/core/panic.hpp>
-#include <vtr/cxxabi/abi.hpp>
+#include <vtr/cxxabi/detail/active_state.hpp>
 
 #ifndef VTR_ALLOC_MAX_CPUS
 #define VTR_ALLOC_MAX_CPUS 1
@@ -24,7 +24,7 @@ namespace {
 
 constinit std::array<caught_stack, VTR_ALLOC_MAX_CPUS> cleanups{};
 
-caught_stack& this_core_cleanups() noexcept { return cleanups[this_core_state().core]; }
+caught_stack& this_core_cleanups() noexcept { return cleanups[active_core_state().core]; }
 
 } // namespace
 

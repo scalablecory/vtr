@@ -1921,22 +1921,34 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         - [ ] The footprint check that a program without the capture has `coro`'s
               await and frame code as before (measured by hand with `footprint.py
               diff`, not gated).
-  - [ ] T2. Records live as long as their exception (0107 item 6): in an image one
-        record per exception slot per core, indexed by the slot `cxxabi` names for a
-        thrown object (a dependent exception names its primary's); on Linux a bounded
-        table whose entry a destructor trampoline, installed by the wrapped
-        `__cxa_throw`, frees, overflowing to a counted "trace dropped". Done when a
-        test holds four exceptions across eight more throws and each finds its own
-        trace, on Linux and on the five no-OS presets, and 0105's "a record older
-        than four throws is gone" is retired (its consequence and the throw-trace
-        README).
-        - [ ] Reconcile the image test's exception budget: current
-              `libraries/core/cxxabi/include/vtr/cxxabi/runtime.hpp` fixes
-              `slots_per_core` at four, and `abi.cpp` panics when that pool is
-              exhausted. Four retained primary exceptions leave no slot for the
-              next fresh throw on a single core. Establish how the required
-              lifetime case is provisioned and measure any capacity/configuration
-              change; do not silently grow every image or weaken the lifetime test.
+  - [x] T2. Records live as long as their exception (0107 item 6): image records
+        index primary exception slots per core, with dependent-to-primary identity;
+        Linux shares sixteen synchronized entries, freed by a destructor trampoline
+        preserving the original destructor. Exhaustion counts a dropped trace and
+        never replaces a live record. Four retained exceptions across eight later
+        throws pass on Linux and all five no-OS profiles; ordinary four-slot images
+        additionally retain three across eight. Never-thrown/rethrow semantics,
+        null and reentrant destructors, thread exit/handoff/release, core-local
+        references and slot reuse are verified. The 0105 retention consequence and
+        README are retired. Full affected GCC/Clang/ASan component gates, TSan,
+        standalone examples, five-profile regressions and since-main mutations pass;
+        124 selected mutations: 115 killed, nine documented expected survivors.
+        Evidence and exact scopes: `libraries/core/throw-trace/tests/README.md`.
+        - [x] Image budget reconciled without growing ordinary images: a separate
+              `basic_core_state<5>` runtime archive provisions the mandatory four
+              primaries plus one sequential fresh/dependent exception. Encoded
+              capacity accessors, mismatch/control tests, link maps and tests-off
+              configurations verify selection. Additional storage is 160 runtime
+              and 280 trace bytes per 64-bit core in this fixture only; default
+              capacity stays four. Unselected control sections remain exactly +0
+              on x86-64, AArch64 and the single-core profile.
+        - [ ] Lead after merge: remeasure hello_web's actual image size and memory,
+              update `showcases/hello-web.md` and `README.md`, and explain storage
+              per configured core. Selected throw_causes control deltas in bytes
+              (text/rodata/data/bss): x86 +672/+400/+96/+16384;
+              AArch64 +0/+400/+96/+8192; single-core +432/+240/+64/+0.
+              This records the selected feature cost and the reserved showcase
+              deliverable; it is not an implementation gap or a budget waiver.
   - [ ] T3. The full tier, `VTR_ASYNC_FRAMES` (0107 items 4 and 5): a build-wide
         option in `vtr_profile`; a per-core current frame (a global on single-core
         images, `thread_local` on Linux, `vtr_cpu_index()` on multicore images until

@@ -8,6 +8,7 @@
 // threw it, and each cause's is deeper than the trace of what it caused; the nest holds three pool
 // slots while caught (cause_of's rethrow takes the fourth, the pool's last, for its
 // duration), and the pool is empty after the handler.
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -124,10 +125,65 @@ bool causes_case() noexcept {
   return ok && released;
 }
 
+#if defined(VTR_THROW_DEFAULT_LIFETIME)
+// The ordinary four-slot owner can retain three primaries and still make fresh and
+// dependent throws. This complements the separate mandatory four-plus-eight fixture.
+bool default_lifetime_case() noexcept {
+  std::array<std::exception_ptr, 3> held;
+  std::array<trace::record, 3> original;
+  bool ok = true;
+  for (std::size_t i = 0; i < held.size(); ++i) {
+    try {
+      read_block_fn();
+    } catch (const vtr::io_failure& e) {
+      held[i] = std::current_exception();
+      const auto r = trace::find(e);
+      if (!r || r->count == 0 || r->object != static_cast<const void*>(&e))
+        return false;
+      original[i] = *r;
+    }
+  }
+  ok = ok && pool_in_use() == 3;
+  for (int i = 0; i < 8; ++i) {
+    try {
+      read_block_fn();
+    } catch (const vtr::io_failure& e) {
+      const auto r = trace::find(e);
+      ok = ok && r.has_value() && r->object == static_cast<const void*>(&e);
+      ok = ok && pool_in_use() == 4;
+    }
+    ok = ok && pool_in_use() == 3;
+  }
+  void (*volatile rethrow_ptr)(std::exception_ptr) = std::rethrow_exception;
+  for (std::size_t i = 0; i < held.size(); ++i) {
+    try {
+      rethrow_ptr(held[i]);
+    } catch (const std::exception& e) {
+      const auto r = trace::find(e);
+      if (!r)
+        return false;
+      ok = ok && r->object == original[i].object && r->count == original[i].count;
+      for (std::size_t at = 0; at < r->count; ++at)
+        ok = ok && r->frames[at] == original[i].frames[at];
+      ok = ok && pool_in_use() == 4;
+    }
+    ok = ok && pool_in_use() == 3;
+  }
+  held = {};
+  ok = ok && pool_in_use() == 0;
+  if (ok)
+    vtr::platform::print("causes: default lifetime survives later throws\n");
+  return ok;
+}
+#endif
+
 } // namespace
 
 int vtr::platform::app_main() noexcept {
-  const bool ok = causes_case();
+  bool ok = causes_case();
+#if defined(VTR_THROW_DEFAULT_LIFETIME)
+  ok = default_lifetime_case() && ok;
+#endif
   vtr::platform::print("throw causes %s\n", ok ? "ok" : "FAILED");
   return ok ? 0 : 1;
 }

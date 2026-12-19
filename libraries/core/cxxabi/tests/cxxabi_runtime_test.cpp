@@ -35,6 +35,34 @@ void delete_foreign(reason why, exception_header* /*header*/) noexcept {
   foreign_deleted += why == reason::foreign_exception_caught ? 1 : 100;
 }
 
+template <class State>
+void check_slot_indices() {
+  State state;
+  record* entries[5]{};
+  const std::size_t capacity = state.pool.capacity;
+  for (std::size_t i = 0; i < capacity; ++i) {
+    void* object = allocate_exception(state, 1);
+    REQUIRE(object != nullptr);
+    entries[i] = record_of(object);
+    CHECK_EQ(state.pool.index(entries[i]), i);
+  }
+  state.pool.put(entries[1]);
+  CHECK_EQ(state.pool.index(entries[1]), capacity);
+  const auto* interior =
+      reinterpret_cast<const record*>(reinterpret_cast<const std::byte*>(entries[0]) + 1);
+  CHECK_EQ(state.pool.index(interior), capacity);
+  State other;
+  void* foreign = allocate_exception(other, 1);
+  CHECK_EQ(state.pool.index(record_of(foreign)), capacity);
+  free_exception(other, foreign);
+  void* reused = allocate_exception(state, 1);
+  REQUIRE(reused != nullptr);
+  CHECK_EQ(record_of(reused), entries[1]);
+  CHECK_EQ(state.pool.index(record_of(reused)), 1U);
+  for (std::size_t i = 0; i < capacity; ++i)
+    state.pool.put(entries[i]);
+}
+
 } // namespace
 
 TEST_CASE("pool: four slots per core, then refused; an oversized object is refused") {
@@ -54,6 +82,39 @@ TEST_CASE("pool: four slots per core, then refused; an oversized object is refus
   free_exception(state, again);
   CHECK(allocate_exception(state, 65) == nullptr);
   CHECK_EQ(state.pool.in_use(), 3U);
+}
+
+TEST_CASE("pool: explicit five-slot storage preserves exhaustion and core-local release") {
+  static_assert(sizeof(core_state) == sizeof(basic_core_state<4>));
+  static_assert(sizeof(exception_pool) == sizeof(basic_exception_pool<4>));
+  basic_core_state<5> state;
+  state.core = 2;
+  void* objects[5]{};
+  destroyed = 0;
+  for (auto& object : objects) {
+    object = allocate_exception(state, 64);
+    REQUIRE(object != nullptr);
+    auto* entry = init_primary(object, &type_tag, &count_destroy);
+    CHECK(add_ref(state, entry) == ref_outcome::done);
+  }
+  CHECK_EQ(state.pool.in_use(), 5U);
+  CHECK(allocate_exception(state, 1) == nullptr);
+  CHECK(allocate_exception(state, 65) == nullptr);
+  basic_core_state<5> other;
+  CHECK(release(other, record_of(objects[0])) == ref_outcome::wrong_core);
+  CHECK_EQ(destroyed, 0);
+  for (auto* object : objects)
+    CHECK(release(state, record_of(object)) == ref_outcome::done);
+  CHECK_EQ(destroyed, 5);
+  CHECK_EQ(state.pool.in_use(), 0U);
+  void* reused = allocate_exception(state, 1);
+  CHECK(reused == objects[0]);
+  free_exception(state, reused);
+}
+
+TEST_CASE("pool: slot indices reject freed interior and foreign entries at both capacities") {
+  check_slot_indices<core_state>();
+  check_slot_indices<basic_core_state<5>>();
 }
 
 TEST_CASE("pool: a slot is zeroed when taken, and records its core") {

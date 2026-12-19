@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Optional `slot_of_exception` identifies the primary slot (including a dependent's)
+  without changing runtime state or the default throw path. Typed pool/state storage
+  supports a separately linked five-slot lifetime stress image; default images retain
+  four slots and core-local exception references.
+
 - `std::nested_exception` (decision 0107 item 8): `std::throw_with_nested` and
   `std::rethrow_if_nested` work in images; no longer listed as not supported.
 - New, experimental: the C++ runtime of decision 0096 item 2 for the no-OS images of

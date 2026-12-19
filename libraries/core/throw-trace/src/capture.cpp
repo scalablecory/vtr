@@ -1,5 +1,5 @@
 // The capture (trace.hpp): the wraps of `__cxa_throw` and `__cxa_allocate_exception`, the
-// ring of records, `find`, and the awaited part's writer (attach.hpp, for awaited.cpp).
+// live records, `find`, and the awaited part's writer (attach.hpp, for awaited.cpp).
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -8,6 +8,10 @@
 #include <typeinfo>
 #include <vtr/throw_trace/detail/attach.hpp>
 #include <vtr/throw_trace/trace.hpp>
+#if !__STDC_HOSTED__
+#include <vtr/core/panic.hpp>
+#include <vtr/cxxabi/exception_slot.hpp>
+#endif
 
 // The Itanium ABI's level I backtrace (section 1.6.2 of its unwinding interface): the
 // toolchain's libgcc when hosted, libraries/core/unwind's abi.hpp in an image. Declared
@@ -36,24 +40,76 @@ namespace {
 struct slot {
   std::atomic<std::uint32_t> sequence{0};
   record held;
+#if __STDC_HOSTED__
+  void (*destroy)(void*) = nullptr;
+#endif
 };
 
-// The ring and its counters. In an image they are the core's (one core runs the image's
-// code; 13j's T5 makes them per core). Hosted, the interposition sends every thread's
-// throws here (hal/linux/throw-trace-linux), so each thread has its own: one writer per
-// ring, as the sequence protocol assumes, and a thread's records are not overwritten by
-// other threads' throws. Constant-initialized, so a thread_local costs no initialization
-// guard on its accesses.
-// 32-bit, so no target needs libatomic; at the wrap `find` looks at fewer records (slots
-// divides 2^32, so throw n still writes ring[n % slots]).
+// Hosted entries are shared: the lock protects every non-atomic record access. No
+// unwind/type/destructor callback runs under it. Image slots belong to their core;
+// sequence numbers let a same-core interrupt skip an in-progress write. Constant
+// initialization throughout; 32-bit counters need no libatomic on supported targets.
 #if __STDC_HOSTED__
-constinit thread_local slot ring[slots];
+constinit slot ring[hosted_slots];
+constinit std::atomic_flag table_lock{};
+struct table_guard {
+  table_guard() noexcept {
+    while (table_lock.test_and_set(std::memory_order_acquire)) {
+    }
+  }
+  ~table_guard() { table_lock.clear(std::memory_order_release); }
+};
+slot* current_slots() noexcept { return ring; }
+constexpr std::size_t active_slots = hosted_slots;
 constinit thread_local std::atomic<std::uint32_t> thrown{0}; // this thread's throws
 constinit thread_local std::atomic<std::uint32_t> torn{0};
+constinit thread_local std::atomic<std::uint32_t> dropped{0};
 #else
-constinit slot ring[slots];
-constinit std::atomic<std::uint32_t> thrown{0}; // throws so far; throw n writes ring[n % slots]
+#ifndef VTR_ALLOC_MAX_CPUS
+#define VTR_ALLOC_MAX_CPUS 1
+#endif
+#if VTR_ALLOC_MAX_CPUS > 1
+extern "C" unsigned vtr_cpu_index() noexcept;
+#endif
+#if defined(VTR_CXXABI_STRESS)
+constexpr std::size_t image_slots = 5;
+#else
+constexpr std::size_t image_slots = slots;
+#endif
+constinit slot ring[VTR_ALLOC_MAX_CPUS][image_slots];
+struct table_guard {};
+slot* current_slots() noexcept {
+#if VTR_ALLOC_MAX_CPUS > 1
+  const unsigned core = vtr_cpu_index();
+  VTR_ASSERT(core < VTR_ALLOC_MAX_CPUS);
+  return ring[core];
+#else
+  return ring[0];
+#endif
+}
+constexpr std::size_t active_slots = image_slots;
+constinit std::atomic<std::uint32_t> thrown{0};
 constinit std::atomic<std::uint32_t> torn{0};
+constinit std::atomic<std::uint32_t> dropped{0};
+#endif
+
+#if __STDC_HOSTED__
+void destroy_traced(void* object) {
+  void (*destroy)(void*) = nullptr;
+  {
+    const table_guard guard;
+    for (slot& s : ring) {
+      if (s.held.object == object) {
+        destroy = s.destroy;
+        s.held.object = nullptr;
+        s.destroy = nullptr;
+        break;
+      }
+    }
+  }
+  if (destroy != nullptr)
+    destroy(object);
+}
 #endif
 
 // Read by `find`, so a program that calls it links the allocation wrap's other end: without
@@ -95,11 +151,10 @@ std::optional<record> find(const std::exception& thrown_object) noexcept {
   // The most derived object: the address `__cxa_throw` was given, whichever base the
   // catch names.
   const void* object = dynamic_cast<const void*>(&thrown_object);
-  const std::uint32_t newest = thrown.load(std::memory_order_acquire);
-  constexpr auto ring_size = static_cast<std::uint32_t>(slots);
-  const std::uint32_t oldest = newest > ring_size ? newest - ring_size : 0;
-  for (std::uint32_t n = newest; n > oldest; --n) {
-    slot& s = ring[(n - 1) % slots];
+  [[maybe_unused]] const table_guard guard;
+  slot* entries = current_slots();
+  for (std::size_t i = 0; i < active_slots; ++i) {
+    slot& s = entries[i];
     const std::uint32_t before = s.sequence.load(std::memory_order_acquire);
     if (before % 2 != 0)
       continue; // being written: a later throw took it
@@ -118,18 +173,22 @@ std::optional<record> find(const std::exception& thrown_object) noexcept {
 namespace detail {
 
 void attach_awaited(const void* object, void* frame, awaited_walk walk) noexcept {
-  // This core's (hosted: this thread's) ring has one writer, the caller: no record changes
-  // under it, and the sequence tells a concurrent `find` (an interrupt's) to retry.
-  const std::uint32_t newest = thrown.load(std::memory_order_relaxed);
-  const std::uint32_t kept = newest < slots ? newest : static_cast<std::uint32_t>(slots);
-  for (std::uint32_t back = 1; back <= kept; ++back) {
-    slot& s = ring[(newest - back) % slots];
+  // Walk before acquiring the hosted table lock; publish only if no earlier boundary
+  // attached a chain. The caller retains the exception while this operation runs.
+  record awaited;
+  bool more = false;
+  awaited.awaited = walk(frame, awaited.awaiters, more);
+  [[maybe_unused]] const table_guard guard;
+  slot* entries = current_slots();
+  for (std::size_t i = 0; i < active_slots; ++i) {
+    slot& s = entries[i];
     if (s.held.object == object) {
       if (s.held.awaited != 0)
         return; // an inner boundary already gave it its chain
       s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
-      bool more = false;
-      s.held.awaited = walk(frame, s.held.awaiters, more);
+      s.held.awaited = awaited.awaited;
+      for (std::size_t at = 0; at < awaited.awaited; ++at)
+        s.held.awaiters[at] = awaited.awaiters[at];
       s.held.awaited_truncated = more;
       s.sequence.fetch_add(1, std::memory_order_release); // even: whole
       return;
@@ -140,7 +199,8 @@ void attach_awaited(const void* object, void* frame, awaited_walk walk) noexcept
 } // namespace detail
 
 stats counters() noexcept {
-  return {thrown.load(std::memory_order_relaxed), torn.load(std::memory_order_relaxed)};
+  return {thrown.load(std::memory_order_relaxed), torn.load(std::memory_order_relaxed),
+          dropped.load(std::memory_order_relaxed)};
 }
 
 } // namespace vtr::throw_trace
@@ -150,13 +210,40 @@ stats counters() noexcept {
 extern "C" [[noreturn, gnu::noinline]] void __wrap___cxa_throw(void* object, std::type_info* type,
                                                                void (*destroy)(void*)) {
   using namespace vtr::throw_trace;
-  const std::uint32_t n = thrown.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]
-  slot& s = ring[n % slots];
-  s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
-  s.held = record{object};
-  walk w{&s.held};
+  thrown.fetch_add(1, std::memory_order_relaxed);
+  record captured{object};
+  walk w{&captured};
   (void)_Unwind_Backtrace(step, &w);
-  s.sequence.fetch_add(1, std::memory_order_release); // even: whole
+  {
+    [[maybe_unused]] const table_guard guard;
+#if __STDC_HOSTED__
+    slot* chosen = nullptr;
+    for (slot& entry : ring) {
+      if (entry.held.object == nullptr) {
+        chosen = &entry;
+        break;
+      }
+    }
+    if (chosen == nullptr) {
+      dropped.fetch_add(1, std::memory_order_relaxed);
+    } else {
+      slot& s = *chosen;
+      s.destroy = destroy;
+      destroy = destroy_traced;
+#else
+#if defined(VTR_CXXABI_STRESS)
+    slot& s = current_slots()[vtr::cxxabi::slot_of_exception<5>(object).index];
+#else
+    slot& s = current_slots()[vtr::cxxabi::slot_of_exception(object).index];
+#endif
+#endif
+      s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
+      s.held = captured;
+      s.sequence.fetch_add(1, std::memory_order_release); // even: whole
+#if __STDC_HOSTED__
+    }
+#endif
+  }
   __real___cxa_throw(object, type, destroy);
 }
 
@@ -166,7 +253,10 @@ extern "C" [[noreturn, gnu::noinline]] void __wrap___cxa_throw(void* object, std
 extern "C" void* __wrap___cxa_allocate_exception(std::size_t size) noexcept {
   using namespace vtr::throw_trace;
   void* object = __real___cxa_allocate_exception(size);
-  for (slot& s : ring) {
+  [[maybe_unused]] const table_guard guard;
+  slot* entries = current_slots();
+  for (std::size_t i = 0; i < active_slots; ++i) {
+    slot& s = entries[i];
     if (s.held.object != object)
       continue;
     s.sequence.fetch_add(1, std::memory_order_acq_rel);

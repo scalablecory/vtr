@@ -97,8 +97,8 @@
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  s.held = record{object};",
-  "to": "  s.held = record{};",
+  "from": "  record captured{object};",
+  "to": "  record captured{};",
   "test": "throw_trace_test",
   "filter": "application's own throw",
   "why": "a record does not hold the thrown object, so no catch finds it"
@@ -108,8 +108,8 @@
   "from": "    if (copy.object == object)",
   "to": "    if (copy.object == object || copy.object != nullptr)",
   "test": "throw_trace_test",
-  "filter": "after a newer throw",
-  "why": "find answers the newest record, not the caught exception's"
+  "filter": "four retained exceptions",
+  "why": "find answers another live record, not the caught exception's"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
@@ -123,10 +123,9 @@
   "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "    if (s.held.object != object)\n      continue;",
   "to": "    if (s.held.object != object || true)\n      continue;",
-  "test": "throw_trace_test",
-  "filter": "make_exception_ptr",
-  "preset": "linux-gcc",
-  "why": "an exception made at a freed one's address is answered with the freed one's record (glibc reuses the address; ASan's quarantine does not, so linux-gcc)"
+  "test": "throw_lifetime_qemu",
+  "preset": "kvm-x86_64",
+  "why": "an image make_exception_ptr reuses a primary slot and incorrectly inherits the old record without allocation invalidation"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
@@ -146,29 +145,20 @@
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  const std::uint32_t oldest = newest > ring_size ? newest - ring_size : 0;",
-  "to": "  const std::uint32_t oldest = newest > ring_size + 100000 ? newest - ring_size : 0;",
-  "test": "throw_trace_test",
-  "filter": "overwritten by slots later throws",
-  "expect": "survives",
-  "why": "equivalent but for time: past the ring's size the walk revisits the same slots (n % slots) in the same order, so it finds the same record or none; the bound only stops the walk after one lap"
- },
- {
-  "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "    if (s.sequence.load(std::memory_order_relaxed) != before) {",
   "to": "    if (s.sequence.load(std::memory_order_relaxed) != before && false) {",
   "test": "throw_trace_test",
   "filter": "throw-trace",
   "expect": "survives",
-  "why": "a record rewritten while find copies it needs a throw on another core during the copy; the tests run on one thread"
+  "why": "defensive: image interruption during a record copy is not modeled; hosted accesses are synchronized by the shared lock"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  const std::uint32_t n = thrown.fetch_add(1, std::memory_order_acq_rel); // claims ring[n]",
-  "to": "  const std::uint32_t n = thrown.load(std::memory_order_acquire); // claims ring[n]",
+  "from": "  thrown.fetch_add(1, std::memory_order_relaxed);",
+  "to": "  (void)thrown.load(std::memory_order_relaxed);",
   "test": "throw_trace_test",
   "filter": "every throw is counted",
-  "why": "throws are not counted and all write one slot"
+  "why": "throws are not counted"
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
@@ -293,5 +283,18 @@
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  if (size < header_bytes || file_size < footer_bytes || size > file_size - footer_bytes)", "to": "  if (file_size < footer_bytes || size > file_size - footer_bytes)", "test": "throw_trace_names_test", "filter": "a footer without the magic", "why": "a footer's size shorter than a table's header is accepted"},
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  if (size < header_bytes || file_size < footer_bytes || size > file_size - footer_bytes)", "to": "  if (size < header_bytes || size > file_size - footer_bytes)", "test": "throw_trace_names_test", "filter": "a footer without the magic", "why": "a file shorter than a footer wraps the size check around and is accepted"},
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  if (size < header_bytes || file_size < footer_bytes || size > file_size - footer_bytes)", "to": "  if (size < header_bytes || file_size < footer_bytes || size > file_size)", "test": "throw_trace_names_test", "filter": "a footer without the magic", "why": "a table that would overlap the footer, or start before the file, is accepted"},
- {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return file_size - footer_bytes - size;", "to": "  return file_size - size;", "test": "throw_trace_names_test", "filter": "an appended table starts its size before the footer", "why": "the table is placed as if no footer followed it"}
+ {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return file_size - footer_bytes - size;", "to": "  return file_size - size;", "test": "throw_trace_names_test", "filter": "an appended table starts its size before the footer", "why": "the table is placed as if no footer followed it"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"        s.held.object = nullptr;\n        s.destroy = nullptr;","to":"        (void)s.held.object;\n        s.destroy = nullptr;","test":"throw_trace_test","filter":"original destructor may throw","why":"entry cleanup must precede the original destructor: its reentrant throw cannot reuse the still-allocated original object"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    destroy(object);","to":"    (void)object;","test":"throw_trace_test","filter":"original destructor may throw","why":"the trampoline discards the original destructor instead of invoking it exactly once"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"      destroy = destroy_traced;","to":"      if (destroy != nullptr)\n        destroy = destroy_traced;","test":"throw_trace_test","filter":"null destructors release","why":"null original destructors do not receive cleanup trampolines and permanently occupy entries"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"      dropped.fetch_add(1, std::memory_order_relaxed);","to":"      (void)dropped;","test":"throw_trace_test","filter":"bounded exhaustion","why":"bounded table exhaustion is no longer counted"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    slot& s = current_slots()[vtr::cxxabi::slot_of_exception<5>(object).index];","to":"    slot& s = current_slots()[thrown.load(std::memory_order_relaxed) % image_slots];","test":"throw_lifetime_qemu","preset":"kvm-x86_64","why":"later image throws overwrite retained primaries instead of indexing their pool slots"},
+ {"file":"libraries/core/cxxabi/src/exception_slot.cpp","from":"  entry = primary_of(entry);","to":"  (void)entry;","test":"throw_lifetime_qemu","preset":"kvm-x86_64","why":"dependent exceptions expose their temporary slot instead of their primary slot"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"  return ring[core];","to":"  return ring[0];","test":"throw_trace_image_test","why":"same-index primaries on distinct cores overwrite each other's actual image capture storage"},
+ {"file":"tests/freestanding/exception_capacity_refused.cpp","from":"configured_core_state<6>()","to":"configured_core_state<5>()","test":"throw_lifetime_capacity_refused","preset":"kvm-x86_64","why":"the refusal oracle must reject the matching-capacity control rather than accept an unrelated link error"},
+ {"file":"cmake/vtr-native.cmake","from":"    if(\"cxxabi\" IN_LIST ARGN)","to":"    if(FALSE)","test":"throw_lifetime_runtime_selection_1","preset":"kvm-x86_64","why":"an image accepts both runtime archives without rejecting the configuration"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    while (table_lock.test_and_set(std::memory_order_acquire)) {","to":"    while (false && table_lock.test_and_set(std::memory_order_acquire)) {","test":"throw_trace_linux_test","filter":"each thread finds","preset":"linux-tsan","why":"without acquisition, concurrent table record reads and writes race; TSan must reject the shared-table implementation"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"  VTR_ASSERT(core < VTR_ALLOC_MAX_CPUS);","to":"  VTR_ASSERT(true);","test":"throw_trace_image_test","why":"an invalid platform core index reaches storage instead of the specified panic"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    slot& s = current_slots()[vtr::cxxabi::slot_of_exception(object).index];","to":"    slot& s = current_slots()[thrown.load(std::memory_order_relaxed) % image_slots];","test":"throw_default_lifetime_qemu","preset":"kvm-x86_64","why":"the ordinary four-slot compiled capture path must preserve three retained primaries across eight later throws"},
+ {"file":"CMakeLists.txt","from":"    if(VTR_BUILD_TESTS) # Exception lifetime test compositions.","to":"    if(TRUE) # Exception lifetime test compositions.","test":"throw_lifetime_without_tests","preset":"kvm-x86_64","why":"disabling tests must omit stress runtime references and test-only images while retaining ordinary compositions"}
 ]

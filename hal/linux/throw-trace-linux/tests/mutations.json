@@ -76,11 +76,11 @@
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "constinit thread_local slot ring[slots];",
-  "to": "constinit slot ring[slots];",
+  "from": "constinit slot ring[hosted_slots];",
+  "to": "constinit thread_local slot ring[hosted_slots];",
   "test": "throw_trace_linux_test",
-  "filter": "each thread finds the records of its own throws",
-  "why": "hosted threads share one ring written without a lock: a catch finds another thread's record overwrite its own"
+  "filter": "retained trace crosses thread exit",
+  "why": "thread-local records disappear when the producing thread exits and cannot be found on a consuming thread"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",

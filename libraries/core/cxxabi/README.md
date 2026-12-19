@@ -73,6 +73,14 @@ Footprint gate: `cxxabi_footprint`.
 - `include/vtr/cxxabi/personality.hpp`: the personality's decision for one frame.
 - `include/vtr/cxxabi/runtime.hpp`: the exception record, the per-core pool, caught stack
   and state, and the operations the ABI layer runs on them.
+- `include/vtr/cxxabi/exception_slot.hpp`: optional diagnostic primary slot identity;
+  dependents name their primary's slot, with core locality checked before access.
+- `include/vtr/cxxabi/detail/runtime_impl.hpp`: shared capacity-typed operations;
+  the concrete default pool and release retain their original diagnostic sites.
+- `include/vtr/cxxabi/detail/active_state.hpp`: the runtime archive's static state
+  policy, selecting the concrete default owner or the typed five-slot test owner.
+- `src/exception_slot.cpp`: the separately linked slot accessor; no runtime hooks,
+  extra runtime fields or work in programs that do not select it.
 - `include/vtr/cxxabi/abi.hpp`: the `__cxa_*` and personality declarations, the running
   core's state and the image's exception table (no-OS builds).
 - `include/vtr/cxxabi/type_info.hpp`: the `__cxxabiv1` type-info classes, the walk's
@@ -144,6 +152,15 @@ class, a `dynamic_cast`): `max_class_depth` levels of bases, `max_class_visits`
 subobjects counted per path, `max_direct_bases` bases of one class; the walk recurses
 once per level, on the caller's stack. A state is about 800 bytes per core on the
 64-bit targets. No coroutine frames.
+
+The lifetime stress test selects `vtr_cxxabi_stress`, with a distinct
+`basic_core_state<5>` owner and `configured_core_state<5>()` symbol. The image helper
+selects this archive explicitly instead of the ordinary runtime; a six-slot accessor
+cannot link against it. The internal `VTR_CXXABI_STRESS` definition selects this typed
+composition in runtime source files; it never changes a public capacity constant.
+Every ordinary image retains the concrete four-slot `core_state` and `exception_pool`.
+Their layout and out-of-line assertion sites stay unchanged. Nothing permits an
+exception_ptr to cross cores.
 
 ## Known hazards
 - An image linked with another linker script must define `__gcc_except_table_start` and

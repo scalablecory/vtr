@@ -84,13 +84,14 @@ No limits; no coroutines.
   if that library calls `__cxa_throw` through its PLT, as libstdc++.so does.
 
 ## Verification
-- `throw_trace_linux_test` (9 cases): the runtime's `__cxa_throw` and
+- `throw_trace_linux_test` (10 cases): the runtime's `__cxa_throw` and
   `__cxa_allocate_exception` found in libstdc++.so, a name defined only before the caller
   found by the default search, the caller's own definition never answered, an unknown
   name not found, and with no definition the line on standard error and the abort (in a
   child process), `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught
   with their traces, eight threads each finding all 2,000 of their own throws.
-  linux-gcc, linux-clang, linux-asan.
+  a retained trace found after the producing thread exits, with its final release on
+  another thread. linux-gcc, linux-clang, linux-asan, linux-tsan.
 - `throw_trace_linux_appended_test` (5 cases): a table after a program part read from the
   file (mapped from inside a page); none for a file without a footer, with the footer cut
   off, shorter than a footer, or missing; none for a footer whose size runs past the file

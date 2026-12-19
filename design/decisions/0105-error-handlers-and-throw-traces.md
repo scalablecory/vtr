@@ -4,6 +4,8 @@
 - Amended by: decision 0107 item 7 (2026-12-14, accepted): on Linux the capture is ELF
   interposition (`hal/linux/throw-trace-linux`), not `--wrap` with `-static-libstdc++`;
   item 5's hosted half and the "+225 KB" consequence are superseded. Images keep the wrap.
+  Decision 0107 item 6 also supersedes item 5's ring lifetime bound: traces follow
+  primary pool slots in images and destructor-managed bounded entries on Linux.
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `libraries/core/throw-trace/`, `libraries/core/core/`, `libraries/net/http/`,
@@ -129,8 +131,11 @@ an image) are open in the plan and add their items here.
   resume path, not who awaited whom (part (b) adds the async chain).
 - An image's trace is addresses only until part (c) (an embedded symbol table, or the
   build id and an offline tool).
-- A record older than four throws is gone, a caught one included: a handler that throws
-  and catches four times inside before the page is written loses its own trace.
+- Decision 0107 item 6 replaces the original four-throw retention bound: records follow
+  live exceptions (primary pool slots per core in images; a bounded synchronized table
+  released by an exception destructor trampoline on Linux). Hosted exhaustion counts
+  a dropped new trace without overwriting a live one. Four exceptions retained across
+  eight later throws are checked on Linux and all five no-OS profiles.
 - Strict pay-for-use: a program that does not opt in has no wrap, none of the capture, and
   `raise` is its throw alone (Evidence). An opted-in Linux program carried libstdc++'s
   members statically (hello_web: +225 KB of text) until decision 0107 item 7; an opted-in

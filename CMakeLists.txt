@@ -231,6 +231,74 @@ if(VTR_FREESTANDING)
       EXPECT "causes: three traces" "causes: each named by its class"
              "causes: pool empty after the handler" "throw causes ok")
     set_property(TEST throw_causes_qemu APPEND PROPERTY LABELS "build-target:throw_causes")
+    if(VTR_BUILD_TESTS) # Exception lifetime test compositions.
+      vtr_image(NAME throw_default_lifetime SOURCES tests/freestanding/throw_causes.cpp
+        DEPS ${VTR_PLATFORM} unwind cxxabi core throw-trace)
+      target_link_libraries(throw_default_lifetime PRIVATE vtr::throw-trace-capture)
+      target_compile_definitions(throw_default_lifetime PRIVATE VTR_THROW_DEFAULT_LIFETIME=1)
+      vtr_qemu_test(NAME throw_default_lifetime_qemu IMAGE throw_default_lifetime TIMEOUT 60
+        EXPECT "causes: default lifetime survives later throws" "throw causes ok")
+      set_property(TEST throw_default_lifetime_qemu APPEND PROPERTY LABELS
+        "build-target:throw_default_lifetime")
+
+      # Lifetime stress has its own typed five-slot runtime; every other image keeps four.
+      add_library(vtr_throw_trace_stress_capture STATIC libraries/core/throw-trace/src/capture.cpp)
+      target_include_directories(vtr_throw_trace_stress_capture PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/libraries/core/throw-trace/include)
+      target_link_libraries(vtr_throw_trace_stress_capture PUBLIC vtr_cxxabi_stress
+        PRIVATE vtr_warnings vtr_profile)
+      target_compile_definitions(vtr_throw_trace_stress_capture PRIVATE VTR_CXXABI_STRESS=1)
+      target_link_options(vtr_throw_trace_stress_capture INTERFACE
+        LINKER:--wrap=__cxa_throw LINKER:--wrap=__cxa_allocate_exception)
+      vtr_image(NAME throw_lifetime SOURCES tests/freestanding/throw_lifetime.cpp
+        DEPS ${VTR_PLATFORM} unwind cxxabi-stress core)
+      target_include_directories(throw_lifetime PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/libraries/core/throw-trace/include)
+      target_link_libraries(throw_lifetime PRIVATE vtr_throw_trace_stress_capture)
+      vtr_qemu_test(NAME throw_lifetime_qemu IMAGE throw_lifetime TIMEOUT 60
+        EXPECT "throw lifetime ok")
+      set_property(TEST throw_lifetime_qemu APPEND PROPERTY LABELS "build-target:throw_lifetime")
+      set(capacity_flags ${CMAKE_CURRENT_BINARY_DIR}/exception_capacity_flags.rsp)
+      set(capacity_includes "$<TARGET_PROPERTY:throw_lifetime,INCLUDE_DIRECTORIES>")
+      set(capacity_definitions "$<TARGET_PROPERTY:throw_lifetime,COMPILE_DEFINITIONS>")
+      set(capacity_options "$<TARGET_PROPERTY:throw_lifetime,COMPILE_OPTIONS>")
+      file(GENERATE OUTPUT ${capacity_flags} CONTENT
+        "-I$<JOIN:${capacity_includes},\n-I>\n$<$<BOOL:${capacity_definitions}>:-D$<JOIN:${capacity_definitions},\n-D>>\n$<JOIN:${capacity_options},\n>\n")
+      separate_arguments(capacity_link_flags UNIX_COMMAND
+        "${CMAKE_CXX_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}")
+      set(capacity_cross_flags "")
+      if(CMAKE_CXX_COMPILER_TARGET)
+        set(capacity_cross_flags --target=${CMAKE_CXX_COMPILER_TARGET})
+      endif()
+      add_test(NAME throw_lifetime_capacity_refused COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+        ${capacity_cross_flags} ${capacity_link_flags} @${capacity_flags}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/exception_capacity_refused.cpp
+        $<TARGET_FILE:vtr_cxxabi_stress> -nostdlib -Wl,-e,main
+        -o${CMAKE_CURRENT_BINARY_DIR}/exception_capacity_wrong)
+      set_tests_properties(throw_lifetime_capacity_refused PROPERTIES TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "undefined (symbol:|reference to).*configured_core_state<6u(l)?>"
+        LABELS "build-target:throw_lifetime;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/exception_capacity_refused.cpp")
+      foreach(both IN ITEMS 0 1)
+        add_test(NAME throw_lifetime_runtime_selection_${both} COMMAND ${CMAKE_COMMAND}
+          -DVTR_ROOT=${CMAKE_CURRENT_SOURCE_DIR} -DVTR_BOTH_RUNTIMES=${both}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/runtime_selection_refused.cmake)
+        set(expected_selection "runtime selection ok")
+        if(both)
+          set(expected_selection "an image must select exactly one cxxabi runtime")
+        endif()
+        set_tests_properties(throw_lifetime_runtime_selection_${both} PROPERTIES TIMEOUT 60
+          PASS_REGULAR_EXPRESSION "${expected_selection}" LABELS "build-nothing")
+      endforeach()
+      get_filename_component(lifetime_toolchain "${CMAKE_TOOLCHAIN_FILE}" ABSOLUTE
+        BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+      add_test(NAME throw_lifetime_without_tests COMMAND ${CMAKE_COMMAND}
+        -DVTR_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
+        -DVTR_TEST_BINARY=${CMAKE_CURRENT_BINARY_DIR}/lifetime_without_tests
+        -DVTR_TOOLCHAIN=${lifetime_toolchain}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/lifetime_without_tests.cmake)
+      set_tests_properties(throw_lifetime_without_tests PROPERTIES TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "no-tests lifetime selection ok" LABELS "build-nothing")
+    endif()
 
     # http's handler boundary on the in-tree runtime (decision 0096 items 19 and 21):
     # throws across the handler's co_await answered 500 or aborted, on several
