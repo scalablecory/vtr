@@ -28,7 +28,9 @@ def dependency_fingerprint(test, bdir, definer, fingerprint, stat):
     labels = next((p['value'] for p in test.get('properties', []) if p['name'] == 'LABELS'), [])
     if not any(l.startswith('compiler-contract:') for l in labels):
         return None
-    responses = [os.path.realpath(os.path.join(bdir, a[1:]))
+    working_dir = next((p['value'] for p in test.get('properties', [])
+                        if p['name'] == 'WORKING_DIRECTORY'), bdir)
+    responses = [os.path.realpath(os.path.join(working_dir, a[1:]))
                  for a in test.get('command', []) if a.startswith('@')]
     return ([(d, fingerprint(d)) for d in dependency_dirs(bdir, definer)],
             [(f, stat(f)) for f in responses])

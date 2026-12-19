@@ -1991,7 +1991,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     profiles and compile commands, regenerates only `build.ninja`, and fingerprints
     compile commands and cross arguments alongside recorded header dependencies.
     MCU allocator definitions regenerate outside the cached `FLAGS_INIT` values.
-    Seventeen fixture tests in `tools/tests/test_ci_tidy.py` pass; the twenty entries in
+    Twenty-one fixture tests in `tools/tests/test_ci_tidy.py` pass; the 24 entries in
     `tools/tests/ci_tidy_mutations.json` prove profile and cache behavior. All ten
     previously failing units
     pass real `clang-tidy-20` checks using fresh KVM, Cortex-M and RV32 metadata;
@@ -2004,6 +2004,9 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     fingerprints required for coverage, including transitive manifest dependencies and
     response files. The only prerequisite build was `vtr_throw_trace` (seven steps,
     0.6 seconds). AST analysis and compiler contracts are reported separately.
+    Cache fingerprints retain every compile variant and the union of their recorded
+    headers; any missing variant graph prevents a stable result. Relative response
+    files resolve against CTest's working directory, with the build directory as fallback.
   - [ ] Run the complete outer tidy stage after merging the profile repair; the focused
     worker checks do not establish the full stage's result. Run
     `tools/ci.sh outer --only linux-clang,tidy` to refresh compiler contract coverage

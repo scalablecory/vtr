@@ -56,6 +56,41 @@ class TidyMetadata(unittest.TestCase):
         run.subprocess.run.return_value.stdout = ''
         self.assertNotEqual(self.fingerprint(), self.fingerprint())
 
+    def two_variants(self):
+        first = dict(self.entry, output='first.o', command='c++ -DFIRST')
+        self.header = self.root / 'first.hpp'
+        self.header.write_text('int first_header;')
+        run.subprocess.run.return_value.stdout = (
+            '../../first.o: #deps 1\n    %s\n'
+            '../../a.o: #deps 1\n    ../../libraries/example.cpp\n' % self.header)
+        self.entries = [first, self.entry]
+        self.write_variants()
+        return first
+
+    def write_variants(self):
+        (self.bdir / 'compile_commands.json').write_text(json.dumps(self.entries))
+
+    def test_first_compile_command_changes_invalidate_while_last_stays_unchanged(self):
+        first = self.two_variants()
+        before = self.fingerprint()
+        self.assertEqual(before, self.fingerprint())
+        first['command'] += ' -DCHANGED'
+        self.write_variants()
+        self.assertNotEqual(before, self.fingerprint())
+
+    def test_first_object_header_changes_invalidate_while_last_stays_unchanged(self):
+        self.two_variants()
+        before = self.fingerprint()
+        self.header.write_text('int changed_first_header;')
+        run._stat_cache.clear()
+        self.assertNotEqual(before, self.fingerprint())
+
+    def test_unknown_first_variant_dependencies_prevent_stable_fingerprint(self):
+        self.two_variants()
+        run.subprocess.run.return_value.stdout = (
+            '../../a.o: #deps 1\n    ../../libraries/example.cpp\n')
+        self.assertNotEqual(self.fingerprint(), self.fingerprint())
+
     def test_outer_routes_every_source_with_component_lint_mapping(self):
         import sys
         sys.path.insert(0, str(TOOLS))
@@ -199,7 +234,23 @@ class CompilerContracts(unittest.TestCase):
     def test_response_file_change_invalidates_a_contract_without_command_change(self):
         response = self.bdir / 'flags.rsp'
         response.write_text('-DPROFILE=1')
-        self.test['command'].append('@' + str(response))
+        self.test['command'].append('@flags.rsp')
+        fingerprints = lambda d: 'unchanged'
+        before = self.contracts.dependency_fingerprint(
+            self.test, str(self.bdir), str(self.root / 'libraries'), fingerprints, run.stat_of)
+        response.write_text('-DPROFILE=123')
+        run._stat_cache.clear()
+        after = self.contracts.dependency_fingerprint(
+            self.test, str(self.bdir), str(self.root / 'libraries'), fingerprints, run.stat_of)
+        self.assertNotEqual(before, after)
+
+    def test_relative_response_file_uses_ctest_working_directory(self):
+        working_dir = self.root / 'contract-work'
+        working_dir.mkdir()
+        response = working_dir / 'flags.rsp'
+        response.write_text('-DPROFILE=1')
+        self.test['command'].append('@flags.rsp')
+        self.test['properties'].append(dict(name='WORKING_DIRECTORY', value=str(working_dir)))
         fingerprints = lambda d: 'unchanged'
         before = self.contracts.dependency_fingerprint(
             self.test, str(self.bdir), str(self.root / 'libraries'), fingerprints, run.stat_of)

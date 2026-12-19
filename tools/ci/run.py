@@ -556,14 +556,11 @@ def skipped_note(names):
 
 def tidy_units(bdir, files, args=()):
     """(file, fingerprint) for each source, from ninja's recorded header dependencies."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    from ci.tidy_cache import compile_variants, variant_headers  # noqa: E402
     with open(os.path.join(bdir, 'compile_commands.json')) as stream:
         db = json.load(stream)
-    obj_of, command_of = {}, {}
-    for e in db:
-        f = os.path.realpath(os.path.join(e['directory'], e['file']))
-        obj_of[f] = (os.path.relpath(os.path.join(e['directory'], e['output']), bdir)
-                     if 'output' in e else None)
-        command_of[f] = e
+    command_of = compile_variants(db)
     p = subprocess.run(['ninja', '-C', bdir, '-t', 'deps'], capture_output=True, text=True)
     deps, cur = {}, None
     for line in p.stdout.splitlines():
@@ -579,8 +576,7 @@ def tidy_units(bdir, files, args=()):
         command = command_of.get(os.path.realpath(f))
         if command is None:
             raise ValueError('no compile command for %s in %s' % (rel, bdir))
-        obj = obj_of.get(os.path.realpath(f))
-        hdrs = deps.get(obj) if obj else None
+        hdrs = variant_headers(command, deps, bdir)
         if hdrs is None:
             # Missing header dependencies cannot establish a stable analysis result.
             units.append((rel, sha(rel, time.time())))
