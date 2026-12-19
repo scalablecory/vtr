@@ -2151,6 +2151,10 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     [run at 1969d94f](https://github.com/scalablecory/vtr/actions/runs/50476767694)
     confirms the missing profiles and header; fixture/local metadata evidence is
     not a new successful cloud run.
+    The later run at `b44a48f9` passes the independent FMA job (11/11 tests,
+    1517 s), lint and TSan; checks still stops before Clang/Tidy at the
+    reproduced Ninja diagnostic defect. GCC builds successfully and then exposes
+    the separate test prerequisites and failures listed above.
 - [x] Provision the pinned QEMU for the cold KVM job (2026-12-19): that run
   executed 163 tests, with 95 passing and 68 failing, including the freestanding
   exception probes. The job installs system QEMU through `--peers` and caches
