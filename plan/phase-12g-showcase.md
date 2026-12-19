@@ -1998,6 +1998,33 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 ## M5 validation
 
+- [ ] Diagnose the Linux events scenario's intermittent post-limit 503
+  (2026-12-19): local outer GCC ran 1130 tests, 1127 passed, two known skips;
+  `hello_web_events_linux` failed in 1.23 s. After holding six plain connections,
+  checking the next is refused and HTTPS still serves, closing the held sockets
+  is immediately followed by `/fetch`; it received `(503, '')`. Preserve the
+  connection-limit requirement and establish deterministic lifecycle evidence
+  before a fix; do not add an arbitrary sleep or treat a passing rerun as proof.
+- [ ] Repair the remaining cold GitHub GCC prerequisites and failures
+  (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
+  ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded
+  `outer-linux-gcc-diagnostics` (artifact 17308196136) preserves full JUnit output.
+  - [ ] Audio calibration cannot import NumPy. Provision the declared test
+    prerequisite and prove the actual selected Python can import it.
+  - [ ] AArch64 assembly probes fail on missing `cstdint`/`bit` in
+    `barrier_asm_check`, `bcm2835_gpio_asm_check`, `rp1_gpio_asm_check`; derive
+    cross-header prerequisites from their actual commands, not host-only builds.
+  - [ ] HPACK's corpus has 60 stories, 350 decoded blocks and 375 re-encoded,
+    failing the asserted decoded count over 1000. Establish the intended corpus
+    provenance and preparation before changing either data or requirement.
+  - [ ] `http_pipeline_interop_exchange` reports client exit 2, connection refused
+    on port 18089. Reproduce peer readiness or failure from its complete logs.
+  - [ ] NTPsec daemon round trip passes, but `ntpdig` fails importing its `ntpc`
+    shared library. Fix peer packaging without removing the external client check.
+  - [ ] Account for the eleven reported skips: two established disabled tests
+    plus peer-dependent coverage; install required peers rather than treating
+    skipped integration tests as passing evidence.
+
 - [x] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
   `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,
   `unwind/src/ehabi_abi.cpp`, Cortex-M's `machine.cpp`, and RV32's `machine.cpp`
