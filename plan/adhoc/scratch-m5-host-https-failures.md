@@ -292,7 +292,7 @@ this occurs during the intended silent-peer flood. It validates exact-operation 
 release-order observation on that known path, without explaining the spontaneous
 early CI failure. No further pass-count runs are planned.
 
-## Bounded TCP metadata delivery (validation in progress)
+## Bounded TCP metadata delivery (source validation complete; causes open)
 
 Commit 42d9b35a adds a Python test-harness collector and explicit --peers tcpdump
 provisioning under existing decision 0008. It changes no C++ source, runtime API,
@@ -344,9 +344,47 @@ Before final deps, fixture-only ownership was tightened: the actual M1 driver fi
 routes its credential directory into its own TemporaryDirectory; independent child
 cleanup tolerates the deliberately raced kill. Collector fixtures pass in 0.084 s.
 After separately inspecting the four-step post-mutation GCC plan, rebuilding the actual
-fixture and demo took 0.2 s (cached); final reason oracles pass 0.1/0.2/1.2/0.4 s,
+fixture and demo took 0.2 s; final reason oracles pass 0.1/0.2/1.2/0.4 s,
 and diagnostic cases pass GCC 0.6 s, Clang 0.5 s, ASan+UBSan 0.5 s. Thus no GCC
 mutant binary is reused for the final baseline. Diagnostic/collector mutation logs
 above are historical until their final-fixture closing reruns; their actual oracles
 changed only for fixture cleanup. Reason oracles and the other tool oracles are unchanged.
-Final diagnostics/collector reruns, focused TSan and deps/compliance remain pending.
+Final diagnostic rerun passed all thirteen kills on the owned-fixture state, with
+thirteen built, zero unchecked/invalid, one baseline and zero baseline failures:
+build/logs/m5-tcp-host-diagnostic-closing.log supersedes its historical mutation log.
+
+The first deps passed in 108 s, then a missing IPv6 forced-flow oracle was corrected
+in 71152ea1. The family-six fixture now emits IP6 controls, selects them through an
+IPv6 socket tuple and asserts the primary early RST survives noise. The new unique
+anchor mutant removes IPv6 endpoint recognition. All fourteen collector entries
+0-13 are killed on the final fixture/spec state (thirteen built, one shell unchecked,
+three baselines, zero baseline failures/invalid/failed compiles). Final log:
+build/logs/m5-tcp-collector-final-ipv6.log; both previous thirteen-entry collector logs
+are superseded. The actual production collector and all C++/reason oracles are unchanged.
+
+The final closing scope is 53 kills: diagnostics 0-12, reasons 0-13, collector 0-13,
+cold prerequisites 1-4, tidy 5-6, ordinary peers 3 and runner 20-24. Totals: 45 built,
+eight compile-unchecked shell/CMake/workflow entries, zero invalid or failed compiles;
+every selected oracle verdict is killed and all per-spec baselines pass. The other
+per-spec closing ledgers above remain valid. No library/runtime mutation spec is selected.
+
+Focused TSan's actual sixteen verified clients pass in 0.5 s after a separately
+inspected two-step plan/build (0.2 s). Compliance passes in 2 s because existing matrices
+cite m1_test.py (RFC 9110 rows 15/25, RFC 9112 row 6 and virtio 1.2 row 21). Final deps
+on 71152ea1 passes in 109 s: 1217 tool tests in 86.443 s, 160 specs/5506 entries with
+zero problems, 120 libraries with zero dependency errors. Logs:
+build/ci-logs/deps.log and build/ci-logs/compliance.log. No C++/header/CMake file changed;
+no new image/footprint gate was run for this Python-only unit. The restored GCC demo's
+SHA256 still exactly matches the pre-unit value recorded above. Earlier selected byte
+costs and the ASan week-duration gap remain open.
+
+Process gap (this session, non-normative): runner mutations 20-24 automatically ran
+their existing run_serve_uefi oracle before I separately read that test's plan. The
+post-run inspection confirms zero steps, exact target web_app_uefi; its baseline passed
+and all five mutants were killed. This late inspection does not meet the required order
+and is not an exemption for future runs. No whole-tree build was launched.
+
+All source jobs and owned probe processes are terminal. Phase evidence/generated PLAN
+remain lead-owned after source merge. This closes only the metadata delivery: there is
+no causal runtime correction, no reproduced spontaneous failure, and all three original
+HTTPS obligations remain open. Keep this worktree, scratch record and baseline intact.
