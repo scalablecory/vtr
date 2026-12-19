@@ -28,6 +28,8 @@ to 4). This file is how tests are written here.
   test feature presence and absence across probe selections.
 - Connection-reuse checks pin the transport's identity and disable client automatic
   reconnection. Reusing a client wrapper alone does not prove TCP continuity.
+  Retaining a transport across phases also retains its timeout: set each phase's
+  I/O budget on the live transport, and test a nearly exhausted preceding budget.
 
 ## Cases
 
@@ -88,7 +90,9 @@ new fast or short path in a function reroutes its existing tests: rerun that fun
 spec entries, whose oracles may no longer reach the mutated line.
 
 **Choosing the oracle.** Trace the path the test's input takes to the mutated line: a
-test that an earlier check rejects passes for the wrong reason. A mutant of a repeated
+test that an earlier check rejects passes for the wrong reason. To prove one of
+several independent assertions, make the others pass in that mutant's fixture.
+A mutant of a repeated
 event (a second serving state, a second lease) needs an oracle whose unmutated log shows
 that event at least twice, and a mutant of an event's order on QEMU needs the order a
 baseline run's log shows: read the log before choosing.
