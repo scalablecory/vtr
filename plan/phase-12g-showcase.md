@@ -2146,16 +2146,30 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     checks job uploaded `checks-diagnostics`
     (artifact 17307890210, 4374 bytes); the GitHub artifact API downloaded its ZIP,
     and reading `ci-logs/deps.log` recovered the complete assertion below.
-- [ ] Diagnose the cold checks job's
-  `Build.test_a_custom_command_left_undone_fails` failure (2026-12-19): its
-  summary names the test but omits the assertion traceback. Obtain the complete
-  diagnostic and a deterministic reproduction before changing the implementation
-  or assertion. Local full tool suites pass. Keep the requirements that a missing
-  or stale custom output fails and a real completed build passes; do not weaken
-  the oracle to make the cloud job green.
+- [x] Diagnose and fix the cold checks job's
+  `Build.test_a_custom_command_left_undone_fails` failure (2026-12-19): the
+  custom-output check now recognizes Ninja's recorded-mtime explanation without
+  weakening missing/stale output rejection or completed/always-run build acceptance.
   - [x] Retrieve the complete failure from that run's diagnostics: line 135's
     `assertFalse(ok, out)` fails after advancing `gen.in`'s timestamp. The
     reported result is `[ok] build p gen (up to date) (0.2 s)`. Missing-output and
     completed-build assertions before it passed. The hand-written Ninja fixture
     does not configure CMake. Root Ninja is 1.11.1; establish the cloud tool's
     actual explanation before choosing a fix.
+  - [x] Reproduce the identical assertion before editing with the PyPI `ninja`
+    1.13.2 wheel in `/tmp/vtr-m5-ninja`: its selected executable is
+    `/tmp/vtr-m5-ninja/bin/ninja`, reporting
+    `1.13.2.git.kitware.jobserver-pipe-1`. The raw dry run says
+    `ninja explain: recorded mtime of gen.hpp older than most recent input ../../gen.in`
+    followed by timestamp values. The old regex ignored this form. `/usr/bin/ninja`
+    1.11.1 passes the original fixture; the runner-image manifest lists 1.13.2,
+    but the failed cloud job did not log its selected executable/version, so its
+    exact binary remains unknown. No installer or tool pin changed.
+  - [x] Both local Ninja variants pass all 13 focused build tests after the fix;
+    fixtures exercise explanation variants through the build result, exclude
+    unrelated/symbolic/always-dirty explanations, and reject changed commands.
+    All 18 build-oracle entries in `tools/tests/check_mutations.json` are killed
+    with each Ninja variant, including restoration of the missing grammar.
+    Source and Python lint pass. Worker `ci.sh deps` stops at the intentionally
+    stale generated `PLAN.md` after 5 s; the lead owns regeneration and the full
+    dependency/tool-suite verification after merge.
