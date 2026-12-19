@@ -1245,6 +1245,17 @@ line), each part's absence still proven by a footprint gate.
         animation timing. Record the cause and evidence, fix the regression, and
         verify the new capture's time to first HTTP activity. This investigation
         comes before further showcase polish and the next retake.
+        - The encoded GIF first shows HTTP at 18.78 s in `f51c6186` (99 frames,
+          24.75 s total), versus 3.48 s in `ba9bc9ab` (36 frames, 9.34 s total)
+          and 3.54 s in `aee85452` (37 frames, 9.77 s total). Decoded font pixels
+          identify the first request. The current log has ensemble acquisition at
+          15:39:02.505, refinement at 15:40:06.562 and HTTP at 15:40:06.683:
+          the capture driver withheld traffic until refinement, about 64 s later.
+          Browser playback was not measured; the owner's approximate 50 s remains
+          their observation, separate from these encoded timings.
+        - [ ] Retake the fixed capture under the lock, preserving genuine refinement
+          in the animation. Verify encoded first HTTP and total duration, the size
+          cap, and real boot-to-first-request/response from `capture-timing.json`.
       - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
         10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
         So the host's load was not what made them long. Find where a request's time goes

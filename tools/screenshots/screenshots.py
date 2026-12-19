@@ -44,9 +44,9 @@ boots it under QEMU with `VGA,xres=W,yres=H` (--display, 800x480 by default: the
 1, 100 columns for the status line and 29 rows of log, so the log fills the picture). From the
 grid's first picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP's
 first adjustment, logged as the clock moving from the RTC's time to NTP's (by a step or a slew:
-QEMU's RTC follows the host's clock, so it is usually a slew). Live modes also wait for
-logged queries to distinct servers, ensemble acquisition and refinement after a full
-poll interval. It then drives TRAFFIC: HTTP/1.1 on port
+QEMU's RTC follows the host's clock, so it is usually a slew). It then drives TRAFFIC;
+live modes wait for distinct-server queries and ensemble acquisition and refinement
+after the HTTP requests, before taking their final pictures. TRAFFIC is HTTP/1.1 on port
 80 and HTTP/2 on port 443 alternating, the HTTP/2 requests on one connection (one handshake line,
 then its requests), JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then, the console
 quiet, the last screendump; and each failing route's page (fetched as text/html during the traffic)
@@ -115,8 +115,7 @@ HOST = 'vtr.local'
 STEP_PAUSE_S = 0.4
 ATTEMPTS = 2  # boots, again when the first adjustment's line is missing from the console
 # The animation plays this many times faster than the run took (the owner, 2026-12-15):
-# the boot (the lease, mDNS, NTP: long waits with little on screen) until the traffic
-# starts at BOOT_SPEED, the traffic at PLAYBACK_SPEED.
+# boot and background NTP convergence at BOOT_SPEED, driven HTTP at PLAYBACK_SPEED.
 BOOT_SPEED = 4
 PLAYBACK_SPEED = 2
 LAST_FRAME_CS = 300  # the pause on the last frame before the animation loops, uncapped
@@ -155,7 +154,8 @@ SHOTS = [
      'UTC, requests, NTP stratum and offset), the lease, mDNS, DNS and NTP, the times '
      'stamped ~ from the RTC until the clock moves to NTP\'s; in live mode, hostname '
      'resolution, per-server queries, ensemble acquisition and later refinement; '
-     'then HTTP/1.1 requests '
+     'HTTP starts after the first clock adjustment, before refinement. Boot and '
+     'background convergence play at 4x, driven HTTP at 2x. HTTP/1.1 requests '
      'scrolling in interleaved '
      'with HTTP/2 ones on one TLS connection (one handshake, then its requests), JSON GETs '
      'and POSTs, a 404, a 400, and the two failing routes in red.'),
@@ -477,10 +477,10 @@ class Recorder(threading.Thread):
             raise RuntimeError('a screendump failed: %s' % self.failure)
 
 
-def frame_speeds(times, traffic):
-    """Each frame's playback speed, and the final picture's: BOOT_SPEED for the frames
-    taken before TRAFFIC (when the traffic started), PLAYBACK_SPEED from it on."""
-    return [BOOT_SPEED if t < traffic else PLAYBACK_SPEED for t in times] + [PLAYBACK_SPEED]
+def frame_speeds(times, traffic, traffic_end=None):
+    """Traffic plays at PLAYBACK_SPEED; boot and later convergence at BOOT_SPEED."""
+    return [PLAYBACK_SPEED if t >= traffic and (traffic_end is None or t < traffic_end)
+            else BOOT_SPEED for t in times] + [PLAYBACK_SPEED]
 
 
 def frame_delays(times, end, last_cs, speeds):
@@ -503,6 +503,30 @@ def animation_frames(pictures, delays, speeds, last_cs):
     return colors, frames
 
 
+def drive_before_ensemble(out, args, plain, addr, secure):
+    """Drive ready HTTP services before waiting for the final NTP ensemble picture."""
+    traffic = time.monotonic()
+    first_response = None
+    client = Http1(addr)
+
+    def request(*params):
+        nonlocal first_response
+        response = client.request(*params)
+        if first_response is None:
+            first_response = time.monotonic()
+        return response
+
+    kept = drive(TRAFFIC, request, secure.requests)
+    traffic_end = time.monotonic()
+    if args.live_ntp or args.lan_tap:
+        wait_for(out, r' ntp  ensemble acquired: ', 120, plain)
+        wait_for(out, r' ntp  ensemble refined: ', 180, plain)
+        queried = set(re.findall(r' ntp  (\S+) queried', plain(console_text(out))))
+        if len(queried) < 2:
+            raise RuntimeError('live capture needs query log lines for distinct servers')
+    return kept, traffic, first_response, traffic_end
+
+
 def boot(lab, args, plain, tmp, shell):
     """One boot of the image: its frames from the display's first picture through
     TRAFFIC, the quiet screen's last picture, the bodies kept and the dashboard's PNG
@@ -515,6 +539,7 @@ def boot(lab, args, plain, tmp, shell):
     if args.lan_tap:
         pos = command.index('-netdev') + 1
         command[pos] = 'tap,id=n0,ifname=%s,script=no,downscript=no' % args.lan_tap
+    boot_started = time.monotonic()
     guest = subprocess.Popen(command, stdout=out,
                              stderr=subprocess.STDOUT)
     recorder = Recorder(lambda path: lab.monitor(tmp, 'screendump ' + path), tmp,
@@ -535,19 +560,17 @@ def boot(lab, args, plain, tmp, shell):
                          plain(console_text(out))):
             recorder.stop()
             return None
-        if args.live_ntp or args.lan_tap:
-            wait_for(out, r' ntp  ensemble acquired: ', 120, plain)
-            wait_for(out, r' ntp  ensemble refined: ', 180, plain)
-            queried = set(re.findall(r' ntp  (\S+) queried', plain(console_text(out))))
-            if len(queried) < 2:
-                raise RuntimeError('live capture needs query log lines for distinct servers')
         print('screenshots: %s ready, its clock on NTP\'s time; driving the traffic' % addr)
         seen = lab.self_signed_check.identity(console_text(out))
         if seen is None:
             raise RuntimeError('no certificate printed on the console')
         secure = Http2(addr, seen[0], lab.self_signed_check.fingerprint_of)
-        traffic = time.monotonic()
-        kept = drive(TRAFFIC, Http1(addr).request, secure.requests)
+        kept, traffic, first_response, traffic_end = drive_before_ensemble(
+            out, args, plain, addr, secure)
+        timing = {'boot_to_first_request_s': traffic - boot_started,
+                  'boot_to_first_response_s': first_response - boot_started,
+                  'boot_to_ensemble_ready_s': time.monotonic() - boot_started}
+        print('screenshots: timeline %s' % json.dumps(timing), flush=True)
         ppm = os.path.join(tmp, 'screen.ppm')
         for _ in range(10):
             time.sleep(1.2)  # past a status line refresh (1 s)
@@ -586,7 +609,7 @@ def boot(lab, args, plain, tmp, shell):
                            for s in kept['ntp']['sources']):
                     raise RuntimeError('live capture needs an accepted time.local reply')
         return {'kept': kept, 'frames': recorder.frames, 'end': ended, 'last': ppm,
-                'traffic': traffic}
+                'traffic': traffic, 'traffic_end': traffic_end, 'timing': timing}
     except (RuntimeError, OSError) as e:
         log = os.path.join(tmp, 'console.log')
         with open(log, 'w') as f:
@@ -613,7 +636,7 @@ def write_animation(run, path, log=print):
     over MAX_GIF_BYTES (a longer --interval takes fewer frames)."""
     pictures = [png.read_ppm(p) for _, p in run['frames']] + [png.read_ppm(run['last'])]
     times = [t for t, _ in run['frames']]
-    speeds = frame_speeds(times, run['traffic'])
+    speeds = frame_speeds(times, run['traffic'], run.get('traffic_end'))
     delays = frame_delays(times, run['end'], LAST_FRAME_CS, speeds)
     colors, frames = animation_frames(pictures, delays, speeds, LAST_FRAME_CS)
     data = gif.encode(pictures[0][0], pictures[0][1], colors, frames)
@@ -679,6 +702,9 @@ def take(args, optimizer):
             transport.close()
             print('screenshots: NTP transport %s' % json.dumps(transport.report()), flush=True)
     os.makedirs(args.out, exist_ok=True)
+    with open(os.path.join(args.out, 'capture-timing.json'), 'w') as f:
+        json.dump(run['timing'], f, indent=2)
+        f.write('\n')
     if args.live_ntp or args.lan_tap:
         audit = {'mode': 'lan-tap' if args.lan_tap else 'live-ntp-relay',
                  'captured_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),

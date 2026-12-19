@@ -154,12 +154,17 @@ Components:
   `~/.local/bin`, both searched), and Playwright's headless Chromium
   (`npx playwright install chromium` puts `chromium_headless_shell-*` in
   `~/.cache/ms-playwright`) or `firefox`. The event log's animation is written by `gif.py`
-  (no GIF tool needed). Tests `tools/tests/test_screenshots.py`,
+  (no GIF tool needed). HTTP starts after basic readiness and the first NTP clock
+  adjustment; final capture still waits for genuine live ensemble refinement.
+  Boot and background convergence play at 4x, driven HTTP at 2x.
+  `capture-timing.json` records boot to first request, first response and ensemble
+  readiness in real seconds, separately from encoded playback timing.
+  Tests `tools/tests/test_screenshots.py`,
   `test_screenshots_png.py`, `test_screenshots_gif.py`, `test_screenshots_h2.py`,
   `test_screenshots_cdp.py` (against a stand-in browser, `fake_cdp_browser.py`) and
   `test_screenshots_dashboard.py` (the real page and scripts in headless Chromium against
   a local stand-in for the image; about 25 s) (fixtures, no QEMU), mutations
-  `tools/tests/screenshots_mutations.json`, 137 entries: two expected survivors, the run's
+  `tools/tests/screenshots_mutations.json`, 139 entries: two expected survivors, the run's
   traffic start (recorded only under QEMU) and the dashboard's wait on its log lines (the
   fixture's lines always come before the server panel's refresh, which is waited on too).
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
