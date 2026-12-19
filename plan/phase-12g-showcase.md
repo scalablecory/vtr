@@ -1236,6 +1236,14 @@ line), each part's absence still proven by a footprint gate.
       - [x] Retaken by the lead under the lock at load 0.95 (build 86b8c32f): the mDNS
         reason line, the peers on every request line, and `/fail`'s frames #10 to #17
         marked "(awaited)".
+      - [ ] Investigate the event-log GIF's delay before HTTP activity (the owner,
+        2026-12-18): the current animation pauses for about 50 seconds before HTTP
+        starts, much worse than the earlier capture. Compare the current and earlier
+        capture timelines, measure boot to the first HTTP request and response, and
+        identify where the wait occurs in the capture driver, guest readiness and
+        animation timing. Record the cause and evidence, fix the regression, and
+        verify the new capture's time to first HTTP activity. This investigation
+        comes before further showcase polish and the next retake.
       - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
         10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
         So the host's load was not what made them long. Find where a request's time goes
