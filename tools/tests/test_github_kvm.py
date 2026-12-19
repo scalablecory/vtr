@@ -43,6 +43,7 @@ class GithubKvm(unittest.TestCase):
                     'bin/sudo': '#!/bin/sh\nexit 0\n',
                     'bin/cmake': '#!/bin/sh\nexit 0\n',
                     'tools/interop/fetch-hpack.sh': '#!/bin/sh\nexit 0\n',
+                    'tools/interop/fetch-ordinary.sh': '#!/bin/sh\ntouch "$HOME/ordinary"\n',
                     'tools/interop/fetch-ntpsec.sh': '#!/bin/sh\nexit 0\n',
                     'tools/qemu/build-qemu.sh': '#!/bin/sh\nset -eu\n'
                     'test -f "$HOME/cache-restored"\n'
@@ -64,12 +65,16 @@ class GithubKvm(unittest.TestCase):
                     (prefix / 'bin/qemu-system-x86_64').touch()
                 command = setup.replace(expression, '--qemu11' if stage == 'kvm-x86_64'
                                         else '')
+                command = command.replace(
+                    "${{ matrix.stage == 'linux-gcc' && '--ordinary' || '' }}",
+                    '--ordinary' if stage == 'linux-gcc' else '')
                 result = subprocess.run(['sh', '-ec', command + '\ntouch validated'],
                                         cwd=root, capture_output=True, text=True,
                                         env={**os.environ, 'HOME': str(root),
                                              'PATH': str(root / 'bin') + ':/usr/bin:/bin'})
                 self.assertEqual(result.returncode, 71 if fail else 0, result.stderr)
                 self.assertEqual((root / 'validated').exists(), not fail)
+                self.assertEqual((root / 'ordinary').exists(), stage == 'linux-gcc')
                 self.assertEqual((prefix / 'bin/qemu-system-x86_64').exists(),
                                  stage == 'kvm-x86_64' and not fail)
 

@@ -1,5 +1,6 @@
 """Exercise production prerequisite commands in owned trees with failing boundaries."""
 import os
+import itertools
 from pathlib import Path
 import shutil
 import subprocess
@@ -82,10 +83,12 @@ class ColdPrerequisites(unittest.TestCase):
                 self.assertEqual('daemon-ready' in result.stdout, not missing)
 
     def test_setup_profiles_and_fail_fast(self):
-        for flags in ([], ['--peers'], ['--cross'], ['--qemu11'], ['--peers', '--cross'],
-                      ['--peers', '--qemu11'], ['--cross', '--qemu11'],
-                      ['--peers', '--cross', '--qemu11']):
-            for failure in ('', 'cmake', 'corpus'):
+        options = ('--peers', '--cross', '--qemu11', '--ordinary')
+        for bits in itertools.product((False, True), repeat=4):
+            flags = [flag for flag, selected in zip(options, bits) if selected]
+            for failure in ('', 'cmake', 'corpus', 'ordinary'):
+                if failure == 'ordinary' and '--ordinary' not in flags:
+                    continue
                 with self.subTest(flags=flags, failure=failure), \
                         tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp)
@@ -98,6 +101,8 @@ class ColdPrerequisites(unittest.TestCase):
                         'tools/interop/fetch-hpack.sh': 'echo corpus >> "$HOME/log"\n'
                                  + ('exit 73\n' if failure == 'corpus' else ''),
                         'tools/interop/fetch-ntpsec.sh': 'echo ntp >> "$HOME/log"\n',
+                        'tools/interop/fetch-ordinary.sh': 'echo ordinary >> "$HOME/log"\n'
+                                 + ('exit 75\n' if failure == 'ordinary' else ''),
                         'tools/qemu/build-qemu.sh': 'echo qemu >> "$HOME/log"\n',
                         # Stop at the cross-only network boundary.
                         'docker': 'echo cross >> "$HOME/log"\nexit 74\n',
@@ -112,11 +117,18 @@ class ColdPrerequisites(unittest.TestCase):
                                             env={**os.environ, 'HOME': tmp,
                                                  'PATH': tmp + ':/usr/bin:/bin'})
                     log = (root / 'log').read_text().splitlines()
-                    expected = 72 if failure == 'cmake' else 73 if failure else \
+                    expected = 72 if failure == 'cmake' else 73 if failure == 'corpus' else \
+                        75 if failure == 'ordinary' else \
                         74 if '--cross' in flags else 0
                     self.assertEqual(result.returncode, expected, result.stderr)
                     self.assertIn('python', log)
                     self.assertEqual('corpus' in log, failure != 'cmake')
+                    self.assertEqual('ordinary' in log, '--ordinary' in flags
+                                     and failure not in ('cmake', 'corpus'))
+                    packages = log[1].split()
+                    for package in ('openssl', 'python3-venv'):
+                        self.assertEqual(package in packages, '--ordinary' in flags
+                                         or (package == 'python3-venv' and '--qemu11' in flags))
                     self.assertEqual('qemu' in log, '--qemu11' in flags and not failure)
                     self.assertEqual('ntp' in log, '--peers' in flags and not failure)
 

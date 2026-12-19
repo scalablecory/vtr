@@ -2,6 +2,16 @@
 
 Development tooling. Unlike the libraries, tools may use third-party dependencies.
 
+`tools/ci/setup-github.sh --ordinary` delivers the four ordinary HTTP/2 and QUIC
+interoperability tests' peers on Ubuntu 24.04 x86-64 / Python 3.12. It installs
+OpenSSL, system curl and venv support, then runs `tools/interop/fetch-ordinary.sh`.
+The helper checks curl's HTTP2 feature, verifies both recorded h2spec identities,
+and recreates aioquic from the complete hashed wheel lock in
+`tools/interop/aioquic-requirements.txt`. It does not trust a restored tool cache.
+GCC full tests and checks/Clang select this profile; other profiles omit it.
+Verification: `tools/tests/test_ordinary_peers.py`,
+`tools/tests/test_cold_prereqs.py`; mutation specs beside these tests.
+
 Everyday entry points. Each prints one `[ok]`/`[FAIL]` line per step, a short excerpt on
 failure, and the path of the full log, so output stays small:
 
