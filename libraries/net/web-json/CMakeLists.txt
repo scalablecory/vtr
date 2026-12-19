@@ -27,7 +27,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME web_json_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${web_json_refused_includes}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_json_refused.cpp)
-    set_tests_properties(web_json_refused_${n} PROPERTIES LABELS "build-target:web_json_test"
+    set_property(TEST web_json_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/web_json_refused.cpp")
+    set_property(TEST web_json_refused_${n} APPEND PROPERTY LABELS "build-target:web_json_test")
+    set_tests_properties(web_json_refused_${n} PROPERTIES
       TIMEOUT 60)
     if(NOT n EQUAL 0)
       list(GET web_json_refused_expect ${n} expect)

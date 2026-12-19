@@ -18,5 +18,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND EXISTS /usr/bin/clang++-20)
   add_test(NAME barrier_asm_check COMMAND Python3::Interpreter
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_check.py /usr/bin/clang++-20 ${VTR_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/barrier_asm_probe.cpp)
-  set_tests_properties(barrier_asm_check PROPERTIES LABELS "build-target:barrier_test")
+  set_property(TEST barrier_asm_check APPEND PROPERTY LABELS
+    "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/barrier_asm_probe.cpp")
+  set_property(TEST barrier_asm_check APPEND PROPERTY LABELS "build-target:barrier_test")
 endif()

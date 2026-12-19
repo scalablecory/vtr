@@ -60,11 +60,13 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
       -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
       -I${VTR_ROOT}/libraries/core/arena/include -I${VTR_ROOT}/libraries/core/parse/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/http_prepared_refused.cpp)
+    set_property(TEST http_prepared_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/http_prepared_refused.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(http_prepared_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a prepared set holds an invalid field")
     endif()
-    set_tests_properties(http_prepared_refused_${n} PROPERTIES LABELS build-nothing)
+    set_property(TEST http_prepared_refused_${n} APPEND PROPERTY LABELS build-nothing)
   endforeach()
 endif()
 vtr_fuzz(NAME http_parser_fuzz SOURCES fuzz/parser_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

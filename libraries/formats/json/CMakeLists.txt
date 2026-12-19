@@ -25,8 +25,11 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
       -fsyntax-only -DVTR_CASE=${n} -I${VTR_ROOT}/libraries/formats/json/include
       -I${VTR_ROOT}/libraries/core/core/include -I${VTR_ROOT}/libraries/core/charconv/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/json_fields_refused.cpp)
+    set_property(TEST json_fields_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/json_fields_refused.cpp")
     set_tests_properties(json_fields_refused_${n} PROPERTIES
-      LABELS "build-target:json_fields_test" TIMEOUT 60)
+      TIMEOUT 60)
+    set_property(TEST json_fields_refused_${n} APPEND PROPERTY LABELS "build-target:json_fields_test")
     list(GET json_fields_refused_expect ${n} expect)
     if(NOT expect STREQUAL "compiles")
       set_tests_properties(json_fields_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")

@@ -16,8 +16,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   foreach(n 0 1 2 3)
     add_test(NAME gpio_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${gpio_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpio_refused.cpp)
+    set_property(TEST gpio_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/gpio_refused.cpp")
     # The compiler is all it needs; the label keeps check.py from building the tree.
-    set_tests_properties(gpio_refused_${n} PROPERTIES LABELS "build-target:gpio_test")
+    set_property(TEST gpio_refused_${n} APPEND PROPERTY LABELS "build-target:gpio_test")
     if(NOT n EQUAL 0)
       set_tests_properties(gpio_refused_${n} PROPERTIES WILL_FAIL TRUE)
     endif()
@@ -28,6 +30,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_check.py ${CMAKE_CXX_COMPILER}
       ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../regs/include --
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_probe.cpp)
-    set_tests_properties(gpio_asm_check PROPERTIES LABELS "build-target:gpio_test")
+    set_property(TEST gpio_asm_check APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_probe.cpp")
+    set_property(TEST gpio_asm_check APPEND PROPERTY LABELS "build-target:gpio_test")
   endif()
 endif()
