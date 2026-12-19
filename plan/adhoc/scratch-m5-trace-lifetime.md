@@ -29,10 +29,13 @@
   least one extra slot for sequential fresh throws and for dependent rethrows during
   verification. Five slots suffice if verification catches each dependent separately.
   Eight additional throws are sequential, not eight simultaneously retained objects.
-  Global pool growth is rejected. Investigate a test-only runtime composition with
-  explicit five-slot backing storage and identical runtime operations; prefer a span
-  storage view plus typed backing owner over macros changing a shared-header constant.
-  This is a proposed alternative pending lead review and footprint measurement.
+  Global pool growth is rejected. Lead approved investigation/implementation of typed
+  `basic_exception_pool<N>` / `basic_core_state<N>` with permanent default-four aliases,
+  explicit four/five instantiations, capacity-typed accessor/link mismatch detection,
+  and exactly one runtime archive selected by each image. Generic span/view rejected:
+  it risks default fields/indirection. Generated same-name capacity headers rejected:
+  they retain ODR mismatch risk. Image helper currently injects default cxxabi; explicit
+  runtime selection must preserve its default and make stress selection reviewable.
 - Footprint estimates, not measurements: selected image record remains about 272 B
   per slot on 64-bit; per-core storage multiplies this by configured cores. Five-slot
   stress fixture adds one runtime record+64-byte object+occupancy byte and one trace
@@ -53,3 +56,19 @@
   affected coroutine/causes regressions and five image profiles. Retire decision 0105
   consequence/docs only with proof. Lead owns generated PLAN.md and merges/pushes;
   self-review waits for lead's post-merge resume. No implementation or tests run yet.
+
+## Baseline evidence (before source edits)
+
+- Revision: main `4edce413`, plan-only HEAD `6242b52a`; source unchanged. Artifacts copied
+  to /tmp/vtr-m5-trace-artifacts/base/kvm-x86_64/ (ELFs and linker maps).
+- `nice -n 10 tools/check.py build -p kvm-x86_64
+  throw_causes,freestanding_link_probe`: configure 1.1 s, 134 build steps 7.3 s, PASS.
+  `nm -C`: selected throw_causes has `__wrap___cxa_throw`, capture ring and
+  `vtr::cxxabi::this_core_state()`; unselected freestanding_link_probe has
+  `this_core_state()` and neither capture symbol. Thus both link the actual runtime.
+- `footprint.py report`, bytes: throw_causes text 53127, rodata 6900, data 3864,
+  bss 479267; freestanding_link_probe text 113159, rodata 7444, data 3032, bss 479267.
+  These are baselines, not opt-out delta proof; after-change diff remains required.
+- Source lint and size checks PASS for runtime.hpp, trace.hpp, throw_trace_test.cpp
+  and cxxabi_runtime_test.cpp (four files, zero size failures).
+- AArch64 same named baseline build started next; no overlapping build or source edit.
