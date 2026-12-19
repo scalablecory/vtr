@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Provide the C ABI `memchr` required by unused compiled library sections retained by
+  the all-library freestanding probe. The native memory contract checks the provider.
+
 - The system pages are all the free RAM (decision 0113 item 6): `link.ld` puts the
   16 KiB main stack at the top of RAM and defines the region from the end of .bss to its
   bottom; the 64 KiB `page_region` array is gone. `frame_pool_bytes()` returns the

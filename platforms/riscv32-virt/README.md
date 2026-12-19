@@ -79,6 +79,9 @@ and booting on the RP2350 itself (phase 15).
 
 ## Verification
 
+- `rv_memchr_qemu` checks the actual runtime's C ABI search: first match, bounds,
+  unsigned conversion, misses and zero count. Mutations are in `tests/mutations.json`.
+
 - `rv_constrained_qemu`: two tickers sleep on the timer, a task receives ten lines
   raised through the software interrupt, and an idle wait with a line already pending
   returns at once. The loop must sleep on the timer: at least 7 timer interrupts, and

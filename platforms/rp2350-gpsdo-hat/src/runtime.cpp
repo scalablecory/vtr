@@ -41,6 +41,9 @@ int memcmp(const void* a, const void* b, std::size_t n) noexcept {
   return 0;
 }
 // std::string_view::find (the NMEA field parsers) calls it.
+// Mirrored in platforms/mps2-an505/src/runtime.cpp: change both.
+// Mirrored in platforms/riscv32-virt/src/runtime.cpp: change both.
+// Mirrored in platforms/uefi-common/src/runtime.cpp: change both.
 void* memchr(const void* p, int c, std::size_t n) noexcept {
   const auto* s = static_cast<const unsigned char*>(p);
   for (std::size_t i = 0; i < n; ++i)

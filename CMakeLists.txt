@@ -58,13 +58,22 @@ if(VTR_FREESTANDING)
   endforeach()
   vtr_image(NAME freestanding_link_probe SOURCES tests/freestanding/link_probe.cpp
     DEPS ${probe_deps})
+  # Whole-archive retains the optional capture's __real_* references too.
+  target_link_libraries(freestanding_link_probe PRIVATE vtr_throw_trace_capture)
   # --no-gc-sections: lld does not report undefined symbols in sections it discards.
-  target_link_options(freestanding_link_probe PRIVATE "LINKER:--no-gc-sections"
+  set_property(TARGET freestanding_link_probe PROPERTY VTR_NO_GC_SECTIONS TRUE)
+  target_link_options(freestanding_link_probe PRIVATE
     "LINKER:--whole-archive" ${probe_whole} "LINKER:--no-whole-archive")
   vtr_qemu_test(NAME freestanding_link_probe_qemu IMAGE freestanding_link_probe TIMEOUT 60
     EXPECT "freestanding link probe ok")
   set_property(TEST freestanding_link_probe_qemu APPEND PROPERTY LABELS
     "build-target:freestanding_link_probe")
+  if(VTR_BUILD_TESTS)
+    add_test(NAME freestanding_link_probe_no_gc COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/testing/link_probe_gc.py ${CMAKE_BINARY_DIR})
+    set_tests_properties(freestanding_link_probe_no_gc PROPERTIES
+      LABELS "build-target:freestanding_link_probe" TIMEOUT 60)
+  endif()
   # The C++ runtime's per-core state (cxxabi's exception pool and caught stack, and on
   # Arm its stack of running cleanups) stays within cxxabi_core_state_bytes for each core
   # the toolchain's VTR_ALLOC_MAX_CPUS allows.

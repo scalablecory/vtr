@@ -1,6 +1,6 @@
 // Freestanding link probe (all supported freestanding profiles). Includes every portable library's
 // and driver's public headers under the freestanding flags, and the build links every compiled
-// (non-header-only) portable library and driver in whole (--whole-archive) against the UEFI
+// (non-header-only) portable library and driver in whole (--whole-archive) against the selected
 // platform runtime. A library that needs a runtime symbol the platform does not provide
 // (memchr, std::terminate, __udivti3, ...) fails this link in its own phase instead of when
 // an application first links it.
@@ -8,6 +8,9 @@
 // Limit: header-only code is compiled here but only instantiated where an application uses
 // it, so templates can still pull in missing symbols later. Libraries with sources get the
 // full check. It also throws and catches once, through the in-tree C++ runtime.
+// Whole-archive includes throw-trace's optional capture, so this image selects its
+// wrap interface too. freestanding_link_probe_no_gc proves that an unused undefined
+// reference fails this selected link; tests/freestanding/mutations.json restores GC.
 #include <exception>
 #include <new>
 #include <typeinfo>

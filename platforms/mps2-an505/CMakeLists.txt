@@ -14,11 +14,17 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
     "-fno-builtin;-fno-tree-loop-distribute-patterns")
 
+  if(VTR_BUILD_TESTS)
+    vtr_mcu_image(NAME cm_memchr SOURCES ${VTR_ROOT}/tests/freestanding/memchr.cpp DEPS mps2-an505)
+    vtr_qemu_test(NAME cm_memchr_qemu IMAGE cm_memchr TIMEOUT 60 EXPECT "memchr contract ok")
+    set_property(TEST cm_memchr_qemu APPEND PROPERTY LABELS "build-target:cm_memchr")
+  endif()
   vtr_mcu_image(NAME cm_constrained_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
   vtr_qemu_test(NAME cm_constrained_qemu IMAGE cm_constrained_demo TIMEOUT 60
     EXPECT "mps2-an505: Cortex-M33" "tick fast 5 at" "tick slow 2 at"
            "interrupt handoff: 10 of 10 delivered" "frames: [0-9]+ allocated, 0 in use"
            "system pages: [0-9]+ bytes of [0-9]+ free, [0-9]+ taken" "constrained demo ok")
+  set_property(TEST cm_constrained_qemu APPEND PROPERTY LABELS "build-target:cm_constrained_demo")
   # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
   vtr_mcu_image(NAME cm_overflow_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
   target_compile_definitions(cm_overflow_demo PRIVATE VTR_DEMO_OVERFLOW)
