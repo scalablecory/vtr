@@ -2065,6 +2065,20 @@ An unqualified full-tier pass remains unproven while required invocations are he
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
   ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded
   `outer-linux-gcc-diagnostics` (artifact 17308196136) preserves full JUnit output.
+  New [run at 4edce413](https://github.com/scalablecory/vtr/actions/runs/50514331889)
+  ran 1131 tests: 1123 passed, seven skips, one failure in 1090 s (CTest 158 s).
+  Artifact 17320933559 preserves JUnit and complete CTest output. All seven
+  previously failing prerequisite cases passed, as did the four newly provisioned
+  ordinary interoperability cases. The GCC job still failed on the case below;
+  checks/Clang remains pending at this observation.
+  - [ ] Diagnose `hello_web_linux`'s cold GCC TLS EOF (2026-12-19): the test
+    failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
+    `200 {"id":1,"name":"serve"}` but receiving Python SSL
+    `UNEXPECTED_EOF_WHILE_READING`. Pinned curl HTTP/1.1 and HTTP/2 GETs and
+    POSTs, the HTTP/2 multiplexed paths, and the first Python HTTPS GET `/`
+    passed beforehand. Investigate the actual host composition and connection
+    lifecycle with retained diagnostics; do not replace the failed assertion
+    with a retry or infer a TLS implementation cause from the EOF alone.
   - [x] Host setup installs NumPy and SciPy and verifies the discovered interpreter's
     import before proceeding. Local discovery selected `/usr/bin/python3.12`,
     NumPy 1.26.4; `audio_artifact_calibration` passed in 0.8 s.
@@ -2141,6 +2155,9 @@ An unqualified full-tier pass remains unproven while required invocations are he
       - [ ] Verify a new actual GitHub GCC and checks/Clang run after push; owned
         host and fixture checks above do not establish a cloud pass. Other skips
         remain open in the parent item.
+        GCC's JUnit in run 50514331889 proves all four cases ran and passed:
+        HTTP2 0.39 s, streaming 0.33 s, HTTPS/H2 3.73 s, QUIC 8.62 s.
+        Its overall job failed on `hello_web_linux`; checks/Clang is still pending.
 
 - [x] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
   `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,
