@@ -41,6 +41,8 @@ class GithubKvm(unittest.TestCase):
                 # Production setup and workflow command selection are executed.
                 scripts = {
                     'bin/sudo': '#!/bin/sh\nexit 0\n',
+                    'bin/cmake': '#!/bin/sh\nexit 0\n',
+                    'tools/interop/fetch-hpack.sh': '#!/bin/sh\nexit 0\n',
                     'tools/interop/fetch-ntpsec.sh': '#!/bin/sh\nexit 0\n',
                     'tools/qemu/build-qemu.sh': '#!/bin/sh\nset -eu\n'
                     'test -f "$HOME/cache-restored"\n'

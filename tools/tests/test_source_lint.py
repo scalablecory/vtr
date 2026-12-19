@@ -458,6 +458,11 @@ class FindPython(unittest.TestCase):
                                '# no find_package(Python3) here\nadd_test(NAME a COMMAND '
                                '${Python3_EXECUTABLE} a.py)\n', ('find-python',)), [])
 
+    def test_only_standalone_bootstrap_probe_is_exempt(self):
+        text = 'find_package(Python3 REQUIRED COMPONENTS Interpreter)\n'
+        self.assertEqual(fails('tools/ci/check-python.cmake', text, ('find-python',)), [])
+        self.assertEqual(len(fails('tools/ci/other.cmake', text, ('find-python',))), 1)
+
 
 class ValueCall(unittest.TestCase):
     """R8: no `.value()` in library code (decision 0096 item 11)."""

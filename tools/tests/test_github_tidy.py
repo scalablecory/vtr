@@ -35,6 +35,9 @@ class ColdChecks(unittest.TestCase):
                                   env={**os.environ, 'PATH': str(root) + ':/usr/bin:/bin'})
             self.assertEqual(host.returncode, 71)
             self.assertIn('valgrind', host.stdout.split())
+            self.assertIn('g++-aarch64-linux-gnu', host.stdout.split())
+            self.assertIn('python3-numpy', host.stdout.split())
+            self.assertIn('python3-scipy', host.stdout.split())
 
     def run_job(self, fail=''):
         with tempfile.TemporaryDirectory() as tmp:

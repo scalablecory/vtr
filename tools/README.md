@@ -200,6 +200,19 @@ full build. Fixtures: `tools/tests/test_github_tidy.py`; proofs:
 `tools/tests/github_tidy_mutations.json`. These local fixtures do not establish a cold
 GitHub runner pass.
 
+All setup profiles install AArch64 C++ headers for the host assembly probes and
+NumPy and SciPy. `tools/ci/check-python.cmake` repeats interpreter discovery and imports
+the calibration dependencies in that executable, failing on an import error. This helper
+requires standalone `cmake -P` use and rejects inclusion in the build directory graph.
+Setup fetches the
+complete decision 0048 HPACK corpus at commit
+`8a1406e7d14bfcb6c046021f13cc15cfb162726d`; no corpus cache is restored. The NTPsec
+extractor links the packaged multiarch library beside its Python wrapper, whose first
+loader candidate is that location, and verifies an import before reporting success.
+Its runtime libraries are installed alongside peers, preserving chrony. Fixtures:
+`tools/tests/test_cold_prereqs.py`; proofs:
+`tools/tests/cold_prereqs_mutations.json`.
+
 The outer KVM job restores the same pinned QEMU cache as the nightly job and invokes
 setup with `--qemu11`; host matrix jobs avoid that source build. Failed outer and checks
 jobs upload complete `build/ci-logs/`, CTest LastTest logs and JUnit XML as diagnostics
