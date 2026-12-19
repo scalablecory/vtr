@@ -2123,6 +2123,13 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
   and cache the required build consistently with decision 0049; preserve actual
   failed-test diagnostics to confirm the cause and any remaining failures.
   Do not substitute an unsupported emulator or skip the native tests.
+  - [x] Add KVM-only pinned cache/provisioning and complete failure-log artifact
+    selection for outer/checks jobs. Local workflow/setup fixtures cover cache hit,
+    miss and installer failure with mocked installation; production capture retains
+    full assertion context and failure status. Proofs:
+    `tools/tests/github_kvm_mutations.json`.
+  - [ ] Verify provisioning and artifact transport on an actual cold GitHub run;
+    local fixtures do not establish cloud success or diagnose all 68 failures.
 - [ ] Diagnose the cold checks job's
   `Build.test_a_custom_command_left_undone_fails` failure (2026-12-19): its
   summary names the test but omits the assertion traceback. Obtain the complete

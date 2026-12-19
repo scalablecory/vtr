@@ -21,13 +21,29 @@ jobs:
         stage: [linux-gcc, linux-tsan, linux-fma, kvm-x86_64]
     steps:
       - uses: actions/checkout@v4
-      - run: tools/ci/setup-github.sh --peers
+      # Keep the pinned prefix/key in sync with scheduled.yml.
+      - if: matrix.stage == 'kvm-x86_64'
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/opt/qemu-11.1.4
+          key: qemu-11.1.4-${{ hashFiles('tools/qemu/build-qemu.sh') }}
+      - run: tools/ci/setup-github.sh --peers ${{ matrix.stage == 'kvm-x86_64' && '--qemu11' || '' }}
       - uses: actions/cache@v4
         with:
           path: .ccache
           key: ccache-${{ matrix.stage }}-${{ github.sha }}
           restore-keys: ccache-${{ matrix.stage }}-
       - run: tools/ci.sh outer --only ${{ matrix.stage }} --budget 13000
+      # The terminal excerpt is intentionally short; retain complete owned logs.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: outer-${{ matrix.stage }}-diagnostics
+          if-no-files-found: ignore
+          path: |
+            build/ci-logs/
+            build/*/Testing/Temporary/LastTest.log
+            build/ci-state/*.xml
   checks:
     # The outer tier's tree-wide stages: format, the dependency rules, the compliance
     # matrices and clang-tidy over every unit.
@@ -46,6 +62,15 @@ jobs:
       - run: python3 tools/ci/prepare-tidy.py
       - run: tools/ci.sh outer --only linux-clang --budget 13000
       - run: tools/ci.sh outer --only tidy --budget 13000
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checks-diagnostics
+          if-no-files-found: ignore
+          path: |
+            build/ci-logs/
+            build/*/Testing/Temporary/LastTest.log
+            build/ci-state/*.xml
   lint:
     # The developer's own gate (tools/check.py lint) on what this push or pull request
     # changed: format, and tidy on the changed units (and on every unit of a library whose
