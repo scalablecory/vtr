@@ -506,11 +506,14 @@ def animation_frames(pictures, delays, speeds, last_cs):
 def drive_before_ensemble(out, args, plain, addr, secure):
     """Drive ready HTTP services before waiting for the final NTP ensemble picture."""
     traffic = time.monotonic()
+    first_request = None
     first_response = None
     client = Http1(addr)
 
     def request(*params):
-        nonlocal first_response
+        nonlocal first_request, first_response
+        if first_request is None:
+            first_request = time.monotonic()
         response = client.request(*params)
         if first_response is None:
             first_response = time.monotonic()
@@ -524,7 +527,7 @@ def drive_before_ensemble(out, args, plain, addr, secure):
         queried = set(re.findall(r' ntp  (\S+) queried', plain(console_text(out))))
         if len(queried) < 2:
             raise RuntimeError('live capture needs query log lines for distinct servers')
-    return kept, traffic, first_response, traffic_end
+    return kept, traffic, first_response, traffic_end, first_request
 
 
 def boot(lab, args, plain, tmp, shell):
@@ -565,9 +568,9 @@ def boot(lab, args, plain, tmp, shell):
         if seen is None:
             raise RuntimeError('no certificate printed on the console')
         secure = Http2(addr, seen[0], lab.self_signed_check.fingerprint_of)
-        kept, traffic, first_response, traffic_end = drive_before_ensemble(
+        kept, traffic, first_response, traffic_end, first_request = drive_before_ensemble(
             out, args, plain, addr, secure)
-        timing = {'boot_to_first_request_s': traffic - boot_started,
+        timing = {'boot_to_first_request_s': first_request - boot_started,
                   'boot_to_first_response_s': first_response - boot_started,
                   'boot_to_ensemble_ready_s': time.monotonic() - boot_started}
         print('screenshots: timeline %s' % json.dumps(timing), flush=True)

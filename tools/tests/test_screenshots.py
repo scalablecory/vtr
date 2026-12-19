@@ -69,11 +69,13 @@ class DriveTest(unittest.TestCase):
                 mock.patch.object(shots, 'wait_for', side_effect=wait), \
                 mock.patch.object(shots, 'console_text',
                                   return_value=' ntp  a queried\n ntp  b queried'):
-            kept, started, responded, finished = shots.drive_before_ensemble(
+            kept, started, responded, finished, requested = shots.drive_before_ensemble(
                 None, args, lambda text: text, '192.0.2.1', SimpleNamespace(requests=None))
         self.assertEqual(events, ['http', 'ensemble', 'ensemble'])
         self.assertEqual(kept, {'body': 'ok'})
         self.assertGreaterEqual(responded, started)
+        self.assertGreaterEqual(requested, started)
+        self.assertGreaterEqual(responded, requested)
         self.assertGreaterEqual(finished, responded)
 
     def test_steps_run_in_order_and_h2_requests_go_as_one_batch(self):
