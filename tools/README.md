@@ -183,6 +183,8 @@ component's transitive manifest dependencies and response files resolved in the 
 working directory. Refresh stale contracts
 with `tools/ci.sh outer --only linux-clang,tidy`; `--only tidy` reports which contract
 needs a current run. An unlabelled source or missing native profile fails coverage.
+AST results preserve passed, failed and unfinished counts, failure diagnostics and log
+paths alongside the compiler contract count; unchanged analysis reports a clean result.
 Fixtures: `tools/tests/test_ci_tidy.py`; proofs: `tools/tests/ci_tidy_mutations.json`.
 
 ## Build targets of script tests

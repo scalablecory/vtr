@@ -639,9 +639,9 @@ def stage_tidy(dl, dry):
     def work(arg, dl):
         bdir, rel, args = arg
         return run_capture(['clang-tidy-20', '-p', bdir, '--quiet', rel] + args, dl)
-    result = pool_run(units, work, dl, ledger, log)
+    result = as_result((pool_run(units, work, dl, ledger, log), log))
     result.note += '; %d compiler contract tests current' % contracts
-    return result, log
+    return result
 
 
 def stage_standalone(dl, dry):
