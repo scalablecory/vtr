@@ -200,6 +200,21 @@ full build. Fixtures: `tools/tests/test_github_tidy.py`; proofs:
 `tools/tests/github_tidy_mutations.json`. These local fixtures do not establish a cold
 GitHub runner pass.
 
+The outer KVM job restores the same pinned QEMU cache as the nightly job and invokes
+setup with `--qemu11`; host matrix jobs avoid that source build. Failed outer and checks
+jobs upload complete `build/ci-logs/`, CTest LastTest logs and JUnit XML as diagnostics
+artifacts, preserving assertion context omitted from terminal excerpts. Separate steps
+still stop dependent validation on failure. Fixtures execute production setup with mock
+installers and the production log capture with a failing child; GitHub artifact transfer
+and real cloud provisioning remain cloud checks. Tests: `tools/tests/test_github_kvm.py`;
+proofs: `tools/tests/github_kvm_mutations.json`.
+Retrieve the run's `checks-diagnostics` or `outer-kvm-x86_64-diagnostics` artifact from
+the Actions run page, or list IDs with GitHub `fetch_workflow_run_artifacts` and pass
+the ID to `download_workflow_artifact` (repository `scalablecory/vtr`). The latter returns
+a file reference to the full ZIP bytes. Inspect `ci-logs/ci-deps.log` for the original
+unittest traceback, rather than inferring an assertion from the terminal summary.
+Missing files after bootstrap failure are ignored; the failed prerequisite stays failed.
+
 ## Build targets of script tests
 
 Script tests with known build prerequisites can declare CTest labels such as

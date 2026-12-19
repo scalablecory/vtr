@@ -45,6 +45,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
+          # Keep the pinned prefix/key in sync with ci.yml's KVM cache.
           # QEMU 11.1.4 is built from source (decision 0049): an hour cold, so it is kept.
           path: ~/.local/opt/qemu-11.1.4
           key: qemu-11.1.4-${{ hashFiles('tools/qemu/build-qemu.sh') }}
