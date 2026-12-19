@@ -11,6 +11,16 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
+  validation-batch audit and moved up: a read-only upkeep count report by revision,
+  with explicit units for ratcheted files, individual findings, held components
+  and proposed numbered decisions (excluding the template). Reuse existing ratchet
+  reporting where suitable; report data without modifying ratchets or accepting
+  decisions.
+- [ ] From the validation-batch upkeep self-review (2026-12-19): include the full
+  stage-log path in successful compact CI summaries, so collecting counts and
+  warnings does not require guessing the stage's log location. Keep output short.
+
 - [ ] From the cold build-check self-review (2026-12-19): an explicit-executable
   Ninja build-check probe, taking an already installed executable and reporting
   its resolved path/full version, the existing owned fixture's relevant dry-run
@@ -26,12 +36,7 @@ spaces). Ticked items stay as the record.
   Prefer a named build in an owned tree. This would have detected the stale ARM
   dashboard before its failed boot.
 
-- [ ] From the upkeep-after-cache self-review (2026-12-19): a read-only upkeep
-  count report by revision, with explicit units for ratcheted files, individual
-  findings, held components and proposed numbered decisions (excluding the
-  template). Reuse existing ratchet reporting where suitable; report data without
-  modifying ratchets or accepting decisions.
-- [ ] From the same review: an explicit aggregate-only API-comment coverage
+- [ ] From the upkeep-after-cache self-review: an explicit aggregate-only API-comment coverage
   report. `source_lint.py` already has a component substring filter and always
   prints the all row; reuse that reporting path without printing every component
   or relying on a magic nonmatching filter.
