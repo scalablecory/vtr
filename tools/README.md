@@ -191,7 +191,8 @@ needs a current run. An unlabelled source or missing native profile fails covera
 AST results preserve passed, failed and unfinished counts, failure diagnostics and log
 paths alongside the compiler contract count; unchanged analysis reports a clean result.
 Fixtures: `tools/tests/test_ci_tidy.py`; proofs: `tools/tests/ci_tidy_mutations.json`.
-The cold GitHub checks job installs peers and cross toolchains, runs the full Linux Clang
+The cold GitHub checks job installs peers and cross toolchains; host setup also installs
+Valgrind, whose development headers the full host test build requires. It runs Linux Clang
 stage in its own checkout, then `tools/ci/prepare-tidy.py` configures the native profiles
 from `tools/tidy_profiles.py` without building images. Separate steps stop Tidy after a
 failed prerequisite. Linux Clang moved from the matrix to this job, avoiding a duplicate

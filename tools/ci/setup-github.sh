@@ -3,7 +3,7 @@
 # machine, which has these in place (CLAUDE.md, design/toolchains.md).
 #
 # usage: tools/ci/setup-github.sh [--peers] [--qemu11] [--cross]
-#   (always)  the host compilers, ninja, cmake, ccache, clang-format and clang-tidy
+#   (always)  host compilers, ninja, cmake, ccache, clang-format, clang-tidy and Valgrind
 #   --peers   QEMU x86-64 and OVMF, and the network peers the namespace tests run against
 #             (dnsmasq, udhcpd, Avahi, wrk, chrony, ntpsec, curl); /dev/kvm and
 #             unprivileged user namespaces opened
@@ -25,7 +25,7 @@ for a in "$@"; do
   esac
 done
 
-pkgs="g++-14 clang-20 lld-20 llvm-20 clang-format-20 clang-tidy-20 ninja-build cmake ccache"
+pkgs="g++-14 clang-20 lld-20 llvm-20 clang-format-20 clang-tidy-20 ninja-build cmake ccache valgrind"
 [ "$cross" = 1 ] && pkgs="$pkgs g++-aarch64-linux-gnu"
 [ "$peers" = 1 ] && pkgs="$pkgs qemu-system-x86 ovmf mtools dosfstools dnsmasq bind9-dnsutils \
   curl wget chrony udhcpd avahi-daemon avahi-utils wrk iproute2"

@@ -29,6 +29,12 @@ class ColdChecks(unittest.TestCase):
             for package in 'g++-aarch64-linux-gnu qemu-system-x86 ovmf dnsmasq'.split():
                 self.assertIn(package, packages)
             self.assertNotIn('libpixman-1-dev', packages)
+            self.assertIn('valgrind', packages)
+            host = subprocess.run(['sh', str(root / 'tools/ci/setup-github.sh')],
+                                  capture_output=True, text=True,
+                                  env={**os.environ, 'PATH': str(root) + ':/usr/bin:/bin'})
+            self.assertEqual(host.returncode, 71)
+            self.assertIn('valgrind', host.stdout.split())
 
     def run_job(self, fail=''):
         with tempfile.TemporaryDirectory() as tmp:
