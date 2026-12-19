@@ -2032,13 +2032,15 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
       unchanged clean, failed analysis with diagnostics and log, and deadline work
       left retain their states and counts. Three added mutations restore the tuple
       crash, break the return shape and omit the compiler contract note; all are killed.
-- [ ] Repair the KVM DNS scenarios' limits check (2026-12-19): the outer run
+- [x] Repair the KVM DNS scenarios' limits check (2026-12-19): the outer run
   passed 157 of 160 tests, but `hello_web_qemu_dns6`, `hello_web_qemu_dns6_late`
   and `hello_web_qemu_dns4` failed with "TLS 962 KiB with HTTPS off". They boot
   hello_web's HTTPS-enabled image without requesting HTTPS probes. Inspect whether
   `check_limits_line` confuses the lab's requested probes with the image's selected
   features; retain checks for actual TLS budget presence and absence, total memory,
   connection counts and the three scenarios' DNS behavior.
+  Lead validation: the complete outer tier passed in 508 s on 2026-12-19,
+  including all 160 KVM tests in 88 s. Post-review dependencies passed in 130 s.
   - [x] Separate the selected image profile (`--image-https`) from HTTPS probes
     in all six QEMU harness callers. No runtime/image source or DNS timing changed.
     `tools/tests/test_hello_qemu_limits.py`: 3 offline tests through the actual main
@@ -2050,5 +2052,16 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     124 steps/45.2 s. DNS scenarios are registered only on x86, so no AArch64
     DNS test exists to run. Source/Python lint and docs-check passed. Parent awaits
     lead validation; lead refreshes generated PLAN.md after merge.
-  - [ ] Re-run deps after the lead's PLAN.md refresh: worker deps stopped at the
+  - [x] Re-run deps after the lead's PLAN.md refresh: worker deps stopped at the
     expected stale generated plan check (8 s); docs-check and indexes passed first.
+    The merged full outer run passed dependencies in 88 s, followed by the
+    post-review dependency pass above.
+- [ ] Keep outer KVM status current after the trace-name size check (2026-12-19):
+  the complete outer run passed in 508 s, but the subsequent status reported
+  `hello_web_trace_names_size` pending. A KVM-only repeat passed that one test in
+  1 s and immediately left the same test pending again. `test_units` fingerprints
+  absolute command paths, including this test's output, while `trace_names.py`
+  rewrites OUT.bin on every run. Make unchanged generation or input/output
+  accounting stable; retain the 64 KiB size cap, changed-output replacement and
+  invalidation when the image or generator changes. Prove a pass followed by a
+  current status, without repeatedly rerunning an unchanged test.
