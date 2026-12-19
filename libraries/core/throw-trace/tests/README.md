@@ -1,7 +1,8 @@
 # Trace lifetime verification
 
-Work in progress: the component gates, sanitizer runs and lifecycle mutation proofs
-remain incomplete. The phase item stays open until their results are recorded.
+The three affected component gates pass after merging main at 94592186: GCC, Clang,
+ASan/UBSan, lint, dependency checks, release, standalone examples/tests, component
+footprint checks, and the five architecture link probes. Current TSan suites also pass.
 
 ## Image footprint provenance
 
@@ -10,6 +11,9 @@ named builds produced throw_causes and freestanding_link_probe on kvm-x86_64 and
 qemu-aarch64. Their ELFs and maps are retained under
 /tmp/vtr-m5-trace-artifacts/base, by preset. nm confirmed both link the actual cxxabi
 runtime; only throw_causes selects the wrapped throw and capture storage.
+Final ELFs/maps are retained under /tmp/vtr-m5-trace-artifacts/final. All five stress
+link graphs and maps contain only the stress runtime archive; ordinary cause maps
+contain no stress archive. Each stress ELF names capacity-five state/slot accessors.
 
 | Preset / image | text | rodata | data | bss |
 |---|---:|---:|---:|---:|
@@ -50,15 +54,44 @@ slot containing a never-thrown make_exception_ptr object.
 
 | Profile | throw_lifetime_qemu |
 |---|---:|
-| kvm-x86_64 | PASS 1.4 s |
+| kvm-x86_64 | PASS 1.3 s |
 | qemu-aarch64 | PASS 6.0 s |
 | qemu-aarch64-kernel | PASS 0.2 s |
 | qemu-cortex-m | PASS 0.2 s |
 | qemu-riscv32 | PASS 0.2 s |
 
-The first complete named unit runs pass on GCC and Clang: capture 16 cases, awaited 5,
-causes 8, names 13; cxxabi runtime/LSDA/personality/RTTI 15/8/11/3; Linux
-capture/appended 10/5. Individual suites take 0.1 s, except Linux capture 0.3 s.
+Full component gates run 8 cxxabi, 10 throw-trace and 5 Linux ctest tests on GCC, Clang
+and ASan/UBSan, including examples, fuzz replay and footprint checks. Unit case counts:
+capture 16, image stand-in 3, awaited 5, causes 8, names 13; cxxabi
+runtime/LSDA/personality/RTTI 16/8/11/3; Linux capture/appended 10/5. Individual unit
+suites take 0.1 s, except Linux capture 0.3 s and the image stand-in 0.5 to 0.7 s.
+
+The final native regression matrix also passes cause capture and coroutine normal,
+detached-panic and pool-exhaustion images on every profile. Respectively, times are:
+x86 1.4/1.5/1.5/1.4 s; AArch64 5.9/6.0/6.1/5.9 s; kernel 0.2/0.2/0.3/0.2 s;
+Cortex-M 0.3/0.2/0.2/0.3 s; RV32 0.2/0.2/0.2/0.3 s. Capacity-six link refusal passes
+on all five (0.3 to 0.4 s); matching-five control is killed by the refusal oracle.
+
+An additional ordinary-four-slot image retains three primaries across eight later
+throws: x86 1.5 s, AArch64 6.0 s, kernel/Cortex-M/RV32 0.2 s each. Its separate
+test-only source variant preserves the original cause image as a footprint control.
+The default-path ring-index mutant is killed independently of the five-slot variant.
+
+Single-core integration: hello_web_qemu PASS 17.1 s, m1_uefi PASS 22.3 s (ready after
+13.40 s); 15 named build steps took 40.1 s. The M1 test's missing build-target label was
+fixed before launching it; its plan changed from a whole-tree fallback to the named
+web_app_uefi_test target.
+
+Final TSan: cxxabi runtime 16 cases, capture 16, image stand-in 3, awaited 5, causes 8,
+Linux capture 10 all pass. Linux capture takes 11.2 s; image stand-in 0.7 s; others
+0.1 s. The missing-host-lock mutant is rejected under TSan.
+
+Disabling tests initially failed root configuration with unknown cxxabi-stress.
+All new lifetime compositions are now guarded consistently. The real-root no-tests
+fixture retains ordinary runtime/cause targets and rejects every stress/lifetime
+target reference. It configures without building, using the presets' CI throwaway
+credential choice. All five profiles pass: 0.9/1.1/1.1/1.0/1.0 s; removing the guard
+is killed. The tests-enabled capacity-five images remain the positive controls.
 
 ## Hosted timing
 
@@ -90,3 +123,23 @@ The sequence-change defensive mutant is an expected survivor: hosted record acce
 are locked; the fixture does not mutate an image entry during a same-core record copy.
 Cross-core writers have separate storage. This is disclosed as unmodeled defensive
 coverage, rather than a killed mutant or a thread-safety proof from a seqlock.
+
+## Mutation scope and results
+
+Final scope was audited with --spec SPEC --since main --indices and --estimate, one
+affected spec at a time. Explicit splits execute the entire audited union, with native
+oracles last; the earlier branch-only ledger was not the final scope.
+
+| Spec | Since-main indices | Result | wall seconds |
+|---|---|---|---:|
+| hal/linux/throw-trace-linux/tests/mutations.json | 0-17 | 14 killed, 4 expected survivors | 35.46 |
+| libraries/core/cxxabi/tests/mutations.json, host | 0-7,10,12-30,84,87-90,96-99 | 37 killed | 100.12 |
+| same, native | 36-39,83,95 | 6 killed | 19.77 |
+| libraries/core/throw-trace/tests/mutations.json, host | 0-2,4-7,9-14,16-55,58,61-62 | 51 killed, 5 expected survivors | 97.05 |
+| same, native/configuration | 15,56-57,59-60,63-64 | 7 killed | 18.28 |
+
+Total: 124 selected, 115 killed, 9 expected survivors, no invalid mutations. The
+default-path mutant 63 was rerun after formatting its new oracle and killed again.
+Expected survivors retain their reasons in each spec: four Linux lookup/interceptor/
+mapping cases; throw-trace's two defensive capture guards, two name-table cases and
+the redundant when_all child boundary. These are not claimed killed.

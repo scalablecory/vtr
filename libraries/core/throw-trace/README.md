@@ -172,6 +172,12 @@ thrown, or whose hosted capture was dropped because the table was full.
   slot identity, exact five/four/zero pool occupancy, and never-thrown absence on all
   five profiles. Only this image selects the typed five-slot runtime and capture.
   `throw_lifetime_capacity_refused` checks a mismatched six-slot accessor cannot link.
+- `throw_default_lifetime_qemu` additionally retains three primaries across eight
+  throws in the ordinary four-slot runtime on all five profiles. It selects the
+  test-only `VTR_THROW_DEFAULT_LIFETIME` source variant of throw_causes.cpp; the
+  original cause image remains a stable footprint control.
+- `throw_lifetime_without_tests` configures the real root with tests disabled and
+  checks ordinary compositions remain while all new lifetime/stress targets are absent.
 - `throw_trace_needs_capture`: a program that calls `find` without the capture does not
   link.
 - `throw_trace_names_test` (13 cases) on the table `trace_names.py --fixture` writes:
