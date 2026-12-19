@@ -308,6 +308,7 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 | 2026-12-19 | a3f3eebe | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 |
 | 2026-12-19 | 104c363a | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 |
 | 2026-12-19 | 019808f8 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 at base |
+| 2026-12-19 | 06423f03 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 10 / 4 of 8 at base |
 
 ### 2026-12-19 pass notes and carry
 
@@ -475,3 +476,76 @@ No clone or uncalled-public-API approximation was made. No image builds, QEMU,
 performance measurements, footprint checks or mutation execution were run:
 this pass changes only the upkeep record. Generated-index and document checks
 found no repair to make. Tests of runtime behaviour remain the lead's work.
+
+### 2026-12-19 pass after the lifetime and diagnostics batch
+
+Fresh audit at 06423f03 after ten implementation/review merges. Ratchet and compliance
+counts remain unchanged from 019808f8; rounded coverage percentages hide small changes.
+Checking began at 19:18:52 UTC and ended at 19:20:57 UTC (2 min 5 s), including
+instruction reading, metadata setup, scans, initial record editing, the up-to-date
+main merge check and document verification. Final result transcription and commit
+verification follow this window. Commands ran at nice 10. Dependencies passed in
+96 s, including 1208 tool tests in 75.484 s, 120 libraries with zero errors and
+source checks over 2029 inputs. Covered size/source, decision, index and document
+scans were reused rather than rerun; no stale entry required prune or generator
+repair. Build-target labels held 21 of 1135 tests with no targets, all ratcheted.
+The current coverage `all` row is types 1613/2709, functions 2456/4586 and one-line
+1099/3429, versus 1610/2706, 2446/4576 and 1104/3433 in the preceding pass.
+The metadata-only linux-gcc configure completed in 1.3 s configuring and 1.1 s
+generating before compliance checked ctest names. No library target built.
+
+Release passed in 11 s: zero failures, 464 findings held by the ratchet. Its columns
+count held components per scan (82 names-line, 77 headings, 47 test-files and 30
+config-valid), plus three known entries. Size exceptions remain 11 files and 17
+functions. Source ratchets remain 294 history, 291 type-comment and 726 short-name
+files; the other 62 file/check entries are header-comment 1, header-bodies 20,
+stranded-comment 0, out-name 22, heavy-include 2, value-call 8 and await-operand 9.
+
+Compliance passed with zero problems: 1423 met, 30 partial, 12 unmet, two untested,
+24 deviation, 109 n/a, 14 not done and 57 not offered rows. The decision index and
+106 numbered records agree on three proposed records (0053, 0054 and 0082).
+The 22 partial/untested matching lines remain 11 in 13f, six in 11, three in 13h,
+one in 13 and one in 13c. The substantive open gap under a ticked ancestor remains
+13h C1/C2's path-scoped loading; 13h's other matches describe reporting conventions.
+The remaining substantive matches sit under open items. No gap was closed.
+
+The lead's read-only outer snapshot at about 19:15 UTC, revision ab7af8ae, returned
+exit 3: seven stages had work left. Format had 20 units; GCC, Clang, TSan, FMA and
+KVM builds were out of date; tidy's barrier_asm_check compiler contract was not
+current. Regenerate, deps and compliance always run. The source and provenance are
+/tmp/vtr-m5-upkeep-current-outer.log and /tmp/vtr-m5-upkeep-current-outer-meta.md.
+Later review and lesson merges were text only. This dated cache observation is not
+a full outer pass; the empty isolated audit cache was not substituted for it.
+
+Current validation work in phase 12g remains open: root-defined
+`throw_lifetime_capacity_refused` fails compiler-contract manifest-owner lookup
+before KVM tests; changed-file lint omits --cross and fails qemu-cortex-m configure;
+the freestanding link probe's trailing --gc-sections defeats its intended no-GC
+whole-library check. Intermittent host HTTPS handshake failures remain unresolved.
+The diagnostic delivery and its named passing tests do not establish a causal fix.
+The dated session-only held invocations are observations, not repository instructions
+or waivers. No outer-green or M5 completion claim follows from this audit.
+
+All ten ad-hoc documents describe merged historical branches, none with worktrees;
+the index and document scans report no disagreement. Ten worktree registrations
+include two prunable entries, this audit, and the retained HTTPS worker and detached
+baseline. Four of eight local branches are merged into main at the base, including
+this audit branch before its record commit. All unrelated branches, worktrees and
+session stores were preserved. No scope, API or ratchet changed.
+
+- [ ] Carry existing size extractions, release/comment backlogs and stale 13h C7
+      wording; component work and board validation are outside this audit.
+- [ ] Carry recurring tool-file-lifetime ResourceWarnings and their existing
+      persisted-ledger/log-test requirements; fixing them is behavior work. They
+      recur in check.py:1036, ci/run.py:183 and :228, tests/test_decisions.py:165,
+      interim.py:85 and unittest pipe readers.
+- [ ] Proposed decisions still need the owner's acceptance; published renames and
+      branch/worktree deletion retain their existing authority. This audit itself
+      needs no owner action.
+
+Logs: /tmp/vtr-m5-upkeep-diagnostics-{configure,deps,release,coverage,compliance,
+summary,adhoc}.log; detailed dependency and release output is in this worktree's
+build/ci-logs/. No full outer, last line, QEMU, footprint, performance measurement,
+mutation execution or broad optional scanner suite ran. Clone and uncalled-public-API
+scans have not landed and were not approximated. This pass changes only this record.
+Final document verification: /tmp/vtr-m5-upkeep-diagnostics-final-docs.log.
