@@ -95,6 +95,7 @@ if(TARGET hello_web_sim)
   vtr_test(NAME hello_web_twin
     SOURCES sim/twin_test.cpp sim/twin_ipv6.cpp sim/twin_https.cpp sim/twin_mdns.cpp
       sim/twin_json.cpp sim/twin_link_local.cpp sim/twin_limits.cpp sim/twin_metrics.cpp
+      sim/twin_ntp4.cpp
     LABELS "sim"
     DEPS web dns netstack simulation executor pools dhcp6 mdns tls tls-stream crypto x509
       random http2 web-json)
