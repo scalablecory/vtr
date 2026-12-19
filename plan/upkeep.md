@@ -322,6 +322,7 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 | 2026-12-19 | 104c363a | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 |
 | 2026-12-19 | 019808f8 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 at base |
 | 2026-12-19 | 06423f03 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 10 / 4 of 8 at base |
+| 2026-12-19 | ccba82bd | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 10 / 4 of 8 at base |
 
 ### 2026-12-19 pass notes and carry
 
@@ -562,3 +563,75 @@ build/ci-logs/. No full outer, last line, QEMU, footprint, performance measureme
 mutation execution or broad optional scanner suite ran. Clone and uncalled-public-API
 scans have not landed and were not approximated. This pass changes only this record.
 Final document verification: /tmp/vtr-m5-upkeep-diagnostics-final-docs.log.
+
+### 2026-12-19 pass after the public-reason diagnostics batch
+
+Fresh text-only audit at ccba82bd after eight implementation/review merges. The
+checking window began at 21:57:35 UTC with metadata setup and ended at 21:59:51 UTC
+with final document verification (2 min 16 s). This includes scans and initial record
+editing; final timing transcription and commit verification follow separately in the
+handoff. The linux-gcc configure built no targets (1.3 s configure, 1.1 s generate).
+Dependency-stage composition was read first; its covered size/source, decision,
+index, document and tool checks were reused. No new stale entry or generator repair
+was indicated. This pass changes only this record, with no source behavior changes,
+pure moves, deletions, ratchet changes or phase edits.
+
+Counts use scanner units: size JSON `files` and `functions` have 11 and 17 keys;
+source ratchet objects count file/check entries: history 294, type-comment 291,
+short-name 726, header-comment 1, header-bodies 20, stranded-comment 0, out-name 22,
+heavy-include 2, value-call 8 and await-operand 9. The coverage `all` row is types
+1613/2709 (59%), functions 2456/4586 (53%), one-line 1099/3429 (32%). These counts
+match the preceding pass. Release passed in 10 s: zero failed and 464 held findings.
+Release JSON `held` maps count components per scan: names-line 82, headings 77,
+test-files 47, config-valid 30; `known` has three component entries.
+
+Compliance check passed after configure, with zero problems. Summary rows: met
+1423, partial 30, unmet 12, untested 2, deviation 24, n/a 109, not done 14 and not
+offered 57. The 106 numbered decision files agree with the index; records 0053,
+0054 and 0082 remain proposed. The plan gap scan has 22 matching lines (13f 11,
+11 six, 13h three, 13 one, 13c one). The one substantive gap under a ticked ancestor
+is still the unticked path-scoped-loading item under 13h C1/C2. The other 13h
+matches describe conventions; other substantive matches are under open items.
+
+Ad-hoc inventory lists ten historical merged branches, zero with worktrees and zero
+index/document disagreements. Ten worktree registrations include two prunable
+entries, the preserved HTTPS investigator at 0b5bbfdd, baseline at 4edce413 and this
+audit. Four of eight local branches are merged into main at the base, including this
+audit branch before its record commit. Nothing was removed; all unrelated worktrees
+and branches were preserved. No session store was accessed.
+
+The authoritative read-only outer snapshot is ccba82bd at 21:56:26 UTC,
+/tmp/vtr-m5-upkeep-reason-outer.txt, from the lead's root build/ci-state cache.
+Exit 3: seven stages have work left, format 32 units, GCC/Clang/TSan/FMA/KVM builds
+out of date, tidy barrier_asm_check compiler contract not current; regenerate, deps
+and compliance run every time. No isolated outer or last-line run replaced it.
+Counts and passing audit checks do not establish tier or milestone completion.
+
+- [ ] Carry existing size extractions, source/release/comment backlogs and stale
+  13h C7 wording. No larger extraction or component validation was attempted here.
+- [ ] Carry the existing four-provider memchr extraction item under Navigability;
+  it needs component/ABI validation beyond this text-only audit.
+- [ ] Carry the canonical m1_sim_week timing item under "From phase 12d, the host
+  compositions and vtr_app": ASan 96.63 s still exceeds the one-minute objective.
+  Do not infer resolution from its functional pass or create a second timing item.
+- [ ] All three original intermittent HTTPS causal failures remain open. Diagnostic
+  delivery and review provide no causal fix. Selected diagnostic costs remain open.
+  The two dated held invocations in phase 12g remain session observations only.
+- [ ] Carry recurring tool-file ResourceWarnings (check.py:1036, ci/run.py:183 and
+  :228, tests/test_decisions.py:165, interim.py:85 and unittest pipe readers).
+- [ ] Owner decisions remain proposed-record acceptance, published rename timing
+  and branch/worktree disposal; this audit requests none of these actions.
+
+Logs: /tmp/vtr-m5-upkeep-reasons-{configure,deps,release,coverage,compliance,
+summary,adhoc}.log; detailed dependency/release output is in this audit worktree's
+build/ci-logs/. No source/runtime/cryptographic investigation, full-tree build,
+QEMU, footprint, performance, mutation execution, scanner suite, held invocation,
+outer or last line ran. Not-yet-landed clone and uncalled-public-API scans were not
+approximated. Tests, QEMU runs and mutations: none for this text-only change;
+dependency tool self-tests are recorded separately as scan evidence.
+
+Dependencies passed in 105 s: 1213 tool tests in 84.095 s, 120 libraries with zero
+errors, source checks over 2032 files and size self-test passed. Linux-gcc's 1139
+ctest names match its manifest; 21 tests name no targets, all held by the ratchet.
+No source prune or generator repair was needed. Final document verification follows
+the record edit, so the covered document scan alone is repeated for that change.
