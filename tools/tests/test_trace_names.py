@@ -6,8 +6,10 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SPEC = importlib.util.spec_from_file_location(
@@ -179,6 +181,106 @@ class Elf(unittest.TestCase):
     def test_not_an_elf_is_refused(self):
         with self.assertRaises(trace_names.Unreadable):
             trace_names.symbols(b'MZ' + bytes(100))
+
+    def test_size_check_cli_and_ci_currentness(self):
+        # Extract the production caller, so restoring its output argument reproduces
+        # the original self-invalidating fingerprint at the actual test_units boundary.
+        import re
+        cmake = os.path.join(ROOT, 'examples', 'hello-web', 'CMakeLists.txt')
+        with open(cmake) as f:
+            caller = re.search(r'add_test\(NAME hello_web_trace_names_size COMMAND (.*?)\)',
+                               f.read(), re.S).group(1)
+        generator = os.path.join(self.dir, 'tools', 'trace_names.py')
+        os.makedirs(os.path.dirname(generator))
+        shutil.copyfile(trace_names.__file__, generator)
+        out = os.path.join(self.dir, 'names.bin')
+        command = caller.replace('${Python3_EXECUTABLE}', sys.executable).replace(
+            '${VTR_ROOT}/tools/image-builder/trace_names.py', generator).replace(
+                '$<TARGET_FILE:hello_web>', self.elf).replace(
+                    '${CMAKE_CURRENT_BINARY_DIR}/hello_web_trace_names.bin', out).split()
+        bdir = os.path.join(self.dir, 'build', 'fixture')
+        os.makedirs(bdir)
+        with open(os.path.join(self.dir, 'CMakeLists.txt'), 'w') as f:
+            f.write('cmake_minimum_required(VERSION 3.20)\nproject(size NONE)\n'
+                    'enable_testing()\nadd_test(NAME size COMMAND ' +
+                    ' '.join('"%s"' % a for a in command) + ')\n')
+        subprocess.run(['cmake', '-S', self.dir, '-B', bdir], check=True,
+                       capture_output=True)
+        spec = importlib.util.spec_from_file_location('trace_size_ci',
+                                                     os.path.join(ROOT, 'tools/ci/run.py'))
+        ci = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ci)
+        original_path = sys.path[:]
+        self.addCleanup(lambda: sys.path.__setitem__(slice(None), original_path))
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        ci.ROOT = self.dir
+        ci.STATE = os.path.join(self.dir, 'state')
+        ledger = ci.Ledger('size')
+
+        def fingerprint():
+            ci._stat_cache.clear()
+            ci._dir_fp_cache.clear()
+            ci._py_fp = None
+            return ci.test_units('fixture', [])
+
+        def passing_check():
+            before = fingerprint()
+            key, fp = before[0]
+            result = ci.pool_run([(key, fp, command)], execute,
+                                 SimpleNamespace(left=lambda: 60), ledger,
+                                 os.path.join(self.dir, 'run.log'))
+            self.assertEqual(result, (1, [], 0))
+            self.assertEqual(fingerprint(), before)
+            self.assertTrue(ledger.done(*fingerprint()[0]))
+            self.assertFalse(os.path.exists(out))
+            return before
+
+        def execute(argv, _deadline):
+            result = subprocess.run(argv, capture_output=True, text=True)
+            return result.returncode == 0, result.stdout + result.stderr
+
+        baseline = passing_check()
+        self.assertEqual(passing_check(), baseline)
+        with open(self.elf, 'wb') as f:
+            f.write(self.data.replace(b'_Z4failv', b'_Z4nextv'))
+        self.assertNotEqual(fingerprint(), baseline)
+        changed = passing_check()
+        with open(generator, 'a') as f:
+            f.write('\n# changed generator input\n')
+        self.assertNotEqual(fingerprint(), changed)
+        passing_check()
+        with open(self.elf, 'rb') as f:
+            size = len(trace_names.table(f.read()))
+        cli = [sys.executable, generator, self.elf]
+        for cap, expected in [(size, 0), (size - 1, 1)]:
+            result = subprocess.run(cli + ['--check-size', '--max-bytes', str(cap)],
+                                    capture_output=True)
+            self.assertEqual(result.returncode, expected)
+        for extra in [['--check-size'], ['--check-size', out, '--max-bytes', '65536'], []]:
+            self.assertEqual(subprocess.run(cli + extra, capture_output=True).returncode, 2)
+        with open(out, 'wb') as f:
+            f.write(b'stale')
+        self.assertEqual(subprocess.run(cli + [out], capture_output=True).returncode, 0)
+        with open(self.elf, 'rb') as f:
+            expected = trace_names.table(f.read())
+        with open(out, 'rb') as f:
+            self.assertEqual(f.read(), expected)
+        with open(self.elf, 'wb') as f:
+            f.write(b'not ELF')
+        self.assertNotEqual(subprocess.run(cli + ['--check-size', '--max-bytes', '65536'],
+                                          capture_output=True).returncode, 0)
+        bad = os.path.join(self.dir, 'bad.elf')
+        shutil.copyfile(self.elf, bad)
+        with open(self.elf, 'wb') as f:
+            f.write(self.data)
+        bad_commands = [[sys.executable, generator, bad, '--check-size', '--max-bytes', '65536'],
+                        cli + ['--check-size', '--max-bytes', '0']]
+        for index, bad_command in enumerate(bad_commands):
+            failed = ci.Ledger('failed-%d' % index)
+            self.assertEqual(ci.pool_run([('size', 'failed-input', bad_command)], execute,
+                                         SimpleNamespace(left=lambda: 60), failed,
+                                         os.path.join(self.dir, 'failed.log')), (0, ['size'], 0))
+            self.assertFalse(failed.done('size', 'failed-input'))
 
 
 class Sources(unittest.TestCase):

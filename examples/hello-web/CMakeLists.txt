@@ -325,7 +325,7 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     add_test(NAME hello_web_trace_names_size COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/image-builder/trace_names.py $<TARGET_FILE:hello_web>
-      ${CMAKE_CURRENT_BINARY_DIR}/hello_web_trace_names.bin --max-bytes 65536)
+      --check-size --max-bytes 65536)
     set_tests_properties(hello_web_trace_names_size PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   endif()
