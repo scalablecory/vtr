@@ -120,6 +120,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   <name>`), one target at a time, never the tree: a first build on a preset names its
   targets. Compile and test the first unit before writing the second. Never run
   `tools/ci.sh outer` or `last-line`: the lead runs them on main.
+- Before the first named script-test run, configure its metadata and inspect
+  `check.py test --plan`. Resolve an unlabelled default-target fallback before
+  launching it; a named test alone does not guarantee a narrow build.
 - Build a changed header template on linux-gcc and linux-clang both at its first build:
   their warnings differ. A header every build includes is also built on a 32-bit preset
   (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first

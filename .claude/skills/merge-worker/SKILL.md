@@ -94,7 +94,9 @@ and the event that makes it usable by the following operation; the probe can
 otherwise recreate the exhaustion it observed. A CI
 bootstrap brief identifies the restored cache, state produced in this checkout,
 installed prerequisites of its full builds, and available failed cloud diagnostics;
-a warm local pass does not establish cold-job readiness. Distinguish installed
+a warm local pass does not establish cold-job readiness. Trace the selected test's
+complete import path before provisioning only the first missing dependency, and
+verify imports using the interpreter actually selected for that test. Distinguish installed
 package versions and runner inventories from the executable actually selected
 by PATH; record its path and full version in a reproduction. Use the verified
 inventory to choose an explicitly versioned external probe, without changing

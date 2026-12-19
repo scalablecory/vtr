@@ -23,6 +23,9 @@ a decision record (`CLAUDE.md`, "From scratch"). Mutation in general is
   writes, and a timeout's SIGKILL skips its restore. Pass every output path in a test. In
   a git fixture, give a deleted and an added file different content, or git reports a
   rename and hides the deletion.
+- **Import fixtures own their packages.** Isolate the search path or create a regular
+  fixture package, and verify the imported origin. An installed host package must
+  not mask a missing fixture module or library.
 - **Cache fixtures isolate one changed input.** Establish a clean baseline before each
   change; cover an earlier variant while the final variant stays unchanged, and resolve
   relative files in the declared working directory. Check currentness after the first

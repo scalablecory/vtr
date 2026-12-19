@@ -2068,7 +2068,8 @@ An unqualified full-tier pass remains unproven while required invocations are he
   - [x] Setup fetches decision 0048's complete MIT corpus at
     `8a1406e7d14bfcb6c046021f13cc15cfb162726d`, verifies identity before delivery,
     and restores no corpus cache. A fresh owned fetch ran locally: 478 stories,
-    47142 decoded blocks, 50526 re-encoded; all eleven HPACK cases passed in 1.5 s.
+    47142 decoded blocks, 50526 re-encoded; all eleven `http2_hpack_test` cases
+    passed in 1.5 s.
   - [ ] `http_pipeline_interop_exchange` reports client exit 2, connection refused
     on port 18089. Reproduce peer readiness or failure from its complete logs.
   - [x] Extracted NTPsec colocates a relative library link beside its wrapper and
@@ -2076,9 +2077,12 @@ An unqualified full-tier pass remains unproven while required invocations are he
     before an installed absolute multiarch path; an owned Ubuntu container ran
     extracted `ntpdig --version`. Peer setup declares runtime libraries, including
     `libbsd0` absent in the minimal container. Local daemon and external-client
-    interoperability passed in 7.3 s with chrony retained. Named test metadata now
+    `ntp_interop_ntpsec` passed in 7.3 s with chrony retained. Named test metadata now
     builds only `sntp_tool`. Bootstrap fixtures cover all eight flag combinations,
     failure propagation and missing libraries; eight new mutations were killed.
+    Lead dependencies passed in 97 s after merge; the discovered-interpreter
+    probe and all six named prerequisite checks passed on main. Final serialized
+    proof killed eight prerequisite, three F5 and two installer mutations.
     These local checks do not establish a new GitHub GCC or Clang/Tidy pass.
   - [ ] Account for the eleven reported skips: two established disabled tests
     plus nine exit-77 cases (`http2_interop`, `http2_stream_interop`,

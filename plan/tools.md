@@ -11,6 +11,16 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the 12d HTTPS-on-host self-review (2026-12-14), repeated after the
+  cold-prerequisite review (2026-12-19) and moved up: `check.py test` identifies
+  unlabelled script tests and their whole-tree fallback before compiling, requiring
+  explicit opt-in for that fallback. The existing `--plan` already exposes it.
+- [ ] From the cold-prerequisite self-review (2026-12-19): a bounded package
+  extraction evidence helper taking an image digest, package names and output
+  directory, recording package versions, extraction paths and loader dependencies
+  under the caller's UID. Preserve ownership and distinguish container evidence
+  from the development host's installed packages.
+
 - [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
   validation-batch audit and moved up: a read-only upkeep count report by revision,
   with explicit units for ratcheted files, individual findings, held components
@@ -208,9 +218,8 @@ spaces). Ticked items stay as the record.
       the web-app router's size requests); `check.py test` says when a script test forces
       a whole-preset build; `check.py list` falls back to ctest test names (`list
       m1_uefi` finds nothing today).
-- [ ] From the 12d HTTPS-on-host self-review (2026-12-14): `check.py test` refuses a
-      test with no `build-target` label unless asked to build the whole tree (one cost a
-      276 s full build); `lint --format-only` skips deleted paths instead of crashing;
+- [ ] From the 12d HTTPS-on-host self-review (2026-12-14):
+      `lint --format-only` skips deleted paths instead of crashing;
       a `footprint.py diff` gives before-and-after size tables in one command.
 - [ ] From the 13j Block devices self-review (2026-12-14): `source_lint.py --headroom`
       shows how close a header is to its ratchet before editing (three headers went
