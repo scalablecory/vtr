@@ -94,6 +94,9 @@ that event at least twice, and a mutant of an event's order on QEMU needs the or
 baseline run's log shows: read the log before choosing.
 
 **Writing the mutant**, so it builds and its failure counts:
+- When several guards enforce the same invariant, a complete restoration of the
+  defective behavior can prove the test even when disabling one redundant guard
+  survives. Do not invent unrelated behavior to make each guard indispensable.
 - Disable a call by guarding it (`if (false) f();`), a condition with `&& false` (`& 0`
   for a mask), an `if` body with `(void)0;`: deleting what they read trips unused or
   tautological-compare warnings, and `;` an empty-body warning, under `-Werror`.

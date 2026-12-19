@@ -139,6 +139,11 @@ for them retaken against the current base.
   the answer.
 
 **Size and time.**
+- Before authorizing reuse of an image as current, establish provenance separately
+  for each architecture. Matching source trees and an existing file do not prove
+  the artifact was built from those inputs. Prefer the existing named build in an
+  owned tree; a foreign read-only artifact needs input/output evidence. Checking
+  one embedded payload establishes only that payload's match.
 - A size comparison against main at the merge base, with its measure named (`.text` from
   `footprint.py report`), at the first build. A task touching web-host or another shared
   composition header diffs hello_minimal first, then hello_web when the change reaches an

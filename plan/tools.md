@@ -11,6 +11,14 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the error-page keepalive self-review (2026-12-19): a read-only
+  `readme_image.py embedded-file` comparison, taking an EFI path, expected source
+  file and optional payload delimiters. Report source bytes/digest, exact embedded
+  match, and an identified older payload's bytes/first difference. Fail absent
+  exact matches; matching one payload does not establish whole-image currentness.
+  Prefer a named build in an owned tree. This would have detected the stale ARM
+  dashboard before its failed boot.
+
 - [ ] From the upkeep-after-cache self-review (2026-12-19): a read-only upkeep
   count report by revision, with explicit units for ratcheted files, individual
   findings, held components and proposed numbered decisions (excluding the
