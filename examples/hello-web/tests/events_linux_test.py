@@ -25,6 +25,7 @@ fetch connects to the A record's address.
 
 usage: events_linux_test.py BINARY CA [--ipv6]
 """
+import http.client
 import http.server
 import os
 import re
@@ -118,10 +119,51 @@ def own_resolver(tmp):
     return proc, log
 
 
+def admitted_connection(port=8080, timeout=3):
+    """Observe admission on /, retaining its slot for the single fetch.
+
+    Closing the limit probes only queues peer EOFs. run_plain releases their budget
+    after its HTTP coroutine completes; another accept can precede those completions.
+    Only an empty 503 is transient here. Keep the admitted transport: closing a
+    successful probe and reconnecting would introduce the same race again.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError('plain admission did not recover before deadline')
+        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=remaining)
+        try:
+            conn.request('GET', '/', headers={'Host': 'vtr.local'})
+            response = conn.getresponse()
+            body = response.read()
+            if response.status == 200 and body == b'Hello from vtr!\n' and conn.sock:
+                conn.auto_open = 0  # a reconnect would lose the observed admission
+                return conn
+            if response.status != 503 or body != b'':
+                raise RuntimeError('admission probe: %r' % ((response.status, body),))
+        except BaseException:
+            conn.close()
+            raise
+        conn.close()
+        # Poll only the observed busy state, under one deadline (including I/O).
+        time.sleep(min(0.01, max(0, deadline - time.monotonic())))
+
+
 def check_fetch(upstream, peer):
     """GET /fetch: 200 with a Date, upstream.test having seen one request from `peer`."""
     before = len(upstream.peers)
-    status, body, _ = get(8080, '/fetch')
+    conn = admitted_connection()
+    transport = conn.sock
+    try:
+        transport.settimeout(10)  # fetch has its own I/O budget, as hello_linux_test.get
+        conn.request('GET', '/fetch', headers={'Host': 'vtr.local'})
+        if conn.sock is not transport:
+            raise RuntimeError('fetch reconnected after admission')
+        response = conn.getresponse()
+        status, body = response.status, response.read().decode('utf-8', 'replace')
+    finally:
+        conn.close()
     if status != 200 or date_problem(body):
         raise RuntimeError('GET /fetch: %r, wanted 200 and upstream.test\'s Date' %
                            ((status, body),))
