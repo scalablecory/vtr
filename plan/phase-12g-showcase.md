@@ -2097,6 +2097,22 @@ An unqualified full-tier pass remains unproven while required invocations are he
   ordinary interoperability cases. Checks/Clang ran 1132 tests: 1124 passed,
   seven skips, the same one failure in 1266 s (CTest 127 s); artifact 17321665197
   retains its diagnostics. Neither job establishes a full-tier pass.
+  - [ ] Repair compiler-contract ownership for the root-defined capacity fixture
+    (2026-12-19): KVM jobs 155899243606 and 155901658603 in runs 50525223065
+    and 50525998561 stop before tests with `ValueError: compiler contract has no
+    component manifest owner: /home/runner/work/vtr/vtr`. The new
+    `throw_lifetime_capacity_refused` test is defined in root CMakeLists.txt,
+    while `tools/ci/tidy_contracts.py` requires its definer to own a manifest
+    component. Preserve the compiler-contract declaration and dependency-aware
+    currentness; prove root-defined registration works and unknown owners still
+    fail. This is a CI integration defect, not evidence of a failing runtime test.
+  - [ ] Provision native toolchains for changed-file lint (2026-12-19): lint job
+    155899243731 in run 50525223065 passes changed-source host/KVM tidy but fails
+    configuring qemu-cortex-m with CMAKE_CXX_COMPILER missing. Its workflow calls
+    setup-github.sh without --cross; the toolchain selects devkitARM, provisioned
+    by --cross. Verify the required native lint profiles on a cold job rather
+    than skipping changed units or substituting a host profile. The next run's
+    documentation-only lint pass does not establish native-source readiness.
   - [ ] Diagnose intermittent host HTTPS handshake failures (2026-12-19):
     `hello_web_linux`
     failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
@@ -2120,6 +2136,22 @@ An unqualified full-tier pass remains unproven while required invocations are he
     output; both other HTTPS cases passed. A local named M1 GCC run passed in
     20.4 s without rebuilding. These passing runs do not close the intermittent
     defect; establish causes in the actual compositions and retain diagnostics.
+    Run 50525998561 at `0a9ea4e5` again fails only M1 HTTPS (3.58467 s), curl
+    index 11 with SSL_ERROR_SYSCALL. Artifact 17325461410 records seven completed
+    handshakes, three failures, peak eight and zero refusals. Shutdown can cancel
+    other pending handshakes after the first failure; these counters do not prove
+    three independent defects. Both recent checks jobs passed Clang (1133 run,
+    1126 passed, seven skipped) and Tidy (809 passed, 67 compiler contracts current).
+    - [x] Retain diagnostic evidence before further causal investigation:
+      hello reports the failed operation phase and bounded remaining server log;
+      M1 keeps file-backed verbose curl stderr separate from response stdout and
+      prints the failed client's last 4000 bytes into retained CTest output.
+      `host_https_diagnostics` passes five forced-failure fixtures on GCC, Clang
+      and ASan+UBSan (0.4 s each); all seven entries in
+      examples/web-app/tests/host_https_diagnostics_mutations.json are killed.
+      Updated M1 passes locally in 20.4/20.5/20.5 s respectively. These checks
+      establish diagnostics, not a cause or runtime correction; all three
+      intermittent scenarios remain open, with their assertions unchanged.
   - [x] Host setup installs NumPy and SciPy and verifies the discovered interpreter's
     import before proceeding. Local discovery selected `/usr/bin/python3.12`,
     NumPy 1.26.4; `audio_artifact_calibration` passed in 0.8 s.
