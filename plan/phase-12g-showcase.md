@@ -1693,19 +1693,20 @@ line), each part's absence still proven by a footprint gate.
       rows for the rest of the file, which add up to its size.
   - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
     per-stream boundary calls it (`http2_awaited_test`).
-  - [ ] Prove TCP continuity in `hello_qemu_test.check_fail`: socket identity is now
+  - [x] Prove TCP continuity in `hello_qemu_test.check_fail`: socket identity is now
     checked after fully draining both responses, with automatic reopening disabled.
     `tools/tests/test_hello_qemu_keepalive.py` reproduces the old false positive using
     owned loopback TCP (close after either response), accepts retained connections,
     and preserves page/body/frame checks and separate new-connection liveness.
     Both restoration mutations in `tools/tests/hello_qemu_keepalive_mutations.json`
     are killed. Registered x86-64 UEFI baseline/repaired scenarios pass (15.8/15.2 s).
-    - [ ] Complete the registered AArch64 UEFI scenario on a current image: the reused
-      image passes both strengthened error-page probes but embeds the old dashboard
-      (3559 bytes versus source 3523), failing the later browser page comparison.
-      Offline EFI inspection reproduces the mismatch; an owned named build replaces
-      that stale artifact before another boot. This is a test gap, not an observed
-      server continuity defect (native UEFI events self-review, 2026-12-19).
+    Registered AArch64 UEFI passes in 19.9 s on an owned current image (named
+    `hello_web` build: 124 steps, 42.4 s). The first reused AArch64 image passed the
+    error-page probes but failed the browser comparison: offline EFI inspection
+    confirmed its old 3559-byte dashboard versus source 3523. It was replaced before
+    the next boot. Both full scenarios retain display, HTTPS, mDNS and IPv6 checks.
+    This fixes a test gap, not an observed server continuity defect (native UEFI
+    events self-review, 2026-12-19).
   - From its "strict pay-for-use" sub-item:
     - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
       toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
