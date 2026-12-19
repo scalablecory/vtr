@@ -212,11 +212,12 @@ inline void load_tls(const tls_options& options, tls_material& material) {
 // `Frames`; built at the first call, after which the material's scalar is wiped (the
 // server holds the key). Panics when getrandom fails (web_host::https_server). `material`
 // must outlive the process's serving.
-template <class Listener, class Frames = alloc::default_pool>
-web_host::https_server<Listener, Frames>& https_server_for(tls_material& material) noexcept {
-  static web_host::https_server<Listener, Frames> server(material.credentials(),
-                                                         random::entropy_ref(material.entropy),
-                                                         tls::clock_ref(material.clock));
+template <class Listener, class Frames = alloc::default_pool, class Reports = web_host::no_reports>
+web_host::https_server<Listener, Frames, Reports>&
+https_server_for(tls_material& material) noexcept {
+  static web_host::https_server<Listener, Frames, Reports> server(
+      material.credentials(), random::entropy_ref(material.entropy),
+      tls::clock_ref(material.clock));
   crypto::wipe(material.key);
   return server;
 }

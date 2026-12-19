@@ -235,6 +235,12 @@ that serves more than a route table uses the server through the UEFI host's set 
 itself (`examples/web-app`'s other compositions), and on Linux the file credentials of
 `linux_tls.hpp`.
 
+An optional `Reports::handshake_error(errc, stopping, has_alert, alert, from_peer)` hook
+records a thrown handshake failure or its cancellation result before connection cleanup.
+It must be `noexcept`; a throwing hook is rejected at compile time. Hosts whose reports
+omit it compile no callback work or storage. The Linux M1 demo selects a bounded reporter;
+the ordinary hosts keep their existing report types.
+
 ```cpp
 return web::run<api>(web::https{}, web::h2{}, store{}, web::tls_identity{});
 ```
@@ -590,6 +596,12 @@ the image's life.
 
 ## Verification
 
+- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, seven
+  cases): actual accept/handshake/cleanup transitions for transport EOF and failure,
+  deadline and shutdown cancellation, public peer/local alerts and bounded reports.
+  `host_https_reason_carrier` checks reason and alert metadata before transport close
+  through M1's failure-output carrier. `host_https_reason_throwing_refused` rejects a
+  throwing reporter.
 - `hello_web_twin` (`examples/hello-web`): the sim host on a simulated segment with DNS,
   simulated NTP servers as a rotating pool (DENY, RSTR, unreachable and falseticker
   sources replaced, 503 before the clock is set, step then slews; an RTC's time before

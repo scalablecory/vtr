@@ -7,6 +7,7 @@
 #include "app.hpp"
 #include "linux_common.hpp"
 #ifdef VTR_WEB_APP_TLS
+#include "host_https_reports.hpp"
 #include "https.hpp"
 
 #include <vtr/web_host/linux_tls.hpp>
@@ -21,6 +22,10 @@ using namespace vtr;
 namespace lh = web_app::linux_host;
 
 namespace {
+#ifdef VTR_WEB_APP_TLS
+using hosted_tls_server = web_host::https_server<uring::legacy::tcp_listener, web_app::frame_source,
+                                                 web_app::host_https_reports>;
+#endif
 // Slabs from the system pages as they are used, given back with one spare (decision 0113
 // item 7); the server's limits bound them.
 paged_buffer_pool<> conn_pool{16384};
@@ -37,9 +42,9 @@ struct env {
   uring::legacy::tcp_listener& chargen;
   const uring::ring& ring;
 #ifdef VTR_WEB_APP_TLS
-  web_app::https_server<uring::legacy::tcp_listener>& tls;
+  hosted_tls_server& tls;
   uring::legacy::tcp_listener& secure;
-  web_app::https_server<uring::legacy::tcp_listener>& https() { return tls; }
+  hosted_tls_server& https() { return tls; }
   uring::legacy::tcp_listener& https_listener() { return secure; }
 #endif
 
@@ -109,8 +114,8 @@ int main(int argc, char** argv) {
     return 1;
   }
 #ifdef VTR_WEB_APP_TLS
-  auto& tls =
-      tls_files::https_server_for<uring::legacy::tcp_listener, web_app::frame_source>(material);
+  auto& tls = tls_files::https_server_for<uring::legacy::tcp_listener, web_app::frame_source,
+                                          web_app::host_https_reports>(material);
   auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port});
   if (!secure) {
     std::fprintf(stderr, "cannot open the HTTPS socket\n");

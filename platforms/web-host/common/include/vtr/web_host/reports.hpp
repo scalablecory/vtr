@@ -6,6 +6,9 @@
 //   answered(name, type, answer)                a lookup's answer (dns::result)
 //   handshake(server_name, alpn)                a TLS handshake that completed
 //   handshake_failed(has_alert, alert, from_peer)   one that did not
+// An optional noexcept hook, handshake_error(errc, stopping, has_alert, alert, from_peer),
+// records a failed handshake's public error code before connection cleanup. It is called
+// on an exception or cancellation, and compiled out when Reports does not provide it.
 //   ntp_adjusted(adjustment, offset_s, stratum) the NTP client's adjustment of its clock
 //   ntp_wall_time(unix_ns)                      the clock's UTC just after it (when set)
 //   ntp_association(event, server)              an association's state change or kiss

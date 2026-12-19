@@ -131,3 +131,32 @@ the public failure code and whether shutdown had already been requested. A force
 transport/cancellation fixture must prove the report occurs before cleanup and preserves
 existing failures. This would be additional instrumentation, not a runtime correction.
 Do not launch further pass-count stress before resolving this observation gap.
+
+The selected callback now records errc, stopping, alert presence/value and peer origin
+before cleanup, with a compile-time noexcept requirement. Linux web_app_linux_tls is
+the selected demo target (not a separate test-only variant). Its reporter uses
+log-linux's nonblocking fd_out and emits at most eight reason lines; unselected report
+types have no new runtime work, fields or locals.
+
+Independent current-main footprint comparisons: x86 ordinary hello HTTPS has all sections
++0 and 2400 identical symbol names; plaintext hello_minimal +0 and 841 identical names.
+AArch ordinary HTTPS +0 and 2424 identical names; plaintext +0 and 852 identical names.
+Raw nm confirms 22 https_server, two run_tls and two accept_tls symbol occurrences in
+each ordinary HTTPS image (oversized template names need raw, not demangled matching).
+These comparisons preceded a compile-time-only static_assert refactor; final confirmation
+remains due before broad validation.
+
+Selected Linux M1 GCC: text 376028 -> 379932 (+3904), rodata 41872 -> 42064 (+192),
+data 4584 unchanged, bss 952 -> 984 (+32). Clang: text 421915 -> 423851 (+1936),
+rodata 39552 -> 39824 (+272), data 3288 -> 3496 (+208), bss 817 -> 865 (+48).
+Costs include the bounded reporter, nonblocking fd_out and its line/drop formatting.
+Many function symbol names change with Reports' type; section deltas are authoritative.
+
+First deterministic GCC execution passes: seven real-host-path cases (0.1 s), retained
+carrier (0.2 s) and throwing-hook refusal (1.2 s). The carrier checks EOF, I/O failure,
+deadline and shutdown cancellation, peer decode_error and local unexpected_message
+metadata before close; ten failed connections produce only eight reason lines.
+Slots and budget return to zero. Initial fixture builds exposed missing telemetry in
+its explicit dependencies and the need to give the host a legacy stream listener;
+both were corrected. Both compilers build the selected M1 and initial fixture.
+Remaining validation, mutation proof and final footprint confirmation are open.
