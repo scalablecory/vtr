@@ -122,3 +122,5 @@
 - Global mutation specification validation PASS: 154 specs, 5433 entries. Existing
   moved runtime entries retargeted, obsolete ring-bound entry removed; new lifecycle
   mutation proof and component gates remain pending. No task checkbox ticked yet.
+- [ ] Measure the updated hosted capture/find benchmark in a lead quiet window:
+  `tools/bench/collect.py --runs 5 throw_trace_bench`. Binary built; no timing run yet.
