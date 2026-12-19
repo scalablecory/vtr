@@ -30,6 +30,7 @@ class ColdChecks(unittest.TestCase):
                 self.assertIn(package, packages)
             self.assertNotIn('libpixman-1-dev', packages)
             self.assertIn('valgrind', packages)
+            self.assertIn('tcpdump', packages)
             host = subprocess.run(['sh', str(root / 'tools/ci/setup-github.sh')],
                                   capture_output=True, text=True,
                                   env={**os.environ, 'PATH': str(root) + ':/usr/bin:/bin'})
@@ -38,6 +39,7 @@ class ColdChecks(unittest.TestCase):
             self.assertIn('g++-aarch64-linux-gnu', host.stdout.split())
             self.assertIn('python3-numpy', host.stdout.split())
             self.assertIn('python3-scipy', host.stdout.split())
+            self.assertNotIn('tcpdump', host.stdout.split())
 
     def run_job(self, fail=''):
         with tempfile.TemporaryDirectory() as tmp:

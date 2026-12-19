@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 import netns  # noqa: E402
 import qemu_run  # noqa: E402
+import tcp_control  # noqa: E402
 
 HOST_ADDR = '192.168.100.1'
 NAME = 'vtr'
@@ -107,6 +108,8 @@ def make_credentials(work):
 
 def curl_https(addr, ca, path='/'):
     return ['curl', '-sS', '--verbose', '--max-time', '10', '--tlsv1.3', '--cacert', ca,
+            '--write-out', '%{stderr}\nTCP local=[%{local_ip}]:%{local_port} '
+            'remote=[%{remote_ip}]:%{remote_port} exit=%{exitcode}\n',
             '--resolve', '%s.local:443:%s' % (NAME, addr), 'https://%s.local%s' % (NAME, path)]
 
 
@@ -388,9 +391,12 @@ def main():
     dns = None
     mon = None
     started = time.time()
+    capture = None
     try:
         if kind == 'linux-sockets':
             netns.setup_dummy('eth0', HOST_ADDR + '/24')
+            if https:
+                capture = tcp_control.Capture(443, families=(4,))
             out = qemu_run.output_file()  # read while the app writes: appended to
             app = subprocess.Popen([target, '--interface', 'eth0', '--port', '80',
                                     '--hostname', NAME] + tls_args,
@@ -592,10 +598,15 @@ def main():
                 if code != 0:
                     raise RuntimeError('the app exited with %d after SIGTERM' % code)
         idle.close()
+        if capture and capture.problem():
+            raise RuntimeError('TCP metadata collector: ' + capture.problem())
         print(body2, end='')
         print('M1 %s ok: %s.local -> %s, uptime %d -> %d ms, ready (resolved) after %.2f s'
               % (kind, NAME, addr, up1, up2, t_resolved))
     except Exception as e:  # noqa: BLE001
+        if capture:
+            capture.stop()
+            logs.append(('TCP controls before application cleanup', capture.evidence(str(e))))
         for title, p, o in procs:
             if p.poll() is None:
                 p.terminate()
@@ -609,6 +620,8 @@ def main():
             logs.append(('dnsmasq', dns.read_log()))
         fail(str(e), logs)
     finally:
+        if capture:
+            capture.stop()
         for title, p, o in procs:
             if p.poll() is None:
                 p.terminate()
