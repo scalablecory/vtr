@@ -107,7 +107,7 @@ The display's animation is at the top of the [showcase](../../showcases/hello-we
 Retake the pictures with `tools/screenshots/screenshots.py`;
 [docs/README.md](docs/README.md) captions each and names the build.
 
-`tests/events_app.cpp` (`hello_web_events`, Linux and simulated hosts) is a test program,
+`tests/events_app.cpp` (`hello_web_events`, Linux, simulated and UEFI hosts) is a test program,
 not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited route that
 fetches, and one that throws after its await, for the host wiring hello.cpp does not
 reach. Its variant macro `HELLO_EVENTS_IPV6`, set by `examples/hello-web/CMakeLists.txt`
@@ -349,6 +349,13 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   arrival), a console line's time as it was when logged (the RTC's, marked, though NTP's
   came before the console printed it); on Linux the realtime clock's Date on both schemes,
   and `/fetch` by name over IPv4 though the name has an AAAA record.
+  `hello_web_events_qemu` (`tests/events_qemu_test.py`), on x86-64 and AArch64,
+  runs the native image with DHCP-selected DNS and a real HTTP upstream. It checks
+  the copied upstream Date body, an awaited throw logged once as 500, refusal and
+  resolver failure yielding 502 followed by recovery, `/ticks`, and repeated `/log`
+  connections closed by the client. The credentialed HTTPS listener serves too.
+  Without `web::ntp`, UEFI selects no clock and sends no Date header on either scheme;
+  Linux uses realtime. Outgoing HTTPS fetch remains covered by web and web-app only.
   `hello_web_events6_linux`, the same program built with `HELLO_EVENTS_IPV6`
   (`hello_web_events6`, Linux alone: it passes `web::ipv6`): the fetch asks AAAA through
   resolv.conf's IPv6 server and connects over IPv6, and to the A record's address when

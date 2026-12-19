@@ -251,8 +251,13 @@ line), each part's absence still proven by a footprint gate.
       `hello_web_events_twin` kills the two `request_log.hpp` mutations and
       `hello_web_events_linux` the realtime Date one (`linux/src/main.cpp`), none
       kept as survivors now.
-      - [ ] Not on UEFI (no image of it), and its fetch is plain HTTP: the HTTPS
-        fetch stays covered by `web`'s and the web-app's tests only.
+      - [x] Native UEFI `hello_web_events_qemu` on x86-64 and AArch64: leased DNS,
+        plain HTTP fetch copying the upstream Date, awaited throw logged once,
+        upstream refusal and DNS failure giving 502 then recovering, event streams
+        and incoming credentialed TLS. Without NTP, UEFI sends no Date header.
+        Three native wiring/copy mutations killed in `tests/mutations.json`.
+      - [ ] Its outgoing fetch is plain HTTP: the HTTPS fetch stays covered by
+        `web`'s and the web-app's tests only.
     - [x] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
       (new-library skill): `plan/reviews/2026-12-15-ntp.md`, repros in its `.patch`.
       - [x] NTPR-1: `ntp::pool` polls a DENY or RSTR server again once `hold_out` ends
