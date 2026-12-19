@@ -11,6 +11,12 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
+  validation-batch and upkeep-after-diagnostics audits and moved up: a read-only
+  upkeep count report by revision, with explicit units for ratcheted files,
+  individual findings, held components and proposed numbered decisions (excluding
+  the template). Reuse existing ratchet reporting where suitable; report data
+  without modifying ratchets or accepting decisions.
 - [ ] From the ordinary interoperability peers self-review (2026-12-19), repeated
   by the host HTTPS diagnostics review and moved up: a retained test-log summary
   taking preset/test names or an artifact ZIP and testcase, reporting provenance
@@ -55,12 +61,6 @@ spaces). Ticked items stay as the record.
   effective UID and executable/script, recording exit status and complete bounded
   logs without installing host services.
 
-- [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
-  validation-batch audit and moved up: a read-only upkeep count report by revision,
-  with explicit units for ratcheted files, individual findings, held components
-  and proposed numbered decisions (excluding the template). Reuse existing ratchet
-  reporting where suitable; report data without modifying ratchets or accepting
-  decisions.
 - [ ] From the validation-batch upkeep self-review (2026-12-19): include the full
   stage-log path in successful compact CI summaries, so collecting counts and
   warnings does not require guessing the stage's log location. Keep output short.

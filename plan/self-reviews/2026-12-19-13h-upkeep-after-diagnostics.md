@@ -60,3 +60,12 @@ sufficient; no instruction change or permission request blocked the audit.
 
 This self-review is text only. No builds, runtime tests, mutations or behavior fixes
 were performed; no push or worktree removal was attempted.
+
+## Lead disposition
+
+The existing read-only count-report request in plan/tools.md was promoted with
+this repeated evidence. The upkeep skill now asks for both checking and final
+verification timestamps and inspection of JSON shapes before counting. Additional
+general bounded-read and polling rules were declined: CLAUDE.md and the worker
+instructions already cover them. No new summary implementation is needed to close
+this audit; its scanner outputs remain the evidence.

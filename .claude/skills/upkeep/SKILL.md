@@ -12,8 +12,10 @@ pass, recorded as such.
 
 ## 1. Run the scans
 
-Record a start timestamp before checking and an end timestamp afterward, stating
-which work the elapsed time includes. In a fresh worktree, configure linux-gcc for
+Record a start timestamp before checking, the final scan's end, and the final
+record/commit verification's end. Report both the checking window and total elapsed
+time, stating what each includes. Inspect report/JSON field shapes before deriving
+counts, preserving each scanner's units. In a fresh worktree, configure linux-gcc for
 metadata before compliance: without its test manifest, missing-name findings are
 provisional and ctest names are not checked. This configure builds no targets.
 
