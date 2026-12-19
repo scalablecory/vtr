@@ -151,6 +151,9 @@ data 4584 unchanged, bss 952 -> 984 (+32). Clang: text 421915 -> 423851 (+1936),
 rodata 39552 -> 39824 (+272), data 3288 -> 3496 (+208), bss 817 -> 865 (+48).
 Costs include the bounded reporter, nonblocking fd_out and its line/drop formatting.
 Many function symbol names change with Reports' type; section deltas are authoritative.
+- [ ] Selected diagnostic byte regression remains open: GCC text +3904, rodata +192,
+  bss +32 bytes; Clang text +1936, rodata +272, data +208, bss +48 bytes. No existing
+  footprint budget was raised. Plaintext and ordinary HTTPS image opt-outs remain +0.
 
 First deterministic GCC execution passes: seven real-host-path cases (0.1 s), retained
 carrier (0.2 s) and throwing-hook refusal (1.2 s). The carrier checks EOF, I/O failure,
@@ -185,4 +188,51 @@ three baseline oracles with zero failures. Indices 0/1 remove throw/false report
 successful handshakes as errors. The first run killed thirteen but had an ambiguous
 entry 0; its full call anchor was corrected before the complete successful rerun with
 stable full-log oracles. Global spec check includes the staged new spec: 159 specs,
-5486 entries, zero problems. Sanitizers, remaining gates and native integration are due.
+5486 entries, zero problems. Subsequent validation is recorded below; all original
+causal obligations remain open.
+
+## Completed intermediate validation (2026-12-19)
+
+ASan+UBSan: named build eleven steps, 51.8 s; eight reason cases 0.1 s, carrier 0.2 s,
+throwing refusal 2.0 s, positive success 0.4 s, prior diagnostics 0.4 s, M1 HTTPS 20.5 s,
+hello Linux 8.9 s and mDNS conflict 9.5 s, all passed. TSan: named build 73 steps,
+25.0 s; eight reason cases 0.1 s, carrier 0.2 s and actual M1 success 0.5 s, all passed.
+
+Full gate web-host,web-app passed: lint/source/Python/spec checks; deps 103.9 s;
+hello-web GCC 24 tests 13.9 s and Clang 24 tests 9.9 s; web-app GCC 177 tests 48.1 s,
+Clang 177 tests 44.4 s and ASan 177 tests 140.8 s; web-host release 5.1 s. The longest
+build was the scoped ASan web-app component build (89 steps, 225.2 s). Reported steps
+total approximately fifteen minutes; no exact overall wall time was printed. The gate
+explicitly skipped the portable/driver link probe; standalone builds are inapplicable
+to these header-set/example compositions. No portable library source changed.
+
+- [ ] Per-test validation duration gap: m1_sim_week functionally passed but exceeded
+  the standing one-minute objective under ASan (96.63 s). Existing terminal gate logs
+  show GCC 22.22 s and Clang 9.30 s for that same case. Paths are
+  build/logs/linux-gcc-gate-web-app.log, build/logs/linux-clang-gate-web-app.log and
+  build/logs/linux-asan-gate-web-app.log. The 140.8 s figure is the complete ASan batch,
+  not this case. These are functional test durations in their existing batches, not
+  isolated measurements or evidence of a regression. No workload, timeout, threshold
+  or concurrency was changed; lead will assign the duration followup separately.
+
+Actual native callers passed after host validation, each with a separately inspected
+named-target plan: kvm-x86_64-1core built hello_web and web_app_uefi_test in 129 steps,
+39.1 s, then hello_web_qemu 16.1 s and m1_uefi 21.9 s. Ordinary kvm-x86_64 built seven
+steps in 11.5 s, then hello 17.2 s and M1 22.2 s. qemu-aarch64 built seven steps in
+12.2 s, then hello 20.9 s and M1 26.9 s. All passed. The added Linux reporter is not
+selected in those native callers. No MCU web-host caller exists in this composition;
+unrelated MCU/library probes were not repeated.
+
+Additional unselected ordinary HTTPS Linux GCC footprint confirmation passed: text
+745241, rodata 102880, data 13584 and bss 16272 bytes, each unchanged from current main;
+2829 identical symbol names, zero differences. Existing mutation selections close as
+M1 composition branch 0/43, hello composition branch 0/384, prior diagnostic spec
+--since main zero entries; the new reason spec --since main indices 0-13 all killed.
+No library mutation source changed, no matrix or cited shared-header source changed,
+and no tests were renamed or removed. No broad scanner or held invocation was run.
+
+Reuse: the fixture uses this composition's test_credentials.hpp and credentials_check.hpp
+helpers and the established log-linux output API; its fixed-clock value was adapted from
+the TLS example. No certificate/key data or crypto implementation was copied into the
+new source. No new decision record, registry entry or upkeep closure. Generated PLAN.md
+and phase evidence remain lead-owned for the final no-jobs handoff.
