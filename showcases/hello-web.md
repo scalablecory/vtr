@@ -421,7 +421,7 @@ grouped by role, then its data, its tables and its headers:
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **337,408 bytes**.
 
-These figures were measured on 2026-12-18 by `tools/readme_image.py`, from the symbol
+These figures were measured on 2026-12-19 by `tools/readme_image.py`, from the symbol
 table of the kvm-x86_64 build (Clang 20), with every option above selected.
 <!-- end generated -->
 
