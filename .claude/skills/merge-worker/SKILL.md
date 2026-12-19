@@ -56,6 +56,8 @@ another anchor.
   (for a review backlog item, the area note's finding and table, and the exact sections
   the worker owns). A brief fixing review findings takes one or two reports per worker,
   and names the existing tests that assert the behaviour a finding changes.
+- For missing template-branch coverage, inspect existing expected-survivor mutation
+  entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not
   only cited.
 - A mechanism the brief prescribes (a link option on a target, a hook site) comes with
@@ -148,6 +150,8 @@ for them retaken against the current base.
   linux-gcc), never an ad hoc "under a minute at load N": a worker cannot hold a load.
 - A brief asking for `ci.sh build-test` on both linux-gcc and linux-clang budgets about
   45 minutes of the machine.
+- A brief evaluating a mutation-time estimate asks for the actual elapsed time and
+  rebuilt targets before proposing an estimator change.
 
 **Kinds of work.**
 - An allocator or pool brief points at the HAL README's memory and DMA paragraphs
