@@ -53,6 +53,9 @@ usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] [--app-sources SOURCE...
                       [--source-root DIR]
          (writes the table; prints its counts and size; exit 1 when it is over N bytes, the
          size gate an image's footprint test holds it to)
+       trace_names.py IMAGE.elf --check-size --max-bytes N [--app-sources SOURCE...]
+                      [--source-root DIR]
+         (same generation and cap, entirely in memory; OUT is forbidden and N required)
        trace_names.py --append PROGRAM [--app-sources SOURCE...] [--source-root DIR]
          (appends the table to PROGRAM, replacing one appended before)
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
@@ -438,19 +441,27 @@ def main(argv):
         return append_to(argv[2:])
     parser = argparse.ArgumentParser(prog='trace_names.py')
     parser.add_argument('image')
-    parser.add_argument('out')
+    parser.add_argument('out', nargs='?')
+    parser.add_argument('--check-size', action='store_true',
+                        help='generate in memory only; requires --max-bytes and forbids OUT')
     parser.add_argument('--max-bytes', type=int)
     parser.add_argument('--app-sources', nargs='+', default=[])
     parser.add_argument('--source-root')
     args = parser.parse_args(argv[1:])
+    if args.check_size:
+        if args.out is not None or args.max_bytes is None:
+            parser.error('--check-size requires --max-bytes and forbids OUT')
+    elif args.out is None:
+        parser.error('OUT is required unless --check-size is used')
     with open(args.image, 'rb') as f:
         elf = f.read()
     try:
         out = table(elf, args.image, args.app_sources, args.source_root)
     except (Unreadable, Unclassable) as e:
         sys.exit('trace_names: %s: %s' % (args.image, e))
-    with open(args.out, 'wb') as f:
-        f.write(out)
+    if not args.check_size:
+        with open(args.out, 'wb') as f:
+            f.write(out)
     _, _, _, _, _, functions, types, names = struct.unpack_from('<4sHBBIIII', out)
     print('trace_names: %d functions, %d types, %d names, %d bytes' %
           (functions, types, names, len(out)))

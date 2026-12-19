@@ -2073,3 +2073,16 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
   accounting stable; retain the 64 KiB size cap, changed-output replacement and
   invalidation when the image or generator changes. Prove a pass followed by a
   current status, without repeatedly rerunning an unchanged test.
+  - [x] Remove the size gate's generated output from its command: `--check-size`
+    generates the same table in memory, requires a cap and rejects OUT. Normal
+    output generation and append remain unchanged. Tiny compiled ELF fixtures run
+    the production CMake command through real CLI I/O and `test_units`: first and
+    unchanged passes preserve currentness; changed ELF and generator each invalidate
+    before a pass and remain current afterward. Exact-cap succeeds, over-cap and
+    malformed ELF fail; incompatible CLI arguments fail with usage errors.
+    The real CI pool/ledger adapter records the stable passing fingerprint and
+    refuses to record malformed or oversized generation as passed. Mutation proof
+    includes the original caller defect, a lost cap, exact-cap rejection and lost
+    ELF invalidation (`tools/tests/trace_names_mutations.json`).
+  - [ ] Lead: verify actual outer pass followed by status current after merge;
+    worker fixtures do not claim the main KVM ledger is current.
