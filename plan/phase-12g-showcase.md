@@ -846,6 +846,9 @@ line), each part's absence still proven by a footprint gate.
             - [ ] The text-grid README's Benchmarks still give the whole repaint only:
                   add the longest pass per framebuffer size, taken on a quiet machine
                   under the `measure` skill (the numbers above were at load 7).
+              - [ ] Measure `text_grid_bench --paint-passes` under the quiet-machine
+                    lock: maximum observed individual passes at 800x600, 1024x768,
+                    1920x1080, 2560x1440 and 3840x2160, with initial painting separate.
           - [x] TG-2: no host calls `set_utc_offset` on the console or the display
                 sink, so lines show uptime after NTP has set the clock: call it on the
                 first adjustment, or drop the promise from `log_sink.hpp` and

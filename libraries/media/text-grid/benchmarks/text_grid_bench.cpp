@@ -65,4 +65,13 @@ BENCHMARK("text_grid: the alternative, memmove 47 rows of pixels up one (RAM)", 
   }
 }
 
-VTR_BENCH_MAIN
+// Individual pass sampling has its own clock intervals, rather than ns/op averages.
+int measure_paint_passes(bool quick);
+
+int main(int argc, char** argv) {
+  if (argc == 2 && std::strcmp(argv[1], "--paint-passes") == 0)
+    return measure_paint_passes(false);
+  if (argc == 2 && std::strcmp(argv[1], "--paint-passes-quick") == 0)
+    return measure_paint_passes(true);
+  return vtr::bench::main(argc, argv);
+}

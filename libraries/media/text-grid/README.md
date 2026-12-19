@@ -75,6 +75,7 @@ Footprint gate: `text-grid_footprint`.
 - `src/grid.cpp`: the status line, log rows, wrapping and the ring.
 - `src/paint.cpp`: drawing dirty rows, one loop per pixel size.
 - `src/log_sink.cpp`: a record's line, part by part in its colours.
+- `benchmarks/paint_passes.cpp`: individual paint-pass sampling and completion checks.
 
 ## Ownership, cancellation, allocation
 
@@ -172,5 +173,13 @@ measurement lock at a 1-minute load of 0.92 to 1.06, `tools/bench/collect.py --r
 text_grid_bench`, fastest median of five: writing a 74-character line 0.82 µs; painting
 one row 27.0 µs; a line that scrolls plus the full repaint 1.26 ms (1.6 ns a pixel); the
 rejected alternative, moving 47 pixel rows up in RAM, 0.19 ms, a read of 3 MiB that on a
-write-combining framebuffer runs at uncached read speed instead. The longest single paint
-pass per framebuffer size has no benchmark case yet.
+write-combining framebuffer runs at uncached read speed instead.
+
+`text_grid_bench --paint-passes` times each individual `paint_pass` with
+`steady_clock`, excluding allocation, log writes and output. It reports the maximum
+observed interval across twenty scroll repaints per size, and separately across one
+initial paint (background and blank cells). These are sampled maxima, rather than
+the harness's aggregate ns/op medians or an upper bound. Clock-call overhead and any
+preemption are included. The framebuffer is ordinary write-back RAM; real device
+memory and QEMU stores may cost more. `--paint-passes-quick` checks one scroll
+repaint at each size, with completion and pass bounds checked on every paint.
