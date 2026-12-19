@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/dns/testing/server.hpp>
@@ -23,6 +24,7 @@
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/live_log.hpp>
+#include <vtr/web_host/application.hpp>
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/x509/certificate.hpp>
 
@@ -38,6 +40,9 @@ using std::string_view_literals::operator""sv;
 namespace {
 
 constexpr std::string_view upstream_date = "Mon, 14 Dec 2026 12:00:00 GMT";
+
+std::string_view plain_selection() { return "plain"; }
+std::string_view fetch_selection(web::fetcher&) { return "fetch"; }
 
 // One upstream connection: the request read to its blank line, then a 200 with a Date
 // field and no body; then the connection held until the client closes it.
@@ -162,6 +167,18 @@ struct twin {
 };
 
 } // namespace
+
+TEST_CASE("hello-web events twin: the application names a fetcher only when a route binds it") {
+  using bare_api = web::routes<web::get<"/", plain_selection>>;
+  using selected_api = web::routes<web::get<"/", fetch_selection>>;
+  using bare = web_host::application<bare_api, web::fetcher, web_host::no_clock, web_host::no_view>;
+  using selected =
+      web_host::application<selected_api, web::fetcher, web_host::no_clock, web_host::no_view>;
+  CHECK((std::is_same_v<typename bare::fetcher_type, web_host::no_fetcher>));
+  CHECK(!bare::fetches);
+  CHECK((std::is_same_v<typename selected::fetcher_type, web::fetcher>));
+  CHECK(selected::fetches);
+}
 
 TEST_CASE("hello-web events twin: an awaited route's answer is logged once, with its status") {
   twin t;

@@ -466,7 +466,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   if constexpr (named)
     names.watch_names(&Server::named, &server);
   parts_type parts(ring, ex, V6);
-  fetcher* fetch = nullptr;
+  typename application_type::fetcher_type* fetch = nullptr;
   if constexpr (application_type::fetches)
     fetch = &parts.fetch;
   ntp_type time(ring, ex, options);

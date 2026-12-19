@@ -81,7 +81,8 @@ public:
 private:
   // The fetcher, its answers reported to the set's event log when it has one.
   template <class Services>
-  static fetcher* fetcher_of(machine& running, Services& set) noexcept {
+  static typename application_type::fetcher_type* fetcher_of(machine& running,
+                                                             Services& set) noexcept {
     if constexpr (!application_type::fetches) {
       (void)running;
       (void)set;
