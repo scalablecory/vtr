@@ -482,12 +482,20 @@ def check_fail(addr, error_page):
     for path, parts in PAGE_PARTS.items():
         c = http.client.HTTPConnection(addr, 80, timeout=20)
         try:
+            c.connect()
+            connected = c.sock
+            # Reusing HTTPConnection alone allows a transparent reconnect after a 500.
+            c.auto_open = False
             c.request('GET', path, headers={'Host': 'vtr.local'})
             r = c.getresponse()
             status, body = r.status, r.read().decode('utf-8', 'replace')
+            if c.sock is not connected:
+                return 'GET %s: closed its connection after the 500' % path
             c.request('GET', '/items/0', headers={'Host': 'vtr.local'})
             r = c.getresponse()
             after = r.status, r.read().decode('utf-8', 'replace')
+            if c.sock is not connected:
+                return 'GET /items/0 after %s: changed its connection' % path
         except (OSError, http.client.HTTPException) as e:
             return 'GET %s, then /items/0 on its connection: %s' % (path, e)
         finally:
