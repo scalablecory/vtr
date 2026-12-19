@@ -2011,3 +2011,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     worker checks do not establish the full stage's result. Run
     `tools/ci.sh outer --only linux-clang,tidy` to refresh compiler contract coverage
     before tidy; `--only tidy` fails when that ledger is absent or stale.
+    The 2026-12-19 full run passed Clang but crashed after analysis: `stage_tidy`
+    accessed `.note` on `pool_run`'s tuple. Repair the result conversion and prove
+    the nonempty success, failed-analysis, deadline and unchanged result paths;
+    the saved unit ledger alone does not establish a complete stage pass.
