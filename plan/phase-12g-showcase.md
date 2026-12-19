@@ -1998,13 +1998,28 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 ## M5 validation
 
-- [ ] Diagnose the Linux events scenario's intermittent post-limit 503
+- [x] Diagnose the Linux events scenario's intermittent post-limit 503
   (2026-12-19): local outer GCC ran 1130 tests, 1127 passed, two known skips;
   `hello_web_events_linux` failed in 1.23 s. After holding six plain connections,
   checking the next is refused and HTTPS still serves, closing the held sockets
   is immediately followed by `/fetch`; it received `(503, '')`. Preserve the
   connection-limit requirement and establish deterministic lifecycle evidence
   before a fix; do not add an arbitrary sleep or treat a passing rerun as proof.
+  - The HTTPS composition's `accept_plain` checks `connection_budget::admit`;
+    `run_plain` releases only after its awaited HTTP coroutine ends. Closing the
+    six client sockets queues EOF, without ordering that release before the next
+    accept. This is expected asynchronous cleanup, not a runtime admission defect.
+    `test_events_linux_admission.py` deterministically reproduces the old immediate
+    fetch's 503 with cleanup held pending. It verifies bounded admission observation,
+    permanent refusal with a fake clock, unexpected replies and closing greetings.
+    The successful greeting keeps its admitted socket for the single real fetch,
+    with automatic reconnection disabled and identity checked. Fetch status, Date,
+    upstream family/count, DNS and shutdown assertions remain independent.
+    Eight focused fixture cases pass; all six harness mutants and the existing
+    HTTPS-budget mutant are killed. Named IPv4/IPv6 events tests pass on both
+    GCC and Clang (1.1/1.7 s each). Worker `ci.sh deps` stopped in 2 s only on the
+    generated PLAN.md left-list becoming stale from this tick; lead regeneration
+    and outer validation remain required.
 - [ ] Repair the remaining cold GitHub GCC prerequisites and failures
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
   ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded
