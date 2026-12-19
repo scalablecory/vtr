@@ -124,7 +124,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   targets. Compile and test the first unit before writing the second. Never run
   `tools/ci.sh outer` or `last-line`: the lead runs them on main.
 - Before the first named script-test run, configure its metadata and inspect
-  `check.py test --plan`. Resolve an unlabelled default-target fallback before
+  `check.py test --plan` in a separate tool invocation before launching execution.
+  Resolve an unlabelled default-target fallback before
   launching it; a named test alone does not guarantee a narrow build.
   Use `build-target:TARGET` for a consumed binary and `build-nothing` when the
   script needs no compiled artifact.
@@ -203,6 +204,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Plan and records
 
+- When requesting a lead-owned generated-file update in your worktree, finish
+  active jobs first and start no new job until the lead acknowledges the handoff.
 - Replace superseded current-status evidence in place. If retaining chronological
   history, label it as superseded and identify the current observation; do not leave
   contradictory artifact, tool-version or validation claims as current facts.

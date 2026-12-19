@@ -61,3 +61,12 @@ I applied it late. No new repository restriction follows from these mistakes.
   current baselines, and the no-live-jobs handoff for generated indexes.
 
 Tests, builds and mutations for this review: none, text only.
+
+## Lead disposition
+
+Existing fallback and runtime-selection tool requests were promoted and extended;
+a separate link-policy command was declined in favor of the existing report request.
+The worker brief now requires a separate plan-inspection invocation and an acknowledged
+pause for lead-owned generation. No extra guard/copy rule was added: current CMake
+and mirrored-copy instructions already cover those obligations. Baseline provenance
+requirements already exist in the merge-worker brief and remain applicable.

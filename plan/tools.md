@@ -11,6 +11,18 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the 12d HTTPS-on-host self-review (2026-12-14), repeated after the
+  cold-prerequisite, M5 trace-lifetime and no-GC probe reviews (2026-12-19), moved
+  up: `check.py test` identifies unlabelled script tests and their whole-tree
+  fallback before compiling, requiring explicit opt-in for that fallback or a
+  named-only mode. The existing `--plan` exposes it; the no-GC task interrupted
+  one accidental broad attempt despite that warning.
+- [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by the no-GC
+  probe review and moved up: a runtime/link-selection report taking preset,
+  target/binary/map paths and expected capacity, showing actual generated option
+  order and final GC selection, whole-archive ranges, wrap providers, archives,
+  retained members, capacity symbols and sections. Extend this report rather than
+  add a separate link-policy command. Symbol presence alone does not prove coverage.
 - [ ] From the capacity-contract owner self-review (2026-12-19): make
   `check.py test --plan` establish CTest metadata freshness or explicitly report
   stale registration before listing prerequisites. After the registration moved,
@@ -28,20 +40,11 @@ spaces). Ticked items stay as the record.
   taking preset/test names or an artifact ZIP and testcase, reporting provenance
   (explicit run and revision), assertion totals, skips, timings, bounded failure
   output and selected counters from complete logs without rerunning tests.
-- [ ] From the 12d HTTPS-on-host self-review (2026-12-14), repeated after the
-  cold-prerequisite and M5 trace-lifetime reviews (2026-12-19), moved up:
-  `check.py test` identifies unlabelled script tests and their whole-tree fallback
-  before compiling, requiring explicit opt-in for that fallback. The existing
-  `--plan` already exposes it; T2 caught a 156-step M1 fallback before launching it.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19): compare required
   since-main mutation indices with completed per-entry results and report missing
   coverage before closeout. Retain expected survivors and distinguish unchecked
   script/native compiler oracles from invalid mutations. Branch-only development
   results must not masquerade as the full affected selection.
-- [ ] From the M5 trace-lifetime self-review (2026-12-19): a runtime-selection
-  report taking preset/binary/map paths and expected capacity, showing actual link
-  graph archives, retained members, capacity symbols, sections and effective GC
-  mode. Symbol presence alone does not prove whole-archive coverage.
 - [ ] From the 12g (e) IPv6/mDNS self-review (2026-12-15), repeated by the M5
   trace-lifetime review (2026-12-19), moved up: replace mutation estimate build/boot
   constants (30 s host, 120 s image) with measured per-preset baseline/build/mutant
