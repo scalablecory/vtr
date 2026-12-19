@@ -304,3 +304,58 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-14 | 08e09f0f | 0 / 16+16 | 0 / 298, 292, 693, 81 | 53%, 51%, 26% | 0 | 0 failures, 53 of 93 proposed | 0; 1322 / 28 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 1 (phase 12's P12S-36, an accepted untestable defence) | 10 listed, 3 with worktrees | 26 / 83 of 100 |
 | 2026-12-17 | 3d3b7f14 | 0 / 11+17 | 0 / 295, 291, 726, 62 | 58%, 53%, 31% | 0 (in the push chain) | 0 failures, 59 of 103 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 23 `partial:`/`untested` lines in open phases, not classified under ticks this pass (carried over) | 3 listed in the tail, 1 with a worktree | 11 / 82 of 86 |
+| 2026-12-19 | a3f3eebe | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 |
+
+### 2026-12-19 pass notes and carry
+
+Fresh audit after the M5 worker batch; checking stayed within the twenty-minute
+budget: worktree creation at 09:16:43 UTC through final scan completion at
+09:20:54 UTC bounds the checking window at 4 min 11 s (includes setup and recording,
+not a stopwatch of scanner CPU time). Dependency checks passed in 155 s; release
+passed in 26 s. No source change or ratchet widening. Size checked 1,860 files;
+source lint checked 2,019 inputs. No fixed ratchet entries were reported, so no prune
+was needed.
+The remaining lint counts are header-comment 1, header-bodies 20, stranded-comment 0,
+out-name 22, heavy-include 2, value-call 8 and await-operand 9. Coverage's full `all`
+row is types 1610/2706, functions 2446/4576, one-line 1104/3433.
+
+The fresh worktree was configured with linux-gcc for metadata only. Before that,
+compliance reported 21 missing names and explicitly warned that ctest names were not
+checked; after configure, `compliance.py check` passed. These were not matrix defects.
+Release passed; decisions and their index agree on three proposed records (0053,
+0054, 0082). `adhoc.py list` reports historical merged documents with open-item counts,
+not ten active branches. No branch or worktree was deleted.
+
+The partial/untested lookup found 22 lines: 11 in 13f, six in 11, three in 13h,
+one in 13 and one in 13c. The substantive partial mechanisms remain under unticked
+items. The one `untested` child below a ticked ancestor is already open under 13h's
+C1/C2: path-scoped instruction loading. The other 13h matches describe future check
+behaviour and exit criteria, rather than implementation claims. No scope was moved.
+
+Outer status was read in the main checkout, `/home/cory/src/vtr`, at a3f3eebe:
+six stages had work left: format 5 units, linux-gcc 1130 units, tidy 807 units,
+linux-tsan/linux-fma/kvm-x86_64 builds out of date. linux-clang was done; regenerate,
+deps and compliance always run. This snapshot does not replace the lead's ongoing
+validation or claim that an unfinished stage passed. The audit worktree's unbuilt
+status was not used as main's progress.
+
+- [ ] Carry the existing size exceptions and Code structure extractions to a pass
+      with time for each component's inner and footprint checks; this audit performs
+      no partial extraction. Existing release and comment backlogs remain ratcheted.
+- [ ] Dependency self-tests emitted unclosed-file `ResourceWarning`s at
+      `tools/check.py:1035`, `tools/tests/test_decisions.py:165` and
+      `tools/interim.py:85`. Fix the file lifetimes with their tool tests in a
+      separate tool item; the warnings do not change the audit's check outcomes.
+- [ ] Carry the existing 13h C7 note claiming none of the skills has run: the upkeep
+      part is stale (the trend table records three passes); the board-skill portion
+      still needs its own evidence. Split or correct it in the owning phase without
+      treating upkeep as evidence for board validation.
+- [ ] Leave proposed decisions 0053, 0054 and 0082 for the owner; this pass neither
+      accepts them nor changes protocol deviation rows. Existing live worktrees and
+      the two prunable worktree registrations remain untouched; deletion needs the
+      owner's authorization.
+
+No unimplemented clone/uncalled-API scans were approximated. No image build, test,
+QEMU run or mutation was needed for this text-only audit. Generated indexes and
+finished-phase placement were checked by the dependency/document checks; no
+regeneration repair was indicated.
