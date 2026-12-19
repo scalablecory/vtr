@@ -572,7 +572,8 @@ def boot(lab, args, plain, tmp, shell):
             out, args, plain, addr, secure)
         timing = {'boot_to_first_request_s': first_request - boot_started,
                   'boot_to_first_response_s': first_response - boot_started,
-                  'boot_to_ensemble_ready_s': time.monotonic() - boot_started}
+                  'boot_to_ensemble_ready_s':
+                      time.monotonic() - boot_started if args.live_ntp or args.lan_tap else None}
         print('screenshots: timeline %s' % json.dumps(timing), flush=True)
         ppm = os.path.join(tmp, 'screen.ppm')
         for _ in range(10):
@@ -779,6 +780,9 @@ def main(argv=None):
     load = '%s and %.2f at the end' % (os.environ[LOAD_ENV], perf_lock.load())
     text = captions(SHOTS, os.environ['VTR_SHOTS_BUILD'], args.display, args.page_width, day,
                     sizes, load)
+    text += ('\nCapture timing: [capture-timing.json](capture-timing.json) records '
+             'real boot-to-first-request and response seconds; ensemble readiness '
+             'is null outside live modes. These are separate from GIF playback times.\n')
     if args.live_ntp or args.lan_tap:
         mode = ('the real LAN through a preconfigured TAP (DHCP, DNS, mDNS and NTP)'
                 if args.lan_tap else
