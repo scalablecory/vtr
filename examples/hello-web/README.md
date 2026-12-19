@@ -243,6 +243,10 @@ resolver uses unicast DNS even for `.local` names.
 
 ## Verification
 
+- `hello_web_twin` (`sim/twin_ntp4.cpp`, 1 case): an IPv4-only NTP composition waits
+  for its lease without polling, synchronizes through its DNS server, and follows
+  lease loss and a replacement DNS server. The mutation spec is
+  `tests/mutations.json`.
 - `hello_web_twin` (`sim/twin_test.cpp`): hello.cpp on the simulated host with a scripted
   DNS server answering pool.ntp.org four addresses at a time, rotated, and simulated NTP
   servers (`sim/ntp_servers.hpp`, ntp's own server): the routes; `/` the dashboard for a
