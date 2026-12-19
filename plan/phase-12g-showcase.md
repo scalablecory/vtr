@@ -2081,6 +2081,9 @@ An unqualified full-tier pass remains unproven while required invocations are he
     simultaneous actual nginx starts on distinct ports for both compiler variants;
     every client retained all 60 request/response assertions and exit 0. Eight
     lifecycle mutants in `http`'s `tests/mutations.json` were killed; deps passed in 97 s.
+    Lead dependencies passed in 96 s after merge; both pipeline variants and the
+    seven fixtures passed again on main with actual nginx on GCC and Clang.
+    The pure-Python fixture test is explicitly `build-nothing`.
   - [x] Extracted NTPsec colocates a relative library link beside its wrapper and
     verifies the import. Ubuntu 24.04 packages `1.2.2+dfsg1-4build2` search there
     before an installed absolute multiarch path; an owned Ubuntu container ran

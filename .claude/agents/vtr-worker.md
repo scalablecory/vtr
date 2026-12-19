@@ -123,6 +123,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Before the first named script-test run, configure its metadata and inspect
   `check.py test --plan`. Resolve an unlabelled default-target fallback before
   launching it; a named test alone does not guarantee a narrow build.
+  Use `build-target:TARGET` for a consumed binary and `build-nothing` when the
+  script needs no compiled artifact.
 - Build a changed header template on linux-gcc and linux-clang both at its first build:
   their warnings differ. A header every build includes is also built on a 32-bit preset
   (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first

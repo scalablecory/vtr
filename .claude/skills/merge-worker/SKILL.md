@@ -100,7 +100,9 @@ verify imports using the interpreter actually selected for that test. Distinguis
 package versions and runner inventories from the executable actually selected
 by PATH; record its path and full version in a reproduction. Use the verified
 inventory to choose an explicitly versioned external probe, without changing
-production installer policy just to make a fixture pass. A diagnostics carrier
+production installer policy just to make a fixture pass. For an external peer's
+startup failure, record effective UID and writable state paths with its executable
+and package identity, matching the failing environment's privileges. A diagnostics carrier
 must have an available retrieval interface for the complete payload; distinguish
 that API contract from an observed upload and download on a real run. A footprint
 check of a program without a feature names one that links the code it changes (`nm`

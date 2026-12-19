@@ -15,11 +15,14 @@ spaces). Ticked items stay as the record.
   cold-prerequisite review (2026-12-19) and moved up: `check.py test` identifies
   unlabelled script tests and their whole-tree fallback before compiling, requiring
   explicit opt-in for that fallback. The existing `--plan` already exposes it.
-- [ ] From the cold-prerequisite self-review (2026-12-19): a bounded package
+- [ ] From the cold-prerequisite self-review (2026-12-19), repeated by the nginx
+  startup review: a bounded package
   extraction evidence helper taking an image digest, package names and output
   directory, recording package versions, extraction paths and loader dependencies
   under the caller's UID. Preserve ownership and distinguish container evidence
-  from the development host's installed packages.
+  from the development host's installed packages. A peer-startup mode takes the
+  effective UID and executable/script, recording exit status and complete bounded
+  logs without installing host services.
 
 - [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
   validation-batch audit and moved up: a read-only upkeep count report by revision,
