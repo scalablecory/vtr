@@ -198,7 +198,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `--spec PATH --check`; the no-argument spec scan sees tracked files only.
 - Failure-reporting changes also test a successful operation and reject false reports.
   Assert metadata values and origin through the actual retention path, not only the
-  isolated emitter.
+  isolated emitter. Cover each supported data form there (for example IPv4 and IPv6);
+  checking collector arguments alone does not prove that its output is retained.
 - When you change a library's behaviour, also rerun the composition twins and host tests
   that observe it.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale

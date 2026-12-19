@@ -23,6 +23,13 @@ spaces). Ticked items stay as the record.
   order and final GC selection, whole-archive ranges, wrap providers, archives,
   retained members, capacity symbols and sections. Extend this report rather than
   add a separate link-policy command. Symbol presence alone does not prove coverage.
+- [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by the TCP metadata
+  review and moved up: compare required per-spec mutation selections with completed
+  entry results and report missing coverage before closeout. Record the selection mode
+  and documented composition scope, retain expected survivors, and separate compile-pass
+  coverage, compile-unchecked inputs and invalid mutants from actual oracle verdicts.
+  Label historical/superseded results; branch-only
+  development results must not masquerade as the full affected selection.
 - [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
   validation-batch, upkeep-after-diagnostics and upkeep-after-reasons audits and moved
   up: a read-only upkeep count report by revision, with explicit units for ratcheted
@@ -42,11 +49,6 @@ spaces). Ticked items stay as the record.
   an old image label remained until a named build.ninja refresh; the subsequent
   plan correctly selected only the stress archive. Preserve the mode's promise
   to build and run no test targets.
-- [ ] From the M5 trace-lifetime self-review (2026-12-19): compare required
-  since-main mutation indices with completed per-entry results and report missing
-  coverage before closeout. Retain expected survivors and distinguish unchecked
-  script/native compiler oracles from invalid mutations. Branch-only development
-  results must not masquerade as the full affected selection.
 - [ ] From the 12g (e) IPv6/mDNS self-review (2026-12-15), repeated by the M5
   trace-lifetime review (2026-12-19), moved up: replace mutation estimate build/boot
   constants (30 s host, 120 s image) with measured per-preset baseline/build/mutant

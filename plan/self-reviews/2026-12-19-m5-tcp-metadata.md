@@ -129,3 +129,21 @@ failures and unmet causal objectives must retain their separate labels.
 
 Review work: text only. No builds, tests, mutations, scans, code fixes or pushes were
 performed for this review.
+
+## Lead disposition (2026-12-19)
+
+Extended the existing failure-reporting instruction with supported data forms and
+actual retention proof, including IPv4/IPv6. Promoted the existing mutation-ledger
+request with per-spec selection modes, compile coverage versus oracle verdicts, and
+historical/final labels. Existing log-summary and measured-estimate requests remain;
+no duplicate command was added or claimed implemented.
+
+Declined another preflight rule: the current separate plan-inspection instruction
+already covers selected script oracles and their automatic mutation baselines. The late
+inspection remains an execution-order mistake, with no retroactive exemption. Finishing
+the fixture case inventory before costly closeout checks is the application of existing
+quality requirements, not an additional global gate.
+
+The next investigation step is actual CI primary-flow evidence. No cause, retry,
+assertion relaxation, budget waiver or task deferral was accepted; the original three
+obligations, worktree and baseline remain open and preserved.
