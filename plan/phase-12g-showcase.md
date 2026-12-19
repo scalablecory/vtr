@@ -2091,3 +2091,13 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     current. Post-review dependencies also passed in 111 s. The native events
     coverage is included in this outer run; its separate postmerge AArch64 run
     passed in 17.0 s.
+- [ ] Prepare Tidy's prerequisites in the cold GitHub checks job (2026-12-19):
+  `.github/workflows/ci.yml` runs only format, regenerate, deps, compliance and
+  tidy in that job; it restores only ccache, and `setup-github.sh` there installs
+  only host tools. The native compile databases are absent, and Clang's separate
+  job cannot supply this job's current compiler-contract ledger. Install the
+  required toolchains and prepare metadata and compiler-contract evidence in the
+  same job before Tidy. Preserve profile coverage and missing/stale-contract
+  failures; do not transfer a ledger from a different checkout or build every
+  native tree merely for metadata. Prove the cold-job command sequence and
+  dependency ordering with fixtures before calling this integration complete.
