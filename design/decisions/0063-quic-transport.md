@@ -3,7 +3,8 @@
 - Status: auto-accepted (decided by Claude under the owner's 2026-12-09 delegation; implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 11
-- Governs: `libraries/net/quic/`
+- Governs: `libraries/net/quic/`, `tools/interop/fetch-ordinary.sh`,
+  `tools/interop/aioquic-requirements.txt`
 
 ## Context
 Phase 11 asks for `quic` (RFC 9000 transport, RFC 9001 TLS mapping, RFC 9002 recovery and
@@ -147,6 +148,12 @@ A in each case.
   `tcp` exposes a separable CUBIC, or when an endpoint must hold thousands of connections.
 
 ## Evidence
+- CI uses CPython 3.12 on Ubuntu 24.04 x86-64 with aioquic 1.9.3, matching the
+  existing supported development environment. `tools/interop/aioquic-requirements.txt`
+  locks all ten transitive packages to binary wheel SHA-256 identities verified against
+  each version's primary PyPI JSON metadata on 2026-12-19. The installer recreates an
+  isolated venv, requires wheel hashes, checks dependencies and prints the imported
+  aioquic origin. These are development test inputs, never runtime dependencies.
 - RFC 9000, 9001, 9002, 8999 (rfc-editor.org text, read 2026-12-11).
 - `tcp.hpp`'s build switches (VTR_TCP_CUBIC) and `tcp.cpp`'s congestion code, read
   2026-12-11.

@@ -1,0 +1,10 @@
+[
+  {"file": "tools/interop/fetch-ordinary.sh", "from": "echo \"$features\" | grep -w HTTP2 >/dev/null", "to": ":", "why": "Reject shadowing PATH curl without HTTP2 before artifact download", "cmd": "python3 -m unittest -q tools.tests.test_ordinary_peers"},
+  {"file": "tools/interop/fetch-ordinary.sh", "from": "features=$(\"$curl\" --version)", "to": "features=$(/usr/bin/curl --version)", "why": "Check the same PATH executable that interoperability tests select", "cmd": "python3 -m unittest -q tools.tests.test_ordinary_peers"},
+  {"file": "tools/interop/fetch-ordinary.sh", "from": "--require-hashes", "to": "", "why": "Every wheel must be checked against the committed hash lock", "cmd": "python3 -m unittest -q tools.tests.test_ordinary_peers"},
+  {"file": "tools/ci/setup-github.sh", "from": "  sh tools/interop/fetch-ordinary.sh", "to": "  :", "why": "Selected ordinary profile must execute and propagate installer failure", "cmd": "python3 -m unittest -q tools.tests.test_cold_prereqs"},
+  {"file": "tools/interop/fetch-ordinary.sh", "from": "  | sha256sum -c -\ntar", "to": "  | cat >/dev/null\ntar", "why": "Reject incorrect archive before extraction", "cmd": "python3 -m unittest -q tools.tests.test_ordinary_peers"},
+  {"file": "tools/interop/fetch-ordinary.sh", "from": "  | sha256sum -c -\ndest", "to": "  | cat >/dev/null\ndest", "why": "Reject incorrect executable identity", "cmd": "python3 -m unittest -q tools.tests.test_ordinary_peers"},
+  {"file": "tools/interop/fetch-ordinary.sh", "from": "assert aioquic.__version__ == \"1.9.3\"", "to": "assert True", "why": "Actual import probe rejects an incompatible installed peer", "cmd": "python3 -m unittest -q tools.tests.test_ordinary_peers"},
+  {"file": ".github/workflows/ci.yml", "from": "${{ matrix.stage == 'linux-gcc' && '--ordinary' || '' }}", "to": "", "why": "GCC full test job selects ordinary peers", "cmd": "python3 -m unittest -q tools.tests.test_github_kvm"}
+]

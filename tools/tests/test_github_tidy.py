@@ -68,7 +68,7 @@ class ColdChecks(unittest.TestCase):
                 + ('exit 1\n' if fail == 'contracts' else '') +
                 'cmake --preset linux-clang >/dev/null\npwd > contracts\n;;\n'
                 '*)\ntouch tidy-attempted\n'
-                'test "$(cat installed)" = "--peers --cross"\n'
+                'test "$(cat installed)" = "--peers --cross --ordinary"\n'
                 'test "$(cat contracts)" = "$PWD"\n'
                 + ''.join('test -f build/' + p + '/compile_commands.json\n' for p in profiles)
                 + 'touch tidy-ran\n;;\nesac\n')

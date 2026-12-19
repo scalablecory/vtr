@@ -27,7 +27,7 @@ jobs:
         with:
           path: ~/.local/opt/qemu-11.1.4
           key: qemu-11.1.4-${{ hashFiles('tools/qemu/build-qemu.sh') }}
-      - run: tools/ci/setup-github.sh --peers ${{ matrix.stage == 'kvm-x86_64' && '--qemu11' || '' }}
+      - run: tools/ci/setup-github.sh --peers ${{ matrix.stage == 'linux-gcc' && '--ordinary' || '' }} ${{ matrix.stage == 'kvm-x86_64' && '--qemu11' || '' }}
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -51,7 +51,7 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
-      - run: tools/ci/setup-github.sh --peers --cross
+      - run: tools/ci/setup-github.sh --peers --cross --ordinary
       - uses: actions/cache@v4
         with:
           path: .ccache

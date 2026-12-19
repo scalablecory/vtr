@@ -2,7 +2,8 @@
 # Install what the CI tiers need on a GitHub Ubuntu 24.04 runner. Not for the development
 # machine, which has these in place (CLAUDE.md, design/toolchains.md).
 #
-# usage: tools/ci/setup-github.sh [--peers] [--qemu11] [--cross]
+# usage: tools/ci/setup-github.sh [--peers] [--ordinary] [--qemu11] [--cross]
+#   --ordinary pinned h2spec and aioquic, OpenSSL and HTTP/2 curl (no QEMU build)
 #   (always)  host compilers, ninja, cmake, ccache, clang-format, clang-tidy and Valgrind
 #   --peers   QEMU x86-64 and OVMF, and the network peers the namespace tests run against
 #             (dnsmasq, udhcpd, Avahi, wrk, chrony, ntpsec, curl); /dev/kvm and
@@ -15,10 +16,11 @@
 #             (checked against the sha256 its release publishes)
 set -eu
 cd "$(dirname "$0")/../.."
-peers=0 qemu11=0 cross=0
+peers=0 ordinary=0 qemu11=0 cross=0
 for a in "$@"; do
   case "$a" in
     --peers) peers=1 ;;
+    --ordinary) ordinary=1 ;;
     --qemu11) qemu11=1 ;;
     --cross) cross=1 ;;
     *) echo "setup-github: unknown option $a" >&2; exit 2 ;;
@@ -32,11 +34,15 @@ pkgs="$pkgs g++-aarch64-linux-gnu python3-numpy git python3-scipy"
   curl wget chrony udhcpd avahi-daemon avahi-utils wrk iproute2 libbsd0 libssl3t64 libcap2"
 [ "$qemu11" = 1 ] && pkgs="$pkgs qemu-efi-aarch64 g++-aarch64-linux-gnu qemu-user \
   libglib2.0-dev libpixman-1-dev libslirp-dev python3-venv flex bison"
+[ "$ordinary" = 1 ] && pkgs="$pkgs curl openssl python3-venv"
 sudo apt-get update
 # shellcheck disable=SC2086
 sudo apt-get install -y $pkgs
 cmake -P tools/ci/check-python.cmake
 sh tools/interop/fetch-hpack.sh
+if [ "$ordinary" = 1 ]; then
+  sh tools/interop/fetch-ordinary.sh
+fi
 
 if [ "$peers" = 1 ]; then
   # ntpsec conflicts with chrony as a package: fetched into build/ instead.
