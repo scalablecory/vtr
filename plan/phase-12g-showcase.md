@@ -1976,3 +1976,14 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               passes `web::error_page` has one), so a panic names its frames with no
               tool (it prints addresses and the image line); the aarch64-kernel
               image's `.img` has no append step for it.
+
+## M5 validation
+
+- [ ] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
+  `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,
+  `unwind/src/ehabi_abi.cpp`, Cortex-M's `machine.cpp`, and RV32's `machine.cpp`
+  and `plic.cpp` (`build/ci-logs/ci-tidy.log`). Errors include missing ABI
+  definitions and page-heap helpers. Inspect the compile database, source selection
+  and cross-toolchain arguments before changing runtime code; the regular Clang
+  build and its selected tests passed. Prove the failing units and the complete
+  tidy stage pass with the intended target configuration.
