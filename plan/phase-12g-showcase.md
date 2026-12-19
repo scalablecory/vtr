@@ -1095,6 +1095,12 @@ line), each part's absence still proven by a footprint gate.
       `_no_test_services`, `_no_trace`, and on Linux `_no_mdns` and `_no_ipv6` (there
       `hello_web_footprint_mdns_ipv6` forbids both: the Linux host serves neither).
       - [ ] `h3` and `json` gates: with (d)'s HTTP/3 and (a)'s JSON, which add them.
+      - [ ] Repair `hello_minimal_footprint_no_fetch` on linux-gcc (outer tier,
+        2026-12-18): the minimal application's retained constructor symbols name
+        `basic_fetcher` and `vtr::dns::` through its template arguments. Determine
+        the unused fetcher's code, state and construction costs, remove the
+        unselected dependency through the host composition, and keep the absence
+        gate intact. Verify the selected fetcher still works on both compilers.
     - [x] hello.cpp passes `web::tls_identity{}`, `web::https{}` and `web::h2{}` and
       routes `/cert` to the host's `web::tls_identity_page` (decision 0108 item 32 lists
       `/cert`; a library handler like `web::time_status_page` keeps hello.cpp short).
