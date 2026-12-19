@@ -29,7 +29,8 @@ its marker and hanging indent.
 - Tick its checkbox in the phase file in the same commit as the work, each gap an
   unticked sub-item (`plan/rules.md`, "What a tick claims"). When ticking, reword the
   item's first clause from the defect to what landed (docs-check refuses a ticked line
-  that still says "untested"). A measured regression (instructions, bytes, time) is an
+  that still says "untested"). Check the retained body for stale pre-fix present/future
+  claims too. A measured regression (instructions, bytes, time) is an
   unticked sub-item with its numbers, not only a number in the tick's text.
 - A decision not to do a planned item (it cannot be done as written, or should not be)
   is the owner's: leave the item open with an unticked sub-item saying why and what would

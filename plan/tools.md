@@ -11,6 +11,12 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the capacity-contract owner self-review (2026-12-19): make
+  `check.py test --plan` establish CTest metadata freshness or explicitly report
+  stale registration before listing prerequisites. After the registration moved,
+  an old image label remained until a named build.ninja refresh; the subsequent
+  plan correctly selected only the stress archive. Preserve the mode's promise
+  to build and run no test targets.
 - [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
   validation-batch and upkeep-after-diagnostics audits and moved up: a read-only
   upkeep count report by revision, with explicit units for ratcheted files,
