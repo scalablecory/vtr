@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Own the capacity link-refusal compiler contract in cxxabi so CI fingerprints its
+  declared transitive headers without treating the repository root as a component.
+
 - Optional `slot_of_exception` identifies the primary slot (including a dependent's)
   without changing runtime state or the default throw path. Typed pool/state storage
   supports a separately linked five-slot lifetime stress image; default images retain

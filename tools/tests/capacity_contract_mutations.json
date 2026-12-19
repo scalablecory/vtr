@@ -1,0 +1,4 @@
+[
+  {"file": "libraries/core/cxxabi/CMakeLists.txt", "from": "if(VTR_FREESTANDING AND VTR_BUILD_TESTS)", "to": "if(VTR_FREESTANDING)", "why": "Capacity contract registration must disappear with tests disabled", "cmd": "python3 -m unittest -q tools/tests/test_capacity_contract.py"},
+  {"file": "libraries/core/cxxabi/CMakeLists.txt", "from": "compiler-contract:${VTR_ROOT}/tests/freestanding/exception_capacity_refused.cpp", "to": "compiler-contract:${VTR_ROOT}/unrelated.cpp", "why": "The registered compiler contract must declare its exact source", "cmd": "python3 -m unittest -q tools/tests/test_capacity_contract.py"}
+]

@@ -28,6 +28,27 @@ if(VTR_FREESTANDING AND VTR_BUILD_TESTS)
   target_link_libraries(vtr_cxxabi_stress PUBLIC vtr_core vtr_unwind
     PRIVATE vtr_warnings vtr_profile)
   target_compile_definitions(vtr_cxxabi_stress PRIVATE VTR_CXXABI_STRESS=1)
+  # This ABI-only contract belongs to cxxabi, including its transitive header inputs.
+  set(capacity_flags ${CMAKE_CURRENT_BINARY_DIR}/exception_capacity_flags.rsp)
+  set(capacity_includes "$<TARGET_PROPERTY:vtr_cxxabi_stress,INCLUDE_DIRECTORIES>")
+  set(capacity_definitions "$<TARGET_PROPERTY:vtr_cxxabi_stress,COMPILE_DEFINITIONS>")
+  set(capacity_options "$<TARGET_PROPERTY:vtr_cxxabi_stress,COMPILE_OPTIONS>")
+  file(GENERATE OUTPUT ${capacity_flags} CONTENT
+    "-I$<JOIN:${capacity_includes},\n-I>\n$<$<BOOL:${capacity_definitions}>:-D$<JOIN:${capacity_definitions},\n-D>>\n$<JOIN:${capacity_options},\n>\n")
+  separate_arguments(capacity_link_flags UNIX_COMMAND
+    "${CMAKE_CXX_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}")
+  set(capacity_cross_flags "")
+  if(CMAKE_CXX_COMPILER_TARGET)
+    set(capacity_cross_flags --target=${CMAKE_CXX_COMPILER_TARGET})
+  endif()
+  add_test(NAME throw_lifetime_capacity_refused COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+    ${capacity_cross_flags} ${capacity_link_flags} @${capacity_flags}
+    ${VTR_ROOT}/tests/freestanding/exception_capacity_refused.cpp
+    $<TARGET_FILE:vtr_cxxabi_stress> -nostdlib -Wl,-e,main
+    -o${CMAKE_CURRENT_BINARY_DIR}/exception_capacity_wrong)
+  set_tests_properties(throw_lifetime_capacity_refused PROPERTIES TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "undefined (symbol:|reference to).*configured_core_state<6u(l)?>"
+    LABELS "build-target:vtr_cxxabi_stress;compiler-contract:${VTR_ROOT}/tests/freestanding/exception_capacity_refused.cpp")
 endif()
 vtr_test(NAME cxxabi_runtime_test SOURCES tests/cxxabi_runtime_test.cpp DEPS cxxabi)
 vtr_test(NAME cxxabi_lsda_test SOURCES tests/cxxabi_lsda_test.cpp DEPS cxxabi)
