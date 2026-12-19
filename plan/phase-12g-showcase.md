@@ -2022,8 +2022,10 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
   - [ ] NTPsec daemon round trip passes, but `ntpdig` fails importing its `ntpc`
     shared library. Fix peer packaging without removing the external client check.
   - [ ] Account for the eleven reported skips: two established disabled tests
-    plus peer-dependent coverage; install required peers rather than treating
-    skipped integration tests as passing evidence.
+    plus nine exit-77 cases (`http2_interop`, `http2_stream_interop`,
+    `quic_interop`, three `https_tlsfuzzer` cases, two `https_testssl` cases and
+    `https_h2_interop`); install required peers rather than treating skipped
+    integration tests as passing evidence.
 
 - [x] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
   `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,
