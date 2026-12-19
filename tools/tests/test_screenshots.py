@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -50,6 +51,33 @@ class Recorder:
 
 
 class DriveTest(unittest.TestCase):
+    def test_http_is_driven_before_live_ensemble_waits(self):
+        events = []
+
+        def drive(traffic, request, h2):
+            events.append('http')
+            request('GET', '/', None)
+            return {'body': 'ok'}
+
+        def wait(*args):
+            events.append('ensemble')
+
+        client = SimpleNamespace(request=lambda *args: (200, 'ok'))
+        args = SimpleNamespace(live_ntp=True, lan_tap=None)
+        with mock.patch.object(shots, 'drive', side_effect=drive), \
+                mock.patch.object(shots, 'Http1', return_value=client), \
+                mock.patch.object(shots, 'wait_for', side_effect=wait), \
+                mock.patch.object(shots, 'console_text',
+                                  return_value=' ntp  a queried\n ntp  b queried'):
+            kept, started, responded, finished, requested = shots.drive_before_ensemble(
+                None, args, lambda text: text, '192.0.2.1', SimpleNamespace(requests=None))
+        self.assertEqual(events, ['http', 'ensemble', 'ensemble'])
+        self.assertEqual(kept, {'body': 'ok'})
+        self.assertGreaterEqual(responded, started)
+        self.assertGreaterEqual(requested, started)
+        self.assertGreaterEqual(responded, requested)
+        self.assertGreaterEqual(finished, responded)
+
     def test_steps_run_in_order_and_h2_requests_go_as_one_batch(self):
         fake = Recorder(TRAFFIC)
         pauses = []
@@ -209,6 +237,10 @@ class RenderTest(unittest.TestCase):
 
 
 class AnimationTest(unittest.TestCase):
+    def test_background_convergence_resumes_boot_rate_after_traffic(self):
+        self.assertEqual(shots.frame_speeds([9, 10, 11, 12, 13], 10, 12),
+                         [4, 2, 2, 4, 4, 2])
+
     def test_each_frame_lasts_until_the_next_and_the_last_holds(self):
         self.assertEqual(shots.frame_delays([10.0, 10.25, 10.75], 11.0, 500, [1, 1, 1, 1]),
                          [25, 50, 25, 500])
