@@ -210,8 +210,10 @@ that each gap is an unticked sub-item.
    "decision NNNN\|NNNN-" --include=*.md --include=*.hpp --include=*.cpp --include=*.txt`),
    in the merge commit or one right after it.
 3. Run the checks of section 3. Fix what fails on main, and note each fix.
-4. Resume the worker (SendMessage, its agent id) with the merge notes (below). It then
-   writes its self-review and replies with the commit.
+4. Resume the worker with the merge notes (below). Use the runtime's task-resumption
+   API for a completed worker (`followup_task` in Codex); a queued `send_message`
+   alone does not start its next turn. It then writes its self-review and replies
+   with the commit.
 5. Merge that commit.
 6. Only now remove the worktree and the branch (`git worktree remove <path>`, `git branch
    -d <branch>`), and only after the self-review's merge commit exists: a worker whose
