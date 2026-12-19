@@ -2064,7 +2064,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     expected stale generated plan check (8 s); docs-check and indexes passed first.
     The merged full outer run passed dependencies in 88 s, followed by the
     post-review dependency pass above.
-- [ ] Keep outer KVM status current after the trace-name size check (2026-12-19):
+- [x] Keep outer KVM status current after the trace-name size check (2026-12-19):
   the complete outer run passed in 508 s, but the subsequent status reported
   `hello_web_trace_names_size` pending. A KVM-only repeat passed that one test in
   1 s and immediately left the same test pending again. `test_units` fingerprints
@@ -2084,5 +2084,10 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     refuses to record malformed or oversized generation as passed. Mutation proof
     includes the original caller defect, a lost cap, exact-cap rejection and lost
     ELF invalidation (`tools/tests/trace_names_mutations.json`).
-  - [ ] Lead: verify actual outer pass followed by status current after merge;
+  - [x] Lead: verify actual outer pass followed by status current after merge;
     worker fixtures do not claim the main KVM ledger is current.
+    Passed on 2026-12-19: the complete outer tier took 507 s, including all 163
+    KVM tests in 102 s; the immediate outer status check exited 0 with every stage
+    current. Post-review dependencies also passed in 111 s. The native events
+    coverage is included in this outer run; its separate postmerge AArch64 run
+    passed in 17.0 s.
