@@ -26,7 +26,7 @@ class ColdChecks(unittest.TestCase):
                                     env={**os.environ, 'PATH': str(root) + ':/usr/bin:/bin'})
             self.assertEqual(result.returncode, 71)
             packages = result.stdout.split()
-            for package in ('g++-aarch64-linux-gnu', 'qemu-system-x86', 'ovmf', 'dnsmasq'):
+            for package in 'g++-aarch64-linux-gnu qemu-system-x86 ovmf dnsmasq'.split():
                 self.assertIn(package, packages)
             self.assertNotIn('libpixman-1-dev', packages)
 
