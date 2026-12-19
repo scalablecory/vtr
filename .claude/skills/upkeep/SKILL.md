@@ -12,6 +12,11 @@ pass, recorded as such.
 
 ## 1. Run the scans
 
+Record a start timestamp before checking and an end timestamp afterward, stating
+which work the elapsed time includes. In a fresh worktree, configure linux-gcc for
+metadata before compliance: without its test manifest, missing-name findings are
+provisional and ctest names are not checked. This configure builds no targets.
+
 Each prints a short result; keep the counts for step 4.
 
 | Scan | Command | Count to record |
