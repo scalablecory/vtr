@@ -2069,9 +2069,10 @@ An unqualified full-tier pass remains unproven while required invocations are he
   ran 1131 tests: 1123 passed, seven skips, one failure in 1090 s (CTest 158 s).
   Artifact 17320933559 preserves JUnit and complete CTest output. All seven
   previously failing prerequisite cases passed, as did the four newly provisioned
-  ordinary interoperability cases. The GCC job still failed on the case below;
-  checks/Clang remains pending at this observation.
-  - [ ] Diagnose `hello_web_linux`'s cold GCC TLS EOF (2026-12-19): the test
+  ordinary interoperability cases. Checks/Clang ran 1132 tests: 1124 passed,
+  seven skips, the same one failure in 1266 s (CTest 127 s); artifact 17321665197
+  retains its diagnostics. Neither job establishes a full-tier pass.
+  - [ ] Diagnose `hello_web_linux`'s cold GCC and Clang TLS EOF (2026-12-19): the test
     failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
     `200 {"id":1,"name":"serve"}` but receiving Python SSL
     `UNEXPECTED_EOF_WHILE_READING`. Pinned curl HTTP/1.1 and HTTP/2 GETs and
@@ -2079,6 +2080,8 @@ An unqualified full-tier pass remains unproven while required invocations are he
     passed beforehand. Investigate the actual host composition and connection
     lifecycle with retained diagnostics; do not replace the failed assertion
     with a retry or infer a TLS implementation cause from the EOF alone.
+    Clang failed in 7.55 s on the same HTTPS path over `::1`, after all IPv4
+    HTTP/HTTPS paths and the first IPv6 HTTPS GET `/` had passed.
   - [x] Host setup installs NumPy and SciPy and verifies the discovered interpreter's
     import before proceeding. Local discovery selected `/usr/bin/python3.12`,
     NumPy 1.26.4; `audio_artifact_calibration` passed in 0.8 s.
@@ -2152,12 +2155,12 @@ An unqualified full-tier pass remains unproven while required invocations are he
       omission and fail-fast, missing/wrong artifacts, install/import failures and
       actual isolated import origins. Eight ordinary-peer mutations and 21 related
       cold-prerequisite/GitHub mutations were killed.
-      - [ ] Verify a new actual GitHub GCC and checks/Clang run after push; owned
-        host and fixture checks above do not establish a cloud pass. Other skips
-        remain open in the parent item.
-        GCC's JUnit in run 50514331889 proves all four cases ran and passed:
-        HTTP2 0.39 s, streaming 0.33 s, HTTPS/H2 3.73 s, QUIC 8.62 s.
-        Its overall job failed on `hello_web_linux`; checks/Clang is still pending.
+      - [x] Verify actual use of all four peers on new GitHub GCC and checks/Clang
+        jobs after push. JUnit in run 50514331889 proves all four cases ran and
+        passed on both compilers: HTTP2 0.39/0.27 s, streaming 0.33/0.28 s,
+        HTTPS/H2 3.73/3.52 s, QUIC 8.62/7.49 s (GCC/Clang). Each h2spec run
+        reports 146/146, zero skips or failures. Both overall jobs failed on
+        `hello_web_linux`; other skips and full-tier validation remain open.
 
 - [x] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
   `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,
@@ -2287,6 +2290,10 @@ An unqualified full-tier pass remains unproven while required invocations are he
     1517 s), lint and TSan; checks still stops before Clang/Tidy at the
     reproduced Ninja diagnostic defect. GCC builds successfully and then exposes
     the separate test prerequisites and failures listed above.
+    Run 50514331889 passes setup, format, regeneration, dependencies, compliance
+    and native Tidy metadata preparation. Clang then fails only `hello_web_linux`
+    with the TLS EOF recorded above; Tidy is skipped by the intended fail-fast
+    dependency. The cold Tidy stage itself still requires a successful run.
 - [x] Provision the pinned QEMU for the cold KVM job (2026-12-19): that run
   executed 163 tests, with 95 passing and 68 failing, including the freestanding
   exception probes. The job installs system QEMU through `--peers` and caches
