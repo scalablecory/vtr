@@ -2118,13 +2118,22 @@ An unqualified full-tier pass remains unproven while required invocations are he
     code or image flags changed; no footprint measurement or image runtime claim.
     - [ ] Verify the pushed KVM CI job reaches its registered tests after this repair;
       retain any independent runtime or prerequisite failure as separate evidence.
-  - [ ] Provision native toolchains for changed-file lint (2026-12-19): lint job
-    155899243731 in run 50525223065 passes changed-source host/KVM tidy but fails
-    configuring qemu-cortex-m with CMAKE_CXX_COMPILER missing. Its workflow calls
-    setup-github.sh without --cross; the toolchain selects devkitARM, provisioned
-    by --cross. Verify the required native lint profiles on a cold job rather
-    than skipping changed units or substituting a host profile. The next run's
-    documentation-only lint pass does not establish native-source readiness.
+  - [x] Provision native toolchains for changed-file lint: the workflow invokes the
+    established --cross installers and configures all native TIDY_CROSS metadata
+    before a bounded four-architecture machine.cpp native AST smoke check and the
+    original event-base lint command. Cold owned fixtures in
+    `tools/tests/test_github_lint.py` execute production workflow selection and real
+    CMake/Ninja with fixture compilers and bounded installer/Tidy executables. They
+    cover every mapped native unit, unchanged header consumers, unrelated-source
+    exclusion and installer, missing-compiler and analysis failures. Retained proof:
+    `tools/tests/github_lint_mutations.json` entries 0-5, all killed. Native smoke lint passed
+    all four real profiles in 4.955 s after metadata preparation. Original evidence:
+    lint job 155899243731 in run 50525223065 passed host/KVM Tidy then failed
+    qemu-cortex-m configuration; the bounded excerpt omits the compiler value.
+    - [ ] Verify the pushed cold lint job's installer/version checks, all native
+      profile configurations and actual native-source smoke AST execution separately.
+      Local fixture compilers and Tidy stand-ins establish orchestration only;
+      a documentation-only lint pass does not establish native-source readiness.
   - [ ] Diagnose intermittent host HTTPS handshake failures (2026-12-19):
     `hello_web_linux`
     failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
