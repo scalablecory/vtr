@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [linux-gcc, linux-clang, linux-tsan, linux-fma, kvm-x86_64]
+        stage: [linux-gcc, linux-tsan, linux-fma, kvm-x86_64]
     steps:
       - uses: actions/checkout@v4
       - run: tools/ci/setup-github.sh --peers
@@ -35,13 +35,17 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
-      - run: tools/ci/setup-github.sh
+      - run: tools/ci/setup-github.sh --peers --cross
       - uses: actions/cache@v4
         with:
           path: .ccache
           key: ccache-checks-${{ github.sha }}
           restore-keys: ccache-checks-
-      - run: tools/ci.sh outer --only format,regenerate,deps,compliance,tidy --budget 13000
+      # Same checkout: compiler contracts must be current before Tidy consumes them.
+      - run: tools/ci.sh outer --only format,regenerate,deps,compliance --budget 13000
+      - run: python3 tools/ci/prepare-tidy.py
+      - run: tools/ci.sh outer --only linux-clang --budget 13000
+      - run: tools/ci.sh outer --only tidy --budget 13000
   lint:
     # The developer's own gate (tools/check.py lint) on what this push or pull request
     # changed: format, and tidy on the changed units (and on every unit of a library whose
