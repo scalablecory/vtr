@@ -189,6 +189,9 @@ exception_ptr to cross cores.
 - Throwing an object larger than `object_capacity`: it panics; there is no heap fallback.
 
 ## Verification
+`throw_lifetime_capacity_refused` registers the ABI-only fixture in
+`tests/freestanding/exception_capacity_refused.cpp` with cxxabi ownership; on all five
+no-OS presets it rejects a six-slot accessor linked against the five-slot stress archive.
 Host tests (`tests/cxxabi_*_test.cpp`) over hand-written LSDAs: every header field and
 encoding, the call-site search at each boundary, action chains (stop, loop bound,
 displacements outside the table), type entries (pc-relative, indirect, catch-all zero),

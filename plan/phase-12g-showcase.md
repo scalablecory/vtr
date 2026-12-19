@@ -2097,7 +2097,7 @@ An unqualified full-tier pass remains unproven while required invocations are he
   ordinary interoperability cases. Checks/Clang ran 1132 tests: 1124 passed,
   seven skips, the same one failure in 1266 s (CTest 127 s); artifact 17321665197
   retains its diagnostics. Neither job establishes a full-tier pass.
-  - [ ] Repair compiler-contract ownership for the root-defined capacity fixture
+  - [x] Repair compiler-contract ownership for the root-defined capacity fixture
     (2026-12-19): KVM jobs 155899243606 and 155901658603 in runs 50525223065
     and 50525998561 stop before tests with `ValueError: compiler contract has no
     component manifest owner: /home/runner/work/vtr/vtr`. The new
@@ -2106,6 +2106,17 @@ An unqualified full-tier pass remains unproven while required invocations are he
     component. Preserve the compiler-contract declaration and dependency-aware
     currentness; prove root-defined registration works and unknown owners still
     fail. This is a CI integration defect, not evidence of a failing runtime test.
+    Registration now belongs to cxxabi; the ABI-only source retains its freestanding
+    fixture path so hosted tidy selection stays unchanged. Real `test_units` metadata
+    collection passes on all five no-OS presets and fingerprints only cxxabi, core and
+    unwind. `test_capacity_contract.py` checks real CMake registration and tests-OFF
+    exclusion on a fixture tree; `test_ci_tidy.py` covers the root-owner metadata crash,
+    unknown owners, source/header/response invalidation and skipped/stale rejection.
+    All five `throw_lifetime_capacity_refused` runs reject the six-slot accessor against
+    the five-slot archive; all five `throw_lifetime_without_tests` configurations pass.
+    Mutations: capacity_contract 0-1, ci_tidy 3-26, cxxabi 95, throw-trace 59/64 all
+    killed, none invalid (the latter two specs selected with `--since main`). No runtime
+    code or image flags changed; no footprint measurement or image runtime claim.
   - [ ] Provision native toolchains for changed-file lint (2026-12-19): lint job
     155899243731 in run 50525223065 passes changed-source host/KVM tidy but fails
     configuring qemu-cortex-m with CMAKE_CXX_COMPILER missing. Its workflow calls

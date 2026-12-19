@@ -253,6 +253,27 @@ class CompilerContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not current'):
             self.classify()
 
+    def test_root_and_unknown_definers_remain_errors(self):
+        for directory in (self.root, self.root / 'unknown'):
+            with self.assertRaisesRegex(ValueError, 'no component manifest owner'):
+                self.contracts.dependency_fingerprint(
+                    self.test, str(self.bdir), str(directory), lambda _: 'fp', run.stat_of)
+
+    def test_root_registration_crashes_metadata_until_component_owns_it(self):
+        self.test['backtrace'] = 0
+        metadata = dict(tests=[self.test], backtraceGraph=dict(
+            nodes=[dict(file=0)], files=[str(self.root / 'CMakeLists.txt')]))
+        run.subprocess.run.return_value.stdout = json.dumps(metadata)
+        with self.assertRaisesRegex(ValueError, 'no component manifest owner'):
+            run.test_units('linux-clang', [])
+        metadata['backtraceGraph']['files'] = [str(self.root / 'libraries/CMakeLists.txt')]
+        run.subprocess.run.return_value.stdout = json.dumps(metadata)
+        with patch.object(run, 'tools_python_fp', return_value='tools'), \
+                patch.object(run, 'dir_fingerprint', return_value='headers'):
+            units = run.test_units('linux-clang', [])
+            self.assertEqual([name for name, _ in units], ['compile_zero'])
+            self.assertEqual(units, run.test_units('linux-clang', []))
+
     def test_skipped_contract_is_not_compiler_coverage(self):
         self.ledger.data['compile_zero']['outcome'] = 'skipped'
         with self.assertRaisesRegex(ValueError, 'not current'):

@@ -258,26 +258,6 @@ if(VTR_FREESTANDING)
       vtr_qemu_test(NAME throw_lifetime_qemu IMAGE throw_lifetime TIMEOUT 60
         EXPECT "throw lifetime ok")
       set_property(TEST throw_lifetime_qemu APPEND PROPERTY LABELS "build-target:throw_lifetime")
-      set(capacity_flags ${CMAKE_CURRENT_BINARY_DIR}/exception_capacity_flags.rsp)
-      set(capacity_includes "$<TARGET_PROPERTY:throw_lifetime,INCLUDE_DIRECTORIES>")
-      set(capacity_definitions "$<TARGET_PROPERTY:throw_lifetime,COMPILE_DEFINITIONS>")
-      set(capacity_options "$<TARGET_PROPERTY:throw_lifetime,COMPILE_OPTIONS>")
-      file(GENERATE OUTPUT ${capacity_flags} CONTENT
-        "-I$<JOIN:${capacity_includes},\n-I>\n$<$<BOOL:${capacity_definitions}>:-D$<JOIN:${capacity_definitions},\n-D>>\n$<JOIN:${capacity_options},\n>\n")
-      separate_arguments(capacity_link_flags UNIX_COMMAND
-        "${CMAKE_CXX_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}")
-      set(capacity_cross_flags "")
-      if(CMAKE_CXX_COMPILER_TARGET)
-        set(capacity_cross_flags --target=${CMAKE_CXX_COMPILER_TARGET})
-      endif()
-      add_test(NAME throw_lifetime_capacity_refused COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
-        ${capacity_cross_flags} ${capacity_link_flags} @${capacity_flags}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/exception_capacity_refused.cpp
-        $<TARGET_FILE:vtr_cxxabi_stress> -nostdlib -Wl,-e,main
-        -o${CMAKE_CURRENT_BINARY_DIR}/exception_capacity_wrong)
-      set_tests_properties(throw_lifetime_capacity_refused PROPERTIES TIMEOUT 60
-        PASS_REGULAR_EXPRESSION "undefined (symbol:|reference to).*configured_core_state<6u(l)?>"
-        LABELS "build-target:throw_lifetime;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/exception_capacity_refused.cpp")
       foreach(both IN ITEMS 0 1)
         add_test(NAME throw_lifetime_runtime_selection_${both} COMMAND ${CMAKE_COMMAND}
           -DVTR_ROOT=${CMAKE_CURRENT_SOURCE_DIR} -DVTR_BOTH_RUNTIMES=${both}
