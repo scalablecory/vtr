@@ -326,11 +326,11 @@ passes validate integration, not a causal correction. No original spontaneous fa
 was reproduced. All three original obligations remain open, as do the prior selected
 diagnostic costs and canonical ASan m1_sim_week duration item.
 
-Global check-spec passes 160 specs/5505 entries. The complete --since main estimate
-selects 196 entries: 127 hello composition and 17 M1 composition entries are unchanged
+Initial check-spec at 42d9b35a passed 160 specs/5505 entries. Its --since main estimate
+selected 196 entries: 127 hello composition and 17 M1 composition entries are unchanged
 composition source, so the worker rule's composition-only --only branch selection is
 zero of 384 and zero of 43 respectively. No library/runtime spec is selected. Required
-closing scope remains 52 entries: host diagnostics 0-12, reasons 0-13, collector 0-12,
+initial closing scope was 52 entries: host diagnostics 0-12, reasons 0-13, collector 0-12,
 cold prerequisites 1-4, GitHub tidy 5-6, ordinary peers 3, runner 20-24. Closing kills
 initially passed all 52 selected entries. Per-spec ledgers (killed/built/unchecked,
 baseline oracles with zero failures) were: diagnostics 13/13/0, one baseline;
