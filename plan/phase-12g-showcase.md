@@ -2101,6 +2101,13 @@ An unqualified full-tier pass remains unproven while required invocations are he
     `quic_interop`, three `https_tlsfuzzer` cases, two `https_testssl` cases and
     `https_h2_interop`); install required peers rather than treating skipped
     integration tests as passing evidence.
+    - [ ] Prepare the ordinary HTTP/2 and QUIC interop peers for the four cases
+      `http2_interop`, `http2_stream_interop`, `https_h2_interop` and `quic_interop`.
+      The saved cloud output confirms curl succeeded for both cleartext HTTP/2
+      cases, but their pinned h2spec binary was absent; HTTPS/H2 also lacked
+      h2spec. QUIC reported missing OpenSSL/aioquic prerequisites. Verify delivery
+      and actual use in the jobs that run these cases, with version and artifact
+      identity checked, and retain all existing protocol assertions.
 
 - [x] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
   `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,
