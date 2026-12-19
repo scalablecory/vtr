@@ -3,6 +3,8 @@
 The three affected component gates pass after merging main at 94592186: GCC, Clang,
 ASan/UBSan, lint, dependency checks, release, standalone examples/tests, component
 footprint checks, and the five architecture link probes. Current TSan suites also pass.
+The link probes use the profiles' actual garbage collection; these results do not
+claim no-GC whole-library link coverage.
 
 ## Image footprint provenance
 
