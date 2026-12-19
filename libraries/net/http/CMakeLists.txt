@@ -98,7 +98,7 @@ vtr_example(NAME http_pipeline_client SOURCES examples/pipeline_client.cpp DEPS 
 if(TARGET http_pipeline_client AND TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_nginx_peer COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/nginx_peer_test.py)
-  set_tests_properties(http_nginx_peer PROPERTIES TIMEOUT 10 LABELS "build-target:http_pipeline_client")
+  set_tests_properties(http_nginx_peer PROPERTIES TIMEOUT 10 LABELS "build-nothing")
   add_test(NAME http_pipeline_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline_interop_test.py
     $<TARGET_FILE:http_pipeline_client> $<TARGET_FILE:http_hello>)
