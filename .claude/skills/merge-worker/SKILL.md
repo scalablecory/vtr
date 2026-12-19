@@ -88,7 +88,10 @@ refused frame panics). After a merge that changes the dashboard's page, its scri
 measured input is named by its benchmark. A brief offering a fallback asks the worker to
 size every part before starting the first. A sweep brief leaves out items whose plan text
 gives a cost over the tier. A flaky-test brief asks for the failed run's console (from a
-transcript or saved log) and a deterministic reproduction, not a pass count. A footprint
+transcript or saved log) and a deterministic reproduction, not a pass count. A CI
+bootstrap brief identifies the restored cache, state produced in this checkout,
+installed prerequisites of its full builds, and available failed cloud diagnostics;
+a warm local pass does not establish cold-job readiness. A footprint
 check of a program without a feature names one that links the code it changes (`nm`
 first). A brief whose goal step sits behind library changes puts the goal in its own
 worker, or orders it first where it can stand alone. A "bytes gone" target names an image

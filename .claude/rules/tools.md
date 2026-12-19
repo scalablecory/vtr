@@ -10,6 +10,10 @@ Tools may use third-party dependencies (`tools/README.md`); a new external progr
 a decision record (`CLAUDE.md`, "From scratch"). Mutation in general is
 `.claude/rules/tests.md`.
 
+- **Reuse the full tool suite in deps.** Use focused tests during development;
+  `ci.sh deps` already runs complete tool discovery. Stage new files before tracked
+  source checks. A separate full discovery run before or beside deps needs a concrete
+  failure investigation, rather than duplicating the same evidence.
 - **Lint:** `tools/check.py lint` runs `tools/lint/py_lint.py` (100 characters a line).
   Run `py_lint.py FILE` before editing a file's docstring: lines already over the limit
   are flagged once the file is touched. `tools/lint/rewrap.py FILE LINE` refills a
