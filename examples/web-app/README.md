@@ -347,6 +347,17 @@ that the lease was renewed throughout and never lost. It does not exercise the r
 devices, firmware or KVM.
 
 ## Tests
+- `host_https_reason_test` (`tests/host_https_reason_test.cpp`, eight cases) drives the
+  real host handshake failure paths. `host_https_reason_carrier` checks first-reason
+  retention before cleanup, public error/alert metadata and the eight-line bound through
+  M1's failure-output function; `host_https_reason_throwing_refused` rejects throwing
+  diagnostic hooks. The Linux `web_app_linux_tls` demo selects
+  `host_https_reports.hpp`: at most eight 192-byte reason lines through log-linux's
+  nonblocking output, with no packet bodies or secrets. If a nonblocking output cannot
+  be obtained, it drops diagnostics rather than wait for a reader.
+  `host_https_reason_success` runs the existing sixteen verified clients against the
+  actual Linux demo and requires eight handshakes, zero failures, zero held slots and no
+  error report. Mutations: `tests/host_https_reason_mutations.json`.
 - `host_https_diagnostics` (`tests/host_https_diagnostics_test.py`, five fixtures): forced
   TLS EOF phase reporting, bounded server and failed-client transcripts, and response
   stdout kept separate from verbose curl stderr, even beyond pipe capacity. The concurrent

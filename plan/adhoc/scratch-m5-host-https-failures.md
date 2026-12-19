@@ -37,9 +37,9 @@ Acceptance: explain all three failures using reproduced stage evidence and valid
 oracles. No retries, sleeps, concurrency reductions, disabled checks or raised limits.
 Remove this scratch plan once durable evidence is recorded. PLAN.md belongs to lead.
 
-## Investigation evidence (partial, 2026-12-19)
+## Initial diagnostic delivery evidence (partial, 2026-12-19)
 
-Current main 0a9ea4e5 still fails M1 in CI run 50525998561 (retained artifact
+The initial baseline 0a9ea4e5 still fails M1 in CI run 50525998561 (retained artifact
 17325461410); therefore the later trace-lifetime fix does not close this task.
 Local selected curl is /usr/bin/curl 8.5.0, HTTP2 enabled, OpenSSL 3.0.13;
 CMake selects /usr/bin/python3.12 (3.12.3, ssl OpenSSL 3.0.13) and g++-14.
@@ -107,3 +107,132 @@ decision and compliance case scans; 1208 tool tests (75.371 s); check-deps 120 l
 zero errors. Existing tool ResourceWarnings and 21 held build-target labels remain in
 build/ci-logs/deps.log. Python lint, byte compilation and whitespace checks pass.
 No PLAN.md regeneration or changes were needed; no full outer/last-line run was launched.
+
+## Resumed investigation at 2fe7630b (2026-12-19)
+
+Merged main and read the updated worker rules, validation anchor and non-normative
+session holds. Those two optional invocations remain held; no global filter changes.
+Artifact 17327058086, /tmp/vtr-m5-bcb-checks-diagnostics.zip, independently confirms
+the Clang M1 failure at bcb663a0: 3.91522 s, curl 12 connected and sent ClientHello
+(512 bytes), then SSL_ERROR_SYSCALL without a shown incoming TLS flight. Shutdown
+reports eight handshakes, two failures, peak six, zero refusals and zero held slots.
+Cleanup cancellations remain a possible contributor to those counters.
+
+One bounded registered Clang M1 run at resumed main passed 20.5 s after a one-step
+build (2.3 s). Its separately inspected plan selected only web_app_linux_tls.
+Local load before execution was 0.28/0.54/0.61, unlike the retained failing CI run's
+4.20/2.66/1.10; this is not a matching-load reproduction or a causal pass.
+
+Next evidence boundary: run_tls discards the caught failure code, and M1 selects
+no_reports. Client pre-flight EOF cannot distinguish a transport failure, cancellation
+or an internal TLS failure without server evidence before cleanup. Investigate a
+compile-time-selected reason callback, preserving zero opt-out cost, that records only
+the public failure code and whether shutdown had already been requested. A forced
+transport/cancellation fixture must prove the report occurs before cleanup and preserves
+existing failures. This would be additional instrumentation, not a runtime correction.
+Do not launch further pass-count stress before resolving this observation gap.
+
+The selected callback now records errc, stopping, alert presence/value and peer origin
+before cleanup, with a compile-time noexcept requirement. Linux web_app_linux_tls is
+the selected demo target (not a separate test-only variant). Its reporter uses
+log-linux's nonblocking fd_out and emits at most eight reason lines; unselected report
+types have no new runtime work, fields or locals.
+
+Independent current-main footprint comparisons: x86 ordinary hello HTTPS has all sections
++0 and 2400 identical symbol names; plaintext hello_minimal +0 and 841 identical names.
+AArch ordinary HTTPS +0 and 2424 identical names; plaintext +0 and 852 identical names.
+Raw nm confirms 22 https_server, two run_tls and two accept_tls symbol occurrences in
+each ordinary HTTPS image (oversized template names need raw, not demangled matching).
+These comparisons preceded a compile-time-only static_assert refactor; final confirmation
+remains due before broad validation.
+
+Selected Linux M1 GCC: text 376028 -> 379932 (+3904), rodata 41872 -> 42064 (+192),
+data 4584 unchanged, bss 952 -> 984 (+32). Clang: text 421915 -> 423851 (+1936),
+rodata 39552 -> 39824 (+272), data 3288 -> 3496 (+208), bss 817 -> 865 (+48).
+Costs include the bounded reporter, nonblocking fd_out and its line/drop formatting.
+Many function symbol names change with Reports' type; section deltas are authoritative.
+- [ ] Selected diagnostic byte regression remains open: GCC text +3904, rodata +192,
+  bss +32 bytes; Clang text +1936, rodata +272, data +208, bss +48 bytes. No existing
+  footprint budget was raised. Plaintext and ordinary HTTPS image opt-outs remain +0.
+
+First deterministic GCC execution passes: seven real-host-path cases (0.1 s), retained
+carrier (0.2 s) and throwing-hook refusal (1.2 s). The carrier checks EOF, I/O failure,
+deadline and shutdown cancellation, peer decode_error and local unexpected_message
+metadata before close; ten failed connections produce only eight reason lines.
+Slots and budget return to zero. Initial fixture builds exposed missing telemetry in
+its explicit dependencies and the need to give the host a legacy stream listener;
+both were corrected. Both compilers build the selected M1 and initial fixture.
+Final four image comparisons were repeated after the static_assert refactor and again
+passed with the same sections and identical symbol counts. Selected runtime code has
+not changed since those measurements.
+
+Final reason fixtures now contain eight cases, including an I/O failure racing shutdown.
+The converted transport throws at await_resume, returning its borrowed lease first.
+The fixture reuses this composition's test_credentials.hpp and compiled_chain/key helpers;
+a foreign TLS examples include was rejected by deps and removed. That initial deps run
+failed in 99 s; the focused dependency suite then passed ten tests in 0.398 s. Full deps
+rerun remains due. Limited web-host and web-app release/lint steps passed.
+
+Named GCC/Clang validation passed respectively: eight reason cases 0.1/0.1 s, carrier
+0.2/0.2 s, throwing refusal 1.1/2.1 s, prior diagnostics 0.4/0.4 s, M1 HTTPS 20.6/20.5 s,
+hello Linux 8.7/8.7 s, mDNS conflict 9.6/9.7 s. Separate positive-success oracle passed
+GCC 0.4 s: the actual M1 helper's eight HTTP plus eight verified HTTPS clients require
+eight completed handshakes, zero handshake failures/held slots and no error report.
+Its complete bounded fixture app log is retained, including on assertion failure.
+
+Closing mutation ledger: examples/web-app/tests/host_https_reason_mutations.json,
+--since main, indices 0-13, all fourteen killed; fourteen built, zero unbuilt/unchecked,
+three baseline oracles with zero failures. Indices 0/1 remove throw/false reports;
+2-8 change code, stopping, alert presence/value or origin; 9 changes the bound;
+10/11 remove output or nonblocking selection; 12 admits a throwing hook; 13 reports
+successful handshakes as errors. The first run killed thirteen but had an ambiguous
+entry 0; its full call anchor was corrected before the complete successful rerun with
+stable full-log oracles. Global spec check includes the staged new spec: 159 specs,
+5486 entries, zero problems. Subsequent validation is recorded below; all original
+causal obligations remain open.
+
+## Completed intermediate validation (2026-12-19)
+
+ASan+UBSan: named build eleven steps, 51.8 s; eight reason cases 0.1 s, carrier 0.2 s,
+throwing refusal 2.0 s, positive success 0.4 s, prior diagnostics 0.4 s, M1 HTTPS 20.5 s,
+hello Linux 8.9 s and mDNS conflict 9.5 s, all passed. TSan: named build 73 steps,
+25.0 s; eight reason cases 0.1 s, carrier 0.2 s and actual M1 success 0.5 s, all passed.
+
+Full gate web-host,web-app passed: lint/source/Python/spec checks; deps 103.9 s;
+hello-web GCC 24 tests 13.9 s and Clang 24 tests 9.9 s; web-app GCC 177 tests 48.1 s,
+Clang 177 tests 44.4 s and ASan 177 tests 140.8 s; web-host release 5.1 s. The longest
+build was the scoped ASan web-app component build (89 steps, 225.2 s). Reported steps
+total approximately fifteen minutes; no exact overall wall time was printed. The gate
+explicitly skipped the portable/driver link probe; standalone builds are inapplicable
+to these header-set/example compositions. No portable library source changed.
+
+- [ ] Per-test validation duration gap: m1_sim_week functionally passed but exceeded
+  the standing one-minute objective under ASan (96.63 s). Existing terminal gate logs
+  show GCC 22.22 s and Clang 9.30 s for that same case. Paths are
+  build/logs/linux-gcc-gate-web-app.log, build/logs/linux-clang-gate-web-app.log and
+  build/logs/linux-asan-gate-web-app.log. The 140.8 s figure is the complete ASan batch,
+  not this case. These are functional test durations in their existing batches, not
+  isolated measurements or evidence of a regression. No workload, timeout, threshold
+  or concurrency was changed; lead will assign the duration followup separately.
+
+Actual native callers passed after host validation, each with a separately inspected
+named-target plan: kvm-x86_64-1core built hello_web and web_app_uefi_test in 129 steps,
+39.1 s, then hello_web_qemu 16.1 s and m1_uefi 21.9 s. Ordinary kvm-x86_64 built seven
+steps in 11.5 s, then hello 17.2 s and M1 22.2 s. qemu-aarch64 built seven steps in
+12.2 s, then hello 20.9 s and M1 26.9 s. All passed. The added Linux reporter is not
+selected in those native callers. No MCU web-host caller exists in this composition;
+unrelated MCU/library probes were not repeated.
+
+Additional unselected ordinary HTTPS Linux GCC footprint confirmation passed: text
+745241, rodata 102880, data 13584 and bss 16272 bytes, each unchanged from current main;
+2829 identical symbol names, zero differences. Existing mutation selections close as
+M1 composition branch 0/43, hello composition branch 0/384, prior diagnostic spec
+--since main zero entries; the new reason spec --since main indices 0-13 all killed.
+No library mutation source changed, no matrix or cited shared-header source changed,
+and no tests were renamed or removed. No broad scanner or held invocation was run.
+
+Reuse: the fixture uses this composition's test_credentials.hpp and credentials_check.hpp
+helpers and the established log-linux output API; its fixed-clock value was adapted from
+the TLS example. No certificate/key data or crypto implementation was copied into the
+new source. No new decision record, registry entry or upkeep closure. Generated PLAN.md
+and phase evidence remain lead-owned for the final no-jobs handoff.

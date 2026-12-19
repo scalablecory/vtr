@@ -69,7 +69,7 @@ if(VTR_FREESTANDING AND VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
   endif()
 elseif(NOT VTR_FREESTANDING)
   vtr_example(NAME web_app_linux_tls SOURCES linux_sockets.cpp
-    DEPS ${web_app_deps} uring random-linux tls tls-stream)
+    DEPS ${web_app_deps} uring random-linux tls tls-stream log-linux)
   # As for the plaintext TAP builds: web_app_tap_tls ships without /stats,
   # web_app_tap_tls_test has it.
   set(tap_tls_deps ${web_app_deps} dhcp netstack uring random-linux tls tls-stream)
@@ -113,12 +113,38 @@ elseif(NOT VTR_FREESTANDING)
       PASS_REGULAR_EXPRESSION "web-app TLS credentials: throwaway")
   endif()
   if(TARGET web_app_linux_tls AND VTR_BUILD_TESTS)
+    vtr_test(NAME host_https_reason_test SOURCES tests/host_https_reason_test.cpp
+      DEPS core pools random tls tls-stream http web log-linux telemetry TIMEOUT 30)
+    target_include_directories(host_https_reason_test PRIVATE
+      ${VTR_ROOT}/platforms/web-host/common/include)
+    target_compile_definitions(host_https_reason_test PRIVATE VTR_WEB_APP_TLS_TEST)
+    add_test(NAME host_https_reason_carrier COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_reason_carrier_test.py
+      $<TARGET_FILE:host_https_reason_test>)
+    set_tests_properties(host_https_reason_carrier PROPERTIES
+      LABELS "m1;build-target:host_https_reason_test" TIMEOUT 30)
+    set(reason_flags ${CMAKE_CURRENT_BINARY_DIR}/host_https_reason_flags.rsp)
+    set(reason_includes "$<TARGET_PROPERTY:host_https_reason_test,INCLUDE_DIRECTORIES>")
+    set(reason_definitions "$<TARGET_PROPERTY:host_https_reason_test,COMPILE_DEFINITIONS>")
+    file(GENERATE OUTPUT ${reason_flags} CONTENT
+      "-I$<JOIN:${reason_includes},\n-I>\n$<$<BOOL:${reason_definitions}>:-D$<JOIN:${reason_definitions},\n-D>>\n")
+    add_test(NAME host_https_reason_throwing_refused COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_HOST_HTTPS_THROWING_REPORT @${reason_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_reason_test.cpp)
+    set_tests_properties(host_https_reason_throwing_refused PROPERTIES
+      LABELS "m1;build-nothing" TIMEOUT 30
+      PASS_REGULAR_EXPRESSION "handshake_error must be noexcept")
     add_test(NAME host_https_diagnostics COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_diagnostics_test.py)
     set_tests_properties(host_https_diagnostics PROPERTIES LABELS "m1;build-nothing" TIMEOUT 30)
     # The TLS builds serve HTTP on 80 and HTTPS on 443 (curl, TLS 1.3, a certificate made
     # fresh for vtr.local), both at once and each under a flood of the other.
     if(VTR_URING_RUNS)
+      add_test(NAME host_https_reason_success COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_reason_success_test.py
+        $<TARGET_FILE:web_app_linux_tls>)
+      set_tests_properties(host_https_reason_success PROPERTIES
+        LABELS "netns;m1;build-target:web_app_linux_tls" TIMEOUT 30)
       add_test(NAME m1_linux_sockets_https COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py linux-sockets $<TARGET_FILE:web_app_linux_tls> --https)
       add_test(NAME m1_linux_tap_https COMMAND ${Python3_EXECUTABLE}

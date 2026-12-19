@@ -184,9 +184,37 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_tls(
       typename Timers::deadline dl(t, src.source(), t.now() + self.timeout_);
       // A failure (an alert, ours or the peer's; the transport's) ends the connection as a
       // cancellation does; the catch only records (decision 0096 item 16).
+      if constexpr (requires {
+                      self.reports_.handshake_error(io::error::canceled, false, false,
+                                                    std::uint8_t{}, false);
+                    }) {
+        static_assert(noexcept(self.reports_.handshake_error(io::error::canceled, false, false,
+                                                             std::uint8_t{}, false)),
+                      "handshake_error must be noexcept");
+      }
       try {
         ok = co_await state.handshake(src.token());
-      } catch (const vtr::failure&) {
+        if constexpr (requires {
+                        self.reports_.handshake_error(io::error::canceled, false, false,
+                                                      std::uint8_t{}, false);
+                      }) {
+          if (!ok) {
+            const auto alert = state.failure();
+            self.reports_.handshake_error(
+                io::error::canceled, stop.requested(), alert.has_value(),
+                alert ? static_cast<std::uint8_t>(*alert) : std::uint8_t{}, state.peer_failed());
+          }
+        }
+      } catch (const vtr::failure& error) {
+        if constexpr (requires {
+                        self.reports_.handshake_error(error.code(), false, false, std::uint8_t{},
+                                                      false);
+                      }) {
+          const auto alert = state.failure();
+          self.reports_.handshake_error(error.code(), stop.requested(), alert.has_value(),
+                                        alert ? static_cast<std::uint8_t>(*alert) : std::uint8_t{},
+                                        state.peer_failed());
+        }
         ok = false;
       }
     }
