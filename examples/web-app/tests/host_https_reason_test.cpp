@@ -1,8 +1,10 @@
 // Drive the actual host accept/handshake/cleanup path with immediate transport outcomes.
 // Its stderr is also checked through the M1 failure-output carrier by the Python oracle.
+#include "../test_credentials.hpp"
+
+// Adapt the provider above only after it has declared the fixture credentials.
 #include "../credentials_check.hpp"
 #include "../host_https_reports.hpp"
-#include "../test_credentials.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <utility>
@@ -43,7 +45,15 @@ struct immediate {
   }
 };
 
-enum class failure_mode { eof, transport, deadline, stopping, peer_alert, local_alert };
+enum class failure_mode {
+  eof,
+  transport,
+  deadline,
+  stopping,
+  stopping_transport,
+  peer_alert,
+  local_alert
+};
 
 struct transport {
   failure_mode mode;
@@ -66,10 +76,10 @@ struct transport {
       std::copy(bytes.begin(), bytes.end(), target.begin());
       return immediate<io::completion<std::size_t>>{{bytes.size(), std::move(buffer)}};
     }
-    if (mode == failure_mode::stopping)
+    if (mode == failure_mode::stopping || mode == failure_mode::stopping_transport)
       stop->request_cancel();
     io::outcome<std::size_t> result = std::size_t{0};
-    if (mode == failure_mode::transport)
+    if (mode == failure_mode::transport || mode == failure_mode::stopping_transport)
       result = std::unexpected(io::error::io_failure);
     if (mode == failure_mode::deadline || mode == failure_mode::stopping) {
       CHECK(token.requested());
@@ -175,6 +185,9 @@ TEST_CASE("host HTTPS reasons: local deadline cancellation returns false") {
 }
 TEST_CASE("host HTTPS reasons: shutdown cancellation is distinguished") {
   exercise("stopping", failure_mode::stopping);
+}
+TEST_CASE("host HTTPS reasons: a transport error racing shutdown keeps both facts") {
+  exercise("stopping-io", failure_mode::stopping_transport);
 }
 TEST_CASE("host HTTPS reasons: a known peer alert retains its origin") {
   exercise("peer-alert", failure_mode::peer_alert);

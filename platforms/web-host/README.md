@@ -596,7 +596,7 @@ the image's life.
 
 ## Verification
 
-- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, seven
+- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, eight
   cases): actual accept/handshake/cleanup transitions for transport EOF and failure,
   deadline and shutdown cancellation, public peer/local alerts and bounded reports.
   `host_https_reason_carrier` checks reason and alert metadata before transport close

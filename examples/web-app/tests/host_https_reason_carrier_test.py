@@ -19,6 +19,7 @@ assert 'M1 FAILED: forced handshake failure' in carrier.stderr
 for label, code, stopping, has_alert, alert, from_peer in [
         ('eof', 'connection reset', 0, 0, 0, 0), ('io', 'I/O failure', 0, 0, 0, 0),
         ('deadline', 'canceled', 0, 0, 0, 0), ('stopping', 'canceled', 1, 0, 0, 0),
+        ('stopping-io', 'I/O failure', 1, 0, 0, 0),
         ('peer-alert', 'protocol violation', 0, 1, 50, 1),
         ('local-alert', 'protocol violation', 0, 1, 10, 0)]:
     text = carrier.stderr.split('fixture %s begin\n' % label, 1)[1].split(
