@@ -2045,3 +2045,5 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     124 steps/45.2 s. DNS scenarios are registered only on x86, so no AArch64
     DNS test exists to run. Source/Python lint and docs-check passed. Parent awaits
     lead validation; lead refreshes generated PLAN.md after merge.
+  - [ ] Re-run deps after the lead's PLAN.md refresh: worker deps stopped at the
+    expected stale generated plan check (8 s); docs-check and indexes passed first.
