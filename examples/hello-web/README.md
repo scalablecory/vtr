@@ -243,6 +243,12 @@ resolver uses unicast DNS even for `.local` names.
 
 ## Verification
 
+`tools/tests/test_hello_qemu_keepalive.py` exercises the error-page oracle over owned
+loopback TCP: retained sockets and separate new connections pass, while closure after
+either response fails. It also checks bare bodies, page fragments, named frames and
+new-connection liveness. `tools/tests/hello_qemu_keepalive_mutations.json` restores the
+old reconnecting oracle and removes the following response's socket guard.
+
 `tools/tests/test_hello_qemu_limits.py` exercises the QEMU harness's real caller with
 the three registered DNS scenarios and the saved limits output. `--image-https`
 declares the image's selected TLS profile independently of `--https`, which requests
