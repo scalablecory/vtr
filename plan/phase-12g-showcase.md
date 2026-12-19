@@ -1979,7 +1979,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 ## M5 validation
 
-- [ ] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
+- [x] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
   `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,
   `unwind/src/ehabi_abi.cpp`, Cortex-M's `machine.cpp`, and RV32's `machine.cpp`
   and `plic.cpp` (`build/ci-logs/ci-tidy.log`). Errors include missing ABI
@@ -2007,7 +2007,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     Cache fingerprints retain every compile variant and the union of their recorded
     headers; any missing variant graph prevents a stable result. Relative response
     files resolve against CTest's working directory, with the build directory as fallback.
-  - [ ] Run the complete outer tidy stage after merging the profile repair; the focused
+  - [x] Run the complete outer tidy stage after merging the profile repair; the focused
     worker checks do not establish the full stage's result. Run
     `tools/ci.sh outer --only linux-clang,tidy` to refresh compiler contract coverage
     before tidy; `--only tidy` fails when that ledger is absent or stale.
@@ -2015,6 +2015,12 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     accessed `.note` on `pool_run`'s tuple. Repair the result conversion and prove
     the nonempty success, failed-analysis, deadline and unchanged result paths;
     the saved unit ledger alone does not establish a complete stage pass.
+    Passed after the reporting repair on 2026-12-19: Clang ran all 1,131 selected
+    tests (1,129 passed, the two known disabled tests skipped) in 140 s; Tidy
+    passed in 8 s with 67 current compiler contracts. One generated AST cache
+    entry was invalidated to force real analysis through the repaired result path;
+    all other AST units were current from the preceding complete analysis sweep.
+    The combined run took 147 s; post-review dependency checks passed in 115 s.
     - [x] Convert the analysis pool result before reporting compiler contracts.
       `TidyResults` in `tools/tests/test_ci_tidy.py` exercises the real pool and
       disk ledger through the outer caller's `as_result` boundary: nonempty success,
