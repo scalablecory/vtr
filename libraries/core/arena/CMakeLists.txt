@@ -17,7 +17,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND TARGET arena_test)
     add_test(NAME arena_make_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/arena_make_refused.cpp)
-    set_tests_properties(arena_make_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_property(TEST arena_make_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/arena_make_refused.cpp")
+    set_property(TEST arena_make_refused_${n} APPEND PROPERTY LABELS build-nothing)
+    set_tests_properties(arena_make_refused_${n} PROPERTIES TIMEOUT 60)
     if(NOT n EQUAL 0)
       set_tests_properties(arena_make_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "an arena runs no destructor")

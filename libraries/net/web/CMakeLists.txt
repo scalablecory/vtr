@@ -90,8 +90,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
       -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
       -I${VTR_ROOT}/libraries/core/arena/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_refused.cpp)
+    set_property(TEST web_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/web_refused.cpp")
     # The compiler is all it needs; the label keeps check.py from building the tree.
-    set_tests_properties(web_refused_${n} PROPERTIES LABELS "build-target:web_test")
+    set_property(TEST web_refused_${n} APPEND PROPERTY LABELS "build-target:web_test")
     if(NOT n EQUAL 0)
       list(GET web_refused_expect ${n} expect)
       set_tests_properties(web_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")

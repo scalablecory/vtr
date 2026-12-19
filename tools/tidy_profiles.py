@@ -1,0 +1,13 @@
+"""Supported native-only source profiles shared by component and outer lint."""
+# Source prefixes compiled only by another preset, and that preset (for clang-tidy).
+TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m',
+              'hal/riscv/src/': 'qemu-riscv32',
+              'hal/x86_64/src/': 'kvm-x86_64',
+              'hal/rp2350/tests/target_probe.cpp': 'qemu-cortex-m',
+              # the Arm EHABI's ABI layers are built only for no-OS Arm
+              'libraries/core/unwind/src/ehabi_abi.cpp': 'qemu-cortex-m',
+              'libraries/core/unwind/src/abi.cpp': 'kvm-x86_64',
+              'libraries/core/unwind/src/image_tables.cpp': 'kvm-x86_64',
+              'libraries/core/cxxabi/src/end_cleanup.cpp': 'qemu-cortex-m',
+              # the C++ runtime's ABI layer is built only without a hosted runtime
+              'libraries/core/cxxabi/src/': 'kvm-x86_64'}

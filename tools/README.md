@@ -172,6 +172,18 @@ Components:
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.
 - `tests/`: unit tests of the Python tools (`python3 -m unittest discover -s tools/tests`).
 
+Outer tidy uses the native source profiles in `tools/tidy_profiles.py` and requires
+their compile databases. It refreshes `build.ninja` before analysis and fingerprints
+the effective compile commands, cross arguments and recorded header dependencies.
+A source outside the database requires explicit CTest ownership through a
+`compiler-contract:<absolute-source-path>` label and that exact source argument in
+every owning command. These compiler contract tests count separately from AST analysis;
+each must have a current passed result in the Linux Clang test ledger, including its
+component's transitive manifest dependencies and response files. Refresh stale contracts
+with `tools/ci.sh outer --only linux-clang,tidy`; `--only tidy` reports which contract
+needs a current run. An unlabelled source or missing native profile fails coverage.
+Fixtures: `tools/tests/test_ci_tidy.py`; proofs: `tools/tests/ci_tidy_mutations.json`.
+
 ## Build targets of script tests
 
 Script tests with known build prerequisites can declare CTest labels such as

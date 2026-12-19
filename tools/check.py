@@ -65,13 +65,8 @@ LOGS = os.path.join(ROOT, 'build', 'logs')
 SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/')
 TIDY_DIRS = ('libraries/', 'hal/')
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
-TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m',
-              'hal/riscv/src/': 'qemu-riscv32',
-              # the Arm EHABI's ABI layers are built only for no-OS Arm
-              'libraries/core/unwind/src/ehabi_abi.cpp': 'qemu-cortex-m',
-              'libraries/core/cxxabi/src/end_cleanup.cpp': 'qemu-cortex-m',
-              # the C++ runtime's ABI layer is built only without a hosted runtime
-              'libraries/core/cxxabi/src/': 'kvm-x86_64'}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tidy_profiles import TIDY_CROSS  # noqa: E402
 
 ERROR_RX = re.compile(r'(\berror:|undefined reference|undefined symbol|^CMake Error)')
 NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from|'

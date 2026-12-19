@@ -77,10 +77,12 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
       -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
       -I${VTR_ROOT}/libraries/core/arena/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/http2_prepared_refused.cpp)
+    set_property(TEST http2_prepared_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/http2_prepared_refused.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(http2_prepared_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a prepared set holds an invalid field")
     endif()
-    set_tests_properties(http2_prepared_refused_${n} PROPERTIES LABELS build-nothing)
+    set_property(TEST http2_prepared_refused_${n} APPEND PROPERTY LABELS build-nothing)
   endforeach()
 endif()

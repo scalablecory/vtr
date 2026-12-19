@@ -39,5 +39,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND EXISTS /usr/bin/clang++-20)
   add_test(NAME rp1_gpio_asm_check COMMAND Python3::Interpreter
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/rp1_gpio_asm_check.py /usr/bin/clang++-20 ${VTR_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/rp1_gpio_asm_probe.cpp)
-  set_tests_properties(rp1_gpio_asm_check PROPERTIES LABELS "build-target:rp1_gpio_test")
+  set_property(TEST rp1_gpio_asm_check APPEND PROPERTY LABELS
+    "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/rp1_gpio_asm_probe.cpp")
+  set_property(TEST rp1_gpio_asm_check APPEND PROPERTY LABELS "build-target:rp1_gpio_test")
 endif()

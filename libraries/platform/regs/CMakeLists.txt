@@ -13,16 +13,20 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME regs_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/regs_refused.cpp)
+    set_property(TEST regs_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/regs_refused.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(regs_refused_${n} PROPERTIES WILL_FAIL TRUE)
     endif()
-    set_tests_properties(regs_refused_${n} PROPERTIES LABELS build-nothing)
+    set_property(TEST regs_refused_${n} APPEND PROPERTY LABELS build-nothing)
   endforeach()
   # A statically selected write is the volatile store and nothing else (x86-64 code).
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     add_test(NAME regs_asm_check COMMAND Python3::Interpreter
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_check.py ${CMAKE_CXX_COMPILER}
       ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_probe.cpp)
-    set_tests_properties(regs_asm_check PROPERTIES LABELS build-nothing)
+    set_property(TEST regs_asm_check APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_probe.cpp")
+    set_property(TEST regs_asm_check APPEND PROPERTY LABELS build-nothing)
   endif()
 endif()

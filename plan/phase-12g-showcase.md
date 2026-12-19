@@ -1987,3 +1987,24 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
   and cross-toolchain arguments before changing runtime code; the regular Clang
   build and its selected tests passed. Prove the failing units and the complete
   tidy stage pass with the intended target configuration.
+  - [x] Outer tidy shares component lint's supported profile mapping, rejects absent
+    profiles and compile commands, regenerates only `build.ninja`, and fingerprints
+    compile commands and cross arguments alongside recorded header dependencies.
+    MCU allocator definitions regenerate outside the cached `FLAGS_INIT` values.
+    Seventeen fixture tests in `tools/tests/test_ci_tidy.py` pass; the twenty entries in
+    `tools/tests/ci_tidy_mutations.json` prove profile and cache behavior. All ten
+    previously failing units
+    pass real `clang-tidy-20` checks using fresh KVM, Cortex-M and RV32 metadata;
+    stale Cortex-M and RV32 caches also preserve a custom flag and acquire PAGE=0,
+    with all three machine/PLIC checks passing. Configure costs about two seconds
+    per fresh preset and one second for metadata regeneration.
+    Shared profile ownership also covers six additional native-only units, each passing
+    real tidy. Fifteen compile-only fixtures declare source-bearing CTest labels;
+    their 67 compiler contract tests pass (about 25 seconds), with current passed test
+    fingerprints required for coverage, including transitive manifest dependencies and
+    response files. The only prerequisite build was `vtr_throw_trace` (seven steps,
+    0.6 seconds). AST analysis and compiler contracts are reported separately.
+  - [ ] Run the complete outer tidy stage after merging the profile repair; the focused
+    worker checks do not establish the full stage's result. Run
+    `tools/ci.sh outer --only linux-clang,tidy` to refresh compiler contract coverage
+    before tidy; `--only tidy` fails when that ledger is absent or stale.

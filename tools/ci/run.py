@@ -359,9 +359,7 @@ _py_fp = None
 def tools_python_fp():
     global _py_fp
     if _py_fp is None:
-        # Every tools/ script a test may run, but not the runner itself (tools/ci/): no
-        # test executes it, and a change to it reran all of every preset's tests
-        # (2026-12-13).
+        # Test helpers exclude the CI runner itself.
         rows = []
         for d, dirs, files in os.walk(os.path.join(ROOT, 'tools')):
             if d == os.path.join(ROOT, 'tools'):
@@ -374,6 +372,8 @@ def tools_python_fp():
 
 
 def test_units(preset, select):
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    from ci.tidy_contracts import dependency_fingerprint  # noqa: E402
     bdir = os.path.join(ROOT, 'build', preset)
     p = subprocess.run(['ctest', '--show-only=json-v1'] + select, cwd=bdir, capture_output=True, text=True)
     if p.returncode:
@@ -395,7 +395,8 @@ def test_units(preset, select):
             n = nodes[n].get('parent')
         paths = [a for a in t.get('command', []) if a.startswith('/') and not a.startswith('/usr/')
                  and not a.startswith('/proc')]
-        fp = sha(t.get('command'), t.get('properties'), [(a, stat_of(a)) for a in paths],
+        fp = sha(dependency_fingerprint(t, bdir, definer, dir_fingerprint, stat_of),
+                 t.get('command'), t.get('properties'), [(a, stat_of(a)) for a in paths],
                  tools_python_fp(), dir_fingerprint(definer) if definer and definer != ROOT else None)
         units.append((t['name'], fp))
     return units
@@ -553,13 +554,16 @@ def skipped_note(names):
     return '; skipped: %s' % ', '.join(names[:5]) if names else ''
 
 
-def tidy_units(bdir, files):
+def tidy_units(bdir, files, args=()):
     """(file, fingerprint) for each source, from ninja's recorded header dependencies."""
-    db = json.load(open(os.path.join(bdir, 'compile_commands.json')))
-    obj_of = {}
+    with open(os.path.join(bdir, 'compile_commands.json')) as stream:
+        db = json.load(stream)
+    obj_of, command_of = {}, {}
     for e in db:
         f = os.path.realpath(os.path.join(e['directory'], e['file']))
-        obj_of[f] = os.path.relpath(os.path.join(e['directory'], e['output']), bdir) if 'output' in e else None
+        obj_of[f] = (os.path.relpath(os.path.join(e['directory'], e['output']), bdir)
+                     if 'output' in e else None)
+        command_of[f] = e
     p = subprocess.run(['ninja', '-C', bdir, '-t', 'deps'], capture_output=True, text=True)
     deps, cur = {}, None
     for line in p.stdout.splitlines():
@@ -572,14 +576,17 @@ def tidy_units(bdir, files):
     units = []
     for rel in files:
         f = os.path.join(ROOT, rel)
+        command = command_of.get(os.path.realpath(f))
+        if command is None:
+            raise ValueError('no compile command for %s in %s' % (rel, bdir))
         obj = obj_of.get(os.path.realpath(f))
         hdrs = deps.get(obj) if obj else None
         if hdrs is None:
-            # Not compiled in this tree, or never built: its fingerprint cannot be known, so
-            # it always runs (and tidy will say if the database lacks it).
+            # Missing header dependencies cannot establish a stable analysis result.
             units.append((rel, sha(rel, time.time())))
             continue
-        units.append((rel, sha(cfg, stat_of(f), [(h, stat_of(os.path.join(bdir, h))) for h in hdrs])))
+        units.append((rel, sha(cfg, command, args, stat_of(f),
+                              [(h, stat_of(os.path.join(bdir, h))) for h in hdrs])))
     return units
 
 
@@ -590,22 +597,37 @@ def cross_tidy_args(preset):
 
 
 def stage_tidy(dl, dry):
-    """clang-tidy on the libraries and hal against the linux-clang database; the
-    Cortex-M, RV32 and AArch64-only sources against their own presets' databases."""
+    """Analyze each source with the same supported profile as component lint."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import check  # noqa: E402
+    from ci.tidy_contracts import ast_sources  # noqa: E402
     srcs = [f for f in sources() if f.endswith('.cpp') and re.match(r'(libraries|hal)/', f)]
-    groups = [('linux-clang', [f for f in srcs if not re.match(r'hal/(aarch64|cortex_m|riscv)/src/', f)], [])]
-    for d, p in (('cortex_m', 'qemu-cortex-m'), ('riscv', 'qemu-riscv32')):
-        groups.append((p, [f for f in srcs if f.startswith('hal/%s/src/' % d)], 'cross'))
-    groups.append(('qemu-aarch64', [f for f in srcs if f.startswith('hal/aarch64/src/')], []))
+    groups = {}
+    for f in srcs:
+        preset = next((p for pre, p in check.TIDY_CROSS.items() if f.startswith(pre)),
+                      'linux-clang')
+        groups.setdefault(preset, []).append(f)
     ledger = Ledger('tidy')
-    units, missing = [], []
-    for preset, files, extra in groups:
+    units, missing, contracts = [], [], 0
+    for preset, files in groups.items():
         bdir = os.path.join(ROOT, 'build', preset)
         if not os.path.exists(os.path.join(bdir, 'compile_commands.json')):
             missing.append(preset)
             continue
-        args = cross_tidy_args(preset) if extra == 'cross' else []
-        for rel, fp in tidy_units(bdir, files):
+        if not dry:
+            log = fresh_log('tidy-configure-' + preset)
+            rc, late = run_cmd(['cmake', '--build', '--preset', preset,
+                                '--target', 'build.ninja'], log, dl.left())
+            if late or rc:
+                return Result('left' if late else 'FAIL', 'tidy metadata', log, excerpt(log))
+        args = cross_tidy_args(preset)
+        try:
+            if preset == 'linux-clang':
+                files, contracts = ast_sources(bdir, files, test_units, Ledger('test-linux-clang'))
+            selected = tidy_units(bdir, files, args)
+        except ValueError as error:
+            return str(error) if dry else Result('FAIL', str(error))
+        for rel, fp in selected:
             key = preset + ':' + rel
             if not ledger.done(key, fp):
                 units.append((key, fp, (bdir, rel, args)))
@@ -613,13 +635,17 @@ def stage_tidy(dl, dry):
         if missing:
             return '%d files; not built: %s' % (len(units), ', '.join(missing))
         return len(units)
+    if missing:
+        return Result('FAIL', 'tidy profiles not configured: ' + ', '.join(missing))
     if not units:
-        return Result('clean', 'unchanged' + ('; not built: ' + ', '.join(missing) if missing else ''))
+        return Result('clean', 'unchanged; %d compiler contract tests current' % contracts)
     log = fresh_log('tidy')
     def work(arg, dl):
         bdir, rel, args = arg
         return run_capture(['clang-tidy-20', '-p', bdir, '--quiet', rel] + args, dl)
-    return pool_run(units, work, dl, ledger, log), log
+    result = pool_run(units, work, dl, ledger, log)
+    result.note += '; %d compiler contract tests current' % contracts
+    return result, log
 
 
 def stage_standalone(dl, dry):
