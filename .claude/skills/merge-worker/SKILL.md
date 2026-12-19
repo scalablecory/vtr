@@ -97,7 +97,9 @@ and the event that makes it usable by the following operation; the probe can
 otherwise recreate the exhaustion it observed. A CI
 bootstrap brief identifies the restored cache, state produced in this checkout,
 installed prerequisites of its full builds, and available failed cloud diagnostics;
-a warm local pass does not establish cold-job readiness. Trace the selected test's
+a warm local pass does not establish cold-job readiness. Record installation/version
+evidence, profile configuration and actual analysis separately; a documentation-only
+selection does not prove native AST execution. Trace the selected test's
 complete import path before provisioning only the first missing dependency, and
 verify imports using the interpreter actually selected for that test. Distinguish installed
 package versions and runner inventories from the executable actually selected
