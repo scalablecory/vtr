@@ -16,6 +16,65 @@ run = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(run)
 
 
+class TidyResults(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        bdir = root / 'build/linux-clang'
+        bdir.mkdir(parents=True)
+        (bdir / 'compile_commands.json').write_text('[]')
+        self.files = ['libraries/first.cpp', 'libraries/second.cpp']
+        (root / 'libraries').mkdir()
+        for source in self.files:
+            (root / source).write_text('int example;')
+        self.addCleanup(patch.stopall)
+        for name, value in [('ROOT', str(root)), ('STATE', str(root / 'state')),
+                            ('LOGS', str(root / 'logs')), ('JOBS', 1)]:
+            patch.object(run, name, value).start()
+        patch.object(run, 'sources', return_value=self.files).start()
+        patch.object(run, 'run_cmd', return_value=(0, False)).start()
+        patch.object(run, 'cross_tidy_args', return_value=[]).start()
+        patch('ci.tidy_contracts.ast_sources', return_value=(self.files, 3)).start()
+        patch.object(run, 'tidy_units', return_value=[(f, 'stable') for f in self.files]).start()
+        self.capture = patch.object(run, 'run_capture', return_value=(True, '')).start()
+
+    def result(self):
+        return run.as_result(run.stage_tidy(run.Deadline(30), False))
+
+    def test_nonempty_success_then_unchanged_preserves_contract_count(self):
+        result = self.result()
+        self.assertEqual((result.state, result.note),
+                         ('ok', '2 passed; 3 compiler contract tests current'))
+        self.assertTrue(Path(result.log).is_file())
+        self.assertEqual(result.detail, [])
+        self.assertEqual(len(run.Ledger('tidy').data), 2)
+        self.capture.reset_mock()
+        result = self.result()
+        self.assertEqual((result.state, result.note),
+                         ('clean', 'unchanged; 3 compiler contract tests current'))
+        self.capture.assert_not_called()
+
+    def test_failed_analysis_retains_diagnostic_and_only_caches_passes(self):
+        self.capture.side_effect = [(True, ''), (False, 'error: broken analysis')]
+        result = self.result()
+        self.assertEqual(result.state, 'FAIL')
+        self.assertEqual(result.note, '1 passed; failed: linux-clang:libraries/second.cpp; '
+                         '3 compiler contract tests current')
+        self.assertIn('error: broken analysis', result.detail)
+        self.assertIn('error: broken analysis', Path(result.log).read_text())
+        self.assertEqual(list(run.Ledger('tidy').data), ['linux-clang:libraries/first.cpp'])
+
+    def test_deadline_preserves_passed_and_unfinished_counts(self):
+        self.capture.side_effect = [(True, ''), (None, '')]
+        result = self.result()
+        self.assertEqual((result.state, result.note),
+                         ('left', '1 passed; 1 left; 3 compiler contract tests current'))
+        self.assertTrue(Path(result.log).is_file())
+        self.assertEqual(result.detail, [])
+        self.assertEqual(list(run.Ledger('tidy').data), ['linux-clang:libraries/first.cpp'])
+
+
 class TidyMetadata(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

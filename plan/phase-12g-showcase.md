@@ -2015,3 +2015,9 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     accessed `.note` on `pool_run`'s tuple. Repair the result conversion and prove
     the nonempty success, failed-analysis, deadline and unchanged result paths;
     the saved unit ledger alone does not establish a complete stage pass.
+    - [x] Convert the analysis pool result before reporting compiler contracts.
+      `TidyResults` in `tools/tests/test_ci_tidy.py` exercises the real pool and
+      disk ledger through the outer caller's `as_result` boundary: nonempty success,
+      unchanged clean, failed analysis with diagnostics and log, and deadline work
+      left retain their states and counts. Three added mutations restore the tuple
+      crash, break the return shape and omit the compiler contract note; all are killed.
