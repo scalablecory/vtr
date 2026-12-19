@@ -168,6 +168,9 @@ for them retaken against the current base.
   kind exists), not a reading list of whole documents. One that names a type's users
   asks for its internal scratch uses too.
 - Visual work asks for a zoomed preview (scale 4, chosen text) beside the overview.
+- Capture-timing work names each timestamp's observation site and applicable modes.
+  Compare first-activity time and full animation duration together, so moving a wait
+  does not hide a longer tail.
 - A proposal's text fixes go in its move table, not a separate paragraph. A mechanical
   pass over the plan lists, at its top, the moves already approved but not applied.
 - Research says whether estimates are acceptable or each figure must be measured; names

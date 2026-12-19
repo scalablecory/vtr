@@ -134,6 +134,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   or claim, grep for the text it replaces or contradicts; run
   `tools/check-deps/docs_check.py`. A file that does not exist yet (a proposal) is
   written as plain text, not in backticks.
+  Stage intended tracked-file deletions before document scans that enumerate
+  `git ls-files`, so the scanner does not try to open a removed file.
 - One writer per tree. `gate` and `lint --fix` rewrite files and `mutate.py` rewrites
   sources: while one runs, edit no source and build no preset in this tree
   (`readme_image.py --build` and `footprint.py` build too), or a build may link a mutant.
