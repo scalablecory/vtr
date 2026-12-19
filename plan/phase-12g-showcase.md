@@ -2058,18 +2058,28 @@ An unqualified full-tier pass remains unproven while required invocations are he
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
   ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded
   `outer-linux-gcc-diagnostics` (artifact 17308196136) preserves full JUnit output.
-  - [ ] Audio calibration cannot import NumPy. Provision the declared test
-    prerequisite and prove the actual selected Python can import it.
-  - [ ] AArch64 assembly probes fail on missing `cstdint`/`bit` in
-    `barrier_asm_check`, `bcm2835_gpio_asm_check`, `rp1_gpio_asm_check`; derive
-    cross-header prerequisites from their actual commands, not host-only builds.
-  - [ ] HPACK's corpus has 60 stories, 350 decoded blocks and 375 re-encoded,
-    failing the asserted decoded count over 1000. Establish the intended corpus
-    provenance and preparation before changing either data or requirement.
+  - [x] Host setup installs NumPy and SciPy and verifies the discovered interpreter's
+    import before proceeding. Local discovery selected `/usr/bin/python3.12`,
+    NumPy 1.26.4; `audio_artifact_calibration` passed in 0.8 s.
+  - [x] All setup profiles install `g++-aarch64-linux-gnu`: host probes invoke
+    Clang with `--target=aarch64-linux-gnu` and need its C++ headers too.
+    Local `barrier_asm_check`, `bcm2835_gpio_asm_check`, `rp1_gpio_asm_check`
+    passed in 0.4, 0.6, 0.8 s respectively.
+  - [x] Setup fetches decision 0048's complete MIT corpus at
+    `8a1406e7d14bfcb6c046021f13cc15cfb162726d`, verifies identity before delivery,
+    and restores no corpus cache. A fresh owned fetch ran locally: 478 stories,
+    47142 decoded blocks, 50526 re-encoded; all eleven HPACK cases passed in 1.5 s.
   - [ ] `http_pipeline_interop_exchange` reports client exit 2, connection refused
     on port 18089. Reproduce peer readiness or failure from its complete logs.
-  - [ ] NTPsec daemon round trip passes, but `ntpdig` fails importing its `ntpc`
-    shared library. Fix peer packaging without removing the external client check.
+  - [x] Extracted NTPsec colocates a relative library link beside its wrapper and
+    verifies the import. Ubuntu 24.04 packages `1.2.2+dfsg1-4build2` search there
+    before an installed absolute multiarch path; an owned Ubuntu container ran
+    extracted `ntpdig --version`. Peer setup declares runtime libraries, including
+    `libbsd0` absent in the minimal container. Local daemon and external-client
+    interoperability passed in 7.3 s with chrony retained. Named test metadata now
+    builds only `sntp_tool`. Bootstrap fixtures cover all eight flag combinations,
+    failure propagation and missing libraries; eight new mutations were killed.
+    These local checks do not establish a new GitHub GCC or Clang/Tidy pass.
   - [ ] Account for the eleven reported skips: two established disabled tests
     plus nine exit-77 cases (`http2_interop`, `http2_stream_interop`,
     `quic_interop`, three `https_tlsfuzzer` cases, two `https_testssl` cases and

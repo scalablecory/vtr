@@ -19,7 +19,6 @@
   "ntp_full_interop_chrony",
   "ntp_full_interop_chrony_server",
   "ntp_interop_chrony",
-  "ntp_interop_ntpsec",
   "ntp_sntp_footprint",
   "tcp_differential_netns",
   "x509_crypto_footprint_p256"

@@ -26,14 +26,17 @@ for a in "$@"; do
 done
 
 pkgs="g++-14 clang-20 lld-20 llvm-20 clang-format-20 clang-tidy-20 ninja-build cmake ccache valgrind"
-[ "$cross" = 1 ] && pkgs="$pkgs g++-aarch64-linux-gnu"
+# Host assembly probes also cross-compile through Clang's AArch64 GCC discovery.
+pkgs="$pkgs g++-aarch64-linux-gnu python3-numpy git python3-scipy"
 [ "$peers" = 1 ] && pkgs="$pkgs qemu-system-x86 ovmf mtools dosfstools dnsmasq bind9-dnsutils \
-  curl wget chrony udhcpd avahi-daemon avahi-utils wrk iproute2"
+  curl wget chrony udhcpd avahi-daemon avahi-utils wrk iproute2 libbsd0 libssl3t64 libcap2"
 [ "$qemu11" = 1 ] && pkgs="$pkgs qemu-efi-aarch64 g++-aarch64-linux-gnu qemu-user \
   libglib2.0-dev libpixman-1-dev libslirp-dev python3-venv flex bison"
 sudo apt-get update
 # shellcheck disable=SC2086
 sudo apt-get install -y $pkgs
+cmake -P tools/ci/check-python.cmake
+sh tools/interop/fetch-hpack.sh
 
 if [ "$peers" = 1 ]; then
   # ntpsec conflicts with chrony as a package: fetched into build/ instead.

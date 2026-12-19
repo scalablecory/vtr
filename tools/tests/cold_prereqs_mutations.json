@@ -1,0 +1,10 @@
+[
+  {"file": "tools/ci/check-python.cmake", "from": "if(NOT CMAKE_SCRIPT_MODE_FILE)", "to": "if(FALSE)", "why": "Standalone discovery cannot enter the build directory graph", "cmd": "python3 -m unittest -q tools.tests.test_cold_prereqs"},
+  {"file": "tools/ci/setup-github.sh", "from": "python3-numpy git", "to": "git", "why": "NumPy must be provisioned for host tests", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"},
+  {"file": "tools/ci/setup-github.sh", "from": "git python3-scipy", "to": "git", "why": "Calibration also imports SciPy after NumPy", "cmd": "python3 -m unittest -q tools.tests.test_github_tidy"},
+  {"file": "tools/ci/setup-github.sh", "from": "cmake -P tools/ci/check-python.cmake", "to": ":", "why": "Interpreter prerequisite check must execute and stop setup on failure", "cmd": "python3 -m unittest -q tools.tests.test_cold_prereqs"},
+  {"file": "tools/ci/setup-github.sh", "from": "sh tools/interop/fetch-hpack.sh", "to": ":", "why": "Full corpus must be delivered before validation", "cmd": "python3 -m unittest -q tools.tests.test_cold_prereqs"},
+  {"file": "tools/ci/check-python.cmake", "from": "COMMAND_ERROR_IS_FATAL ANY", "to": "RESULT_VARIABLE ignored", "why": "Import failure must fail prerequisite preparation", "cmd": "python3 -m unittest -q tools.tests.test_cold_prereqs"},
+  {"file": "tools/interop/fetch-hpack.sh", "from": "test \"$(git -C \"$tmp/corpus\" rev-parse HEAD)\" = \"$revision\"", "to": ":", "why": "Reject a corpus with the wrong identity", "cmd": "python3 -m unittest -q tools.tests.test_cold_prereqs"},
+  {"file": "tools/interop/fetch-ntpsec.sh", "from": "ln -s \"../../../${library#root/usr/lib/}\" \"$module/libntpc.so\"", "to": ":", "why": "Extracted wrapper must resolve its own library", "cmd": "python3 -m unittest -q tools.tests.test_cold_prereqs"}
+]

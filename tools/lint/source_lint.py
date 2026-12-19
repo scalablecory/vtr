@@ -48,7 +48,7 @@ Checks (the name is the key in ratchet.json and in --checks):
                     `<format>` (HEAVY_HEADERS): tens of thousands of preprocessed lines in
                     every object that reaches it (research/build-and-test-time.md, 4).
   find-python       F5: a CMake file other than cmake/vtr.cmake calls
-                    find_package(Python3); vtr.cmake finds it once for every directory.
+                    find_package(Python3); the standalone bootstrap probe is exempt.
   value-call        R8: a `.value()` call (no arguments) in library code (`libraries/` and
                     `hal/`, not their tests/, fuzz/, benchmarks/, examples/ or testing/):
                     on `std::optional` or `std::expected` it throws a standard exception
@@ -437,7 +437,7 @@ _FIND_PYTHON = re.compile(r'^\s*find_package\s*\(\s*Python3?\b', re.I)
 
 
 def check_find_python(path, text):
-    if path == PYTHON_FINDER:
+    if path in (PYTHON_FINDER, 'tools/ci/check-python.cmake'):
         return []
     return [(n, 'find_package(Python3)', 'finds Python again (%s finds it once for every '
              'directory)' % PYTHON_FINDER)
