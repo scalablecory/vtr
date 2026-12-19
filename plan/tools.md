@@ -11,6 +11,12 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the minimal no-fetch self-review (2026-12-19): clarify alias accounting
+  in `footprint.py diff --symbols`. Label totals as name-summed and distinguish
+  them from section sizes or distinct-address code bytes: GCC's two constructor
+  aliases can name the same 99-byte implementation. The existing `check --alias`
+  validates shared addresses but does not clarify the diff's totals.
+
 - [ ] From the workers' self-reviews (2026-12-13), the tool gaps that this phase's own
       Python checks hit first:
       - [x] `tools/mutate.py --cmd CMD` (and a `"cmd"` field in `--spec` files), so a
