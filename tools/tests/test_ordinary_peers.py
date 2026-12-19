@@ -22,6 +22,9 @@ class OrdinaryPeers(unittest.TestCase):
                         '__version__ = "1.9.3"\n'):
             with self.subTest(content=content), tempfile.TemporaryDirectory() as tmp:
                 env = Path(tmp) / 'env'
+                host = Path(tmp) / 'host/aioquic'
+                host.mkdir(parents=True)
+                (host / '__init__.py').write_text('__version__ = "1.9.3"\n')
                 subprocess.run(['/usr/bin/python3', '-I', '-m', 'venv', '--without-pip',
                                 str(env)], check=True, capture_output=True)
                 if content is not None:
@@ -30,8 +33,7 @@ class OrdinaryPeers(unittest.TestCase):
                     (package / '__init__.py').write_text(content)
                 result = subprocess.run([str(env / 'bin/python'), '-I', '-c', probe],
                                         capture_output=True, text=True,
-                                        env={**os.environ, 'PYTHONPATH':
-                                             '/home/cory/.local/opt/aioquic-1.9.3'})
+                                        env={**os.environ, 'PYTHONPATH': str(host.parent)})
                 self.assertEqual(result.returncode == 0, content == '__version__ = "1.9.3"\n')
                 if result.returncode == 0:
                     self.assertIn(str(env), result.stdout)

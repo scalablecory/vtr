@@ -10,7 +10,8 @@ and recreates aioquic from the complete hashed wheel lock in
 `tools/interop/aioquic-requirements.txt`. It does not trust a restored tool cache.
 GCC full tests and checks/Clang select this profile; other profiles omit it.
 Verification: `tools/tests/test_ordinary_peers.py`,
-`tools/tests/test_cold_prereqs.py`; mutation specs beside these tests.
+`tools/tests/test_cold_prereqs.py`; mutations:
+`tools/tests/ordinary_peers_mutations.json`, `tools/tests/cold_prereqs_mutations.json`.
 
 Everyday entry points. Each prints one `[ok]`/`[FAIL]` line per step, a short excerpt on
 failure, and the path of the full log, so output stays small:

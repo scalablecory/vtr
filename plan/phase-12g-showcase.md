@@ -2108,13 +2108,36 @@ An unqualified full-tier pass remains unproven while required invocations are he
     `quic_interop`, three `https_tlsfuzzer` cases, two `https_testssl` cases and
     `https_h2_interop`); install required peers rather than treating skipped
     integration tests as passing evidence.
-    - [ ] Prepare the ordinary HTTP/2 and QUIC interop peers for the four cases
+    - [x] Prepare the ordinary HTTP/2 and QUIC interop peers for the four cases
       `http2_interop`, `http2_stream_interop`, `https_h2_interop` and `quic_interop`.
       The saved cloud output confirms curl succeeded for both cleartext HTTP/2
       cases, but their pinned h2spec binary was absent; HTTPS/H2 also lacked
       h2spec. QUIC reported missing OpenSSL/aioquic prerequisites. Verify delivery
       and actual use in the jobs that run these cases, with version and artifact
       identity checked, and retain all existing protocol assertions.
+      `setup-github.sh --ordinary` now selects pinned h2spec and an isolated,
+      completely hash-locked aioquic 1.9.3 environment, plus OpenSSL and HTTP2 curl,
+      in the GCC full-test and checks/Clang jobs. Other profiles omit these peers.
+      Both h2spec archive and executable identities are verified before use.
+      Python 3.12 x86-64 wheels were checked against primary PyPI version JSON;
+      the ten package versions and hashes are in
+      `tools/interop/aioquic-requirements.txt`.
+      Owned-host evidence (2026-12-19, Mint 22.3/Noble, Python 3.12.3): the real
+      helper downloaded fresh with no cache into `/tmp/vtr-ordinary-home`, printed
+      its imported aioquic origin under that HOME, and passed dependency checks.
+      All four unchanged tests passed on GCC and Clang using that HOME and system
+      curl. Each HTTP2 variant and HTTPS/H2 passed all 146 h2spec cases, zero skips;
+      QUIC passed all 16 original checks, payloads, ALPN, resumption, HRR and Retry.
+      Test seconds (GCC/Clang): HTTP2 0.43/0.40, streaming 0.40/0.39,
+      HTTPS/H2 5.58/5.09, QUIC 5.68/5.46. Complete direct outputs remain in
+      `build/logs/<preset>-test-<test>.log` in the worker tree.
+      Fixture evidence separately covers all 16 setup flag combinations, profile
+      omission and fail-fast, missing/wrong artifacts, install/import failures and
+      actual isolated import origins. Six ordinary-peer mutations and 21 related
+      cold-prerequisite/GitHub mutations were killed.
+      - [ ] Verify a new actual GitHub GCC and checks/Clang run after push; owned
+        host and fixture checks above do not establish a cloud pass. Other skips
+        remain open in the parent item.
 
 - [x] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
   `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,
