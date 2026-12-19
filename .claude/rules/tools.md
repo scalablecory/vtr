@@ -21,7 +21,9 @@ a decision record (`CLAUDE.md`, "From scratch"). Mutation in general is
   rename and hides the deletion.
 - **Cache fixtures isolate one changed input.** Establish a clean baseline before each
   change; cover an earlier variant while the final variant stays unchanged, and resolve
-  relative files in the declared working directory.
+  relative files in the declared working directory. Check currentness after the first
+  execution and after a changed input. An output path must not masquerade as an input;
+  prefer a check-only mode when no artifact is needed.
 - **Stage result tests reach the real caller.** Exercise a nonempty work result through
   its caller's conversion, including success, failure and unfinished work. Metadata
   selection and early-return fixtures do not prove the reporting adapter.
