@@ -9,7 +9,8 @@ import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location('pipeline_under_test', HERE / 'pipeline_interop_test.py')
+SPEC = importlib.util.spec_from_file_location(
+    'pipeline_under_test', HERE / 'pipeline_interop_test.py')
 PIPELINE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PIPELINE)
 
