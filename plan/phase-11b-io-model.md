@@ -46,9 +46,22 @@ machine. The steps are file 08's, "The I/O prototype".
   - [ ] `byte_stream_as_stream` completes a read with `no_buffer_space` when its source
         is empty, where decision 0053 says a read waits for a buffer: `buffer_source` has
         no awaitable acquire (file 05's `io::acquire`).
-  - [ ] `io::reader`'s window is at most one buffer: `need()` and `until()` refuse more
+  - [ ] The default carry `io::reader` window is at most one source buffer:
+        `need()` and `until()` refuse more
         with `invalid_argument`. The direction that arenas grow beyond their buffer
         through the heap is not built into the reader.
+    - [x] A caller-supplied bounded append window (2026-12-19), compatible with
+      main's token/outcome contract. It retains storage across consume/take, joins
+      held remainders without an extra read, and bounds need/until by supplied
+      capacity. `async_io_test` passes 76 cases on GCC, Clang and ASan; simulation's
+      existing reader caller passes 20 cases on GCC and Clang. The async-io gate
+      passes all steps, including its five freestanding link probes. Closing
+      mutations: 87 built, 46 clean baseline oracles, 84 killed and three existing
+      expected survivors; all four new append mutants killed, none invalid.
+      No production image instantiates the reader; no opt-in image footprint claim.
+      No runtime members were added to the default carry reader.
+      - [ ] Optional direct `read_into` and automatic arena growth remain open;
+        caller-supplied bounded storage does not implement either.
   - [ ] `io::send_ring` has one producer; several writers (a hole listed below) are not
         handled.
   - [ ] Whether a read that completed and was dropped unawaited should panic: it loses

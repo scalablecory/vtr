@@ -47,7 +47,11 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `write_awaiter` a `stream` implementation builds on through an issue and cancel policy:
   issue at the call, the token, the abandon panic.
 - `reader.hpp`: `io::reader`, the contiguous window a parser sits on over any `stream`
-  (`fill`, `need`, `until`, `consume`, `take`), and `reader_stats`.
+  (`fill`, `need`, `until`, `consume`, `take`), and `reader_stats`. The default `carry`
+  policy uses received buffers; `reader<S, append>` retains a caller-supplied lease,
+  allowing a bounded window larger than the stream's buffers. Append copies received
+  bytes into that window and retains its storage across consumption and take operations;
+  a take that exceeds the source's copy capacity returns `no_buffer_space`.
 - `send_ring.hpp`: `io::send_ring`, one lease used as a ring of slices lent to
   outstanding writes.
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
@@ -197,7 +201,9 @@ Single core; no atomics.
   `reader::need` and `reader::until` are a frame each (the default frame allocator);
   `byte_stream_as_stream` drives its writes from one detached frame per run of queued
   writes; `reader::take` of part of the window copies into a buffer of the stream's
-  source. The reader's window is at most one buffer.
+  source. The default carry reader's window is at most one source buffer. Append
+  retains a caller-supplied bounded buffer; it copies received bytes and every take,
+  returning `no_buffer_space` if the source cannot provide a large enough copy.
 
 ## Timers: arming cannot fail
 `timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a
@@ -258,12 +264,13 @@ the table records is what the loop does next.
   the device serving the next one, and a failed device (`fail_device()`) must throw
   `io_failure` (`failed_device_throws`). `async_io_legacy_test` covers
   `legacy_block_device` and `failing_block_device`.
-- The `stream` prototype: `tests/async_io_stream_test.cpp` (13 cases, over the
+- The `stream` prototype: `tests/async_io_stream_test.cpp` (over the
   test-driven `tests/queue_stream.hpp`) covers `stream_ops.hpp` (a write placed at the
   call, failure kinds against values, a token canceled before the call, local read
   cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
   `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
-  at `max`, `need()`, `take()`). `tests/async_io_adapters_test.cpp` (12 cases) covers
+  at `max`, `need()`, `take()`, append storage retention, prefilled windows, held
+  remainders and cancellation). `tests/async_io_adapters_test.cpp` (12 cases) covers
   `byte_stream_as_stream` over `testing/scripted_stream.hpp` (order, short writes, a
   write failed partway or whole, a write taking nothing, cancel, the empty source, the
   panics) and `stream_as_byte_stream` (leftover, early throws, lent writes, shutdown).

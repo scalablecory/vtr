@@ -7,13 +7,14 @@
 // carried into the new buffer's headroom when it has room and the window is the smaller
 // side, or the new bytes are appended behind the window (after moving the window to the
 // front of its buffer when that makes room). The window never grows past one buffer: when
-// it fills its buffer, the rest of the new buffer waits for the next fill. need() and
-// until() therefore refuse a size over the stream's buffer size.
+// it fills its buffer, the rest of the new buffer waits for the next fill. This default
+// carry policy refuses need()/until() beyond the stream's buffer size. The append policy
+// instead retains caller-supplied storage and uses that storage's capacity as its bound.
 //
-// consume() drops bytes from the front, releasing a buffer as soon as nothing of it is in
-// the window; take() hands bytes out as a lease, without a copy when it takes the whole
+// consume() drops bytes from the front. Carry releases an empty buffer; append retains
+// its storage. take() hands bytes out as a lease, without a copy for a whole carry
 // window, else copied into a buffer from the stream's source (until decision 0053's
-// counted parts make a split free).
+// counted parts make a split free). Append always copies to retain its storage.
 //
 // One coroutine uses a reader at a time; it holds no lock and resumes nothing itself. The
 // stream must outlive it. need() and until() are coroutines (a frame each, from the
@@ -26,6 +27,7 @@
 #include <cstring>
 #include <new>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
@@ -42,16 +44,31 @@ struct reader_stats {
   std::uint64_t taken_copies = 0;   // take() calls that copied
 };
 
-// The window over stream S (the header comment).
-template <stream S>
+// Refill policies: carry uses received buffers; append retains caller-owned storage.
+struct carry {};
+struct append {};
+
+// The window over stream S. Append retains the supplied lease even when consumed;
+// its capacity, rather than the source buffer size, bounds need() and until().
+template <stream S, class Refill = carry>
+  requires(std::is_same_v<Refill, carry> || std::is_same_v<Refill, append>)
 class reader {
+  static constexpr bool appends = std::is_same_v<Refill, append>;
   using inner_read = decltype(std::declval<S&>().read(cancel_token{}));
 
 public:
   class fill_awaiter;
 
   // `from` must outlive the reader.
-  explicit reader(S& from) noexcept : s_(&from) {}
+  explicit reader(S& from) noexcept
+    requires(!appends)
+      : s_(&from) {}
+  // `storage` becomes the window, including its active bytes; `from` must outlive us.
+  reader(S& from, vtr::lease storage) noexcept
+    requires(appends)
+      : s_(&from), window_(std::move(storage)) {
+    VTR_ASSERT(!window_.empty());
+  }
   reader(const reader&) = delete;
   reader& operator=(const reader&) = delete;
 
@@ -69,13 +86,14 @@ public:
 
   // Waits until the window holds at least `count` bytes. True; false when the stream ended
   // first (the window holds what remains). Throws: invalid_argument when `count` is over the
-  // stream's buffer size; what the stream's read throws.
+  // policy's capacity (carry: source buffer size; append: supplied storage capacity);
+  // what the stream's read throws.
   vtr::task<outcome<bool>> need(std::size_t count, cancel_token token = {});
 
   // Waits until the window holds `delimiter` within its first `max` bytes. The length up
   // to and including the delimiter; 0 when the stream ended, or `max` bytes came, without
   // it (window().size() says which). Throws: invalid_argument for an empty delimiter or a
-  // `max` over the stream's buffer size; what the stream's read throws.
+  // `max` over the policy's capacity; what the stream's read throws.
   vtr::task<outcome<std::size_t>> until(std::span<const std::byte> delimiter, std::size_t max,
                                         cancel_token token = {});
 
@@ -83,19 +101,23 @@ public:
   void consume(std::size_t count) noexcept {
     VTR_ASSERT(count <= window_.size());
     window_.trim_front(static_cast<std::uint32_t>(count));
-    if (window_.size() == 0)
-      window_ = std::move(held_); // empty when nothing is held: the buffer goes back
+    if (window_.size() == 0) {
+      if constexpr (appends)
+        window_.set_region(0, 0);
+      else
+        window_ = std::move(held_); // empty when nothing is held: the buffer goes back
+    }
   }
 
   // The first min(max, window().size()) bytes as a lease of their own, consumed from the
-  // window: the window's own buffer when that is all of it, else a copy into a buffer from
-  // the stream's source. An empty window gives an empty lease. `no_buffer_space` (a value)
-  // when the copy found the source empty.
+  // window: the window's own buffer for a whole carry window, else a copy into a buffer
+  // from the stream's source. An empty window gives an empty lease. `no_buffer_space`
+  // when the copy found the source empty or its buffer too small; consumes nothing.
   outcome<vtr::lease> take(std::size_t max) {
     const std::size_t n = std::min<std::size_t>(max, window_.size());
     if (n == 0)
       return vtr::lease{};
-    if (n == window_.size()) {
+    if (!appends && n == window_.size()) {
       vtr::lease whole = std::move(window_);
       window_ = std::move(held_);
       return whole;
@@ -103,7 +125,8 @@ public:
     vtr::lease copy = s_->buffers().try_acquire(0);
     if (copy.empty())
       return std::unexpected(error::no_buffer_space);
-    VTR_ASSERT(n <= copy.tailroom());
+    if (n > copy.tailroom())
+      return std::unexpected(error::no_buffer_space);
     std::memcpy(copy.append(static_cast<std::uint32_t>(n)).data(), window_.bytes().data(), n);
     ++stats_.taken_copies;
     consume(n);
@@ -122,8 +145,9 @@ private:
 };
 
 // One read of the stream, joined into the window (reader::fill).
-template <stream S>
-class reader<S>::fill_awaiter {
+template <stream S, class Refill>
+  requires(std::is_same_v<Refill, carry> || std::is_same_v<Refill, append>)
+class reader<S, Refill>::fill_awaiter {
 public:
   fill_awaiter(reader& owner, cancel_token token) : reader_(&owner) {
     if (!owner.held_.empty() || owner.eof_)
@@ -170,16 +194,17 @@ private:
   bool engaged_ = false; // inner_ holds a read
 };
 
-template <stream S>
-void reader<S>::join() noexcept {
+template <stream S, class Refill>
+  requires(std::is_same_v<Refill, carry> || std::is_same_v<Refill, append>)
+void reader<S, Refill>::join() noexcept {
   vtr::lease& in = held_;
   const std::uint32_t have = window_.size();
-  if (have == 0) {
+  if (!appends && have == 0) {
     window_ = std::move(in);
     return;
   }
   // Carry: the window is the smaller side and fits the new buffer's headroom.
-  if (have <= in.headroom() && have < in.size()) {
+  if (!appends && have <= in.headroom() && have < in.size()) {
     std::memcpy(in.prepend(have).data(), window_.bytes().data(), have);
     stats_.carried_bytes += have;
     window_ = std::move(in);
@@ -199,14 +224,18 @@ void reader<S>::join() noexcept {
     in.reset();
 }
 
-template <stream S>
-void reader<S>::check_size(std::size_t size) const {
-  if (size > s_->buffers().buffer_size())
+template <stream S, class Refill>
+  requires(std::is_same_v<Refill, carry> || std::is_same_v<Refill, append>)
+void reader<S, Refill>::check_size(std::size_t size) const {
+  const auto capacity = appends ? window_.headroom() + window_.size() + window_.tailroom()
+                                : s_->buffers().buffer_size();
+  if (size > capacity)
     vtr::raise<vtr::invalid_argument>(error::invalid_argument);
 }
 
-template <stream S>
-vtr::task<outcome<bool>> reader<S>::need(std::size_t count, cancel_token token) {
+template <stream S, class Refill>
+  requires(std::is_same_v<Refill, carry> || std::is_same_v<Refill, append>)
+vtr::task<outcome<bool>> reader<S, Refill>::need(std::size_t count, cancel_token token) {
   check_size(count);
   while (window_.size() < count) {
     const std::size_t had = window_.size();
@@ -221,9 +250,10 @@ vtr::task<outcome<bool>> reader<S>::need(std::size_t count, cancel_token token) 
   co_return true;
 }
 
-template <stream S>
-vtr::task<outcome<std::size_t>> reader<S>::until(std::span<const std::byte> delimiter,
-                                                 std::size_t max, cancel_token token) {
+template <stream S, class Refill>
+  requires(std::is_same_v<Refill, carry> || std::is_same_v<Refill, append>)
+vtr::task<outcome<std::size_t>> reader<S, Refill>::until(std::span<const std::byte> delimiter,
+                                                         std::size_t max, cancel_token token) {
   if (delimiter.empty())
     vtr::raise<vtr::invalid_argument>(error::invalid_argument);
   check_size(max);

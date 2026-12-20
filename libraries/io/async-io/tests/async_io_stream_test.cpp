@@ -425,3 +425,111 @@ TEST_CASE("async-io reader: take() hands the whole window over and copies a part
   CHECK_EQ(copies, 1u);
   CHECK_EQ(pool.available(), 8u);
 }
+
+namespace {
+vtr::task<void> append_steps(queue_stream& s, vtr::lease storage) {
+  auto* address = storage.storage();
+  reader<queue_stream, append> in(s, std::move(storage));
+  CHECK(*co_await in.need(20)); // source buffers are only 16 bytes
+  CHECK_EQ(chars_of(in.window()), std::string_view("abcdefghijklmnopqrstuvwx"));
+  CHECK_EQ(in.window().data(), address);
+  in.consume(20);
+  CHECK(*co_await in.need(16)); // compacts the retained four bytes
+  CHECK_EQ(chars_of(in.window()), std::string_view("uvwxyz0123456789ABCD"));
+  CHECK_EQ(in.stats().moved_bytes, 4u);
+  auto oversized = in.take(20); // source cannot hold this copy
+  CHECK(!oversized && oversized.error() == error::no_buffer_space);
+  CHECK_EQ(in.window().size(), 20u);
+  auto part = in.take(4);
+  CHECK(part && chars_of(part->bytes()) == "uvwx");
+  auto rest = in.take(16);
+  CHECK(rest && chars_of(rest->bytes()) == "yz0123456789ABCD");
+  CHECK_EQ(in.window().data(), address); // even whole-window take retains storage
+  CHECK(in.window().empty());
+  CHECK(*co_await in.fill());
+  CHECK_EQ(chars_of(in.window()), std::string_view("!"));
+  CHECK_EQ(in.window().data(), address);
+  in.consume(1);
+  CHECK(!*co_await in.fill());
+  CHECK(in.at_end());
+  bool refused = false;
+  try {
+    (void)co_await in.need(33);
+  } catch (const vtr::invalid_argument&) {
+    refused = true;
+  }
+  CHECK(refused);
+}
+} // namespace
+
+TEST_CASE("async-io reader: append retains caller storage across reads consumes and takes") {
+  vtr::fixed_buffer_pool<16, 8> pool;
+  vtr::fixed_buffer_pool<32, 1> windows;
+  queue_state state(pool);
+  queue_stream s(state);
+  state.feed("abcdefghijklmnop");
+  state.feed("qrstuvwx");
+  state.feed("yz0123456789ABCD");
+  state.feed("!");
+  state.feed_end();
+  vtr::start_detached(append_steps(s, windows.try_acquire()));
+  CHECK_EQ(pool.available(), 8u);
+  CHECK_EQ(windows.available(), 1u);
+}
+
+namespace {
+vtr::task<void> append_seams(queue_stream& s, vtr::lease storage) {
+  reader<queue_stream, append> in(s, std::move(storage));
+  CHECK_EQ(*co_await in.until(bytes_of("\r\n"), 20), 13u);
+  CHECK_EQ(in.window().size(), 20u);
+  const auto reads = in.stats().reads;
+  in.consume(13);
+  CHECK(*co_await in.fill()); // joins bytes held beyond the caller window
+  CHECK_EQ(in.stats().reads, reads);
+  CHECK_EQ(chars_of(in.window()), std::string_view("0123456789ABCDE"));
+  CHECK(*co_await in.need(16));
+  CHECK_EQ(chars_of(in.window()), std::string_view("0123456789ABCDEF"));
+  in.consume(16);
+  CHECK_EQ(*co_await in.until(bytes_of("?"), 20), 0u);
+  CHECK(in.at_end());
+}
+vtr::task<void> append_canceled(queue_stream& s, vtr::lease storage, cancel_token token,
+                                error& result) {
+  reader<queue_stream, append> in(s, std::move(storage));
+  auto done = co_await in.fill(token);
+  CHECK(!done);
+  result = done.error();
+  CHECK(in.window().empty());
+}
+} // namespace
+
+TEST_CASE("async-io reader: append handles prefilled seams and held remainder") {
+  vtr::fixed_buffer_pool<16, 8> pool;
+  vtr::fixed_buffer_pool<20, 1> windows;
+  queue_state state(pool);
+  queue_stream s(state);
+  auto storage = windows.try_acquire();
+  std::memcpy(storage.append(10).data(), "abcdefghij", 10);
+  state.feed("k\r");
+  state.feed("\n0123456789ABCDE");
+  state.feed("F");
+  state.feed_end();
+  vtr::start_detached(append_seams(s, std::move(storage)));
+  CHECK_EQ(pool.available(), 8u);
+  CHECK_EQ(windows.available(), 1u);
+}
+
+TEST_CASE("async-io reader: append forwards read cancellation without losing storage") {
+  vtr::fixed_buffer_pool<16, 8> pool;
+  vtr::fixed_buffer_pool<32, 1> windows;
+  queue_state state(pool);
+  queue_stream s(state);
+  cancel_source stop;
+  error result{};
+  vtr::start_detached(append_canceled(s, windows.try_acquire(), stop.token(), result));
+  CHECK_EQ(windows.available(), 0u);
+  stop.request_cancel();
+  state.poll();
+  CHECK(result == error::canceled);
+  CHECK_EQ(windows.available(), 1u);
+}
