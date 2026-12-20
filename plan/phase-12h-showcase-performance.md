@@ -195,6 +195,17 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       (`examples/https/testssl_test.py`, part 2's `-U` selection) was held under the
       same session constraint. No result or general determination is claimed.
 
+- [ ] The additional native HTTP heap-frame ASan late-EOF probe deferred at the
+  2026-12-19 worker handoff remains unexecuted after an automatic flag terminated
+  that worker. The flag identified
+  no command or technical finding. The unfinished local patch is preserved as
+  `/tmp/vtr-m5-deferred-late-eof-20261219.patch`; the remaining M5 work continued
+  with one replacement worker. This is a dated, non-normative session execution
+  record, not a standing repository instruction or a determination that the task
+  is unsafe. No passing result or lifetime-safety proof is claimed. The event is
+  recorded in
+  [decisions and risks](decisions-and-risks.md#session-execution-record-non-normative).
+
 ## The showcase's numbers
 
 - [ ] The showcase's numbers, recorded on each host hello-web builds for: requests per
