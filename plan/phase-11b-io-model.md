@@ -159,6 +159,14 @@ stands (the owner, 2026-12-17).
 - From phase 12h, The I/O path (the owner, 2026-12-17):
   - [ ] The contract as accepted, across the simulator, `uring` and the native stack
         (GAP-28, GAP-30).
+    - [ ] Resolve the tokenless prototype bridge's pending-read local-cancellation
+      incompatibility before adoption. During `codex/m5-native-http` continuation
+      (2026-12-19), canceling a pending old-style read ends the new stream, where
+      the old contract requires it to remain usable. Preserve the complete ordinary
+      suite and an invocable full bridge comparison; record negative evidence
+      separately from compatible-case and whole-stream tests. This remains an M5
+      verdict input, not accepted compatibility or an M6 deferral. Scope and the
+      continuation decision are in [decisions and risks](decisions-and-risks.md).
 
 ## IPv6 on the hosted sockets
 

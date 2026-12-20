@@ -203,6 +203,18 @@ decision recorded. Those too small for a decision record are listed here, newest
   `byte_stream` behavior remains intact. The merged bounded append helper is a
   prerequisite, not evidence that growth, native HTTP or contract adoption is done.
 
+- **M5, tokenless prototype bridge compatibility (2026-12-19), decided by Codex
+  under the active M5 delegation.** Native prototype work continues while the
+  pending-read local-cancellation mismatch remains open for the verdict. The
+  tokenless continuation's `stream_as_byte_stream` uses whole-stream cancellation;
+  the old contract requires a canceled read to leave the stream usable. This is
+  negative prototype evidence, not a finding about current main's ordinary
+  `byte_stream` implementations. Preserve the complete old suite and an invocable
+  full bridge comparison; a compatible-case subset and new whole-stream cases are
+  additional evidence, never a full old-contract pass. No compatibility acceptance,
+  scope waiver or move to M6 is made. Resolve and measure any bridge machinery, or
+  explicitly address the incompatibility in the prototype verdict before adoption.
+
 ## Known risks
 
 - **Scope.** This is many products. M1 is a narrow vertical slice through all of them, so
