@@ -11,6 +11,18 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the M5 CI scope self-review (2026-12-20): add a read-only scoped
+  listing mode to the existing CI runner. Reuse preset selection and report actual
+  generated test names, commands, required properties and scope identity without
+  running tests or recording ledger outcomes. Status reports pending work and the
+  retained selection manifest reports names; neither replaces the command/property
+  inventory used to verify nine registrations and five selected tests per scope.
+- [ ] From the RP1 GPIO self-review (2026-12-13), repeated by the M5 CI scope
+  self-review (2026-12-20), moved up: `check_release.py` gains a names-only mode
+  that needs no build. Report selected component counts and reject unmatched
+  `--only` component names: `--only https` exited successfully while selecting no
+  manifest component because HTTPS is an example. A complete scan supplied the
+  actual release evidence; a zero-selection result must not claim that coverage.
 - [ ] From the 13j tls_stream self-review (2026-12-14), repeated by the M5 native TLS
   record-adapter self-review (2026-12-19), moved up: shorten a header-only library's
   standalone gate while preserving its packaging and component-consumer checks.
@@ -518,9 +530,8 @@ spaces). Ticked items stay as the record.
         `tools/lint/ratchet.json`.
 - [ ] From the RP1 GPIO self-review (2026-12-13): the two GPIO asm-check scripts
       (`hal/bcm2835/tests/gpio_asm_check.py`, `hal/rp1/tests/rp1_gpio_asm_check.py`)
-      become one parameterized tool; `check_release.py` gains a names-only mode that
-      needs no build; `mutate.py --append` records an entry only after it ran and was
-      killed (done 2026-12-14 as `--append-to SPEC --why TEXT`).
+      become one parameterized tool; `mutate.py --append` records an entry only
+      after it ran and was killed (done 2026-12-14 as `--append-to SPEC --why TEXT`).
 - [ ] From the RP1 endpoint self-review (2026-12-13):
       - a tests rule and a lint pattern against `.error() ==` on a result that may
         hold a value (undefined; it hid a surviving mutant). Use `error_or(...)`;
