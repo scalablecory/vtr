@@ -107,7 +107,7 @@ struct wait_node : wake_hook, io::cancel_registration {
 namespace detail {
 // A TCP read's direct-delivery completion survives release of its protocol slot.
 struct read_wait_node : wait_node {
-  bool closed = false; // local detach ended this still-pending TCP read
+  bool closed = false;      // local detach ended this still-pending TCP read
   std::size_t received = 0; // captured when native input queues the reader's wake
 };
 inline constexpr std::size_t udp_queue = 8;
