@@ -600,6 +600,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   over loss, duplication, jitter and corruption; ARP, ICMP, hostile frames, slot
   recycling. Local close/abort end pending empty reads and blocked writes while the
   peer stays open; queued direct-read delivery survives cancellation and local detach.
+  Close markers are stored only in TCP reads and writes; UDP and other shared waiters
+  retain their original initialization.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
   (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits (every

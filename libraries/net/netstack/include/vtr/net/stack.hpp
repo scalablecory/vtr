@@ -102,12 +102,12 @@ struct wait_node : wake_hook, io::cancel_registration {
   wait_node** registered = nullptr; // the slot field pointing at this node
   stack* owner = nullptr;
   bool canceled = false;
-  bool closed = false; // local detach ended a still-pending TCP operation
 };
 
 namespace detail {
 // A TCP read's direct-delivery completion survives release of its protocol slot.
 struct read_wait_node : wait_node {
+  bool closed = false; // local detach ended this still-pending TCP read
   std::size_t received = 0; // captured when native input queues the reader's wake
 };
 inline constexpr std::size_t udp_queue = 8;
@@ -242,6 +242,7 @@ private:
   // The stack wrote `written_` bytes for this waiter when room appeared (a handoff: a
   // write arriving between the wakeup and the resumption cannot take the room).
   bool done_ = false;
+  bool closed_ = false; // local detach ended this still-pending TCP write
   std::size_t written_ = 0;
 };
 

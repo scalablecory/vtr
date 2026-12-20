@@ -716,12 +716,12 @@ void stack::detach_conn(handle_id id, bool abortive) noexcept {
     auto& reader = static_cast<detail::read_wait_node&>(*c->reader);
     reader.received = c->c.take_sunk();
     if (reader.received == 0) {
-      c->reader->closed = true;
+      reader.closed = true;
     }
     wake(c->reader);
   }
   if (c->writer) {
-    c->writer->closed = true;
+    c->write_op->closed_ = true;
     wake(c->writer);
   }
   c->attached = false;

@@ -292,7 +292,7 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() {
     if (done_)
       return {written_, std::move(l_)};
     auto* c = s_ ? s_->conn(id_) : nullptr;
-    if (!c || w_.closed)
+    if (!c || closed_)
       return {std::unexpected(io::error::closed), std::move(l_)};
     auto& k = c->c;
     if (auto e = k.error())

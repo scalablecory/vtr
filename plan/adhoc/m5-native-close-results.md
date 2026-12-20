@@ -1,5 +1,9 @@
 # Native TCP close correction evidence
 
+Historical prototype evidence at755e5681. The native-only integration and later
+TCP-only marker refinement are recorded in m5-native-integration-results.md; this
+report's gate, mutation and static identities remain pinned to the prototype.
+
 2026-12-20. The independent native corrections pass the complete affected component
 gate, selected compositions and final mutation selection on the prototype dependency
 graph rooted at6cdb1795. This is not main integration acceptance, contract adoption,
