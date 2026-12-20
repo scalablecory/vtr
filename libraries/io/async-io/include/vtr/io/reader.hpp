@@ -86,13 +86,14 @@ public:
 
   // Waits until the window holds at least `count` bytes. True; false when the stream ended
   // first (the window holds what remains). Throws: invalid_argument when `count` is over the
-  // stream's buffer size; what the stream's read throws.
+  // policy's capacity (carry: source buffer size; append: supplied storage capacity);
+  // what the stream's read throws.
   vtr::task<outcome<bool>> need(std::size_t count, cancel_token token = {});
 
   // Waits until the window holds `delimiter` within its first `max` bytes. The length up
   // to and including the delimiter; 0 when the stream ended, or `max` bytes came, without
   // it (window().size() says which). Throws: invalid_argument for an empty delimiter or a
-  // `max` over the stream's buffer size; what the stream's read throws.
+  // `max` over the policy's capacity; what the stream's read throws.
   vtr::task<outcome<std::size_t>> until(std::span<const std::byte> delimiter, std::size_t max,
                                         cancel_token token = {});
 
