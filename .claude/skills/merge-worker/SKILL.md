@@ -188,7 +188,13 @@ for them retaken against the current base.
 - An allocator or pool brief points at the HAL README's memory and DMA paragraphs
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA).
 - A branch kept off main (the `io-prototype` branch): merging main into it is expected,
-  and only the self-review is cherry-picked to main.
+  and only the self-review is cherry-picked to main. Before choosing an old prototype
+  as a continuation base, compare its public contracts and main's intervening history;
+  determine missing work from the current phase, since main may already carry evolved
+  versions of its components. Preserve the original branch when changing the base.
+- A reader-policy brief names storage ownership, full-window held remainders,
+  prefilled delimiter seams and cancellation cases. Ask for shared header prose and
+  member contracts to be checked for assumptions belonging only to the default policy.
 - A review brief names the earlier reviews of code the subject shares, so the reviewer
   does not read that code again. A fork brief for a library change ends with
   `check_release.py COMPONENT` and `check.py lint` on its files.

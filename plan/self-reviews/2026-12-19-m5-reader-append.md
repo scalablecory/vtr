@@ -98,3 +98,12 @@ The one-writer and generated-plan handoffs prevented concurrent source mutation.
 
 Recommendations are observations for the lead to file or decline, not changes to
 repository instructions made by this review.
+
+## Lead disposition
+
+All four recommendations accepted, 2026-12-19. The merge-worker brief guidance now
+checks old prototype contracts/history against current phase status, and names reader
+ownership, held-remainder, seam and cancellation coverage together with shared/member
+documentation. The worker instructions now request unbuffered long Python validation
+and retaining the live run when output is buffered. No estimator change or new tool
+is filed: this run did not record an exact elapsed duration.

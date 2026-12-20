@@ -234,6 +234,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Commits and gates
 
+- Run long Python validation tools with unbuffered output when captured through pipes
+  (for example, `python3 -u tools/mutate.py ...`), so existing progress stays visible.
+  Wait on the live handle; do not restart a run merely because output is buffered.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. Commit before a gate: `check_release` resolves a README's names from `git
   ls-files`. A message that names paths or holds backticks goes through `git commit -F
