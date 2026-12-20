@@ -180,6 +180,8 @@ class ScopeTests(unittest.TestCase):
             def select(config):
                 return [s for i, s in enumerate(scripts)
                         if wrapper.selected(s, i, heavy, *config)]
+            self.assertEqual(select(full), [s for i, s in enumerate(scripts)
+                                           if heavy.get(s, i) % 3 == part - 1])
             expected = [s for s in select(full) if s != 'test-tls13-minerva']
             self.assertEqual(select(m5), expected)
             seen.extend(select(m5))
