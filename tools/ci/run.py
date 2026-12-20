@@ -57,6 +57,9 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from ci import scope  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STATE = os.path.join(ROOT, 'build', 'ci-state')
 LOGS = os.path.join(ROOT, 'build', 'ci-logs')
@@ -99,7 +102,7 @@ DEFAULT_SELECT = ['-LE', '^(long|quiet)$']
 def selection(preset):
     """The ctest arguments choosing a preset's tests: the one definition the tiers and
     `ci.sh build-test` (through `run.py ctest`) share."""
-    return dict(PRESETS).get(preset, DEFAULT_SELECT)
+    return scope.selection(dict(PRESETS).get(preset, DEFAULT_SELECT))
 
 
 # --------------------------------------------------------------------------- utilities
@@ -178,7 +181,7 @@ def tree_fingerprint():
 
 class Ledger:
     def __init__(self, name):
-        self.path = os.path.join(STATE, name + '.json')
+        self.path = os.path.join(scope.state_dir(STATE), name + '.json')
         try:
             self.data = json.load(open(self.path))
         except (OSError, ValueError):
@@ -193,7 +196,7 @@ class Ledger:
         self.data[key] = {'fp': fp, 'outcome': outcome}
 
     def save(self):
-        os.makedirs(STATE, exist_ok=True)
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
         tmp = self.path + '.tmp'
         with open(tmp, 'w') as f:
             json.dump(self.data, f, indent=0, sort_keys=True)
@@ -246,10 +249,7 @@ class Result:
 
 
 def fresh_log(name):
-    os.makedirs(LOGS, exist_ok=True)
-    log = os.path.join(LOGS, 'ci-' + name.replace('/', '_') + '.log')
-    open(log, 'w').close()
-    return log
+    return scope.fresh_log(LOGS, name)
 
 
 def pool_run(units, work, dl, ledger, log):
@@ -397,14 +397,13 @@ def test_units(preset, select):
                  and not a.startswith('/proc')]
         fp = sha(dependency_fingerprint(t, bdir, definer, dir_fingerprint, stat_of),
                  t.get('command'), t.get('properties'), [(a, stat_of(a)) for a in paths],
-                 tools_python_fp(), dir_fingerprint(definer) if definer and definer != ROOT else None)
+                 tools_python_fp(), scope.CURRENT,
+                 dir_fingerprint(definer) if definer and definer != ROOT else None)
         units.append((t['name'], fp))
     return units
 
 
-def no_tests_note(select):
-    # A selection that matches nothing builds the preset and passes having tested nothing.
-    return 'the selection `%s` matches no test' % ' '.join(select)
+no_tests_note = scope.no_tests_note
 
 
 def run_ctest(preset):
@@ -422,6 +421,7 @@ def run_ctest(preset):
     if not tests:
         print('run.py ctest: %s: %s' % (preset, no_tests_note(select)))
         return 1
+    scope.evidence(STATE, preset, (t['name'] for t in tests))
     print('run.py ctest: %s: %d tests (%s)' % (preset, len(tests), ' '.join(select)))
     sys.stdout.flush()
     rc, out = ctest_streamed(['ctest', '--preset', preset, '--no-tests=error'] + select)
@@ -497,6 +497,7 @@ def stage_preset(preset, select, dl, dry):
     if not units:
         return Result('FAIL', no_tests_note(select), log)
     fps = dict(units)
+    scope.evidence(STATE, preset, fps)
     pending = [n for n, fp in units if not ledger.done(n, fp)]
     skipped_before = sorted(n for n, fp in units if ledger.done(n, fp) and
                             ledger.data[n]['outcome'] == 'skipped')
@@ -504,11 +505,12 @@ def stage_preset(preset, select, dl, dry):
         return Result('clean', '%d tests unchanged%s' % (len(units), skipped_note(skipped_before)))
     if dl.left() < MIN_START:
         return Result('left', '%d tests not started' % len(pending))
-    os.makedirs(STATE, exist_ok=True)
-    lst = os.path.join(STATE, preset + '.tests')
+    directory = scope.state_dir(STATE)
+    os.makedirs(directory, exist_ok=True)
+    lst = os.path.join(directory, preset + '.tests')
     with open(lst, 'w') as f:
         f.write('\n'.join(pending) + '\n')
-    junit = os.path.join(STATE, preset + '.junit.xml')
+    junit = os.path.join(directory, preset + '.junit.xml')
     if os.path.exists(junit):
         os.remove(junit)
     stop = time.strftime('%H:%M:%S', time.localtime(time.time() + dl.left() - 5))
@@ -787,8 +789,7 @@ def boot_fp():
 
 
 def preset_stage(p):
-    select = dict(PRESETS)[p]
-    return lambda dl, dry: stage_preset(p, select, dl, dry)
+    return lambda dl, dry: stage_preset(p, selection(p), dl, dry)
 
 
 STAGES = dict([
@@ -927,9 +928,12 @@ def as_result(r, log=None):
 
 
 def main():
-    args = sys.argv[1:]
+    args = scope.configure(sys.argv[1:])
+    scope.announce()
     mode = args[0] if args and not args[0].startswith('-') else 'outer'
     if mode == 'inner':
+        if scope.CURRENT != 'full':
+            sys.exit('--scope m5 is supported for outer, last-line, status and ctest')
         if len(args) < 2:
             sys.exit('usage: run.py inner COMPONENT[,COMPONENT...]')
         budget = float(args[args.index('--budget') + 1]) if '--budget' in args else 300
@@ -955,7 +959,7 @@ def main():
                 if r != 'runs every time':
                     pending += 1
                 print('ci: [todo] %s: %s' % (name, r if isinstance(r, str) else '%d units' % r))
-        print('ci: %s' % ('every stage has passed at this tree' if not pending else
+        print('ci: scope=%s: %s' % (scope.CURRENT, 'every stage has passed at this tree' if not pending else
                           '%d stages have work left' % pending))
         return 0 if not pending else 3
     start = time.monotonic()

@@ -23,15 +23,14 @@ import subprocess
 import sys
 import tempfile
 import time
+from validation_scope import selected, tls_selection
 
 SKIP = 77
 https = sys.argv[1]
 peer = os.environ.get('VTR_TLS_INTEROP_PEER', '')
-only = sys.argv[2:]
-part = None
-if len(only) == 1 and re.fullmatch(r'\d+/\d+', only[0]):
-    part = tuple(int(x) for x in only[0].split('/'))
-    only = []
+only, part, scoped = tls_selection(sys.argv[2:])
+if scoped:
+    print('NOT RUN (deferred to M6): test-tls13-minerva')
 if not os.path.exists(peer):
     raise SystemExit('VTR_TLS_INTEROP_PEER does not name tls_interop_peer')
 here = os.path.dirname(os.path.abspath(__file__))
@@ -267,9 +266,7 @@ def probes(text, header):
 failures = []
 total_pass = 0
 for index, (script, kind, args, allowed) in enumerate(SCRIPTS):
-    if only and script not in only:
-        continue
-    if part and HEAVY.get(script, index) % part[1] != part[0] - 1:
+    if not selected(script, index, HEAVY, only, part, scoped):
         continue
     port = start(kind)
     t0 = time.time()

@@ -57,8 +57,9 @@ class NameSelections(unittest.TestCase):
             self.assertTrue(re.search(run.selection('linux-tsan')[1], name), name)
 
     def test_build_test_and_the_tiers_share_one_selection(self):
-        self.assertEqual(run.selection('linux-tsan'), dict(run.PRESETS)['linux-tsan'])
-        self.assertEqual(run.selection('linux-fuzz'), run.DEFAULT_SELECT)
+        self.assertEqual(run.selection('linux-tsan'),
+                         run.scope.selection(dict(run.PRESETS)['linux-tsan']))
+        self.assertEqual(run.selection('linux-fuzz'), run.scope.selection(run.DEFAULT_SELECT))
         ci = (Path(__file__).resolve().parents[1] / 'ci.sh').read_text()
         self.assertIn('tools/ci/run.py ctest "$preset"', ci)
         self.assertNotIn("ctest --preset \"$preset\" -", ci)
@@ -81,10 +82,15 @@ class LoadTimeouts(unittest.TestCase):
 
     def setUp(self):
         self.saved = run.subprocess.run, run.ctest_streamed
+        self.old_state = run.STATE
+        self.state = tempfile.TemporaryDirectory()
+        run.STATE = self.state.name
         self.alone = []
 
     def tearDown(self):
         run.subprocess.run, run.ctest_streamed = self.saved
+        run.STATE = self.old_state
+        self.state.cleanup()
 
     def ctest(self, second, alone_rc, labels=('qemu',)):
         tests = [{'name': n, 'properties': [{'name': 'LABELS', 'value': list(labels)}]}
@@ -149,6 +155,8 @@ class EmptySelections(unittest.TestCase):
         self.saved = (run.subprocess.run, run.stage_build, run.test_units, run.LOGS,
                       run.ctest_streamed)
         self.logs = tempfile.TemporaryDirectory()
+        self.old_state = run.STATE
+        run.STATE = self.logs.name
         run.LOGS = self.logs.name  # a stage truncates its log: never the checkout's
         self.calls = []
         run.ctest_streamed = lambda cmd: (self.calls.append(cmd), (0, ''))[1]
@@ -157,6 +165,7 @@ class EmptySelections(unittest.TestCase):
         (run.subprocess.run, run.stage_build, run.test_units, run.LOGS,
          run.ctest_streamed) = self.saved
         self.logs.cleanup()
+        run.STATE = self.old_state
 
     def fake_ctest(self, tests):
         def fake(cmd, **kw):

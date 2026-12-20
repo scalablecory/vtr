@@ -41,6 +41,12 @@ on any probe not listed with its reason; `--tickets N` has the server send N tic
 handshake for its resumption scripts. `testssl_test.py` (ctests `https_testssl_1` and `_2`, half the checks each) runs
 testssl.sh with the run's CA added and fails on any finding not OK, INFO or listed.
 
+The explicit CI M5 scope substitutes `https_tlsfuzzer_1_m5` to `_3_m5` and
+`https_testssl_2_m5` for their full counterparts. `validation_scope.py` preserves
+partition order and ordinary invocations; the two deferred invocations are reported
+as NOT RUN. Full scope retains the original tests and excludes these four variants.
+See `tools/README.md` for scope selection and separate evidence storage.
+
 HTTP/2 over TLS (RFC 9113 3.2): `https_h2` is the same program built with `HTTPS_H2`
 (`https_h2.hpp`). Its server offers "h2" and "http/1.1" by ALPN (RFC 7301) and serves a
 connection that chose "h2" with `http2::serve_connection`, any other with HTTP/1.1;

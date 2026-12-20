@@ -49,6 +49,14 @@ if(VTR_BUILD_TESTS AND TARGET https)
           SKIP_RETURN_CODE 77 LABELS "build-target:https;build-target:tls_interop_peer"
           ENVIRONMENT "VTR_TLS_INTEROP_PEER=$<TARGET_FILE:tls_interop_peer>")
       endforeach()
+      foreach(part 1 2 3)
+        add_test(NAME https_tlsfuzzer_${part}_m5 COMMAND ${Python3_EXECUTABLE}
+          ${CMAKE_CURRENT_SOURCE_DIR}/tlsfuzzer_test.py $<TARGET_FILE:https>
+          ${part}/3 --scope m5)
+        set_tests_properties(https_tlsfuzzer_${part}_m5 PROPERTIES TIMEOUT 300
+          SKIP_RETURN_CODE 77 LABELS "build-target:https;build-target:tls_interop_peer"
+          ENVIRONMENT "VTR_TLS_INTEROP_PEER=$<TARGET_FILE:tls_interop_peer>")
+      endforeach()
     endif()
     # testssl.sh (decision 0089) against `https serve` (exit 77 without it or openssl).
     # Two parts, so that each runs under a minute.
@@ -58,6 +66,10 @@ if(VTR_BUILD_TESTS AND TARGET https)
       set_tests_properties(https_testssl_${part} PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
         LABELS "build-target:https")
     endforeach()
+    add_test(NAME https_testssl_2_m5 COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/testssl_test.py $<TARGET_FILE:https> 2 --scope m5)
+    set_tests_properties(https_testssl_2_m5 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
+      LABELS "build-target:https")
   endif()
   if(TARGET https_h2)
     if(VTR_URING_RUNS)
