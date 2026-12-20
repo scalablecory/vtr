@@ -422,7 +422,8 @@ TEST_CASE("netstack: local close and abort finish a pending empty read while the
     CHECK(f.run(local_pending_read(f, abortive)));
   }
 }
-TEST_CASE("netstack: local close and abort return a blocked writer's lease while the peer stays open") {
+TEST_CASE(
+    "netstack: local close and abort return a blocked writer's lease while the peer stays open") {
   for (bool abortive : {false, true}) {
     stream_fixture f(1, {}, 8192, 1024);
     CHECK(f.run(local_pending_write(f, abortive)));
