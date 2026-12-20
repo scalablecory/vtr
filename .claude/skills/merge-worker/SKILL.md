@@ -190,6 +190,9 @@ for them retaken against the current base.
   process ownership and durable terminal artifacts. Establish equivalence before
   reusing results, and authorize only the missing affected checks. Keep this current
   inventory separate from the chronological history so completed jobs cannot look live.
+  Assess every member of a combined oracle and its built-object dependency/configuration
+  closure; unchanged case bodies or component names alone do not establish reuse.
+  Distinguish historical proofs, final runtime inputs and report-only snapshot changes.
 - An allocator or pool brief points at the HAL README's memory and DMA paragraphs
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA).
 - A branch kept off main (the `io-prototype` branch): merging main into it is expected,

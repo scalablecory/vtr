@@ -11,6 +11,49 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the counted-parts self-review (2026-12-20), repeated by the adjacent
+  receive and native TCP close reviews and moved up: extend existing `footprint.py diff`
+  with optional retained inputs, hashes, compile provenance and every physical section before
+  temporary cleanup. Keep concise grouped sections and folded symbols; avoid another
+  command. `--workdir` currently names a temporary directory removed afterward.
+  Adjacent retained 17 ELFs/six manifests manually; root-normalized commands and raw
+  sections distinguished debug paths, build IDs and assertion-line metadata from
+  code growth. All allocated section sizes matched across five unselected pairs.
+  Parser experiments repeat the request: retain padding and unwind separately;
+  selected split code grew 112 text/16 unwind bytes while padding shrank 128 bytes.
+  Native TCP close repeats and extends it: retain revision plus any dirty patch/hash,
+  compiler/configuration and actual dependency inputs, with immutable capture outputs.
+  Extend this command rather than introducing a separate capture.py command.
+- [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by TCP metadata,
+  native HTTP continuation, counted-parts, adjacent receive and native TCP close
+  reviews, moved up:
+  compare required per-spec mutation selections with retained entry results and
+  report missing coverage before closeout. Record selection/composition scope,
+  expected survivors, compile-pass, compile-unchecked and invalid inputs separately
+  from oracle verdicts. Label historical/superseded evidence; branch-only development
+  results must not masquerade as the full affected selection. Extend retained results
+  with source/replacement hashes, effective preset/oracle, compile status/reason,
+  baseline, verdict, elapsed and aggregate exit, including absent compile databases
+  as a reason. Invalid compiles are not kills, and an unchecked prepass is not C++
+  compile proof. Preserve actual command-oracle baselines and verdicts separately.
+  Include repository-relative spec
+  paths and distinguish unique entries, repeated proofs and retained results.
+  Counted-parts joined current 72 and retained 97 into unique 169; adjacent joined
+  ownership 14 retained plus two reproofs into 16, integration 15 retained plus six
+  current proofs into 21, with 18 unchanged reader proofs explicitly bounded.
+  Basenames alone previously confused web 272–273 with netstack entries.
+  Parser experiments repeat this request: 25 final entries plus two label entries
+  include reproofs, not 27 new faults; total mutation elapsed was not emitted.
+  Native TCP close joined 189 final-source entries and three retained proofs into
+  192 dispositions across 33 logs. Include every member of a combined oracle,
+  restoration evidence and retained-proof origin; produce the ledger during the run.
+- [ ] `footprint.py diff --symbols --disasm NAME`: a grown function's disassembly
+  before and after (the ready line's +114 bytes were read by hand).
+  Repeated by the native TCP close self-review (2026-12-20), moved up: support explicit
+  unaffected consumers too, retaining raw instructions and comparing opcodes,
+  operands and target symbols after normalizing only address relocations.
+  Unchanged sizeof hid a two-byte UDP initializer change; static equality is
+  not a runtime speed claim. Reuse the retained-input capture request above.
 - [ ] From the 13j tls_stream self-review (2026-12-14), repeated by the M5 native TLS
   record-adapter review (2026-12-19) and adjacent receive review (2026-12-20), moved up:
   shorten a header-only library's standalone gate while preserving packaging and
@@ -23,34 +66,11 @@ spaces). Ticked items stay as the record.
   consumers. Cache warmth does not repair oversized cold selection.
   Parser experiments (2026-12-20) repeat this request: HTTP2/QUIC cold standalone
   builds took 320.6/335.5 s plus 33.8/55.1 s tests, including dependency test targets.
-- [ ] From the counted-parts self-review (2026-12-20), repeated by the adjacent
-  receive review and moved up: extend existing `footprint.py diff` with optional
-  retained inputs, hashes, compile provenance and every physical section before
-  temporary cleanup. Keep concise grouped sections and folded symbols; avoid another
-  command. `--workdir` currently names a temporary directory removed afterward.
-  Adjacent retained 17 ELFs/six manifests manually; root-normalized commands and raw
-  sections distinguished debug paths, build IDs and assertion-line metadata from
-  code growth. All allocated section sizes matched across five unselected pairs.
-  Parser experiments repeat the request: retain padding and unwind separately;
-  selected split code grew 112 text/16 unwind bytes while padding shrank 128 bytes.
-- [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by TCP metadata,
-  native HTTP continuation, counted-parts and adjacent receive reviews, moved up:
-  compare required per-spec mutation selections with retained entry results and
-  report missing coverage before closeout. Record selection/composition scope,
-  expected survivors, compile-pass, compile-unchecked and invalid inputs separately
-  from oracle verdicts. Label historical/superseded evidence; branch-only development
-  results must not masquerade as the full affected selection. Extend retained results
-  with source/replacement hashes, effective preset/oracle, compile status/reason,
-  baseline, verdict, elapsed and aggregate exit, including absent compile databases
-  as a reason. Unchecked entries or invalid compiles must not count as runtime kills.
-  Include repository-relative spec
-  paths and distinguish unique entries, repeated proofs and retained results.
-  Counted-parts joined current 72 and retained 97 into unique 169; adjacent joined
-  ownership 14 retained plus two reproofs into 16, integration 15 retained plus six
-  current proofs into 21, with 18 unchanged reader proofs explicitly bounded.
-  Basenames alone previously confused web 272–273 with netstack entries.
-  Parser experiments repeat this request: 25 final entries plus two label entries
-  include reproofs, not 27 new faults; total mutation elapsed was not emitted.
+- [ ] From the native TCP close self-review (2026-12-20): extend check.py's existing
+  keep_failed retention to failed configure/build logs. Keep timestamped copies with
+  preset/target identity before a later build overwrites the standard log, and link
+  bounded compiler-error excerpts to the complete retained diagnostics. Test failures
+  already have retention; build() still reports the replaceable preset-build.log.
 - [ ] From the M5 native HTTP continuation self-review (2026-12-19), repeated by
   counted-parts and adjacent receive reviews (2026-12-20), moved up: persist gate
   stage/aggregate results independently of the owning session, with agent, handle,
@@ -1573,8 +1593,6 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py absent NAMESPACE -p PRESET IMAGE`: fail if any symbol of the
             namespace is in the image (.elf, .efi, .map), replacing a hand `nm` check
             (the `parse` worker ran it on three files).
-      - [ ] `footprint.py diff --symbols --disasm NAME`: a grown function's disassembly
-            before and after (the ready line's +114 bytes were read by hand).
       - [ ] `check.py list [--exact] async-io` lists only `async-io_footprint`: tests of a
             hyphenated component use underscores (`async_io_stream_test`) or the
             parser's name (`address_text_fuzz_replay`), and `exact_match`

@@ -92,6 +92,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   zero there; a design that cannot reach zero is the wrong design) and on one that does.
   It is due even when the change is a speed-up measured with `insn.py`. Measure an image
   that links the changed code (`nm` it first): a +0 on one that does not proves nothing.
+  For shared state, also inspect an unaffected consumer that still constructs the
+  helper. Unchanged size or padding does not prove unchanged initialization or code;
+  compare that consumer's instructions and layouts on each supported pointer width.
+  Run existing format-only checks before the first static capture.
   Measure every preset the change compiles into (kvm-x86_64 and qemu-aarch64 for an
   image), and rerun after every refactor of such code, not only at the end. A plan's
   estimate states what it is based on (lines, instantiations, runtime pieces it pulls in)
@@ -153,6 +157,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   clean frame selectors and verify that the claimed growth fault exceeds the unchanged
   cap on the effective compiler. A smaller frame can make an old perturbation fit;
   do not raise the cap merely to obtain a mutation kill.
+- Run the scope's known bounded scenario and shared-contract cases before a broad
+  legacy mutation sweep. New regression mutations still run as their tests are written;
+  the broad sweep should not precede known scenario-level failures.
 - A change to comments or README text only: `tools/check.py lint --fix --format-only` on
   the files, and compile each changed public header alone (a scratch `.cpp` that includes
   it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.
@@ -172,6 +179,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `run_in_background`, one job per command, its output to a file, under no timeout
   shorter than its `--estimate`; act on its completion notice. A foreground command the
   harness moves to the background is the same: end the turn and act on the notice.
+  Submit a potentially yielding launch separately from follow-up captures. Where the
+  runtime supports an initial wait, allow up to 30 seconds for verified warm short
+  commands; collect terminal results and continue serially in the same turn.
   No watch loops, polling,
   or waits on `pgrep -f` or on a marker in an output file (other workers run the same
   commands, and a job that never prints the marker leaves the loop running for good).
