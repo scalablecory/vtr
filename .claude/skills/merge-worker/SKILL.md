@@ -193,7 +193,10 @@ for them retaken against the current base.
 - An allocator or pool brief points at the HAL README's memory and DMA paragraphs
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA).
 - A branch kept off main (the `io-prototype` branch): merging main into it is expected,
-  and only the self-review is cherry-picked to main. Before choosing an old prototype
+  and only the self-review is cherry-picked to main. After reviewing its complete
+  report and bringing it up to checked main, give the same worker an explicit off-main
+  review handoff to trigger its self-review without implying source adoption. Record
+  the checked revision, gaps and any merge fixes. Before choosing an old prototype
   as a continuation base, compare its public contracts and main's intervening history;
   determine missing work from the current phase, since main may already carry evolved
   versions of its components. Preserve the original branch when changing the base.

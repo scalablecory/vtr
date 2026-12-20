@@ -63,8 +63,12 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   the answer does not change.
 - Before changing what an interface returns or throws, list every caller outside the
   component (demos, examples, sims and tests included) and convert each in the same commit
-  (`plan/rules.md`, "Library obligations"). A Python test helper other tests import is an
-  interface: grep its importers. To remove an overload, delete it and let
+  (`plan/rules.md`, "Library obligations"). Before partitioning or sharing storage,
+  inventory retained-cost getters, source affinity and ownership promises as well as
+  constructors. Compare the fields and sizes of every retained record on both pointer
+  widths before migrating callers; writable capacity and retained backing cost can differ.
+  A Python test helper other tests import is an interface: grep its importers.
+  To remove an overload, delete it and let
   `tools/check.py build -k` list its callers. When you remove or rename an API, grep the
   tree for the old name (agent, skill and rule files, READMEs, `research/` matrices and
   every `mutations.json` included: `check_release` and docs-check refuse a removed name,
@@ -330,8 +334,11 @@ header compile).
 
 The lead merges your branch, then resumes you with merge notes: conflicts, fixes it had
 to make, and anything that failed after the merge. Only then, with the whole session and
-its outcome in view, write the self-review; it is your last step. Later reviews (the
-`session-review` skill) read these together to improve the rules, skills, scripts and
+its outcome in view, write the self-review; it is your last step. For an experiment kept
+off main, an explicit reviewed handoff after bringing the branch up to checked main
+triggers the same review. Record the reviewed revision and source adoption separately;
+do not invent a source merge. Later reviews (the `session-review` skill) read these
+together to improve the rules, skills, scripts and
 prompts the next worker gets, so its value is in specifics: a command, how long it took,
 what was redone and why. A self-review that says everything went well is useless.
 
@@ -339,8 +346,8 @@ Write it to `plan/self-reviews/<date>-<phase>-<slug>.md` (for example
 `2026-12-13-13f-xhci.md`), commit it on your branch, and reply with its commit. Its
 sections:
 
-1. **Header:** date, task, plan item, branch, merge commit, and the lead's merge notes
-   in a line or two.
+1. **Header:** date, task, plan item, branch, merge commit or reviewed off-main handoff,
+   and the lead's merge/review notes in a line or two.
 2. **Process.** Knowing the final deliverable, what would you have done differently? The
    order of the work, what you read first, and when you tested.
 3. **Inefficiency.** Where did time go that bought nothing: waiting on builds, full-tree

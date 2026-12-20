@@ -134,6 +134,17 @@ machine. The steps are file 08's, "The I/O prototype".
 - [ ] A TLS record adapter over it, using phase 10's record code.
 - [ ] Parts counting in `buffer_pool` and `lease::split_front`, benchmarked against
       `basic_slice` and `std::shared_ptr`.
+  - [ ] Decide universal source support and constructor/raw API migration at the
+    0053/0054 verdict. The completed `codex/m5-parts` experiment remains off main:
+    ordinary pools need opt-in, and ring/arena-growth sources lack retaining
+    operations. See the
+    [counted-parts self-review](self-reviews/2026-12-20-m5-counted-parts.md).
+  - [ ] Resolve its failed strict unselected-cost criteria at the verdict before
+    adoption: versus runtime 71d4405d, KVM adds 16 data/24 unwind/24 relocation bytes;
+    AArch64 adds 2048 text/16 data/24 relocation bytes; ordinary object ownership adds
+    4 instructions. The unchanged ordinary local pair rises 93.1→150.1 instructions
+    versus pre-query prototype fd1fab7d. These are off-main experiment observations,
+    not regressions claimed against current main or criteria waived by smaller text.
 - [ ] The holes file 08 lists as not covered, each answered in the prototype's write-up:
   - multicore: per-core rings, moving a connection between cores, a send ring with
     several writers;

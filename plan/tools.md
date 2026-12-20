@@ -33,7 +33,8 @@ spaces). Ticked items stay as the record.
   retained members, capacity symbols and sections. Extend this report rather than
   add a separate link-policy command. Symbol presence alone does not prove coverage.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by the TCP metadata
-  and native HTTP continuation reviews and moved up: compare required per-spec mutation
+  and native HTTP continuation reviews and the counted-parts review (2026-12-20),
+  moved up: compare required per-spec mutation
   selections with completed entry results and report missing coverage before closeout.
   Record the selection mode and documented composition scope, retain expected survivors,
   and separate compile-pass
@@ -44,10 +45,16 @@ spaces). Ticked items stay as the record.
   effective preset/oracle, compile status and reason (including absent compile
   databases), baseline, verdict, elapsed time and aggregate exit. These identities
   must support auditing joined evidence without silently treating unchecked entries
-  or invalid compiles as runtime kills.
-- [ ] From the M5 native HTTP continuation self-review (2026-12-19): persist
+  or invalid compiles as runtime kills. Include repository-relative spec paths in
+  `--indices` and summaries, and distinguish unique entries, repeated proofs and
+  retained results when joining manifests. Basenames alone confused web 272–273 with
+  netstack; the counted-parts closure joined current 72 and retained 97 into unique 169.
+- [ ] From the M5 native HTTP continuation self-review (2026-12-19), repeated by the
+  counted-parts review (2026-12-20), moved up: persist
   check.py gate stage and aggregate results independently of the owning tool session,
-  with revision/input identity, completed stages, elapsed time and final exit. A lost
+  with owning agent, tool handle, PID, revision/input identity, completed stages,
+  start/end times, actual elapsed and final exit. Distinguish log-write intervals
+  from process elapsed when only the former survives. A lost
   session must not erase the only aggregate result; per-stage passes alone must not
   become an overall pass, and a live job must not be restarted just to recover output.
 - [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
@@ -76,11 +83,27 @@ spaces). Ticked items stay as the record.
   plan correctly selected only the stress archive. Preserve the mode's promise
   to build and run no test targets.
 - [ ] From the 12g (e) IPv6/mDNS self-review (2026-12-15), repeated by the M5
-  trace-lifetime review (2026-12-19), moved up: replace mutation estimate build/boot
+  trace-lifetime review (2026-12-19) and counted-parts review (2026-12-20), moved up:
+  replace mutation estimate build/boot
   constants (30 s host, 120 s image) with measured per-preset baseline/build/mutant
   costs, distinguishing cached and cold runs. T2's Linux/cxxabi/trace estimates
   were 16/32/66 minutes; actual affected scopes took 35.46/119.89/115.33 seconds.
+  Counted-parts uring/arena/pools estimates were 36/54/32 minutes versus actual
+  112.795/195.695/222.906 seconds; its corrected core 72 took 398.837 seconds against
+  58 minutes. Retain actual rebuilt targets and distinguish TAP command oracles from
+  QEMU boots rather than inferring execution from an "image" cost label.
   Extend existing `--estimate`; do not add another estimate command.
+
+- [ ] From the counted-parts self-review (2026-12-20): extend the existing
+  `footprint.py diff` operation with optional retained inputs, hashes, compile
+  provenance and every physical section captured before temporary cleanup. Keep
+  the concise grouped sections and folded-symbol output; avoid another footprint
+  command. Its `--workdir` currently locates a temporary directory that is removed,
+  so a post-command baseline copy can lose the only ELF input.
+- [ ] From the counted-parts self-review (2026-12-20): label lock/collect limits as
+  maximum admission load, with admission, sampled range and release load distinct.
+  A batch admitted below 1.0 later sampled 1.18; successful admission must not imply
+  a continuous bound or a timing speed claim. Extend existing measurement output.
 
 - [ ] From the ordinary interoperability peers self-review (2026-12-19): a bounded
   prerequisite report taking a declared interpreter and peer list, printing the
