@@ -458,24 +458,29 @@ void stack::retry_blocked_output() noexcept {
 void stack::after_change(conn_slot& c) noexcept {
   while (const auto t = c.c.take_released()) // acknowledged (or abandoned) lent leases
     c.lent[*t].reset();
-  const auto& k = c.c;
-  const bool dead = k.finished();
-  if (c.reader && (k.sunk() > 0 || k.readable_bytes() > 0 || k.eof() || k.error() || dead))
+  const auto& connection = c.c;
+  const bool dead = connection.finished();
+  if (c.reader && (connection.sunk() > 0 || connection.readable_bytes() > 0 || connection.eof() ||
+                   connection.error() || dead)) {
+    // TCP readers are registered only by tcp_stream::read_awaiter (also for IPv6).
+    auto& reader = static_cast<detail::read_wait_node&>(*c.reader);
+    reader.received = c.c.take_sunk(); // withdraw before a detached slot can be released
     wake(c.reader);
+  }
   if (c.writer) {
-    if (k.error() || !k.can_write()) {
+    if (connection.error() || !connection.can_write()) {
       wake(c.writer);
-    } else if (c.writer_owned ? k.external_room() : k.writable_bytes() > 0) {
+    } else if (c.writer_owned ? connection.external_room() : connection.writable_bytes() > 0) {
       auto* op = c.write_op;
       op->written_ = write_now(c, op->l_, op->owned_, op->opt_, op->gather_);
       op->done_ = true;
       wake(c.writer);
     }
   }
-  if (c.connector && (k.established_once() || dead))
+  if (c.connector && (connection.established_once() || dead))
     wake(c.connector);
   // Completed passive opens go to the listener's backlog.
-  if (c.listener >= 0 && !c.queued && !c.attached && k.established_once() && !dead) {
+  if (c.listener >= 0 && !c.queued && !c.attached && connection.established_once() && !dead) {
     auto& l = listeners_[c.listener];
     if (l.in_use && l.count < accept_backlog) {
       l.backlog[(l.head + l.count) % accept_backlog] = c.index;
@@ -487,7 +492,7 @@ void stack::after_change(conn_slot& c) noexcept {
   if (dead && !c.attached && !c.queued && !c.connecting)
     release_conn(c);
   else if (!c.attached || c.kind != slot_kind::none || c.draining ||
-           k.current() >= tcp::state::fin_wait_1)
+           connection.current() >= tcp::state::fin_wait_1)
     classify(c); // else an open connection with a handle, in no list: classify's first test
 }
 
@@ -705,6 +710,20 @@ void stack::detach_conn(handle_id id, bool abortive) noexcept {
   conn_slot* c = conn(id);
   if (!c)
     return;
+  // Detaching the handle ends application operations, independently of the FIN's
+  // protocol drain. Preserve a direct delivery before abort can clear the TCP state.
+  if (c->reader) {
+    auto& reader = static_cast<detail::read_wait_node&>(*c->reader);
+    reader.received = c->c.take_sunk();
+    if (reader.received == 0) {
+      reader.closed = true;
+    }
+    wake(c->reader);
+  }
+  if (c->writer) {
+    c->write_op->closed_ = true;
+    wake(c->writer);
+  }
   c->attached = false;
   // The application's ABORT (RFC 9293 3.10.5), or a close with unread data (3.10.4, RFC
   // 2525 2.17): a reset.

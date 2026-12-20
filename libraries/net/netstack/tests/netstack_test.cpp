@@ -353,6 +353,128 @@ TEST_CASE("netstack: TCP stream contract: a closed end's operations throw closed
           "back") {
   CHECK(tcp_case("closed_end_throws"));
 }
+
+namespace {
+task<void> read_closed(net::tcp_stream& stream, lease buffer, bool& ended) {
+  try {
+    (void)co_await stream.read(std::move(buffer));
+  } catch (const state_conflict& failure) {
+    ended = failure.code() == io::error::closed;
+  }
+}
+task<void> write_closed(net::tcp_stream& stream, lease buffer, bool& ended) {
+  try {
+    (void)co_await stream.write(std::move(buffer));
+  } catch (const state_conflict& failure) {
+    ended = failure.code() == io::error::closed;
+  }
+}
+task<void> end_local(net::tcp_stream& stream, bool abortive) {
+  if (abortive)
+    stream.abort();
+  else
+    stream.close();
+  stream.close(); // idempotent while the protocol connection can still be draining
+  co_return;
+}
+task<void> local_pending_read(stream_fixture& f, bool abortive) {
+  auto [left, right] = co_await f.connect();
+  const auto free = f.buffers_free();
+  bool ended = false;
+  const auto before = f.n.w.now();
+  co_await when_all(read_closed(left, f.buffer(), ended), end_local(left, abortive));
+  CHECK(ended);
+  CHECK(f.n.w.now() - before < seconds(1)); // no FIN/orphan timer is needed for local completion
+  CHECK_EQ(f.buffers_free(), free);
+  right.close(); // the peer stayed open until the local operation ended
+}
+task<void> connect_for_close(stream_fixture& f, net::tcp_stream& left, net::tcp_stream& right) {
+  auto pair = co_await f.connect();
+  left = std::move(pair.first);
+  right = std::move(pair.second);
+}
+task<void> local_pending_write(stream_fixture& f, bool abortive) {
+  auto [left, right] = co_await f.connect();
+  auto first = f.buffer();
+  std::memset(first.spare().data(), 0x51, 1024);
+  first.commit(1024);
+  auto written = co_await left.write(std::move(first));
+  REQUIRE(written.status.has_value());
+  CHECK_EQ(*written.status, 1024u);
+  written.buffer.reset();
+  const auto* connection = f.n.hosts[0]->net.connection_for(left);
+  REQUIRE(connection != nullptr);
+  REQUIRE(connection->writable_bytes() == 0);
+  const auto free = f.buffers_free();
+  auto second = f.buffer();
+  second.commit(1);
+  bool ended = false;
+  co_await when_all(write_closed(left, std::move(second), ended), end_local(left, abortive));
+  CHECK(ended);
+  CHECK_EQ(f.buffers_free(), free);
+  right.close();
+}
+} // namespace
+
+TEST_CASE("netstack: local close and abort finish a pending empty read while the peer stays open") {
+  for (bool abortive : {false, true}) {
+    stream_fixture f;
+    CHECK(f.run(local_pending_read(f, abortive)));
+  }
+}
+TEST_CASE(
+    "netstack: local close and abort return a blocked writer's lease while the peer stays open") {
+  for (bool abortive : {false, true}) {
+    stream_fixture f(1, {}, 8192, 1024);
+    CHECK(f.run(local_pending_write(f, abortive)));
+  }
+}
+TEST_CASE("netstack: queued direct delivery survives cancellation and local close or abort") {
+  for (bool abortive : {false, true}) {
+    stream_fixture fixture;
+    net::tcp_stream left, right;
+    REQUIRE(fixture.run(connect_for_close(fixture, left, right)));
+    const auto free = fixture.buffers_free();
+    {
+      io::cancel_source cancel;
+      auto receiving = right.read(fixture.buffer(), cancel.token());
+      REQUIRE(!receiving.await_ready());
+      REQUIRE(receiving.await_suspend(std::noop_coroutine()));
+      auto message = fixture.buffer();
+      std::memcpy(message.append(5).data(), "hello", 5);
+      auto sending = left.write(std::move(message), {}, io::write_option::flush);
+      REQUIRE(sending.await_ready());
+      auto sent = sending.await_resume();
+      REQUIRE(sent.status.has_value());
+      sent.buffer.reset();
+      auto& receiver = fixture.n.hosts[1]->net;
+      const auto before = receiver.stats().tcp_direct_bytes;
+      // Drive Ethernet input but never poll either native stack: its reader wake
+      // remains queued until after local close/abort and this explicit resume.
+      for (unsigned step = 0; step < 64 && receiver.stats().tcp_direct_bytes == before; ++step) {
+        fixture.n.ex.run_ready(64);
+        fixture.n.w.poll();
+        if (fixture.n.w.pending_events() > 0)
+          fixture.n.w.wait(fixture.n.w.next_event());
+      }
+      CHECK_EQ(receiver.stats().tcp_direct_bytes - before, 5u);
+      cancel.request_cancel(); // an already completed read keeps its data
+      if (abortive)
+        right.abort();
+      else
+        right.close();
+      auto received = receiving.await_resume();
+      REQUIRE(received.status.has_value());
+      CHECK_EQ(*received.status, 5u);
+      CHECK_EQ(received.buffer.size(), 5u);
+      CHECK(std::memcmp(received.buffer.bytes().data(), "hello", 5) == 0);
+      // Remove the queued noop continuation before its operation storage dies.
+      receiver.poll();
+    }
+    CHECK_EQ(fixture.buffers_free(), free);
+    left.close();
+  }
+}
 TEST_CASE("netstack: TCP stream contract: a read into a full lease and a write after shutdown "
           "throw") {
   CHECK(tcp_case("misuse_throws"));

@@ -105,6 +105,11 @@ struct wait_node : wake_hook, io::cancel_registration {
 };
 
 namespace detail {
+// A TCP read's direct-delivery completion survives release of its protocol slot.
+struct read_wait_node : wait_node {
+  bool closed = false;      // local detach ended this still-pending TCP read
+  std::size_t received = 0; // captured when native input queues the reader's wake
+};
 inline constexpr std::size_t udp_queue = 8;
 inline constexpr std::size_t accept_backlog = 8;
 // How long a path MTU estimate lasts before the interface MTU is tried again (RFC 1191
@@ -164,7 +169,9 @@ public:
                              io::write_option o = io::write_option::none) noexcept;
   void shutdown_write(); // Throws: state_conflict (closed) on a closed stream.
   // close(): orderly if all received data was read, otherwise abortive (RST); it finishes
-  // in the background. abort() (io::abortable_stream): a reset whatever was read (RFC 9293
+  // in the background. Pending application operations end closed before protocol drain;
+  // bytes already delivered into a read's lease retain their successful completion.
+  // abort() (io::abortable_stream): a reset whatever was read (RFC 9293
   // 3.10.5), unsent data dropped; counted in stack_stats::tcp_aborted.
   void close() noexcept;
   void abort() noexcept;
@@ -207,7 +214,7 @@ private:
   detail::handle_id id_;
   vtr::lease l_;
   io::cancel_token t_;
-  wait_node w_{};
+  detail::read_wait_node w_{};
   bool sink_offered_ = false; // the connection may write into l_'s spare region
 };
 
@@ -235,6 +242,7 @@ private:
   // The stack wrote `written_` bytes for this waiter when room appeared (a handoff: a
   // write arriving between the wakeup and the resumption cannot take the room).
   bool done_ = false;
+  bool closed_ = false; // local detach ended this still-pending TCP write
   std::size_t written_ = 0;
 };
 

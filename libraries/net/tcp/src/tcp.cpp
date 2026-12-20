@@ -641,6 +641,10 @@ void connection::shutdown_write() noexcept {
 }
 
 void connection::orphan(time::instant now) noexcept {
+  if (rx_.size() > 0 || range_count_ > 0) {
+    abort(); // unread in-order or out-of-order data is lost at application CLOSE
+    return;
+  }
   orphaned_ = true;
   if (state_ == state::fin_wait_2 && time_wait_deadline_ == time::instant::max())
     time_wait_deadline_ = now + cfg_.orphan_fin_timeout;

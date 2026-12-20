@@ -22,6 +22,7 @@ set(tcp_test_sources
   tests/tcp_test_congestion.cpp tests/tcp_test_acks_timers.cpp tests/tcp_test_pacing.cpp
   tests/tcp_test_rfc9293.cpp tests/tcp_test_peers.cpp)
 vtr_test(NAME tcp_test SOURCES ${tcp_test_sources} DEPS tcp)
+vtr_test(NAME tcp_orphan_test SOURCES tests/tcp_orphan_test.cpp DEPS tcp)
 # The same cases against other builds: the library's source compiled into the test with
 # other switch values, so neither links vtr::tcp (a case whose feature is out drops out).
 # tcp_test_no_timestamps: without timestamps (SACK, ECN, RACK); tcp_test_no_rack: SACK

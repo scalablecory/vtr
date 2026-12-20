@@ -592,10 +592,16 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   (`join_group6` counts `groups_full`; `join_group` returns false) and must be retried.
 
 ## Verification
-- `netstack_test`: two or three simulated hosts on a shared segment (`simulation`'s
+- `netstack_orphan_test` (`tests/netstack_orphan_test.cpp`, 2 cases): actual native
+  application close reports late-data loss to its peer; shutdown_write retains reads.
+  Existing ipv4_test.hpp provides accept/connect over the simulated Ethernet network.
+- `netstack_test` (61 cases): two or three simulated hosts on a shared segment (`simulation`'s
   `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also
   over loss, duplication, jitter and corruption; ARP, ICMP, hostile frames, slot
-  recycling.
+  recycling. Local close/abort end pending empty reads and blocked writes while the
+  peer stays open; queued direct-read delivery survives cancellation and local detach.
+  Close markers are stored only in TCP reads and writes; UDP and other shared waiters
+  retain their original initialization.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
   (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits (every
@@ -606,5 +612,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
-  `tests/mutations.json`, one of whose entries survives as expected (the IPv6 tables
-  destroyed with the stack, which no test can observe once its sockets are closed).
+  `tests/mutations.json`. Two defensive mutations survive as expected: destruction of
+  resource-empty IPv6 tables, and redundant clearing of an unselected TCP connection
+  count. TCP layout is independently gated and IPv6 connection addresses live in TCP
+  chunks; a separate mutation proves the no-TCP allocation budget stays independent
+  of the caller's connection count.
