@@ -74,7 +74,7 @@ TEST_CASE("tcp orphan: duplicate and out-of-window payload do not report new dat
   REQUIRE(wire.c[0].read({&received, 1}) == 1);
   wire.c[0].shutdown_write();
   wire.c[0].orphan(wire.now);
-  wire.c[0].on_segment(peer_data(wire), wire.now); // entirely old duplicate
+  wire.c[0].on_segment(peer_data(wire), wire.now);       // entirely old duplicate
   wire.c[0].on_segment(peer_data(wire, 8193), wire.now); // beyond the receive window
   CHECK(!wire.c[0].error().has_value());
   CHECK(!wire.c[0].finished());

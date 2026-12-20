@@ -6,5 +6,8 @@
   "test": "tcp_test",
   "filter": "size is the one",
   "why": "connection's size is checked"
- }
+ },
+ {"file": "libraries/net/tcp/src/tcp_input.cpp", "from": "      if (orphaned_) {", "to": "      if (orphaned_ && false) {", "test": "tcp_orphan_test,netstack_orphan_test", "why": "Accepted late payload after application CLOSE sends a wire-visible reset while ordinary half-close remains usable"},
+ {"file": "libraries/net/tcp/src/tcp.cpp", "from": "  if (rx_.size() > 0 || range_count_ > 0) {", "to": "  if (range_count_ > 0) {", "test": "tcp_orphan_test", "filter": "pending in-order and out-of-order data", "why": "Application CLOSE resets for pending in-order receive bytes independently of out-of-order ranges"},
+ {"file": "libraries/net/tcp/src/tcp.cpp", "from": "  if (rx_.size() > 0 || range_count_ > 0) {", "to": "  if (rx_.size() > 0) {", "test": "tcp_orphan_test", "filter": "pending in-order and out-of-order data", "why": "Application CLOSE resets for pending out-of-order ranges even when no contiguous receive bytes are readable"}
 ]
