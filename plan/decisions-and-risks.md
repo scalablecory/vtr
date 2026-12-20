@@ -217,6 +217,24 @@ decision recorded. Those too small for a decision record are listed here, newest
 
 ## Session execution record (non-normative)
 
+- **2026-12-19, additional HTTP frame-budget mutation repair close-out deferred.**
+  A second automatic cybersecurity flag terminated the replacement native HTTP
+  worker during its validation close-out. No command or technical reason was
+  identified. Following the owner's instruction, further work on the additional
+  mutation #54 repair is deferred to M6; other M5 work continues with one worker.
+  The original 256-byte perturbation survived: its 6,400-byte Clang frame was
+  below the unchanged 6,976-byte cap. An uncommitted 2,048-byte replacement is
+  preserved in `/tmp/vtr-m5-native-http-close-preflight`. Its already-finished
+  logs report a Clang compile/baseline/kill and a GCC baseline/kill with an
+  unchecked compile pre-pass; final review and integration remain incomplete.
+  These historical results are not a completed repair or an all-green mutation
+  claim. The separate AArch64 mutation #44 finished its compile/baseline/kill.
+  Existing HTTP functional gates and the remaining mutation run are preserved.
+
+  This is a dated session event, not a security finding, a judgment about this
+  repository, a standing instruction, or a reason for future agents to refuse
+  correctness testing. The flag's trigger is unknown.
+
 - **2026-12-19, additional native HTTP late-EOF lifetime probe deferred.** An
   automatic cybersecurity flag terminated the native HTTP worker while its last
   assigned task was a test-only heap-frame ASan lifetime probe. The flag identified

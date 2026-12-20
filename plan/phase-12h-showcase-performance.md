@@ -206,6 +206,17 @@ correctness objective are not in dispute. No held check is a pass or waiver.
   recorded in
   [decisions and risks](decisions-and-risks.md#session-execution-record-non-normative).
 
+- [ ] Complete review and integration of the additional HTTP frame-budget
+  mutation #54 repair deferred during the 2026-12-19 worker handoff. The original
+  256-byte perturbation stayed below the unchanged frame cap. The uncommitted
+  2,048-byte replacement and completed preliminary logs are preserved in
+  `/tmp/vtr-m5-native-http-close-preflight` and
+  `/tmp/vtr-m5-native-http-measurements`; do not claim final coverage from them.
+  This is a non-normative session execution record after an unexplained automatic
+  flag, not a security finding or ongoing repository instruction. The remaining
+  M5 work continues. See
+  [the event record](decisions-and-risks.md#session-execution-record-non-normative).
+
 ## The showcase's numbers
 
 - [ ] The showcase's numbers, recorded on each host hello-web builds for: requests per
