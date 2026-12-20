@@ -74,6 +74,7 @@ taken up as plan work; recording them does not implement or accept them.
 
 | Branch | Started | Status | Summary |
 |---|---|---|---|
+| [vtune-profile](vtune-profile.md) | 2026-12-20 | active | Repeatable VTune profiling with compact agent output and durable artifacts |
 | [ntp-math](ntp-math.md) | 2026-12-08 | merged (82268a9) | Multi-precision integers and exact time-stability estimators; next, clock estimation and control for a GPSDO, NTP and PTP |
 | [review-s4-s6](review-s4-s6.md) | 2026-12-09 | merged (72b0ef8) | Code review and review of sessions S4 to S6: findings, tool and rule fixes, plan cleanup |
 | [color](color.md) | 2026-12-09 | merged (c088888) | A typed, freestanding color library (spaces as compile-time tags, planned conversions, explicit adaptation, gamut mapping and quantization) and the `media` area |
