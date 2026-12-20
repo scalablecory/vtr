@@ -89,6 +89,10 @@ function, and against another build. Wall time then confirms it under the lock. 
 gap against a hand-written baseline, first give the baseline the same duties, or the gap
 measures the duties it skips. Before building stream comparators, fix the handler
 category, transfer direction, payload generation, complete-body oracle and copy duties.
+For split parsers, match completion at both endpoint cuts; do not feed a completed
+prefix again. Verify compiled fixture size, actual selected cut or moving mode,
+comparator identity and iteration counts before counting operations, including zero/N
+profiles. Compare pointwise deltas as well as independent maxima and means.
 Collect idle work separately when exit handlers would add it to instruction or wall
 counts; a large upload/echo does not measure a tiny request's large response throughput.
 An estimate for a lookup path names how many lookups and

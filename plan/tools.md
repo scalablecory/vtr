@@ -21,6 +21,8 @@ spaces). Ticked items stay as the record.
   (360 CXX compiles, 160 links), taking 280.6 s plus 31.7 s of tests; warm build/test
   took 0.1/19.9 s. Report component/dependency targets and avoid unrelated dependency
   consumers. Cache warmth does not repair oversized cold selection.
+  Parser experiments (2026-12-20) repeat this request: HTTP2/QUIC cold standalone
+  builds took 320.6/335.5 s plus 33.8/55.1 s tests, including dependency test targets.
 - [ ] From the counted-parts self-review (2026-12-20), repeated by the adjacent
   receive review and moved up: extend existing `footprint.py diff` with optional
   retained inputs, hashes, compile provenance and every physical section before
@@ -29,6 +31,8 @@ spaces). Ticked items stay as the record.
   Adjacent retained 17 ELFs/six manifests manually; root-normalized commands and raw
   sections distinguished debug paths, build IDs and assertion-line metadata from
   code growth. All allocated section sizes matched across five unselected pairs.
+  Parser experiments repeat the request: retain padding and unwind separately;
+  selected split code grew 112 text/16 unwind bytes while padding shrank 128 bytes.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by TCP metadata,
   native HTTP continuation, counted-parts and adjacent receive reviews, moved up:
   compare required per-spec mutation selections with retained entry results and
@@ -45,6 +49,8 @@ spaces). Ticked items stay as the record.
   ownership 14 retained plus two reproofs into 16, integration 15 retained plus six
   current proofs into 21, with 18 unchanged reader proofs explicitly bounded.
   Basenames alone previously confused web 272–273 with netstack entries.
+  Parser experiments repeat this request: 25 final entries plus two label entries
+  include reproofs, not 27 new faults; total mutation elapsed was not emitted.
 - [ ] From the M5 native HTTP continuation self-review (2026-12-19), repeated by
   counted-parts and adjacent receive reviews (2026-12-20), moved up: persist gate
   stage/aggregate results independently of the owning session, with agent, handle,
@@ -53,6 +59,8 @@ spaces). Ticked items stay as the record.
   was 970 s; the corrected full gate's direct stopwatch was 288.86 s. Per-stage
   passes must not become an overall pass, and a live job must not be restarted to
   recover output. The warm rerun used `/usr/bin/time` to retain its aggregate result.
+  Parser experiments repeat the request: preserve completed stage and actual owner
+  exits independently; file-write intervals do not establish total batch elapsed.
 - [ ] From the counted-parts self-review (2026-12-20), repeated by adjacent receive
   and moved up: label lock/collect limits as maximum admission load; distinguish
   admission, sampled range and release load. Counted-parts admitted below 1.0 then
@@ -61,6 +69,12 @@ spaces). Ticked items stay as the record.
   logs and sampled loads in a scratch script (admission0.30/range0.295–0.713/end0.737,
   actual44.935s). Extend existing output/retention; label median-of-process-medians
   separately from collect's fastest median and keep idle exit work out of counters.
+  Parser experiments repeat and extend this request: support bounded parameter
+  selections and expected compiled fixture/comparator/count metadata in existing
+  insn/collect retention. Their 459-cut batch retained 1850 rows/9258 terminal
+  processes and source/module hashes; summaries need pointwise deltas as well as
+  means, independent maxima and ties. Admission 0.83, samples 0.827–1.783 and release
+  1.135 did not establish continuous quiet or a confident wall-speed claim.
 - [ ] From the M5 CI scope self-review (2026-12-20): add a read-only scoped
   listing mode to the existing CI runner. Reuse preset selection and report actual
   generated test names, commands, required properties and scope identity without

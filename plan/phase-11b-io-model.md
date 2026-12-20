@@ -79,17 +79,24 @@ machine. The steps are file 08's, "The I/O prototype".
       (`http::request_parser`, beside `head_parser`; no coroutine kernel, as the owner
       decided). It gives `head_parser`'s result and refusals on its cases, the parser fuzz
       corpus and fuzzed input, whole, in every split and a byte per buffer
-      (`http_request_parser_test`, `http_request_parser_fuzz`). Wall time per head is
-      below `head_parser`'s whole and split at every offset; the numbers are in the
-      write-up (`plan/reviews/2026-12-11-gaps/10-prototype.md`, step 2).
+      (`http_request_parser_test`, `http_request_parser_fuzz`). Historical wall
+      results are in `plan/reviews/2026-12-11-gaps/10-prototype.md`, step 2;
+      current off-main experiments and remaining acceptance gaps follow.
   - [ ] Split at every offset, the kernel takes more instructions than `head_parser`
         split the same way: 6,039.7 against 5,828.8 a head (+3.6%, `insn.py`, the mean
         over the 457 offsets of `http_bench`'s 456-byte head), though 4.0% less time
         (672.5 against 700.6 ns); whole it is 5,620.3 against 5,713.3 (-1.6%), 574.8
         against 634.2 ns.
-  - [ ] The worst offset alone is not measured, only the mean over every offset.
-  - [ ] Kernels for an HTTP/2 frame header and a QUIC integer (file 08's "later") are not
-        written.
+  - [ ] Disposition current off-main split evidence at the source verdict:
+        `codex/m5-parser` c914740a measured all 459 cuts of a 458-byte fixture.
+        Baseline/candidate instruction maxima were 6171.451 at 205/6171.435 at 440;
+        candidate mean 6031.596 versus matched-parser 5912.687, with localized
+        regressions about six instructions. Wall maxima are separate variable
+        observations. The older mean above is not a matched current baseline.
+  - [ ] Review and disposition the off-main HTTP/2 frame-header and QUIC integer
+        kernels, implemented/tested/fuzzed/measured on that branch. Protocol-kernel
+        instruction means improve with pointer lookahead but remain well above
+        matched existing decoders; completed evidence does not imply adoption.
   - [ ] Adversarial review of `parse` and `request_parser`: not run.
 - [ ] `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
       it: through the adapter first, then natively, with each refill policy. Measure the
@@ -144,7 +151,11 @@ machine. The steps are file 08's, "The I/O prototype".
           and universal copy totals. Existing carry/append record tests and reader
           counter subsets do not establish those claims. Record rejection or obtain
           the required evidence before adopting the corresponding mechanism.
-  - [ ] `seam_iterator`'s pointer fast path for the +3.6% split cost is not tried.
+  - [ ] Disposition the completed off-main `seam_iterator` pointer experiment:
+        HTTP mean instructions rise slightly, several cuts regress and selected
+        code grows. The HTTP objective remains unsatisfied. Evidence and process:
+        [parser self-review](self-reviews/2026-12-20-11b-parser-experiments.md),
+        with the full report retained on `codex/m5-parser` c914740a.
   - [ ] Adversarial review of `tcp_exchange_stream` and `buffer_ring`: not run.
 - [ ] A TLS record adapter over it, using phase 10's record code.
 - [ ] Parts counting in `buffer_pool` and `lease::split_front`, benchmarked against
