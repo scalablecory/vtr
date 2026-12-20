@@ -21,13 +21,19 @@ system permission changes remain separate from profiling.
 
 ## Work items
 
-- [ ] Skill and third-party-tool decision; compact preflight, collection and reports.
+- [x] Author the skill and third-party-tool decision; compact preflight, collection
+      and reports: skill validator, 15 fixture cases, 10 killed mutants and a real
+      hardware-counter benchmark collection. Codex discovery link validates too.
 - [x] Failure-path fixture tests and mutation checks: 15 fixture cases pass; all 10
       mutants killed by tools/tests/test_vtune.py.
 - [x] Real project benchmark hardware-counter smoke run on this machine:
       build/vtune/text-grid-smoke; hardware Perf with stack collection enabled,
       positive counters and paint_row attribution. Final report validators pass.
-- [ ] Independent adversarial review, fixes and relevant repository checks.
+- [x] Independent adversarial review and fixes; focused checks, lint, full tool
+      suite (1243 cases), dependency checks and compliance pass.
+- [ ] Full M5 outer gate. Partial: GCC and Clang test selections pass; broad tidy,
+      TSan, FMA and KVM validation remains incomplete. This is a gate gap, not a
+      missing skill feature or an accepted deferral.
 - [x] Fix VTP-01: reject nonfinite summary metrics; regression reproduced before
       fix, now passes and finite-check mutation is killed.
 - [x] Fix VTP-02: terminate collector groups on SIGTERM; regression reproduced
@@ -84,3 +90,16 @@ None. Merge and push remain the owner's decision.
   note in finally. Added a failing-before regression, fixed ownership of cleanup,
   and killed the guard-removal mutant. All 26 combined cases pass; independent
   review verified both note preservation and normal/acquired-refusal cleanup.
+- 2026-12-20: Resumed M5 outer: deps/compliance and GCC passed again. Clang
+  completed 1138 tests with one mDNS conflict failure; that unchanged application
+  test passed when rerun alone through check.py (9.6 s). Tidy and TSan hit copied
+  cache regeneration loops naming the main checkout; FMA/KVM ran out of budget.
+  Refreshed the remaining cross/sanitizer caches using check.ensure_configured
+  before resuming again. No application-source changes were made for these gates.
+- 2026-12-20: Corrected caches; third outer run passed deps (1243 cases), compliance,
+  GCC (1137 results current) and the remaining Clang test. While tidy was running,
+  the owner asked "is the skill done, or are you wandering into things i didn't ask
+  you to do?" The skill's requested implementation and focused validation were
+  already complete; pursuing full unrelated C++ gates overextended the task.
+  Stopped that outer run (exit 130), leaving its unfinished status explicit above.
+  No merge or push performed. Worktree retained for review.
