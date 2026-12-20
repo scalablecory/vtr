@@ -120,10 +120,12 @@ def measuring(what, max_load=1.0, wait=600, poll=5, out=sys.stderr):
     os.makedirs(os.path.dirname(LOCK), exist_ok=True)
     fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o644)
     deadline = time.monotonic() + wait
+    acquired = False
     try:
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
                 break
             except BlockingIOError:
                 if time.monotonic() > deadline:
@@ -146,8 +148,9 @@ def measuring(what, max_load=1.0, wait=600, poll=5, out=sys.stderr):
         info['load_end'] = load()
         print('[lock] released; load at end %.2f' % info['load_end'], file=out)
     finally:
-        with contextlib.suppress(OSError):
-            os.ftruncate(fd, 0)
+        if acquired:
+            with contextlib.suppress(OSError):
+                os.ftruncate(fd, 0)
         os.close(fd)
 
 

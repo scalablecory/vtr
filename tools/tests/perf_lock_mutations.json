@@ -9,4 +9,5 @@
  {"file": "tools/perf/lock.py", "from": "            if time.monotonic() + a.watch > deadline:", "to": "            if time.monotonic() + a.watch > deadline * 2:", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "--watch ignores its timeout (bounded: the holder exits after 30 s)"},
  {"file": "tools/perf/lock.py", "from": "    while alive(a.pid):", "to": "    while False:", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "wait returns before the process exits"},
  {"file": "tools/perf/lock.py", "from": "        if time.monotonic() + a.every > deadline:", "to": "        if time.monotonic() + a.every > deadline * 2:", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "wait ignores its timeout (bounded: the holder exits after 30 s)"}
+ ,{"file": "tools/perf/lock.py", "from": "        if acquired:", "to": "        if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_perf_lock.py", "why": "a waiter that times out must not erase the active holder's note"}
 ]

@@ -136,6 +136,7 @@ record needs only its file; the record holds the full status.
 | [0115](0115-response-fields-in-result-types.md) | Response fields a handler always sends, on its result type's alternatives | accepted |
 | [0116](0116-hello-web-dashboard.md) | hello-web's dashboard: the page, its routes, and what each opts into | auto-accepted |
 | [0117](0117-server-sent-events.md) | Server-sent events in web: a streamed route, its framing, and its cancellation | auto-accepted |
+| [0118](0118-vtune-profiling.md) | VTune as an optional host development profiler | auto-accepted |
 
 Proposed, waiting on the owner (3): [0053](0053-io-buffer-sources.md), [0054](0054-stream-contract-buffer-exchange.md), [0082](0082-connectable-streaming-filters.md).
 <!-- end generated -->
