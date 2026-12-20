@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: focused ordinary native TCP tests for late data after application close and
+  shutdown_write's retained receive direction, using the shared Ethernet provider.
+
 - Fixed: local TCP close and abort finish pending application operations independently
   of protocol drain, returning their leases. Direct-read bytes queued for completion
   survive local detach and slot release; completed write handoffs retain success.

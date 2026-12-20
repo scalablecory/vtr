@@ -1,7 +1,14 @@
 # tcp tests
 
-The evidence behind the Verification summary in `../README.md`. The component has no
-`mutations.json` yet.
+The evidence behind the Verification summary in `../README.md`. Mutation specifications
+are in `mutations.json`.
+
+## tcp_orphan_test
+
+`tcp_orphan_test.cpp` reuses the wire provider in `tcp_test.hpp` for application-close
+loss reporting, without adding cases to the existing tcp_test oracle files. Reset
+segments are encoded, checksummed and delivered to the peer. Ordinary shutdown_write,
+old duplicates, out-of-window data, ACK and FIN are controls for false resets.
 
 ## tcp_test
 

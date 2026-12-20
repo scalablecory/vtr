@@ -631,6 +631,12 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
     const std::size_t room = rx_.free();
     if (!p.empty() && off < room) {
       p = p.first(std::min<std::size_t>(p.size(), room - off));
+      // CLOSE discarded the application's read side: report accepted data loss
+      // rather than acknowledging bytes nobody can read (RFC 9293 3.6.1 SHLD-3).
+      if (orphaned_) {
+        abort();
+        return;
+      }
       if (off == 0) {
         if (rx_.size() == 0 && range_count_ == 0 && !sink_.empty()) {
           const std::size_t n = std::min(p.size(), sink_.size());

@@ -253,6 +253,10 @@ Without timestamps the connection has none of those options.
   wait for the scoreboard to move up.
 
 ## Verification
+`tcp_orphan_test` (`tests/tcp_orphan_test.cpp`, 5 cases) uses the existing TCP wire
+harness for pending and late in-order/out-of-order data at application CLOSE, reset
+delivery, ordinary half-close, duplicate/out-of-window payload and ACK/FIN controls.
+
 `tcp_test` (`tests/tcp_test_*.cpp`) runs two connections over a simulated wire with
 virtual time: loss, reordering, wraparound, zero windows, window scaling, Nagle, the ACK
 policies, challenge ACKs, urgent data, keep-alive and path MTU changes. Its "peer:" cases

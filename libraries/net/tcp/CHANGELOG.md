@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: orphaned connections report lost application data with a reset for pending
+  in-order/out-of-order bytes and newly accepted payload after CLOSE. Ordinary
+  shutdown_write remains a half-close; duplicate/out-of-window payload is not new loss.
+
 - The README's `connection` sizes (848 bytes with every feature off, 1488 by default) are
   checked: `tcp_test` and its variant builds compare `sizeof(connection)` with a table
   per feature set (phase 13h A5).

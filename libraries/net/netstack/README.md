@@ -592,6 +592,9 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   (`join_group6` counts `groups_full`; `join_group` returns false) and must be retried.
 
 ## Verification
+- `netstack_orphan_test` (`tests/netstack_orphan_test.cpp`, 2 cases): actual native
+  application close reports late-data loss to its peer; shutdown_write retains reads.
+  Existing ipv4_test.hpp provides accept/connect over the simulated Ethernet network.
 - `netstack_test` (61 cases): two or three simulated hosts on a shared segment (`simulation`'s
   `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also
   over loss, duplication, jitter and corruption; ARP, ICMP, hostile frames, slot

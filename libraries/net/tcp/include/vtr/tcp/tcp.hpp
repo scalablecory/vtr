@@ -792,8 +792,9 @@ public:
   void set_quickack(bool on) noexcept { cfg_.quickack = on; }
   void set_keepalive(bool on, time::instant now) noexcept;
   void abort() noexcept; // sends RST (if synchronized) and closes
-  // The application has closed its side for good (after shutdown_write): in FIN-WAIT-2
-  // the connection now waits at most `orphan_fin_timeout` for the peer's FIN.
+  // The application has closed its side for good (after shutdown_write). Unread data
+  // or accepted new data then resets it to report loss (RFC 9293 3.6.1 SHLD-3).
+  // Otherwise FIN-WAIT-2 waits at most `orphan_fin_timeout` for the peer's FIN.
   void orphan(time::instant now) noexcept;
 
   [[nodiscard]] state current() const noexcept { return state_; }
