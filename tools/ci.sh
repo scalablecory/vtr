@@ -4,6 +4,7 @@
 #   outer                 under 20 minutes, before a feature is called done
 #   last-line             under 60 minutes, before a milestone: ASan, fuzz, every preset
 #   status [tier]         what a tier has left at this tree
+#   --scope full|m5       explicit scope for tiers/status or build-test (default full)
 # Outer and last line run only what changed since it last passed, and carry work left at
 # their deadline over to the next run. The GitHub workflow runs single stages in full:
 # Stages:
@@ -50,7 +51,7 @@ stage_build_test() {
   # Which tests each preset runs (TSan the threaded ones, FMA the numeric ones, long and
   # quiet ones left out) is PRESETS in tools/ci/run.py, the outer tier's own list; a
   # selection that matches no test fails.
-  python3 tools/ci/run.py ctest "$preset"
+  python3 tools/ci/run.py ctest "$preset" --scope "${validation_scope:-full}"
 }
 
 stage_release() {
@@ -241,14 +242,26 @@ run_stage() {
 build_test() {
   keep=0
   presets=
-  for arg in "$@"; do
+  validation_scope=full
+  scope_seen=0
+  while [ "$#" -gt 0 ]; do
+    arg=$1
+    shift
     case "$arg" in
+      --scope)
+        [ "$scope_seen" = 0 ] || { echo 'ci: repeated --scope'; exit 2; }
+        scope_seen=1
+        [ "$#" -gt 0 ] || { echo 'ci: --scope requires full or m5'; exit 2; }
+        validation_scope=$1
+        shift
+        case "$validation_scope" in full|m5) ;; *) exit 2 ;; esac ;;
       --keep-going) keep=1 ;;
       -*) echo "ci: build-test: unknown option $arg"; exit 2 ;;
       *) presets="$presets $arg" ;;
     esac
   done
   [ -n "$presets" ] || { echo "ci: build-test needs a preset"; exit 2; }
+  if [ "$validation_scope" = m5 ]; then LOGS="$LOGS/scope-m5"; fi
   failed=
   count=0
   for preset in $presets; do

@@ -23,11 +23,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from validation_scope import testssl_selection
 
 SKIP = 77
 https = sys.argv[1]
-PARTS = {'1': ['-p', '-s', '-f', '-P', '-S', '-h'], '2': ['-U', '-E', '-c']}
-checks = PARTS[sys.argv[2]] if len(sys.argv) > 2 else []
+checks = testssl_selection(sys.argv[2:])
+if sys.argv[-2:] == ['--scope', 'm5']:
+    print('NOT RUN (deferred to M6): https_testssl_2: -U')
 openssl = shutil.which('openssl')
 roots = [os.environ.get('VTR_TESTSSL', '')] + sorted(
     glob.glob(os.path.expanduser('~/.local/opt/testssl-*')), reverse=True)

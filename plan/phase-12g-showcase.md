@@ -2063,6 +2063,15 @@ The dated session execution record is preserved there as non-normative history.
     stage except this intermittent GCC case; named reruns alone do not replace
     the required merged-tree outer verification. Keep the push pending until
     required checks pass.
+    - [x] Make the authorized M5 validation selection explicit (2026-12-20):
+      `--scope m5` preserves ordinary invocation order through four scoped HTTPS
+      registrations, reports the two deferred invocations as NOT RUN, and isolates
+      ledger, selection and JUnit evidence from full scope. Fixture tests in
+      `tools/tests/test_ci_scope.py` cover selection, caller accounting and CLI
+      propagation; nine scheduling mutations and the refreshed fallback mutation
+      are killed. Deps passed in 102 s (1227 tool tests); generated CTest listing
+      confirms nine registrations and five selected in each scope. Full outer and
+      last-line verification remain unexecuted here.
 - [x] Restored the freestanding link probe's documented no-GC coverage (2026-12-19):
   the profile selects final no-GC for the all-library probe, including the existing
   capture/wrap interface. The unused undefined-reference replay rejects the missing

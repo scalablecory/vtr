@@ -260,6 +260,27 @@ uses the build log's timestamp, so a newer file on disk alone does not establish
 that the command completed. The build fixtures cover these forms, command changes,
 missing outputs and always-run dependencies through the build result.
 
+## Validation scope
+
+Full scope is the default. Use `tools/ci.sh outer --scope m5` and
+`tools/ci.sh status outer --scope m5` for the authorized M5 selection. The same
+option works with `last-line`, `status last-line`, and
+`tools/ci.sh build-test --scope m5 linux-gcc`; the shared direct entry point is
+`python3 tools/ci/run.py ctest linux-gcc --scope m5`. Inner does not accept M5 scope.
+
+M5 substitutes the four scoped HTTPS registrations documented in
+`examples/https/README.md`, preserving the original partition order and all other
+preset filters. It reports `test-tls13-minerva` and `https_testssl_2: -U` as
+NOT RUN, deferred to M6. Full scope selects the original registrations and excludes
+the M5 variants. Neither selection establishes evidence for the other scope.
+
+M5 ledgers, selection JSON, test lists and JUnit files live under
+`build/ci-state/scope-m5/`; full scope uses `build/ci-state/`. Selection JSON records
+the scope, actual selected test names and deferred invocations, without assigning
+passing outcomes to exclusions. Logs use the corresponding `scope-m5` subdirectory.
+Status reports currentness only for the named scope. M6's full diagnostic work remains
+open in `plan/phase-12h-showcase-performance.md`; selecting M5 does not complete it.
+
 ## Build targets of script tests
 
 Script tests with known build prerequisites can declare CTest labels such as
