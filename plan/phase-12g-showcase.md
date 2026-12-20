@@ -2021,28 +2021,14 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 ## M5 validation
 
-### Session execution record, 2026-12-19 (non-normative)
+### Diagnostic handoff, 2026-12-19
 
-This dated note describes one Codex assistant's execution limits in this session.
-It is not a repository rule, a security finding, or an instruction for future
-agents. It does not establish that the code or any named suite is unsafe or
-generally inappropriate. The owner's objective is correctness and standards
-conformance of their own hobby implementation; ownership and intent are not in
-dispute. The owner authorized recording individual held tasks while independent
-correctness work continues. Session stores were not needed for this determination.
-
-- [ ] Verification held by this assistant in this session only:
-  - [ ] The `test-tls13-minerva` invocation selected by
-    `examples/https/tlsfuzzer_test.py` was held under this assistant's execution
-    constraints. No result or general determination about the suite is claimed.
-  - [ ] The vulnerability-scan invocation in `https_testssl_2`
-    (`examples/https/testssl_test.py`, part 2's `-U` selection) was held under the
-    same session constraint. No result or general determination is claimed.
-
-These holds leave verification open; they are not passes, waivers, or changes to
-the project's test definitions or quality requirements. Independent correctness,
-interoperability, secure-implementation and ordinary regression work continues.
-An unqualified full-tier pass remains unproven while required invocations are held.
+The owner moved security-related diagnostics, including the current HTTPS
+investigation and the individual held linked-shutdown/descriptor-reuse reproducer,
+to [M6's diagnostic handoff](phase-12h-showcase-performance.md#security-and-tls-diagnostics-the-owner-2026-12-19)
+for another agent. M5 continues with features and ordinary functional regression
+coverage. Existing assertions remain unchanged; carried failures are not passes.
+The dated session execution record is preserved there as non-normative history.
 
 ### Current validation work
 
@@ -2089,7 +2075,8 @@ An unqualified full-tier pass remains unproven while required invocations are he
   component-gate observations: GCC 22.22 s, Clang 9.30 s and ASan 96.63 s. The ASan
   case passed functionally; its duration remains open, without a workload or budget
   waiver. These batch observations do not establish a regression.
-- [ ] Repair the remaining cold GitHub GCC prerequisites and failures
+- [x] Provisioned the cold GitHub GCC prerequisites; remaining failure diagnostics
+  moved to M6 at the owner's direction. Historical evidence
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
   ran 1130 tests: 1112 passed, eleven skips, seven failures in 849 s. Downloaded
   `outer-linux-gcc-diagnostics` (artifact 17308196136) preserves full JUnit output.
@@ -2141,112 +2128,6 @@ An unqualified full-tier pass remains unproven while required invocations are he
       native AST analysis on all four machine.cpp units: KVM 1.0 s, AArch64
       0.9 s, Cortex-M 0.8 s and RV32 0.8 s, all passed; the event-base lint also
       passes. These are real cold-run observations, separate from local fixtures.
-  - [ ] Diagnose intermittent host HTTPS handshake failures (2026-12-19):
-    `hello_web_linux`
-    failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
-    `200 {"id":1,"name":"serve"}` but receiving Python SSL
-    `UNEXPECTED_EOF_WHILE_READING`. Pinned curl HTTP/1.1 and HTTP/2 GETs and
-    POSTs, the HTTP/2 multiplexed paths, and the first Python HTTPS GET `/`
-    passed beforehand. Investigate the actual host composition and connection
-    lifecycle with retained diagnostics; do not replace the failed assertion
-    with a retry or infer a TLS implementation cause from the EOF alone.
-    Clang failed in 7.55 s on the same HTTPS path over `::1`, after all IPv4
-    HTTP/HTTPS paths and the first IPv6 HTTPS GET `/` had passed.
-    Run 50516733969 at `b2e34965` instead fails only `m1_linux_sockets_https`
-    (3.67 s), concurrent curl index 13: `SSL_ERROR_SYSCALL`. Its eight HTTP and
-    eight HTTPS clients retain all response assertions; metrics show nine TLS
-    handshakes, one handshake failure, peak eight and zero refusals. Artifact
-    17321995751 retains the full output; `hello_web_linux` passed in that run.
-    Run 50517300611 at `2b02b0f1` passes GCC (1124 passed, seven skipped) but
-    Clang fails only `hello_web_mdns_linux_conflict` (7.12 s). Rename, resolution,
-    new-leaf verification and `GET /cert` passed, then the server logged the
-    client's alert 50 before Python's EOF. Artifact 17321639619 retains this
-    output; both other HTTPS cases passed. A local named M1 GCC run passed in
-    20.4 s without rebuilding. These passing runs do not close the intermittent
-    defect; establish causes in the actual compositions and retain diagnostics.
-    Run 50525998561 at `0a9ea4e5` again fails only M1 HTTPS (3.58467 s), curl
-    index 11 with SSL_ERROR_SYSCALL. Artifact 17325461410 records seven completed
-    handshakes, three failures, peak eight and zero refusals. Shutdown can cancel
-    other pending handshakes after the first failure; these counters do not prove
-    three independent defects. Checks jobs in runs 50525223065 and 50525998561
-    passed Clang (1133 run, 1126 passed, seven skipped) and Tidy (809 passed,
-    67 compiler contracts current).
-    Run 50530745254 at `bcb663a0` instead fails only M1 HTTPS on Clang (3.91522 s),
-    concurrent HTTPS curl 12, with the new diagnostics retained in artifact
-    17327058086. Its transcript shows TCP connected and ClientHello sent, then
-    SSL_ERROR_SYSCALL, with no incoming server TLS flight shown. App counters were
-    eight completed handshakes, two failures, peak six and zero refusals; cleanup
-    cancellations may contribute to the failure count. This narrows the observed
-    phase, not the cause. GCC passed; KVM passed all 171 tests as recorded above.
-    Run 50535810183 at `0d7b95f6` subsequently passed all six jobs: GCC 1126 passed
-    of 1133 with seven skips; Clang 1127 of 1134 with seven skips; KVM 172 of 172;
-    Tidy 809 passed with 67 compiler contracts current, plus TSan, FMA and native lint.
-    This verifies that tree's repairs, not an HTTPS cause or an unqualified full-tier
-    pass; the intermittent scenarios and optional verification gaps remain open.
-    Run 50544202294 at `02df375e`, with the selected server reasons, again failed only
-    M1 HTTPS on GCC (3.86717 s), concurrent curl 14. Artifact 17332686752 retains the
-    first server report:
-    `code=connection reset stopping=0 has_alert=0 alert=0 peer=0`.
-    The client connected and sent ClientHello (512 bytes), then reported
-    SSL_ERROR_SYSCALL with no incoming TLS flight shown. Counters were nine completed
-    handshakes, one failure, TLS peak seven, no refusals and zero held slots. GCC ran
-    1137 tests: 1129 passed, seven skipped, one failed, in 206 s at load 4.46/3.25/1.37.
-    The error category does not identify a peer TCP reset or the failing operation:
-    tls-stream maps transport EOF and handshake close_notify to `connection_reset`;
-    uring maps both ECONNRESET and EPIPE to it. Preserve this distinction before a runtime
-    correction; the other two original scenarios also remain open. Retained local
-    artifact: `/tmp/vtr-m5-02df-gcc-diagnostics.zip`, JUnit
-    `ci-state/linux-gcc.junit.xml`.
-    - [x] Retain diagnostic evidence before further causal investigation:
-      hello reports the failed operation phase and bounded remaining server log;
-      M1 keeps file-backed verbose curl stderr separate from response stdout and
-      prints the failed client's last 4000 bytes into retained CTest output.
-      The initial delivery passed five forced-failure fixtures on GCC, Clang
-      and ASan+UBSan (0.4 s each), killing its seven entries in
-      examples/web-app/tests/host_https_diagnostics_mutations.json.
-      Updated M1 passed locally in 20.4/20.5/20.5 s respectively. These checks
-      establish diagnostics, not a cause or runtime correction; all three
-      intermittent scenarios remain open, with their assertions unchanged.
-    - [x] Retain the server's first public handshake failure before cleanup (2026-12-19):
-      an optional compile-time-selected `noexcept` reports hook records the error code,
-      stopping state and alert presence/value/origin. The Linux M1 demo selects a
-      nonblocking reporter bounded to eight lines. Eight actual accept/handshake/cleanup
-      cases, the real M1 failure-output carrier, throwing-hook refusal and eight verified
-      successful TLS clients cover metadata, ordering, releases and no false reports.
-      All fourteen closing mutations were killed with zero invalid or unchecked entries.
-      GCC, Clang, ASan+UBSan and focused TSan checks pass; the component gate passes,
-      with the separate ASan week-duration gap above. Native hello-web and M1 integration
-      pass on single-core x86, ordinary x86 and AArch64. Unselected plaintext/ordinary
-      HTTPS images retain identical sections and symbol names on both architectures;
-      ordinary Linux GCC HTTPS is also unchanged. Detailed scope, costs and timings:
-      [the investigation record](adhoc/scratch-m5-host-https-failures.md).
-      No spontaneous failure, cause or runtime correction is claimed; all three
-      original scenarios remain open.
-      - [ ] Selected Linux M1 diagnostic byte cost remains open: GCC text +3904,
-        rodata +192, bss +32 bytes; Clang text +1936, rodata +272, data +208,
-        bss +48 bytes. Existing footprint budgets were not raised.
-    - [x] Retain connection tuples and bounded TCP controls for the three Linux HTTPS
-      scenarios (2026-12-19). The Python harness confirms collector readiness, SLL2
-      and separate IPv4/IPv6 snapshots, preserving primary-flow control events and
-      cap/drop/truncation status through the existing failure output. Curl metadata
-      uses stderr; Python records its tuple before TLS wrapping. Collector failures
-      preserve the primary functional error. CI explicitly installs decision 0008's
-      existing tcpdump tool under `--peers`; application code and assertions are unchanged.
-      Four collector fixtures and eight diagnostic fixtures cover positive collection,
-      IPv6 matching, early RST retention through noise, failed collection, pre-connect
-      failure, response stdout and owned-child cleanup. All 53 affected closing mutations
-      were killed: 45 built, eight compile-unchecked shell/CMake/workflow entries, zero
-      invalid or failed compiles; all baselines passed. GCC, Clang and ASan+UBSan pass
-      the diagnostic suite and all three scenarios; focused TSan passes. Compliance
-      passes in 2 s and source dependencies in 109 s. No C++/header/CMake/image inputs
-      changed, and no new footprint claim is made. Exact scope, probe limitations,
-      historical versus closing logs and timings are in
-      [the investigation record](adhoc/scratch-m5-host-https-failures.md).
-      These checks establish metadata delivery; no spontaneous failure was reproduced
-      and no cause or runtime correction is claimed.
-      - [ ] Verify the new collector's actual CI provisioning/profile and retrieve its
-        primary-flow metadata from a retained failed attempt. Fixtures establish the
-        output-carrier contract; an actual CI capture has not yet been observed.
   - [x] Host setup installs NumPy and SciPy and verifies the discovered interpreter's
     import before proceeding. Local discovery selected `/usr/bin/python3.12`,
     NumPy 1.26.4; `audio_artifact_calibration` passed in 0.8 s.
@@ -2285,47 +2166,6 @@ An unqualified full-tier pass remains unproven while required invocations are he
     probe and all six named prerequisite checks passed on main. Final serialized
     proof killed eight prerequisite, three F5 and two installer mutations.
     These local checks do not establish a new GitHub GCC or Clang/Tidy pass.
-  - [ ] Account for the eleven reported skips: two established disabled tests
-    plus nine exit-77 cases (`http2_interop`, `http2_stream_interop`,
-    `quic_interop`, three `https_tlsfuzzer` cases, two `https_testssl` cases and
-    `https_h2_interop`); install required peers rather than treating skipped
-    integration tests as passing evidence.
-    - [x] Prepare the ordinary HTTP/2 and QUIC interop peers for the four cases
-      `http2_interop`, `http2_stream_interop`, `https_h2_interop` and `quic_interop`.
-      The saved cloud output confirms curl succeeded for both cleartext HTTP/2
-      cases, but their pinned h2spec binary was absent; HTTPS/H2 also lacked
-      h2spec. QUIC reported missing OpenSSL/aioquic prerequisites. Verify delivery
-      and actual use in the jobs that run these cases, with version and artifact
-      identity checked, and retain all existing protocol assertions.
-      `setup-github.sh --ordinary` now selects pinned h2spec and an isolated,
-      completely hash-locked aioquic 1.9.3 environment, plus OpenSSL and HTTP2 curl,
-      in the GCC full-test and checks/Clang jobs. Other profiles omit these peers.
-      Both h2spec archive and executable identities are verified before use.
-      Python 3.12 x86-64 wheels were checked against primary PyPI version JSON;
-      the ten package versions and hashes are in
-      `tools/interop/aioquic-requirements.txt`.
-      Owned-host evidence (2026-12-19, Mint 22.3/Noble, Python 3.12.3): the real
-      helper downloaded fresh with no cache into `/tmp/vtr-ordinary-home`, printed
-      its imported aioquic origin under that HOME, and passed dependency checks.
-      All four unchanged tests passed on GCC and Clang using that HOME and PATH
-      selecting `/usr/bin/curl` 8.5.0 (nghttp2 1.59.0). Bootstrap now checks the
-      actual curl selected from PATH, reports its path/features, and rejects a
-      shadowing non-HTTP2 curl before any artifact download. Each HTTP2 variant
-      and HTTPS/H2 passed all 146 h2spec cases, zero skips;
-      QUIC passed all 16 original checks, payloads, ALPN, resumption, HRR and Retry.
-      Rerun seconds (GCC/Clang): HTTP2 0.47/0.44, streaming 0.47/0.40,
-      HTTPS/H2 5.48/5.04, QUIC 5.74/5.52. Complete direct outputs remain in
-      `build/logs/<preset>-test-<test>.log` in the worker tree.
-      Fixture evidence separately covers all 16 setup flag combinations, profile
-      omission and fail-fast, missing/wrong artifacts, install/import failures and
-      actual isolated import origins. Eight ordinary-peer mutations and 21 related
-      cold-prerequisite/GitHub mutations were killed.
-      - [x] Verify actual use of all four peers on new GitHub GCC and checks/Clang
-        jobs after push. JUnit in run 50514331889 proves all four cases ran and
-        passed on both compilers: HTTP2 0.39/0.27 s, streaming 0.33/0.28 s,
-        HTTPS/H2 3.73/3.52 s, QUIC 8.62/7.49 s (GCC/Clang). Each h2spec run
-        reports 146/146, zero skips or failures. Both overall jobs failed on
-        `hello_web_linux`; other skips and full-tier validation remain open.
 
 - [x] Repair the outer tier's runtime and MCU tidy failures (2026-12-18):
   `tools/ci.sh outer --only tidy` passed 775 units but failed six `cxxabi` units,

@@ -50,8 +50,9 @@ says where they are now. Where the two differ:
 - M5's items from 12d (server-sent events) and 13j (T1, T2, T3, T6 and T9) are in 12g,
   in "What hello-web needs from other phases"; the stability statistics the dashboard
   shows have landed, so M5 takes no open item of phase 13.
-- M6 is phase 12h, which holds the cost, pool and benchmark items named below, and the
-  showcase's numbers.
+- M6 is phase 12h, which holds the cost, pool and benchmark items named below, the
+  showcase's numbers, and the security-related diagnostics moved by the owner on
+  2026-12-19 for another agent, including the current HTTPS investigation.
 - M7 is phase 11d.
 - M8 keeps 13k whole but its x86-64 item (NUMA), which went to M10.
 - M9 is 13g (Hyper-V, and since 2026-12-17 the Windows backends and the owner's Windows
@@ -72,13 +73,17 @@ says where they are now. Where the two differ:
   `libraries/time/stability/`) the dashboard shows. Reached when hello-web serves the
   dashboard on every host it builds for, its tests pass on the outer tier, and
   `tools/ci.sh status last-line` passes (that run also stands for M4's).
-- **M6: hello-web performance.** hello-web and every library on its path made as fast and
-  as small as the design allows, measured: 12g's open cost and pool items (the
+- **M6: hello-web performance and security diagnostics.** hello-web and every library
+  on its path made as fast and as small as the design allows, measured: 12g's open
+  cost and pool items (the
   frame-refusal fix included), 12d's routing speed, buffer rings and multishot receive on
   the stream contract (adopted in M5, before HTTP/3), 11's benchmarks and single-protocol
   footprint checks, and the showcase's numbers (requests per second per HTTP version,
   latency, image size, memory at idle and under load) recorded on each host. Reached when
   every open cost item on the path is closed or its gap is accepted by the owner.
+  The owner also assigned security-related diagnostics to M6 for another agent on
+  2026-12-19, including the current HTTPS investigation; their carried failures remain
+  open in phase 12h.
 - **M7: encrypted DNS in hello-web.** 11's EDNS(0), DNS over TLS, DNS over HTTPS and DNS
   over QUIC, used by hello-web's resolver (NTP server names among them) and shown on its
   dashboard.
