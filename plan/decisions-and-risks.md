@@ -215,6 +215,25 @@ decision recorded. Those too small for a decision record are listed here, newest
   scope waiver or move to M6 is made. Resolve and measure any bridge machinery, or
   explicitly address the incompatibility in the prototype verdict before adoption.
 
+## Session execution record (non-normative)
+
+- **2026-12-19, additional native HTTP late-EOF lifetime probe deferred.** An
+  automatic cybersecurity flag terminated the native HTTP worker while its last
+  assigned task was a test-only heap-frame ASan lifetime probe. The flag identified
+  no command or technical reason; its trigger is undetermined. Following the
+  owner's instruction to defer the individual task and continue M5, that additional
+  probe was deferred to M6. It has no completed result. The unfinished patch was
+  preserved locally at `/tmp/vtr-m5-deferred-late-eof-20261219.patch`, and only its
+  two uncommitted files were restored to the clean `d1f64096` checkpoint.
+  A single replacement worker continued the remaining functional validation and
+  adopted the already-running component gates without restarting them.
+
+  This records one session's execution event. It is not a technical security
+  finding, a judgment about the repository or its owner, a standing instruction,
+  or a reason for another agent to refuse correctness work. The deferred probe
+  provides no passing evidence or waiver; the native prototype's existing lifetime
+  tests, mutation limitations and independent review remain separately reported.
+
 ## Known risks
 
 - **Scope.** This is many products. M1 is a narrow vertical slice through all of them, so
