@@ -7,8 +7,9 @@
 // carried into the new buffer's headroom when it has room and the window is the smaller
 // side, or the new bytes are appended behind the window (after moving the window to the
 // front of its buffer when that makes room). The window never grows past one buffer: when
-// it fills its buffer, the rest of the new buffer waits for the next fill. need() and
-// until() therefore refuse a size over the stream's buffer size.
+// it fills its buffer, the rest of the new buffer waits for the next fill. This default
+// carry policy refuses need()/until() beyond the stream's buffer size. The append policy
+// instead retains caller-supplied storage and uses that storage's capacity as its bound.
 //
 // consume() drops bytes from the front, releasing a buffer as soon as nothing of it is in
 // the window; take() hands bytes out as a lease, without a copy when it takes the whole

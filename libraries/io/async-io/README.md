@@ -201,7 +201,9 @@ Single core; no atomics.
   `reader::need` and `reader::until` are a frame each (the default frame allocator);
   `byte_stream_as_stream` drives its writes from one detached frame per run of queued
   writes; `reader::take` of part of the window copies into a buffer of the stream's
-  source. The reader's window is at most one buffer.
+  source. The default carry reader's window is at most one source buffer. Append
+  retains a caller-supplied bounded buffer; it copies received bytes and every take,
+  returning `no_buffer_space` if the source cannot provide a large enough copy.
 
 ## Timers: arming cannot fail
 `timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a

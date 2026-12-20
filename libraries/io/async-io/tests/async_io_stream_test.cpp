@@ -476,3 +476,60 @@ TEST_CASE("async-io reader: append retains caller storage across reads consumes 
   CHECK_EQ(pool.available(), 8u);
   CHECK_EQ(windows.available(), 1u);
 }
+
+namespace {
+vtr::task<void> append_seams(queue_stream& s, vtr::lease storage) {
+  reader<queue_stream, append> in(s, std::move(storage));
+  CHECK_EQ(*co_await in.until(bytes_of("\r\n"), 20), 13u);
+  CHECK_EQ(in.window().size(), 20u);
+  const auto reads = in.stats().reads;
+  in.consume(13);
+  CHECK(*co_await in.fill()); // joins bytes held beyond the caller window
+  CHECK_EQ(in.stats().reads, reads);
+  CHECK_EQ(chars_of(in.window()), std::string_view("0123456789ABCDE"));
+  CHECK(*co_await in.need(16));
+  CHECK_EQ(chars_of(in.window()), std::string_view("0123456789ABCDEF"));
+  in.consume(16);
+  CHECK_EQ(*co_await in.until(bytes_of("?"), 20), 0u);
+  CHECK(in.at_end());
+}
+vtr::task<void> append_canceled(queue_stream& s, vtr::lease storage, cancel_token token,
+                                error& result) {
+  reader<queue_stream, append> in(s, std::move(storage));
+  auto done = co_await in.fill(token);
+  CHECK(!done);
+  result = done.error();
+  CHECK(in.window().empty());
+}
+} // namespace
+
+TEST_CASE("async-io reader: append handles prefilled seams and held remainder") {
+  vtr::fixed_buffer_pool<16, 8> pool;
+  vtr::fixed_buffer_pool<20, 1> windows;
+  queue_state state(pool);
+  queue_stream s(state);
+  auto storage = windows.try_acquire();
+  std::memcpy(storage.append(10).data(), "abcdefghij", 10);
+  state.feed("k\r");
+  state.feed("\n0123456789ABCDE");
+  state.feed("F");
+  state.feed_end();
+  vtr::start_detached(append_seams(s, std::move(storage)));
+  CHECK_EQ(pool.available(), 8u);
+  CHECK_EQ(windows.available(), 1u);
+}
+
+TEST_CASE("async-io reader: append forwards read cancellation without losing storage") {
+  vtr::fixed_buffer_pool<16, 8> pool;
+  vtr::fixed_buffer_pool<32, 1> windows;
+  queue_state state(pool);
+  queue_stream s(state);
+  cancel_source stop;
+  error result{};
+  vtr::start_detached(append_canceled(s, windows.try_acquire(), stop.token(), result));
+  CHECK_EQ(windows.available(), 0u);
+  stop.request_cancel();
+  state.poll();
+  CHECK(result == error::canceled);
+  CHECK_EQ(windows.available(), 1u);
+}
