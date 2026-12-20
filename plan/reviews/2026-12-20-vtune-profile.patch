@@ -1,0 +1,19 @@
+diff --git a/tools/tests/test_vtune.py b/tools/tests/test_vtune.py
+--- a/tools/tests/test_vtune.py
++++ b/tools/tests/test_vtune.py
+@@ -203,2 +203,15 @@
+ class Processes(unittest.TestCase):
++    def test_nonfinite_summary_is_rejected(self):
++        with tempfile.TemporaryDirectory() as folder:
++            path = Path(folder) / 'summary.csv'
++            for cpu, instructions in [('nan', '1000'), ('1', 'inf')]:
++                with self.subTest(cpu=cpu, instructions=instructions):
++                    path.write_text(
++                        'Metric Name,Metric Value\n'
++                        f'CPU Time,{cpu}\n'
++                        f'Instructions Retired,{instructions}\n'
++                        'Collector Type,Driverless Perf system-wide sampling\n')
++                    with self.assertRaises(ValueError):
++                        support.read_summary(path)
++
+     def test_timeout_kills_collector_group_and_reaps_parent(self):

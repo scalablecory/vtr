@@ -1,0 +1,44 @@
+[
+  {
+    "file": "tools/perf/vtune.py",
+    "from": "if len(names) != 1:",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "ambiguous and empty benchmark selection must fail before collecting"
+  },
+  {
+    "file": "tools/perf/vtune.py",
+    "from": "if result['returncode']:",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "failed collection must not be marked complete"
+  },
+  {
+    "file": "tools/perf/vtune.py",
+    "from": "'-knob', 'sampling-mode=hw'",
+    "to": "'-knob', 'sampling-mode=sw'",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "hardware collection cannot silently become software sampling"
+  },
+  {
+    "file": "tools/perf/vtune.py",
+    "from": "exist_ok=False",
+    "to": "exist_ok=True",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "an existing result label must be preserved"
+  },
+  {
+    "file": "tools/perf/vtune_support.py",
+    "from": "if float(metrics['CPU Time']) <= 0 or float(metrics.get('Instructions Retired', 0)) <= 0:",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "empty sampling reports must not count as successful hardware evidence"
+  },
+  {
+    "file": "tools/perf/vtune.py",
+    "from": "if support.digest(filename) != expected:",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "changed binary or declared input must invalidate a profile"
+  }
+]

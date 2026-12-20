@@ -25,6 +25,9 @@ system permission changes remain separate from profiling.
 - [ ] Failure-path fixture tests and mutation checks.
 - [ ] Real project benchmark hardware-counter smoke run on this machine.
 - [ ] Independent adversarial review, fixes and relevant repository checks.
+- [ ] Fix VTP-01: reject nonfinite summary metrics with regression coverage.
+- [ ] Fix VTP-02: terminate collector groups on SIGTERM with regression coverage.
+- [ ] Fix VTP-03: prove descendant cleanup on timeout, not just parent termination.
 
 ## Decisions
 
@@ -36,7 +39,8 @@ system permission changes remain separate from profiling.
 
 ## Changes to shared rules
 
-Planned: skill inventory and tools index entries, a decision for VTune as a dev tool.
+Added skill inventory and tools index entries, decision 0118 for optional VTune use,
+and a Codex discovery link to the same skill under `.agents/skills/`.
 
 ## Open questions
 
@@ -46,3 +50,9 @@ None. Merge and push remain the owner's decision.
 
 - 2026-12-20: Created the ad-hoc worktree and plan. Verified installed VTune 2025.1
   can collect hardware hotspots using driverless perf on Haswell / Linux 7.0.
+- 2026-12-20: Initial scripts, skill and 11 fixture tests pass; all 6 mutation checks
+  killed. Optimized text_grid_bench built through check.py; one fixed-work hardware
+  smoke profile completed under default max-load 1.0, with paint_row attributed and
+  raw artifacts in build/vtune/text-grid-smoke (diagnosis only, no speed claim).
+  Independent [review](../reviews/2026-12-20-vtune-profile.md) found VTP-01 through
+  VTP-03; fixes remain open above. No item is called implemented yet.
