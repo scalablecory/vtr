@@ -141,6 +141,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   use underscores and are not found: read its `CMakeLists.txt`).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at
   its first build, before you write mutation entries.
+- Before a long mutation selection with an affected frame-budget oracle, check its
+  clean frame selectors and verify that the claimed growth fault exceeds the unchanged
+  cap on the effective compiler. A smaller frame can make an old perturbation fit;
+  do not raise the cap merely to obtain a mutation kill.
 - A change to comments or README text only: `tools/check.py lint --fix --format-only` on
   the files, and compile each changed public header alone (a scratch `.cpp` that includes
   it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.

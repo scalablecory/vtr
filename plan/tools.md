@@ -24,12 +24,23 @@ spaces). Ticked items stay as the record.
   retained members, capacity symbols and sections. Extend this report rather than
   add a separate link-policy command. Symbol presence alone does not prove coverage.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by the TCP metadata
-  review and moved up: compare required per-spec mutation selections with completed
-  entry results and report missing coverage before closeout. Record the selection mode
-  and documented composition scope, retain expected survivors, and separate compile-pass
+  and native HTTP continuation reviews and moved up: compare required per-spec mutation
+  selections with completed entry results and report missing coverage before closeout.
+  Record the selection mode and documented composition scope, retain expected survivors,
+  and separate compile-pass
   coverage, compile-unchecked inputs and invalid mutants from actual oracle verdicts.
   Label historical/superseded results; branch-only
   development results must not masquerade as the full affected selection.
+  Extend mutate.py's retained per-entry results with source/replacement hashes,
+  effective preset/oracle, compile status and reason (including absent compile
+  databases), baseline, verdict, elapsed time and aggregate exit. These identities
+  must support auditing joined evidence without silently treating unchecked entries
+  or invalid compiles as runtime kills.
+- [ ] From the M5 native HTTP continuation self-review (2026-12-19): persist
+  check.py gate stage and aggregate results independently of the owning tool session,
+  with revision/input identity, completed stages, elapsed time and final exit. A lost
+  session must not erase the only aggregate result; per-stage passes alone must not
+  become an overall pass, and a live job must not be restarted just to recover output.
 - [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
   validation-batch, upkeep-after-diagnostics and upkeep-after-reasons audits and moved
   up: a read-only upkeep count report by revision, with explicit units for ratcheted

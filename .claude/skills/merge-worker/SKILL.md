@@ -185,6 +185,11 @@ for them retaken against the current base.
   linked implementation; alias-summed sizes are not distinct machine-code bytes.
 
 **Kinds of work.**
+- A continuation brief carries one compact current inventory of adopted jobs and
+  validation proofs: input revisions/hashes, entry selection, effective presets,
+  process ownership and durable terminal artifacts. Establish equivalence before
+  reusing results, and authorize only the missing affected checks. Keep this current
+  inventory separate from the chronological history so completed jobs cannot look live.
 - An allocator or pool brief points at the HAL README's memory and DMA paragraphs
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA).
 - A branch kept off main (the `io-prototype` branch): merging main into it is expected,

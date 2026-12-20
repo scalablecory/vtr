@@ -3,7 +3,7 @@
 Date: 2026-12-19. Author: Codex continuation worker m5_native_report.
 Task: phase11b native HTTP prototype closure and evidence integration.
 Branch: `codex/m5-native-http`. Reviewed revision: `2001989c`.
-Owning report: [native HTTP results](../adhoc/m5-native-http-results.md).
+Owning report on the prototype branch: plan/adhoc/m5-native-http-results.md.
 Main-into-prototype merge: `28c322af`, incorporating checked main `8d8f658c`.
 Lead notes: no conflicts or lead source fixes; exact metadata diffs, unchanged
 C++/CMake inputs, caller searches, report boundaries and deps exit0 accepted.
