@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `reader<S, append>` retains caller-supplied window storage across fills, consumes
+  and takes, with its capacity bounding `need` and `until`. The default carry reader
+  remains unchanged. Direct `read_into` and automatic arena growth remain open.
+
 - Phase 11b's prototype of decision 0054, beside `byte_stream` (nothing changes for its
   users): `stream.hpp` (`stream`, `buffer_source`, `abortable`), `stream_ops.hpp` (the
   operation awaiters an implementation builds on), `reader.hpp`, `send_ring.hpp`,

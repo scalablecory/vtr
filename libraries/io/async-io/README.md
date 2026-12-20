@@ -47,7 +47,11 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `write_awaiter` a `stream` implementation builds on through an issue and cancel policy:
   issue at the call, the token, the abandon panic.
 - `reader.hpp`: `io::reader`, the contiguous window a parser sits on over any `stream`
-  (`fill`, `need`, `until`, `consume`, `take`), and `reader_stats`.
+  (`fill`, `need`, `until`, `consume`, `take`), and `reader_stats`. The default `carry`
+  policy uses received buffers; `reader<S, append>` retains a caller-supplied lease,
+  allowing a bounded window larger than the stream's buffers. Append copies received
+  bytes into that window and retains its storage across consumption and take operations;
+  a take that exceeds the source's copy capacity returns `no_buffer_space`.
 - `send_ring.hpp`: `io::send_ring`, one lease used as a ring of slices lent to
   outstanding writes.
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):

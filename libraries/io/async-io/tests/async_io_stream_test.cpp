@@ -425,3 +425,54 @@ TEST_CASE("async-io reader: take() hands the whole window over and copies a part
   CHECK_EQ(copies, 1u);
   CHECK_EQ(pool.available(), 8u);
 }
+
+namespace {
+vtr::task<void> append_steps(queue_stream& s, vtr::lease storage) {
+  auto* address = storage.storage();
+  reader<queue_stream, append> in(s, std::move(storage));
+  CHECK(*co_await in.need(20)); // source buffers are only 16 bytes
+  CHECK_EQ(chars_of(in.window()), std::string_view("abcdefghijklmnopqrstuvwx"));
+  CHECK_EQ(in.window().data(), address);
+  in.consume(20);
+  CHECK(*co_await in.need(16)); // compacts the retained four bytes
+  CHECK_EQ(chars_of(in.window()), std::string_view("uvwxyz0123456789ABCD"));
+  CHECK_EQ(in.stats().moved_bytes, 4u);
+  auto oversized = in.take(20); // source cannot hold this copy
+  CHECK(!oversized && oversized.error() == error::no_buffer_space);
+  CHECK_EQ(in.window().size(), 20u);
+  auto part = in.take(4);
+  CHECK(part && chars_of(part->bytes()) == "uvwx");
+  auto rest = in.take(16);
+  CHECK(rest && chars_of(rest->bytes()) == "yz0123456789ABCD");
+  CHECK_EQ(in.window().data(), address); // even whole-window take retains storage
+  CHECK(in.window().empty());
+  CHECK(*co_await in.fill());
+  CHECK_EQ(chars_of(in.window()), std::string_view("!"));
+  CHECK_EQ(in.window().data(), address);
+  in.consume(1);
+  CHECK(!*co_await in.fill());
+  CHECK(in.at_end());
+  bool refused = false;
+  try {
+    (void)co_await in.need(33);
+  } catch (const vtr::invalid_argument&) {
+    refused = true;
+  }
+  CHECK(refused);
+}
+} // namespace
+
+TEST_CASE("async-io reader: append retains caller storage across reads consumes and takes") {
+  vtr::fixed_buffer_pool<16, 8> pool;
+  vtr::fixed_buffer_pool<32, 1> windows;
+  queue_state state(pool);
+  queue_stream s(state);
+  state.feed("abcdefghijklmnop");
+  state.feed("qrstuvwx");
+  state.feed("yz0123456789ABCD");
+  state.feed("!");
+  state.feed_end();
+  vtr::start_detached(append_steps(s, windows.try_acquire()));
+  CHECK_EQ(pool.available(), 8u);
+  CHECK_EQ(windows.available(), 1u);
+}

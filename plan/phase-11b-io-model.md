@@ -49,6 +49,9 @@ machine. The steps are file 08's, "The I/O prototype".
   - [ ] `io::reader`'s window is at most one buffer: `need()` and `until()` refuse more
         with `invalid_argument`. The direction that arenas grow beyond their buffer
         through the heap is not built into the reader.
+    - [ ] A caller-supplied bounded append window is being implemented separately
+      from automatic growth. It preserves main's token/outcome stream contract;
+      optional direct `read_into` and automatic arena growth remain later units.
   - [ ] `io::send_ring` has one producer; several writers (a hole listed below) are not
         handled.
   - [ ] Whether a read that completed and was dropped unawaited should panic: it loses
