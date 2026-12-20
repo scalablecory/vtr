@@ -1,7 +1,9 @@
 """VTune artifact and process helpers. See decision 0118."""
 import csv
+import contextlib
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -18,10 +20,24 @@ def save(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
 
 
+def interrupt_sigterm(signum, frame):
+    raise InterruptedError('SIGTERM received')
+
+
+@contextlib.contextmanager
+def terminating():
+    """Translate job cancellation into the same cleanup path as an exception."""
+    previous = signal.signal(signal.SIGTERM, interrupt_sigterm)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def execute(argv, directory, stem, timeout, env, cwd):
     """Save output to disk; kill and reap the process group on timeout/interruption."""
     started = time.monotonic()
-    with (directory / (stem + '.stdout')).open('wb') as out, \
+    with terminating(), (directory / (stem + '.stdout')).open('wb') as out, \
             (directory / (stem + '.stderr')).open('wb') as err:
         process = subprocess.Popen(argv, stdout=out, stderr=err, cwd=cwd, env=env,
                                    start_new_session=True)
@@ -93,9 +109,22 @@ def read_summary(path):
         raise ValueError('summary CSV lacks collection metrics; inspect report logs')
     if 'Perf' not in metrics['Collector Type']:
         raise ValueError('expected driverless Perf collection; inspect summary CSV')
-    if float(metrics['CPU Time']) <= 0 or float(metrics.get('Instructions Retired', 0)) <= 0:
+    values = [float(metrics['CPU Time']), float(metrics.get('Instructions Retired', 0))]
+    if not all(math.isfinite(value) and value > 0 for value in values):
         raise ValueError('no CPU samples/instructions; increase the fixed workload')
     return metrics
+
+
+def validate_hotspots(path):
+    with path.open(newline='') as stream:
+        rows = csv.DictReader(stream)
+        if not {'Function', 'CPU Time'} <= set(rows.fieldnames or []):
+            raise ValueError('hotspots report lacks required columns')
+        for row in rows:
+            value = float(row['CPU Time'])
+            if row['Function'] and math.isfinite(value) and value > 0:
+                return
+    raise ValueError('no attributed hotspots; inspect process filter and collection logs')
 
 
 def show(directory, top):
@@ -107,6 +136,8 @@ def show(directory, top):
         metrics = run.get('metrics', {})
         print(f"run {run['index']}: " + ', '.join(f'{k}={v}' for k, v in metrics.items()
                                                if k != 'Name'))
+        if run.get('warnings'):
+            print(f"  warnings saved in run-{run['index']:02d}/collection.stderr")
     if manifest.get('status') != 'complete':
         return 1
     # Display only the first repetition; all repetitions' CSV files remain available.

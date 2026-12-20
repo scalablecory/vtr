@@ -70,3 +70,29 @@ Owner status actions: retain partial status for failure/lifecycle validation unt
 VTP-01 through VTP-03 have regression coverage. No roadmap phase status change is
 requested. The primary author owns carrying these ids into the ad-hoc plan and
 regenerating the review index. No implementation files were edited by this review.
+
+## Fix verification, 2026-12-20
+
+At the author's request, independently reread the revised implementation and
+tests after the mutation run ended. `python3 -m unittest tools/tests/test_vtune.py`
+passed all 15 fixture tests in 4.027 seconds. This includes real collector and
+descendant processes for both timeout and SIGTERM; the fixtures check that
+neither process remains running and independently clean up broken behavior.
+
+VTP-01 is resolved: both required metrics now require finite, positive values.
+An independent fixture sweep rejected NaN, positive/negative infinity, zero and
+negative values in each field (10 combinations). VTP-02 is resolved for the
+reviewed cancellation scenario: SIGTERM raises through the exception cleanup
+path, which kills the collector group and reaps its parent. VTP-03 is resolved
+by the new descendant timeout and SIGTERM cases. SIGKILL remains outside the
+cleanup guarantee.
+
+The additional hotspot validator is called before saving a successful run.
+Independent probes rejected empty files, header-only reports, NaN/infinite/zero
+CPU time and an empty function name, while accepting a named positive sample.
+This establishes a usable attributed row; it does not prove debug symbols or
+complete stack attribution, which remain documented collection limitations.
+The primary author reports all 10 mutation cases killed; this verification did
+not duplicate that mutation run. No new blocking findings, hardware profiling,
+builds or implementation edits were made during verification. The owner may
+close VTP-01 through VTP-03 in the ad-hoc plan.

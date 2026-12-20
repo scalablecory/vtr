@@ -5,9 +5,11 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -54,6 +56,8 @@ elif '-report' in a:
         print('0,Collector Type,Driverless Perf system-wide sampling')
     else:
         print('Function,CPU Time')
+        if os.environ.get('EMPTY_HOTSPOTS'):
+            sys.exit(0)
         for i in range(50):
             print(f'function {i},0.1')
 '''
@@ -156,6 +160,10 @@ class Capture(unittest.TestCase):
         self.assertEqual(self.run_tool(['--env', 'EMPTY=1'])[0], 1)
         self.assertIn('no CPU samples', self.manifest()['error'])
 
+    def test_empty_attribution_report_is_rejected(self):
+        self.assertEqual(self.run_tool(['--env', 'EMPTY_HOTSPOTS=1'])[0], 1)
+        self.assertIn('no attributed hotspots', self.manifest()['error'])
+
     def test_selection_must_match_exactly_one_benchmark(self):
         for matches in ('0', '2'):
             with self.subTest(matches=matches):
@@ -201,10 +209,23 @@ class Capture(unittest.TestCase):
 
 
 class Processes(unittest.TestCase):
+    def test_nonfinite_summary_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'summary.csv'
+            for cpu, instructions in [('nan', '1000'), ('1', 'inf')]:
+                with self.subTest(cpu=cpu, instructions=instructions):
+                    path.write_text(
+                        'Metric Name,Metric Value\n'
+                        f'CPU Time,{cpu}\n'
+                        f'Instructions Retired,{instructions}\n'
+                        'Collector Type,Driverless Perf system-wide sampling\n')
+                    with self.assertRaises(ValueError):
+                        support.read_summary(path)
+
     def test_timeout_kills_collector_group_and_reaps_parent(self):
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)
-            # exec leaves the child in this process group; wait verifies parent reaping.
+            # Retain the parent-acquired object to verify that execute reaps it.
             cmd = [sys.executable, '-c', 'import time; time.sleep(30)']
             real_popen = subprocess.Popen
             children = []
@@ -219,6 +240,67 @@ class Processes(unittest.TestCase):
                     support.execute(cmd, directory, 'timeout', 0.05, os.environ, folder)
             self.assertIsNotNone(children[0].returncode)
             self.assertLess(children[0].returncode, 0)
+
+    def test_timeout_stops_descendant(self):
+        self.shutdown_tree('timeout')
+
+    def test_sigterm_stops_collector_and_descendant(self):
+        self.shutdown_tree('term')
+
+    def shutdown_tree(self, mode):
+        tree = (
+            "import os, subprocess, sys, time; from pathlib import Path; "
+            "Path('parent.pid').write_text(str(os.getpid())); "
+            "subprocess.Popen([sys.executable, '-c', "
+            "\"import os,time; from pathlib import Path; "
+            "Path('child.pid').write_text(str(os.getpid())); time.sleep(30)\"]); "
+            "time.sleep(30)"
+        )
+        support_path = str(PERF / 'vtune_support.py')
+        wrapper = (
+            "import importlib.util, os; from pathlib import Path; "
+            f"s=importlib.util.spec_from_file_location('support', {support_path!r}); "
+            "m=importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+            f"m.execute({[sys.executable, '-c', tree]!r}, Path.cwd(), 'tree', "
+            f"{0.8 if mode == 'timeout' else 20}, os.environ, str(Path.cwd()))"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            controller = subprocess.Popen([sys.executable, '-c', wrapper], cwd=folder,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                deadline = time.monotonic() + 5
+                while not (directory / 'child.pid').exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue((directory / 'child.pid').exists(), 'child was never started')
+                if mode == 'term':
+                    controller.send_signal(signal.SIGTERM)
+                controller.wait(timeout=5)
+                deadline = time.monotonic() + 1
+                while self.tree_alive(directory) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertFalse(self.tree_alive(directory), 'collector or child survived')
+            finally:
+                # Independent cleanup also bounds broken mutants that omit killpg.
+                for path in directory.glob('*.pid'):
+                    try:
+                        os.kill(int(path.read_text()), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                if controller.poll() is None:
+                    controller.kill()
+                controller.wait()
+
+    @staticmethod
+    def tree_alive(directory):
+        for path in directory.glob('*.pid'):
+            stat = Path('/proc', path.read_text(), 'stat')
+            try:
+                if stat.read_text().rsplit(')', 1)[1].split()[0] != 'Z':
+                    return True
+            except FileNotFoundError:
+                pass
+        return False
 
 
 if __name__ == '__main__':

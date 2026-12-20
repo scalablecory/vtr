@@ -22,12 +22,18 @@ system permission changes remain separate from profiling.
 ## Work items
 
 - [ ] Skill and third-party-tool decision; compact preflight, collection and reports.
-- [ ] Failure-path fixture tests and mutation checks.
-- [ ] Real project benchmark hardware-counter smoke run on this machine.
+- [x] Failure-path fixture tests and mutation checks: 15 fixture cases pass; all 10
+      mutants killed by tools/tests/test_vtune.py.
+- [x] Real project benchmark hardware-counter smoke run on this machine:
+      build/vtune/text-grid-smoke; hardware Perf with stack collection enabled,
+      positive counters and paint_row attribution. Final report validators pass.
 - [ ] Independent adversarial review, fixes and relevant repository checks.
-- [ ] Fix VTP-01: reject nonfinite summary metrics with regression coverage.
-- [ ] Fix VTP-02: terminate collector groups on SIGTERM with regression coverage.
-- [ ] Fix VTP-03: prove descendant cleanup on timeout, not just parent termination.
+- [x] Fix VTP-01: reject nonfinite summary metrics; regression reproduced before
+      fix, now passes and finite-check mutation is killed.
+- [x] Fix VTP-02: terminate collector groups on SIGTERM; regression reproduced
+      before fix, now passes and handler-removal mutation is killed.
+- [x] Fix VTP-03: descendant timeout/SIGTERM cases prove group cleanup; parent-only
+      termination mutation is killed. Independent reviewer verified all fixes.
 
 ## Decisions
 
@@ -56,3 +62,9 @@ None. Merge and push remain the owner's decision.
   raw artifacts in build/vtune/text-grid-smoke (diagnosis only, no speed claim).
   Independent [review](../reviews/2026-12-20-vtune-profile.md) found VTP-01 through
   VTP-03; fixes remain open above. No item is called implemented yet.
+- 2026-12-20: Fixed VTP-01 through VTP-03 with failing-before/passing-after cases;
+  independent verification found no remaining blockers. Added positive-hotspot report
+  validation and warning pointers. All 15 cases and 10 mutants pass. The full tool
+  suite passed 1242 tests outside the socket-restricted sandbox, but deps then found
+  copied linux-gcc manifest paths still naming the main checkout. Refreshed the GCC
+  worktree metadata through check.py. Compliance passed. Outer gate is next.

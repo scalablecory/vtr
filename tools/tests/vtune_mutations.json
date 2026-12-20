@@ -29,7 +29,7 @@
   },
   {
     "file": "tools/perf/vtune_support.py",
-    "from": "if float(metrics['CPU Time']) <= 0 or float(metrics.get('Instructions Retired', 0)) <= 0:",
+    "from": "if not all(math.isfinite(value) and value > 0 for value in values):",
     "to": "if False:",
     "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
     "why": "empty sampling reports must not count as successful hardware evidence"
@@ -40,5 +40,33 @@
     "to": "if False:",
     "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
     "why": "changed binary or declared input must invalidate a profile"
+  },
+  {
+    "file": "tools/perf/vtune_support.py",
+    "from": "all(math.isfinite(value) and value > 0 for value in values)",
+    "to": "all(not value <= 0 for value in values)",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "VTP-01: nonfinite metrics must fail validation"
+  },
+  {
+    "file": "tools/perf/vtune_support.py",
+    "from": "signal.signal(signal.SIGTERM, interrupt_sigterm)",
+    "to": "signal.getsignal(signal.SIGTERM)",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "VTP-02: SIGTERM must terminate the collector and descendants"
+  },
+  {
+    "file": "tools/perf/vtune_support.py",
+    "from": "os.killpg(process.pid, signal.SIGKILL)",
+    "to": "os.kill(process.pid, signal.SIGKILL)",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "VTP-03: timeout cleanup must stop descendants, not just the collector"
+  },
+  {
+    "file": "tools/perf/vtune.py",
+    "from": "support.validate_hotspots(directory / 'hotspots.csv')",
+    "to": "pass",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
+    "why": "a report with no attributed hotspots must fail"
   }
 ]

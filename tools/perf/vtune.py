@@ -131,6 +131,8 @@ def perform(args, output, manifest, env, pinned):
                      '-knob', 'enable-stack-collection=true', '-knob', 'sampling-interval=1',
                      '-result-dir', str(directory / 'result'), '--', *pinned]
         run['collection'] = checked(collector, directory, 'collection', args, env)
+        with (directory / 'collection.stderr').open(errors='replace') as stream:
+            run['warnings'] = [line.strip()[:240] for line in stream if 'Warning:' in line][:8]
         for kind in ('summary', 'hotspots'):
             report = [manifest['vtune'], '-report', kind, '-r', str(directory / 'result'),
                       '-format', 'csv', '-csv-delimiter', 'comma']
@@ -144,6 +146,7 @@ def perform(args, output, manifest, env, pinned):
             (directory / (kind + '.csv')).write_bytes(
                 (directory / (kind + '.stdout')).read_bytes())
         run['metrics'] = support.read_summary(directory / 'summary.csv')
+        support.validate_hotspots(directory / 'hotspots.csv')
         support.save(output / 'manifest.json', manifest)
 
 
@@ -179,6 +182,7 @@ def capture(args):
         for filename, expected in manifest['source']['files'].items():
             if support.digest(filename) != expected:
                 raise ValueError(f'input changed during collection: {filename}')
+        manifest['machine_after'] = support.machine(args.cpu)
         manifest['status'] = 'complete'
     except (Exception, KeyboardInterrupt) as error:
         manifest['status'] = 'refused' if isinstance(error, lock.Busy) else 'failed'
