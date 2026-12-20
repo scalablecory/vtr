@@ -1,10 +1,11 @@
 # Phase 11b: One I/O model, its prototype and verdict (M5)
 
 Since 2026-12-17, when the phases were aligned with the milestones, this phase holds what
-hello-web (M5) takes from it: the prototype and its verdict (before phase 11's HTTP/3)
-and IPv6 on the hosted sockets. The contract's adoption across the backends, buffer
-rings and multishot receive, and "Later" moved to 12h (M6), as M6's definition names
-them.
+hello-web (M5) takes from it: the prototype, its verdict and the contract's adoption
+across the simulator, `uring` and the native stack before phase 11's HTTP/3, and IPv6
+on the hosted sockets. Buffer rings on by default, multishot receive and "Later"
+moved to 12h (M6). This follows the owner's 2026-12-17 ordering recorded in
+[the milestone definitions](milestones.md) and "The contract, before HTTP/3" below.
 
 From the gap review (`plan/reviews/2026-12-11-gaps/`, files 03 to 08). Placed by Claude
 under the delegation, 2026-12-11. Split on 2026-12-13 (the owner): the epoll backend is
@@ -186,7 +187,8 @@ stands (the owner, 2026-12-17).
 
 Decisions to close: buffer sources (0053), the stream contract (0054).
 
-Exit criteria: the verdict is recorded, and IPv6 on the hosted sockets is implemented.
-The contract's adoption across the simulator, `uring` and the native stack, and buffer
-rings on by default, are 12h's (M6); the other backends are
+Exit criteria: the verdict is recorded, the contract as accepted is implemented across
+the simulator, `uring` and the native stack before HTTP/3, and IPv6 on the hosted
+sockets is implemented. Buffer rings on by default and multishot receive are 12h's
+(M6); the other backends are
 [phase 11c](phase-11c-io-backends.md) (epoll) and 13g (the Windows backends).
