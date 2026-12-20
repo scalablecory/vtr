@@ -34,6 +34,10 @@ system permission changes remain separate from profiling.
       before fix, now passes and handler-removal mutation is killed.
 - [x] Fix VTP-03: descendant timeout/SIGTERM cases prove group cleanup; parent-only
       termination mutation is killed. Independent reviewer verified all fixes.
+- [x] Preserve the shared lock holder's note when a queued measurement times out:
+      real competing-process regression fails before the fix and passes after it;
+      26 combined lock/VTune cases pass, guard-removal mutant killed, independently
+      reviewed (the review report's lock dependency verification).
 
 ## Decisions
 
@@ -47,6 +51,8 @@ system permission changes remain separate from profiling.
 
 Added skill inventory and tools index entries, decision 0118 for optional VTune use,
 and a Codex discovery link to the same skill under `.agents/skills/`.
+The shared performance lock now clears its note only after acquiring the flock, so
+a refused waiter cannot hide another measurement from status queries.
 
 ## Open questions
 
@@ -68,3 +74,13 @@ None. Merge and push remain the owner's decision.
   suite passed 1242 tests outside the socket-restricted sandbox, but deps then found
   copied linux-gcc manifest paths still naming the main checkout. Refreshed the GCC
   worktree metadata through check.py. Compliance passed. Outer gate is next.
+- 2026-12-20: First M5 outer run reached its 1200 s limit while rebuilding Clang
+  in the relocated worktree (1778/1820 build steps). Passed format (1870 units),
+  regenerate, deps (1242 tool tests; 120 components / 0 dependency errors), compliance,
+  and GCC (1135 passed, 2 existing disabled tests skipped). Clang, tidy, TSan, FMA and
+  KVM remain; resuming the saved progress, without claiming the outer gate passed.
+- 2026-12-20: Confirmed and fixed an existing shared-lock status bug exposed by
+  considering queued profiler runs: a refused waiter erased the active holder's
+  note in finally. Added a failing-before regression, fixed ownership of cleanup,
+  and killed the guard-removal mutant. All 26 combined cases pass; independent
+  review verified both note preservation and normal/acquired-refusal cleanup.

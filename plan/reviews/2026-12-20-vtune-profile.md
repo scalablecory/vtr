@@ -96,3 +96,15 @@ The primary author reports all 10 mutation cases killed; this verification did
 not duplicate that mutation run. No new blocking findings, hardware profiling,
 builds or implementation edits were made during verification. The owner may
 close VTP-01 through VTP-03 in the ad-hoc plan.
+
+## Lock dependency verification, 2026-12-20
+
+Independently reviewed the acquired-flag change in `tools/perf/lock.py`, its
+new waiter fixture and its guard-removal mutant after the stable-source notice.
+The real competing-process regression passed: a timed-out waiter preserves
+both the holder note and reported state. Additional isolated probes confirmed
+that a successful holder still clears its note and that an acquired lock
+refused for machine load also clears its own note. No global lock was touched.
+The targeted test emitted the fixture helper's existing unclosed-stdout
+ResourceWarning; its assertions passed. The primary reports the new mutant
+killed. No new implementation issue found within this dependency fix's scope.

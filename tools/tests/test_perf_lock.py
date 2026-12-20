@@ -80,6 +80,15 @@ class Lock(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('lock: bench (pid %d, now)\n' % p.pid, out)
 
+    def test_a_timed_out_waiter_preserves_the_holders_note(self):
+        self.hold(30)
+        note = lock.holder()
+        with self.assertRaises(lock.Busy):
+            with lock.measuring('queued measurement', wait=0):
+                self.fail('a second measurement acquired the held lock')
+        self.assertEqual(lock.holder(), note)
+        self.assertEqual(lock.state(), note)
+
     def test_a_note_whose_holder_died_reads_as_free(self):
         pid = dead_pid()
         self.note('bench (pid %d, then)' % pid)
