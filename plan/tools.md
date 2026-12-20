@@ -11,6 +11,15 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the 13j tls_stream self-review (2026-12-14), repeated by the M5 native TLS
+  record-adapter self-review (2026-12-19), moved up: shorten a header-only library's
+  standalone gate while preserving its packaging and component-consumer checks.
+  The earlier tls-stream build took 207 s; the later cold build selected 599 targets,
+  including dependency tests/benchmarks, and took 302.3 s plus 37.4 s of tests while
+  its component consumers compiled at steps 1-5. Report the component/dependency
+  target inventory and avoid building or testing unrelated dependency consumers.
+  The measured warm build was 2.1 s, tests 34.9 s; cache warmth does not repair the
+  oversized cold selection.
 - [ ] From the 12d HTTPS-on-host self-review (2026-12-14), repeated after the
   cold-prerequisite, M5 trace-lifetime and no-GC probe reviews (2026-12-19), moved
   up: `check.py test` identifies unlabelled script tests and their whole-tree
@@ -49,11 +58,17 @@ spaces). Ticked items stay as the record.
   and reject unfamiliar field shapes. Reuse existing ratchet reporting where suitable;
   report data without modifying ratchets or accepting decisions.
 - [ ] From the ordinary interoperability peers self-review (2026-12-19), repeated
-  by the host HTTPS diagnostics and reason reviews and moved up: a retained test-log
+  by the host HTTPS diagnostics, reason and native TLS record-adapter reviews and
+  moved up: a retained test-log
   summary taking preset/test names or an artifact ZIP and testcase, reporting provenance
   (explicit run and revision), assertion totals, skips, batch counts/time, largest
   individual case, named-case status/time, bounded failure output and selected counters
   from complete logs without rerunning tests. Keep batch and individual timings distinct.
+  Include mutation batches using the per-entry provenance requested above: source
+  hashes, effective policy, clean baseline and compile/invalid/verdict counts, live
+  handle or terminal exit, and surviving artifact paths. Capture summary/causal
+  artifacts before log rotation; never infer batch totals from the number of
+  remaining failure files.
 - [ ] From the capacity-contract owner self-review (2026-12-19): make
   `check.py test --plan` establish CTest metadata freshness or explicitly report
   stale registration before listing prerequisites. After the registration moved,
@@ -318,7 +333,7 @@ spaces). Ticked items stay as the record.
             the 15 `await-operand` backlog sites are rewritten (none changes its result
             under GCC); `await-operand` reads a lambda with a trailing return type in a
             loop condition as an initializer list (no test).
-- [ ] From the 13j tls_stream self-review (2026-12-14):
+- [x] From the 13j tls_stream self-review (2026-12-14):
       - [x] `ci.sh deps` checks that every compliance matrix and survey test citation
             names an existing `TEST_CASE` (a text scan, seconds; a renamed netstack test
             broke three rows that only `ci.sh compliance` saw, after the merge). Done
@@ -328,8 +343,8 @@ spaces). Ticked items stay as the record.
             found one stale survey citation (`surveys/rfc8446.md` #182), fixed. Tests
             `test_compliance.py`, `test_ci_sh.py`; specs `compliance_mutations.json`,
             `ci_sh_mutations.json`, killed.
-      - [ ] a header-only library's gate skips or shortens the standalone build (207 s
-            for tls-stream).
+      - The open standalone-shortening request moved to the top after the M5 native
+        TLS record-adapter review repeated it; it remains open there.
 - [ ] From the 12d URI fixes' self-review (2026-12-14):
       - [x] `check_release.py` checks each README "(N cases)" against the test (a stale
             `web_fetch_test` count went unnoticed). Done 2026-12-14 as the `case-counts`

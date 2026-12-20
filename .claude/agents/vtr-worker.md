@@ -27,6 +27,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   (`tools/decisions.py items NNNN`, `tools/compliance/compliance.py show SPEC PATTERN`).
 - Inventory the component's own fixture providers before reusing another component's
   example or test headers; declare a new fixture's direct dependencies before building.
+  A promotion to public testing support also checks the public dependency closure,
+  README Files entry, type comments and moved mutation references. Run the existing
+  source/release preflight at the new path even when the moved blob is identical:
+  public-header checks differ from checks on private test helpers.
 - Follow the skill for the kind of work: `new-library` (a library, driver or
   composition), `add-board`, `debug-network` (a network failure), `measure` (a benchmark
   or soak). Host or composition work reads `.claude/rules/compositions.md` before its

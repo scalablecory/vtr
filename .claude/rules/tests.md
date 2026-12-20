@@ -33,6 +33,10 @@ to 4). This file is how tests are written here.
 
 ## Cases
 
+- Sequence fixture calls that change counters or protocol state before combining
+  their results. For example, store `first = fixture.sealed("first")` and then
+  `second = fixture.sealed("second")` before concatenating `first + second`.
+  Combining both calls as operands of `+` does not guarantee their evaluation order.
 - Subprocess lifecycle oracles retain the parent-acquired process object and check
   terminal state before a test-side poll or wait can perform the missing cleanup.
   They also own independent bounded cleanup for broken mutants. Confirm an adverse

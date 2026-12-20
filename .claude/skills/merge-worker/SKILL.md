@@ -235,6 +235,10 @@ first request, and batch what is queued. Open sub-items that ask for a quiet mac
 
 Read the whole report before merging. Check that each ticked item has its test names and
 that each gap is an unticked sub-item.
+The report enumerates every changed phase file and whether the lead-owned generated
+PLAN update is pending or complete. Verify those files against the diff; regenerate
+and check PLAN at the existing no-jobs handoff when needed, without adding an approval
+step or inferring that an omitted phase file was unchanged.
 
 1. On main: `git merge --no-ff <branch>`. Resolve conflicts by keeping both sides' rows
    and lines; the usual places are plan lists, index tables and the registry. PLAN.md's
