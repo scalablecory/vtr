@@ -264,12 +264,13 @@ the table records is what the loop does next.
   the device serving the next one, and a failed device (`fail_device()`) must throw
   `io_failure` (`failed_device_throws`). `async_io_legacy_test` covers
   `legacy_block_device` and `failing_block_device`.
-- The `stream` prototype: `tests/async_io_stream_test.cpp` (13 cases, over the
+- The `stream` prototype: `tests/async_io_stream_test.cpp` (over the
   test-driven `tests/queue_stream.hpp`) covers `stream_ops.hpp` (a write placed at the
   call, failure kinds against values, a token canceled before the call, local read
   cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
   `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
-  at `max`, `need()`, `take()`). `tests/async_io_adapters_test.cpp` (12 cases) covers
+  at `max`, `need()`, `take()`, append storage retention, prefilled windows, held
+  remainders and cancellation). `tests/async_io_adapters_test.cpp` (12 cases) covers
   `byte_stream_as_stream` over `testing/scripted_stream.hpp` (order, short writes, a
   write failed partway or whole, a write taking nothing, cancel, the empty source, the
   panics) and `stream_as_byte_stream` (leftover, early throws, lent writes, shutdown).

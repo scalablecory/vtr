@@ -11,10 +11,10 @@
 // carry policy refuses need()/until() beyond the stream's buffer size. The append policy
 // instead retains caller-supplied storage and uses that storage's capacity as its bound.
 //
-// consume() drops bytes from the front, releasing a buffer as soon as nothing of it is in
-// the window; take() hands bytes out as a lease, without a copy when it takes the whole
+// consume() drops bytes from the front. Carry releases an empty buffer; append retains
+// its storage. take() hands bytes out as a lease, without a copy for a whole carry
 // window, else copied into a buffer from the stream's source (until decision 0053's
-// counted parts make a split free).
+// counted parts make a split free). Append always copies to retain its storage.
 //
 // One coroutine uses a reader at a time; it holds no lock and resumes nothing itself. The
 // stream must outlive it. need() and until() are coroutines (a frame each, from the
@@ -109,9 +109,9 @@ public:
   }
 
   // The first min(max, window().size()) bytes as a lease of their own, consumed from the
-  // window: the window's own buffer when that is all of it, else a copy into a buffer from
-  // the stream's source. An empty window gives an empty lease. `no_buffer_space` (a value)
-  // when the copy found the source empty.
+  // window: the window's own buffer for a whole carry window, else a copy into a buffer
+  // from the stream's source. An empty window gives an empty lease. `no_buffer_space`
+  // when the copy found the source empty or its buffer too small; consumes nothing.
   outcome<vtr::lease> take(std::size_t max) {
     const std::size_t n = std::min<std::size_t>(max, window_.size());
     if (n == 0)
