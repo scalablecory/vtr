@@ -203,6 +203,9 @@ for them retaken against the current base.
 - A reader-policy brief names storage ownership, full-window held remainders,
   prefilled delimiter seams and cancellation cases. Ask for shared header prose and
   member contracts to be checked for assumptions belonging only to the default policy.
+  For incremental receive, prove idle-A/ready-B progress before expanding an ownership
+  mechanism and count both initial and post-burst retained roots. A shared-group cursor
+  ordering claim needs evidence; distinguish a selected per-fd-group implementation.
 - A review brief names the earlier reviews of code the subject shares, so the reviewer
   does not read that code again. A fork brief for a library change ends with
   `check_release.py COMPONENT` and `check.py lint` on its files.

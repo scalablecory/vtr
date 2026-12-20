@@ -87,7 +87,11 @@ not depend on the machine's load. `tools/perf/insn.py BENCH [--filter T] [--by-f
 [--base OTHER]` gives callgrind instructions per operation (start-up subtracted), per
 function, and against another build. Wall time then confirms it under the lock. For a
 gap against a hand-written baseline, first give the baseline the same duties, or the gap
-measures the duties it skips. An estimate for a lookup path names how many lookups and
+measures the duties it skips. Before building stream comparators, fix the handler
+category, transfer direction, payload generation, complete-body oracle and copy duties.
+Collect idle work separately when exit handlers would add it to instruction or wall
+counts; a large upload/echo does not measure a tiny request's large response throughput.
+An estimate for a lookup path names how many lookups and
 probes per operation it assumes; a per-probe cost times a chain length is the number.
 A hot-path change to how memory is taken or given runs `insn.py --by-function --base` at
 its first benchmark build.

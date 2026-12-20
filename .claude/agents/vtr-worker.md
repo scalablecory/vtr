@@ -281,8 +281,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   (every gate runs it), then `gate NAME --only release,lint` (README fields, `valid()`,
   the CHANGELOG's hazard names, clang-tidy; a minute at most). After a gate fails, fix and
   rerun only the failed steps (`--only tests,release`), then the whole gate once before
-  you report. The standalone step runs only when a CMake file it reads changed since main
-  (`--standalone` forces it).
+  you report. For an isolated Python lint repair, use `tools/lint/py_lint.py FILE`
+  as the intermediate failed-file check instead of repeating component-wide C++ tidy;
+  the final complete gate is still required. The standalone step runs only when a
+  CMake file it reads changed since main (`--standalone` forces it).
 
 ## Before you report
 

@@ -129,6 +129,21 @@ machine. The steps are file 08's, "The I/O prototype".
           (receives switched to it) would lift that, and is not built.
   - [ ] Incremental buffer rings (`IOU_PBUF_RING_INC`, the adjacent refill: the installed
         kernel header lacks the flag) and multishot receive are not used.
+    - [ ] Reconcile the completed off-main adjacent experiment at the 0053/0054
+          verdict. Source1e559745 and matched benchmark653752e8 remain on
+          `codex/m5-adjacent`; the
+          [self-review](self-reviews/2026-12-20-11b-adjacent-receive.md) records
+          passing selected ownership/reader/HTTP proofs, full gates and unchanged
+          unselected allocated sizes. Tiny instructions rose 3.59% versus adapter;
+          ring calls did not fall. Per-fd groups add a mapped page and initial/warm
+          root retention. These results do not waive the acceptance criteria.
+    - [ ] Disposition the experiment's remaining boundaries at that verdict:
+          shared-group ordering/progress and universal kernel/source support are
+          unproved, as are exhaustive state-heap/mmap/unregister fault injection,
+          adjacent record-endpoint coverage, actual HTTP coroutine-frame allocation
+          and universal copy totals. Existing carry/append record tests and reader
+          counter subsets do not establish those claims. Record rejection or obtain
+          the required evidence before adopting the corresponding mechanism.
   - [ ] `seam_iterator`'s pointer fast path for the +3.6% split cost is not tried.
   - [ ] Adversarial review of `tcp_exchange_stream` and `buffer_ring`: not run.
 - [ ] A TLS record adapter over it, using phase 10's record code.

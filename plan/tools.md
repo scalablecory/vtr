@@ -11,6 +11,56 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the 13j tls_stream self-review (2026-12-14), repeated by the M5 native TLS
+  record-adapter review (2026-12-19) and adjacent receive review (2026-12-20), moved up:
+  shorten a header-only library's standalone gate while preserving packaging and
+  component-consumer checks. The earlier tls-stream build took 207 s; the record
+  adapter cold build selected 599 targets, taking 302.3 s plus 37.4 s of tests while
+  component consumers compiled at steps 1-5; its warm build/tests took 2.1/34.9 s.
+  Adjacent HTTP selected 520 cold steps
+  (360 CXX compiles, 160 links), taking 280.6 s plus 31.7 s of tests; warm build/test
+  took 0.1/19.9 s. Report component/dependency targets and avoid unrelated dependency
+  consumers. Cache warmth does not repair oversized cold selection.
+- [ ] From the counted-parts self-review (2026-12-20), repeated by the adjacent
+  receive review and moved up: extend existing `footprint.py diff` with optional
+  retained inputs, hashes, compile provenance and every physical section before
+  temporary cleanup. Keep concise grouped sections and folded symbols; avoid another
+  command. `--workdir` currently names a temporary directory removed afterward.
+  Adjacent retained 17 ELFs/six manifests manually; root-normalized commands and raw
+  sections distinguished debug paths, build IDs and assertion-line metadata from
+  code growth. All allocated section sizes matched across five unselected pairs.
+- [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by TCP metadata,
+  native HTTP continuation, counted-parts and adjacent receive reviews, moved up:
+  compare required per-spec mutation selections with retained entry results and
+  report missing coverage before closeout. Record selection/composition scope,
+  expected survivors, compile-pass, compile-unchecked and invalid inputs separately
+  from oracle verdicts. Label historical/superseded evidence; branch-only development
+  results must not masquerade as the full affected selection. Extend retained results
+  with source/replacement hashes, effective preset/oracle, compile status/reason,
+  baseline, verdict, elapsed and aggregate exit, including absent compile databases
+  as a reason. Unchecked entries or invalid compiles must not count as runtime kills.
+  Include repository-relative spec
+  paths and distinguish unique entries, repeated proofs and retained results.
+  Counted-parts joined current 72 and retained 97 into unique 169; adjacent joined
+  ownership 14 retained plus two reproofs into 16, integration 15 retained plus six
+  current proofs into 21, with 18 unchanged reader proofs explicitly bounded.
+  Basenames alone previously confused web 272–273 with netstack entries.
+- [ ] From the M5 native HTTP continuation self-review (2026-12-19), repeated by
+  counted-parts and adjacent receive reviews (2026-12-20), moved up: persist gate
+  stage/aggregate results independently of the owning session, with agent, handle,
+  PID, revision/input identity, completed stages, start/end, actual elapsed and exit.
+  Distinguish log-write intervals from elapsed time. Adjacent's first log interval
+  was 970 s; the corrected full gate's direct stopwatch was 288.86 s. Per-stage
+  passes must not become an overall pass, and a live job must not be restarted to
+  recover output. The warm rerun used `/usr/bin/time` to retain its aggregate result.
+- [ ] From the counted-parts self-review (2026-12-20), repeated by adjacent receive
+  and moved up: label lock/collect limits as maximum admission load; distinguish
+  admission, sampled range and release load. Counted-parts admitted below 1.0 then
+  sampled 1.18; admission does not establish a continuous bound or speed claim.
+  Adjacent retained raw zero/N function profiles, six wall logs, two separate idle
+  logs and sampled loads in a scratch script (admission0.30/range0.295–0.713/end0.737,
+  actual44.935s). Extend existing output/retention; label median-of-process-medians
+  separately from collect's fastest median and keep idle exit work out of counters.
 - [ ] From the M5 CI scope self-review (2026-12-20): add a read-only scoped
   listing mode to the existing CI runner. Reuse preset selection and report actual
   generated test names, commands, required properties and scope identity without
@@ -23,15 +73,6 @@ spaces). Ticked items stay as the record.
   `--only` component names: `--only https` exited successfully while selecting no
   manifest component because HTTPS is an example. A complete scan supplied the
   actual release evidence; a zero-selection result must not claim that coverage.
-- [ ] From the 13j tls_stream self-review (2026-12-14), repeated by the M5 native TLS
-  record-adapter self-review (2026-12-19), moved up: shorten a header-only library's
-  standalone gate while preserving its packaging and component-consumer checks.
-  The earlier tls-stream build took 207 s; the later cold build selected 599 targets,
-  including dependency tests/benchmarks, and took 302.3 s plus 37.4 s of tests while
-  its component consumers compiled at steps 1-5. Report the component/dependency
-  target inventory and avoid building or testing unrelated dependency consumers.
-  The measured warm build was 2.1 s, tests 34.9 s; cache warmth does not repair the
-  oversized cold selection.
 - [ ] From the 12d HTTPS-on-host self-review (2026-12-14), repeated after the
   cold-prerequisite, M5 trace-lifetime and no-GC probe reviews (2026-12-19), moved
   up: `check.py test` identifies unlabelled script tests and their whole-tree
@@ -44,31 +85,6 @@ spaces). Ticked items stay as the record.
   order and final GC selection, whole-archive ranges, wrap providers, archives,
   retained members, capacity symbols and sections. Extend this report rather than
   add a separate link-policy command. Symbol presence alone does not prove coverage.
-- [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by the TCP metadata
-  and native HTTP continuation reviews and the counted-parts review (2026-12-20),
-  moved up: compare required per-spec mutation
-  selections with completed entry results and report missing coverage before closeout.
-  Record the selection mode and documented composition scope, retain expected survivors,
-  and separate compile-pass
-  coverage, compile-unchecked inputs and invalid mutants from actual oracle verdicts.
-  Label historical/superseded results; branch-only
-  development results must not masquerade as the full affected selection.
-  Extend mutate.py's retained per-entry results with source/replacement hashes,
-  effective preset/oracle, compile status and reason (including absent compile
-  databases), baseline, verdict, elapsed time and aggregate exit. These identities
-  must support auditing joined evidence without silently treating unchecked entries
-  or invalid compiles as runtime kills. Include repository-relative spec paths in
-  `--indices` and summaries, and distinguish unique entries, repeated proofs and
-  retained results when joining manifests. Basenames alone confused web 272–273 with
-  netstack; the counted-parts closure joined current 72 and retained 97 into unique 169.
-- [ ] From the M5 native HTTP continuation self-review (2026-12-19), repeated by the
-  counted-parts review (2026-12-20), moved up: persist
-  check.py gate stage and aggregate results independently of the owning tool session,
-  with owning agent, tool handle, PID, revision/input identity, completed stages,
-  start/end times, actual elapsed and final exit. Distinguish log-write intervals
-  from process elapsed when only the former survives. A lost
-  session must not erase the only aggregate result; per-stage passes alone must not
-  become an overall pass, and a live job must not be restarted just to recover output.
 - [ ] From the upkeep-after-cache self-review (2026-12-19), repeated after the
   validation-batch, upkeep-after-diagnostics and upkeep-after-reasons audits and moved
   up: a read-only upkeep count report by revision, with explicit units for ratcheted
@@ -105,17 +121,6 @@ spaces). Ticked items stay as the record.
   58 minutes. Retain actual rebuilt targets and distinguish TAP command oracles from
   QEMU boots rather than inferring execution from an "image" cost label.
   Extend existing `--estimate`; do not add another estimate command.
-
-- [ ] From the counted-parts self-review (2026-12-20): extend the existing
-  `footprint.py diff` operation with optional retained inputs, hashes, compile
-  provenance and every physical section captured before temporary cleanup. Keep
-  the concise grouped sections and folded-symbol output; avoid another footprint
-  command. Its `--workdir` currently locates a temporary directory that is removed,
-  so a post-command baseline copy can lose the only ELF input.
-- [ ] From the counted-parts self-review (2026-12-20): label lock/collect limits as
-  maximum admission load, with admission, sampled range and release load distinct.
-  A batch admitted below 1.0 later sampled 1.18; successful admission must not imply
-  a continuous bound or a timing speed claim. Extend existing measurement output.
 
 - [ ] From the ordinary interoperability peers self-review (2026-12-19): a bounded
   prerequisite report taking a declared interpreter and peer list, printing the
