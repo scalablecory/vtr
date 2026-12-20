@@ -191,6 +191,18 @@ decision recorded. Those too small for a decision record are listed here, newest
 
   Meshtastic is out (the owner).
 
+- **M5, native HTTP prototype continuation (2026-12-19), decided by Codex under
+  the active M5 delegation.** The owner's 2026-12-16 cancellation answer, recorded
+  in `06a2f139` and the old `io-prototype` plan's step 2b, is the native prototype's
+  direction: stream-level cancellation, tokenless operations and `cancel_link`.
+  Current main's per-operation prototype API is not the final adoption decision.
+  Continue from main's newer concrete arenas and other implementation work, rather
+  than restoring the divergent old prototype wholesale. The continuation branch
+  `codex/m5-native-http` stays off main until the planned prototype verdict; main
+  merges into it and only its self-review is cherry-picked back meanwhile. Existing
+  `byte_stream` behavior remains intact. The merged bounded append helper is a
+  prerequisite, not evidence that growth, native HTTP or contract adoption is done.
+
 ## Known risks
 
 - **Scope.** This is many products. M1 is a narrow vertical slice through all of them, so

@@ -33,6 +33,13 @@ hosted sockets" goes earlier still, for 12g's (e): it does not wait for the verd
 
 ## The prototype
 
+Continuation scope (2026-12-19, decided by Codex under the active M5 delegation):
+`codex/m5-native-http` evaluates the owner's 2026-12-16 stream-level cancellation
+direction (tokenless operations and `cancel_link`) using main's newer arenas and
+implementation base. It stays off main until the verdict below; the current main
+API and the bounded append helper are prerequisites, not the final contract choice.
+The resolution is recorded in [decisions and risks](decisions-and-risks.md).
+
 On its own ad-hoc branch, measured against main with `tools/perf/ab.py` on a quiet
 machine. The steps are file 08's, "The I/O prototype".
 
