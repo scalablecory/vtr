@@ -610,5 +610,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
-  `tests/mutations.json`, one of whose entries survives as expected (the IPv6 tables
-  destroyed with the stack, which no test can observe once its sockets are closed).
+  `tests/mutations.json`. Two defensive mutations survive as expected: destruction of
+  resource-empty IPv6 tables, and redundant clearing of an unselected TCP connection
+  count. TCP layout is independently gated and IPv6 connection addresses live in TCP
+  chunks; a separate mutation proves the no-TCP allocation budget stays independent
+  of the caller's connection count.
