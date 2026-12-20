@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: local TCP close and abort finish pending application operations independently
+  of protocol drain, returning their leases. Direct-read bytes queued for completion
+  survive local detach and slot release; completed write handoffs retain success.
+
 - The ports of the UDP sockets and listeners in use are an index in the tables' run
   (`detail::port_index`, twice their count in buckets): an ephemeral port's search, a
   bind's or a listen's conflict check, a datagram's socket and a SYN's listener look a

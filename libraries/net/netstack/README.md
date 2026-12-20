@@ -592,10 +592,11 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   (`join_group6` counts `groups_full`; `join_group` returns false) and must be retried.
 
 ## Verification
-- `netstack_test`: two or three simulated hosts on a shared segment (`simulation`'s
+- `netstack_test` (61 cases): two or three simulated hosts on a shared segment (`simulation`'s
   `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also
   over loss, duplication, jitter and corruption; ARP, ICMP, hostile frames, slot
-  recycling.
+  recycling. Local close/abort end pending empty reads and blocked writes while the
+  peer stays open; queued direct-read delivery survives cancellation and local detach.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
   (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits (every

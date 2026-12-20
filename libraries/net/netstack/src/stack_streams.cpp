@@ -201,8 +201,15 @@ io::completion<std::size_t> tcp_stream::read_awaiter::await_resume() {
   // The completion with every code, then the step that throws the failures (concepts.hpp's
   // byte_stream: decision 0096), the lease released first.
   return io::raise_failures([&]() noexcept -> io::completion<std::size_t> {
+    if (w_.received > 0) {
+      sink_offered_ = false; // withdrawn when input queued this completed delivery
+      l_.commit(static_cast<std::uint32_t>(w_.received));
+      if (auto* c = s_ ? s_->conn(id_) : nullptr)
+        s_->flush_conn(*c); // the completed read may advertise fresh receive room
+      return {w_.received, std::move(l_)};
+    }
     auto* c = s_ ? s_->conn(id_) : nullptr;
-    if (!c)
+    if (!c || w_.closed)
       return {std::unexpected(io::error::closed), std::move(l_)};
     if (l_.tailroom() == 0) // a read of 0 bytes would look like the end of the stream
       return {std::unexpected(io::error::invalid_argument), std::move(l_)};
@@ -285,7 +292,7 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() {
     if (done_)
       return {written_, std::move(l_)};
     auto* c = s_ ? s_->conn(id_) : nullptr;
-    if (!c)
+    if (!c || w_.closed)
       return {std::unexpected(io::error::closed), std::move(l_)};
     auto& k = c->c;
     if (auto e = k.error())

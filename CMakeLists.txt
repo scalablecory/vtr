@@ -40,6 +40,10 @@ else()
 endif()
 
 if(VTR_FREESTANDING)
+  add_library(vtr_native_stream_layout OBJECT tests/freestanding/netstack_layout.cpp)
+  set_target_properties(vtr_native_stream_layout PROPERTIES EXCLUDE_FROM_ALL TRUE)
+  target_link_libraries(vtr_native_stream_layout PRIVATE vtr_netstack vtr_warnings vtr_profile)
+
   add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_allocators vtr_warnings vtr_profile)
