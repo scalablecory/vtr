@@ -18,6 +18,7 @@
 #include <vtr/web/app.hpp>
 
 #include "ipv6_link.hpp"
+#include "read_all.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -45,15 +46,7 @@ task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* o
   if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
     co_return;
   std::string text;
-  vtr::lease in = pool.try_acquire();
-  for (;;) {
-    auto c = co_await s->read(std::move(in), {});
-    in = std::move(c.buffer);
-    if (!c.status || *c.status == 0)
-      break;
-    text.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
-    in.clear();
-  }
+  co_await hello_twin::read_all(*s, pool, &text);
   if (text.size() < 12 || !text.starts_with("HTTP/1.1 "))
     co_return;
   out->code = std::stoi(text.substr(9, 3));

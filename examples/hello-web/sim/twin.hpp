@@ -28,6 +28,7 @@
 #include "logged.hpp"
 #include "now_json.hpp"
 #include "ntp_servers.hpp"
+#include "read_all.hpp"
 
 namespace hello_twin {
 
@@ -75,15 +76,7 @@ inline task<void> get(net::stack& client, buffer_pool& pool, std::string path, r
   if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
     co_return;
   std::string text;
-  vtr::lease in = pool.try_acquire();
-  for (;;) {
-    auto c = co_await s->read(std::move(in), {});
-    in = std::move(c.buffer);
-    if (!c.status || *c.status == 0)
-      break;
-    text.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
-    in.clear(); // read() appends to what the lease holds
-  }
+  co_await read_all(*s, pool, &text);
   if (text.size() < 12 || !text.starts_with("HTTP/1.1 "))
     co_return;
   out->code = std::stoi(text.substr(9, 3));
@@ -104,15 +97,7 @@ inline task<void> converse(net::stack& client, buffer_pool& pool, std::string te
   std::memcpy(req.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
   if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
     co_return;
-  vtr::lease in = pool.try_acquire();
-  for (;;) {
-    auto c = co_await s->read(std::move(in), {});
-    in = std::move(c.buffer);
-    if (!c.status || *c.status == 0)
-      break;
-    out->append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
-    in.clear();
-  }
+  co_await read_all(*s, pool, out);
 }
 
 // The application host's RTC (environment::rtc): its reading, or why there is none.
