@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a TCP read completed by direct delivery also takes the bytes that reached the
+  receive ring before it resumed, up to its lease's room, instead of leaving them to
+  another read and window update. The read's completion is 113 bytes smaller in
+  `hello_web` and `hello_minimal` on kvm-x86_64.
+
 - Verify the optional source-bound byte-stream adapter over native TCP with shared
   release, cancellation, close and completed-data discard cases.
 

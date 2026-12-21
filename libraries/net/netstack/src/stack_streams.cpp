@@ -201,29 +201,32 @@ io::completion<std::size_t> tcp_stream::read_awaiter::await_resume() {
   // The completion with every code, then the step that throws the failures (concepts.hpp's
   // byte_stream: decision 0096), the lease released first.
   return io::raise_failures([&]() noexcept -> io::completion<std::size_t> {
-    if (w_.received > 0) {
-      sink_offered_ = false; // withdrawn when input queued this completed delivery
-      l_.commit(static_cast<std::uint32_t>(w_.received));
-      if (auto* c = s_ ? s_->conn(id_) : nullptr)
-        s_->flush_conn(*c); // the completed read may advertise fresh receive room
-      return {w_.received, std::move(l_)};
-    }
     auto* c = s_ ? s_->conn(id_) : nullptr;
-    if (!c || w_.closed)
-      return {std::unexpected(io::error::closed), std::move(l_)};
-    if (l_.tailroom() == 0) // a read of 0 bytes would look like the end of the stream
-      return {std::unexpected(io::error::invalid_argument), std::move(l_)};
-    auto& k = c->c;
-    // Bytes delivered straight into the lease come first: the ring was empty then.
-    const std::size_t direct = sink_offered_ ? k.take_sunk() : 0;
-    sink_offered_ = false;
-    l_.commit(static_cast<std::uint32_t>(direct));
-    if (direct > 0 || k.readable_bytes() > 0) {
-      const std::size_t n = direct + k.read(l_.spare());
-      l_.commit(static_cast<std::uint32_t>(n - direct));
-      s_->flush_conn(*c); // window update
-      return {n, std::move(l_)};
+    // Bytes delivered straight into the lease come first: the ring was empty then. Those of
+    // a completed delivery outlive the connection and its handle.
+    std::size_t n = w_.received;
+    if (n == 0) {
+      if (!c || w_.closed)
+        return {std::unexpected(io::error::closed), std::move(l_)};
+      if (l_.tailroom() == 0) // a read of 0 bytes would look like the end of the stream
+        return {std::unexpected(io::error::invalid_argument), std::move(l_)};
+      if (sink_offered_)
+        n = c->c.take_sunk();
     }
+    sink_offered_ = false;
+    l_.commit(static_cast<std::uint32_t>(n));
+    if (c) {
+      // Then the ring's, which may have come after the wake. A detached connection has none:
+      // a close or abort with unread bytes clears it, and later data resets.
+      const std::size_t more = c->c.read(l_.spare());
+      l_.commit(static_cast<std::uint32_t>(more));
+      n += more;
+      if (n > 0)
+        s_->flush_conn(*c); // window update
+    }
+    if (n > 0)
+      return {n, std::move(l_)};
+    auto& k = c->c; // n is 0 only with a connection
     if (w_.canceled)
       return {std::unexpected(io::error::canceled), std::move(l_)};
     if (k.eof())

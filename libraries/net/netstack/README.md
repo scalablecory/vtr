@@ -377,8 +377,9 @@ datagrams keep their receive frame lease until read (8 per socket). A TCP read t
 lends its lease's spare region to the connection, so in-order data arriving meanwhile
 skips the receive ring (`stack_stats::tcp_direct_bytes`); on the TAP composition this took
 bulk receive from 220 to 251 MB/s (best of six) and the app's median user CPU per 256 MiB
-from 0.62 to 0.50 s (2026-12-07, i7-4810MQ, shared machine). Destroying a read that
-already took data loses that data with its lease, as for any abandoned read.
+from 0.62 to 0.50 s (2026-12-07, i7-4810MQ, shared machine). Bytes that reach the ring
+between that delivery and the read's resumption go into the same read. Destroying a read
+that already took data loses that data with its lease, as for any abandoned read.
 `write_gather(lease)` (`io::gather_write_stream`) copies a gather table's ranges into the
 send ring in order, as far as it has room. `write_owned(lease)` (`io::owned_write_stream`)
 keeps the lease in the connection and builds frames from it, retransmissions included,
@@ -595,11 +596,12 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_orphan_test` (`tests/netstack_orphan_test.cpp`, 2 cases): actual native
   application close reports late-data loss to its peer; shutdown_write retains reads.
   Existing ipv4_test.hpp provides accept/connect over the simulated Ethernet network.
-- `netstack_test` (62 cases): two or three simulated hosts on a shared segment (`simulation`'s
+- `netstack_test` (65 cases): two or three simulated hosts on a shared segment (`simulation`'s
   `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also
   over loss, duplication, jitter and corruption; ARP, ICMP, hostile frames, slot
   recycling. Local close/abort end pending empty reads and blocked writes while the
   peer stays open; queued direct-read delivery survives cancellation and local detach.
+  A read woken by direct delivery also takes the ring's bytes, up to its lease's room.
   Close markers are stored only in TCP reads and writes; UDP and other shared waiters
   retain their original initialization.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU

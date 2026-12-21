@@ -287,11 +287,12 @@ stands (the owner, 2026-12-17).
         `http_frames_awaited`, on linux-gcc and linux-clang. The test's own handlers and
         sources are left out of its numbers, so a program that selects sources still
         checks its whole connection frame.
-      - [ ] A native TCP read whose bytes went straight into the lease returns only those,
-        leaving bytes that reached the receive ring before it resumed to another read;
-        before the native close corrections (7bf97f56) one read took both. Allowed by the
-        contract, but an extra read and window update per response: measure it, and take
-        both in `read_awaiter::await_resume` while the connection is still attached.
+      - [x] A native TCP read whose bytes went straight into the lease also takes those that
+        reached the receive ring before it resumed, up to the lease's room
+        (`read_awaiter::await_resume`, which IPv6 streams share). A read detached by a close or
+        an abort still returns its lease's bytes alone.
+        - [ ] What that saves is not measured: the reads and window updates per response,
+          and bulk receive, before and after.
     - [ ] Design and implement independent mutable receive parts across required sources,
       preserving strict zero inactive cost for plain leases. Reject only the tested
       representation; immutable local_slice and borrowed WRITE spans do not satisfy it.
