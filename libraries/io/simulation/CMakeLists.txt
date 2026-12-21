@@ -10,8 +10,11 @@ vtr_test(NAME simulation_contracts_test SOURCES tests/contracts_test.cpp DEPS si
 vtr_test(NAME simulation_exchange_test SOURCES tests/simulation_exchange_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_selected_exchange_test SOURCES tests/simulation_selected_exchange_test.cpp
   DEPS simulation pools)
-vtr_test(NAME simulation_selected_allocation_test SOURCES tests/simulation_selected_allocation_test.cpp
-  DEPS simulation pools)
+# It replaces operator new, which ThreadSanitizer's runtime defines too: it does not link there.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
+  vtr_test(NAME simulation_selected_allocation_test SOURCES tests/simulation_selected_allocation_test.cpp
+    DEPS simulation pools)
+endif()
 vtr_test(NAME simulation_lifetime_test SOURCES tests/lifetime_test.cpp DEPS simulation pools)
 vtr_benchmark(NAME simulation_bench SOURCES benchmarks/simulation_bench.cpp DEPS simulation pools)
 vtr_example(NAME simulation_example SOURCES examples/simulation_example.cpp DEPS simulation executor RUN FOOTPRINT simulation)
