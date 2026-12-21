@@ -2,6 +2,9 @@
 // exchange implementations retain native storage through terminal completion.
 // Source, signal, queue and owner ring outlive this binding, its streams and leases;
 // all access takes place on their owner core. No source polling timer is used.
+// Recovery of operation slots/SQEs alone is not observed: when no buffer release
+// will publish, composition must call source.notify_recovery() after native capacity
+// returns. This binding supplies no automatic CQE-to-source publication wiring.
 #pragma once
 
 #include <vtr/coro/task.hpp>

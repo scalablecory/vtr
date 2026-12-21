@@ -17,6 +17,7 @@ struct selected_exchange_end {
   selected_exchange_end* peer = nullptr; // paired stable endpoint
   std::deque<lease> rx;                  // received leases, oldest first
   io::lease_read* reader = nullptr;      // outstanding local read, if pending
+  bool reader_ending = false;            // reader reserved for its queued terminal event
   io::write_list writes;                 // issued local writes, in issue order
   time::instant last_arrival{};          // ordered link delivery deadline
   exchange_stats stats;                  // receive/exhaustion counters
@@ -35,9 +36,37 @@ struct selected_exchange_end {
     last_arrival = std::max(sim->now() + cfg.latency, last_arrival);
     return last_arrival;
   }
-  void resume_later(std::coroutine_handle<> waiter) {
-    if (waiter)
-      sim->after(time::duration::zero(), [waiter] { waiter.resume(); });
+  // Close/cancel cannot throw or resume another coroutine inline. Their terminal
+  // scheduler admission is unrecoverable on hosted allocation failure.
+  template <class Function>
+  void terminal_event(time::instant when, Function function) noexcept {
+    try {
+      sim->at(when, std::move(function));
+    } catch (...) {
+      panic("sim::selected_exchange_stream: terminal event allocation failed");
+    }
+  }
+  template <class Operation>
+  void end_later(Operation& operation, io::error code) noexcept {
+    // Admission precedes any unlink/terminal transition. The pending operation's
+    // abandonment guard retains storage until this event owns terminal delivery.
+    terminal_event(sim->now(), [&operation, code] {
+      if (const auto waiter = operation.end(code))
+        waiter.resume();
+    });
+  }
+  void end_read_later(io::error code) noexcept {
+    if (reader_ending)
+      return;
+    auto* operation = reader;
+    terminal_event(sim->now(), [this, operation, code] {
+      const auto waiter = operation->end(code);
+      reader = nullptr;
+      reader_ending = false;
+      if (waiter)
+        waiter.resume();
+    });
+    reader_ending = true;
   }
   void unblock_peer() {
     auto* sender = peer;
@@ -45,7 +74,7 @@ struct selected_exchange_end {
       sim->after(time::duration::zero(), [sender] { sender->transmit_event(); });
   }
   void serve_reader() {
-    if (reader == nullptr)
+    if (reader == nullptr || reader_ending)
       return;
     std::coroutine_handle<> waiter;
     if (!rx.empty()) {
@@ -63,9 +92,20 @@ struct selected_exchange_end {
     if (waiter)
       waiter.resume();
   }
-  void fail_writes(io::error code) {
-    while (auto* operation = writes.pop_front())
-      resume_later(operation->end(code));
+  void fail_writes_later(io::error code) noexcept {
+    while (!writes.empty()) {
+      auto& operation = writes.front();
+      end_later(operation, code);
+      io::write_list::erase(operation);
+    }
+  }
+  // Already in an event/publication observation: terminal delivery needs no new
+  // event allocation and cannot strand an ended-but-unresumed continuation.
+  void fail_writes_event(io::error code) {
+    while (auto* operation = writes.pop_front()) {
+      if (const auto waiter = operation->end(code))
+        waiter.resume();
+    }
   }
   void transmit() {
     while (!writes.empty()) {
@@ -74,7 +114,7 @@ struct selected_exchange_end {
         return;
       while (operation.linked() && operation.taken < operation.bytes().size()) {
         if (peer->closed) {
-          fail_writes(io::error::connection_reset);
+          fail_writes_event(io::error::connection_reset);
           return;
         }
         if (peer->rx.size() >= peer->cfg.receive_buffers) {
@@ -161,19 +201,21 @@ struct selected_exchange_end {
     if (!observing)
       observer = {};
     rx.clear();
-    if (reader != nullptr) {
-      auto* operation = std::exchange(reader, nullptr);
-      resume_later(operation->end(io::error::closed));
-    }
-    fail_writes(io::error::closed);
+    if (reader != nullptr)
+      end_read_later(io::error::closed);
+    fail_writes_later(io::error::closed);
     auto* remote = peer;
-    sim->at(arrival(), [remote, abortive] {
+    terminal_event(arrival(), [remote, abortive] {
       if (abortive)
         remote->reset = true;
       else
         remote->eof = true;
-      remote->serve_reader();
-      remote->transmit_event();
+      try {
+        remote->serve_reader();
+        remote->transmit();
+      } catch (...) {
+        remote->fail_output();
+      }
     });
   }
 };
@@ -201,8 +243,7 @@ void selected_exchange_read_ops<Source>::cancel(stream_type& end,
                                                 io::lease_read& operation) noexcept {
   if (end.reader != &operation)
     return;
-  end.reader = nullptr;
-  end.resume_later(operation.end(io::error::canceled));
+  end.end_read_later(io::error::canceled);
 }
 template <class Source>
 void selected_exchange_write_ops<Source>::issue(stream_type& end, io::lent_write& operation) {
@@ -226,16 +267,22 @@ void selected_exchange_write_ops<Source>::cancel(stream_type& end,
                                                  io::lent_write& operation) noexcept {
   if (!operation.linked())
     return;
-  io::write_list::erase(operation);
   const bool started = operation.taken != 0;
-  end.resume_later(operation.end(io::error::canceled));
+  end.end_later(operation, io::error::canceled);
+  io::write_list::erase(operation);
   if (!started)
     return;
   end.output_broken = true;
-  end.fail_writes(io::error::connection_aborted);
+  end.fail_writes_later(io::error::connection_aborted);
   auto* remote = end.peer;
   remote->reset = true;
-  end.sim->after(time::duration::zero(), [remote] { remote->serve_reader(); });
+  end.terminal_event(end.sim->now(), [remote] {
+    try {
+      remote->serve_reader();
+    } catch (...) {
+      remote->fail_output();
+    }
+  });
 }
 } // namespace vtr::sim::detail
 

@@ -5,6 +5,7 @@
 #include <vtr/io/waitable_buffer_source.hpp>
 #include <vtr/pools/notifying_buffer_pool.hpp>
 #include <vtr/sim/selected_exchange.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -143,4 +144,58 @@ TEST_CASE("sim selected allocation: resumed source delivery failure ends pending
   reader.close();
   world.wait(world.now() + time::milliseconds(1));
   CHECK_EQ(pool.available(), 1u);
+}
+
+TEST_CASE("sim selected allocation: first write event refusal leaves no issued operation") {
+  queue_policy queue;
+  signal_type signal(queue);
+  notifying_fixed_buffer_pool<64, 1, publication> pool(publication{&signal});
+  io::waitable_buffer_source<decltype(pool), queue_policy> source(pool, signal);
+  sim::world world;
+  sim::io_backend backend(world);
+  auto [writer, reader] = sim::make_selected_exchange_pair(backend, source, source);
+  const std::byte bytes[]{std::byte{'x'}};
+  bool threw = false;
+  refuse_after = 0;
+  try {
+    auto unissued = writer.write(bytes);
+    testing::exit_child(1); // an incorrectly accepted pending operation is not unwound
+  } catch (const std::bad_alloc&) {
+    threw = true;
+  }
+  const bool consumed = std::exchange(refuse_after, -1) == -1;
+  CHECK(threw);
+  CHECK(consumed);
+  auto read = reader.read();
+  auto write = writer.write(bytes);
+  world.wait(world.now() + time::milliseconds(1));
+  REQUIRE(write.await_ready());
+  CHECK(write.await_resume());
+  REQUIRE(read.await_ready());
+  auto got = read.await_resume();
+  REQUIRE(got);
+  got->reset();
+  writer.close();
+  reader.close();
+  world.wait(world.now() + time::milliseconds(1));
+  CHECK_EQ(pool.available(), 1u);
+}
+
+TEST_CASE("sim selected allocation: cancel terminal scheduler refusal takes explicit panic") {
+  CHECK(testing::panics([] {
+    // An unhandled bad_alloc through noexcept must not count as the explicit panic.
+    std::set_terminate([] { testing::exit_child(1); });
+    queue_policy queue;
+    signal_type signal(queue);
+    notifying_fixed_buffer_pool<64, 1, publication> pool(publication{&signal});
+    io::waitable_buffer_source<decltype(pool), queue_policy> source(pool, signal);
+    sim::world world;
+    sim::io_backend backend(world);
+    auto [writer, reader] = sim::make_selected_exchange_pair(backend, source, source);
+    io::cancel_source cancel;
+    auto read = reader.read(cancel.token());
+    refuse_after = 0; // first world event needs its owner-vector storage
+    cancel.request_cancel();
+    testing::exit_child(1); // no pending-operation destructor may satisfy the oracle
+  }));
 }

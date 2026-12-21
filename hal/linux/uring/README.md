@@ -59,6 +59,9 @@ selects it (the M1 TAP image keeps `tap_device`).
   refilled as readers release them, and its config and counts.
 - `include/vtr/uring/exchange.hpp`: `tcp_exchange_stream`, a TCP socket under the
   `io::stream` contract, and its operation policies.
+- `include/vtr/uring/selected_exchange.hpp`: `selected_buffer_ring<Source>` and
+  `source_tcp_exchange_stream<Source>`, retaining the actual receive source capability
+  and observing queued source release/recovery without polling (decision 0121).
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -264,6 +267,18 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
 ## Pay-for-use
 Separate library; nothing else depends on it except Linux composition roots.
 
+The selected exchange binding adds a source pointer and one owned observer task to an
+ordinary ring; its typed stream adds a source pointer to the ordinary native handle.
+The observer uses one default-pool coroutine frame. Ordinary ring/stream fields and
+operation paths are unchanged. Source, signal and queue outlive the binding, streams,
+native operations and delivered leases on their owner core. Valid source exhaustion
+leaves a selected registration empty/partial; releases or explicit allocator recovery
+queue refill. An unused kernel-ready buffer remains held until registration teardown.
+Production HTTP/application source-root binding is not supplied by this optional API.
+Native operation-slot/SQE recovery alone does not publish: composition must call
+`source.notify_recovery()` after capacity returns when no buffer/source release will
+wake a terminal waiter. Automatic CQE-to-source publication remains open root work.
+
 ## Not supported
 
 - liburing or any third-party code (from scratch, decision 0017).
@@ -319,6 +334,13 @@ Separate library; nothing else depends on it except Linux composition roots.
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
+`uring_selected_exchange_test` (8 cases): selected constructor exhaustion, queued
+observer destruction, actual fixed/paged TCP alias release, the shared exchange-native
+cancel/close/completed-data drop/reuse and multiple-waiter suite, zero-live paged
+allocator recovery, and bounded terminal waiter retries while genuine NOP operations
+occupy native slots, using explicit capacity-recovery publication; reader recycling
+distinct from original provider release. Full source storage returns after binding teardown.
+
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment,
 shared optional source-bound READ release/cancel/close/data-discard lifecycle),
 `uring_ipv6_test` (the stream, datagram, socket source and stream source contracts over

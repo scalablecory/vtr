@@ -2,6 +2,9 @@
 // ordered borrowed writes; source exhaustion waits for queued release/recovery,
 // without retry timers. Backend, sources, signals and queues outlive endpoints,
 // their scheduled events and delivered leases on the owning core.
+// Delivery allocation failures end pending output with io_failure and abort its
+// followers. Close/cancel terminal-event allocation failure panics: those noexcept
+// calls cannot allocate a replacement event or resume another coroutine inline.
 #pragma once
 
 #include <deque>
