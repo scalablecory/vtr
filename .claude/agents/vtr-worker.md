@@ -49,6 +49,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Designing the change
 
+- Before implementing a hidden asynchronous operation, define its terminal/error
+  transitions and the lifetime of its native handle, native awaiter and external
+  awaiters. Include completion before observation, close and final-reference release.
 - Before relocating a source, inspect directory-based source collectors and profile
   assignments as well as references. Moving a test's registration need not move its
   source or change which lint/tidy profile selects it.

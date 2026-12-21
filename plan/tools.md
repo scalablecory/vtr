@@ -74,6 +74,14 @@ spaces). Ticked items stay as the record.
   five already-current proofs, 68 affected reproofs and one held task. Preserve
   complete linked-object/header/script closures and command identity for reuse;
   distinguish 65 compiled mutants from three unchecked CMake-command prepasses.
+  Adapter lifecycle review repeats this request: record historical proof revision
+  and missing execution metadata separately from source equality. Its 29 current
+  entries joined 74 historical entries with unknown historical effective preset;
+  repeated execution counts must remain separate from unique covered entries.
+- [ ] From the adapter lifecycle self-review (2026-12-20): extend `check.py build`
+  with explicit-target planning using the existing `test --plan` step machinery.
+  Build-only consumers and link probes should report their named scope without
+  borrowing a CTest registration or falling back to a whole-tree target.
 - [ ] `footprint.py diff --symbols --disasm NAME`: a grown function's disassembly
   before and after (the ready line's +114 bytes were read by hand).
   Repeated by the native TCP close self-review (2026-12-20), moved up: support explicit

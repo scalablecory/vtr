@@ -197,6 +197,10 @@ must preserve the production operation and completion rules it claims to model.
   Assess every member of a combined oracle and its built-object dependency/configuration
   closure; unchanged case bodies or component names alone do not establish reuse.
   Distinguish historical proofs, final runtime inputs and report-only snapshot changes.
+  Report missing historical execution metadata early; source equality does not supply
+  a missing preset or argv. The lead decides whether the bounded retained evidence
+  suffices while independent authorized work continues; missing metadata alone does
+  not create an automatic replay or final-handoff hold.
 - An allocator or pool brief points at the HAL README's memory and DMA paragraphs
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA).
 - A branch kept off main (the `io-prototype` branch): merging main into it is expected,

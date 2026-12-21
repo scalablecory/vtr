@@ -103,6 +103,10 @@ several independent assertions, make the others pass in that mutant's fixture.
 Check a lookup's returned identity against its independently known input before
 keeping the result as a later expected snapshot: a consistently wrong lookup can
 otherwise agree with its own earlier result.
+Lifetime oracles inspect an independent destruction counter before a later operation
+can hide premature destruction. A child testing an admission or destruction guard
+exits with failure without unwinding after an incorrectly accepted action, so an unrelated
+cleanup panic cannot satisfy the oracle.
 A mutant of a repeated
 event (a second serving state, a second lease) needs an oracle whose unmutated log shows
 that event at least twice, and a mutant of an event's order on QEMU needs the order a
