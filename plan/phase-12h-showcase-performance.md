@@ -92,6 +92,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     correction; the other two original scenarios also remain open. Retained local
     artifact: `/tmp/vtr-m5-02df-gcc-diagnostics.zip`, JUnit
     `ci-state/linux-gcc.junit.xml`.
+    Run 50869395471 at `7082d60a` passed all six jobs; the next, 50873794082 at `b3bedcda`
+    (test clients and a header move only), failed `hello_web_linux` on GCC (7.88 s,
+    `GET /items/1` over `::1`) and, for the first time, `host_https_reason_success` on
+    Clang (0.87 s): concurrent curl 12 connected, sent its ClientHello, then got
+    SSL_ERROR_SYSCALL, and the server's first report was the one above,
+    `code=connection reset stopping=0 has_alert=0 alert=0 peer=0`.
     - [x] Retain diagnostic evidence before further causal investigation:
       hello reports the failed operation phase and bounded remaining server log;
       M1 keeps file-backed verbose curl stderr separate from response stdout and
