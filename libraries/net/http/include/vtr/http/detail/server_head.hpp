@@ -78,7 +78,9 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   }
   if (error.status) {
     arena_.release();
-    co_await send_error(error.status, error.why);
+    // The request is done with `in`: it may carry the answer (behind a held response, the
+    // response pool may be empty).
+    co_await send_error(error.status, error.why, &in);
     co_return false;
   }
   bool keep = false;
@@ -610,24 +612,29 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     // never sent the body and the connection closes).
     keep = co_await body.drain();
   }
-  if (error.status) { // one send_error call site (see `failure`)
-    co_await send_error(error.status, error.why);
-    co_return false;
+  if (!error.status) {
+    if (!keep)
+      out.keep_ = false; // said in the head when it has not gone out yet
+    if (!out.finished_)
+      keep &= co_await out.finish();
+    keep &= out.keep();
+    if (keep) {
+      body.compact(); // only the pipelined rest remains behind the head and trailers
+      const std::size_t used = body.raw_;
+      const std::size_t rest = in.size() - used;
+      if (rest)
+        std::memmove(in.bytes().data(), in.bytes().data() + used, rest);
+      in.trim_back(static_cast<std::uint32_t>(used));
+      co_return true;
+    }
+    // Nothing of the response went out (abort(), or no buffer for its head): a response
+    // held for this request still answers the ones before it, and leaves before the close
+    // (send_error without a status). Once the head went, the held one went in front of it.
+    if (out.head_sent_ || held_.empty())
+      co_return false;
   }
-  if (!keep)
-    out.keep_ = false; // said in the head when it has not gone out yet
-  if (!out.finished_)
-    keep &= co_await out.finish();
-  keep &= out.keep();
-  if (!keep)
-    co_return false;
-  body.compact(); // only the pipelined rest remains behind the head and trailers
-  const std::size_t used = body.raw_;
-  const std::size_t rest = in.size() - used;
-  if (rest)
-    std::memmove(in.bytes().data(), in.bytes().data() + used, rest);
-  in.trim_back(static_cast<std::uint32_t>(used));
-  co_return true;
+  co_await send_error(error.status, error.why); // one call site (see `failure`)
+  co_return false;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>

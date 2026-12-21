@@ -273,12 +273,24 @@ stands (the owner, 2026-12-17).
         over the connection limit and bytes accepted at the deadline over simulated and
         scripted streams. The ordinary server's symbols and frames are unchanged.
         [Costs and tests](adhoc/m5-http-source-cost.md).
-      - [ ] A mixed handler's held awaited response is dropped when the streamed request
-        after it calls `abort()` before anything went out, on the ordinary server as on a
-        waiting one (reproduced on the ordinary one: 0 bytes reply, `batched` 1); the
-        comment in `connection::finish` says nothing is held there. The same end is
-        possible, by reading, when the next request's head finds the arena's memory gone
-        and the response pool is empty: `send_error` then has no buffer and sends nothing.
+      - [x] A response held for the next pipelined request goes out on every end of that
+        request on the ordinary server: before the close when a mixed handler's streamed
+        response calls `abort()`, or finds no response buffer, before its head; and in
+        front of the 503 for a head the arena's memory refuses with the response pool
+        empty, the 503 in the connection buffer. Each was a 0-byte reply. Three cases in
+        `http_mixed_test` and `http_entries_test`, five killed mutants (one defensive
+        line kept as `survives`); the server's Clang and GCC frames are unchanged.
+        - [ ] The waiting (sources) server shares the fix but has no case of its own: its
+          tests pass, and no test proves the held response there.
+        - [ ] A streaming handler that sets a status outside 200 to 599 and returns
+          without `finish()` gets no response (the status is found in the server's own
+          `finish()`, after the 500's place in `stream_request`): the connection closes
+          with nothing sent. Found by reading; not tested.
+        - [ ] The fix's code, against 1061b42c (`footprint.py diff --symbols`):
+          `hello_web` +136 symbol bytes on kvm-x86_64 (.text +96; the `.efi` +512 bytes),
+          +160 on qemu-aarch64 (.text +0), +186 on linux-gcc (.text +128), in
+          `stream_request`, `send_error` and `one_request`; `hello_minimal` -67 on
+          kvm-x86_64 (.text -80) and +48 on qemu-aarch64 (.text +0).
       - [x] An application asks its web host to wait for HTTP buffers: `web::buffer_waits`,
         off by default, on the Linux, UEFI and simulated hosts, for HTTP/1.1 over TCP and
         TLS (decision 0123). `web_app_linux` and `web_app_linux_tls` select it. Recovery

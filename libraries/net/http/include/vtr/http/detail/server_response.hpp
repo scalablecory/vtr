@@ -703,15 +703,17 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_raw(std::strin
 }
 
 // `fallback`, if given, is used when the response pool is empty: a buffer the closing
-// connection no longer needs (its input).
+// connection no longer needs (its input). A held response goes out first (send() puts it in
+// front), and alone when there is no buffer for the error, or no error (`status` 0): it
+// answers the requests before this one, which must not lose it to the close.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uint16_t status,
                                                                         const char* why,
                                                                         vtr::lease* fallback) {
   if constexpr (sourced)
     s_->http_source_state().end_write(); // as send_raw's; a response's deadline stays
-  vtr::lease out = error_response(status, why, fallback);
-  if (!out.empty())
+  vtr::lease out = status ? error_response(status, why, fallback) : vtr::lease{};
+  if (!out.empty() || !held_.empty())
     (void)co_await send(std::move(out), last_write(false)); // the connection closes next
 }
 
@@ -746,11 +748,13 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& scratch,
                                                                     io::cancel_token stop) {
   // Nothing is held here: a response is held only when the next request is complete in
-  // the buffer and the server is not stopping, and that request's handling does not
-  // suspend before its own send (which carries the held bytes) or its error response
-  // (likewise). Only a failed send leaves it, and the connection is lost then. (A send
-  // from here would add a send frame to the connection's merged frame under Clang,
-  // beyond the 16 KiB class the M1 composition provides.)
+  // the buffer and the server is not stopping, and every way that request's handling ends
+  // sends it: its own response's send carries the held bytes in front, and an end with
+  // nothing of its own sent (an error without a buffer, a streamed response aborted or
+  // without a buffer before its head) goes through send_error, which sends them alone.
+  // Only a failed send leaves it, and the connection is lost then. (A send from here would
+  // add a send frame to the connection's merged frame under Clang, beyond the 16 KiB class
+  // the M1 composition provides.)
   held_ = {};
   if (abort_) {
     // A streaming handler threw after its head went out (decision 0096 item 19): a reset,

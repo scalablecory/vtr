@@ -105,8 +105,11 @@ library depends only on `core`, `coro`, `time`, `buffer`, `pools`, `charconv`, `
   front of the next response, so a run of pipelined requests gets one send
   (`server_stats::batched`); any other send goes after what is held, and a next response
   with no room behind it is sent after it in a send of its own. Nothing is held while the
-  server stops, and the next request's handling does not suspend before its send, so a
-  held response cannot be left behind. Requirement-level status:
+  server stops, and every end of the next request sends what is held: in front of its
+  response, or in front of its error answer (a head the arena's memory refuses gets its
+  503 in the connection buffer when the response pool is empty), or alone before the
+  close when that request has nothing of its own to send (a streamed response that
+  `abort()`s, or finds no response buffer, before its head). Requirement-level status:
   `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
 Three handler kinds, chosen at compile time (only the chosen one is instantiated; the
@@ -475,8 +478,10 @@ pooling or name resolution (the composition connects the stream).
   response buffer (503), frames from the allocator given; the peer watch: a half-close or
   a reset stops the handler, a request with a body is not watched, `detach()` refused
   while watched.
-- `tests/http_mixed_test.cpp` (`http_mixed_test`, 5 cases): the mixed kind: requests
-  served by the kind `streams(head)` picks, pipelined in order; a streamed request's
+- `tests/http_mixed_test.cpp` (`http_mixed_test`, 7 cases): the mixed kind: requests
+  served by the kind `streams(head)` picks, pipelined in order; a held awaited response
+  sent before the close of the streamed request behind it that aborts (with nothing
+  buffered, and with a write buffered) or finds no response buffer; a streamed request's
   `out.stop()` requested at the peer's half-close, its reset and the server's stop; a
   streamed request with a body not watched.
 - `tests/http_pulled_test.cpp` (`http_pulled_test`): the pulling kind: a body many times
@@ -495,7 +500,9 @@ pooling or name resolution (the composition connects the stream).
   an empty head after a take, also when the handler allocated from the request's arena
   again, by a streaming take at once or at the body's end, and only for the request that
   took), the memory refusing at each allocation site (503; the client and pipelined client
-  fail their receive), a memory that refuses everything (503), a head over `max_head`
+  fail their receive), a pipelined head refused behind a held response with the response
+  pool empty (the held response, then the 503 in the connection buffer), a memory that
+  refuses everything (503), a head over `max_head`
   still 431, given back only after a handler's catch, a streaming handler's take at the
   body's end (none when the body fails or the handler leaves first); reads to the buffer's
   end and a chunked body that fills it.

@@ -1,7 +1,8 @@
 // Field entries and per-request arenas (parser.hpp, "Field entries"; server.hpp,
 // request::arena): the head and trailer budgets count the bytes and an entry per field; an
 // arena that cannot hold a message refuses it at every allocation site; each request's
-// arena draws from the composition's memory, a refusal answered 503, and goes back when
+// arena draws from the composition's memory, a refusal answered 503 (behind a held
+// response, with the response pool empty, in the connection buffer), and goes back when
 // the request ends, unless the handler takes it; both clients put a response's head and
 // trailers in the caller's arena; and the read buffer holds bytes only, so reads go to its
 // end.
@@ -9,6 +10,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/arena/testing/room.hpp>
 #include <vtr/http/client.hpp>
@@ -449,6 +451,40 @@ TEST_CASE("http: a refusal of the arena's memory at each allocation site of a re
     CHECK_EQ(count(reply, "HTTP/1.1 503"), 1u);
     CHECK_EQ(memory.live, 0u);
   }
+}
+
+TEST_CASE("http: a pipelined head the arena's memory refuses, with the response pool empty, is "
+          "answered 503 after the held response") {
+  // The first request's response is held for the second (decision 0052), whose head copy
+  // the memory refuses while no response buffer is free: the held response still goes out
+  // first, then the 503, in the connection's input buffer, which the closing connection no
+  // longer needs.
+  const std::string request(next_request);
+  std::size_t takes = 0; // a request's arena takes, counted on a clean run
+  {
+    fixture_t<arena_handler> f;
+    test_memory memory;
+    std::string reply;
+    REQUIRE(f.run(exchange_with(f, memory, request, &reply)));
+    takes = memory.takes;
+  }
+  REQUIRE(takes > 0u);
+  fixture_t<arena_handler> f;
+  test_memory memory;
+  memory.fail_at = takes + 1; // the second request's head copy
+  std::vector<lease> taken;   // every response buffer but the one the first response takes
+  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
+    taken.push_back(std::move(l));
+  REQUIRE(taken.size() == 8u);
+  taken.pop_back();
+  std::string reply;
+  REQUIRE(f.run(exchange_with(f, memory, request + request, &reply)));
+  CHECK_EQ(f.stats.batched, 1u);
+  CHECK_EQ(f.stats.arena_refusals, 1u);
+  CHECK_EQ(count(reply, "HTTP/1.1 "), 2u);
+  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(reply.find("ok") < reply.find("HTTP/1.1 503"));
+  CHECK(reply.find("HTTP/1.1 503") != std::string::npos);
 }
 
 TEST_CASE("http: a head over max_head is answered 431, not 503") {
