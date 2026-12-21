@@ -41,6 +41,9 @@ to 4). This file is how tests are written here.
   terminal state before a test-side poll or wait can perform the missing cleanup.
   They also own independent bounded cleanup for broken mutants. Confirm an adverse
   peer behavior, such as ignoring a signal, was installed before claiming that path.
+- Callback contexts stay alive until fixture cleanup has drained pending events,
+  including timeout and assertion unwind paths. Own them in the fixture or an owner
+  whose lifetime includes that cleanup.
 - One behaviour per `TEST_CASE`, named for it as a sentence, so a matrix row can cite it
   and a failure says what broke. No review ids, phases or dates in names (ratcheted:
   `history`).

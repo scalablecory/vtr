@@ -78,6 +78,20 @@ spaces). Ticked items stay as the record.
   and missing execution metadata separately from source equality. Its 29 current
   entries joined 74 historical entries with unknown historical effective preset;
   repeated execution counts must remain separate from unique covered entries.
+- [ ] From the 12g (e) IPv6/mDNS self-review (2026-12-15), repeated by the M5
+  trace-lifetime review (2026-12-19), counted-parts and ordinary SEND/adapter reviews
+  (2026-12-20), moved up: replace mutation estimate build/boot
+  constants (30 s host, 120 s image) with measured per-preset baseline/build/mutant
+  costs, distinguishing cached and cold runs. T2's Linux/cxxabi/trace estimates
+  were 16/32/66 minutes; actual affected scopes took 35.46/119.89/115.33 seconds.
+  Counted-parts uring/arena/pools estimates were 36/54/32 minutes versus actual
+  112.795/195.695/222.906 seconds; its corrected core 72 took 398.837 seconds against
+  58 minutes. Retain actual rebuilt targets and distinguish TAP command oracles from
+  QEMU boots rather than inferring execution from an "image" cost label.
+  The SEND repair's six "image" entries were named `uring_tap_netns` wrappers;
+  their 32-entry group took 253.33s. Resolve a registered wrapper's actual command
+  before classifying its execution. Extend existing `--estimate`; do not add another
+  estimate command.
 - [ ] From the adapter lifecycle self-review (2026-12-20): extend `check.py build`
   with explicit-target planning using the existing `test --plan` step machinery.
   Build-only consumers and link probes should report their named scope without
@@ -185,18 +199,6 @@ spaces). Ticked items stay as the record.
   an old image label remained until a named build.ninja refresh; the subsequent
   plan correctly selected only the stress archive. Preserve the mode's promise
   to build and run no test targets.
-- [ ] From the 12g (e) IPv6/mDNS self-review (2026-12-15), repeated by the M5
-  trace-lifetime review (2026-12-19) and counted-parts review (2026-12-20), moved up:
-  replace mutation estimate build/boot
-  constants (30 s host, 120 s image) with measured per-preset baseline/build/mutant
-  costs, distinguishing cached and cold runs. T2's Linux/cxxabi/trace estimates
-  were 16/32/66 minutes; actual affected scopes took 35.46/119.89/115.33 seconds.
-  Counted-parts uring/arena/pools estimates were 36/54/32 minutes versus actual
-  112.795/195.695/222.906 seconds; its corrected core 72 took 398.837 seconds against
-  58 minutes. Retain actual rebuilt targets and distinguish TAP command oracles from
-  QEMU boots rather than inferring execution from an "image" cost label.
-  Extend existing `--estimate`; do not add another estimate command.
-
 - [ ] From the ordinary interoperability peers self-review (2026-12-19): a bounded
   prerequisite report taking a declared interpreter and peer list, printing the
   selected executable paths, versions, import origins and required capabilities.

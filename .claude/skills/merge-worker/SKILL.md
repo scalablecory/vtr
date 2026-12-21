@@ -159,6 +159,8 @@ must preserve the production operation and completion rules it claims to model.
   the answer.
 
 **Size and time.**
+- When several adapters or policies share a header, name the direction and policy each
+  selected consumer instantiates before approving its cost capture.
 - Before authorizing reuse of an image as current, establish provenance separately
   for each architecture. Matching source trees and an existing file do not prove
   the artifact was built from those inputs. Prefer the existing named build in an
