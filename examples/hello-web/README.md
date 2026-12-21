@@ -517,4 +517,5 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `hello_web_waits_footprint` and `hello_web_waits_plain_footprint` require the waiting
   server in the programs that select it, `hello_web_footprint_waits_unused` forbids it in
   `hello_web`.
-- Mutations: `tests/mutations.json`.
+- Mutations: `tests/mutations.json`, and `tests/waits_mutations.json` for
+  `web::buffer_waits`.

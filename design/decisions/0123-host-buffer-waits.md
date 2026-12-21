@@ -49,7 +49,9 @@ has it, wanted or not.
 - An application that selects it trades the 503 for a close when the wait runs out. A
   client that retries on 503 only must also retry on a close.
 - `web::test_services` keeps the host's ordinary pool; what it gives back wakes nobody.
-- The TAP, kernel GEM and Raspberry Pi compositions and the web application's UEFI images
+- The web application over kernel sockets (`examples/web-app/linux_sockets.cpp`), which
+  has no host's `run`, selects it with the same parts (`web_host::waiting_buffers`,
+  `waiting_config`). Its TAP, kernel GEM and Raspberry Pi compositions and its UEFI images
   do not select waiting.
 - Revisit item 5 if the page heap gains a release hook, and item 2 if the frames shrink.
 

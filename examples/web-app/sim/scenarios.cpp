@@ -353,6 +353,8 @@ struct refusals {
   std::uint64_t unavailable = 0; // sessions the clients saw answered 503
   std::uint64_t rx = 0;          // receives the device or the loop found no buffer for
   std::size_t tcp_slabs = 0;     // the TCP receive pool's slabs refused
+  std::uint64_t no_buffer = 0;   // connections refused for an empty connection or response pool
+  std::uint64_t timeouts = 0;    // connections closed at a deadline, waits for a buffer included
   static refusals of(sim_world& w) {
     app_host& a = *w.app;
     const net::stack_stats& ns = a.st->stats();
@@ -360,7 +362,9 @@ struct refusals {
                  .syns_unheld = ns.tcp_syn_dropped + ns.tcp_syn_cookies_sent,
                  .arenas = a.a->http_stats.arena_refusals,
                  .unavailable = w.sh.unavailable,
-                 .tcp_slabs = a.tcp_buffers.rx.slabs().refusals};
+                 .tcp_slabs = a.tcp_buffers.rx.slabs().refusals,
+                 .no_buffer = a.a->http_stats.no_buffer,
+                 .timeouts = a.a->http_stats.timeouts};
     for (resource q : {resource::nic_rx_pool, resource::rx_pool})
       if (const buffer_pool* p = a.pool(q))
         out.rx += p->stats().acquire_failures;
@@ -421,6 +425,23 @@ void check_refusals(sim_world& w, resource r, const refusals& before) {
     // Every request the server read was answered 503, and the clients saw it.
     CHECK(now.arenas > before.arenas);
     CHECK(now.unavailable > before.unavailable);
+  }
+  if (r == resource::conn_pool || r == resource::resp_pool) {
+    std::fprintf(stderr, "    no_buffer %llu, timeouts %llu\n",
+                 static_cast<unsigned long long>(now.no_buffer - before.no_buffer),
+                 static_cast<unsigned long long>(now.timeouts - before.timeouts));
+#ifdef VTR_WEB_APP_SIM_WAITS
+    // The connections waited to their deadlines: none was refused.
+    CHECK_EQ(now.no_buffer, before.no_buffer);
+    CHECK(now.timeouts > before.timeouts);
+#else
+    // Refused at once: with no response buffer the 503 goes out in the request's, and only a
+    // connection with none for its request is counted.
+    if (r == resource::conn_pool)
+      CHECK(now.no_buffer > before.no_buffer);
+    CHECK(now.unavailable > before.unavailable);
+    CHECK_EQ(now.timeouts, before.timeouts);
+#endif
   }
 }
 

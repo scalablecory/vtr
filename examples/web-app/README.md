@@ -27,7 +27,7 @@ under `platforms/`), and the twins `m1_sim_*` (namespace `m1_sim`).
 
 | Target | Entry file | Defined in | Preset | Macros | Network | Twin | Acceptance tests |
 |---|---|---|---|---|---|---|---|
-| `web_app_linux` | `linux_sockets.cpp` | `cmake/linux.cmake` | `linux-*` | | kernel sockets (`uring`) | none | `m1_linux_sockets`, `interop_linux_sockets` |
+| `web_app_linux` | `linux_sockets.cpp` | `cmake/linux.cmake` | `linux-*` | | kernel sockets (`uring`) | `m1_sim_waits` (its waits, on the native stack) | `m1_linux_sockets`, `interop_linux_sockets` |
 | `web_app_linux_tls` | `linux_sockets.cpp` | `cmake/tls.cmake` | `linux-*` | `TLS` | kernel sockets | none | `m1_linux_sockets_https`, `m1_tls_startup_refused` |
 | `web_app_tap` | `linux_tap.cpp` | `cmake/linux.cmake` | `linux-*` | | native stack on TAP (`uring/tap.hpp`) | `m1_sim` | `m1_linux_tap(_shipped)`, `interop_linux_tap(_netem_*)` |
 | `web_app_tap_tls` | `linux_tap.cpp` | `cmake/tls.cmake` | `linux-*` | `TLS` | native stack on TAP | `m1_sim_https` | `m1_linux_tap_https(_shipped)` |
@@ -67,6 +67,7 @@ in the file of its "Defined in" column) unless the row says otherwise.
 | `NIC_LAN95XX` | `web_app_rpi_3b_lan`, `m1_sim_rpi_3b_lan` | the board's LAN9514 instead of CDC-ECM |
 | `BOARD_RPI_3B`, `BOARD_RPI_ZERO_2W` | the Pi images and their twins | the board: a hub or not, the SD card |
 | `SIM_HTTPS` | `m1_sim_https` | the TLS scenarios and peers of the twin |
+| `SIM_WAITS` | `m1_sim_waits` | the twin's connections wait for their buffers, as `web_app_linux`'s do |
 | `SIM_E1000E`, `SIM_IGB`, `SIM_GEM` | the Intel and GEM twins | the twin's board; `sim/board_nic.hpp` derives `SIM_INTEL` |
 | `SIM_SMALL` | `sim/host.hpp`, under AddressSanitizer | the twin's long scenarios at a smaller size |
 
@@ -81,6 +82,9 @@ in the file of its "Defined in" column) unless the row says otherwise.
   standard method on `/` or `/stats`, 501 for a method no standard defines, 200 with
   `Allow: GET, HEAD` for `OPTIONS *`, and 404 for any other path.
 - `linux_sockets.cpp` (`web_app_linux`): io_uring kernel sockets; no DHCP, no native stack.
+  Its HTTP and HTTPS connections wait for a request or response buffer when memory is out
+  (`web_host::waiting_buffers`, decision 0123), closing at the deadline; every other build
+  refuses at once with a 503.
 - `linux_tap.cpp` (`web_app_tap`): native stack, DHCP client and the app over a TAP device
   driven by io_uring.
 - `uefi.cpp` (`web_app_uefi`, `kvm-x86_64` and `qemu-aarch64` presets; and
@@ -96,8 +100,8 @@ in the file of its "Defined in" column) unless the row says otherwise.
 - `cmake/`: the builds, one file per service or board (`common.cmake`: the app's
   components, the footprint symbol lists and the twins' helpers; `uefi.cmake`,
   `intel.cmake` with the Intel twins, `tls.cmake`, `kernel.cmake` with the GEM twin,
-  `linux.cmake`, and `twins.cmake`: `m1_sim`, `m1_sim_https` and the Pi twins), included
-  by `CMakeLists.txt`.
+  `linux.cmake`, and `twins.cmake`: `m1_sim`, `m1_sim_waits`, `m1_sim_https` and the
+  Pi twins), included by `CMakeLists.txt`.
 - `kernel.cpp` (`web_app_kernel`, `qemu-aarch64-kernel` preset; decision 0066): the arm64
   kernel image on QEMU xlnx-zcu102, the Cadence GEM (`hal/cadence`) and its PHY (`phy`):
   the first GEM the tree enables, its GIC SPI bound, its MDIO clock from its pclk, the PHY
@@ -418,7 +422,11 @@ devices, firmware or KVM.
   consuming it), every page of the app host refused (`_application_pages`: each pool held
   to the slabs it has, so SYNs are dropped or answered with a cookie and receive buffers
   go unposted) and the request arenas' heap refused (`_request_arena`: every request read
-  is answered 503, and the clients count the 503s). Every board's pools grow, as the
+  is answered 503, and the clients count the 503s). An empty connection or response pool
+  is answered 503 at once (the first counted in `no_buffer`); in `m1_sim_waits`, which
+  runs those two cases and the clean and `_every_fault` rows, connections wait to their
+  deadlines instead, counted in `timeouts` with `no_buffer` unchanged. Every board's pools
+  grow, as the
   images' do, over one `sim::faulty_allocator` per app host (`sim/host.hpp`'s
   `host_pages`; `twin_pages` is one pool's view, which a starved pool refuses alone).
   Coroutine frames have no case: they come from the default pool, which refuses only when
