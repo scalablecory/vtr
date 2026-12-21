@@ -4,7 +4,8 @@
 - Date: 2026-12-21
 - Phase: 11b
 - Governs: `hal/linux/uring/`, `libraries/io/simulation/`,
-  `libraries/io/async-io/`
+  `libraries/io/async-io/`, `plan/phase-11b-io-model.md`,
+  `plan/adhoc/m5-exchange-source-cost.md`
 
 ## Context
 
@@ -70,9 +71,11 @@ Adding runtime hooks to those ordinary paths would violate strict inactive cost.
 
 ## Evidence
 
-Current implementation and validation remain partial until the final report closes its
-listed checks. Initial actual fixed/paged endpoint matrices pass GCC, Clang and ASan;
+Actual fixed/paged endpoint matrices pass GCC, Clang and ASan;
 strict default constructing consumer captures have zero allocated/symbol delta on both
-compilers. Selected binding/handle state and observer frames have positive costs.
+compilers. Fourteen new focused mutations and one existing bounded publication oracle
+are current compiled/baseline-clean kills; all three component gates pass. Selected
+binding/handle state and observer frames have positive costs. Production source roots
+and automatic native-capacity recovery wiring remain open as specified above.
 See the [inventory](../../plan/adhoc/m5-exchange-source-inventory.md) and
 [implementation report](../../plan/adhoc/m5-exchange-source-cost.md) for the evidence.

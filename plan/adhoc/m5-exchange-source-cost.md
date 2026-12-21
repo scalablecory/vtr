@@ -1,8 +1,8 @@
 # Selected exchange-native sources: implementation and validation
 
-Base e425f5679d27f298ab9c48ade0746d9d88bfde49. Status: partial, closing full
-baselines and component gates remain to run. This is the selected exchange-native
-unit, not production HTTP/root adoption, phase11b or M5 completion. Decision 0121
+Base e425f5679d27f298ab9c48ade0746d9d88bfde49. Selected exchange-native implementation,
+in-scope baselines, current focused proofs and all three component gates pass. This
+is not production HTTP/root adoption, phase11b or M5 completion. Decision 0121
 records the lead-approved concrete policy; the initial source/recycle/lifetime
 inventory is m5-exchange-source-inventory.md. No frozen prototype was imported.
 
@@ -102,7 +102,11 @@ existing frames.py tool. RISC-V32 is an object-only portable source-forwarding/l
 probe, not 32-bit hosted/native endpoint execution or a QEMU boot claim.
 
 Raw initial artifacts are retained in cost/base-{gcc,clang} and current-{gcc,clang};
-final-default-*.log and final-*-diff.log preserve final named build/diff output.
+separate final-{gcc,clang} preserve restored selected/default ELFs, CMakeCache and
+compile_commands. final-default-*.log and final-*-diff.log preserve final named
+build/diff output. final-all-allocated-maps.log confirms all allocated-section size
+maps equal (32 sections per GCC pair,29 per Clang pair) and raw defined nm output
+EXACT for all four pairs; the lead independently verified the same final artifacts.
 All jobs use six build/four tidy jobs, nice5 and normal check.py flags. No benchmark
 batch, throughput/instruction speed claim, runtime allocator change or new capture
 tool was introduced.
@@ -116,6 +120,12 @@ external recovery, registration/failure terminal behavior, read reservation and 
 observer frame ownership. Existing async entry116 was additionally rerun CURRENT:
 compiled1, clean1, killed1, actual exit0 (mutate-async-queued-current.log). All these
 current kills use GCC; ASan separately validates the lifecycle and fault cases.
+
+Closing --only branch selections were rerun against the final source: native owning
+exec90368 ACTUALexit0,5selected/5compiled/5clean/5killed, real39.56s; sim owning
+exec46501 ACTUALexit0,9selected/9compiled/9clean/9killed, real53.36s. Raw logs are
+closing-native-mutations.log and closing-sim-mutations.log. Source restoration was
+followed by an8-step0.2s restored selected GCC rebuild and passing8/7/4 cases.
 
 An attempted duplicate inline-publication mutant over the permanent native observer
 compiled and had a clean baseline but timed out: inline resumption re-registers inside
@@ -132,8 +142,9 @@ mirror comment. Old uring exchange/progress/TAP and sim exchange oracle TUs, and
 tap.cpp, are byte-identical. Six tool-classified image entries are actually native
 uring_tap_netns Python/TAP wrappers, not QEMU.
 
-Old uring historical evidence is57kills/3expected survivors from the prior bounds
-report. Old sim entries alone do not prove execution; historical results are claimed
+Old uring historical evidence is57kills/3expected survivors from the
+[prior bounds report](m5-exchange-bounds-results.md). Old sim entries alone do not
+prove execution; historical results are claimed
 only where retained source-wait/bounds reports actually record them, with missing
 execution metadata not promoted to proof. These are NOT current old kills and NOT
 unchanged consumed whole-binary closure. Getter-only async changes leave old fields
@@ -151,8 +162,46 @@ Each was corrected, with original failed raw logs preserved. Independent lead re
 also found selected deferred-terminal scheduling and read-admission holes; the
 transactional terminal/reservation fixes and fault oracles above close those findings.
 
-Pending normal closeout: complete ordinary baselines, final focused selection, full
-uring/simulation/async-io gates, final artifact copy and metadata handoff. Outer and
-last-line, production HTTP/root integration, automatic native-capacity notification,
-independent mutable parts, reader growth/read_into and milestone declaration are NOT
-RUN/NOT claimed here. Worker has not pushed or touched session stores/other sources.
+Complete named ordinary/selected baselines pass on both compilers:21 named tests,
+49 actual build steps each (not cold compile counts), GCC build12.0s/whole36.50s,
+Clang build19.6s/whole44.30s. Actual owning exec37617/93873 exits0; full-baseline-
+gcc.log and full-baseline-clang.log record every result. Ordinary counts include
+uring26/58, IPv622, block6, TAP24; simulation49/21/8; async92/16/2. Selected8/7/4,
+examples/smokes and address fuzz replay130corpus+37edge inputs also pass. Ordinary
+source bodies/oracle TUs and their normalized compiler commands match the exact base;
+this does not claim unchanged consumed whole-binary closure.
+
+Combined gate async-io,uring,simulation --base e425f567 --standalone ACTUAL owning
+exec51315 exit0. Full combined-gates.log read: all stages pass, including37TU tidy
+21.9s, deps108.0s; async7/uring9/simulation8 registered tests each GCC/Clang/ASan;
+all3 release checks and standalone configure/build/tests; all5 freestanding link
+probes (KVM, AArch64 UEFI/kernel, Cortex-M and RISC-V32). Direct time737.79s
+(12min17.79s) is a combined component gate observation, NOT an under5min inner-tier
+claim. ASan async component-all expanded285steps/105.0s; standalone builds were
+async118.6s, uring124.9s and sim119.7s (tests10.1/14.7/10.3s). Source format reported
+zero rewrites. These build/gate expansion costs belong with the existing gate-timing
+tool backlog; no new runner or timing project was added.
+
+Only phase11b changes: one selected-path child is ticked under the still-open actual
+root-binding row; a new unticked child owns automatic native-capacity publication.
+Production HTTP/application binding, independent mutable parts and reader growth
+remain open. Lead completed the explicit NO-JOBS PLAN handoff: status/date reviewed,
+plan.py write/check/left all actual0; M5 has17open parents/103open sub-items/293ticks,
+phase11b3open/14sub-items/29ticks, global661ticks. History/milestones remain unchanged
+because no phase/milestone transition occurred. Runtime source was frozen atfbca1efc;
+the final closing changes are documents/PLAN/scratch removal only. Scratch plan is
+removed. No registry,
+upkeep or tool completion is claimed. Ordinary backend.make's raw-new/owner-vector
+failure weakness is a separate suggested simulation allocation/ownership upkeep item;
+make_selected does not repair it. Outer/last-line, QEMU execution, performance batches,
+milestone declaration and worker push are NOT RUN/NOT claimed here. Session stores,
+other source trees and preserved artifacts were not cleaned or modified. No jobs run.
+
+Code reuse: the Linux selected handle/binding reuse the ordinary native operation,
+ring-growth/recycling and terminal-ownership engines. Selected sim ownership and
+ordered-delivery mechanics are mirrored from this component's exchange_stream.cpp,
+named in both files and covered jointly; no third-party/frozen prototype code was
+copied. make_selected reuses the existing owned_object guard. The new shared suite
+reuses existing contract reporting and bounded terminal observation. The prior real
+native-TCP B-to-stream source control remains cycle1 evidence (decision0120), not a
+new native zero-copy receive claim from this unit.

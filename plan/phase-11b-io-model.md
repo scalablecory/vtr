@@ -249,10 +249,18 @@ stands (the owner, 2026-12-17).
     - [ ] Bind sources at composition roots and migrate actual source-bound callers;
       preserve general foreign leases, source/registration lifetime and release affinity.
       Linux/native/sim must pass shared exhaustion/release/cancel/close/recovery proofs.
-      Exchange-native/ring selected-source propagation and actual HTTP/application root
-      bindings remain open; existing sim exchange timer retries and ordinary adapter
-      no_buffer_space behavior remain. The selected B-to-stream path above does not
-      claim these callers or source-erasing exchange buffers() APIs are migrated.
+      Actual HTTP/application root bindings remain open; ordinary sim exchange timer
+      retries and ordinary adapter no_buffer_space behavior remain.
+      - [x] Preserve selected exchange-native source capability through Linux provided
+        rings and simulated exchange ends (decision 0121). Actual fixed/paged endpoints
+        share release/recovery, cancellation, close, multiple-waiter and successful
+        data-drop/reuse proof on GCC/Clang/ASan. Strict default allocated/symbol cost
+        remains zero; all three changed component gates pass. This selects typed
+        fixture callers, not production HTTP/application roots. [Evidence and costs](adhoc/m5-exchange-source-cost.md).
+      - [ ] Bind native operation-slot/SQE availability to queued selected recovery at
+        composition roots, without idle source polling. The bounded real NOP-saturation
+        proof currently requires explicit notify_recovery after native capacity returns;
+        ordinary CQEs alone do not publish source recovery.
     - [ ] Design and implement independent mutable receive parts across required sources,
       preserving strict zero inactive cost for plain leases. Reject only the tested
       representation; immutable local_slice and borrowed WRITE spans do not satisfy it.
