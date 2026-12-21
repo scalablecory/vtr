@@ -244,6 +244,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 - When requesting a lead-owned generated-file update in your worktree, finish
   active jobs first and start no new job until the lead acknowledges the handoff.
+  After the lead updates it, refresh the final report's metadata status before committing.
+- Stage tracked scratch deletions before scans that enumerate `git ls-files`.
 - Replace superseded current-status evidence in place. If retaining chronological
   history, label it as superseded and identify the current observation; do not leave
   contradictory artifact, tool-version or validation claims as current facts.
@@ -251,15 +253,18 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `.claude/rules/plan.md` says ("When work lands"). Findings you leave open are unticked
   sub-items too, under the brief's anchor line when it gives one. In an item with several
   parts, tick each part and list its gaps as it lands. After ticking review ids, or an
-  item that cites one, run `tools/indexes.py write reviews` before the first gate.
+  item that cites one, run `tools/indexes.py write reviews` before the first gate or
+  metadata handoff, including documents-only dispositions. Finish with
+  `tools/indexes.py check` for all indexes.
 - Don't edit `PLAN.md`, `plan/history.md` or `plan/milestones.md` (the lead does), unless
   the item names one as its work; say so in your report.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
   add one.
 - The first time you cite a decision record in a new place, extend its Governs line in
-  the same commit. A record you write is `proposed`, numbered as the brief reserves, else
-  the next from `ls design/decisions` at commit; say the number in your report (the lead
+  the same commit. A record starts as `proposed`, subject to `plan/rules.md` item 6's
+  `auto-accepted` and active-goal delegation provisions. Number it as the brief reserves,
+  else the next from `ls design/decisions` at commit; say the number in your report (the lead
   renumbers at merge).
 
 ## Commits and gates

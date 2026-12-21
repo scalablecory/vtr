@@ -92,6 +92,13 @@ spaces). Ticked items stay as the record.
   their 32-entry group took 253.33s. Resolve a registered wrapper's actual command
   before classifying its execution. Extend existing `--estimate`; do not add another
   estimate command.
+- [ ] From the 13j E1 self-review (2026-12-13), repeated by the M5 contract verdict
+  review (2026-12-20), moved up: a `decisions.py governs --diff` mode,
+  so a rewrap is told apart from a real change; the merge-worker skill's brief
+  asks for existing paths only in a Governs line, with planned ones in the text.
+  Add record-number selection for normalization/write and check/diff output. Adding
+  0119 normalized 23 records, requiring unrelated sorting to be reverted. Keep the
+  existing `decisions.py check` as the coverage check; no separate command is needed.
 - [ ] From the adapter lifecycle self-review (2026-12-20): extend `check.py build`
   with explicit-target planning using the existing `test --plan` step machinery.
   Build-only consumers and link probes should report their named scope without
@@ -686,9 +693,6 @@ spaces). Ticked items stay as the record.
       - the six per-target `-O2` overrides: `sync_rings_test`'s goes after one ASan
         and TSan check; the five GPSDO and clock tests get scenarios that fit about
         20 s at `-Og`, with the long versions labelled `long`.
-- [ ] From the 13j E1 self-review (2026-12-13): a `decisions.py governs --diff` mode,
-      so a rewrap is told apart from a real change; the merge-worker skill's brief
-      asks for existing paths only in a Governs line, with planned ones in the text.
 - [ ] From the load-failures self-review (2026-12-13):
       - a reproduction stop rule in `.claude/agents/vtr-worker.md`: about 30 runs under
         the condition that failed (named in the brief), plus one harsher condition;
