@@ -84,7 +84,9 @@ public:
   using reports_type = reports_of<Context>;
   using listener_type = typename Context::listener_type; // both families with web::ipv6
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
-  using server_type = web_host::https_server<listener_type, typename Context::frames_type,
+  // What the server's streams come from: with web::buffer_waits they carry its sources.
+  using served_listener = web_host::carried_listener<typename Context::waits_type, listener_type>;
+  using server_type = web_host::https_server<served_listener, typename Context::frames_type,
                                              reports_type, versions_type>;
 
   // The option's credentials must live as the image (run's argument does).
@@ -93,9 +95,9 @@ public:
         listener_(
             Context::listen(context.running.stack, context.template option<option_type>().port)),
         identity_(identity_of(context)),
-        server_(
-            &https_server_for<typename Context::frames_type, reports_type, versions_type,
-                              listener_type>(context.running, credentials_of(context, identity_))) {
+        server_(&https_server_for<typename Context::frames_type, reports_type, versions_type,
+                                  served_listener>(context.running,
+                                                   credentials_of(context, identity_))) {
     server_->limit_connections(context.connections);
     if constexpr (self_signed)
       print_identity(*identity_);
@@ -119,6 +121,14 @@ public:
                         http::server_stats& stats, io::cancel_token stop) {
     return server_->serve(plain, listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
                           handler, cfg, stats, stop, *frames_, arena_memory());
+  }
+  // The same with web::buffer_waits: from `buffers` (its part's), under the waiting settings.
+  template <class Buffers, class Handler>
+  vtr::task<void> serve_waiting(listener_type plain, Buffers& buffers, Handler& handler,
+                                const web_host::waiting_config& cfg, http::server_stats& stats,
+                                io::cancel_token stop) {
+    return buffers.serve(*server_, std::move(plain), std::move(listener_), handler, cfg, stats,
+                         stop, *frames_, arena_memory());
   }
 
   // The host's hook after a lease is bound or given up (and with web::ipv6 after each

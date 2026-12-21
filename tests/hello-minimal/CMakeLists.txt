@@ -62,7 +62,12 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   # and no pulled body (http's body_reader and body_stream).
   set(minimal_no_json --forbid "vtr::json::" --forbid "json_detail" --forbid "body_parameter"
     --forbid "body_writer" --forbid "body_reader" --forbid "body_stream")
-  foreach(part tls x509_writer h2 mdns ipv6 link_local ntp log display trace test_services fetch json)
+  # web::buffer_waits (decision 0123): no buffer source, publishing pool or waiting settings.
+  set(minimal_no_buffer_waits --forbid "waiting_buffers<" --forbid "waiting_config"
+    --forbid "waitable_buffer_source<" --forbid "http::source_stream<"
+    --forbid "notifying_paged_buffer_pool<")
+  foreach(part tls x509_writer h2 mdns ipv6 link_local ntp log display trace test_services fetch
+      json buffer_waits)
     add_test(NAME hello_minimal_footprint_no_${part} COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_minimal>
       ${minimal_no_${part}})
