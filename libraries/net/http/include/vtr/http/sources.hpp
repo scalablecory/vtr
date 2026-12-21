@@ -77,18 +77,22 @@ public:
     if (budget_ == budget::write)
       budget_ = budget::none;
   }
+  // A held response's own send (see may_join_held) is over.
+  void end_held() noexcept { held_ = false; }
   // When a send that starts now is due: the deadline under way, else `otherwise`.
   [[nodiscard]] time::instant send_deadline(time::instant otherwise) const noexcept {
-    return budget_ == budget::none ? otherwise : until_;
+    return held_ || budget_ == budget::none ? otherwise : until_;
   }
   [[nodiscard]] bool expired(time::instant now) const noexcept {
-    return budget_ != budget::none && now >= until_;
+    return !held_ && budget_ != budget::none && now >= until_;
   }
-  // Whether a send that starts now has the whole of `full`, to a millisecond: the deadline
-  // under way has just begun, or there is none. Only such a send may carry another
-  // response's bytes, which are owed a budget of their own.
-  [[nodiscard]] bool has_full(time::duration full, time::instant now) const noexcept {
-    return budget_ == budget::none || now + full <= until_ + time::milliseconds(1);
+  // Whether a held response may leave with bytes sent now: only while that send has the
+  // whole of `full`, to a millisecond (its deadline has just begun, or there is none).
+  // Otherwise the held response goes alone, in a send that the deadline under way neither
+  // shortens nor refuses, until end_held.
+  [[nodiscard]] bool may_join_held(time::duration full, time::instant now) noexcept {
+    held_ = budget_ != budget::none && now + full > until_ + time::milliseconds(1);
+    return !held_;
   }
 
   vtr::lease storage; // what the last wait got, until its user takes it
@@ -102,6 +106,7 @@ private:
   time::instant idle_until_{};   // the request buffer's and the first byte's deadline
   time::instant until_{};        // of the response or write under way
   bool idle_pending_ = false;    // idle_until_ still bounds the next first byte
+  bool held_ = false;            // the send under way is a held response's own
   budget budget_ = budget::none; // what until_ belongs to
 };
 

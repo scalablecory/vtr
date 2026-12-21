@@ -572,8 +572,6 @@ private:
   // The waits of a connection whose stream carries its sources (detail/server_sources.hpp).
   // wait_request: the connection's buffer, under the initial idle deadline. wait_response:
   // a response buffer with `headroom`, under the deadline begin_response or begin_write set.
-  // send_held: held_ in a send with a write_timeout of its own.
-  vtr::task<bool> send_held();
   void begin_response() noexcept;
   void begin_write() noexcept;
   auto wait_request() -> vtr::task<detail::storage_wait>;
@@ -605,6 +603,8 @@ private:
     else
       return t_->now() + cfg_->write_timeout;
   }
+  // Whether a response may leave in one send with the held one (else that one goes alone).
+  [[gnu::always_inline]] bool may_join_held() noexcept;
 
   static std::span<const char> chars(const vtr::lease& l) noexcept {
     return {reinterpret_cast<const char*>(l.bytes().data()), l.size()};

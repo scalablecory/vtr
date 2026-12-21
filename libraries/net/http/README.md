@@ -500,21 +500,24 @@ pooling or name resolution (the composition connects the stream).
   `tests/integration/http_failure_test.cpp`, the in-tree runtime on QEMU (five
   connections failing at once within the four-slot exception pool) in
   `tests/freestanding/http_exceptions.cpp`.
-- `tests/http_sources_test.cpp` and `tests/http_sources_stream_test.cpp`
-  (`http_sources_test`, 43 cases): a connection waiting for its buffers over simulated
+- `tests/http_sources_test.cpp`, `tests/http_sources_stream_test.cpp`,
+  `tests/http_sources_held_test.cpp` and `tests/http_sources_kinds_test.cpp`
+  (`http_sources_test`, 65 cases): a connection waiting for its buffers over simulated
   streams, with fixed pools and with paged ones whose allocator refuses: no try while it
   waits, recovery with and without a lease alive, each deadline and what shares it, the
   server's stop, a peer gone meanwhile, two connections with one stopped, late buffers
-  given back, a held pipelined response, detached requests, sources that fail (503, then
-  the next connection served), and the panics; buffered, awaited and streaming handlers.
+  given back, a held pipelined response and the time it keeps beside an overrunning or
+  overdue next one, bytes accepted (whole, in part, still held by the stream) at the
+  deadline or the stop, detached requests, sources that fail (503, then the next connection
+  served), the refusal over the connection limit, which never waits, and the panics;
+  buffered, awaited, pulling, mixed and streaming handlers.
   `http_sources_refused_0` to `_5` (`tests/http_sources_refused.cpp`): a stream with part
   of the capability does not compile. `tests/http_sources_transport_test.cpp`
   (`http_sources_transport_test`, 7 cases): the same waits on the native stack and on
   io_uring. `tests/freestanding/http_sources_probe.cpp` compiles the waiting server for the
   no-OS targets, 32-bit ones included; it is not run there. Mutations:
-  `tests/mutations.json`; five survive by design: three repeated deadline checks that an
-  earlier one makes unreachable in these tests, and two early returns after a wait that
-  ended, whose 503 the send would refuse anyway.
+  `tests/mutations.json`; three survive by design: repeated deadline checks that an
+  earlier one makes unreachable in these tests.
 - `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
   server and scripted responses, and each config's `valid()` with its refusal where the
   config is used (the accept loop, a connection, `begin`).

@@ -70,14 +70,16 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 auto connection<Stream, Timers, Handler, Frames>::wait_response(std::uint32_t headroom)
     -> vtr::task<detail::storage_wait> {
   // A held response holds a buffer of the same source, which this wait could then wait
-  // for in vain: it goes out first when there is no other.
+  // for in vain: it goes out first when there is no other. The deadline under way has just
+  // begun here, so that send has a whole write_timeout, as may_join_held asks.
   if (!held_.empty()) {
     vtr::lease free = resp_pool_->try_acquire(headroom);
     if (!free.empty()) {
       s_->http_source_state().storage = std::move(free);
       co_return detail::storage_wait::ready;
     }
-    const bool sent = co_await send_held();
+    vtr::lease held = std::move(held_);
+    const bool sent = co_await send(std::move(held));
     if (!sent)
       co_return detail::storage_wait::ended;
   }
@@ -89,16 +91,13 @@ auto connection<Stream, Timers, Handler, Frames>::wait_response(std::uint32_t he
   co_return got;
 }
 
-// A held response was finished in its own time: the deadline under way, the next
-// response's, neither shortens this send nor refuses it.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_held() {
-  io::linked_cancel_source src(stop_);
-  typename Timers::deadline due(*t_, src.source(), t_->now() + cfg_->write_timeout);
-  auto&& frames = coroutine_frame_allocator();
-  auto sent = co_await io::send_owned(std::allocator_arg, frames, *s_, std::move(held_),
-                                      src.token(), io::write_option::none);
-  co_return sent.status.has_value();
+[[gnu::always_inline]] inline bool
+connection<Stream, Timers, Handler, Frames>::may_join_held() noexcept {
+  if constexpr (sourced)
+    return s_->http_source_state().may_join_held(cfg_->write_timeout, t_->now());
+  else
+    return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
