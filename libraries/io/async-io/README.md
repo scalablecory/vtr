@@ -62,6 +62,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   before B-to-stream receive; borrowed WRITE uses the existing adapter unchanged.
 - `testing/source_bound_contract.hpp`: shared selected receive lifecycle proof over
   real kernel TCP, native TCP and simulated byte streams, including foreign WRITE leases.
+- `testing/exchange_source_contract.hpp`: shared typed exchange-native fixed/paged
+  source exhaustion, release/recovery, cancel/close, multiple waits and data-drop proof.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
 - `testing/report.hpp`: result reporting for the contract suites and
   `VTR_CONTRACT_THROWS`.
@@ -190,6 +192,10 @@ two on Clang20 for a pending exhausted-source read (driver, detached starter, an
 acquire frame that Clang elides). The selected source's public acquire takes one task
 frame when used independently. Ordinary adapter types and fields are unchanged.
 
+Selected native receive engines (decision 0121) use the source view's `provider()` to
+bind the actual concrete provider and `release_epoch()`/`released(epoch, token)` for
+queued publication observation. These forwarding operations add no source-view state.
+
 ## Concurrency
 Single core; no atomics.
 
@@ -292,6 +298,8 @@ the table records is what the loop does next.
   `testing/source_bound_contract.hpp` runs the same selected lifecycle cases in
   `uring_test`, `netstack_test` and `simulation_exchange_test` on their real byte-stream
   backends. The native path is B-to-stream receive copying, not native zero-copy receive.
+  The separate `testing/exchange_source_contract.hpp` suite runs over selected actual
+  provided-buffer TCP and simulated exchange endpoints in their component tests.
 
 - `tests/async_io_test.cpp`: cancel callbacks run once and in order; stale completions
   rejected by generation; an abandoned slot keeps its buffer until terminal completion;

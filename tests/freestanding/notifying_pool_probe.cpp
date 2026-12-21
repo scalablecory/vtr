@@ -50,6 +50,19 @@ int vtr_notifying_pool_probe() {
   return static_cast<int>(count);
 }
 
+int vtr_notifying_observation_probe() {
+  layout_queue queue;
+  signal_type signal(queue);
+  unsigned count = 0;
+  vtr::notifying_fixed_buffer_pool<64, 1, publication> pool(publication{&count});
+  vtr::io::waitable_buffer_source source(pool, signal);
+  const auto epoch = source.release_epoch();
+  auto wait = source.released(epoch);
+  source.notify_recovery();
+  const bool same = &source.provider() == &pool;
+  return same && wait.await_ready() && wait.await_resume() ? 0 : 1;
+}
+
 int vtr_notifying_acquire_probe() {
   layout_queue queue;
   signal_type signal(queue);

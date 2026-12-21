@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Add selected typed exchange ends with queued release/recovery instead of source
+  retry timers, guarded endpoint registration and explicit asynchronous failure terminals.
+
 - Verify the optional source-bound byte-stream adapter over sim::stream with shared
   release, cancellation, close and completed-data discard cases.
 

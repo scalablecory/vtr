@@ -141,6 +141,7 @@ record needs only its file; the record holds the full status.
 | [0118](0118-vtune-profiling.md) | VTune as an optional host development profiler | auto-accepted |
 | [0119](0119-m5-io-contract-verdict.md) | M5 I/O contract verdict and remaining adoption | auto-accepted |
 | [0120](0120-selected-source-release-waits.md) | Selected source release waits | auto-accepted |
+| [0121](0121-selected-native-exchange-sources.md) | Selected native exchange sources | auto-accepted |
 
 Proposed, waiting on the owner (1): [0082](0082-connectable-streaming-filters.md).
 <!-- end generated -->
