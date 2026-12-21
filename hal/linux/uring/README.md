@@ -329,13 +329,14 @@ short read, and `RLIMIT_FSIZE` half-way through a write giving a short write, bo
 `io_failure` with the lease back; refusals, each with its kind: a file under one block,
 block sizes that are not a power of two or under 512, a transfer limit of 0, a character
 device, a missing file, the partial last block, writes when read-only),
-`uring_exchange_test` (21 cases: decision 0054's stream contract and its panics over
+`uring_exchange_test` (25 cases: decision 0054's stream contract and its panics over
 loopback through `tcp_exchange_stream`; an idle read holding no buffer; a read waiting
 while the buffer ring is full and empty and served when a buffer comes back; a read
 canceled while it waits; close ending a receive in the kernel; the buffer ring's growth
 from its pool, what it gives back, a receive with no spare taking one, a read waiting on
 a dry pool, ids past one block; its refusals and its panic when destroyed with a lease
-out). Mutations: `tests/mutations.json`, each killed but
+out; bounded SEND length and scripted zero, negative and canceled completions on
+real ring/socket state). Mutations: `tests/mutations.json`, each killed but
 three whose `why` says why they survive (a cancel the kernel cuts short only under load;
 set_ttl's closed check, equivalent because the closed handle's EBADF maps to `closed`; a
 buffer returned between an empty ring and its ENOBUFS completion).

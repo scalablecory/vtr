@@ -15,6 +15,8 @@
 // two sends in flight on one socket may be reordered by the kernel. A write completes when
 // the kernel took all of its bytes into the socket. flush_and_shutdown_write shuts the
 // output down (shutdown(2), synchronous) once its bytes were taken; flush is none.
+// Large writes use signed-length chunks; partial completions advance within the write.
+// A zero-byte send completion fails the write and queued followers with io_failure.
 //
 // Operations that end outside a completion of their own (a read canceled while it waits
 // for a buffer, a queued write canceled, operations pending at close()) are ended from

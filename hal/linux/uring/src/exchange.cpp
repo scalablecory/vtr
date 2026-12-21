@@ -1,3 +1,4 @@
+#include "exchange_state.hpp"
 #include <vtr/uring/exchange.hpp>
 
 #include <cerrno>
@@ -8,31 +9,6 @@
 #include <unistd.h>
 
 namespace vtr::uring::detail {
-
-// One stream's state (exchange.hpp's header comment). Freed by maybe_free once the handle
-// is gone, nothing of it is in the kernel and no completion handler of it is running.
-struct exchange_state : buffer_waiter {
-  ring* owner = nullptr;            // the ring its operations go through
-  buffer_ring* bufs = nullptr;      // where its receives take buffers
-  int fd = -1;                      // the socket; -1 once closed
-  io::lease_read* reader = nullptr; // the outstanding read while it waits
-  vtr::lease queued;                // a received buffer no read has taken yet
-  io::write_list writes;            // pending writes in issue order; the front is sending
-  ring::table_type::slot* recv_slot = nullptr; // the receive in flight
-  ring::table_type::slot* send_slot = nullptr; // the front write's send in flight
-  ring::table_type::slot* kick_slot = nullptr; // the NOP in flight
-  std::uint64_t published_seen = 0; // the buffer ring's published count when recv was submitted
-  io::error read_failure{};         // a receive failed: reads after the queue end with it
-  io::error write_failure{};        // a send failed: the writes after it end with it
-  exchange_stats stats;
-  unsigned in_event = 0;      // completion handlers of this state running (nested)
-  bool eof = false;           // the peer's output ended after what is queued
-  bool read_canceled = false; // the outstanding read's cancel was asked for
-  bool closed = false;        // close_exchange ran: operations end with closed
-  bool write_shut = false;    // a shutdown write was issued: later writes end with closed
-  bool output_broken = false; // a write was canceled partway: later writes are aborted
-  bool handle_gone = false;   // release_exchange ran
-};
 
 namespace {
 
@@ -127,7 +103,7 @@ bool send_front(exchange_state& st, io::lent_write& w) noexcept {
     return false;
   const auto rest = w.bytes().subspan(w.taken);
   e->addr = reinterpret_cast<std::uint64_t>(rest.data());
-  e->len = static_cast<std::uint32_t>(rest.size());
+  e->len = exchange_send_length(rest.size());
   e->msg_flags = MSG_NOSIGNAL | MSG_WAITALL;
   ++st.stats.sends;
   return true;
@@ -239,15 +215,8 @@ void on_recv(void* ctx, std::int64_t res) noexcept {
 }
 
 void on_send(void* ctx, std::int64_t res) noexcept {
-  in_event(static_cast<exchange_state*>(ctx), [res](exchange_state& st) {
-    st.send_slot = nullptr;
-    VTR_ASSERT(!st.writes.empty());
-    if (res > 0)
-      st.writes.front().taken += static_cast<std::size_t>(res);
-    else if (res < 0 && res != -ECANCELED)
-      st.write_failure = from_errno(static_cast<int>(-res));
-    pump_writes(st);
-  });
+  in_event(static_cast<exchange_state*>(ctx),
+           [res](exchange_state& st) { complete_exchange_send(st, res); });
 }
 
 void on_kick(void* ctx, std::int64_t) noexcept {
@@ -280,6 +249,18 @@ void end_from_event(exchange_state& st) noexcept {
 }
 
 } // namespace
+
+void complete_exchange_send(exchange_state& st, std::int64_t result) noexcept {
+  st.send_slot = nullptr;
+  VTR_ASSERT(!st.writes.empty());
+  if (result > 0)
+    st.writes.front().taken += static_cast<std::size_t>(result);
+  else if (result == 0)
+    st.write_failure = io::error::io_failure;
+  else if (result != -ECANCELED)
+    st.write_failure = from_errno(static_cast<int>(-result));
+  pump_writes(st);
+}
 
 exchange_state* open_exchange(buffer_ring& buffers) {
   auto* st = new exchange_state;
