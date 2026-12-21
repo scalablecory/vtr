@@ -3,10 +3,10 @@
 // has a source too. Each scenario runs with fixed pools emptied by held leases and with
 // paged pools whose allocator refuses, for the request's buffer and for the response's. The
 // policy itself (deadlines, failures, each kind of handler) is tested over simulated
-// streams in libraries/net/http/tests.
+// streams in http_sources_test.cpp and http_sources_stream_test.cpp.
 #include <vtr/net/testing/sim_network.hpp>
 
-#include "../../libraries/net/http/examples/source_exchange_listener.hpp"
+#include "../examples/source_exchange_listener.hpp"
 #include <memory>
 #include <string>
 #include <vector>

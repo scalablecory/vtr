@@ -496,8 +496,8 @@ pooling or name resolution (the composition connects the stream).
   given back, a held pipelined response, detached requests, sources that fail (503, then
   the next connection served), and the panics; buffered, awaited and streaming handlers.
   `http_sources_refused_0` to `_5` (`tests/http_sources_refused.cpp`): a stream with part
-  of the capability does not compile. `tests/integration/http_sources_test.cpp`
-  (`http_sources_integration_test`, 7 cases): the same waits on the native stack and on
+  of the capability does not compile. `tests/http_sources_transport_test.cpp`
+  (`http_sources_transport_test`, 7 cases): the same waits on the native stack and on
   io_uring. `tests/freestanding/http_sources_probe.cpp` compiles the waiting server for the
   no-OS targets, 32-bit ones included; it is not run there. Mutations:
   `tests/mutations.json`; five survive by design: three repeated deadline checks that an

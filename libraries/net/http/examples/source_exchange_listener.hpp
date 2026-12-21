@@ -2,7 +2,7 @@
 // accepted socket is a uring::source_tcp_exchange_stream, which receives through a
 // selected_buffer_ring over a source, and `waitable_pool` puts a pool, the signal its
 // releases publish and its source together. Used by hello_exchange.cpp and
-// tests/integration/http_sources_test.cpp. Hosted only, single core.
+// tests/http_sources_transport_test.cpp. Hosted only, single core.
 #pragma once
 
 #include <utility>

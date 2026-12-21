@@ -7,6 +7,9 @@ vtr_library(NAME http KIND portable DEPS core allocators arena coro time async-i
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_sources_test SOURCES tests/http_sources_test.cpp
   tests/http_sources_stream_test.cpp DEPS http executor simulation)
+# The same waits on the native stack over the simulator and on io_uring sockets.
+vtr_test(NAME http_sources_transport_test SOURCES tests/http_sources_transport_test.cpp
+  DEPS http netstack executor simulation uring pools)
 # A stream with only part of the http_sources capability must not compile, failing with the
 # connection's own diagnostic (tests/http_sources_refused.cpp; cases 0, all of it, and 1,
 # none, must compile). The flags are the test's, in a response file.

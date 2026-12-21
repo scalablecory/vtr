@@ -58,7 +58,7 @@ No throughput or instruction count was measured for the selected server.
 All pass on linux-gcc, linux-clang and linux-asan:
 
 - `http_sources_test`, 43 cases over simulated streams;
-- `http_sources_integration_test`, 7 cases: recovery with two connections, one leaving,
+- `http_sources_transport_test`, 7 cases: recovery with two connections, one leaving,
   then reuse and a detached body; expiry; the server's stop; each on the native stack and
   on io_uring, with fixed pools and refusing paged ones, starved of request and of response
   buffers. A stalled send whose wait counts against its deadline is on the native stack

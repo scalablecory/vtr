@@ -2,7 +2,7 @@
 // it waits for, for how long, what ends the wait and what a source's failure does, with
 // buffered and awaited handlers. Over simulated streams with a virtual clock; the streaming
 // kind is in http_sources_stream_test.cpp, the native stack and io_uring in
-// tests/integration/http_sources_test.cpp.
+// http_sources_transport_test.cpp.
 #include "http_sources_fixture.hpp"
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
