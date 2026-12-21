@@ -176,10 +176,15 @@ machine. The steps are file 08's, "The I/O prototype".
         adjacent/native integration at the final off-main checkpoint:
         [report](reviews/2026-12-20-m5-prototype.md). This is review completion,
         not source adoption or a passing acceptance verdict.
-    - [ ] Resolve PRV-02's plausible ordinary SEND length/progress boundary on both
-          current main and the selected contract: use bounded actual-path helpers
-          for size_t-to-SQE chunks and zero progress; no giant-span execution is
-          needed. Incremental-stream proofs do not cover ordinary exchange.
+    - [x] Correct current-main PRV-02 ordinary SEND length/progress boundaries:
+          signed-length chunks, zero completion failing the current write and queued
+          followers, and adapter lease-width chunks retaining full logical progress
+          and final shutdown options. Bounded actual-path regressions, GCC/Clang/ASan,
+          shared suites and both complete component gates pass. See
+          [repair results](adhoc/m5-exchange-bounds-results.md) for proof provenance,
+          selected costs and the distinction from large-payload execution.
+      - [ ] Carry equivalent SEND/adapter chunk and zero-progress corrections into
+        any off-main source selected at the contract verdict; sources remain frozen.
 - [ ] A TLS record adapter over it, using phase 10's record code.
 - [ ] Parts counting in `buffer_pool` and `lease::split_front`, benchmarked against
       `basic_slice` and `std::shared_ptr`.
