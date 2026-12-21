@@ -15,6 +15,11 @@ vtr_registry_list(VTR_NATIVE_COMPONENTS components native)
 add_library(vtr_notifying_pool_probe OBJECT tests/freestanding/notifying_pool_probe.cpp)
 set_target_properties(vtr_notifying_pool_probe PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_link_libraries(vtr_notifying_pool_probe PRIVATE vtr_pools vtr_async_io vtr_warnings vtr_profile)
+# The HTTP server over buffer sources, compiled and measured the same way.
+add_library(vtr_http_sources_probe OBJECT tests/freestanding/http_sources_probe.cpp)
+set_target_properties(vtr_http_sources_probe PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_link_libraries(vtr_http_sources_probe PRIVATE vtr_http vtr_executor vtr_pools vtr_async_io
+  vtr_warnings vtr_profile)
 
 if(VTR_FREESTANDING)
   # A toolchain may name a profile of its own (aarch64-kernel); else the processor's.

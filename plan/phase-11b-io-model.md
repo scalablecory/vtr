@@ -265,6 +265,23 @@ stands (the owner, 2026-12-17).
         complete uring gate pass. No additional inactive allocated cost: headline
         sections/symbol bytes unchanged; Clang HTTP unwind shrinks four bytes with
         two zero-size label renames. [Proof and costs](adhoc/m5-native-capacity-cost.md).
+      - [x] The HTTP server waits for its request and response buffers when its stream
+        carries their sources (decision 0122): `serve_sources`, with `http_hello_exchange`
+        as its Linux root. Recovery, deadlines, stop, detached bodies and reuse pass over
+        simulated streams, the native stack and io_uring, with fixed and refusing paged
+        pools; pulling and mixed handlers, a held pipelined response's own time, the 503
+        over the connection limit and bytes accepted at the deadline over simulated and
+        scripted streams. The ordinary server's symbols and frames are unchanged.
+        [Costs and tests](adhoc/m5-http-source-cost.md).
+      - [ ] A mixed handler's held awaited response is dropped when the streamed request
+        after it calls `abort()` before anything went out, on the ordinary server as on a
+        waiting one (reproduced on the ordinary one: 0 bytes reply, `batched` 1); the
+        comment in `connection::finish` says nothing is held there. The same end is
+        possible, by reading, when the next request's head finds the arena's memory gone
+        and the response pool is empty: `send_error` then has no buffer and sends nothing.
+      - [ ] Bind sources in the web application, its hosts and the images, which still
+        refuse at once. Nothing runs the waiting server on a no-OS target yet (it is
+        compiled for them), and its throughput is not measured.
     - [ ] Design and implement independent mutable receive parts across required sources,
       preserving strict zero inactive cost for plain leases. Reject only the tested
       representation; immutable local_slice and borrowed WRITE spans do not satisfy it.

@@ -4,7 +4,7 @@
 - Date: 2026-12-21
 - Phase: 11b
 - Governs: `libraries/core/pools/`, `libraries/io/async-io/`,
-  `libraries/io/simulation/`, `libraries/net/netstack/`, `hal/linux/uring/`,
+  `libraries/io/simulation/`, `libraries/net/netstack/`, `libraries/net/http/`, `hal/linux/uring/`,
   `tests/freestanding/`, `CMakeLists.txt`
 
 ## Context
