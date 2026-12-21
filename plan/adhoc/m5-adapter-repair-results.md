@@ -90,6 +90,8 @@ Retained 0-73 are the exact 74 entries from the checked main/reader-append closi
 `e8c7d0de`). Current filters resolve only into unchanged async_io_test,
 legacy, packet and stream test source units. Ninja's consumed project dependency closure
 contains 50 files, every byte equal to base; all 74 entry objects equal their base objects.
+The lead also verified all 50 inputs and all 74 entry objects directly against historical
+`e8c7d0de`, with zero differences, establishing the historical-to-current source path.
 The actual normalized GCC compile commands and each file's SHA256 are captured in
 `/tmp/vtr-m5-adapter-fixes-cost/retained-closure.json`
 (SHA256 `54daf72e8863a6d032a0a3a8a0c27f23d9e4d853c31bcabf582907d57aa23111`).
