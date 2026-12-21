@@ -172,7 +172,9 @@ more each. Example: `examples/coro_example.cpp`.
   linux-clang (their `preset`).
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor)
   runs the same on the in-tree runtime on all five no-OS presets, with the pool's slot
-  counts; two more images end in the detached-task panic and the pool's exhaustion.
+  counts; two more images end in the detached-task panic and the pool's exhaustion. Each
+  links throw-trace's capture, and the chain case prints its exception's awaited frames
+  (decision 0107 item 3), checked in the image and named offline from the ELF.
   Mutations: `tests/mutations.json`.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 

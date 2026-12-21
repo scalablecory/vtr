@@ -7,5 +7,6 @@
  {"file": "tools/symbolize/symbolize.py", "why": "the file and line are left out of a frame", "from": "        where = '%s at %s:%d' % (function, shorten(path), line) if path else function", "to": "        where = function", "cmd": "python3 -m unittest -q tools/tests/test_symbolize.py"},
  {"file": "tools/symbolize/symbolize.py", "why": "__image_start is not read, so the first loaded byte stands in for it", "from": "            if data[strtab + name:strtab + name + 14] == b'__image_start\\0':", "to": "            if False:", "cmd": "python3 -m unittest -q tools/tests/test_symbolize.py"},
  {"file": "tools/symbolize/symbolize.py", "why": "the build id note is not found", "from": "            if kind == NT_GNU_BUILD_ID and data[at + 12:at + 12 + namesz] == b'GNU\\0':", "to": "            if False:", "cmd": "python3 -m unittest -q tools/tests/test_symbolize.py"},
- {"file": "tools/symbolize/symbolize.py", "why": "log files are not read: only stdin", "from": "    elif logs:", "to": "    elif False:", "cmd": "python3 -m unittest -q tools/tests/test_symbolize.py"}
+ {"file": "tools/symbolize/symbolize.py", "why": "log files are not read: only stdin", "from": "    elif logs:", "to": "    elif False:", "cmd": "python3 -m unittest -q tools/tests/test_symbolize.py"},
+ {"file": "tools/symbolize/symbolize.py", "from": "        if AWAITED not in line:", "to": "        if True:", "cmd": "python3 -m unittest -q tools/tests/test_symbolize.py", "why": "an awaited frame is looked up one byte back, as a return address: it names the function before the coroutine's"}
 ]

@@ -6,7 +6,9 @@
 // Cases:
 // - chain: a throw at the bottom of eight awaits is caught at the top; every frame's
 //   locals were destroyed; while it propagates, the pool holds two slots (the exception
-//   and the dependent record of the rethrow), however deep the chain;
+//   and the dependent record of the rethrow), however deep the chain; the exception's
+//   trace record (throw-trace's capture, decision 0107 item 3) holds the chain of
+//   coroutines it left, printed as frame lines tools/symbolize/symbolize.py names;
 // - when_all: two children throw, the parent resumes after both and catches the first;
 // - scope: a task_scope's child throws, a sibling sleeping on the scope's token ends
 //   canceled at once, one without it runs on, and join rethrows the first exception
@@ -21,9 +23,12 @@
 // panic, printing its first line: 1, a spawned task's escaping exception (the panic names
 // the task and the type); 2, a third task holding an exception_ptr while a fourth
 // propagates (five slots: the pool's exhaustion).
+#include <coroutine>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 
+#include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
@@ -32,9 +37,19 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/platform/platform.hpp>
+#include <vtr/throw_trace/trace.hpp>
 
 #ifndef VTR_CORO_EXCEPTIONS_FATAL
 #define VTR_CORO_EXCEPTIONS_FATAL 0
+#endif
+
+// A VM image (uefi-common's runtime) prints its image line before the frames.
+#ifndef VTR_CORO_EXCEPTIONS_IMAGE_LINE
+#define VTR_CORO_EXCEPTIONS_IMAGE_LINE 0
+#endif
+#if VTR_CORO_EXCEPTIONS_IMAGE_LINE
+// uefi-common's runtime: "build ID at 0xSTART" (not terminated); the length written.
+extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;
 #endif
 
 namespace {
@@ -67,7 +82,9 @@ struct env {
   vtr::exec::executor ex{vtr::time::clock_ref(clock)};
 };
 
-struct boom {
+// A std::exception, so throw_trace::find gives a caught one's record.
+struct boom : std::exception {
+  explicit boom(int c) noexcept : code(c) {}
   int code;
 };
 
@@ -90,20 +107,75 @@ task<int> chain(int depth) {
   co_return below + 1;
 }
 
-task<void> chain_top(int* caught) {
+// Writes the function naming the awaiting coroutine's frame (what the trace's walk reads
+// there) to `*out`, without suspending it.
+struct own_frame {
+  std::uintptr_t* out;
+  bool await_ready() noexcept { return false; }
+  bool await_suspend(std::coroutine_handle<> self) noexcept {
+    *out = vtr::frame_function(self.address());
+    return false;
+  }
+  void await_resume() noexcept {}
+};
+
+// What chain_top saw: the code it caught, its own frame's function and the exception's
+// trace record.
+struct chain_seen {
+  int caught = 0;
+  std::uintptr_t top = 0;
+  bool recorded = false;
+  vtr::throw_trace::record found{};
+};
+
+task<void> chain_top(chain_seen* seen) {
+  co_await own_frame{&seen->top};
   try {
     (void)co_await chain(8);
   } catch (const boom& e) {
-    *caught = e.code;
+    seen->caught = e.code;
+    if (const auto r = vtr::throw_trace::find(e)) {
+      seen->found = *r;
+      seen->recorded = true;
+    }
   }
 }
 
+// Prints the record's awaited part, the chain the exception left: chain's nine frames,
+// chain_top, then the detached starter. The first eight are one function; the ninth is
+// chain too, but Clang elides it into chain_top's frame, which names it by another clone
+// (decision 0107 item 2). Each frame line is marked `(awaited)` for
+// tools/symbolize/symbolize.py, after the image line that places a relocated image's
+// addresses.
+bool prints_chain(const chain_seen& seen) {
+  const vtr::throw_trace::record& r = seen.found;
+  bool ok = seen.recorded && r.awaited == 11 && !r.awaited_truncated && r.awaiters[0] != 0 &&
+            r.awaiters[8] != 0 && r.awaiters[8] != seen.top && r.awaiters[9] == seen.top &&
+            r.awaiters[10] != seen.top && r.awaiters[10] != r.awaiters[0];
+  for (std::size_t i = 1; i < 8; ++i)
+    ok = ok && r.awaiters[i] == r.awaiters[0];
+#if VTR_CORO_EXCEPTIONS_IMAGE_LINE
+  char image[96];
+  const std::size_t length = vtr_image_line(image, sizeof image - 1);
+  image[length] = '\0';
+  vtr::platform::print("image: %s\n", image);
+#endif
+  vtr::platform::print("coro chain trace %s: %u awaited frames, chain's nine, chain_top, its "
+                       "starter\n",
+                       ok ? "ok" : "FAILED", static_cast<unsigned>(r.awaited));
+  for (std::uint8_t i = 0; i < r.awaited; ++i)
+    vtr::platform::print("  #%u 0x%lx (awaited)\n", static_cast<unsigned>(i),
+                         static_cast<unsigned long>(r.awaiters[i]));
+  return ok;
+}
+
 bool chain_case() {
-  int caught = 0;
-  vtr::start_detached(chain_top(&caught));
-  const bool ok = caught == 42 && frames_unwound == 9 && peak_in_flight == 2 && pool_in_use() == 0;
+  chain_seen seen;
+  vtr::start_detached(chain_top(&seen));
+  bool ok = seen.caught == 42 && frames_unwound == 9 && peak_in_flight == 2 && pool_in_use() == 0;
   vtr::platform::print("coro chain %s: caught %d, frames %d, peak slots %d\n", ok ? "ok" : "FAILED",
-                       caught, frames_unwound, static_cast<int>(peak_in_flight));
+                       seen.caught, frames_unwound, static_cast<int>(peak_in_flight));
+  ok = prints_chain(seen) && ok;
   return ok;
 }
 

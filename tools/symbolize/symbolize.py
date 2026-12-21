@@ -9,7 +9,8 @@ through llvm-symbolizer-20.
 A frame line is `#N 0xADDRESS ...` anywhere on a line (a page's `  #0 0x... fail()+0x1c`,
 a panic's `  #3 0x...`, QEMU's timestamped serial lines). Each address is a return
 address (a page's, a panic's and the throw capture's frames all are), looked up one byte
-back, at the call. An `image: build ID at 0xSTART` line before the frames (the
+back, at the call, except on a line marked `(awaited)`: a coroutine's destroy function,
+looked up at its start. An `image: build ID at 0xSTART` line before the frames (the
 panic's, the page's) says where the image was loaded and which build it is: the addresses
 are moved from START to the ELF's `__image_start` (its first loaded byte when it has no
 such symbol), and a build id that is not the ELF's is refused (exit 2), since the names
@@ -34,6 +35,9 @@ import sys
 
 SYMBOLIZER = '/usr/bin/llvm-symbolizer-20'
 FRAME = re.compile(r'#(\d+) 0x([0-9a-fA-F]+)')
+# Marks an awaited frame (a page's or an image's): a coroutine's destroy function, whose
+# start is the address (libraries/net/web/src/error_page.cpp prints it).
+AWAITED = '(awaited)'
 IMAGE = re.compile(r'image: build ([0-9a-f]+|-) at 0x([0-9a-fA-F]+)')
 NT_GNU_BUILD_ID = 3
 PT_LOAD = 1
@@ -162,7 +166,9 @@ def symbolize(text, elf_path):
         address = int(frame.group(2), 16)
         if base is not None:
             address = address - base + image_start
-        wanted.append((i, address - 1 if address else address))
+        if AWAITED not in line:
+            address = address - 1 if address else address
+        wanted.append((i, address))
     names = lookup(elf_path, sorted({a for _, a in wanted}))
     for i, address in wanted:
         lines[i] = '%s    %s' % (lines[i], describe(names.get(address, [])))

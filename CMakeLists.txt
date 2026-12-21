@@ -211,13 +211,32 @@ if(VTR_FREESTANDING)
     # a chain of awaits, when_all, a task_scope with a throwing child, exec::when_all with a
     # cancel source, exception_ptrs held
     # across a suspension, cancellation as a value; two more images end in their panics
-    # (a spawned task's escaping exception, and the exception pool's exhaustion).
+    # (a spawned task's escaping exception, and the exception pool's exhaustion). Each links
+    # throw-trace's capture: the chain case prints its exception's awaited frames (decision
+    # 0107 item 3), which the offline symbolizer names from the ELF.
     set(coro_ex_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/coro_exceptions.cpp)
+    # A VM image (uefi-common's runtime) prints the image line that places its frames; a
+    # microcontroller runs its ELF where it was linked.
+    set(coro_ex_image_line 1)
+    if(VTR_MCU_IMAGES)
+      set(coro_ex_image_line 0)
+    endif()
     vtr_image(NAME coro_exceptions SOURCES ${coro_ex_source}
-      DEPS ${VTR_PLATFORM} unwind cxxabi coro executor)
+      DEPS ${VTR_PLATFORM} unwind cxxabi coro executor throw-trace)
+    target_link_libraries(coro_exceptions PRIVATE vtr::throw-trace-capture)
+    target_compile_definitions(coro_exceptions PRIVATE
+      VTR_CORO_EXCEPTIONS_IMAGE_LINE=${coro_ex_image_line})
+    # Each awaited frame by its coroutine (the parameters DWARF gives a destroy function
+    # differ by target).
+    set(coro_chain_names
+      "#0 0x[0-9a-f]+ \\(awaited\\) +\\(anonymous namespace\\)::chain\\("
+      "#8 0x[0-9a-f]+ \\(awaited\\) +\\(anonymous namespace\\)::chain\\("
+      "#9 0x[0-9a-f]+ \\(awaited\\) +\\(anonymous namespace\\)::chain_top\\("
+      "#10 0x[0-9a-f]+ \\(awaited\\) +vtr::detail::run_detached\\(")
     vtr_qemu_test(NAME coro_exceptions_qemu IMAGE coro_exceptions TIMEOUT 60
-      EXPECT "coro chain ok" "coro when_all ok" "coro scope ok" "coro join ok" "coro held ok"
-             "coro cancel ok" "coro exceptions ok")
+      EXPECT "coro chain ok" "coro chain trace ok: 11 awaited frames" "coro when_all ok"
+             "coro scope ok" "coro join ok" "coro held ok" "coro cancel ok" "coro exceptions ok"
+      SYMBOLIZED ${coro_chain_names})
     set_property(TEST coro_exceptions_qemu APPEND PROPERTY LABELS "build-target:coro_exceptions")
     foreach(fatal IN ITEMS
         "detached|1|exception escaped the detached task image_worker \\("
@@ -227,9 +246,10 @@ if(VTR_FREESTANDING)
       list(GET parts 1 number)
       list(GET parts 2 message)
       vtr_image(NAME coro_exceptions_${name} SOURCES ${coro_ex_source}
-        DEPS ${VTR_PLATFORM} unwind cxxabi coro executor)
+        DEPS ${VTR_PLATFORM} unwind cxxabi coro executor throw-trace)
+      target_link_libraries(coro_exceptions_${name} PRIVATE vtr::throw-trace-capture)
       target_compile_definitions(coro_exceptions_${name} PRIVATE
-        VTR_CORO_EXCEPTIONS_FATAL=${number})
+        VTR_CORO_EXCEPTIONS_FATAL=${number} VTR_CORO_EXCEPTIONS_IMAGE_LINE=${coro_ex_image_line})
       # On the VM images the panic prints the image line and its frames, which the
       # offline symbolizer names from the ELF (decision 0107 item 10).
       set(panic_names "")
