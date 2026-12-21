@@ -286,6 +286,11 @@ stands (the owner, 2026-12-17).
           without `finish()` gets no response (the status is found in the server's own
           `finish()`, after the 500's place in `stream_request`): the connection closes
           with nothing sent. Found by reading; not tested.
+        - [ ] The fix's code, against 1061b42c (`footprint.py diff --symbols`):
+          `hello_web` +136 symbol bytes on kvm-x86_64 (.text +96; the `.efi` +512 bytes),
+          +160 on qemu-aarch64 (.text +0), +186 on linux-gcc (.text +128), in
+          `stream_request`, `send_error` and `one_request`; `hello_minimal` -67 on
+          kvm-x86_64 (.text -80) and +48 on qemu-aarch64 (.text +0).
       - [x] An application asks its web host to wait for HTTP buffers: `web::buffer_waits`,
         off by default, on the Linux, UEFI and simulated hosts, for HTTP/1.1 over TCP and
         TLS (decision 0123). `web_app_linux` and `web_app_linux_tls` select it. Recovery
