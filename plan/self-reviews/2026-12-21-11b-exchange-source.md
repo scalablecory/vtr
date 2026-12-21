@@ -184,3 +184,17 @@ No new permission flow, broad audit or cleanup exception is recommended.
 
 These are recommendations for the lead to file once in canonical homes. This review
 does not implement them or rerun runtime validation. No jobs are running.
+
+## Lead filing
+
+2026-12-21: refined the existing worker transition-table instruction and test rules
+for admission, terminal readiness/resumption and native storage accounting. Existing
+independent lifetime observations, bounded-mutant and no-unwind panic rules already
+cover the other oracle lessons; no duplicate rules added. Extended the canonical
+footprint capture, standalone expansion and aggregate gate-timing requests with the
+actual observations, and filed the unclassified-DWARF diagnostic in plan/tools.md.
+Filed ordinary backend.make ownership failure in plan/upkeep.md with its separate
+fault/cost proof requirement. Native capacity publication already has an open M5
+phase11b child and is the next worker unit; production HTTP roots remain open.
+Paired sim mechanics already identify each other and have joint coverage, so no
+speculative neutral extraction was added. No runtime or milestone claim changed.

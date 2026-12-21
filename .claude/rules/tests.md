@@ -44,6 +44,9 @@ to 4). This file is how tests are written here.
 - Callback contexts stay alive until fixture cleanup has drained pending events,
   including timeout and assertion unwind paths. Own them in the fixture or an owner
   whose lifetime includes that cleanup.
+- Check terminal readiness and coroutine resumption separately: immediate completion
+  need not resume a waiter inline. Account source-free, reader-held and native
+  registration-held storage at their respective release boundaries before cleanup.
 - One behaviour per `TEST_CASE`, named for it as a sentence, so a matrix row can cite it
   and a failure says what broke. No review ids, phases or dates in names (ratcheted:
   `history`).

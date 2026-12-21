@@ -109,6 +109,15 @@ Placed by Claude under the delegation, 2026-12-11.
 
 ## Code structure
 
+From the selected exchange-source self-review (2026-12-21):
+
+- [ ] Guard newly allocated objects through ownership-vector admission in ordinary
+  `io_backend::make` (`libraries/io/simulation/include/vtr/sim/backend.hpp`). Its raw
+  `new` followed by `owned_.emplace_back` loses the object if vector growth throws.
+  Selected `make_selected` already guards this boundary; ordinary `make` is unchanged.
+  Add an independent destruction/fault oracle and preserve ordinary consumer costs
+  when repairing the shared ownership helper.
+
 From the selected source-wait self-review (2026-12-21):
 
 - [ ] Keep the checked fixed-storage setup/release in

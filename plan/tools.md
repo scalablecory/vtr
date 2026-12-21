@@ -11,6 +11,12 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the selected exchange-source self-review (2026-12-21): diagnose detected
+  but unclassified coroutine DWARF names in `frames.py list`. GCC selected simulated
+  observer frames were omitted by name handling; raw DWARF retained four exact
+  names/offsets with byte size 0xa8. An empty filtered result must distinguish no
+  matching frames from unclassified names, retaining the raw evidence for inspection.
+
 - [ ] From the upkeep after TAP audit (2026-12-21): correct `adhoc.py list`'s
   worktree field against Git's worktree registry. At main3040b62d it reported no
   worktree for active `vtune-profile`, while `git worktree list --porcelain` showed
@@ -49,6 +55,10 @@ spaces). Ticked items stay as the record.
   The selected source-wait review (2026-12-21) repeats this request: temporary raw
   baselines were deleted despite `--workdir`, requiring a separate assigned capture
   tree for both plain fixed and plain paged consumers on GCC and Clang.
+  The selected exchange-source review (2026-12-21) extends this request: an optional
+  complete allocated-section size-map comparison and raw defined-symbol equality
+  summary for the same BASE/CURRENT ELF pair. All four default pairs matched
+  (32 GCC sections, 29 Clang); retain exact base/target/preset/selected policy inputs.
   Extend this command rather than introducing a separate capture.py command.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by TCP metadata,
   native HTTP continuation, counted-parts, adjacent receive and native TCP close
@@ -138,6 +148,10 @@ spaces). Ticked items stay as the record.
   275/277/275 steps on GCC/Clang/ASan (49.7/85.4/119.3 s); standalone build/tests
   took 119.3/10.0 s. These are observed steps and stage times, not cache-hit counts
   or a claim that every step compiled cold. Preview test-dependency expansion too.
+  Selected exchange sources (2026-12-21) repeat it: ASan async component-all selected
+  285 steps/105.0s; forced standalone builds for async/uring/simulation took
+  118.6/124.9/119.7s, plus 10.1/14.7/10.3s tests. These are observed build steps,
+  not cold compile counts; the combined gate took 737.79s.
 - [ ] From the native TCP close self-review (2026-12-20): extend check.py's existing
   keep_failed retention to failed configure/build logs. Keep timestamped copies with
   preset/target identity before a later build overwrites the standard log, and link
@@ -156,6 +170,9 @@ spaces). Ticked items stay as the record.
   Selected source waits (2026-12-21) repeat it: the complete gate's log-write interval
   was 590.15 s, with owning exit zero; no independent stopwatch was captured.
   Launch captured Python progress unbuffered and persist monotonic aggregate timing.
+  Selected exchange sources (2026-12-21) retained direct stopwatch 737.79s and actual
+  owning exit zero for the combined three-component gate. Preserve this aggregate
+  separately from per-stage passes and the under-five-minute inner-tier objective.
 - [ ] From the counted-parts self-review (2026-12-20), repeated by adjacent receive
   and moved up: label lock/collect limits as maximum admission load; distinguish
   admission, sampled range and release load. Counted-parts admitted below 1.0 then
