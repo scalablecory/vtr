@@ -257,10 +257,14 @@ stands (the owner, 2026-12-17).
         data-drop/reuse proof on GCC/Clang/ASan. Strict default allocated/symbol cost
         remains zero; all three changed component gates pass. This selects typed
         fixture callers, not production HTTP/application roots. [Evidence and costs](adhoc/m5-exchange-source-cost.md).
-      - [ ] Bind native operation-slot/SQE availability to queued selected recovery at
-        composition roots, without idle source polling. The bounded real NOP-saturation
-        proof currently requires explicit notify_recovery after native capacity returns;
-        ordinary CQEs alone do not publish source recovery.
+      - [x] Bind native operation-slot/SQE availability to selected blocking-source
+        observation without idle source polling (decision 0121). Actual TCP/NOP
+        slot/SQE pressure, both buffer/capacity orderings, active progress, cancel/close,
+        two waiters through exec::run(binding), idle entry, unrelated CQEs and custom
+        native waiters pass GCC/Clang/ASan. Eight focused mutation proofs and the
+        complete uring gate pass. No additional inactive allocated cost: headline
+        sections/symbol bytes unchanged; Clang HTTP unwind shrinks four bytes with
+        two zero-size label renames. [Proof and costs](adhoc/m5-native-capacity-cost.md).
     - [ ] Design and implement independent mutable receive parts across required sources,
       preserving strict zero inactive cost for plain leases. Reject only the tested
       representation; immutable local_slice and borrowed WRITE spans do not satisfy it.

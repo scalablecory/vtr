@@ -1,7 +1,9 @@
 # Selected native capacity progress
 
-Implementation checkpoint: 2391d352, codex/m5-native-capacity, based on
-2143f9b9b33f979c2d0ff4bba54ac02cc6237efc. Validation remains in progress.
+Source/proof checkpoint: c49181eb, codex/m5-native-capacity, based on
+2143f9b9b33f979c2d0ff4bba54ac02cc6237efc. Component validation is complete;
+the lead completed generated PLAN.md metadata and plan write/check/left successfully
+before the final documentation commit. History and milestones remain unchanged.
 This continues the exchange-source unit without rewriting its historical proof.
 Production HTTP/application source roots remain the next separate M5 unit.
 
@@ -58,24 +60,40 @@ this is eight unique kills, not nine. Index70 retains its linux-asan preset.
 The custom-waiter snapshot oracle has a five-second alarm. Source restoration was
 verified after both runs. Raw captures are
 /tmp/vtr-m5-native-capacity-{focused,poll-reproof}.{log,time}.
-Complete uring gate: pending.
+Complete uring gate passes, actual exit0/direct183.25s. It includes tidy17 translation
+units9.2s, deps108.2s, nine registered tests each on GCC/Clang/ASan, release4.8s
+and five freestanding link probes (KVM, AArch64, AArch64 kernel, Cortex-M, RISC-V32).
+Those probes do not instantiate a native io_uring backend on 32-bit targets.
+Standalone packaging is skipped because no consumed CMake file changed. Formatting
+rewrote zero files. Raw capture: /tmp/vtr-m5-native-capacity-gate.{log,time}.
+The ordinary HTTP exchange interop and pipeline interop both pass, actual exit0,
+direct3.79s; /tmp/vtr-m5-native-capacity-http-interop.{log,time}.
 
 ## Cost and retained proof
 
 First GCC default HTTP/simulation witnesses have zero allocated text/rodata/data/bss
 and defined-symbol deltas against the exact assigned build-only baseline. Clang
-simulation matches. First Clang HTTP has zero section/symbol-byte deltas but eight
+simulation matches. First Clang HTTP has zero headline text/rodata/data/bss and
+symbol-byte deltas but eight
 zero-sized GCC_except_tableN name/count changes (410 versus409 names), not raw name
 equality. The selected helper was moved after original definitions to preserve
-compiler numbering; final Clang HTTP still has four zero-sized exception-table
-label name/count changes (22 to23 and26 to27), 410 names on both sides. The
+compiler numbering; final Clang HTTP still has two zero-sized exception-table
+label renames (22 to23 and26 to27), four diff rows and 410 names on both sides. The
 --symbols --same comparison exits1 for that pair; the other three pairs exit0.
 Final full allocated-section maps match for both GCC consumers (32 sections each)
 and Clang simulation (29 sections). Clang HTTP has 29 sections and .eh_frame
 16156 to16152 bytes (-4); every other allocated-section size matches. Defined
 nm output excluding GCC_except_table labels matches exactly in name, size and
 address for all four pairs. This is not whole-ELF or raw-symbol-name equality.
-Lead disposition of the unwind-size difference is pending. No speed claim is made.
+On 2026-12-21 the lead accepted this bounded result as no additional inactive
+allocated cost: no positive allocated-section delta, zero headline/symbol-byte
+growth, and four fewer unwind bytes. This is a concrete metric disposition under
+the active M5 delegation, not literal section-map or raw-name equality. The lead
+independently compared all four raw pairs and Clang HTTP decoded unwinding:
+the entire decoded outputs match (297 FDEs, two CIEs), preserving CIE/FDE header
+semantics and normalizing only leading entry offset/length/id prefixes and the
+zero-terminator offset (3f18 to3f14). This is not raw-byte equality. No unwind coverage gap was
+found. No further placement experiment or speed claim is made.
 
 Final paired ELFs, CMakeCache.txt and compile_commands.json are retained at
 /tmp/vtr-m5-native-capacity-artifacts/{base,final}-{gcc,clang}. Raw section/nm
@@ -99,3 +117,19 @@ layout-{gcc,clang}.log retain actual restored selected ELF observations.
 Baseline operations were only normal named configure/build, without source edits,
 commits or cleanup. Native io_uring has no supported 32-bit freestanding backend;
 no 32-bit native execution or QEMU claim is made.
+
+## Closure and remaining work
+
+The native-capacity sub-item is complete; the owning source-root migration parent
+remains open for production HTTP/application bindings. Initial ordinary admission
+no_buffer_space is explicitly outside this bounded previously-starved-operation
+repair. Independent mutable parts and reader growth remain separate open items.
+No third-party or frozen prototype code was copied. Selected recovery reuses the
+ordinary exchange retry/NOP/terminal ownership engine; no ordinary fields changed.
+
+No shared indexes/registry or upkeep items changed. Decision0121 was extended;
+no decision0122 was needed. Metadata/index/spec/source/size checks were run; the
+gate includes deps/release. Outer, last-line, QEMU execution, benchmark performance
+batches and worker push were not run. Main remained at the exact assigned base,
+so no intervening main merge or additional validation closure was introduced.
+The scratch plan is removed at closeout. Artifacts and unrelated trees were retained.
