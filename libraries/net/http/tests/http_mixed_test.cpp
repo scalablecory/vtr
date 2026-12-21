@@ -1,11 +1,13 @@
 // The per-request handler kind (mixed_handler, decision 0117 item 1): a handler that is
 // awaited and also streams is asked `streams(head)` per request, and the requests it claims
 // take the streaming path; its streamed request's response_stream::stop() is requested
-// when the peer closes or resets while the handler streams (item 6). Over simulated
-// streams with a virtual clock.
+// when the peer closes or resets while the handler streams (item 6); an awaited response
+// held for a streamed request (decision 0052) goes out although that request sends nothing.
+// Over simulated streams with a virtual clock.
 #include "http_fixture.hpp"
 #include <coroutine>
 #include <string>
+#include <vector>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -46,6 +48,12 @@ struct mixed {
       (void)co_await out.write(std::string_view("streamed"));
       co_return;
     }
+    if (head.target.starts_with("/s/abort")) { // gives up before anything went out
+      if (head.target == "/s/abort-buffered")
+        (void)co_await out.write(std::string_view("dropped"));
+      out.abort();
+      co_return;
+    }
     (void)co_await out.write(std::string_view("a"));
     (void)co_await out.flush();
     const auto slept = co_await ex->sleep_for(seconds(60), out.stop());
@@ -76,6 +84,47 @@ TEST_CASE("http: a mixed handler is asked per request which kind serves it") {
   CHECK(a != std::string::npos && s != std::string::npos && c != std::string::npos);
   CHECK(a < s && s < c);
   CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 3u);
+}
+
+TEST_CASE("http: a held awaited response goes out before the close of a streamed request "
+          "that aborts with nothing sent") {
+  // /a's response is held for the pipelined /s/abort... (decision 0052), whose handler gives
+  // up before its head went out: /a is still answered, then the connection closes with no
+  // response to the aborted request.
+  for (const char* target : {"/s/abort", "/s/abort-buffered"}) {
+    mfixture f;
+    std::string reply;
+    REQUIRE(f.run(exchange(f,
+                           "GET /a HTTP/1.1\r\nHost: a\r\n\r\nGET " + std::string(target) +
+                               " HTTP/1.1\r\nHost: a\r\n\r\nGET /c HTTP/1.1\r\nHost: a\r\n\r\n",
+                           &reply)));
+    CHECK_EQ(f.stats.batched, 1u);
+    CHECK_EQ(f.h.streamed_calls, 1);
+    CHECK_EQ(f.h.awaited_calls, 1); // /c is not served
+    CHECK_EQ(count(reply, "HTTP/1.1 "), 1u);
+    CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+    CHECK(reply.ends_with("awaited /a"));
+  }
+}
+
+TEST_CASE("http: a held awaited response goes out before the close of a streamed request "
+          "that finds no response buffer") {
+  // The held response has the last response buffer: the streamed request behind it gets
+  // none, so its response fails before its head; the held one still goes, then the close.
+  mfixture f;
+  std::vector<lease> taken; // every response buffer but one
+  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
+    taken.push_back(std::move(l));
+  REQUIRE(taken.size() == 8u);
+  taken.pop_back();
+  std::string reply;
+  REQUIRE(f.run(exchange(
+      f, "GET /a HTTP/1.1\r\nHost: a\r\n\r\nGET /s/now HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK_EQ(f.stats.batched, 1u);
+  CHECK_EQ(f.h.streamed_calls, 1);
+  CHECK_EQ(count(reply, "HTTP/1.1 "), 1u);
+  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(reply.ends_with("awaited /a"));
 }
 
 TEST_CASE("http: a mixed handler's streamed request stops when its peer half-closes") {

@@ -25,6 +25,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: `examples/hello_exchange.cpp` waits for its buffers, over a selected receive
   ring (`examples/source_exchange_listener.hpp`).
 
+- Fixed: a pipelined response held for the next request (decision 0052) was dropped when
+  that request ended with nothing of its own sent: a mixed handler's streamed response
+  that called `abort()`, or found no response buffer, before its head; a head the arena's
+  memory refused while the response pool was empty (its 503 had no buffer). The client
+  got no reply at all. The held response now goes out before the close, and that 503
+  goes out behind it in the connection buffer.
 - Fixed: detach documentation distinguishes the retained body buffer from request-head
   storage in the request arena; retaining the body does not retain that arena.
 
