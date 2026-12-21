@@ -264,7 +264,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   metadata handoff, including documents-only dispositions. Finish with
   `tools/indexes.py check` for all indexes.
 - Don't edit `PLAN.md`, `plan/history.md` or `plan/milestones.md` (the lead does), unless
-  the item names one as its work; say so in your report.
+  the item names one as its work; say so in your report. `PLAN.md`'s generated section is
+  the exception: `tools/plan.py write` regenerates it with each phase-file commit
+  (`.claude/rules/plan.md`), unless the brief reserves it for the lead.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
   add one.

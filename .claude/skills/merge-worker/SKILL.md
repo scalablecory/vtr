@@ -323,6 +323,14 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   join or report) runs the web-app twin's fault matrix after the merge:
   `tools/check.py test m1_sim -p linux-gcc` (seconds). Its rows run fixed seeds through
   seeded loss, so one more packet moves every later drop.
+- **The pushed commit's GitHub run**, once it ends (`gh run list --branch main`,
+  `gh run view ID --log-failed`): compare its failed tests with the previous push's. A
+  failure the plan does not already record is fixed before the next worker starts; a run
+  that was red before does not excuse a new one. Read a local run's own `rc=`, not the
+  status of a command chained after it.
+- A change to a stream or transport's completion behaviour (how many bytes a read returns,
+  when a wait ends) runs the application twins too (`hello_web_twin`, `m1_sim`): the
+  component's gate does not build them.
 - `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh
   status outer` before calling a feature done.
 - **The hello-web showcase and the root README's teaser** (the owner, 2026-12-15): after a

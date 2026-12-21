@@ -66,6 +66,12 @@ to 4). This file is how tests are written here.
 - For every resource, a case with it exhausted (pool of zero, full queue) and with the
   operation failing every time; the test bounds the steps taken, so a spin fails instead
   of hanging.
+- A new deadline, cancellation or refusal is tested with everything on the connection that
+  outlives the request in flight (a held response, pipelined input) non-empty.
+- A test client that reuses its read buffer clears it after each read (`in.clear()`):
+  `read` appends to the lease, and how many reads carry a response is not promised.
+- A test that replaces `operator new` is not registered under ThreadSanitizer, whose
+  runtime defines it (`libraries/io/async-io/CMakeLists.txt`).
 - Network behaviour above Ethernet runs in the deterministic simulator
   (`libraries/io/simulation/include/vtr/net/testing/sim_network.hpp`) with loss,
   reordering and corruption cases and fixed seeds.

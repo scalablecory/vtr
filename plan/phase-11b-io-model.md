@@ -282,6 +282,14 @@ stands (the owner, 2026-12-17).
       - [ ] Bind sources in the web application, its hosts and the images, which still
         refuse at once. Nothing runs the waiting server on a no-OS target yet (it is
         compiled for them), and its throughput is not measured.
+      - [ ] A frame budget for the waiting connection over `http_sources_test`, beside
+        `http_frames` and `http_frames_awaited`, before the web application selects
+        sources: a gate passed alike with 13,296 and 9,416 bytes in `http_hello_exchange`.
+      - [ ] A native TCP read whose bytes went straight into the lease returns only those,
+        leaving bytes that reached the receive ring before it resumed to another read;
+        before the native close corrections (7bf97f56) one read took both. Allowed by the
+        contract, but an extra read and window update per response: measure it, and take
+        both in `read_awaiter::await_resume` while the connection is still attached.
     - [ ] Design and implement independent mutable receive parts across required sources,
       preserving strict zero inactive cost for plain leases. Reject only the tested
       representation; immutable local_slice and borrowed WRITE spans do not satisfy it.

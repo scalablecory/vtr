@@ -64,6 +64,9 @@ spaces). Ticked items stay as the record.
   local labels were renamed. Report all signed allocated-section deltas, separate
   zero-sized labels, and distinguish literal equality from no positive allocated
   cost while retaining raw mismatches and tool exits.
+  The HTTP source-bindings review (2026-12-21) repeats it: add each program's
+  `frames.py diff` line, treat GCC's numbered local constants (`C.2507.0`) as equal, and
+  refuse a binary older than its sources (a refused build left a stale one measured).
   Extend this command rather than introducing a separate capture.py command.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by TCP metadata,
   native HTTP continuation, counted-parts, adjacent receive and native TCP close

@@ -40,8 +40,10 @@ Advice, but for the bullets that name their check.
 - A coroutine awaits each callee coroutine from one call site: Clang elides a callee's
   frame into its caller once per call site, so eight `co_await send_error(...)` calls cost
   eight copies of that frame. Funnel the cases into one await, and build the response in
-  plain functions. `tools/frames/frames.py check` holds a component to its budgets
-  (`http`'s `tests/frames.json`).
+  plain functions. A new await inside a coroutine likewise costs one copy per call site of
+  that coroutine: at the first build, list the largest Clang frame of a program that
+  selects the feature, not only of one that does not. `tools/frames/frames.py check` holds
+  a component to its budgets (`http`'s `tests/frames.json`).
 - A feature added to a shared hot function behind `if constexpr` adds branches; it does
   not restructure the existing code, or a build without the feature changes too. Diff the
   unselected image's footprint before testing.
