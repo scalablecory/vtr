@@ -265,6 +265,15 @@ stands (the owner, 2026-12-17).
         complete uring gate pass. No additional inactive allocated cost: headline
         sections/symbol bytes unchanged; Clang HTTP unwind shrinks four bytes with
         two zero-size label renames. [Proof and costs](adhoc/m5-native-capacity-cost.md).
+      - [x] The HTTP server waits for its request and response buffers when its stream
+        carries their sources (decision 0122): `serve_sources`, with `http_hello_exchange`
+        as its Linux root. Recovery, deadlines, stop, detached bodies and reuse pass over
+        simulated streams, the native stack and io_uring, with fixed and refusing paged
+        pools; the ordinary server's symbols and frames are unchanged.
+        [Costs and tests](adhoc/m5-http-source-cost.md).
+      - [ ] Bind sources in the web application, its hosts and the images, which still
+        refuse at once. Nothing runs the waiting server on a no-OS target yet (it is
+        compiled for them), and its throughput is not measured.
     - [ ] Design and implement independent mutable receive parts across required sources,
       preserving strict zero inactive cost for plain leases. Reject only the tested
       representation; immutable local_slice and borrowed WRITE spans do not satisfy it.

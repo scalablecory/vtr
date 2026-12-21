@@ -83,8 +83,8 @@ struct writing_handler {
 };
 
 using fixed_responses = fixed_storage<4096, 1>;
-template <class Responses = fixed_responses>
-struct writing_lab : source_lab<writing_handler, fixed_storage<16384, 1>, Responses> {
+template <class Responses = fixed_responses, std::uint32_t Requests = 1>
+struct writing_lab : source_lab<writing_handler, fixed_storage<16384, Requests>, Responses> {
   writing_lab() {
     this->world.h.timers = &this->world.ex;
     this->world.h.leases = &this->world.client_pool;
@@ -218,6 +218,53 @@ TEST_CASE("http sources: a borrowed streaming write waits, then sends the caller
   lab.pass(seconds(10));
   CHECK(!peer.ended);
   lab.responses.recover();
+  REQUIRE(lab.ends(peer));
+  CHECK_EQ(lab.ended_after(peer), 10);
+  CHECK(unchunked(peer.reply) == "one" + lab.world.h.big);
+  CHECK(lab.storage_back());
+}
+
+TEST_CASE("http sources: streaming connections that share one response buffer all finish") {
+  writing_lab<fixed_responses, 4> lab; // each takes the buffer between the others' sends
+  std::vector<session*> peers;
+  for (int each = 0; each < 4; ++each)
+    peers.push_back(&lab.get("/borrowed"));
+  for (const session* peer : peers) {
+    REQUIRE(lab.ends(*peer));
+    CHECK(unchunked(peer->reply) == "one" + lab.world.h.big);
+    CHECK(peer->reply.ends_with("\r\n0\r\n\r\n"));
+  }
+  CHECK_EQ(lab.world.stats.timeouts, 0u);
+  CHECK(lab.storage_back());
+}
+
+namespace {
+// One buffer, which another user takes the moment it goes back when `steal` is set.
+struct stolen_storage {
+  struct notifier {
+    stolen_storage* self;
+    void operator()() const noexcept {
+      if (std::exchange(self->steal, false))
+        self->held = self->pool.try_acquire();
+      self->publish();
+    }
+  };
+  explicit stolen_storage(notify_type notify) : publish(notify), pool(notifier{this}) {}
+  notify_type publish;
+  notifying_fixed_buffer_pool<4096, 1, notifier> pool;
+  lease held;
+  bool steal = false;
+};
+} // namespace
+
+TEST_CASE("http sources: a borrowed streaming write waits for its table's buffer too") {
+  writing_lab<stolen_storage> lab;
+  lab.world.h.between = [&] { lab.responses.steal = true; };
+  session& peer = lab.get("/borrowed"); // the write's first buffer is gone when it is back
+  lab.pass(seconds(10));
+  CHECK(!lab.responses.held.empty());
+  CHECK(!peer.ended);
+  lab.responses.held.reset();
   REQUIRE(lab.ends(peer));
   CHECK_EQ(lab.ended_after(peer), 10);
   CHECK(unchunked(peer.reply) == "one" + lab.world.h.big);

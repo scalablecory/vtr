@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a server that waits for its buffers instead of refusing (decision 0122):
+  `serve_sources`, `serve_connection_sources`, `source_listener` and `source_stream`
+  (`vtr/http/source_stream.hpp`) over the capability `http_sources`
+  (`vtr/http/sources.hpp`). A wait shares `idle_timeout` with the first byte, or
+  `write_timeout` with the response or the streaming write it is for. A source's
+  `out_of_space` or `io_failure` is a refusal. A server without sources is unchanged: the
+  same code, coroutine frames and connection size.
+- Changed: `server_config` and `server_stats` are in `vtr/http/server_config.hpp`, which
+  `server.hpp` includes.
+- Changed: `examples/hello_exchange.cpp` waits for its buffers, over a selected receive
+  ring (`examples/source_exchange_listener.hpp`).
+
 - Fixed: detach documentation distinguishes the retained body buffer from request-head
   storage in the request arena; retaining the body does not retain that arena.
 

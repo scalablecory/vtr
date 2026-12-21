@@ -198,6 +198,7 @@ TEST_CASE("http sources: a response's wait ends at write_timeout with no respons
   CHECK_EQ(lab.ended_after(peer), 30);
   CHECK(peer.reply.empty());
   CHECK_EQ(lab.world.stats.timeouts, 1u);
+  CHECK_EQ(lab.world.stats.no_buffer, 0u); // no source failed
   lab.responses.recover();
   lab.pass(seconds(2)); // the lingering close
   CHECK(lab.storage_back());
@@ -442,6 +443,23 @@ TEST_CASE("http sources: an awaited response's wait ends at write_timeout, its h
   CHECK(peer.reply.empty());
   CHECK_EQ(lab.world.h.calls, 0);
   CHECK_EQ(lab.world.stats.timeouts, 1u);
+  CHECK_EQ(lab.world.stats.no_buffer, 0u);
+}
+
+TEST_CASE("http sources: an awaited handler is not called with a buffer that came after the stop") {
+  sleeping_lab lab(seconds(1));
+  lab.responses.exhaust(); // found by the first try, so the source is asked
+  lab.response_source.delay = seconds(10);
+  lab.response_source.deaf = true;
+  session& peer = lab.open(get_keep);
+  lab.pass(seconds(5));
+  lab.world.stop.request_cancel();
+  lab.responses.recover();
+  REQUIRE(lab.ends(peer));
+  CHECK_EQ(lab.ended_after(peer), 10);
+  CHECK_EQ(lab.world.h.calls, 0);
+  CHECK(peer.reply.empty());
+  CHECK(lab.storage_back());
 }
 
 TEST_CASE("http sources: the answer to a bad request has a deadline of its own") {
