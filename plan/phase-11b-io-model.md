@@ -294,6 +294,15 @@ stands (the owner, 2026-12-17).
           slots or the platform wake no waiting connection: with no request or response
           buffer outstanding it waits to its deadline although memory is there. A release
           hook on the page heap must cost a program without waiting nothing.
+        - [ ] The waits tests take 45 to 59 s (`hello_web_waits_linux`, `_qemu` and the
+          plain pair) because they wait out the shipped 30 s and 60 s deadlines. Give
+          `examples/hello-web/tests/waits_app.cpp` its own short timeouts (idle 3 s, body
+          3 s, write 4 s) through an application `server_config()` hook on the Linux and
+          simulated hosts, as UEFI has, checked by `waiting_config::checked`; the client
+          takes the value the program prints.
+        - [ ] `hello_minimal` on qemu-aarch64: `option_services::config_of` became 4 bytes
+          smaller without the option (`settings_for<void>` copies). Keep the direct return
+          on that path and confirm +0 with `footprint.py diff --symbols --same`.
         - [ ] A response's wait that runs out is tested in the twin alone (hello-web's and
           the web application's). FIFO waiting and the 30 s request deadlines keep real
           clients from holding every response buffer for the 60 s it takes.

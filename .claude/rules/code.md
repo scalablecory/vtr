@@ -46,7 +46,9 @@ Advice, but for the bullets that name their check.
   a component to its budgets (`http`'s `tests/frames.json`).
 - A feature added to a shared hot function behind `if constexpr` adds branches; it does
   not restructure the existing code, or a build without the feature changes too. Diff the
-  unselected image's footprint before testing.
+  unselected image's footprint before testing, on linux-gcc as well as Clang: GCC at
+  `-Og` keeps small templates out of line, so a type the feature names in a return type
+  reaches the symbols of programs without it.
 - A compile-time choice between two awaits is two statements under `if constexpr`, not an
   immediately invoked lambda that returns the awaitable, whose tables cost bytes for the
   branch never taken.

@@ -1908,6 +1908,11 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
+- [ ] From the 11b app buffer waits self-review (2026-12-21):
+      - [ ] `footprint.py same`: many images against one base in one call, keeping the
+            base binaries for disassembly.
+      - [ ] `check.py test` refuses a list that would build the whole tree unless a flag
+            says so (an unlabelled composition test pulled in 546 s).
 - [ ] From the upkeep-after-HTTP self-review (2026-12-21):
       - [ ] `split_header.py` moves named types to another public header (it moves bodies
             to `detail/` only), with the export include and the entries that follow.

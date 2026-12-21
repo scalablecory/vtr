@@ -235,7 +235,10 @@ once) with the machine at the load two build-heavy agents make (a 1-minute load 
 up to 16). Other presets run it slower, bounded by its timeout times the preset's
 `VTR_TEST_TIME_SCALE` (`cmake/vtr.cmake`). A long test under ASan runs at a small size;
 the full-size scenario runs on linux-gcc and linux-clang. A test that waits on a real
-peer (chrony, testssl, tlsfuzzer) is held to the same minute.
+peer (chrony, testssl, tlsfuzzer) is held to the same minute. A test that proves a
+deadline runs its program with short timeouts of its own, never the shipped defaults.
+
+Before asserting on a counter in an existing scenario, read where it is incremented.
 
 ## Fuzz targets
 
