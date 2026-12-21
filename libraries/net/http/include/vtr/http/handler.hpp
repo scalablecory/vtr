@@ -56,7 +56,8 @@ struct retention_budget {
 };
 
 // A request buffer taken out of its connection: owns the lease, and the budget charge
-// until destroyed. bytes() is the body; the head the handler saw is in the same storage.
+// until destroyed. bytes() is the body. The head the handler saw is not kept with it: its
+// bytes are in the request's arena (request::take_arena).
 class retained {
 public:
   retained() noexcept = default;
