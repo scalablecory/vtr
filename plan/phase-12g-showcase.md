@@ -1932,21 +1932,33 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               73d5f1c3 (+0 on `coro_example` linux-gcc and linux-clang, and
               `hello_minimal` kvm-x86_64). The pre-T1 comparison is not identical: the
               two sub-items below.
-        - [ ] The detached starter's header costs a program without the capture: its
-              frame grows by the header's two words (Clang `coro_example`: 0x50 to
-              0x60 bytes, one frame size class up), its ramp stores the continuation
-              and the empty failure, and its destroy releases that failure. Clang
-              `coro_example` symbols +47 bytes (`run_detached` `.resume` +16,
-              `.destroy` +16, `main` +15); `hello_minimal` kvm-x86_64 `run_detached`
-              `.resume` +16 and `exec::run` +16; linux-gcc `run_detached` +25 and its
-              actor +16. Decision 0107 item 1 puts a header in the starter and item 3
-              says nothing is added; the owner chooses (a trivially destructible
-              header for frames that never hold a failure, or a chain that ends at the
-              task a starter runs).
-        - [ ] linux-gcc (`-Og`) emits the checking `task::awaiter::await_suspend<P>`
-              forwarder out of line: +36 bytes, two instances, in `coro_example`
-              (Clang inlines it). Making the forwarder always inline would restore
-              the direct call.
+        - [x] The detached starter has no header (0107 items 1 and 2 amended,
+              auto-accepted): its promise holds the task's frame where a header's
+              continuation would be, `make_detached` hands the task over after the
+              ramp, and the walk stops at a continuation leading back to the frame it
+              came from, after the starter (chains still end with `run_detached`).
+              `footprint.py diff --symbols` and `frames.py list`, pre-T1 42c1e5db
+              against T1's last coro commit 1f6b10fc with this change: `coro_example`
+              no coro symbol grows (Clang -51 bytes, GCC -92; `main` as pre-T1) and
+              `run_detached`'s frame is pre-T1's (64 Clang, 88 GCC); `hello_minimal`
+              kvm-x86_64 frame 64 as pre-T1, `run_detached` `.resume` -35 and
+              `.destroy` -16, and Clang's inlining moved (`exec::run` -367,
+              `exec::executor::spawn` -269, `start_detached` +288 out of line,
+              `uefi_host::run_loop` +75, `main_task` +51: -222 together). Measured
+              against the two alternatives on the same pair: a trivially destructible
+              continuation-only header, Clang +22 (`main`) and frame 72, GCC +39; the
+              forwarder fix alone, Clang +47, GCC +41. `coro_frames` holds the frame.
+        - [x] `task`'s and `when_all`'s checking `await_suspend<P>` are always
+              inline: linux-gcc `coro_example` loses the two out-of-line forwarders
+              (-36 bytes); `coro_inline_awaits` refuses one in `coro_exception_test`.
+        - [ ] A `when_all` child's frame still carries the header a program without
+              the capture pays for: pre-T1 its promise held only the state pointer
+              and its `unhandled_exception` stored into the state; now two words more
+              (continuation, failure), a continuation store per child at the await,
+              and the failure slot's release at destroy. The walk needs the child's
+              continuation (the chain goes on through the parent) and the wrap needs
+              the failure slot beside it, so the starter's fix does not apply; not
+              measured (no gated program here uses `when_all`).
   - [x] T2. Records live as long as their exception (0107 item 6): image records
         index primary exception slots per core, with dependent-to-primary identity;
         Linux shares sixteen synchronized entries, freed by a destructor trampoline
