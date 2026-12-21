@@ -360,7 +360,7 @@ public:
     ++*handles_;
   }
   delayed_close_stream(delayed_close_stream&& other) noexcept
-      : queue_stream(std::move(other)), state_(other.state_),
+      : queue_stream(static_cast<queue_stream&>(other)), state_(other.state_),
         handles_(std::exchange(other.handles_, nullptr)) {}
   ~delayed_close_stream() {
     if (handles_)

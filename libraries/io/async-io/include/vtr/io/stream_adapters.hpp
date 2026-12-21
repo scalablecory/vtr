@@ -68,8 +68,8 @@ public:
 
   // Issues one read of B. Panics when another read is outstanding.
   read_awaiter read(cancel_token token = {}) { return {*this, token}; }
-  // Issues the write: it takes its place in the order now. Throws: std::bad_alloc for the
-  // frame of the coroutine that drives the writes.
+  // Issues the write: it takes its place in the order now. The write pump uses the default
+  // frame allocator, whose allocation failure panics.
   write_awaiter write(std::span<const std::byte> bytes, write_option option = write_option::none,
                       cancel_token token = {}) {
     return {*this, bytes, option, token};

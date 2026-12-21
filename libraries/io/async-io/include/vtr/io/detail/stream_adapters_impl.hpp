@@ -107,7 +107,7 @@ void byte_stream_as_stream<B, P>::issue(lent_write& op) {
     writes_.push_back(op);
     return;
   }
-  vtr::task<void> run = pump(this); // allocates its frame: may throw, nothing linked yet
+  vtr::task<void> run = pump(this); // default frame allocation panics on exhaustion
   writes_.push_back(op);
   pumping_ = true;
   vtr::start_detached(std::move(run), nullptr, "io::byte_stream_as_stream write pump");
