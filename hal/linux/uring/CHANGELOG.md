@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Ordinary exchange SEND submissions cap each chunk at the kernel's signed length
+  limit. A zero-byte SEND completion fails the write and its queued followers with
+  `io_failure`, rather than submitting the same bytes again.
+
 - `buffer_ring` takes buffers from its pool as receives need them, not all when made:
   `buffer_ring_config::spare` (2 by default) are kept in the kernel's ring ahead of
   receives, a receive that finds it empty takes one more from the pool, and a released

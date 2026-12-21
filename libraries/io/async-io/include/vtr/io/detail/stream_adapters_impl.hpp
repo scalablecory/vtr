@@ -6,6 +6,29 @@
 
 namespace vtr::io {
 
+namespace detail {
+// A lease-width cursor over one logical borrowed write, including its final option.
+struct borrowed_write_cursor {
+  std::size_t remaining;                    // logical bytes not yet accepted
+  std::size_t sent = 0;                     // logical bytes accepted, across all chunks
+  std::uint32_t limit = UINT32_MAX;         // maximum lease-width submission
+  write_option option = write_option::none; // applies only to the final logical bytes
+
+  [[nodiscard]] std::uint32_t size() const noexcept {
+    return static_cast<std::uint32_t>(std::min(remaining, std::size_t(limit)));
+  }
+  [[nodiscard]] write_option next_option() const noexcept {
+    return remaining <= limit ? option : write_option::none;
+  }
+  // Called after terminal acceptance of at most the current submission.
+  void advance(std::size_t count) noexcept {
+    VTR_ASSERT(count <= size());
+    remaining -= count;
+    sent += count;
+  }
+};
+} // namespace detail
+
 // ---------------------------------------------------------------------------------------
 // byte_stream_as_stream
 
@@ -122,7 +145,7 @@ vtr::task<void> byte_stream_as_stream<B, P>::pump(byte_stream_as_stream* self) {
     lent_write& op = self->writes_.front();
     const std::span<const std::byte> bytes = op.bytes();
     error code{};
-    std::size_t sent = 0;
+    detail::borrowed_write_cursor cursor{.remaining = bytes.size(), .option = op.option()};
     if (self->closed_)
       code = error::closed;
     else if (self->broken_)
@@ -130,13 +153,15 @@ vtr::task<void> byte_stream_as_stream<B, P>::pump(byte_stream_as_stream* self) {
     else if (op.token().requested())
       code = error::canceled;
     else if (!bytes.empty() || op.option() != write_option::none) {
-      vtr::lease lent = vtr::lease::borrow({const_cast<std::byte*>(bytes.data()), bytes.size()});
-      lent.commit(lent.capacity()); // the active region is the bytes
       do {
+        const auto region = bytes.subspan(cursor.sent, cursor.size());
+        vtr::lease lent =
+            vtr::lease::borrow({const_cast<std::byte*>(region.data()), region.size()});
+        lent.commit(lent.capacity()); // the active region is the bytes
         error failed{};
         completion<std::size_t> done{std::unexpected(error::io_failure), {}};
         try {
-          done = co_await self->inner_.write(std::move(lent), op.token(), op.option());
+          done = co_await self->inner_.write(std::move(lent), op.token(), cursor.next_option());
         } catch (const vtr::failure& e) {
           failed = e.code();
         }
@@ -144,7 +169,6 @@ vtr::task<void> byte_stream_as_stream<B, P>::pump(byte_stream_as_stream* self) {
           code = failed;
           break;
         }
-        lent = std::move(done.buffer);
         if (!done.status) {
           code = done.status.error();
           break;
@@ -153,11 +177,10 @@ vtr::task<void> byte_stream_as_stream<B, P>::pump(byte_stream_as_stream* self) {
           code = error::io_failure; // B took nothing and did not fail: it cannot go on
           break;
         }
-        sent += *done.status;
-        lent.trim_front(static_cast<std::uint32_t>(*done.status));
-      } while (sent < bytes.size());
+        cursor.advance(*done.status);
+      } while (cursor.remaining != 0);
     }
-    if (code != error{} && sent != 0)
+    if (code != error{} && cursor.sent != 0)
       self->broken_ = true; // part of it left: what follows would not join it
     write_list::erase(op);
     const std::coroutine_handle<> h = op.end(code);

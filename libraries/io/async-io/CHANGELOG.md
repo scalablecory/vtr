@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `byte_stream_as_stream` chunks a logical borrowed write into representable leases.
+  Partial writes retain their logical offset across chunks; flush/shutdown applies
+  only to a submission covering the final bytes. No new payload size ceiling.
+
 - `stream_as_byte_stream` retains stable allocated native state through shutdown and
   externally issued operations, including delayed terminal completion after close,
   abort, moves or destruction. Construction may now throw `std::bad_alloc`; moves
