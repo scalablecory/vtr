@@ -17,9 +17,9 @@ The owner's direction (2026-12-11):
 - the I/O concepts must be general enough that what is built on them is "built in just
   one way", at maximum performance, paying only for what is used.
 
-The design (decision 0053, buffer sources; decision 0054, the stream contract; file 07,
-parsing kernels) replaces the stream contract that M1 to M3 were declared on. It is
-judged on a prototype's numbers before either record is accepted.
+The prototype proposals (decisions 0053 and 0054; file 07's parsing kernels) were judged
+on their measured evidence. Decision 0119 records the resulting contract and explicit
+remaining implementation obligations; it does not adopt the frozen prototype.
 
 Order (the owner, 2026-12-13; it was placed after phase 11 before): the prototype and
 its verdict come before phase 11's HTTP/3 and connection pool, so that those are written
@@ -34,11 +34,19 @@ hosted sockets" goes earlier still, for 12g's (e): it does not wait for the verd
 
 ## The prototype
 
-Continuation scope (2026-12-19, decided by Codex under the active M5 delegation):
+Current verdict (2026-12-20, decided by Codex under the active M5 delegation):
+decision 0119 retains general byte_stream and current local-token io::stream APIs,
+including binding borrowed WRITE behavior. It rejects the measured tokenless default
+replacement, adjacent/parser/slop adoption and tested universal counted-table
+representation. Existing optional READ behavior is retained, not accepted as a default
+replacement. Historical experiment entries below retain their evidence and limitations;
+off-main source-adoption requests are resolved by rejection, not by implementation.
+
+Historical continuation scope (2026-12-19, decided by Codex under the active M5 delegation):
 `codex/m5-native-http` evaluates the owner's 2026-12-16 stream-level cancellation
 direction (tokenless operations and `cancel_link`) using main's newer arenas and
-implementation base. It stays off main until the verdict below; the current main
-API and the bounded append helper are prerequisites, not the final contract choice.
+implementation base. The experiment was evaluated and rejected for adoption by decision
+0119; frozen sources remain off main. Current local-token APIs and append helper stay.
 The resolution is recorded in [decisions and risks](decisions-and-risks.md).
 
 On its own ad-hoc branch, measured against main with `tools/perf/ab.py` on a quiet
@@ -72,8 +80,11 @@ machine. The steps are file 08's, "The I/O prototype".
         caller-supplied bounded storage does not implement either.
   - [ ] `io::send_ring` has one producer; several writers (a hole listed below) are not
         handled.
-  - [ ] Whether a read that completed and was dropped unawaited should panic: it loses
-        its data silently now (the write-up's question 1).
+  - [x] Completed unawaited terminal operations may be dropped (decision 0119 item 5):
+        successful read data is discarded and its lease released. Pending operations
+        and completed-but-unresumed coroutine guards remain.
+    - [ ] Prove successful data-drop/release/reader reuse in the next shared-contract
+      unit; existing completed canceled/starved cases do not establish that behavior.
   - [x] Correct the current-main adapter paths corresponding to PRV-01 and PRV-04 from the
         [fresh prototype review](reviews/2026-12-20-m5-prototype.md): retain the
         shutdown adapter's native operation through terminal completion; define
@@ -84,10 +95,10 @@ machine. The steps are file 08's, "The I/O prototype".
         failed on main before its guard repair. GCC/Clang/ASan pass 88 ordinary cases
         and 2 isolated allocation cases; simulation's 20 cases and HTTP interop pass.
         The complete async-io gate passes. Evidence and selected correction costs:
-        [repair results](adhoc/m5-adapter-repair-results.md). Completed-read policy
-        remains the separate open item above.
-    - [ ] Carry equivalent terminal-ownership and pending-read repairs into any
-      off-main adapter selected at the contract verdict; those sources remain frozen.
+        [repair results](adhoc/m5-adapter-repair-results.md). Completed-read policy is
+        decided above; successful-drop verification remains open.
+    - [x] Conditional off-main terminal-ownership/pending-read carry-over is inapplicable:
+      decision 0119 imports no frozen adapters; repaired current-main source stays.
 - [x] A `parse` library (`libraries/core/parse`: kernel helpers, the seam iterator,
       `run_segments`, `check_splits`) with the HTTP/1.1 request head as a kernel
       (`http::request_parser`, beside `head_parser`; no coroutine kernel, as the owner
@@ -101,13 +112,13 @@ machine. The steps are file 08's, "The I/O prototype".
         over the 457 offsets of `http_bench`'s 456-byte head), though 4.0% less time
         (672.5 against 700.6 ns); whole it is 5,620.3 against 5,713.3 (-1.6%), 574.8
         against 634.2 ns.
-  - [ ] Disposition current off-main split evidence at the source verdict:
+  - [x] Reject current off-main split source adoption (decision 0119 item 6):
         `codex/m5-parser` c914740a measured all 459 cuts of a 458-byte fixture.
         Baseline/candidate instruction maxima were 6171.451 at 205/6171.435 at 440;
         candidate mean 6031.596 versus matched-parser 5912.687, with localized
         regressions about six instructions. Wall maxima are separate variable
         observations. The older mean above is not a matched current baseline.
-  - [ ] Review and disposition the off-main HTTP/2 frame-header and QUIC integer
+  - [x] Reject adoption of the off-main HTTP/2 frame-header and QUIC integer
         kernels, implemented/tested/fuzzed/measured on that branch. Protocol-kernel
         instruction means improve with pointer lookahead but remain well above
         matched existing decoders; completed evidence does not imply adoption.
@@ -127,17 +138,11 @@ machine. The steps are file 08's, "The I/O prototype".
         6,246.2 instructions (+7.3%, `insn.py`, client included), 13,462 to 13,778
         against 12,937 to 13,038 ns; system calls are equal (2 `io_uring_enter`, 4 SQEs a
         request) and an idle connection still holds its 16 KiB buffer, plus 208 bytes.
-  - [ ] The server native on the contract, parsing with `request_parser` over the
-        reader's leases, with each reader refill policy (carry, append, adjacent), is not
-        built; with it the idle-memory drop and the cost against both rows above. What it
-        needs: `http::server`'s connection, head, body and pipelining paths
-        (`server.hpp`, `detail/server_head.hpp`, `detail/server_body.hpp`) read leases
-        into one connection buffer and parse with `head_parser`; the native path reads
-        through `io::reader` (whose window is at most one buffer, so a head over the ring's
-        buffer size needs the reader's arena growth first) and gives bodies and pipelined
-        bytes from the reader's held leases. The adjacent policy needs
-        `IOU_PBUF_RING_INC` (Linux 6.12; the running 7.0 kernel has it, the installed
-        header does not define it).
+  - [x] Evaluate off-main native HTTP with carry/append/adjacent policies: canonical
+        m5-http-comparison-results.md and m5-tap-closing-validation.md preserve completed
+        experiment evidence. Decision 0119 rejects adoption for joint cost/call failures;
+        current-main HTTP retains its byte-stream server and head_parser. Source-bound
+        caller work and reader arena growth remain open requirements below and above.
   - [x] `buffer_ring` takes its buffers from the pool on demand: it registers `entries`
         slots (16 bytes each, the most buffers it holds) and keeps `spare` buffers in the
         kernel's ring, taking one more when a receive leaves fewer or finds it empty, and
@@ -152,22 +157,22 @@ machine. The steps are file 08's, "The I/O prototype".
           (receives switched to it) would lift that, and is not built.
   - [ ] Incremental buffer rings (`IOU_PBUF_RING_INC`, the adjacent refill: the installed
         kernel header lacks the flag) and multishot receive are not used.
-    - [ ] Reconcile the completed off-main adjacent experiment at the 0053/0054
-          verdict. Source1e559745 and matched benchmark653752e8 remain on
+    - [x] Reject completed off-main adjacent source adoption (decision 0119 item 6).
+          Source1e559745 and matched benchmark653752e8 remain on
           `codex/m5-adjacent`; the
           [self-review](self-reviews/2026-12-20-11b-adjacent-receive.md) records
           passing selected ownership/reader/HTTP proofs, full gates and unchanged
           unselected allocated sizes. Tiny instructions rose 3.59% versus adapter;
           ring calls did not fall. Per-fd groups add a mapped page and initial/warm
           root retention. These results do not waive the acceptance criteria.
-    - [ ] Disposition the experiment's remaining boundaries at that verdict:
+    - [x] Reject adoption with the experiment's remaining boundaries (decision 0119):
           shared-group ordering/progress and universal kernel/source support are
           unproved, as are exhaustive state-heap/mmap/unregister fault injection,
           adjacent record-endpoint coverage, actual HTTP coroutine-frame allocation
           and universal copy totals. Existing carry/append record tests and reader
-          counter subsets do not establish those claims. Record rejection or obtain
-          the required evidence before adopting the corresponding mechanism.
-  - [ ] Disposition the completed off-main `seam_iterator` pointer experiment:
+          counter subsets do not establish those claims. Decision 0119 rejects this
+          mechanism without claiming those missing proofs.
+  - [x] Reject adoption of the completed off-main `seam_iterator` pointer experiment:
         HTTP mean instructions rise slightly, several cuts regress and selected
         code grows. The HTTP objective remains unsatisfied. Evidence and process:
         [parser self-review](self-reviews/2026-12-20-11b-parser-experiments.md),
@@ -183,29 +188,29 @@ machine. The steps are file 08's, "The I/O prototype".
           shared suites and both complete component gates pass. See
           [repair results](adhoc/m5-exchange-bounds-results.md) for proof provenance,
           selected costs and the distinction from large-payload execution.
-      - [ ] Carry equivalent SEND/adapter chunk and zero-progress corrections into
-        any off-main source selected at the contract verdict; sources remain frozen.
-- [ ] A TLS record adapter over it, using phase 10's record code.
+      - [x] Conditional off-main SEND/chunk/progress carry-over is inapplicable:
+        decision 0119 imports no frozen adapters; current-main corrections stay.
+- [x] Evaluate the off-main TLS record endpoint using phase 10's code: preserved
+      m5-tls-record-results.md supplies functional evidence; decision 0119 rejects
+      endpoint import. The existing TLS byte-stream adapter is retained.
 - [ ] Parts counting in `buffer_pool` and `lease::split_front`, benchmarked against
       `basic_slice` and `std::shared_ptr`.
-  - [ ] Decide universal source support and constructor/raw API migration at the
-    0053/0054 verdict. The completed `codex/m5-parts` experiment remains off main:
+  - [x] Reject tested constructor/raw API migration at the verdict (decision 0119).
+    The completed `codex/m5-parts` experiment remains off main:
     ordinary pools need opt-in, and ring/arena-growth sources lack retaining
     operations. See the
     [counted-parts self-review](self-reviews/2026-12-20-m5-counted-parts.md).
-  - [ ] Resolve its failed strict unselected-cost criteria at the verdict before
-    adoption: versus runtime 71d4405d, KVM adds 16 data/24 unwind/24 relocation bytes;
+  - [x] Reject the tested representation for failed strict unselected-cost criteria
+    (decision 0119): versus runtime 71d4405d, KVM adds 16 data/24 unwind/24 relocation bytes;
     AArch64 adds 2048 text/16 data/24 relocation bytes; ordinary object ownership adds
     4 instructions. The unchanged ordinary local pair rises 93.1→150.1 instructions
     versus pre-query prototype fd1fab7d. These are off-main experiment observations,
     not regressions claimed against current main or criteria waived by smaller text.
-  - [ ] Disposition PRV-03 and the review's HTTP wrong-documentation rows at the
-        source verdict. The proposed ownership-table constructor needs its table/
-        context lifetime in the header if adopted; current callers use static
-        tables. Apply native-server transport/head-storage prose only to the source
-        actually adopted. These observations are about the reviewed off-main tree,
-        not a claim that its new table/native APIs already exist on main.
-- [ ] The holes file 08 lists as not covered, each answered in the prototype's write-up:
+  - [x] PRV-03 ownership-table documentation is inapplicable without table adoption
+        (decision 0119 item 7). Current-main HTTP detach prose independently corrected:
+        head storage is in the request arena; body retention does not retain the head.
+- [x] The holes file 08 lists are answered as supported/unsupported boundaries in the
+      preserved m5-holes-results.md (decision 0119 item 6), not implemented features:
   - multicore: per-core rings, moving a connection between cores, a send ring with
     several writers;
   - encoders that write headers and frames straight into the send ring;
@@ -217,11 +222,10 @@ machine. The steps are file 08's, "The I/O prototype".
 
   It also settles file 08's questions 3 (HTTP field values whole or in pieces; whole is
   the default) and 4 (vector over-reads into slop) by measurement.
-- [ ] The verdict, recorded in decisions 0053 and 0054. Accept 0054 if the TCP stream
-      and HTTP server steps show no regression in cost per request, with the expected
-      drop in idle memory and system calls, and the parsing step shows the kernel within
-      noise of the hand-written parser. Otherwise 0053 stands alone, and the parsing
-      design is judged separately.
+- [x] The verdict is recorded in decision 0119, superseding 0053/0054: joint request
+      cost/syscall criteria fail; idle improvements do not waive them. Tokenless
+      replacement, adjacent/parser/slop adoption and tested counted tables rejected.
+      Existing APIs and WRITE requirements stay; source/parts implementation stays open.
 
 ## The contract, before HTTP/3
 
@@ -230,15 +234,22 @@ stands (the owner, 2026-12-17).
 
 - From phase 12h, The I/O path (the owner, 2026-12-17):
   - [ ] The contract as accepted, across the simulator, `uring` and the native stack
-        (GAP-28, GAP-30).
-    - [ ] Resolve the tokenless prototype bridge's pending-read local-cancellation
-      incompatibility before adoption. During `codex/m5-native-http` continuation
-      (2026-12-19), canceling a pending old-style read ends the new stream, where
-      the old contract requires it to remain usable. Preserve the complete ordinary
-      suite and an invocable full bridge comparison; record negative evidence
-      separately from compatible-case and whole-stream tests. This remains an M5
-      verdict input, not accepted compatibility or an M6 deferral. Scope and the
-      continuation decision are in [decisions and risks](decisions-and-risks.md).
+        (GAP-28, GAP-30; decision 0119). Existing current APIs are retained; adoption
+        requirements below remain M5 work before HTTP/3.
+    - [x] Reject the tokenless bridge: preserved full legacy comparison fails local
+      pending-read cancellation; compatible subsets never establish full compatibility.
+    - [ ] Design and implement optional source-bound read with release waiting/recovery,
+      no timed retry/spin/refusal, local cancellation and safe inline completion rules.
+      Inventory fixed/paged source release paths and ring notifications before choosing
+      a source policy; preserve zero inactive fields/code/recurring work.
+    - [ ] Bind sources at composition roots and migrate actual source-bound callers;
+      preserve general foreign leases, source/registration lifetime and release affinity.
+      Linux/native/sim must pass shared exhaustion/release/cancel/close/recovery proofs.
+      Current sim timer retries and adapter no_buffer_space do not meet this requirement.
+    - [ ] Design and implement independent mutable receive parts across required sources,
+      preserving strict zero inactive cost for plain leases. Reject only the tested
+      representation; immutable local_slice and borrowed WRITE spans do not satisfy it.
+      No new ownership/control representation is selected or proved by this verdict.
 
 ## IPv6 on the hosted sockets
 
@@ -256,7 +267,8 @@ stands (the owner, 2026-12-17).
   - [ ] IPv6 socket and stream sources for a resolver (`udp6_socket_source`,
         `tcp6_stream_source`), and a scope id for link-local peers.
 
-Decisions to close: buffer sources (0053), the stream contract (0054).
+Verdict: decision 0119 supersedes 0053/0054. The implementation requirements above
+remain open; this is not phase or M5 completion.
 
 Exit criteria: the verdict is recorded, the contract as accepted is implemented across
 the simulator, `uring` and the native stack before HTTP/3, and IPv6 on the hosted

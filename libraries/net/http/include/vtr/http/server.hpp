@@ -321,9 +321,9 @@ public:
   // handler, which never suspends, has no use for it).
   [[nodiscard]] io::cancel_token stop() const noexcept { return stop_; }
 
-  // Takes the connection buffer, with the body as its active region, so the body (and the
-  // head, in the same storage) outlives the call without a copy. Charged to `budget`; the
-  // connection continues with a fresh buffer from its pool. Empty (and `budget.refused`
+  // Takes the connection buffer so the body outlives the call without a copy. The head
+  // stays in the request's arena (take_arena controls its separate lifetime). Charged to
+  // `budget`; the connection takes a fresh buffer. Empty (and `budget.refused`
   // counted) when the budget or the pool cannot cover it, when already detached, or while
   // the connection reads its buffer to watch for the peer's drop (an awaited handler's
   // request without a body).

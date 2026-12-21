@@ -1,7 +1,9 @@
 # M5 contract verdict proposal
 
 2026-12-20; inventory against checked main 41e44212. Proposal for lead decision,
-before source adoption or decision-status edits. No new measurements or builds.
+before source adoption or decision-status edits. The lead subsequently decided this
+proposal in decision 0119; that record and phase11b are the current disposition.
+No new measurements or runtime builds supported this proposal.
 
 | Requirement | Evidence | Proposed disposition |
 |---|---|---|

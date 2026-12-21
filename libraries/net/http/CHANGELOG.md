@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: detach documentation distinguishes the retained body buffer from request-head
+  storage in the request arena; retaining the body does not retain that arena.
+
 - Fixed: optional nginx pipeline peer owns its HTTP temporary paths and inherited
   ephemeral listener, waits for a bounded HTTP response, captures startup diagnostics
   and reaps its single process on every exit. Concurrent variants use distinct ports.
