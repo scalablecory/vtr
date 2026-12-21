@@ -282,10 +282,22 @@ stands (the owner, 2026-12-17).
         line kept as `survives`); the server's Clang and GCC frames are unchanged.
         - [ ] The waiting (sources) server shares the fix but has no case of its own: its
           tests pass, and no test proves the held response there.
-        - [ ] A streaming handler that sets a status outside 200 to 599 and returns
-          without `finish()` gets no response (the status is found in the server's own
-          `finish()`, after the 500's place in `stream_request`): the connection closes
-          with nothing sent. Found by reading; not tested.
+        - [x] A streaming handler that sets a status outside 200 to 599 and returns
+          without `finish()` gets its 500 (counted in `invalid_status`) behind any held
+          response, then the close: `stream_request` checks the status of a response
+          whose head has not gone out and that was not aborted, before the body is
+          drained. Its error goes in the connection buffer when the response pool is
+          empty; `abort()` still sends nothing, and a status changed after the head went
+          out changes nothing. Four cases and one path more in `http_mixed_test` (the
+          streamed side of a mixed handler, which shares `stream_request` with the
+          streaming kind; `http_test.cpp`'s streaming handler is at its size limit), four
+          killed mutants in `tests/mutations.json`.
+          - [ ] Such a status now outranks a failed request body's own status (400, 408,
+            413, 431, 503): the client gets 500 and `bad_requests` is not counted, as
+            already when the handler had flushed. Tested; the owner may prefer the body's.
+          - [ ] Its code, against 039a31ae (`footprint.py diff --symbols`): `hello_web`
+            +102 symbol bytes on kvm-x86_64 (.text +96), all in `stream_request`.
+            qemu-aarch64 and linux-gcc not measured.
         - [ ] The fix's code, against 1061b42c (`footprint.py diff --symbols`):
           `hello_web` +136 symbol bytes on kvm-x86_64 (.text +96; the `.efi` +512 bytes),
           +160 on qemu-aarch64 (.text +0), +186 on linux-gcc (.text +128), in

@@ -594,6 +594,11 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   }
   failure error{};
   bool keep = !out.failed_;
+  // A status outside 200 to 599 is found when the head is written; a handler that returned
+  // without finish(), its head not yet out (and not abort()ed), is checked here instead, so
+  // its 500 goes out rather than nothing.
+  if (!out.head_sent_ && !out.finished_ && !out.valid_status())
+    out.invalid_status_ = true;
   if (out.invalid_status_ || out.head_failed_) {
     ++(out.invalid_status_ ? stats_->invalid_status : stats_->oversized_heads);
     error = {500, out.invalid_status_ ? "invalid response status" : "response head too large"};
@@ -633,7 +638,9 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     if (out.head_sent_ || held_.empty())
       co_return false;
   }
-  co_await send_error(error.status, error.why); // one call site (see `failure`)
+  // The connection closes: `in` may carry the answer when the response pool is empty (what
+  // the handler buffered, or a held response, has the last response buffer).
+  co_await send_error(error.status, error.why, &in); // one call site (see `failure`)
   co_return false;
 }
 

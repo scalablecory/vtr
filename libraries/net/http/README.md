@@ -478,12 +478,15 @@ pooling or name resolution (the composition connects the stream).
   response buffer (503), frames from the allocator given; the peer watch: a half-close or
   a reset stops the handler, a request with a body is not watched, `detach()` refused
   while watched.
-- `tests/http_mixed_test.cpp` (`http_mixed_test`, 7 cases): the mixed kind: requests
+- `tests/http_mixed_test.cpp` (`http_mixed_test`, 11 cases): the mixed kind: requests
   served by the kind `streams(head)` picks, pipelined in order; a held awaited response
   sent before the close of the streamed request behind it that aborts (with nothing
-  buffered, and with a write buffered) or finds no response buffer; a streamed request's
-  `out.stop()` requested at the peer's half-close, its reset and the server's stop; a
-  streamed request with a body not watched.
+  buffered, a write buffered, or a status of 600) or finds no response buffer; a streamed
+  status outside 200 to 599 left unfinished answered 500, with and without a held response
+  in front and a buffered write, in the connection buffer when the response pool is empty,
+  and in place of a failed body's status, and ignored once the head went out; a streamed
+  request's `out.stop()` requested at the peer's half-close, its reset and the server's
+  stop; a streamed request with a body not watched.
 - `tests/http_pulled_test.cpp` (`http_pulled_test`): the pulling kind: a body many times
   the connection buffer (length and chunked), a slow reader, an unread body drained and
   the next request served, 413 mid-body and before the call, the peer closing mid-body,

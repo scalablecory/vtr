@@ -31,6 +31,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   memory refused while the response pool was empty (its 503 had no buffer). The client
   got no reply at all. The held response now goes out before the close, and that 503
   goes out behind it in the connection buffer.
+- Fixed: a streaming handler that set a status outside 200 to 599 and returned without
+  `finish()` or a flush got no response: the status was found only in the server's own
+  `finish()`, after the place of the 500, and the connection closed with nothing sent. The
+  server now answers 500 (counted in `invalid_status`), behind a held pipelined response.
+  Any 500 or body error a streamed request ends with goes in the closing connection's
+  buffer when the response pool is empty. Such a status now takes precedence over the
+  error status of a request body that failed before the response started. `abort()` still
+  sends nothing.
 - Fixed: detach documentation distinguishes the retained body buffer from request-head
   storage in the request arena; retaining the body does not retain that arena.
 
