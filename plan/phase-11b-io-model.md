@@ -83,8 +83,10 @@ machine. The steps are file 08's, "The I/O prototype".
   - [x] Completed unawaited terminal operations may be dropped (decision 0119 item 5):
         successful read data is discarded and its lease released. Pending operations
         and completed-but-unresumed coroutine guards remain.
-    - [ ] Prove successful data-drop/release/reader reuse in the next shared-contract
-      unit; existing completed canceled/starved cases do not establish that behavior.
+    - [x] Prove successful data-drop/release/reader reuse with queued successful data:
+      queue-stream regression plus the shared selected adapter suite over actual
+      Linux/native/sim byte streams, each with fixed and paged sources. Pending and
+      completed-but-unresumed guards remain. See [source wait proof](adhoc/m5-source-wait-cost.md).
   - [x] Correct the current-main adapter paths corresponding to PRV-01 and PRV-04 from the
         [fresh prototype review](reviews/2026-12-20-m5-prototype.md): retain the
         shutdown adapter's native operation through terminal completion; define
@@ -238,14 +240,19 @@ stands (the owner, 2026-12-17).
         requirements below remain M5 work before HTTP/3.
     - [x] Reject the tokenless bridge: preserved full legacy comparison fails local
       pending-read cancellation; compatible subsets never establish full compatibility.
-    - [ ] Design and implement optional source-bound read with release waiting/recovery,
-      no timed retry/spin/refusal, local cancellation and safe inline completion rules.
-      Inventory fixed/paged source release paths and ring notifications before choosing
-      a source policy; preserve zero inactive fields/code/recurring work.
+    - [x] Implement optional source-bound READ over selected fixed/paged sources and
+      the B-to-stream adapter (decision 0120): queued release/recovery acquisition,
+      no timed retry/spin/exhaustion refusal, local cancellation and terminal ownership.
+      Shared actual Linux/native/sim fixed+paged lifecycle proofs pass GCC/Clang/ASan;
+      strict unselected fixed/paged witnesses have zero measured allocated/symbol delta.
+      Full pools/async-io gates pass. [Evidence and selected costs](adhoc/m5-source-wait-cost.md).
     - [ ] Bind sources at composition roots and migrate actual source-bound callers;
       preserve general foreign leases, source/registration lifetime and release affinity.
       Linux/native/sim must pass shared exhaustion/release/cancel/close/recovery proofs.
-      Current sim timer retries and adapter no_buffer_space do not meet this requirement.
+      Exchange-native/ring selected-source propagation and actual HTTP/application root
+      bindings remain open; existing sim exchange timer retries and ordinary adapter
+      no_buffer_space behavior remain. The selected B-to-stream path above does not
+      claim these callers or source-erasing exchange buffers() APIs are migrated.
     - [ ] Design and implement independent mutable receive parts across required sources,
       preserving strict zero inactive cost for plain leases. Reject only the tested
       representation; immutable local_slice and borrowed WRITE spans do not satisfy it.

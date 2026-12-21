@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Verify the optional source-bound byte-stream adapter over native TCP with shared
+  release, cancellation, close and completed-data discard cases.
+
 - Added: focused ordinary native TCP tests for late data after application close and
   shutdown_write's retained receive direction, using the shared Ethernet provider.
 

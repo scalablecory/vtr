@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Verify the optional source-bound byte-stream adapter over sim::stream with shared
+  release, cancellation, close and completed-data discard cases.
+
 - `sim::exchange_stream` (`exchange_stream.hpp`, `make_exchange_pair`): the simulator's
   stream under decision 0054's contract (phase 11b's prototype), its receive queue bound
   and receive buffers from a source of each end's own. `sim::stream` is unchanged.

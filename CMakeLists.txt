@@ -12,6 +12,10 @@ vtr_registry_list(VTR_NATIVE_COMPONENTS components native)
 # The platform a freestanding build composes (one architecture per build tree): x86_64,
 # aarch64, or the constrained profiles (no firmware, no heap, no networking): arm (Cortex-M)
 # and riscv32 (the RP2350's Hazard3 cores, on QEMU virt).
+add_library(vtr_notifying_pool_probe OBJECT tests/freestanding/notifying_pool_probe.cpp)
+set_target_properties(vtr_notifying_pool_probe PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_link_libraries(vtr_notifying_pool_probe PRIVATE vtr_pools vtr_async_io vtr_warnings vtr_profile)
+
 if(VTR_FREESTANDING)
   # A toolchain may name a profile of its own (aarch64-kernel); else the processor's.
   if(NOT VTR_FREESTANDING_PROFILE)
@@ -47,6 +51,7 @@ if(VTR_FREESTANDING)
   add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_allocators vtr_warnings vtr_profile)
+
 
   # Every compiled portable library and driver, linked in whole against the platform
   # runtime, so a missing runtime symbol fails here (tests/freestanding/link_probe.cpp).

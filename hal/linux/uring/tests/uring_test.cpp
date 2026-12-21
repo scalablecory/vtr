@@ -2,12 +2,17 @@
 // loop (no executor), which also demonstrates that uring does not need the executor.
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/io/testing/clock_contract.hpp>
 #include <vtr/io/testing/datagram_contract.hpp>
 #include <vtr/io/testing/socket_source_contract.hpp>
+#include <vtr/io/testing/source_bound_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/io/testing/stream_source_contract.hpp>
+#include <vtr/io/waitable_buffer_source.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/notifying_buffer_pool.hpp>
+#include <vtr/sim/memory.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/doorbell.hpp>
 #include <vtr/uring/net.hpp>
@@ -178,6 +183,38 @@ struct stream_source_fixture {
 };
 
 } // namespace
+
+TEST_CASE("uring: selected source reads share release cancellation close and data drop contract") {
+  stream_fixture native;
+  uring::monotonic_clock clock;
+  exec::executor executor{time::clock_ref(clock)};
+  using queue_type = io::testing::acquire_queue_policy<exec::executor, exec::schedule_node>;
+  queue_type queue{&executor};
+  io::buffer_release_signal<queue_type> signal(queue);
+  using notify_type = io::testing::release_publication<decltype(signal)>;
+  notifying_fixed_buffer_pool<64, 1, notify_type> pool(notify_type{&signal});
+  io::waitable_buffer_source<decltype(pool), queue_type> source(pool, signal);
+  io::testing::report result;
+  exec::run(executor, io::testing::source_bound_contract(native, source, pool, executor, result),
+            native.r);
+  print(result);
+  CHECK(result.ok());
+  sim::faulty_allocator<> allocator(19);
+  allocator.fail_after = 1;
+  using allocator_type = alloc::allocator_ref<decltype(allocator)>;
+  notifying_paged_buffer_pool<notify_type, allocator_type> paged(16384, notify_type{&signal},
+                                                                 allocator_type(allocator));
+  auto warm = paged.try_acquire();
+  REQUIRE(warm);
+  warm.reset();
+  io::waitable_buffer_source<decltype(paged), queue_type> paged_source(paged, signal);
+  result = {};
+  exec::run(executor,
+            io::testing::source_bound_contract(native, paged_source, paged, executor, result),
+            native.r);
+  print(result);
+  CHECK(result.ok());
+}
 
 TEST_CASE("uring: ring setup reports features") {
   uring::sized_ring<> r;

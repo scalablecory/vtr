@@ -8,8 +8,12 @@
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/datagram_contract.hpp>
 #include <vtr/io/testing/failing.hpp>
+#include <vtr/io/testing/source_bound_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
+#include <vtr/io/waitable_buffer_source.hpp>
 #include <vtr/net/device.hpp>
+#include <vtr/pools/notifying_buffer_pool.hpp>
+#include <vtr/sim/memory.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -145,7 +149,36 @@ bool tcp_case(const char* name) {
 }
 } // namespace
 
-// The datagram contract over native UDP, one test case per contract case.
+TEST_CASE(
+    "netstack: selected source reads share release cancellation close and data drop contract") {
+  stream_fixture native;
+  auto& executor = native.n.ex;
+  using queue_type = io::testing::acquire_queue_policy<exec::executor, exec::schedule_node>;
+  queue_type queue{&executor};
+  io::buffer_release_signal<queue_type> signal(queue);
+  using notify_type = io::testing::release_publication<decltype(signal)>;
+  notifying_fixed_buffer_pool<64, 1, notify_type> pool(notify_type{&signal});
+  io::waitable_buffer_source<decltype(pool), queue_type> source(pool, signal);
+  io::testing::report result;
+  CHECK(native.run(io::testing::source_bound_contract(native, source, pool, executor, result)));
+  print(result);
+  CHECK(result.ok());
+  sim::faulty_allocator<> allocator(19);
+  allocator.fail_after = 1;
+  using allocator_type = alloc::allocator_ref<decltype(allocator)>;
+  notifying_paged_buffer_pool<notify_type, allocator_type> paged(16384, notify_type{&signal},
+                                                                 allocator_type(allocator));
+  auto warm = paged.try_acquire();
+  REQUIRE(warm);
+  warm.reset();
+  io::waitable_buffer_source<decltype(paged), queue_type> paged_source(paged, signal);
+  result = {};
+  CHECK(native.run(
+      io::testing::source_bound_contract(native, paged_source, paged, executor, result)));
+  print(result);
+  CHECK(result.ok());
+}
+
 TEST_CASE("netstack: the configuration's small fields sit in padding") {
   // The SYN-cookie, DAD and flow-share bytes fill the gap alignment leaves before
   // `neighbors`: an IPv4-only stack pays nothing for the IPv6 one (P9R-6). On 64-bit
@@ -162,6 +195,7 @@ TEST_CASE("netstack: the configuration's small fields sit in padding") {
   }
 }
 
+// The datagram contract over native UDP, one test case per contract case.
 TEST_CASE("netstack: UDP datagram contract: a datagram and its reply to the reported source") {
   CHECK(udp_case("roundtrip"));
 }

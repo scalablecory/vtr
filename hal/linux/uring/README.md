@@ -319,7 +319,8 @@ Separate library; nothing else depends on it except Linux composition roots.
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
-`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment),
+`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment,
+shared optional source-bound READ release/cancel/close/data-discard lifecycle),
 `uring_ipv6_test` (the stream, datagram, socket source and stream source contracts over
 ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the port taken in
 both families, IPv4 still through them with `net.ipv6.bindv6only` set), `uring_tap_netns`
