@@ -157,6 +157,30 @@ TEST_CASE("async-io stream ops: close ends a pending read and the pending writes
   CHECK(write.thrown == error::closed);
 }
 
+TEST_CASE("async-io stream ops: dropping successful unread data releases storage and reader") {
+  vtr::fixed_buffer_pool<64, 1> pool;
+  queue_state state(pool);
+  queue_stream s(state);
+  state.feed("discarded");
+  CHECK_EQ(pool.available(), 0u);
+  {
+    auto completed = s.read();
+    REQUIRE(completed.await_ready());
+    CHECK(state.rx.empty());
+    CHECK_EQ(pool.available(), 0u); // the completed operation owns the data
+  }
+  CHECK_EQ(pool.available(), 1u);
+  CHECK_EQ(state.reader, nullptr);
+  CHECK_EQ(state.poll(), 0); // dropping an unawaited result queued no continuation
+  state.feed("replacement");
+  ended next;
+  vtr::start_detached(await_read(s, {}, next));
+  CHECK(next.done);
+  CHECK_EQ(next.bytes, std::string("replacement"));
+  CHECK_EQ(state.reads_issued, 2);
+  CHECK_EQ(pool.available(), 1u);
+}
+
 namespace {
 vtr::task<void> await_one_write(queue_stream& s) { (void)co_await s.write(bytes_of("x")); }
 } // namespace

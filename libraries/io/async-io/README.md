@@ -285,7 +285,8 @@ the table records is what the loop does next.
 - The `stream` prototype: `tests/async_io_stream_test.cpp` (over the
   test-driven `tests/queue_stream.hpp`) covers `stream_ops.hpp` (a write placed at the
   call, failure kinds against values, a token canceled before the call, local read
-  cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
+  cancel, close, the abandon panics pending and ended-unresumed, successful unawaited
+  read data discard with storage return and reader reuse), `send_ring` (wrap,
   `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
   at `max`, `need()`, `take()`, append storage retention, prefilled windows, held
   remainders and cancellation). `tests/async_io_adapters_test.cpp` (27 cases) covers

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Verify successful completed unawaited read discard returns its storage and permits
+  another read on the same stream, including a one-buffer exhausted source.
+
 - `byte_stream_as_stream` chunks a logical borrowed write into representable leases.
   Partial writes retain their logical offset across chunks; flush/shutdown applies
   only to a submission covering the final bytes. No new payload size ceiling.
