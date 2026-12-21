@@ -10,6 +10,7 @@ namespace {
 // two, for the test to change the source under the handler.
 struct writing_handler {
   exec::executor* timers = nullptr;
+  buffer_pool* leases = nullptr; // for the buffers a handler gives to write(lease)
   std::string big = std::string(10000, 'b');
   std::function<void()> between = [] {};
   std::vector<bool> results; // of every write, flush and finish
@@ -20,9 +21,29 @@ struct writing_handler {
     return ok;
   }
   template <class Body, class Out>
-  task<void> stream(const http::request_head& head, Body&, Out& out) {
+  task<void> stream(const http::request_head& head, Body& body, Out& out) {
     if (head.target == "/big") { // three buffers
       note(co_await out.write(big));
+    } else if (head.target == "/paced") { // longer than write_timeout between any two
+      note(co_await out.write("one"));
+      co_await timers->sleep_for(seconds(35));
+      note(co_await out.flush());
+      co_await timers->sleep_for(seconds(35));
+      lease owned = leases->try_acquire(64);
+      std::memcpy(owned.append(3).data(), "two", 3);
+      note(co_await out.write(std::move(owned)));
+      co_await timers->sleep_for(seconds(35));
+      note(co_await out.write_borrowed(std::as_bytes(std::span("three", 5))));
+      co_await timers->sleep_for(seconds(35));
+      note(co_await out.finish());
+    } else if (head.target == "/reads") { // a buffered write long before the body is read
+      note(co_await out.write("one"));
+      co_await timers->sleep_for(seconds(35));
+      for (;;) {
+        auto piece = co_await body.read();
+        if (!piece || piece->empty())
+          break;
+      }
     } else if (head.target == "/two") {
       note(co_await out.write("one"));
       note(co_await out.flush());
@@ -64,7 +85,10 @@ struct writing_handler {
 using fixed_responses = fixed_storage<4096, 1>;
 template <class Responses = fixed_responses>
 struct writing_lab : source_lab<writing_handler, fixed_storage<16384, 1>, Responses> {
-  writing_lab() { this->world.h.timers = &this->world.ex; }
+  writing_lab() {
+    this->world.h.timers = &this->world.ex;
+    this->world.h.leases = &this->world.client_pool;
+  }
   [[nodiscard]] std::int64_t seconds_at(std::size_t which) {
     return (this->world.h.times.at(which) - this->began).ns / 1'000'000'000;
   }
@@ -154,6 +178,36 @@ TEST_CASE("http sources: each streaming write, flush and finish has a deadline o
   CHECK_EQ(count(peer.reply, "\r\n3\r\none\r\n"), 1u);
   CHECK(peer.reply.ends_with("\r\n3\r\ntwo\r\n0\r\n\r\n"));
   CHECK_EQ(lab.ended_after(peer), 40); // two waits, each within its write's thirty
+  CHECK(lab.storage_back());
+}
+
+TEST_CASE("http sources: the time a streaming handler takes between its writes is its own") {
+  writing_lab lab;
+  session& peer = lab.get("/paced");
+  REQUIRE(lab.ends(peer, seconds(300)));
+  CHECK_EQ(lab.ended_after(peer), 140);
+  CHECK_EQ(lab.world.h.results.size(), 5u);
+  for (const bool sent : lab.world.h.results)
+    CHECK(sent);
+  CHECK(unchunked(peer.reply) == "onetwothree");
+  CHECK(peer.reply.ends_with("\r\n0\r\n\r\n"));
+  CHECK(lab.storage_back());
+}
+
+TEST_CASE("http sources: 100 Continue and a bad body's answer are no part of an older write") {
+  writing_lab<fixed_storage<4096, 2>> lab;
+  lab.world.cfg.body_timeout = seconds(100);
+  session& waits = lab.open("POST /reads HTTP/1.1\r\nHost: example\r\nContent-Length: 5\r\n"
+                            "Expect: 100-continue\r\nConnection: close\r\n\r\n");
+  lab.pass(seconds(36));
+  CHECK(waits.reply == "HTTP/1.1 100 Continue\r\n\r\n");
+  lab.say(waits, "hello");
+  REQUIRE(lab.ends(waits));
+  CHECK(waits.reply.ends_with("\r\n\r\none"));
+  session& wrong = lab.open("POST /reads HTTP/1.1\r\nHost: example\r\n"
+                            "Transfer-Encoding: chunked\r\n\r\nno size\r\n");
+  REQUIRE(lab.ends(wrong));
+  CHECK(wrong.reply.starts_with("HTTP/1.1 400 Bad Request\r\n"));
   CHECK(lab.storage_back());
 }
 

@@ -446,8 +446,9 @@ TEST_CASE("http sources: an awaited response's wait ends at write_timeout, its h
 
 TEST_CASE("http sources: the answer to a bad request has a deadline of its own") {
   fixed_lab<1, 1> lab;
+  lab.world.cfg.write_timeout = seconds(10);
   session& peer = lab.open(get_keep);
-  lab.pass(seconds(20));
+  lab.pass(seconds(20)); // the last response's deadline is past
   lab.say(peer, "BAD\r\n\r\n");
   REQUIRE(lab.ends(peer));
   CHECK_EQ(count(peer.reply, ok_line), 1u);
