@@ -121,7 +121,7 @@ concept, with the class (4.n) behind each choice. In short:
 | `reader` fill, need, until; take | `false`/0 at the end or at `max`; `take`'s `no_buffer_space` | `invalid_argument` for a size over the stream's buffer size or an empty delimiter; the stream's |
 | `send_ring::room` | the room | `invalid_argument` for 0 or more than the ring |
 | `byte_stream_as_stream` read, write | a read's `no_buffer_space` when the source is empty | B's kinds; `connection_failure` (`connection_aborted`) behind a write cut partway; `io_failure` when B's write takes nothing |
-| `stream_as_byte_stream` read, write | as `byte_stream`'s | `invalid_argument` for a read lease with no room; `state_conflict` (`closed`); S's kinds |
+| `stream_as_byte_stream` construction; read, write | as `byte_stream`'s | construction: `std::bad_alloc` for stable state; operations: `invalid_argument` for a read lease with no room; `state_conflict` (`closed`); S's exceptions, including a cached shutdown exception |
 | `stream_listener::accept` | the stream; `closed` (the listener's end, 4.2); `connection_aborted`, `connection_reset` (R3) | `io_failure` |
 | `datagram_socket` receive, send | info, size; ICMP-derived `connection_refused`, `host_unreachable`, `network_unreachable` (4.3, forgeable) | `invalid_argument` (`message_too_long`); `state_conflict` (`closed`); `io_failure` |
 | `packet_device` receive, `try_transmit` | size; a malformed frame is delivered (4.3); `message_too_long` for a frame longer than the lease (4.3) | `io_failure` once the device failed, the code kept (`not_connected` for a removed USB function); `state_conflict` (`closed`) once stopped; `invalid_argument` for a frame it cannot carry (`frame_fits`: an 802.1Q-tagged frame of the MTU fits) or a lease it cannot use (`raise_packet_failure`) |
@@ -204,6 +204,22 @@ Single core; no atomics.
   source. The default carry reader's window is at most one source buffer. Append
   retains a caller-supplied bounded buffer; it copies received bytes and every take,
   returning `no_buffer_space` if the source cannot provide a large enough copy.
+- `stream_as_byte_stream` allocates stable state at construction. The presentation,
+  each native read/write awaiter, and the internal shutdown driver retain it; native
+  awaiters are destroyed before their references release S. Moves transfer the
+  presentation. Close/abort/destruction can finish before native terminal events.
+  The first shutdown uses a task and detached starter from the default frame pool;
+  frame allocation failure follows that pool's panic policy. Constructor state
+  allocation failure throws `std::bad_alloc`.
+  A known shutdown failure transfers once into the first newly issued operation's
+  completed result; completed-unawaited drop behavior is unchanged. In-flight operations
+  consume their own native terminal result first. Native failure or EOF takes precedence
+  and leaves the shutdown failure for a later operation or repeated `shutdown_write`.
+  A successful read retains received bytes before observing a shutdown failure, so a
+  subsequent read retrieves them. After close, native terminal results are preserved
+  without observing shutdown failure; new operations fail with `closed`. Close and
+  destruction never throw. An unobserved exception remains stored until the final
+  state reference releases it, even after close prevents shared-cache observation.
 
 ## Timers: arming cannot fail
 `timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a
@@ -270,10 +286,18 @@ the table records is what the loop does next.
   cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
   `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
   at `max`, `need()`, `take()`, append storage retention, prefilled windows, held
-  remainders and cancellation). `tests/async_io_adapters_test.cpp` (12 cases) covers
+  remainders and cancellation). `tests/async_io_adapters_test.cpp` (24 cases) covers
   `byte_stream_as_stream` over `testing/scripted_stream.hpp` (order, short writes, a
   write failed partway or whole, a write taking nothing, cancel, the empty source, the
-  panics) and `stream_as_byte_stream` (leftover, early throws, lent writes, shutdown).
+  panics, including pending reads dropped before awaiting, and completed unawaited
+  reader-slot reuse) and `stream_as_byte_stream` (leftover, early throws, lent writes,
+  terminal shutdown ownership through close/abort/moves/destruction, native handle
+  retention, synchronous completion, native issue exceptions, consume-once shutdown
+  failure observation, native error/EOF precedence, retained input and postclose results).
+  `tests/async_io_adapter_allocation_test.cpp` (2 cases, separate executable) injects
+  scalar state-allocation refusal, checks retry and counts one stable allocation freed
+  after the final native awaiter, plus two shutdown frames allocated and freed through
+  `default_pool`. Its replacement global allocation functions affect only that executable.
   Their mutations are in `tests/mutations.json`; three defensive lines keep their
   mutants (`"expect": "survives"`, the reason in each `why`). The contract suite runs in
   `simulation_exchange_test`.
