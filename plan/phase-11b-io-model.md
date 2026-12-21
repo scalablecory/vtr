@@ -74,6 +74,13 @@ machine. The steps are file 08's, "The I/O prototype".
         handled.
   - [ ] Whether a read that completed and was dropped unawaited should panic: it loses
         its data silently now (the write-up's question 1).
+  - [ ] Resolve PRV-01 and PRV-04 from the
+        [fresh prototype review](reviews/2026-12-20-m5-prototype.md): retain the
+        shutdown adapter's native operation through terminal completion; define
+        shutdown failure observation; cover an issued pending read dropped before
+        awaiting. PRV-01 has a failing delayed-close regression; PRV-04 is plausible
+        and needs its own ordinary guard case. The corresponding main adapter paths
+        also require correction; this is separate from completed-read drop policy.
 - [x] A `parse` library (`libraries/core/parse`: kernel helpers, the seam iterator,
       `run_segments`, `check_splits`) with the HTTP/1.1 request head as a kernel
       (`http::request_parser`, beside `head_parser`; no coroutine kernel, as the owner
@@ -97,7 +104,9 @@ machine. The steps are file 08's, "The I/O prototype".
         kernels, implemented/tested/fuzzed/measured on that branch. Protocol-kernel
         instruction means improve with pointer lookahead but remain well above
         matched existing decoders; completed evidence does not imply adoption.
-  - [ ] Adversarial review of `parse` and `request_parser`: not run.
+  - [x] Independent functional review of `parse` and `request_parser` at the final
+        off-main checkpoint: [report](reviews/2026-12-20-m5-prototype.md) and its
+        full-read inventory. No parser finding; measured acceptance gaps remain open.
 - [ ] `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
       it: through the adapter first, then natively, with each refill policy. Measure the
       cost per request, the system calls, and the memory per idle connection.
@@ -156,7 +165,14 @@ machine. The steps are file 08's, "The I/O prototype".
         code grows. The HTTP objective remains unsatisfied. Evidence and process:
         [parser self-review](self-reviews/2026-12-20-11b-parser-experiments.md),
         with the full report retained on `codex/m5-parser` c914740a.
-  - [ ] Adversarial review of `tcp_exchange_stream` and `buffer_ring`: not run.
+  - [x] Independent functional review of `tcp_exchange_stream`, buffer rings and
+        adjacent/native integration at the final off-main checkpoint:
+        [report](reviews/2026-12-20-m5-prototype.md). This is review completion,
+        not source adoption or a passing acceptance verdict.
+    - [ ] Resolve PRV-02's plausible ordinary SEND length/progress boundary on both
+          current main and the selected contract: use bounded actual-path helpers
+          for size_t-to-SQE chunks and zero progress; no giant-span execution is
+          needed. Incremental-stream proofs do not cover ordinary exchange.
 - [ ] A TLS record adapter over it, using phase 10's record code.
 - [ ] Parts counting in `buffer_pool` and `lease::split_front`, benchmarked against
       `basic_slice` and `std::shared_ptr`.
@@ -171,6 +187,12 @@ machine. The steps are file 08's, "The I/O prototype".
     4 instructions. The unchanged ordinary local pair rises 93.1→150.1 instructions
     versus pre-query prototype fd1fab7d. These are off-main experiment observations,
     not regressions claimed against current main or criteria waived by smaller text.
+  - [ ] Disposition PRV-03 and the review's HTTP wrong-documentation rows at the
+        source verdict. The proposed ownership-table constructor needs its table/
+        context lifetime in the header if adopted; current callers use static
+        tables. Apply native-server transport/head-storage prose only to the source
+        actually adopted. These observations are about the reviewed off-main tree,
+        not a claim that its new table/native APIs already exist on main.
 - [ ] The holes file 08 lists as not covered, each answered in the prototype's write-up:
   - multicore: per-core rings, moving a connection between cores, a send ring with
     several writers;

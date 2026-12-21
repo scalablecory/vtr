@@ -1,0 +1,37 @@
+diff --git a/libraries/io/async-io/tests/async_io_adapters_test.cpp b/libraries/io/async-io/tests/async_io_adapters_test.cpp
+index 7e107e10..1e4521a1 100644
+--- a/libraries/io/async-io/tests/async_io_adapters_test.cpp
++++ b/libraries/io/async-io/tests/async_io_adapters_test.cpp
+@@ -565,3 +565,32 @@ TEST_CASE("async-io stream_as_byte_stream: shutdown_write issues one empty shutd
+   }
+   CHECK(refused);
+ }
++
++namespace {
++// close requests terminal completion, delivered separately by complete_write/poll.
++// This is the event boundary used by uring exchange/incremental streams: close does
++// not release an operation still awaiting its kernel completion.
++class delayed_close_stream : public queue_stream {
++public:
++  explicit delayed_close_stream(queue_state& state) noexcept : queue_stream(state), state_(&state) {}
++  void close() noexcept { state_->closed = true; }
++
++private:
++  queue_state* state_;
++};
++} // namespace
++
++TEST_CASE("async-io stream_as_byte_stream: shutdown waits for terminal close") {
++  CHECK(vtr::testing::holds_in_child([] {
++    vtr::fixed_buffer_pool<64, 8> pool;
++    queue_state state(pool);
++    stream_as_byte_stream<delayed_close_stream> stream{delayed_close_stream(state)};
++    stream.shutdown_write();
++    stream.close();
++    if (state.writes.empty())
++      return false;
++    state.complete_write(error::closed);
++    state.poll();
++    return state.writes.empty();
++  }));
++}

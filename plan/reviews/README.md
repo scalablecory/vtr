@@ -81,6 +81,8 @@ phase 13h by backlog item).
 | [2026-12-15-web-json.md](2026-12-15-web-json.md) | Phase 12g: `libraries/net/web-json` and `json`'s typed binding (fields, bounded, read, write) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 6 (WJR-) | 0 |
 | [2026-12-16-web-routing-perf.md](2026-12-16-web-routing-perf.md) | Phase 12d: `web`'s routing as fast as hand-written dispatch: where the time goes per request, and the changes ranked | 2026-12-16 | 8 (WRP-) | 3: WRP-5, 8 (phase 12h); WRP-3 (tools) |
 | [2026-12-17-arena.md](2026-12-17-arena.md) | Phase 12g: `libraries/core/arena` (`alloc::arena`, `arena_memory`, the spare page) and the request-arena hand-off in `http`, `http2` and `web` (repros: `.patch` and `-mutations.json` beside it) | 2026-12-17 | 10 (ARR-) | 1: ARR-9 (phase 12h) |
+| [2026-12-20-m5-prototype-read-inventory.md](2026-12-20-m5-prototype-read-inventory.md) | Supporting read inventory for the M5 prototype review | 2026-12-20 | unnumbered | not counted |
+| [2026-12-20-m5-prototype.md](2026-12-20-m5-prototype.md) | M5 I/O prototype functional correctness | 2026-12-20 | 4 (PRV-) | 4: PRV-01 to 04 (phase 11b) |
 | [2026-12-20-vtune-profile.md](2026-12-20-vtune-profile.md) | Ad-hoc VTune profiling wrapper | 2026-12-20 | 3 (VTP-) | 0 |
 <!-- end generated -->
 

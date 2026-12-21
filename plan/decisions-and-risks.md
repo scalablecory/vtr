@@ -217,6 +217,17 @@ decision recorded. Those too small for a decision record are listed here, newest
 
 ## Session execution record (non-normative)
 
+- **2026-12-20, review investigation redirection.** The owner asked to defer the
+  contentious investigation and continue the next task. The candidate concerned
+  a pulling HTTP handler leaving a pending arena target after return. The review's
+  subsequent caller trace showed that the public pulling handler cannot set that
+  target; the reachable streaming path clears it. The candidate was dismissed
+  without a runtime probe, so no additional M6 task or hold remained to create.
+  The remaining review/fix work continues. This records the session's request and
+  outcome, not a security finding, an ongoing instruction or a restriction on
+  future correctness work. Evidence: the dismissed-questions section of
+  [the fresh review](reviews/2026-12-20-m5-prototype.md).
+
 - **2026-12-19, additional HTTP frame-budget mutation repair close-out deferred.**
   A second automatic cybersecurity flag terminated the replacement native HTTP
   worker during its validation close-out. No command or technical reason was
