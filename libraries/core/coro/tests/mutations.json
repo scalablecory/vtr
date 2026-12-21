@@ -81,5 +81,12 @@
   "filter": "when_all's children",
   "preset": "linux-clang",
   "why": "when_all passes its children's elision on (Clang)"
- }
+ },
+ {"file": "libraries/core/coro/include/vtr/coro/detached.hpp", "from": "    task_frame.promise().continuation = caller;", "to": "    (void)caller;", "test": "coro_exception_test", "filter": "goes to its hook", "why": "the starter's task resumes the starter when it finishes, which calls the hooks"},
+ {"file": "libraries/core/coro/include/vtr/coro/detached.hpp", "from": "    ~promise_type() { task_frame.destroy(); }", "to": "    ~promise_type() {}", "test": "coro_test", "why": "the starter destroys the task it runs"},
+ {"file": "libraries/core/coro/include/vtr/coro/detached.hpp", "from": "  starter.promise().task_frame = t.release();", "to": "  starter.promise().task_frame = t.handle();", "test": "coro_test", "why": "make_detached hands the task's frame to the starter, which alone destroys it"},
+ {"file": "libraries/core/coro/include/vtr/coro/detached.hpp", "from": "    std::coroutine_handle<task_promise<void>> task_frame;\n    promise_type() noexcept", "to": "    std::coroutine_handle<task_promise<void>> task_frame;\n    std::exception_ptr failure;\n    promise_type() noexcept", "test": "coro_frames", "preset": "linux-clang", "why": "a starter frame with a failure slot again grows past its size with no header"},
+ {"file": "libraries/core/coro/include/vtr/coro/detached.hpp", "from": "    std::coroutine_handle<task_promise<void>> task_frame;\n    promise_type() noexcept", "to": "    std::coroutine_handle<task_promise<void>> task_frame;\n    std::exception_ptr failure;\n    promise_type() noexcept", "test": "coro_frames", "preset": "linux-gcc", "why": "a starter frame with a failure slot again grows past its size with no header (GCC)"},
+ {"file": "libraries/core/coro/include/vtr/coro/task.hpp", "from": "    [[gnu::always_inline]] std::coroutine_handle<>", "to": "    std::coroutine_handle<>", "test": "coro_inline_awaits", "preset": "linux-gcc", "why": "GCC at -Og keeps task's checking await_suspend<P> out of line, one per caller type"},
+ {"file": "libraries/core/coro/include/vtr/coro/when_all.hpp", "from": "  [[gnu::always_inline]] bool await_suspend(std::coroutine_handle<P> parent) noexcept {", "to": "  bool await_suspend(std::coroutine_handle<P> parent) noexcept {", "test": "coro_inline_awaits", "preset": "linux-gcc", "why": "GCC at -Og keeps when_all's checking await_suspend<P> out of line"}
 ]

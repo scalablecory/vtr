@@ -10,3 +10,29 @@ vtr_test(NAME coro_exception_test SOURCES tests/coro_exception_test.cpp DEPS cor
 vtr_test(NAME coro_elide_test SOURCES tests/coro_elide_test.cpp DEPS coro)
 vtr_benchmark(NAME coro_bench SOURCES benchmarks/coro_bench.cpp DEPS coro)
 vtr_example(NAME coro_example SOURCES examples/coro_example.cpp DEPS coro RUN FOOTPRINT coro)
+
+# What a program without throw-trace's capture pays for the async frame header, as
+# linux-gcc and linux-clang build it: coro_example's detached starter's frame against
+# tests/frames.json (no header, decision 0107 item 1), and no out-of-line checking
+# await_suspend<P> (always inline; GCC at -Og would otherwise keep one per caller type).
+set(coro_frames_key "")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
+  # no key: another target's frames
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(coro_frames_key "GNU-Debug")
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(coro_frames_key "Clang-RelWithDebInfo")
+endif()
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND coro_frames_key)
+  add_test(NAME coro_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:coro_example> ${coro_frames_key})
+  set_tests_properties(coro_frames PROPERTIES LABELS "build-target:coro_example" TIMEOUT 60
+    SKIP_RETURN_CODE 77)
+  # coro_exception_test awaits tasks and a when_all from tasks.
+  add_test(NAME coro_inline_awaits COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:coro_exception_test>
+    --forbid "::await_suspend<")
+  set_tests_properties(coro_inline_awaits PROPERTIES
+    LABELS "build-target:coro_exception_test" TIMEOUT 60)
+endif()

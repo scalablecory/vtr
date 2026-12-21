@@ -19,9 +19,10 @@ Footprint gate: `coro_footprint`
 ## Files
 
 - `include/vtr/coro/task.hpp`: `task<T>`, its promise and the final awaiter.
-- `include/vtr/coro/async_frame.hpp`: `async_frame`, the header every vtr promise
-  starts with (continuation and stored exception), the walk from a frame through its
-  awaiters (`walk_awaiters`, `frame_function`), and `vtr_coro_keep_exception`.
+- `include/vtr/coro/async_frame.hpp`: `async_frame`, the header every vtr promise but a
+  detached starter's starts with (continuation and stored exception), the walk from a
+  frame through its awaiters (`walk_awaiters`, `frame_function`), and
+  `vtr_coro_keep_exception`.
 - `src/async_frame.cpp`: `vtr_coro_keep_exception`, the boundary every promise's
   `unhandled_exception` calls, out of line so throw-trace's capture can wrap it.
 - `include/vtr/coro/frame.hpp`: the frame allocation policy: `frame_allocator_source`,
@@ -29,7 +30,8 @@ Footprint gate: `coro_footprint`
 - `include/vtr/coro/when_all.hpp`: `when_all`, separate so code that does not use it
   carries none of it.
 - `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`,
-  and the panic for an exception that leaves a detached task.
+  the starter that ends a chain with no header, and the panic for an exception that
+  leaves a detached task.
 - `include/vtr/coro/testing/counting_frames.hpp`: a frame allocator for tests that
   counts its calls (the frames in use, the most at once, the largest), and whether the
   build elides awaited frames.
@@ -179,6 +181,11 @@ has no header: it ends the chain with the task's frame in the continuation's pla
   links throw-trace's capture, and the chain case prints its exception's awaited frames
   (decision 0107 item 3), checked in the image and named offline from the ELF.
   Mutations: `tests/mutations.json`.
+- `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
+  without throw-trace's capture pays for the async frame header: `coro_example`'s
+  detached starter's frame no larger than with no header (`tests/frames.json`), and no
+  checking `await_suspend<P>` of `task` or `when_all` out of line in
+  `coro_exception_test`.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 
 ## Benchmarks

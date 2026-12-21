@@ -148,9 +148,10 @@ thrown, or whose hosted capture was dropped because the table was full.
   restored capacity, null destructors, a reentrant original destructor, the counter.
   linux-gcc, linux-clang (optimized), linux-asan; on
   Linux the standard library's throw is libstdc++.so's own, reached by interposition.
-- `throw_trace_awaited_test` (6 cases): the chain from three awaits deep, innermost first;
-  a `when_all` child's through the runner to the awaiting task; a `task_scope` child's up
-  to its starter, kept through join's rethrow, without the joining task; none for a throw
+- `throw_trace_awaited_test` (7 cases): the chain from three awaits deep, innermost first,
+  ending at the detached starter, or at the top task when it is resumed by its handle; a
+  `when_all` child's through the runner to the awaiting task; a `task_scope` child's up to
+  its starter, kept through join's rethrow, without the joining task; none for a throw
   caught where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
   linux-gcc and linux-clang (each frame read as the walk reads it, elided or not).
 - `throw_trace_image_test` (3 cases): actual image capture and slot accessor sources
