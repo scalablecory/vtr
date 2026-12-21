@@ -257,7 +257,7 @@
   "why": "begin starts a request with an invalid config"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "file": "libraries/net/http/include/vtr/http/server_config.hpp",
   "from": "max_requests_per_connection > 0 && detail::prepared_value_ok(server_name) &&",
   "to": "max_requests_per_connection > 0 &&",
   "test": "http_client_test",
@@ -265,7 +265,7 @@
   "why": "a server name that injects a field is accepted"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "file": "libraries/net/http/include/vtr/http/server_config.hpp",
   "from": "           accept_backoff > zero && reject_timeout > zero;",
   "to": "           reject_timeout > zero;",
   "test": "http_client_test",

@@ -1,0 +1,53 @@
+// HTTP server limits, protocol deadlines and admission policy. Configuration must
+// outlive each server and connection using it and remain unchanged while they run.
+#pragma once
+
+#include <cstdint>
+#include <string_view>
+#include <vtr/http/parser.hpp>
+#include <vtr/http/prepared.hpp>
+#include <vtr/io/timer.hpp>
+
+namespace vtr::http {
+
+// Per-server resource and protocol bounds, validated before admitting connections.
+struct server_config {
+  http::limits limits{};
+  time::duration idle_timeout = time::seconds(30);  // waiting for a request's first byte
+  time::duration head_timeout = time::seconds(10);  // first byte to end of head
+  time::duration body_timeout = time::seconds(30);  // end of head to end of body
+  time::duration write_timeout = time::seconds(30); // one response (one write when streaming)
+  time::duration linger = time::seconds(1);         // draining input before close
+  std::uint32_t max_requests_per_connection = 1000;
+  std::string_view server_name = "vtr";
+  // After an accept that failed for want of a resource (descriptors, slots, buffers), the
+  // accept loop waits this long before trying again: a failure is not a reason to spin.
+  time::duration accept_backoff = time::milliseconds(100);
+  // A connection over max_connections gets a 503 before it is closed. The write is done
+  // by the accept loop itself, so it is bounded by this (it normally completes at once:
+  // a new connection's send buffer is empty).
+  time::duration reject_timeout = time::milliseconds(100);
+  // Rejected connections that may close gracefully at once, each in a task of its own
+  // (one frame from serve's `frames` and one timer): it writes the 503, shuts down writing
+  // and discards input for up to `reject_timeout` + `linger`, so a request already received
+  // does not turn the close into a reset (RFC 9293 3.10.4) that the client may see
+  // instead of the 503. With 0, or while that many linger, the accept loop writes the
+  // 503 itself and closes at once (the hazard in the README). Size `frames` and the
+  // timer heap for max_connections + this.
+  unsigned lingering_rejections = 0;
+
+  // Refuses limits with no head budget; a timeout, the accept backoff (0 would spin on a
+  // failing accept) or the reject timeout that is not positive; a negative linger; no
+  // requests per connection; a server name that is not a valid field value (CR, LF or NUL
+  // would inject a field). serve() returns at once, and a connection closes its stream at
+  // once (counted in invalid_config), when the config is not valid.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    const time::duration zero{};
+    return limits.max_head > 0 && idle_timeout > zero && head_timeout > zero &&
+           body_timeout > zero && write_timeout > zero && linger >= zero &&
+           max_requests_per_connection > 0 && detail::prepared_value_ok(server_name) &&
+           accept_backoff > zero && reject_timeout > zero;
+  }
+};
+
+} // namespace vtr::http

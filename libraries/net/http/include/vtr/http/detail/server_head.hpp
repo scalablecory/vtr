@@ -41,6 +41,8 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   // Wait for the first byte under the idle timeout, the rest of the head under the head
   // timeout.
   read_phase head_phase = phase(t_->now() + cfg_->idle_timeout, stop);
+  if constexpr (requires { s_->http_idle_deadline(t_->now(), cfg_->idle_timeout); })
+    head_phase.restart(s_->http_idle_deadline(t_->now(), cfg_->idle_timeout));
   bool waiting = in.size() == 0; // for the first byte, under the idle timeout
   if (waiting) {
     in.clear();

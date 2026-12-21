@@ -1,6 +1,50 @@
 # HTTP source bindings work plan
 
-Base c92f5e980b8e3f2bdfd92bf63e064b06fd5cd13a; implementation not started.
+Base c92f5e980b8e3f2bdfd92bf63e064b06fd5cd13a.
+
+## Requested stopping checkpoint
+
+PARTIAL WIP, NOT GATED; active goal PAUSED at user request. No phase ticks,
+merge, push or cleanup. No jobs remain. This scratch stays as the resume record.
+
+Implemented only the first selected request-acquisition branch and an initial real
+simulated HTTP test scaffold. Existing four-parameter connection identity is intact;
+selected source_stream carries source references and initial-idle deadline state.
+Its constructor validates independently passed pools against bound providers.
+server_config moved unchanged to its own header to respect server.hpp's size limit;
+two mutation references moved with it, one obsolete ratchet entry pruned.
+
+Approved policy superseding the proposal below: source wait and first-byte wait share
+one absolute idle timeout from connection start, linked to server stop. Expiration
+quietly closes. Initial deadline is consumed once; keep-alive uses normal deadlines.
+No immediate peer EOF detection is promised while no request buffer is available.
+Buffered/awaited responses must share one absolute write_timeout budget across source
+acquisition, handler and output; cooperative handler stop includes it. Streaming logical
+write allocation and sends share its absolute budget. Recovery after expiration must
+not admit storage. Accepted native bytes retain terminal ownership/precedence.
+Detach, error/fallback, admission503 and graceful-close scratch remain synchronous
+provider tries derived from the capability. Response changes are NOT implemented.
+
+Validation collected by the owning author:
+- Baseline http_hello/http_uring_bench GCC actual exit 0, direct elapsed 3.15s;
+  /tmp/vtr-m5-http-baseline-gcc.log and .time.
+- Same baseline Clang actual exit 0, direct elapsed 3.32s;
+  /tmp/vtr-m5-http-baseline-clang.log and .time.
+- Original three HTTP headers source/size preflight passed.
+- First edited GCC build actual exit 1, direct elapsed 8.75s;
+  /tmp/vtr-m5-http-first-gcc.log and .time, full build/logs/linux-gcc-build.log.
+  Test scaffold lacks the notifying pool header; unused fixture count() helper also
+  fails -Werror. No successful selected build or test execution is claimed.
+- Selected Clang, allocated-section/symbol comparisons, response paths, selected Linux
+  listener/root, actual native HTTP controls, fixed/paged adverse lifecycle matrix,
+  mutation kills, ASan, portable compile and gates: NOT RUN / not implemented.
+
+Next step: repair test scaffolding, compile selected and ordinary witnesses with both
+compilers, inspect every allocated section before expanding response APIs. Update
+README/CHANGELOG/Files entries for new headers and test before release preflight.
+Review initial deadline handling against first-byte and repeated-request controls.
+Continue actual Linux/native/sim fixed plus refusing/recovering paged controls before
+any completion claim. The remaining application/image roots stay open as next unit.
 
 Inventory the HTTP acquisition sites and concrete callers; obtain lead selection of
 the policy/signatures before changing APIs. Preserve default server instantiations

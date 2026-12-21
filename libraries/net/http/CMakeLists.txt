@@ -5,6 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME http KIND portable DEPS core allocators arena coro time async-io pools buffer charconv
   parse SOURCES src/parser.cpp src/request_parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_sources_test SOURCES tests/http_sources_test.cpp DEPS http executor simulation)
 # Each server coroutine's frame against its budget (tests/frames.json), read from
 # http_test's DWARF, for the compiler and build type of linux-gcc and linux-clang only:
 # other flags (sanitizers, optimization) give other frames.
