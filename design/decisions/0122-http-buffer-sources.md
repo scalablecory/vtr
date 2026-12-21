@@ -32,7 +32,14 @@ covers, and what a failing source means. A server that does not wait must not pa
   the wait for its buffer, the handler and the sends; an awaited handler's stop includes
   it. Each write, flush and finish of a streaming handler has one across all its waits and
   sends. Nothing starts afresh when a buffer arrives. A synchronous handler cannot be
-  interrupted: its response is dropped before the send when the time is up.
+  interrupted: its response is dropped before the send when the time is up. A pulling
+  handler's body reads are inside its response's time, as the handler is.
+  A pipelined response held for the next one (decision 0052) was finished in its own time,
+  and the next one's deadline does not decide its fate. It joins the next one's send only
+  while that has its whole `write_timeout`, within a millisecond (responses made back to
+  back); otherwise it leaves first in a send of its own, with a `write_timeout` from there.
+  The next one's deadline is not moved for it. A response past its deadline is never held:
+  the deadline of the one after it would let it out late.
 - **4. Late buffers.** The deadline and the server's stop are checked again when a buffer
   arrives; past either it goes straight back. Bytes the transport already accepted keep
   their own completion.
@@ -45,8 +52,8 @@ covers, and what a failing source means. A server that does not wait must not pa
   violation stays a panic.
 - **7. What never waits.** Detaching a request, error responses, 100 Continue, the 503
   over the connection limit and the closing linger try the provider once. A pipelined
-  response held back (decision 0052) is sent before its connection waits, so no
-  connection waits for its own buffer.
+  response held back is sent before its connection waits, under item 3's time of its own,
+  so no connection waits for its own buffer; when that send fails, nothing follows it.
 
 ## Consequences
 

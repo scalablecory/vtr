@@ -254,6 +254,13 @@ The connection then waits, without trying again until a buffer or memory comes b
   `request::stop()` included) and the sends share;
 - for each streaming write, flush or finish until a `write_timeout` its sends share.
 
+A pipelined response held to leave with the next one keeps a time of its own: it shares the
+next one's send only while that has its whole `write_timeout` (within a millisecond), and is
+otherwise sent first, for up to a `write_timeout` from there. The next one's deadline runs on
+meanwhile. A response past its own deadline is dropped, whatever follows it. Bytes the stream
+has accepted by the deadline or the stop count as sent; their buffer comes back when the
+stream lets go of it.
+
 A wait that runs out closes the connection without a response, counted in `timeouts`; the
 server's stop ends it too. A source that throws `out_of_space` or `io_failure` is a refusal
 as an empty pool is without sources; what else it throws leaves the connection. `detach()`,
@@ -418,6 +425,11 @@ compile-time choice: a server whose handler has none carries no code for it.
 - **A buffered handler is not interrupted.** With sources its response shares
   `write_timeout` with the wait before it, but a synchronous handler that overruns is only
   found out after it returns: the response is dropped and the connection closes.
+- **A pulled body is read inside the response's time.** With sources, a pulling handler's
+  buffer wait, body reads and answer share one `write_timeout` from the end of the request
+  head. A slow upload within `body_timeout` can use it up: the read still succeeds, but the
+  answer is dropped (a 408 for the body too) and the connection closes. Set `write_timeout`
+  for the longest upload, or use a streaming handler, whose reads only `body_timeout` bounds.
 - **A handler's own leases can starve its write.** With sources, a streaming handler that
   holds the response pool's last buffers while it writes waits for itself, until the
   write's deadline.

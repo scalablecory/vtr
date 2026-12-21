@@ -585,6 +585,14 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l,
   // a send of its own first (these bytes wait in held_ meanwhile). No other state: Clang
   // merges this frame into the connection's at each call site, where every byte counts
   // against the 16 KiB frame class the M1 composition provides.
+  if constexpr (sourced) {
+    // These bytes' deadline would cut the held response's time short: it goes on its own.
+    if (!held_.empty() && !s_->http_source_state().has_full(cfg_->write_timeout, t_->now())) {
+      const bool sent = co_await send_held();
+      if (!sent)
+        co_return false;
+    }
+  }
   if (!held_.empty()) {
     if (held_.tailroom() >= l.size()) {
       if (l.size())

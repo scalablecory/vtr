@@ -6,7 +6,8 @@ vtr_library(NAME http KIND portable DEPS core allocators arena coro time async-i
   parse SOURCES src/parser.cpp src/request_parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_sources_test SOURCES tests/http_sources_test.cpp
-  tests/http_sources_stream_test.cpp DEPS http executor simulation)
+  tests/http_sources_stream_test.cpp tests/http_sources_held_test.cpp
+  tests/http_sources_kinds_test.cpp DEPS http executor simulation)
 # The same waits on the native stack over the simulator and on io_uring sockets.
 vtr_test(NAME http_sources_transport_test SOURCES tests/http_sources_transport_test.cpp
   DEPS http netstack executor simulation uring pools)

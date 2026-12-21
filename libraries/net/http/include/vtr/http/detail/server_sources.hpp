@@ -77,8 +77,7 @@ auto connection<Stream, Timers, Handler, Frames>::wait_response(std::uint32_t he
       s_->http_source_state().storage = std::move(free);
       co_return detail::storage_wait::ready;
     }
-    vtr::lease held = std::move(held_);
-    const bool sent = co_await send(std::move(held));
+    const bool sent = co_await send_held();
     if (!sent)
       co_return detail::storage_wait::ended;
   }
@@ -88,6 +87,18 @@ auto connection<Stream, Timers, Handler, Frames>::wait_response(std::uint32_t he
   else if (got == detail::storage_wait::ended && !stop_.requested())
     ++stats_->timeouts;
   co_return got;
+}
+
+// A held response was finished in its own time: the deadline under way, the next
+// response's, neither shortens this send nor refuses it.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_held() {
+  io::linked_cancel_source src(stop_);
+  typename Timers::deadline due(*t_, src.source(), t_->now() + cfg_->write_timeout);
+  auto&& frames = coroutine_frame_allocator();
+  auto sent = co_await io::send_owned(std::allocator_arg, frames, *s_, std::move(held_),
+                                      src.token(), io::write_option::none);
+  co_return sent.status.has_value();
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>

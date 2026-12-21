@@ -14,6 +14,10 @@
 //   its buffer, the handler (its stop is requested then) and the sends.
 // - Each write a streaming handler makes shares one `write_timeout` across every buffer it
 //   waits for and every send it makes.
+// - A pipelined response held back to leave with the next one has a budget of its own: it
+//   leaves in the next one's send only while that has its whole `write_timeout`, within a
+//   millisecond, else in a send before it with a `write_timeout` from there. A response
+//   past its deadline is dropped, never held.
 // Nothing restarts once a buffer is had. A wait that runs out closes the connection without
 // a response, counted in server_stats::timeouts. Detaching a request, an error response,
 // the over-capacity 503 and the closing linger never wait: they try the source's provider
@@ -79,6 +83,12 @@ public:
   }
   [[nodiscard]] bool expired(time::instant now) const noexcept {
     return budget_ != budget::none && now >= until_;
+  }
+  // Whether a send that starts now has the whole of `full`, to a millisecond: the deadline
+  // under way has just begun, or there is none. Only such a send may carry another
+  // response's bytes, which are owed a budget of their own.
+  [[nodiscard]] bool has_full(time::duration full, time::instant now) const noexcept {
+    return budget_ == budget::none || now + full <= until_ + time::milliseconds(1);
   }
 
   vtr::lease storage; // what the last wait got, until its user takes it

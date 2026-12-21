@@ -510,6 +510,13 @@ auto connection<Stream, Timers, Handler, Frames>::finish_reply(
     r.error = {500, bad_status ? "invalid response status" : "response head too large"};
     return r;
   }
+  if constexpr (sourced) {
+    if (s_->http_source_state().expired(t_->now())) {
+      r.first = std::move(out); // for send() to drop, never held: the next one's deadline
+      r.refund = std::move(rs.forwarded_); // would let it out late
+      return r;
+    }
+  }
   if (rs.forwarded_ && !no_body && rs.forwarded_.size()) {
     // One send when the head fits in front of the forwarded body (its buffer's room
     // before the body: the request head it came with), or the body behind the head.

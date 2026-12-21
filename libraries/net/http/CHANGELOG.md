@@ -13,6 +13,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   same code, coroutine frames and connection size. New known hazards (README):
   - A connection waiting for its request buffer does not read.
   - A buffered handler is not interrupted.
+  - A pulled body is read inside the response's time.
   - A handler's own leases can starve its write.
 - Changed: `server_config` and `server_stats` are in `vtr/http/server_config.hpp`, which
   `server.hpp` includes.
