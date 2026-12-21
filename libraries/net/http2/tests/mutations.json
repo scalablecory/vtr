@@ -359,7 +359,7 @@
   "filter": "client with an invalid config"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "file": "libraries/net/http/include/vtr/http/handler.hpp",
   "from": "    into.adopt(*arena_);\n    if (taken_ != nullptr)",
   "to": "    (void)into;\n    if (taken_ != nullptr)",
   "test": "http2_adapter_test",

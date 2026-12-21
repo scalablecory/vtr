@@ -197,8 +197,10 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   possible; `head_type`, `prepared_head`, `head_list`, `heads_of_t`,
   `default_content_type`.
 - `include/vtr/http/server.hpp`: `connection`, `serve_connection` and `serve`: the server
-  over any `io::byte_stream` and `io::timer_service`, with `request`, `response` and the
-  handler forms.
+  over any `io::byte_stream` and `io::timer_service`.
+- `include/vtr/http/handler.hpp`: what a handler sees: `request`, `response`,
+  `body_stream`, `retained` with its `retention_budget`, and the concepts of the handler
+  forms (included by `server.hpp`).
 - `include/vtr/http/server_config.hpp`: `server_config` and `server_stats` (included by
   `server.hpp`).
 - `include/vtr/http/sources.hpp`: `http_sources`, the capability of a stream whose
