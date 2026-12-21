@@ -90,9 +90,10 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
     VTR_ASSERT(state.remaining == 0);
   }
   bool await_ready() noexcept { return N == 0; }
-  // The parent's promise starts with an async frame, as a task's awaiter requires.
+  // The parent's promise starts with an async frame, as a task's awaiter requires. Always
+  // inline, as task's: the check is compile-time only.
   template <class P>
-  bool await_suspend(std::coroutine_handle<P> parent) noexcept {
+  [[gnu::always_inline]] bool await_suspend(std::coroutine_handle<P> parent) noexcept {
     static_assert(is_async_frame_promise<P>,
                   "vtr::when_all is awaited from a coroutine whose promise derives first "
                   "from vtr::async_frame (vtr/coro/async_frame.hpp)");

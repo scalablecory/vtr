@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A detached starter no longer carries the async frame header (decision 0107 item 1):
+  its promise holds the task's frame where the header's continuation would be, the walk
+  stops at a continuation leading back to the frame it came from, and `make_detached`
+  hands the task to the promise instead of to `run_detached`. A program without
+  throw-trace's capture gets its starter frame and code back to their size before the
+  header. `task`'s and `when_all`'s checking `await_suspend<P>` are always inline, so GCC
+  at `-Og` emits no forwarder per caller type.
 - `fixed_frame_pool` and `frame_pool_set` are removed (decision 0113 item 9): frames come
   from the default pool, whose per-CPU buckets grow from the pages and give chunks back,
   unless a caller passes an allocator. `vtr::testing::counting_frames` gains `in_use()`,

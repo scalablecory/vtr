@@ -53,23 +53,20 @@ escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
   vtr::panic(message);
 }
 
-// Awaits a task like task::awaiter but leaves what its body let escape in the promise,
-// for the starter to hand on: no rethrow, so the starter's body cannot throw.
-template <class T>
-struct settle_awaiter {
-  std::coroutine_handle<task_promise<T>> task_frame; // the awaited task's
-  bool await_ready() noexcept { return false; }
-  std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) noexcept {
-    task_frame.promise().continuation = caller;
-    return task_frame;
-  }
-  void await_resume() noexcept {}
-};
-
 struct detached_starter {
-  // Its header ends a chain: nothing awaits a starter (the continuation stays the no-op
-  // coroutine, the failure unused).
-  struct promise_type : async_frame, frame_allocation {
+  // The starter ends a chain (async_frame.hpp) with no header of its own, so a program
+  // pays nothing for the chain here: its promise's only member, where a header's
+  // continuation would be, is the frame of the task it runs, and the walk stops at a
+  // frame whose continuation leads back to the frame it came from.
+  struct promise_type : frame_allocation {
+    // The task's frame, owned: set by make_detached right after the ramp (before the
+    // body runs), destroyed with this promise. Not a parameter of run_detached, which GCC
+    // would copy into the frame beside it.
+    std::coroutine_handle<task_promise<void>> task_frame;
+    promise_type() noexcept {} // NOLINT(*-member-init): make_detached sets task_frame
+    promise_type(const promise_type&) = delete;
+    promise_type& operator=(const promise_type&) = delete;
+    ~promise_type() { task_frame.destroy(); }
     detached_starter get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
     }
@@ -83,11 +80,31 @@ struct detached_starter {
   };
   std::coroutine_handle<promise_type> h;
 };
+// The member is where the walk reads a header's continuation (async_frame.hpp).
+static_assert(offsetof(detached_starter::promise_type, task_frame) ==
+              offsetof(async_frame, continuation));
+static_assert(sizeof(std::coroutine_handle<task_promise<void>>) == sizeof(std::coroutine_handle<>));
+static_assert(alignof(detached_starter::promise_type) <= 2 * sizeof(void*));
 
-inline detached_starter run_detached(task<void> t, detached_hook* hook, const char* name) {
-  VTR_ASSERT(t.valid() && !t.done());
-  co_await settle_awaiter<void>{t.handle()};
-  if (std::exception_ptr failure = std::exchange(t.handle().promise().failure, nullptr)) {
+// Awaits the starter's task like task::awaiter but leaves what its body let escape in the
+// promise, for the starter to hand on: no rethrow, so the starter's body cannot throw.
+struct settle_awaiter {
+  std::coroutine_handle<task_promise<void>> task_frame; // the awaited task's, set at suspend
+  bool await_ready() noexcept { return false; }
+  std::coroutine_handle<>
+  await_suspend(std::coroutine_handle<detached_starter::promise_type> caller) noexcept {
+    task_frame = caller.promise().task_frame;
+    task_frame.promise().continuation = caller;
+    return task_frame;
+  }
+  // The finished task's frame, still owned by the starter's promise.
+  std::coroutine_handle<task_promise<void>> await_resume() noexcept { return task_frame; }
+};
+
+// The starter's body; the task comes in its promise (make_detached).
+inline detached_starter run_detached(detached_hook* hook, const char* name) {
+  const auto task_frame = co_await settle_awaiter{};
+  if (std::exception_ptr failure = std::exchange(task_frame.promise().failure, nullptr)) {
     if (hook == nullptr || hook->on_failure == nullptr)
       escaped_detached(name, failure);
     hook->on_failure(hook, std::move(failure));
@@ -103,7 +120,10 @@ inline detached_starter run_detached(task<void> t, detached_hook* hook, const ch
 // takes (the header comment).
 inline std::coroutine_handle<> make_detached(task<void> t, detached_hook* hook = nullptr,
                                              const char* name = nullptr) noexcept {
-  return detail::run_detached(std::move(t), hook, name).h;
+  VTR_ASSERT(t.valid() && !t.done());
+  const auto starter = detail::run_detached(hook, name).h;
+  starter.promise().task_frame = t.release();
+  return starter;
 }
 
 // Starts the task now; it runs until its first suspension.

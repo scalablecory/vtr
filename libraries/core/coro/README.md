@@ -19,9 +19,10 @@ Footprint gate: `coro_footprint`
 ## Files
 
 - `include/vtr/coro/task.hpp`: `task<T>`, its promise and the final awaiter.
-- `include/vtr/coro/async_frame.hpp`: `async_frame`, the header every vtr promise
-  starts with (continuation and stored exception), the walk from a frame through its
-  awaiters (`walk_awaiters`, `frame_function`), and `vtr_coro_keep_exception`.
+- `include/vtr/coro/async_frame.hpp`: `async_frame`, the header every vtr promise but a
+  detached starter's starts with (continuation and stored exception), the walk from a
+  frame through its awaiters (`walk_awaiters`, `frame_function`), and
+  `vtr_coro_keep_exception`.
 - `src/async_frame.cpp`: `vtr_coro_keep_exception`, the boundary every promise's
   `unhandled_exception` calls, out of line so throw-trace's capture can wrap it.
 - `include/vtr/coro/frame.hpp`: the frame allocation policy: `frame_allocator_source`,
@@ -29,7 +30,8 @@ Footprint gate: `coro_footprint`
 - `include/vtr/coro/when_all.hpp`: `when_all`, separate so code that does not use it
   carries none of it.
 - `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`,
-  and the panic for an exception that leaves a detached task.
+  the starter that ends a chain with no header, and the panic for an exception that
+  leaves a detached task.
 - `include/vtr/coro/testing/counting_frames.hpp`: a frame allocator for tests that
   counts its calls (the frames in use, the most at once, the largest), and whether the
   build elides awaited frames.
@@ -42,12 +44,13 @@ the default pool; the frame trailer),
 header's comments are the reference.
 
 - Async frames (decision 0107 items 1 to 3): every vtr promise derives first from
-  `async_frame`, and a `task` or `when_all` is awaited only from a coroutine whose
-  promise does (a compile error otherwise; an awaiter that wraps one and passes the
-  handle on type-erased, as async-io's `legacy_op` does, is not checked), so the chain of
-  coroutines awaiting any vtr frame can be walked from it. throw-trace walks it when an
-  exception first leaves a coroutine's body; nothing walks it in a program without
-  throw-trace's capture.
+  `async_frame` (a detached starter, which ends the chain, holds its task's frame in the
+  continuation's place instead), and a `task` or `when_all` is awaited only from a
+  coroutine whose promise does (a compile error otherwise; an awaiter that wraps one and
+  passes the handle on type-erased, as async-io's `legacy_op` does, is not checked), so
+  the chain of coroutines awaiting any vtr frame can be walked from it. throw-trace walks
+  it when an exception first leaves a coroutine's body; nothing walks it in a program
+  without throw-trace's capture.
 
 - A coroutine passes its allocator on to its children by type, or a single-instance pool
   over it (`alloc::single_instance_over<A>`) to a child called in a loop.
@@ -95,8 +98,10 @@ Headers and one out-of-line function (`vtr_coro_keep_exception`, which every pro
 `unhandled_exception` calls). Its own code has no global state and no atomics; the
 default pool it takes frames from has per-CPU state (`allocators`). The async frame
 header costs no word in a task's promise (its two members are what the promise held
-before); a `when_all` child's and a detached starter's frame hold it too, two words
-more each. Example: `examples/coro_example.cpp`.
+before); a `when_all` child's frame holds it too, two words more. A detached starter
+has no header: it ends the chain with the task's frame in the continuation's place
+(`async_frame.hpp`), so its frame and code are as they were without the chain. Example:
+`examples/coro_example.cpp`.
 
 ## Not supported
 
@@ -176,6 +181,11 @@ more each. Example: `examples/coro_example.cpp`.
   links throw-trace's capture, and the chain case prints its exception's awaited frames
   (decision 0107 item 3), checked in the image and named offline from the ELF.
   Mutations: `tests/mutations.json`.
+- `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
+  without throw-trace's capture pays for the async frame header: `coro_example`'s
+  detached starter's frame no larger than with no header (`tests/frames.json`), and no
+  checking `await_suspend<P>` of `task` or `when_all` out of line in
+  `coro_exception_test`.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 
 ## Benchmarks

@@ -149,6 +149,20 @@ TEST_CASE("throw-trace: a throw three awaits deep records each awaiting coroutin
   CHECK(s.found.count > 0);
 }
 
+TEST_CASE("throw-trace: a chain from a task resumed by its handle ends at that task, which "
+          "nothing awaits") {
+  seen s;
+  auto top = catches_three_deep(&s);
+  top.handle().resume(); // the continuation stays the no-op coroutine: no starter
+  REQUIRE(top.done());
+  REQUIRE(s.caught);
+  // level3, level2, level1 and the catching task, which ends the chain.
+  CHECK_EQ(s.found.awaited, 4u);
+  CHECK(!s.found.awaited_truncated);
+  CHECK_EQ(s.found.awaiters[0], s.level[3]);
+  CHECK_EQ(s.found.awaiters[3], s.level[0]);
+}
+
 TEST_CASE("throw-trace: a throw out of a when_all child records the child, then the "
           "coroutine awaiting the when_all") {
   seen s;

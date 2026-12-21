@@ -1,0 +1,12 @@
+{
+ "why": "The detached starter's frame in coro_example (coro_frames, tools/frames/frames.py check): exactly its size with no async frame header, which a program without throw-trace's capture must not pay for (decision 0107 item 1). Not the usual measured-plus-64 margin: a word more is the regression this guards. Keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::detail::run_detached\\(",
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::detail::run_detached": 88
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::detail::run_detached": 64
+  }
+ }
+}
