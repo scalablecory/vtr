@@ -79,6 +79,8 @@ selects it (the M1 TAP image keeps `tap_device`).
   release, and the streams waiting for one.
 - `src/exchange.cpp`: the exchange stream's state, its receive, send and NOP
   completions, close and abort.
+- `src/exchange_state.hpp`: private exchange state, bounded SEND length and terminal
+  completion seam.
 
 ## Ownership and lifetime
 Each operation owns its lease in a ring slot until the terminal CQE, even if the awaiting
