@@ -3,11 +3,15 @@
 // byte_stream_as_stream, and the byte_stream suite (stream_contract.hpp) through
 // stream_as_byte_stream over the exchange stream. Then what only the simulator shows:
 // flow control, an empty source, cut writes under the reader, and replay.
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/io/reader.hpp>
 #include <vtr/io/stream_adapters.hpp>
+#include <vtr/io/testing/source_bound_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/io/testing/stream_exchange_contract.hpp>
+#include <vtr/io/waitable_buffer_source.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/notifying_buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/exchange_stream.hpp>
 #include <vtr/testing/panics.hpp>
@@ -98,6 +102,32 @@ bool panic_case(const char* name) {
 }
 
 } // namespace
+
+TEST_CASE(
+    "sim exchange: selected source reads share release cancellation close and data drop contract") {
+  sim::world world;
+  sim::io_backend backend(world);
+  sim::virtual_clock clock(world);
+  exec::executor executor{time::clock_ref(clock)};
+  struct native_fixture {
+    using stream_type = sim::stream;
+    sim::io_backend* backend;
+    task<std::pair<stream_type, stream_type>> connect() {
+      co_return sim::make_stream_pair(*backend, {});
+    }
+  } native{&backend};
+  using queue_type = io::testing::acquire_queue_policy<exec::executor, exec::schedule_node>;
+  queue_type queue{&executor};
+  io::buffer_release_signal<queue_type> signal(queue);
+  using notify_type = io::testing::release_publication<decltype(signal)>;
+  notifying_fixed_buffer_pool<64, 1, notify_type> pool(notify_type{&signal});
+  io::waitable_buffer_source<decltype(pool), queue_type> source(pool, signal);
+  io::testing::report result;
+  exec::run(executor, io::testing::source_bound_contract(native, source, pool, executor, result),
+            world);
+  print(result);
+  CHECK(result.ok());
+}
 
 TEST_CASE("sim exchange: written bytes arrive intact, in buffers the reader owns") {
   CHECK(exchange_case("transfer"));

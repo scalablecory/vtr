@@ -38,3 +38,37 @@ Independent completed-read proof f6200f2f remains queue-stream-only: full async_
 92 cases each GCC/Clang; targeted ASan pass; one compiled leak mutant killed/restored.
 No phase11b status advance, no outer gate or push. This checkpoint does not establish
 release-wait behavior yet.
+
+## Queued acquisition and selected READ checkpoint
+
+Selected source and source_bound_stream now have a shared lifecycle suite over actual
+uring::tcp_stream, net::tcp_stream and sim::stream, with exec::executor post/unpost
+bound by an injected policy. All three pass GCC14, Clang20 and ASan; source-bound
+unit cases pass16/16 on GCC/Clang (latest queued-task guard changes await final ASan).
+Provider callback accounting oracle passes2/2 both compilers. Validation remains
+partial until new mutations and full component gates finish.
+
+| State | 64-bit GCC/Clang | 32-bit RISC-V |
+|---|---:|---:|
+| Signal | 40 | 32 |
+| Source view | 16 | 8 |
+| Acquire wait registration | 80 | 48 |
+| Selected read operation | 128 | 68 |
+
+Pending selected exhausted-source READ performs3 default-pool frame allocations on
+GCC and2 on Clang, all returned at terminal observation. DWARF frame sizes from actual
+async_io_acquire_test: GCC driver392/acquire280/starter96; Clang driver440 including
+elided acquire192, starter80. These are frame sizes before allocator trailer/rounding,
+not slab bytes or universal application-frame sizes. Root policy introduces no generic
+lease forwarding allocation. Current raw selected test ELFs are retained with the
+other current compiler witnesses in /tmp/vtr-m5-source-wait-cost.
+
+The32-bit selected probe now instantiates the actual acquire/READ driver as well as
+layout symbols; it builds on qemu-riscv32 (object compilation, not an executed image).
+Current layouts and frame counts are selected costs, not a performance speed claim.
+
+Historical async mutation selection --since ab360818 currently selects108 entries
+(1added,107file/oracle-changed),60oracles, tool estimate88min. Broad selection NOT RUN;
+lead deciding retained-proof boundary. Old runtime source/test bodies have not been
+rewritten, but f6200 adds a case to their shared binary, so unchanged binary closure
+is not claimed. New selected mutations and final gates remain pending.

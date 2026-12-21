@@ -144,7 +144,7 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on
   what ran earlier in the process.
-- `tests/simulation_exchange_test.cpp` (`simulation_exchange_test`, 20 cases): async-io's
+- `tests/simulation_exchange_test.cpp` (`simulation_exchange_test`, 21 cases): async-io's
   `stream` contract suite and its panic cases on `exchange_stream`, also with writes cut
   at random under a queue of 3; the suite on `stream` through `byte_stream_as_stream`, and
   the byte-stream suite on `exchange_stream` through `stream_as_byte_stream`; the queue

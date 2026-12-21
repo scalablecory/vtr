@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Verify the optional source-bound byte-stream adapter over real kernel TCP with
+  shared release, cancellation, close and completed-data discard cases.
+
 - Ordinary exchange SEND submissions cap each chunk at the kernel's signed length
   limit. A zero-byte SEND completion fails the write and its queued followers with
   `io_failure`, rather than submitting the same bytes again.

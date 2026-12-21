@@ -14,7 +14,7 @@ vtr_registry_list(VTR_NATIVE_COMPONENTS components native)
 # and riscv32 (the RP2350's Hazard3 cores, on QEMU virt).
 add_library(vtr_notifying_pool_probe OBJECT tests/freestanding/notifying_pool_probe.cpp)
 set_target_properties(vtr_notifying_pool_probe PROPERTIES EXCLUDE_FROM_ALL TRUE)
-target_link_libraries(vtr_notifying_pool_probe PRIVATE vtr_pools vtr_warnings vtr_profile)
+target_link_libraries(vtr_notifying_pool_probe PRIVATE vtr_pools vtr_async_io vtr_warnings vtr_profile)
 
 if(VTR_FREESTANDING)
   # A toolchain may name a profile of its own (aarch64-kernel); else the processor's.
