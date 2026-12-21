@@ -114,4 +114,16 @@ constructor/release-owner API extension, whose ordinary instantiated code was co
 Tools mutate --match 'Actual.*selected adapter' --quiet selected3/126 entries, compiled3,
 baseline3clean, killed3, actual owning exec95639 exit0 (primary2203449). Deps owning
 exec11802 exited0 and reported108s. Release/lint preflight pools12.5s and async20.4s pass.
+Closing async selection107-125 compiled19 with15clean baseline oracles. Its default
+GCC run exited1 with18kills and pointer-detachment115 surviving (raw log span165.09s).
+That lifetime oracle requires ASan: entry115 now explicitly stores preset linux-asan
+and names the reason; --only115 rerun compiled1, baseline1clean, killed1, exit0
+(16.19s). No runtime change was made to force a GCC kill. Closing provider selection
+compiled2, baseline2clean, killed2, exit0(3.45s). Current combined evidence is18 GCC
+async kills plus1 ASan kill and2 provider kills, not19 GCC kills.
+Raw logs: /tmp/vtr-m5-source-wait-cost/closing-async-mutations.log,
+closing-asan-lifetime.log and closing-pools-mutations.log. All runs used
+CMAKE_BUILD_PARALLEL_LEVEL=6 VTR_TIDY_JOBS=4 nice -n5, python3 -u tools/mutate.py,
+--spec <component>/tests/mutations.json --only branch --quiet, except ASan correction
+--only115; its per-entry preset overrides the command default. Sources restored.
 Final complete component gates remain pending; no full old-spec refresh is claimed.
