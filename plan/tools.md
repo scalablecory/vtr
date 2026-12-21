@@ -1908,6 +1908,11 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
+- [ ] From the 11b unfinished-status self-review (2026-12-21):
+      - [ ] `size_check.py --report`: each file's and function's size against its limit
+            (it prints only `[ok]` today).
+      - [ ] `readme_image.py --check` tells the branch's own drift (to rewrite with
+            `measure`) from drift already on main.
 - [ ] From the 11b held-response self-review (2026-12-21):
       - [ ] `check.py list --footprint NAME`: the footprint tests that measure a
             component, generated ones (`vtr_library(FOOTPRINT ...)`) included, and

@@ -55,7 +55,10 @@ another anchor.
 - The owner's words that bear on it, and the findings it acts on, by file and section
   (for a review backlog item, the area note's finding and table, and the exact sections
   the worker owns). A brief fixing review findings takes one or two reports per worker,
-  and names the existing tests that assert the behaviour a finding changes.
+  and names the existing tests that assert the behaviour a finding changes. A brief that
+  names a test file to extend checks its size limits first (`tools/size/exceptions.json`),
+  and says how to pick mutation entries: by oracle test (`mutate.py --test NAME`) when
+  `--since main` selects hours of them.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not
