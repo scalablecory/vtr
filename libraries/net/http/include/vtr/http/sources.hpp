@@ -1,9 +1,9 @@
-// The storage capability a byte stream may carry for the HTTP server (decisions 0120 and
-// 0121): the sources its request and response buffers come from, which a connection waits
-// on when they are exhausted instead of refusing the peer. `server.hpp` asks for the whole
-// capability by one concept, `http_sources`; a stream with none of it is served from the
-// pools as before, and a stream with only part of it does not compile. `source_stream.hpp`
-// has the stream, the listener and the `serve` that select it.
+// The storage capability a byte stream may carry for the HTTP server (decision 0122, over the
+// sources of 0120 and 0121): the sources its request and response buffers come from, which a
+// connection waits on when they are exhausted instead of refusing the peer. `server.hpp` asks for
+// the whole capability by one concept, `http_sources`; a stream with none of it is served from the
+// pools as before, and a stream with only part of it does not compile. `source_stream.hpp` has the
+// stream, the listener and the `serve` that select it.
 //
 // What a selected connection waits for, and for how long:
 // - Its request buffer and the first byte share one absolute `idle_timeout` from the

@@ -10,7 +10,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`vtr/http/sources.hpp`). A wait shares `idle_timeout` with the first byte, or
   `write_timeout` with the response or the streaming write it is for. A source's
   `out_of_space` or `io_failure` is a refusal. A server without sources is unchanged: the
-  same code, coroutine frames and connection size.
+  same code, coroutine frames and connection size. New known hazards (README):
+  - A connection waiting for its request buffer does not read.
+  - A buffered handler is not interrupted.
+  - A handler's own leases can starve its write.
 - Changed: `server_config` and `server_stats` are in `vtr/http/server_config.hpp`, which
   `server.hpp` includes.
 - Changed: `examples/hello_exchange.cpp` waits for its buffers, over a selected receive
