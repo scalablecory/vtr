@@ -1908,6 +1908,12 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
+- [ ] From the 12g T1 boundary-chain self-review (2026-12-21):
+      - [ ] `footprint.py diff --base REV --head REV TARGET`: build both revisions in
+            scratch worktrees and diff them (a feature's cost from before its first
+            commit, without later commits swamping it).
+      - [ ] `footprint.py diff --disasm SYMBOL`: one symbol's instructions in both
+            builds, addresses masked.
 - [ ] From the 12g sim-week time self-review (2026-12-21):
       - [ ] `mutate.py --append-to` records the run's `-p` preset in the entry.
       - [ ] `check.py test --time NAME -p A,B,C`: one test's ctest time on several

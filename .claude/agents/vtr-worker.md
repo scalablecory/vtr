@@ -118,7 +118,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   run at the first build; a table's element type counts as its protocol's code.
 - **QEMU items:** after a baseline run of the test you will change, boot a probe image
   on every architecture before writing the feature (the new platform call alone, printed
-  from an existing image such as `boot_smoke`).
+  from an existing image such as `boot_smoke`). Write a test's output patterns from one
+  boot per preset, not from one architecture's output; symbolized names match the
+  qualified function name up to `(`.
 - A change to a host or a shared host header builds the images (with and without HTTPS)
   before the host tests: an image's variant macros select code the hosted builds skip.
 - Before making a fixed pool grow, grep its users' tests for loops that take until the
