@@ -12,10 +12,11 @@ pass, recorded as such.
 
 ## 1. Run the scans
 
-Record a start timestamp before checking, the final scan's end, and the final
-record/commit verification's end. Report both the checking window and total elapsed
-time, stating what each includes. Inspect report/JSON field shapes before deriving
-counts, preserving each scanner's units. In a fresh worktree, configure linux-gcc for
+Record task entry before preliminary reading, checking start, the final scan's end,
+and the final record/commit verification's end. Report both the checking window and
+total elapsed time, stating what each includes. Inspect report/JSON keys, value types
+and lengths with bounded queries before deriving counts; do not dump large ratchet
+payloads. Preserve each scanner's units. In a fresh worktree, configure linux-gcc for
 metadata before compliance: without its test manifest, missing-name findings are
 provisional and ctest names are not checked. This configure builds no targets.
 

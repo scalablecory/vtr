@@ -157,6 +157,8 @@ spaces). Ticked items stay as the record.
   (excluding the template). Accept ratchet paths and scan logs, preserve provenance,
   and reject unfamiliar field shapes. Reuse existing ratchet reporting where suitable;
   report data without modifying ratchets or accepting decisions.
+  The upkeep after TAP self-review repeats this request: bounded shape/count queries
+  should replace complete raw ratchet output while preserving typed units and provenance.
 - [ ] From the ordinary interoperability peers self-review (2026-12-19), repeated
   by the host HTTPS diagnostics, reason and native TLS record-adapter reviews and
   moved up: a retained test-log
