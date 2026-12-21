@@ -2079,11 +2079,18 @@ The dated session execution record is preserved there as non-normative history.
   MCU `memchr` providers have actual ABI boundary tests and retained mutations;
   ordinary consumers retain GC and verified opt-out footprints. Evidence and exact
   scope: `plan/adhoc/m5-link-probe-gc.md`.
-- [ ] Keep `m1_sim_week` within the standing one-minute per-test objective. Its existing
-  item in [upkeep](upkeep.md#slow-and-load-sensitive-tests) now records the 2026-12-19
-  component-gate observations: GCC 22.22 s, Clang 9.30 s and ASan 96.63 s. The ASan
-  case passed functionally; its duration remains open, without a workload or budget
-  waiver. These batch observations do not establish a regression.
+- [x] `m1_sim_week` runs under ASan at a smaller size through the twin's existing
+  `sanitized` knob: 300 clients in place of 1,000, the same 14 periods of 12 hours, 13
+  flaps and 353 renewals; linux-gcc and linux-clang keep the full size. A profile of the
+  ASan run found its time spread over per-frame simulation work (event heap, stack polls,
+  ASan's memset, memcpy and allocator), proportional to client traffic, with nothing the
+  scenario does not need. Alone, at a 1-minute load of 1 to 2 (2026-12-21): linux-asan
+  56.1 s before, 18.2 s after; linux-gcc 14.3 s and 14.3 s, linux-clang 6.9 s and 6.8 s
+  (ctest times through `check.py test`).
+  Two DHCP mutants (no INIT-REBOOT on a link's return, no renewal at T1) are killed by
+  the ASan size (`examples/web-app/tests/mutations.json`).
+  - [ ] Not measured at the gate's load (the 2026-12-19 96.63 s was at a component gate's
+    load); the next gate of `web-app` on linux-asan records it.
 - [x] Provisioned the cold GitHub GCC prerequisites; remaining failure diagnostics
   moved to M6 at the owner's direction. Historical evidence
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)

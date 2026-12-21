@@ -6,8 +6,8 @@ if(VTR_FREESTANDING)
 endif()
 # The simulated twin: the same app on the native stack and virtio driver over the
 # simulator. m1_sim and m1_sim_<row> run the link fault matrix in every preset; the
-# seven-day run (m1_sim_week, label "long") takes about 12 s optimized and minutes in debug
-# and sanitizer builds, so CI runs it in the linux-clang stage (tools/ci.sh).
+# seven-day run (m1_sim_week, label "long") runs 1,000 clients, 300 under ASan
+# (sim/long_runs.cpp).
 vtr_test(NAME m1_sim SOURCES ${m1_sim_sources} ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
   DEPS ${web_app_deps} dhcp netstack virtio simulation random TIMEOUT 120)
 if(TARGET m1_sim)

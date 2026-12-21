@@ -464,9 +464,9 @@ devices, firmware or KVM.
   days with one-hour leases (360 renewals), 0.2% loss and 200 us jitter, a link flap every
   12 hours, all clients starting within one second, about 89,000 sessions. Pool, slot,
   timer and task counts sampled at quiet points on day 1 and day 7 must be equal; one
-  DISCOVER in the whole run. About 12 s optimized on a quiet machine; 41 s on linux-clang
-  at a load of 20 on 8 cores (2026-12-13), under the minute a test may take, so it keeps
-  its size (125 s on linux-gcc, where the tiers do not run it).
+  DISCOVER in the whole run. Under ASan (`sanitized`) the same days, flaps and renewals
+  with 300 clients (about 27,000 sessions): the run's time is the clients' traffic. Alone
+  at a load of 1 to 2: 14 s on linux-gcc, 7 s on linux-clang, 18 s on linux-asan.
 - `m1_sim_idle` and the boards' `_idle`: an idle app (lease far from renewal, name
   announced, no clients) for ten virtual minutes; what wakes it must be its board's polls
   and nothing else: none on virtio-net and the Intel NICs (link changes interrupt), 60 a
