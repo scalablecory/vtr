@@ -221,10 +221,9 @@ TEST_CASE("async-io byte_stream_as_stream: an abandoned write or read and a seco
   CHECK(vtr::testing::panics([] {
     vtr::fixed_buffer_pool<64, 4> pool;
     as_stream s(scripted{}, pool);
-    cancel_source source;
-    source.request_cancel();
-    auto first = s.read(source.token());
-    auto second = s.read(source.token());
+    auto first = s.read();
+    auto second = s.read();
+    vtr::testing::exit_child(1); // a missing reader guard must not reach cleanup guards
   }));
 }
 
@@ -350,4 +349,378 @@ TEST_CASE("async-io stream_as_byte_stream: shutdown_write issues one empty shutd
     refused = e.code() == error::closed;
   }
   CHECK(refused);
+}
+
+namespace {
+// A native close requests completion; the test delivers the terminal event later.
+class delayed_close_stream : public queue_stream {
+public:
+  delayed_close_stream(queue_state& state, int& handles) noexcept
+      : queue_stream(state), state_(&state), handles_(&handles) {
+    ++*handles_;
+  }
+  delayed_close_stream(delayed_close_stream&& other) noexcept
+      : queue_stream(std::move(other)), state_(other.state_),
+        handles_(std::exchange(other.handles_, nullptr)) {}
+  ~delayed_close_stream() {
+    if (handles_)
+      --*handles_;
+  }
+  void close() noexcept { state_->closed = true; }
+  void abort() noexcept { close(); }
+
+private:
+  queue_state* state_;
+  int* handles_;
+};
+
+// Same handle accounting with terminal completion delivered by close itself.
+class terminal_close_stream : public delayed_close_stream {
+public:
+  using delayed_close_stream::delayed_close_stream;
+  void close() noexcept { queue_stream::close(); }
+};
+
+// Completes inside issue, before any continuation can have been installed.
+struct immediate_write_ops {
+  using stream_type = queue_state;
+  static void issue(queue_state& state, lent_write& op) {
+    ++state.writes_issued;
+    (void)op.end(error{});
+  }
+  static void cancel(queue_state&, lent_write&) noexcept {}
+};
+struct native_marker {
+  int value;
+};
+// A provider that either completes synchronously or throws during native issue.
+template <int Mode>
+class immediate_shutdown_stream : public queue_stream {
+public:
+  explicit immediate_shutdown_stream(queue_state& state) : queue_stream(state), state_(&state) {}
+  write_awaiter<immediate_write_ops> write(std::span<const std::byte> bytes,
+                                           write_option option = write_option::none,
+                                           cancel_token token = {}) {
+    if constexpr (Mode == 1)
+      throw native_marker{73};
+    if constexpr (Mode == 2)
+      throw std::bad_alloc{};
+    return {*state_, bytes, option, token};
+  }
+
+private:
+  queue_state* state_;
+};
+} // namespace
+
+TEST_CASE(
+    "async-io stream_as_byte_stream: shutdown retains the native handle until terminal close") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state state(pool);
+  int handles = 0;
+  {
+    stream_as_byte_stream<delayed_close_stream> s{delayed_close_stream(state, handles)};
+    s.shutdown_write();
+    s.close();
+    CHECK_EQ(handles, 1);
+    CHECK(!state.writes.empty());
+  }
+  CHECK_EQ(handles, 1);
+  state.complete_write(error::closed);
+  CHECK_EQ(handles, 1); // completed but its coroutine has not consumed the result
+  state.poll();
+  CHECK_EQ(handles, 0);
+  CHECK(state.writes.empty());
+}
+
+TEST_CASE(
+    "async-io stream_as_byte_stream: shutdown error is observed once with read bytes retained") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state state(pool);
+  as_bytes s{queue_stream(state)};
+  auto read = s.read(pool.try_acquire());
+  CHECK(!read.await_ready());
+  s.shutdown_write();
+  state.complete_write(error::connection_reset);
+  state.poll();
+  state.feed("retained");
+  CHECK(read.await_ready());
+  bool failed = false;
+  try {
+    (void)read.await_resume();
+  } catch (const vtr::connection_failure& failure) {
+    failed = failure.code() == error::connection_reset;
+  }
+  CHECK(failed);
+  auto next = s.read(pool.try_acquire());
+  REQUIRE(next.await_ready());
+  auto done = next.await_resume();
+  REQUIRE(done.status);
+  CHECK_EQ(chars_of(done.buffer.bytes()), std::string_view("retained"));
+  CHECK_EQ(state.reads_issued, 1);
+  s.shutdown_write(); // observed exception was consumed, no second shutdown issued
+  CHECK_EQ(state.writes_issued, 1);
+}
+
+TEST_CASE("async-io stream_as_byte_stream: issued native awaiters outlive adapter destruction") {
+  CHECK(vtr::testing::holds_in_child([] {
+    vtr::fixed_buffer_pool<64, 8> pool;
+    queue_state state(pool);
+    int handles = 0;
+    {
+      using adapted = stream_as_byte_stream<terminal_close_stream>;
+      auto* s = new adapted{terminal_close_stream(state, handles)};
+      auto read = s->read(pool.try_acquire());
+      {
+        auto write = s->write(pool.try_acquire());
+        delete s;
+        if (handles != 1)
+          vtr::testing::exit_child(1); // check actual S before later operations or cleanup
+        bool read_closed = false, write_closed = false;
+        try {
+          (void)read.await_resume();
+        } catch (const vtr::state_conflict& failure) {
+          read_closed = failure.code() == error::closed;
+        }
+        try {
+          (void)write.await_resume();
+        } catch (const vtr::state_conflict& failure) {
+          write_closed = failure.code() == error::closed;
+        }
+        if (!read_closed || !write_closed || handles != 1)
+          vtr::testing::exit_child(1);
+      }
+      if (handles != 1)
+        vtr::testing::exit_child(1); // read awaiter still owns the native handle
+    }
+    return handles == 0 && pool.available() == 8u;
+  }));
+}
+
+TEST_CASE(
+    "async-io stream_as_byte_stream: known shutdown failure belongs to one issued operation") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state state(pool);
+  as_bytes s{queue_stream(state)};
+  s.shutdown_write();
+  state.complete_write(error::connection_reset);
+  state.poll();
+  auto failed = s.read(pool.try_acquire());
+  CHECK(failed.await_ready());
+  CHECK_EQ(state.reads_issued, 0);
+  auto next = s.read(pool.try_acquire());
+  CHECK(!next.await_ready());
+  state.feed("next");
+  bool observed = false;
+  try {
+    (void)failed.await_resume();
+  } catch (const vtr::connection_failure& failure) {
+    observed = failure.code() == error::connection_reset;
+  }
+  CHECK(observed);
+  auto done = next.await_resume();
+  REQUIRE(done.status);
+  CHECK_EQ(chars_of(done.buffer.bytes()), std::string_view("next"));
+}
+
+TEST_CASE("async-io stream_as_byte_stream: native failure precedes cached shutdown failure") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state state(pool);
+  as_bytes s{queue_stream(state)};
+  auto read = s.read(pool.try_acquire());
+  s.shutdown_write();
+  state.complete_write(error::connection_reset);
+  state.poll();
+  state.fail_reads(error::io_failure);
+  bool native = false, shutdown = false;
+  try {
+    (void)read.await_resume();
+  } catch (const vtr::io_failure& failure) {
+    native = failure.code() == error::io_failure;
+  }
+  try {
+    s.shutdown_write();
+  } catch (const vtr::connection_failure& failure) {
+    shutdown = failure.code() == error::connection_reset;
+  }
+  CHECK(native);
+  CHECK(shutdown);
+  s.shutdown_write();
+}
+
+TEST_CASE("async-io stream_as_byte_stream: moved shutdown survives queued send close and abort") {
+  for (bool abort : {false, true}) {
+    vtr::fixed_buffer_pool<64, 8> pool;
+    queue_state state(pool);
+    int handles = 0;
+    {
+      stream_as_byte_stream<delayed_close_stream> source{delayed_close_stream(state, handles)};
+      auto buffer = pool.try_acquire();
+      std::memcpy(buffer.append(4).data(), "send", 4);
+      auto write = source.write(std::move(buffer));
+      source.shutdown_write();
+      stream_as_byte_stream<delayed_close_stream> moved{std::move(source)};
+      if (abort)
+        moved.abort();
+      else
+        moved.close();
+      CHECK_EQ(state.front_bytes(), std::string_view("send"));
+      CHECK_EQ(pool.available(), 7u);
+      state.complete_write(error::closed);
+      bool closed = false;
+      try {
+        (void)write.await_resume();
+      } catch (const vtr::state_conflict& failure) {
+        closed = failure.code() == error::closed;
+      }
+      CHECK(closed);
+    }
+    CHECK_EQ(handles, 1);
+    state.complete_write(error::closed);
+    state.poll();
+    CHECK_EQ(handles, 0);
+    CHECK_EQ(pool.available(), 8u);
+  }
+}
+
+TEST_CASE("async-io stream_as_byte_stream: synchronous shutdown and native issue exceptions") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state state(pool);
+  {
+    stream_as_byte_stream<immediate_shutdown_stream<0>> s{immediate_shutdown_stream<0>(state)};
+    s.shutdown_write();
+    s.shutdown_write();
+    CHECK_EQ(state.writes_issued, 1);
+    CHECK(state.ready.empty());
+  }
+  {
+    stream_as_byte_stream<immediate_shutdown_stream<1>> s{immediate_shutdown_stream<1>(state)};
+    s.shutdown_write();
+    bool observed = false;
+    try {
+      s.shutdown_write();
+    } catch (const native_marker& failure) {
+      observed = failure.value == 73;
+    }
+    CHECK(observed);
+    s.shutdown_write();
+  }
+  {
+    stream_as_byte_stream<immediate_shutdown_stream<2>> s{immediate_shutdown_stream<2>(state)};
+    s.shutdown_write();
+    auto failed = s.write(pool.try_acquire());
+    CHECK(failed.await_ready());
+    bool observed = false;
+    try {
+      (void)failed.await_resume();
+    } catch (const std::bad_alloc&) {
+      observed = true;
+    }
+    CHECK(observed);
+    s.shutdown_write();
+  }
+}
+
+TEST_CASE("async-io stream_as_byte_stream: move assignment retains both pending shutdowns") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state first(pool), second(pool);
+  int handles = 0;
+  {
+    stream_as_byte_stream<delayed_close_stream> source{delayed_close_stream(first, handles)};
+    stream_as_byte_stream<delayed_close_stream> target{delayed_close_stream(second, handles)};
+    source.shutdown_write();
+    target.shutdown_write();
+    target = std::move(source);
+    CHECK(second.closed);
+    CHECK(!first.closed);
+    CHECK_EQ(handles, 2);
+  }
+  CHECK(first.closed);
+  CHECK_EQ(handles, 2);
+  first.complete_write();
+  first.poll();
+  CHECK_EQ(handles, 1);
+  second.complete_write(error::closed);
+  second.poll();
+  CHECK_EQ(handles, 0);
+}
+
+TEST_CASE("async-io stream_as_byte_stream: close preserves already-terminal native outcomes") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state state(pool);
+  as_bytes s{queue_stream(state)};
+  auto read = s.read(pool.try_acquire());
+  auto buffer = pool.try_acquire();
+  std::memcpy(buffer.append(4).data(), "sent", 4);
+  auto write = s.write(std::move(buffer));
+  state.feed("read");
+  state.complete_write();
+  s.shutdown_write();
+  s.close();
+  state.poll(); // hidden shutdown consumes closed, both user operations were already terminal
+  auto received = read.await_resume();
+  auto sent = write.await_resume();
+  REQUIRE(received.status);
+  REQUIRE(sent.status);
+  CHECK_EQ(chars_of(received.buffer.bytes()), std::string_view("read"));
+  CHECK_EQ(*sent.status, 4u);
+  auto after = s.write(pool.try_acquire());
+  REQUIRE(after.await_ready());
+  bool closed = false;
+  try {
+    (void)after.await_resume();
+  } catch (const vtr::state_conflict& failure) {
+    closed = failure.code() == error::closed;
+  }
+  CHECK(closed);
+  CHECK_EQ(state.writes_issued, 2);
+}
+
+TEST_CASE("async-io stream_as_byte_stream: native EOF precedes cached shutdown failure") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state state(pool);
+  as_bytes s{queue_stream(state)};
+  auto read = s.read(pool.try_acquire());
+  s.shutdown_write();
+  state.complete_write(error::connection_reset);
+  state.poll();
+  state.feed_end();
+  auto eof = read.await_resume();
+  REQUIRE(eof.status);
+  CHECK_EQ(*eof.status, 0u);
+  bool shutdown = false;
+  try {
+    s.shutdown_write();
+  } catch (const vtr::connection_failure& failure) {
+    shutdown = failure.code() == error::connection_reset;
+  }
+  CHECK(shutdown);
+  s.shutdown_write();
+}
+
+TEST_CASE("async-io stream_as_byte_stream: postclose operations reject before cached failure") {
+  vtr::fixed_buffer_pool<64, 8> pool;
+  queue_state state(pool);
+  as_bytes s{queue_stream(state)};
+  s.shutdown_write();
+  state.complete_write(error::connection_reset);
+  state.poll();
+  s.close();
+  auto read = s.read(pool.try_acquire());
+  auto write = s.write(pool.try_acquire());
+  bool read_closed = false, write_closed = false;
+  try {
+    (void)read.await_resume();
+  } catch (const vtr::state_conflict& failure) {
+    read_closed = failure.code() == error::closed;
+  }
+  try {
+    (void)write.await_resume();
+  } catch (const vtr::state_conflict& failure) {
+    write_closed = failure.code() == error::closed;
+  }
+  CHECK(read_closed);
+  CHECK(write_closed);
+  CHECK_EQ(state.reads_issued, 0);
+  CHECK_EQ(state.writes_issued, 1);
 }

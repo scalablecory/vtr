@@ -13,8 +13,14 @@
 // stream_as_byte_stream<S>: a `byte_stream` over a stream S. A read copies from the lease
 //   S returned into the caller's lease and keeps what does not fit for the next read; a
 //   write lends the caller's lease to S and returns it when S's write completes (it is
-//   written whole); shutdown_write() issues S's empty shutdown write and leaves it to
-//   complete on its own (a failure of it is the next operation's).
+//   written whole). Stable allocated state keeps S alive through every native awaiter,
+//   including the internally awaited empty shutdown write after close or destruction.
+//   A shutdown failure is consumed once by the next operation or repeated shutdown call.
+//   Already-issued operations consume their own native terminal result first; a native
+//   failure takes precedence, and successful read bytes survive shutdown-error observation.
+//   Native EOF is delivered before a cached shutdown failure. After close, already-issued
+//   native outcomes are delivered without observing shutdown errors; new operations fail
+//   with closed. Close and destruction discard any unobserved shutdown error.
 //
 // Both keep the contract they present: abandoning an operation of the stream adapter
 // panics, and the byte-stream adapter panics where the inner stream would (an abandoned
@@ -24,6 +30,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstring>
+#include <exception>
 #include <new>
 #include <span>
 #include <type_traits>
@@ -96,39 +103,38 @@ private:
   bool broken_ = false;  // a write was canceled partway: the output cannot go on
 };
 
-// A `byte_stream` over the stream S (the header comment). Movable while it has no shutdown
-// write outstanding (a move then panics).
+// A `byte_stream` over the stream S (the header comment). Moves transfer the presentation;
+// native operations keep the stable state. A moved-from adapter may be closed or destroyed.
 template <stream S>
 class stream_as_byte_stream {
   using inner_read = decltype(std::declval<S&>().read(cancel_token{}));
   using inner_write = decltype(std::declval<S&>().write(std::span<const std::byte>{},
                                                         write_option::none, cancel_token{}));
+  struct state;
+  // Keeps the native stream alive until the operation's native awaiter is destroyed.
+  struct state_ref {
+    explicit state_ref(state* value);
+    state_ref(const state_ref&) = delete;
+    ~state_ref();
+    state* value;
+  };
+  static void release(state* value) noexcept;
+  static vtr::task<void> shutdown(state* value);
+  static error observe_shutdown(state* value);
 
 public:
   class read_awaiter;
   class write_awaiter;
 
-  explicit stream_as_byte_stream(S inner) noexcept(std::is_nothrow_move_constructible_v<S>)
-      : inner_(std::move(inner)) {}
-  stream_as_byte_stream(stream_as_byte_stream&& other) noexcept(
-      std::is_nothrow_move_constructible_v<S>)
-      : inner_(std::move(other.inner_)), leftover_(std::move(other.leftover_)),
-        closed_(other.closed_), shut_(other.shut_) {
-    VTR_ASSERT(!other.shutdown_issued_);
+  // Throws: std::bad_alloc for stable state; what moving S throws.
+  explicit stream_as_byte_stream(S inner);
+  stream_as_byte_stream(stream_as_byte_stream&& other) noexcept
+      : state_(std::exchange(other.state_, nullptr)) {}
+  stream_as_byte_stream& operator=(stream_as_byte_stream&& other) noexcept;
+  ~stream_as_byte_stream() {
+    close();
+    release(state_);
   }
-  stream_as_byte_stream&
-  operator=(stream_as_byte_stream&& other) noexcept(std::is_nothrow_move_assignable_v<S>) {
-    if (this != &other) {
-      close();
-      VTR_ASSERT(!other.shutdown_issued_);
-      inner_ = std::move(other.inner_);
-      leftover_ = std::move(other.leftover_);
-      closed_ = other.closed_;
-      shut_ = other.shut_;
-    }
-    return *this;
-  }
-  ~stream_as_byte_stream() { close(); }
 
   read_awaiter read(vtr::lease buffer, cancel_token token = {}) {
     return {*this, std::move(buffer), token};
@@ -137,28 +143,17 @@ public:
                       write_option option = write_option::none) {
     return {*this, std::move(buffer), token, option};
   }
-  // Issues S's shutdown write; a second call does nothing. Throws: state_conflict (closed)
-  // after close().
+  // Issues S's shutdown write once. A repeated call consumes a cached shutdown exception.
+  // Throws: state_conflict (closed) after close(); the cached native exception, unchanged.
+  // Uses the default frame allocator (whose allocation failure panics).
   void shutdown_write();
   void close() noexcept;
   void abort() noexcept
-    requires abortable<S>
-  {
-    if (!closed_)
-      inner_.abort();
-    close();
-  }
-  S& inner() noexcept { return inner_; }
+    requires abortable<S>;
+  S& inner() noexcept;
 
 private:
-  S inner_;
-  vtr::lease leftover_; // received bytes the last read had no room for
-  union {
-    inner_write shutdown_; // S's shutdown write, while shutdown_issued_
-  };
-  bool shutdown_issued_ = false; // shutdown_ holds a write
-  bool closed_ = false;          // close() or abort() was called
-  bool shut_ = false;            // shutdown_write() was called
+  state* state_; // one reference, transferred by moves; null in a moved-from adapter
 };
 
 } // namespace vtr::io

@@ -175,19 +175,89 @@ vtr::task<void> byte_stream_as_stream<B, P>::pump(byte_stream_as_stream* self) {
 // ---------------------------------------------------------------------------------------
 // stream_as_byte_stream
 
+// Stable ownership shared by the presentation, native awaiters and shutdown driver.
+template <stream S>
+struct stream_as_byte_stream<S>::state : vtr::detached_hook {
+  explicit state(S native) : inner(std::move(native)) {
+    on_failure = [](vtr::detached_hook* hook, std::exception_ptr exception) noexcept {
+      static_cast<state*>(hook)->failure = std::move(exception);
+    };
+    on_done = [](vtr::detached_hook* hook) noexcept { release(static_cast<state*>(hook)); };
+  }
+  S inner;
+  vtr::lease leftover;        // successful reads retained across slices and shutdown failures
+  std::exception_ptr failure; // unobserved shutdown exception, consumed once on this core
+  std::size_t references = 1; // presentation plus native awaiters and shutdown driver
+  error shutdown_error{};     // unobserved shutdown value result
+  bool closed = false;
+  bool shut = false;
+};
+
+template <stream S>
+stream_as_byte_stream<S>::stream_as_byte_stream(S inner) : state_(new state(std::move(inner))) {}
+
+template <stream S>
+stream_as_byte_stream<S>&
+stream_as_byte_stream<S>::operator=(stream_as_byte_stream&& other) noexcept {
+  if (this != &other) {
+    state* previous = std::exchange(state_, std::exchange(other.state_, nullptr));
+    if (previous != nullptr && !previous->closed) {
+      previous->closed = true;
+      previous->leftover.reset();
+      previous->inner.close();
+    }
+    release(previous);
+  }
+  return *this;
+}
+
+template <stream S>
+stream_as_byte_stream<S>::state_ref::state_ref(state* shared) : value(shared) {
+  VTR_ASSERT(shared != nullptr);
+  ++shared->references;
+}
+
+template <stream S>
+stream_as_byte_stream<S>::state_ref::~state_ref() {
+  release(value);
+}
+
+template <stream S>
+void stream_as_byte_stream<S>::release(state* value) noexcept {
+  if (value != nullptr && --value->references == 0)
+    delete value;
+}
+
+template <stream S>
+S& stream_as_byte_stream<S>::inner() noexcept {
+  VTR_ASSERT(state_ != nullptr);
+  return state_->inner;
+}
+
+template <stream S>
+error stream_as_byte_stream<S>::observe_shutdown(state* value) {
+  if (value->failure)
+    std::rethrow_exception(std::exchange(value->failure, nullptr));
+  return std::exchange(value->shutdown_error, error{});
+}
+
 // A read into the caller's lease: from what the last read of S left, else from one read of
 // S, issued when the awaiter is made.
 template <stream S>
 class stream_as_byte_stream<S>::read_awaiter {
 public:
   read_awaiter(stream_as_byte_stream& s, vtr::lease buffer, cancel_token token)
-      : stream_(&s), buffer_(std::move(buffer)) {
-    if (s.closed_) {
+      : owner_(s.state_), buffer_(std::move(buffer)) {
+    state& shared = *owner_.value;
+    if (shared.closed) {
       early_ = error::closed;
     } else if (buffer_.spare().empty()) {
       early_ = error::invalid_argument; // decision 0096 R10: nowhere to read into
-    } else if (s.leftover_.empty()) {
-      ::new (static_cast<void*>(&inner_)) inner_read(s.inner_.read(token));
+    } else if (shared.failure || shared.shutdown_error != error{}) {
+      failure_ = std::exchange(shared.failure, nullptr);
+      shutdown_error_ = std::exchange(shared.shutdown_error, error{});
+    } else if (shared.leftover.empty()) {
+      ::new (static_cast<void*>(&inner_)) inner_read(shared.inner.read(token));
       engaged_ = true;
     }
   }
@@ -201,21 +271,29 @@ public:
   bool await_ready() { return !engaged_ || inner_.await_ready(); }
   decltype(auto) await_suspend(std::coroutine_handle<> h) { return inner_.await_suspend(h); }
   // Throws: state_conflict (closed) after close(); invalid_argument for a lease with no
-  // spare room; what S's read throws. The caller's lease is released first.
+  // spare room; what S's read or the shutdown write throws. Successful native read bytes
+  // stay in leftover when observing shutdown failure. The caller's lease is released first.
   completion<std::size_t> await_resume() {
     if (early_ != error{}) {
       buffer_.reset();
       raise_failure(early_);
     }
+    if (failure_)
+      std::rethrow_exception(std::exchange(failure_, nullptr));
+    if (shutdown_error_ != error{})
+      return {std::unexpected(shutdown_error_), std::move(buffer_)};
     if (engaged_) {
       outcome<vtr::lease> got = inner_.await_resume();
       if (!got)
         return {std::unexpected(got.error()), std::move(buffer_)};
       if (got->empty())
         return {std::size_t{0}, std::move(buffer_)}; // the end of the stream
-      stream_->leftover_ = std::move(*got);
+      owner_.value->leftover = std::move(*got);
     }
-    vtr::lease& from = stream_->leftover_;
+    const error shutdown_error = owner_.value->closed ? error{} : observe_shutdown(owner_.value);
+    if (shutdown_error != error{})
+      return {std::unexpected(shutdown_error), std::move(buffer_)};
+    vtr::lease& from = owner_.value->leftover;
     const std::uint32_t n = std::min(from.size(), buffer_.tailroom());
     std::memcpy(buffer_.spare().data(), from.bytes().data(), n);
     buffer_.commit(n);
@@ -226,13 +304,15 @@ public:
   }
 
 private:
-  stream_as_byte_stream* stream_;
+  state_ref owner_;   // destroyed after the native awaiter and caller's buffer
   vtr::lease buffer_; // the caller's, returned with the completion
   union {
     inner_read inner_; // S's read, while engaged_
   };
-  bool engaged_ = false; // inner_ holds a read
-  error early_{};        // a failure found before any read was issued
+  bool engaged_ = false;       // inner_ holds a read
+  std::exception_ptr failure_; // shutdown failure claimed before native issue
+  error shutdown_error_{};     // shutdown value claimed before native issue
+  error early_{};              // a failure found before any read was issued
 };
 
 // A write of the caller's lease, lent to one write of S; the lease comes back whole.
@@ -241,48 +321,100 @@ class stream_as_byte_stream<S>::write_awaiter {
 public:
   write_awaiter(stream_as_byte_stream& s, vtr::lease buffer, cancel_token token,
                 write_option option)
-      : buffer_(std::move(buffer)), inner_(s.inner_.write(buffer_.bytes(), option, token)) {}
+      : owner_(s.state_), buffer_(std::move(buffer)) {
+    if (owner_.value->closed) {
+      early_ = error::closed;
+    } else if (!owner_.value->failure && owner_.value->shutdown_error == error{}) {
+      ::new (static_cast<void*>(&inner_))
+          inner_write(owner_.value->inner.write(buffer_.bytes(), option, token));
+      engaged_ = true;
+    } else {
+      failure_ = std::exchange(owner_.value->failure, nullptr);
+      shutdown_error_ = std::exchange(owner_.value->shutdown_error, error{});
+    }
+  }
   write_awaiter(const write_awaiter&) = delete;
   write_awaiter& operator=(const write_awaiter&) = delete;
+  ~write_awaiter() {
+    if (engaged_)
+      inner_.~inner_write();
+  }
 
-  bool await_ready() { return inner_.await_ready(); }
+  bool await_ready() { return !engaged_ || inner_.await_ready(); }
   decltype(auto) await_suspend(std::coroutine_handle<> h) { return inner_.await_suspend(h); }
-  // Throws: what S's write throws; the caller's lease is released first.
+  // Throws: what S's write or the shutdown write throws; the caller's lease is released first.
   completion<std::size_t> await_resume() {
-    outcome<void> done = inner_.await_resume();
-    if (!done)
-      return {std::unexpected(done.error()), std::move(buffer_)};
+    if (early_ != error{}) {
+      buffer_.reset();
+      raise_failure(early_);
+    }
+    if (failure_)
+      std::rethrow_exception(std::exchange(failure_, nullptr));
+    if (shutdown_error_ != error{})
+      return {std::unexpected(shutdown_error_), std::move(buffer_)};
+    if (engaged_) {
+      outcome<void> done = inner_.await_resume();
+      if (!done)
+        return {std::unexpected(done.error()), std::move(buffer_)};
+    }
+    const error shutdown_error = owner_.value->closed ? error{} : observe_shutdown(owner_.value);
+    if (shutdown_error != error{})
+      return {std::unexpected(shutdown_error), std::move(buffer_)};
     return {std::size_t{buffer_.size()}, std::move(buffer_)};
   }
 
 private:
+  state_ref owner_;   // native awaiter is destroyed before the final state reference
   vtr::lease buffer_; // the caller's: lent to S until S's write completes
-  inner_write inner_; // S's write (declared after buffer_, whose bytes it borrows)
+  union {
+    inner_write inner_; // S's write (declared after buffer_, whose bytes it borrows)
+  };
+  bool engaged_ = false;
+  std::exception_ptr failure_; // shutdown failure claimed before native issue
+  error shutdown_error_{};     // shutdown value claimed before native issue
+  error early_{}; // close found before native issue takes precedence over shutdown failure
 };
 
 template <stream S>
 void stream_as_byte_stream<S>::shutdown_write() {
-  if (closed_)
+  VTR_ASSERT(state_ != nullptr);
+  if (state_->closed)
     vtr::raise<vtr::state_conflict>(error::closed);
-  if (shut_)
+  (void)observe_shutdown(state_);
+  if (state_->shut)
     return;
-  shut_ = true;
-  ::new (static_cast<void*>(&shutdown_))
-      inner_write(inner_.write({}, write_option::flush_and_shutdown_write, cancel_token{}));
-  shutdown_issued_ = true;
+  vtr::task<void> run = shutdown(state_);
+  state_->shut = true;
+  ++state_->references;
+  vtr::start_detached(std::move(run), state_, "io::stream_as_byte_stream shutdown");
+}
+
+template <stream S>
+vtr::task<void> stream_as_byte_stream<S>::shutdown(state* value) {
+  outcome<void> done =
+      co_await value->inner.write({}, write_option::flush_and_shutdown_write, cancel_token{});
+  if (!done)
+    value->shutdown_error = done.error();
 }
 
 template <stream S>
 void stream_as_byte_stream<S>::close() noexcept {
-  if (closed_)
+  if (state_ == nullptr || state_->closed)
     return;
-  closed_ = true;
-  leftover_.reset();
-  inner_.close(); // ends the shutdown write, if it is still outstanding
-  if (shutdown_issued_) {
-    shutdown_.~inner_write();
-    shutdown_issued_ = false;
-  }
+  state_->closed = true;
+  state_->leftover.reset();
+  state_->inner.close();
+}
+
+template <stream S>
+void stream_as_byte_stream<S>::abort() noexcept
+  requires abortable<S>
+{
+  if (state_ == nullptr || state_->closed)
+    return;
+  state_->closed = true;
+  state_->leftover.reset();
+  state_->inner.abort();
 }
 
 } // namespace vtr::io
