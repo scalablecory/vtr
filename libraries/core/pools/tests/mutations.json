@@ -295,5 +295,7 @@
   "test": "pools_paged_test",
   "filter": "the pool grows past its first slab and gives the slab back",
   "why": "a linked slab does not know the link that points to it, so it cannot be unlinked or given back"
- }
+ },
+ {"file": "libraries/core/pools/include/vtr/pools/notifying_buffer_pool.hpp", "from": "    self.stats_.live_bytes -= self.size_;\n    self.stats_.cached_bytes += self.size_;\n    self.push(storage, &state, &self);\n    self.notify_();", "to": "    self.notify_();\n    self.stats_.live_bytes -= self.size_;\n    self.stats_.cached_bytes += self.size_;\n    self.push(storage, &state, &self);", "test": "pools_notifying_test", "filter": "fixed release restores accounting", "why": "Publication observes fully restored accounting and storage before queued acquisition"},
+ {"file": "libraries/core/pools/include/vtr/pools/notifying_buffer_pool.hpp", "from": "base::release(ctx, storage);", "to": "if (false) base::release(ctx, storage);", "test": "pools_notifying_test", "filter": "paged release delegates", "why": "Selected paged release returns original slab storage and accounting before publication"}
 ]

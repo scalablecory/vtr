@@ -35,6 +35,9 @@ char notifying_layout_signal[sizeof(signal_type)];
 char notifying_layout_source[sizeof(source_type)];
 char notifying_layout_acquire_waiter[sizeof(decltype(std::declval<signal_type&>().changed(0, {})))];
 char notifying_layout_read_operation[sizeof(typename stream_type::read_awaiter)];
+char notifying_layout_stream[sizeof(stream_type)];
+char notifying_layout_plain_stream[sizeof(
+    vtr::io::byte_stream_as_stream<vtr::io::testing::scripted_stream<false, 128>, source_type>)];
 
 int vtr_notifying_pool_probe() {
   unsigned count = 0;

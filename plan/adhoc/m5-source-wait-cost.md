@@ -1,7 +1,11 @@
-# Source wait first provider checkpoint
+# Selected source waits: implementation and validation
 
-Baseline ab360818. Partial implementation: selected publication providers only;
-queued acquisition, selected adapter reads and real shared backend proof remain open.
+Baseline ab360818. Cycle1 implements selected fixed/paged publication, queued acquisition
+and optional B-to-stream READ, with actual Linux/native/sim lifecycle proof. Exchange-native
+source preservation/ring propagation and actual application/HTTP root migration remain
+OPEN cycle2 work. Full gates and final metadata are pending at this revision.
+
+## Historical first provider checkpoint (75a403b1)
 
 Actual first builds: pools_notifying_test GCC0.8s, Clang1.1s, two tests each pass;
 ASan build1.1s, two tests pass. qemu-riscv32 named vtr_freestanding_probe and
@@ -15,7 +19,7 @@ GCC2.9s/Clang3.1s. Source/size preflight passes. No runtime performance measurem
 
 Selected fixed policy witness has one notifier pointer and two storage/state pointers;
 selected paged adds one notifier pointer. No forwarding records or lease allocations.
-These are publication-policy costs; acquire state/frame costs are not yet measured.
+These are publication-policy costs; current acquire state/frame costs are below.
 
 Strict unselected footprint.py diff --symbols --base ab360818 TARGET -p PRESET --same
 passed for pools_example and pools_paged_test on linux-gcc/linux-clang. All reported
@@ -36,15 +40,15 @@ VTR_TIDY_JOBS=4, nice -n 5. No extra flags beyond check.py's existing configurat
 
 Independent completed-read proof f6200f2f remains queue-stream-only: full async_io_test
 92 cases each GCC/Clang; targeted ASan pass; one compiled leak mutant killed/restored.
-No phase11b status advance, no outer gate or push. This checkpoint does not establish
-release-wait behavior yet.
+That isolated regression alone did not establish release waiting; the current shared
+proof below does. No outer gate, milestone declaration or worker push is claimed.
 
 ## Queued acquisition and selected READ checkpoint
 
 Selected source and source_bound_stream now have a shared lifecycle suite over actual
 uring::tcp_stream, net::tcp_stream and sim::stream, with exec::executor post/unpost
 bound by an injected policy. All three pass GCC14, Clang20 and ASan; source-bound
-unit cases pass16/16 on GCC/Clang (latest queued-task guard changes await final ASan).
+unit cases pass16/16 on GCC/Clang/ASan after queued-task and lifetime-oracle corrections.
 Provider callback accounting oracle passes2/2 both compilers. Validation remains
 partial until new mutations and full component gates finish.
 
@@ -54,6 +58,13 @@ partial until new mutations and full component gates finish.
 | Source view | 16 | 8 |
 | Acquire wait registration | 80 | 48 |
 | Selected read operation | 128 | 68 |
+| Retained adapter stream, same B/P | 2904 | 2104 |
+| Selected adapter stream, same B/P | 2920 (+16) | 2112 (+8) |
+
+The same-B/P witness uses scripted_stream<false,128> and source_type from
+tests/freestanding/notifying_pool_probe.cpp. Its inline scripted endpoint accounts for
+most total stream bytes; the selected addition is a reader pointer/closed state and
+padding. These totals are not claimed for the actual TCP backend stream objects.
 
 Pending selected exhausted-source READ performs3 default-pool frame allocations on
 GCC and2 on Clang, all returned at terminal observation. DWARF frame sizes from actual
@@ -67,8 +78,40 @@ The32-bit selected probe now instantiates the actual acquire/READ driver as well
 layout symbols; it builds on qemu-riscv32 (object compilation, not an executed image).
 Current layouts and frame counts are selected costs, not a performance speed claim.
 
-Historical async mutation selection --since ab360818 currently selects108 entries
-(1added,107file/oracle-changed),60oracles, tool estimate88min. Broad selection NOT RUN;
-lead deciding retained-proof boundary. Old runtime source/test bodies have not been
-rewritten, but f6200 adds a case to their shared binary, so unchanged binary closure
-is not claimed. New selected mutations and final gates remain pending.
+## Current proofs and retained historical evidence
+
+The final shared testcase runs each actual backend twice: one-buffer fixed64 source,
+then a16KiB paged source (one buffer per slab) over sim::faulty_allocator with seed19,
+fail_after1, allocator_ref and one successful warm acquire/release. Subsequent allocation
+refusal forces real release recovery, local cancel races and close. The separate unit
+covers allocator refusal forever then explicit recovery with zero live leases.
+
+Full fresh ordinary async baselines:92 cases, allocation2, selected16 on GCC/Clang/ASan.
+Full affected backend binaries pass GCC/Clang: uring58 cases(15.1/14.6s), netstack62
+(0.4/0.2s), simulation_exchange21(1.3/1.3s). Final fixed+paged shared cases pass ASan
+on all3; their builds were17.5s(sim),18.0s(Linux),19.1s(native), cases0.0s each.
+
+Current focused proofs:19 async entries (queue-data-drop1 plus selected18),2 provider
+entries, all compiled, baseline-clean, killed and restored. This includes all3 actual
+backend successful-data-drop mutants refreshed against the final fixed+paged matrix.
+An initial cancellation-unlink mutant survived when release occurred only after waiter
+destruction; the same testcase now releases before queued cancellation observation and
+the rerun kills. The initial survivor is not counted as a successful proof. Pointer
+detachment uses effective linux-asan over a heap-owned stream, detecting a freed-object
+dereference; parent registration detachment has an independent reset/destruction oracle.
+
+Historical selection at the earlier108-entry checkpoint:
+tools/mutate.py --spec libraries/io/async-io/tests/mutations.json --since ab360818 --estimate
+selected108 (1added,107file/oracle-changed),60oracles, estimated88min. It was NOT RUN.
+Lead explicitly selected narrow current proofs plus complete fresh ordinary baselines
+and component gates. Exact checks retain107/107 old mutation entries,107/107 unique old
+target strings,4/4 unchanged other original test TUs; original async_io_stream_test.cpp
+is byte-identical after removing only f620's added testcase. The107 proofs are historical
+detection evidence only: NOT current107 kills and NOT unchanged consumed binary closure.
+Default runtime bodies are unchanged; the deliberate exception is the protected paged
+constructor/release-owner API extension, whose ordinary instantiated code was compared.
+
+Tools mutate --match 'Actual.*selected adapter' --quiet selected3/126 entries, compiled3,
+baseline3clean, killed3, actual owning exec95639 exit0 (primary2203449). Deps owning
+exec11802 exited0 and reported108s. Release/lint preflight pools12.5s and async20.4s pass.
+Final complete component gates remain pending; no full old-spec refresh is claimed.

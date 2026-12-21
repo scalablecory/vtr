@@ -14,6 +14,7 @@
 #include <vtr/pools/notifying_buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/exchange_stream.hpp>
+#include <vtr/sim/memory.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -124,6 +125,21 @@ TEST_CASE(
   io::waitable_buffer_source<decltype(pool), queue_type> source(pool, signal);
   io::testing::report result;
   exec::run(executor, io::testing::source_bound_contract(native, source, pool, executor, result),
+            world);
+  print(result);
+  CHECK(result.ok());
+  sim::faulty_allocator<> allocator(19);
+  allocator.fail_after = 1;
+  using allocator_type = alloc::allocator_ref<decltype(allocator)>;
+  notifying_paged_buffer_pool<notify_type, allocator_type> paged(16384, notify_type{&signal},
+                                                                 allocator_type(allocator));
+  auto warm = paged.try_acquire();
+  REQUIRE(warm);
+  warm.reset();
+  io::waitable_buffer_source<decltype(paged), queue_type> paged_source(paged, signal);
+  result = {};
+  exec::run(executor,
+            io::testing::source_bound_contract(native, paged_source, paged, executor, result),
             world);
   print(result);
   CHECK(result.ok());

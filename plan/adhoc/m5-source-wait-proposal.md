@@ -1,7 +1,9 @@
 # Source release-wait implementation proposal
 
-Baseline ab360818; proposed scope awaiting lead decision. API names below describe
-shapes, not built symbols. No source policy or adoption completion is claimed.
+Historical proposal against ab360818, resolved by the lead's static-policy/cycle1
+decision and concrete decision0120. Names below describe the proposal, not the final
+built API; current implementation/validation is m5-source-wait-cost.md. Cycle2 remains
+open. This retained proposal is not a pending approval request.
 
 ## Source policy alternatives
 

@@ -172,7 +172,7 @@ a pooled one empty. `converted()` gives the converted device, for the contract.
 A `cancel_token` request makes the operation finish early with `error::canceled`; callbacks
 only ask the backend to stop, they never resume coroutines. Cancellation is not reclamation.
 
-Optional source-bound reads bind a release-publishing provider and injected intrusive
+Optional source-bound reads (decision 0120) bind a release-publishing provider and injected intrusive
 queue at composition. Sources, signal and queue outlive streams, acquisitions and
 delivered leases. Every provider acquisition path must publish release, including aliases.
 `acquire(headroom, token)` waits without timer, spin or exhaustion refusal; readable

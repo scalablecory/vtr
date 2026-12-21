@@ -17,7 +17,7 @@ Status: preview (0.4.0). Freestanding, header-only.
   `acquire(args...)` gives an empty handle when `A` refuses.
 - Example: `examples/pools_example.cpp`.
 
-Optional `notifying_buffer_pool<Notifier>`, `notifying_fixed_buffer_pool<Size, Count,
+Optional (decision 0120) `notifying_buffer_pool<Notifier>`, `notifying_fixed_buffer_pool<Size, Count,
 Notifier>` and `notifying_paged_buffer_pool<Notifier, A>` publish releases after restoring
 source accounting. Notifier queues owner-core observation without resuming a coroutine
 inline. The selected callback survives acquisition through `buffer_pool&`. External

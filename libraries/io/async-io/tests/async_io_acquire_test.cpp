@@ -1,5 +1,6 @@
 // Optional acquire over actual executor queued continuations and selected providers.
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/source_bound_stream.hpp>
@@ -122,11 +123,12 @@ TEST_CASE("async-io acquire: cancellation queues terminal observation while exha
   vtr::start_detached(acquire(state.source, cancel.token(), done, storage, error));
   cancel.request_cancel();
   CHECK(!done);
+  held.reset(); // release races with the queued canceled observer, before it runs
+  CHECK(!done);
   CHECK_EQ(state.executor.run_ready(4), 1u);
   CHECK(done);
   CHECK_EQ(error, vtr::io::error::canceled);
   CHECK(!storage);
-  held.reset();
   CHECK_EQ(state.executor.run_ready(4), 0u);
 }
 
@@ -277,7 +279,7 @@ TEST_CASE(
 TEST_CASE("async-io source bound read: observation detaches stream and parent cancellation") {
   fixture state;
   std::optional<vtr::io::cancel_source> parent(std::in_place);
-  std::optional<selected_stream> stream(std::in_place, scripted_native{}, state.source);
+  auto stream = std::make_unique<selected_stream>(scripted_native{}, state.source);
   stream->inner().feed("done");
   auto read = stream->read(parent->token());
   stream->inner().poll();
