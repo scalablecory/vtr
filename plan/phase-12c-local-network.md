@@ -74,6 +74,14 @@ milestones after M4").
       real Linux NIC, and on veth in the namespace lab, with zero-copy semantics close to
       the drivers'. It is the packet-device contract's fourth implementation, and it
       gives the TAP path's per-frame cost (GAP-27 item 7) its real answer.
+      The owner (2026-12-20) also requires ordinary Linux socket support: preserve
+      io_uring TCP/UDP kernel sockets as a first-class selectable path alongside
+      AF_XDP feeding the native stack. Applications use the same stream/datagram
+      contracts; the composition root chooses the backend. A kernel-socket build
+      links no AF_XDP, BPF, UMEM or native TCP/IP machinery. TAP remains the native
+      stack's development backend. Report actual copy/zero-copy capabilities and
+      selected mode rather than assuming every NIC or veth supports zero-copy;
+      see the [Linux AF_XDP documentation](https://docs.kernel.org/networking/af_xdp.html).
 - [ ] Fix the protocol deviations (the owner, 2026-12-13: none on output; on input, only
       a named compatibility exception; `plan/rules.md` rule 6). There are 24 `deviation`
       rows in the compliance matrices. Most cite decision 0022 (M1b scope), whose
