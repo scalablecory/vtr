@@ -73,7 +73,8 @@ added to their `run` call for the measurement alone:
   linux-clang, linux-asan. `hello_web_waits_linux` and `_plain_linux`: the same presets.
 - `hello_web_waits_qemu` and `_plain_qemu`: kvm-x86_64 (54.0 s, 18.6 s), qemu-aarch64
   (58.8 s, 24.1 s).
-- `m1_sim_waits`, its `_every_fault` row and its two shortages: linux-clang, linux-asan.
+- `m1_sim_waits`, its `_every_fault` row and its two shortages: linux-gcc, linux-clang,
+  linux-asan.
   Two minutes with the request pool empty: 96 timeouts, `no_buffer` unchanged; with the
   response pool empty, 32 and unchanged. The ordinary twin refuses 1,141 in the first case.
 - `examples/hello-web/tests/waits_mutations.json`: 10 of 10 killed.

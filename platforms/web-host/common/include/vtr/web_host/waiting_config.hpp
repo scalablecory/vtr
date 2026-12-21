@@ -47,8 +47,10 @@ private:
 template <class Waits>
 using server_config_for =
     std::conditional_t<std::is_void_v<Waits>, http::server_config, waiting_config>;
+// Returned by auto: named, waiting_config would be in the symbol of a program without it,
+// which the footprint gates refuse.
 template <class Waits>
-server_config_for<Waits> settings_for(const http::server_config& host) noexcept {
+auto settings_for(const http::server_config& host) noexcept {
   if constexpr (std::is_void_v<Waits>)
     return host;
   else
