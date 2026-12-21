@@ -21,9 +21,11 @@ struct soon {
 };
 
 // Paths under /s/ stream; the others are awaited and answer "awaited <path>". /s/now writes
-// "streamed" and returns; /s/status600 sets status 600 and returns, after writing "never sent"
-// (buffered, not flushed) for /s/status600-buffered; /s/wait writes "a", flushes, sleeps a minute
-// unless its stop comes first, then writes "b".
+// "streamed" and returns; /s/abort... abort() (/s/abort-status600 after setting status 600);
+// /s/status600 sets status 600 and returns, after writing "never sent" (buffered, not
+// flushed) for /s/status600-buffered, or after writing and flushing "sent" for
+// /s/status600-late; /s/wait writes "a", flushes, sleeps a minute unless its stop comes
+// first, then writes "b".
 struct mixed {
   exec::executor* ex = nullptr;
   int awaited_calls = 0, streamed_calls = 0;
@@ -52,12 +54,18 @@ struct mixed {
     if (head.target.starts_with("/s/abort")) { // gives up before anything went out
       if (head.target == "/s/abort-buffered")
         (void)co_await out.write(std::string_view("dropped"));
+      if (head.target == "/s/abort-status600")
+        out.status = 600;
       out.abort();
       co_return;
     }
-    if (head.target.starts_with("/s/status600")) { // returns without finish(): no flush
+    if (head.target.starts_with("/s/status600")) { // returns without finish()
       if (head.target == "/s/status600-buffered")
         (void)co_await out.write(std::string_view("never sent"));
+      if (head.target == "/s/status600-late") { // after its head went out
+        (void)co_await out.write(std::string_view("sent"));
+        (void)co_await out.flush();
+      }
       out.status = 600;
       co_return;
     }
@@ -98,7 +106,7 @@ TEST_CASE("http: a held awaited response goes out before the close of a streamed
   // /a's response is held for the pipelined /s/abort... (decision 0052), whose handler gives
   // up before its head went out: /a is still answered, then the connection closes with no
   // response to the aborted request.
-  for (const char* target : {"/s/abort", "/s/abort-buffered"}) {
+  for (const char* target : {"/s/abort", "/s/abort-buffered", "/s/abort-status600"}) {
     mfixture f;
     std::string reply;
     REQUIRE(f.run(exchange(f,
@@ -163,10 +171,10 @@ TEST_CASE("http: a streamed status outside 200 to 599 left unfinished is answere
   }
 }
 
-TEST_CASE("http: a streamed status outside 200 to 599 left unfinished gives its buffer to "
-          "the 500") {
+TEST_CASE("http: a streamed 500 for an unfinished status goes in the connection buffer "
+          "when the response pool is empty") {
   // Every response buffer but the one the handler's unsent write holds is taken: the 500
-  // needs that one.
+  // goes in the closing connection's buffer.
   mfixture f;
   std::vector<lease> taken;
   for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
@@ -178,6 +186,37 @@ TEST_CASE("http: a streamed status outside 200 to 599 left unfinished gives its 
   CHECK_EQ(f.stats.invalid_status, 1u);
   CHECK(reply.starts_with("HTTP/1.1 500 "));
   CHECK(reply.find("never sent") == std::string::npos);
+}
+
+TEST_CASE("http: a streamed status outside 200 to 599 left unfinished outranks a failed body") {
+  // The chunk size is not hexadecimal: the body fails (400 if the handler's status were
+  // valid), and the handler's invalid status is answered with 500 instead.
+  mfixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "POST /s/status600 HTTP/1.1\r\nHost: a\r\n"
+                         "Transfer-Encoding: chunked\r\n\r\nzz\r\n",
+                         &reply)));
+  CHECK_EQ(f.stats.invalid_status, 1u);
+  CHECK_EQ(f.stats.bad_requests, 0u);
+  CHECK_EQ(count(reply, "HTTP/1.1 "), 1u);
+  CHECK(reply.starts_with("HTTP/1.1 500 "));
+}
+
+TEST_CASE("http: a streamed status set after its head went out changes nothing") {
+  // The 200 head and "sent" went out before the status changed: the response ends as it
+  // began, and the connection serves the next request.
+  mfixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "GET /s/status600-late HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /c HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  CHECK_EQ(f.stats.invalid_status, 0u);
+  CHECK_EQ(f.h.awaited_calls, 1);
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 2u);
+  CHECK_EQ(count(reply, "HTTP/1.1 "), 2u);
+  CHECK(reply.find("sent") < reply.find("awaited /c"));
 }
 
 TEST_CASE("http: a mixed handler's streamed request stops when its peer half-closes") {
