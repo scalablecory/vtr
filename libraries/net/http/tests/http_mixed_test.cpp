@@ -20,9 +20,10 @@ struct soon {
   void await_resume() noexcept { (void)sleep.await_resume(); }
 };
 
-// Paths under /s/ stream; the others are awaited and answer "awaited <path>". /s/now
-// writes "streamed" and returns; /s/wait writes "a", flushes, sleeps a minute unless its
-// stop comes first, then writes "b".
+// Paths under /s/ stream; the others are awaited and answer "awaited <path>". /s/now writes
+// "streamed" and returns; /s/status600 sets status 600 and returns, after writing "never sent"
+// (buffered, not flushed) for /s/status600-buffered; /s/wait writes "a", flushes, sleeps a minute
+// unless its stop comes first, then writes "b".
 struct mixed {
   exec::executor* ex = nullptr;
   int awaited_calls = 0, streamed_calls = 0;
@@ -52,6 +53,12 @@ struct mixed {
       if (head.target == "/s/abort-buffered")
         (void)co_await out.write(std::string_view("dropped"));
       out.abort();
+      co_return;
+    }
+    if (head.target.starts_with("/s/status600")) { // returns without finish(): no flush
+      if (head.target == "/s/status600-buffered")
+        (void)co_await out.write(std::string_view("never sent"));
+      out.status = 600;
       co_return;
     }
     (void)co_await out.write(std::string_view("a"));
@@ -125,6 +132,52 @@ TEST_CASE("http: a held awaited response goes out before the close of a streamed
   CHECK_EQ(count(reply, "HTTP/1.1 "), 1u);
   CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
   CHECK(reply.ends_with("awaited /a"));
+}
+
+TEST_CASE("http: a streamed status outside 200 to 599 left unfinished is answered 500") {
+  // The handler sets the status and returns without finish() or a flush, so nothing of the
+  // response was sent: the server answers 500 for it, with a held response in front, and
+  // closes. Without a held one the same.
+  for (const char* target : {"/s/status600", "/s/status600-buffered"}) {
+    for (const bool held : {false, true}) {
+      mfixture f;
+      std::string reply;
+      const std::string first = held ? "GET /a HTTP/1.1\r\nHost: a\r\n\r\n" : "";
+      REQUIRE(f.run(exchange(f,
+                             first + "GET " + target +
+                                 " HTTP/1.1\r\nHost: a\r\n\r\nGET /c HTTP/1.1\r\nHost: a\r\n\r\n",
+                             &reply)));
+      CHECK_EQ(f.stats.invalid_status, 1u);
+      CHECK_EQ(f.stats.batched, held ? 1u : 0u);
+      CHECK_EQ(f.h.awaited_calls, held ? 1 : 0); // /c is not served
+      CHECK_EQ(count(reply, "HTTP/1.1 "), held ? 2u : 1u);
+      if (held) {
+        CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+        CHECK(reply.find("awaited /a") < reply.find("HTTP/1.1 500 "));
+      } else {
+        CHECK(reply.starts_with("HTTP/1.1 500 "));
+      }
+      CHECK(reply.find("never sent") == std::string::npos);
+      CHECK(reply.ends_with("invalid response status\n"));
+    }
+  }
+}
+
+TEST_CASE("http: a streamed status outside 200 to 599 left unfinished gives its buffer to "
+          "the 500") {
+  // Every response buffer but the one the handler's unsent write holds is taken: the 500
+  // needs that one.
+  mfixture f;
+  std::vector<lease> taken;
+  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
+    taken.push_back(std::move(l));
+  REQUIRE(taken.size() == 8u);
+  taken.pop_back();
+  std::string reply;
+  REQUIRE(f.run(exchange(f, "GET /s/status600-buffered HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK_EQ(f.stats.invalid_status, 1u);
+  CHECK(reply.starts_with("HTTP/1.1 500 "));
+  CHECK(reply.find("never sent") == std::string::npos);
 }
 
 TEST_CASE("http: a mixed handler's streamed request stops when its peer half-closes") {
