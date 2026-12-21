@@ -143,8 +143,9 @@ baseline run's log shows: read the log before choosing.
   not with `assertEqual`, whose diff of a mutant's long list looks like a hang.
 
 **The spec.** Keep the mutations in `tests/mutations.json` (a list of `file`, `from`,
-`to`, `test`, `filter`, `why`, and `preset` for one only another compiler kills, as in
-`libraries/core/coro/tests/mutations.json`, or whose test only a cross preset registers,
+`to`, `test`, `filter`, `why`, and `preset` for one only another compiler or sanitizer
+profile kills, as in `libraries/core/coro/tests/mutations.json`, or whose test only a
+cross preset registers,
 as in `platforms/rpi-3b/tests/mutations.json`; a cross preset's emulator test takes no
 `filter`), so a reviewer reruns them with `tools/mutate.py --spec`; the README's
 Verification names the file. Where a composition's spec holds a library's mutations
@@ -155,6 +156,9 @@ Verification names the file. Where a composition's spec holds a library's mutati
   its reason in `why`; `--spec` passes on it and fails once something kills it.
 - `--append-to SPEC --why TEXT` writes one killed mutation into a spec; `--union SPEC`
   resolves a merge conflict in one by keeping both sides' entries.
+- Before a closing selection, verify that each saved entry retains its required
+  compiler or sanitizer preset. A successful one-off `-p` run does not establish that
+  the stored entry selects the same oracle; check it after appending too.
 - A spec must still apply after the code moves. A change that moves or rewrites a line an
   entry quotes rewrites its `from` in the same commit (run `--check-spec` right after any
   rewrite or reflow) and reruns it. An area rename moves the paths with `tools/mutate.py

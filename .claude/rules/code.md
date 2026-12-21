@@ -82,6 +82,8 @@ clause implemented (with the RFC number when the file implements more than one).
 - A table, constant or format that another file must match names that file, at both
   ends. A block copied from another component says "mirrored in `<path>`: change both"
   until it is extracted.
+  Duplicated ownership logic inside one component also identifies its paired sources,
+  through those comments or an upkeep entry naming their joint tests and extraction home.
 - A comment does not name a review, a finding, a phase, a date or a branch, does not say
   what the code used to do, and does not promise future work. Those go in the commit
   message, the CHANGELOG or the plan. A decision number is allowed: it is the reason.

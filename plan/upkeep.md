@@ -109,6 +109,19 @@ Placed by Claude under the delegation, 2026-12-11.
 
 ## Code structure
 
+From the selected source-wait self-review (2026-12-21):
+
+- [ ] Keep the checked fixed-storage setup/release in
+  `libraries/core/pools/include/vtr/pools/notifying_buffer_pool.hpp`
+  (`notifying_buffer_pool` constructor and `released`) paired with
+  `libraries/core/pools/include/vtr/pools/buffer_pool.hpp`
+  (`buffer_pool` caller-storage constructor and `release_thunk`). Extract shared
+  pools-internal machinery when these ownership semantics next change. Joint tests
+  are `pools_test` and `pools_notifying_test`; preserve default concrete identities,
+  allocation behavior and inactive code/data, with actual fixed/paged consumer
+  comparisons and layouts on both pointer widths. Selected paged release already
+  delegates its original implementation; this item does not require a broad refactor.
+
 Ratcheted backlogs: each shrinks as files are next opened and is never done. Moved from
 phase 13h on 2026-12-14 with the owner's approval (the reorganization, change 2), each
 under a line naming its old parent; `tools/lint/backlog.py` counts them.

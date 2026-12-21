@@ -27,6 +27,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   (`tools/decisions.py items NNNN`, `tools/compliance/compliance.py show SPEC PATTERN`).
 - Inventory the component's own fixture providers before reusing another component's
   example or test headers; declare a new fixture's direct dependencies before building.
+  List required backend/source-policy combinations before the first shared suite build;
+  provider-only unit coverage does not establish that provider's backend integration.
   A promotion to public testing support also checks the public dependency closure,
   README Files entry, type comments and moved mutation references. Run the existing
   source/release preflight at the new path even when the moved blob is identical:
@@ -100,6 +102,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   For shared state, also inspect an unaffected consumer that still constructs the
   helper. Unchanged size or padding does not prove unchanged initialization or code;
   compare that consumer's instructions and layouts on each supported pointer width.
+  Distinct plain source types need distinct constructing witnesses; a fixed-pool example
+  does not establish paged-pool isolation.
   Run existing format-only checks before the first static capture.
   Measure every preset the change compiles into (kvm-x86_64 and qemu-aarch64 for an
   image), and rerun after every refactor of such code, not only at the end. A plan's
@@ -270,7 +274,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 ## Commits and gates
 
 - Run long Python validation tools with unbuffered output when captured through pipes
-  (for example, `python3 -u tools/mutate.py ...`), so existing progress stays visible.
+  (including `check.py gate`, for example `python3 -u tools/mutate.py ...`), so existing
+  progress stays visible. Capture aggregate duration with a stopwatch at launch;
+  otherwise label file timestamps as a log-write interval, not process elapsed time.
   Wait on the live handle; do not restart a run merely because output is buffered.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. Commit before a gate: `check_release` resolves a README's names from `git

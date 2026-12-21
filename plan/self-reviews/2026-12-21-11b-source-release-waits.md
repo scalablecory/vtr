@@ -153,3 +153,16 @@ default allocator change or import of rejected receive-parts representation.
   and future pools-internal extraction home, retaining strict default type/cost checks.
 - **Plan:** keep cycle2 source preservation/HTTP bindings and independent mutable parts
   explicit; this unit's selected adapter proof does not close those requirements.
+
+## Lead filing
+
+Filed backend/source matrix and distinct plain-consumer requirements in the worker
+brief, stored compiler/sanitizer oracle selection in the test rules, and internal
+ownership-copy maintenance in the code rules. The paired fixed-provider sources,
+joint tests and pools-internal extraction home are recorded in plan/upkeep.md.
+The existing footprint-retention, mutation-provenance, build-planning, standalone
+scope and gate-timing requests in plan/tools.md carry these repeated observations.
+No duplicate runner or raw-capture tool is requested. Per-entry mutation presets
+already work; the proposed extension is preserving and exposing them during append
+and selection. Cycle2 and parts were already explicitly open, so no duplicate phase
+item was added. No runtime refactor or broad mutation replay was added to this cycle.

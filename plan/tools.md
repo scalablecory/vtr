@@ -46,6 +46,9 @@ spaces). Ticked items stay as the record.
   selected split code grew 112 text/16 unwind bytes while padding shrank 128 bytes.
   Native TCP close repeats and extends it: retain revision plus any dirty patch/hash,
   compiler/configuration and actual dependency inputs, with immutable capture outputs.
+  The selected source-wait review (2026-12-21) repeats this request: temporary raw
+  baselines were deleted despite `--workdir`, requiring a separate assigned capture
+  tree for both plain fixed and plain paged consumers on GCC and Clang.
   Extend this command rather than introducing a separate capture.py command.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by TCP metadata,
   native HTTP continuation, counted-parts, adjacent receive and native TCP close
@@ -78,6 +81,12 @@ spaces). Ticked items stay as the record.
   and missing execution metadata separately from source equality. Its 29 current
   entries joined 74 historical entries with unknown historical effective preset;
   repeated execution counts must remain separate from unique covered entries.
+  The selected source-wait review (2026-12-21) repeats it: distinguish unchanged
+  filtered assertion bodies from a changed shared test binary without treating them
+  as equal consumed closures. Its 107 retained proofs remain historical beside
+  19 current proofs (18 GCC, one ASan). Preserve an explicit nondefault preset when
+  appending a killed entry and show effective per-entry presets before closing runs;
+  supporting per-entry overrides already exists, but a one-off override is not a record.
 - [ ] From the 12g (e) IPv6/mDNS self-review (2026-12-15), repeated by the M5
   trace-lifetime review (2026-12-19), counted-parts and ordinary SEND/adapter reviews
   (2026-12-20), moved up: replace mutation estimate build/boot
@@ -103,6 +112,9 @@ spaces). Ticked items stay as the record.
   with explicit-target planning using the existing `test --plan` step machinery.
   Build-only consumers and link probes should report their named scope without
   borrowing a CTest registration or falling back to a whole-tree target.
+  The selected source-wait review (2026-12-21) repeats this for gate planning: expose
+  component-all and standalone dependency consumers before execution, using the
+  existing target graph rather than another runner.
 - [ ] `footprint.py diff --symbols --disasm NAME`: a grown function's disassembly
   before and after (the ready line's +114 bytes were read by hand).
   Repeated by the native TCP close self-review (2026-12-20), moved up: support explicit
@@ -122,6 +134,10 @@ spaces). Ticked items stay as the record.
   consumers. Cache warmth does not repair oversized cold selection.
   Parser experiments (2026-12-20) repeat this request: HTTP2/QUIC cold standalone
   builds took 320.6/335.5 s plus 33.8/55.1 s tests, including dependency test targets.
+  Selected source waits (2026-12-21) repeat it: async component-all selected
+  275/277/275 steps on GCC/Clang/ASan (49.7/85.4/119.3 s); standalone build/tests
+  took 119.3/10.0 s. These are observed steps and stage times, not cache-hit counts
+  or a claim that every step compiled cold. Preview test-dependency expansion too.
 - [ ] From the native TCP close self-review (2026-12-20): extend check.py's existing
   keep_failed retention to failed configure/build logs. Keep timestamped copies with
   preset/target identity before a later build overwrites the standard log, and link
@@ -137,6 +153,9 @@ spaces). Ticked items stay as the record.
   recover output. The warm rerun used `/usr/bin/time` to retain its aggregate result.
   Parser experiments repeat the request: preserve completed stage and actual owner
   exits independently; file-write intervals do not establish total batch elapsed.
+  Selected source waits (2026-12-21) repeat it: the complete gate's log-write interval
+  was 590.15 s, with owning exit zero; no independent stopwatch was captured.
+  Launch captured Python progress unbuffered and persist monotonic aggregate timing.
 - [ ] From the counted-parts self-review (2026-12-20), repeated by adjacent receive
   and moved up: label lock/collect limits as maximum admission load; distinguish
   admission, sampled range and release load. Counted-parts admitted below 1.0 then
