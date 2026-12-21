@@ -125,6 +125,14 @@ public:
       intrusive_list<buffer_waiter>::erase(waiter);
   }
 
+  // For selected_buffer_ring only, after construction with spare=0. Sets the
+  // validated requested refill target; exhaustion leaves an empty/partial ring.
+  void configure_selected_spare(std::uint32_t spare) noexcept;
+  // For selected_buffer_ring's queued source publication observer only. Attempts
+  // refill and retries a bounded snapshot, including terminal slot-starved waits.
+  // Retry callbacks submit native events and never resume coroutines inline.
+  void recover_source() noexcept;
+
 private:
   // One buffer id: its storage as the pool lent it (null while the id holds no buffer).
   struct entry {

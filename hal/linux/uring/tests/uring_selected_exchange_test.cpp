@@ -1,0 +1,175 @@
+// Selected native ring binding: queued source aliases, constructor exhaustion and
+// publication teardown. No selected template is added to ordinary cost consumers.
+#include <cstdio>
+#include <optional>
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/io/waitable_buffer_source.hpp>
+#include <vtr/pools/notifying_buffer_pool.hpp>
+#include <vtr/sim/memory.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/uring/selected_exchange.hpp>
+
+using namespace vtr;
+
+namespace {
+// Owner-core intrusive test queue with explicit bounded observation.
+struct queue_policy {
+  struct node_type : queue_hook {
+    std::coroutine_handle<> handle; // continuation owned by the pending source wait
+  };
+  intrusive_queue<node_type> nodes; // queued source observations
+  void post(node_type& node) noexcept { nodes.push(node); }
+  void unpost(node_type& node) noexcept { (void)nodes.remove(node); }
+  void run() {
+    auto ready = nodes.take();
+    while (auto* node = ready.pop())
+      node->handle.resume();
+  }
+};
+using signal_type = io::buffer_release_signal<queue_policy>;
+// All supported pool aliases publish after restoring their storage/accounting.
+struct publication {
+  signal_type* signal;
+  void operator()() const noexcept { (*signal)(); }
+};
+using pool_type = notifying_fixed_buffer_pool<64, 1, publication>;
+using source_type = io::waitable_buffer_source<pool_type, queue_policy>;
+using binding_type = uring::selected_buffer_ring<source_type>;
+using stream_type = uring::source_tcp_exchange_stream<source_type>;
+static_assert(io::stream<stream_type>);
+static_assert(io::abortable<stream_type>);
+
+template <class Done>
+void pump(uring::ring& ring, queue_policy& queue, Done done) {
+  const auto deadline = uring::monotonic_clock{}.now() + time::seconds(5);
+  while (!done()) {
+    if (uring::monotonic_clock{}.now() > deadline)
+      panic("selected exchange test: native completion exceeded bound");
+    queue.run();
+    ring.wait(uring::monotonic_clock{}.now() + time::milliseconds(1));
+  }
+}
+
+task<void> accept_one(uring::tcp_listener& listener, uring::tcp_stream& stream) {
+  auto accepted = co_await listener.accept();
+  VTR_ASSERT(accepted);
+  stream = std::move(*accepted);
+}
+task<void> connect_one(uring::ring& ring, io::ipv4_endpoint endpoint, uring::tcp_stream& stream) {
+  auto connected = co_await uring::connect(ring, endpoint);
+  VTR_ASSERT(connected);
+  stream = std::move(*connected);
+}
+template <class Source>
+task<void> native_transfer(uring::ring& ring, uring::selected_buffer_ring<Source>& binding,
+                           bool& waiting, bool& done) {
+  auto listener =
+      uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  uring::tcp_stream a, b;
+  co_await when_all(accept_one(listener, a), connect_one(ring, listener.local_endpoint(), b));
+  uring::source_tcp_exchange_stream<Source> reader(std::move(a), binding);
+  uring::source_tcp_exchange_stream<Source> writer(std::move(b), binding);
+  VTR_ASSERT(&reader.buffers() == &binding.source());
+  auto read = reader.read();
+  const std::byte bytes[]{std::byte{'o'}, std::byte{'k'}};
+  waiting = true;
+  auto sent = co_await writer.write(bytes);
+  VTR_ASSERT(sent);
+  auto got = co_await read;
+  VTR_ASSERT(got && got->size() == 2 && got->bytes()[0] == bytes[0]);
+  got->reset();
+  done = true;
+}
+} // namespace
+
+TEST_CASE("uring selected ring: alias release recovers constructor exhaustion on observation") {
+  uring::sized_ring<> ring;
+  REQUIRE(ring.init());
+  queue_policy queue;
+  signal_type signal(queue);
+  pool_type pool(publication{&signal});
+  source_type source(pool, signal);
+  buffer_pool& alias = pool;
+  auto held = alias.try_acquire();
+  {
+    binding_type binding(ring, source, {.entries = 4, .spare = 1});
+    CHECK_EQ(&binding.source().provider(), &pool);
+    CHECK_EQ(binding.stats().ready, 0u);
+    const auto failures = pool.stats().acquire_failures;
+    queue.run();
+    CHECK_EQ(pool.stats().acquire_failures, failures);
+    held.reset();
+    CHECK_EQ(binding.stats().ready, 0u);
+    queue.run();
+    CHECK_EQ(binding.stats().ready, 1u);
+    CHECK_EQ(binding.stats().acquired, 1u);
+  }
+  CHECK(queue.nodes.empty());
+  CHECK_EQ(pool.available(), 1u);
+  std::printf("selected layouts: ring=%zu binding=%zu native_stream=%zu selected_stream=%zu\n",
+              sizeof(uring::buffer_ring), sizeof(binding_type), sizeof(uring::tcp_exchange_stream),
+              sizeof(stream_type));
+}
+
+TEST_CASE("uring selected ring: destroying a queued observer unposts before source teardown") {
+  uring::sized_ring<> ring;
+  REQUIRE(ring.init());
+  queue_policy queue;
+  signal_type signal(queue);
+  pool_type pool(publication{&signal});
+  source_type source(pool, signal);
+  {
+    binding_type binding(ring, source, {.entries = 4, .spare = 0});
+    auto held = pool.try_acquire();
+    held.reset();
+    REQUIRE(!queue.nodes.empty());
+  }
+  CHECK(queue.nodes.empty());
+  queue.run();
+  CHECK_EQ(pool.available(), 1u);
+}
+
+template <class Pool>
+void alias_recovery(Pool& pool, queue_policy& queue, signal_type& signal) {
+  uring::sized_ring<> ring;
+  REQUIRE(ring.init());
+  io::waitable_buffer_source<Pool, queue_policy> source(pool, signal);
+  auto held = static_cast<buffer_pool&>(pool).try_acquire();
+  {
+    uring::selected_buffer_ring binding(ring, source, {.entries = 4, .spare = 0});
+    bool waiting = false, done = false;
+    start_detached(native_transfer(ring, binding, waiting, done));
+    pump(ring, queue, [&] { return waiting && binding.stats().waits != 0; });
+    const auto failures = pool.stats().acquire_failures;
+    for (unsigned step = 0; step != 8; ++step) {
+      queue.run();
+      ring.wait(uring::monotonic_clock{}.now() + time::milliseconds(1));
+    }
+    CHECK_EQ(pool.stats().acquire_failures, failures);
+    held.reset();
+    CHECK(!done);
+    pump(ring, queue, [&] { return done && ring.table().in_use() == 0; });
+    CHECK_EQ(binding.stats().taken, 1u);
+    CHECK_EQ(binding.stats().returned, 1u);
+  }
+  CHECK_EQ(pool.available(), 1u);
+}
+
+TEST_CASE("uring selected exchange: actual TCP read recovers an exhausted fixed source alias") {
+  queue_policy queue;
+  signal_type signal(queue);
+  pool_type pool(publication{&signal});
+  alias_recovery(pool, queue, signal);
+}
+
+TEST_CASE("uring selected exchange: actual TCP read recovers a refusing paged source alias") {
+  queue_policy queue;
+  signal_type signal(queue);
+  sim::faulty_allocator<> allocator(19);
+  allocator.fail_after = 1;
+  using allocator_type = alloc::allocator_ref<decltype(allocator)>;
+  notifying_paged_buffer_pool<publication, allocator_type> pool(16384, publication{&signal},
+                                                                allocator_type(allocator));
+  alias_recovery(pool, queue, signal);
+}

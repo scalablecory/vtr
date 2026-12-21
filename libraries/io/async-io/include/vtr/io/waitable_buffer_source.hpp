@@ -100,6 +100,13 @@ public:
   waitable_buffer_source(Pool& pool, buffer_release_signal<Queue>& signal) noexcept
       : pool_(&pool), signal_(&signal) {}
   [[nodiscard]] std::uint32_t buffer_size() const noexcept { return pool_->buffer_size(); }
+  [[nodiscard]] Pool& provider() const noexcept { return *pool_; }
+  [[nodiscard]] std::uint64_t release_epoch() const noexcept { return signal_->epoch(); }
+  // Queued release/recovery observation for selected native receive engines. The
+  // returned registration must be destroyed before this source, signal and queue.
+  auto released(std::uint64_t observed, cancel_token token = {}) noexcept {
+    return signal_->changed(observed, token);
+  }
   [[nodiscard]] vtr::lease try_acquire(std::uint32_t headroom = 0) noexcept {
     return pool_->try_acquire(headroom);
   }

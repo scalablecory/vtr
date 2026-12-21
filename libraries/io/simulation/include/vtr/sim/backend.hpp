@@ -68,6 +68,16 @@ public:
     return raw;
   }
 
+  // Selected transactional registration: an owner-vector allocation failure deletes
+  // the newly constructed object before propagating. Used by selected exchange ends.
+  template <class T, class... A>
+  T* make_selected(A&&... args) {
+    T* raw = new T(std::forward<A>(args)...);
+    detail::owned_object guard(raw);
+    owned_.emplace_back(std::move(guard));
+    return raw;
+  }
+
   // A trace tag for a new device endpoint: per backend, so a world's trace depends only on
   // its own history (and its seed), never on what else ran in the process.
   std::uint64_t next_tag() noexcept { return ++tags_; }
