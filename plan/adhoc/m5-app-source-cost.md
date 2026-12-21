@@ -31,9 +31,62 @@ What an empty pool does in all of them today:
 - The bulk services (`web::test_services`, the web app's test builds) take buffers from the
   request pool too, so their releases also publish.
 
+## What landed
+
+`web::buffer_waits`, off by default, on the three web hosts (decision 0123), and
+`web_app_linux` and `web_app_linux_tls`, which always wait. The TAP, kernel GEM, Raspberry
+Pi and UEFI builds of the web application do not select it.
+
+**Not selected** (`footprint.py diff --symbols --base 5ec933bd`, the commit before the
+option). Every section of every image is the same size:
+
+| Program | Preset | Symbols whose size differs |
+| --- | --- | --- |
+| `hello_web` | kvm-x86_64, qemu-aarch64 | none |
+| `hello_minimal` | kvm-x86_64 | none |
+| `hello_minimal` | qemu-aarch64 | the service set's constructor, 668 to 664 bytes |
+| `web_app_uefi` | kvm-x86_64 | none |
+| `web_app_uefi_tls` | kvm-x86_64, qemu-aarch64 | one throwaway certificate, a byte longer (made anew in each build tree) |
+| `web_app_kernel`, `web_app_rpi_3b` | qemu-aarch64-kernel | none |
+| `web_app_tap` | linux-clang | none |
+
+The Linux web host's programs do change: the server's settings moved from the `serve`
+coroutine's frame, which ended while draining connections still read them, into the server.
+`hello_web` is +128 bytes of text, `hello_minimal` +0 (-7 bytes of symbols).
+
+Against 20264058 the images also have the native read's change (`read_awaiter::await_resume`,
+781 to 668 bytes; text -112 on kvm-x86_64).
+
+**Selected**, Clang, against 5ec933bd. The two hello programs were measured with the option
+added to their `run` call for the measurement alone:
+
+| Program | text | rodata | data | bss | .efi | Connection task's frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| `hello_minimal`, kvm-x86_64 | +7,968 | +3,440 | +176 | 0 | 337,920 to 350,720 (+12,800) | 7,720 |
+| `hello_web`, kvm-x86_64 | +21,760 | +6,656 | +240 | +4,096 | 1,436,672 to 1,470,464 (+33,792) | plain 17,360; TLS 21,048 |
+| `web_app_linux`, linux-clang | +8,624 | +3,120 | -152 | +448 | | 6,896 |
+| `web_app_linux_tls`, linux-clang | +14,432 | +6,192 | -104 | +432 | | plain 7,512; TLS 8,520 |
+
+## Tests
+
+- `hello_web_waits_twin` (13 cases) and `hello_web_waits_plain_twin` (11): linux-gcc,
+  linux-clang, linux-asan. `hello_web_waits_linux` and `_plain_linux`: the same presets.
+- `hello_web_waits_qemu` and `_plain_qemu`: kvm-x86_64 (54.0 s, 18.6 s), qemu-aarch64
+  (58.8 s, 24.1 s).
+- `m1_sim_waits`, its `_every_fault` row and its two shortages: linux-clang, linux-asan.
+  Two minutes with the request pool empty: 96 timeouts, `no_buffer` unchanged; with the
+  response pool empty, 32 and unchanged. The ordinary twin refuses 1,141 in the first case.
+- `examples/hello-web/tests/waits_mutations.json`: 10 of 10 killed.
+
+A response's wait that runs out is tested in the twins alone: waiting is FIFO and a client
+holds a response buffer for 30 s at most, so real clients cannot starve one for the 60 s
+its deadline takes. The web application's own process is not run out of memory: its pools
+draw on the system's pages, and its twin stands for it.
+
 ## Trial costs
 
-Base against a trial that always waits. Clang; an image's numbers are its ELF's and its
+From before the option was built, to choose its default. Base against a trial that always
+waits. Clang; an image's numbers are its ELF's and its
 `.efi` file's. The frame is the connection task's whole block (`serve_with`'s `run`,
 `run_plain`, `run_tls`), with the size class the default pool gives it.
 
