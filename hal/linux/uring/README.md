@@ -329,7 +329,7 @@ short read, and `RLIMIT_FSIZE` half-way through a write giving a short write, bo
 `io_failure` with the lease back; refusals, each with its kind: a file under one block,
 block sizes that are not a power of two or under 512, a transfer limit of 0, a character
 device, a missing file, the partial last block, writes when read-only),
-`uring_exchange_test` (25 cases: decision 0054's stream contract and its panics over
+`uring_exchange_test` (26 cases: decision 0054's stream contract and its panics over
 loopback through `tcp_exchange_stream`; an idle read holding no buffer; a read waiting
 while the buffer ring is full and empty and served when a buffer comes back; a read
 canceled while it waits; close ending a receive in the kernel; the buffer ring's growth

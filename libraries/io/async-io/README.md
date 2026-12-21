@@ -201,7 +201,9 @@ Single core; no atomics.
   `reader::need` and `reader::until` are a frame each (the default frame allocator);
   `byte_stream_as_stream` drives its writes from one detached frame per run of queued
   writes; `reader::take` of part of the window copies into a buffer of the stream's
-  source. The default carry reader's window is at most one source buffer. Append
+  source. Logical writes larger than a lease use chunks; partial completions advance
+  the logical span, and only the final region receives its flush/shutdown option. The
+  default carry reader's window is at most one source buffer. Append
   retains a caller-supplied bounded buffer; it copies received bytes and every take,
   returning `no_buffer_space` if the source cannot provide a large enough copy.
 - `stream_as_byte_stream` allocates stable state at construction. The presentation,
@@ -286,7 +288,7 @@ the table records is what the loop does next.
   cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
   `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
   at `max`, `need()`, `take()`, append storage retention, prefilled windows, held
-  remainders and cancellation). `tests/async_io_adapters_test.cpp` (24 cases) covers
+  remainders and cancellation). `tests/async_io_adapters_test.cpp` (27 cases) covers
   `byte_stream_as_stream` over `testing/scripted_stream.hpp` (order, short writes, a
   write failed partway or whole, a write taking nothing, cancel, the empty source, the
   panics, including pending reads dropped before awaiting, and completed unawaited

@@ -105,3 +105,35 @@ TEST_CASE("uring exchange: canceled send keeps the queued empty write usable") {
   CHECK(second.result() == io::error{});
   CHECK_EQ(f.state.stats.sends, 0U);
 }
+
+TEST_CASE("uring exchange: partial positive send followed by zero ends without resubmitting") {
+  event_fixture f;
+  f.state.writes.push_back(f.first);
+  f.state.writes.push_back(f.second);
+  uring::detail::complete_exchange_send(f.state, 1);
+  REQUIRE(f.state.send_slot != nullptr);
+  CHECK_EQ(f.first.taken, 1U);
+  CHECK_EQ(f.state.stats.sends, 1U);
+  // The posted remainder uses a real slot/socket. Script only its terminal result,
+  // preserving the original callback and its event lifetime wrapper.
+  struct terminal_script {
+    void (*original)(void*, std::int64_t) noexcept;
+    void* context;
+  } script{f.state.send_slot->payload.on_terminal, f.state.send_slot->payload.ctx};
+  f.state.send_slot->payload.ctx = &script;
+  f.state.send_slot->payload.on_terminal = [](void* context, std::int64_t) noexcept {
+    auto& event = *static_cast<terminal_script*>(context);
+    event.original(event.context, 0);
+  };
+  const auto end = uring::monotonic_clock{}.now() + time::seconds(2);
+  while (f.state.send_slot != nullptr) {
+    REQUIRE(uring::monotonic_clock{}.now() < end);
+    f.ring.wait(uring::monotonic_clock{}.now() + time::milliseconds(1));
+  }
+  REQUIRE(!f.first.pending());
+  REQUIRE(!f.second.pending());
+  CHECK(f.first.result() == io::error::io_failure);
+  CHECK(f.second.result() == io::error::io_failure);
+  CHECK_EQ(f.first.taken, 1U);
+  CHECK_EQ(f.state.stats.sends, 1U);
+}

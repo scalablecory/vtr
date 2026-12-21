@@ -13,6 +13,7 @@
 #include <vtr/testing/testing.hpp>
 
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -39,9 +40,10 @@ struct ended {
   bool end = false;
 };
 
-vtr::task<void> write_of(as_stream& s, std::string_view chars, cancel_token token, ended& out) {
+vtr::task<void> write_of(as_stream& s, std::string_view chars, cancel_token token, ended& out,
+                         write_option option = write_option::none) {
   try {
-    outcome<void> done = co_await s.write(bytes_of(chars), write_option::none, token);
+    outcome<void> done = co_await s.write(bytes_of(chars), option, token);
     if (!done)
       out.value = done.error();
   } catch (const vtr::failure& e) {
@@ -66,6 +68,70 @@ vtr::task<void> read_of(as_stream& s, cancel_token token, ended& out) {
 }
 
 } // namespace
+
+TEST_CASE("async-io borrowed write cursor: chunks preserve logical progress and final option") {
+  detail::borrowed_write_cursor cursor{
+      .remaining = 8, .limit = 3, .option = write_option::flush_and_shutdown_write};
+  CHECK_EQ(cursor.size(), 3U);
+  CHECK(cursor.next_option() == write_option::none);
+  cursor.advance(2);
+  CHECK_EQ(cursor.sent, 2U);
+  CHECK_EQ(cursor.size(), 3U);
+  CHECK(cursor.next_option() == write_option::none);
+  cursor.advance(3);
+  CHECK_EQ(cursor.sent, 5U);
+  CHECK_EQ(cursor.size(), 3U);
+  CHECK(cursor.next_option() == write_option::flush_and_shutdown_write);
+  cursor.advance(1);
+  CHECK_EQ(cursor.size(), 2U);
+  CHECK(cursor.next_option() == write_option::flush_and_shutdown_write);
+  cursor.advance(2);
+  CHECK_EQ(cursor.sent, 8U);
+  CHECK_EQ(cursor.remaining, 0U);
+}
+
+TEST_CASE("async-io borrowed write cursor: lease width never truncates the logical span") {
+  for (std::size_t n :
+       {std::size_t{0}, std::size_t{1}, std::size_t{4294967294ULL}, std::size_t{4294967295ULL}}) {
+    detail::borrowed_write_cursor cursor{.remaining = n, .option = write_option::flush};
+    CHECK_EQ(cursor.size(), n);
+    CHECK(cursor.next_option() == write_option::flush);
+  }
+  if constexpr (sizeof(std::size_t) > 4) {
+    detail::borrowed_write_cursor cursor{.remaining = static_cast<std::size_t>(4294967296ULL),
+                                         .option = write_option::flush_and_shutdown_write};
+    CHECK_EQ(cursor.size(), 4294967295U);
+    CHECK(cursor.next_option() == write_option::none);
+    cursor.advance(4294967295U);
+    CHECK_EQ(cursor.size(), 1U);
+    CHECK(cursor.next_option() == write_option::flush_and_shutdown_write);
+    detail::borrowed_write_cursor largest{.remaining = std::numeric_limits<std::size_t>::max(),
+                                          .option = write_option::flush};
+    CHECK_EQ(largest.size(), 4294967295U);
+    CHECK(largest.next_option() == write_option::none);
+    largest.advance(4294967295U);
+    CHECK_EQ(largest.sent, std::size_t{4294967295U});
+    CHECK_EQ(largest.remaining, std::numeric_limits<std::size_t>::max() - 4294967295U);
+    CHECK(largest.next_option() == write_option::none);
+  }
+}
+
+TEST_CASE("async-io byte_stream_as_stream: partial final write retains shutdown until complete") {
+  vtr::fixed_buffer_pool<64, 4> pool;
+  as_stream s(scripted{}, pool);
+  ended done;
+  vtr::start_detached(write_of(s, "final", {}, done, write_option::flush_and_shutdown_write));
+  CHECK(s.inner().pending_option() == write_option::flush_and_shutdown_write);
+  s.inner().complete_write(2);
+  s.inner().poll();
+  CHECK(!done.done);
+  CHECK_EQ(s.inner().pending_bytes(), std::string_view("nal"));
+  CHECK(s.inner().pending_option() == write_option::flush_and_shutdown_write);
+  s.inner().complete_write();
+  s.inner().poll();
+  CHECK(done.done && done.thrown == error{});
+  CHECK_EQ(s.inner().wire(), std::string_view("final"));
+}
 
 TEST_CASE("async-io byte_stream_as_stream: writes go to the byte stream one at a time, in "
           "order, each whole") {
