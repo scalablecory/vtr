@@ -337,6 +337,7 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 | 2026-12-19 | 06423f03 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 10 / 4 of 8 at base |
 | 2026-12-19 | ccba82bd | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 10 / 4 of 8 at base |
 | 2026-12-21 | 3040b62d | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 31% | 0 | 0 failures, 3 of 107 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 11 listed, 1 active, 0 with worktrees per tool; 0 document disagreements | 23 / 6 of 20 at base |
+| 2026-12-21 | f2e23806 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 31% | 0 | 0 failures, 1 of 109 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 11 listed, 1 active, 0 with worktrees per tool; 0 document disagreements | 30 / 10 of 25 after scratch commit |
 
 ### 2026-12-19 pass notes and carry
 
@@ -719,3 +720,74 @@ compliance.log, summary.log, adhoc.log, gaps.log, worktrees.log, merged.log and
 branches.log. Covered scan details are retained in deps-full.log/release-full.log.
 Final record verification is final-docs.log under that prefix. Tests, QEMU and
 mutations for the change: none, text only; tool self-tests are scan evidence above.
+
+### 2026-12-21 pass after the selected source-wait review
+
+Fresh worker at f2e238064101ed74a670063cc9ba7b3884ad3e39. Task entry was
+09:04:28 UTC (direct monotonic uptime 240033.46 s), before instruction reading.
+Checking began at 09:04:57 UTC (240061.92 s); final scan collection ended at
+09:08:16 UTC (240261.02 s): 199.10 s checking, including metadata setup,
+scan execution, yielded-job handoff and bounded count inspection. Final record/commit
+verification ended at 09:09:02 UTC (240307.77 s): 274.31 s total from task entry,
+including preliminary reading and final recording/verification. The lead appended
+these final handoff values during integration; later lead checks are separate.
+Scratch plan 5bcb1be9 preceded long work; its
+deletion was staged before document scans. Main merge was already up to date.
+
+All scans ran at nice 5. Linux-gcc metadata configure passed without building
+library targets. Dependency composition was read first; its size/source, decisions,
+indexes and document checks were reused once. No pruning or regeneration was needed.
+Deps actual exit 0 in 106.059 s: 1243 tool tests in 87.240 s, 120 libraries,
+zero dependency errors, size self-test passed, source checks passed over 2045 files.
+All 1148 linux-gcc ctest names match; 21 tests name no targets, all ratcheted.
+These fixtures are ordinary tool tests; no runtime mutation execution was performed.
+
+JSON keys, types and nested lengths were inspected before counting. Size exceptions
+retain 11 files and 17 functions. Source ratchets count files per check: history 294,
+type-comment 291, short-name 726; the remaining 62 comprise header-comment 1,
+header-bodies 20, stranded-comment 0, out-name 22, heavy-include 2, value-call 8,
+await-operand 9. Coverage's all row: types 1620/2717 (59%), functions 2458/4599
+(53%), one-line 1097/3435 (31%). Release actual exit 0 in 9.346 s, zero failed,
+464 findings held; nested held maps count components: names-line 82, headings 77,
+test-files 47, config-valid 30; known has three entries. Its 35 tool tests passed
+in 2.853 s. Compliance actual exit 0 in 1.853 s after metadata configure, zero
+problems. Summary: met 1423, partial 30, unmet 12, untested 2, deviation 24,
+n/a 109, not done 14, not offered 57.
+
+The 109 numbered decisions agree with the index; only 0082 remains proposed.
+0119 supersedes 0053/0054; 0120 is auto-accepted. Open-phase gap inventory retains
+22 matching lines (13f 11, 11 six, 13h three, 13 one, 13c one); one substantive
+unticked gap is beneath a ticked ancestor, 13h C1/C2 path-scoped loading. Other
+13h matches describe conventions; other substantive matches have open parents.
+The initial recursive gap query also included archives; gaps-open.log corrects
+its scope to the required plan/phase-*.md inventory.
+
+Ad-hoc lists 11 documents: ten historical merged, vtune-profile active; all shown
+without worktrees by that tool. Git separately shows vtune-profile's live tree.
+Document/index checks report zero disagreements. Git inventory has 30 worktree
+registrations, one prunable, and ten of 25 local branches merged into main after
+the scratch commit (this audit branch is therefore excluded from merged count).
+No cleanup was attempted. Existing size, source/release/comment, 13h C7 wording
+and tool-file-lifetime backlogs retain these repeated observations in their
+canonical homes; no duplicate task or behavior repair was added.
+
+Outer is the unchanged lead main f2e23806 snapshot at 09:03:45 UTC, actual exit 3,
+/tmp/vtr-m5-upkeep-after-source-outer-status.log: seven stages have work left;
+format 1883 units; GCC/Clang/TSan/FMA/KVM builds stale; tidy barrier_asm_check
+contract not current; regenerate/deps/compliance always run. Named M6 diagnostics
+remain dated NOT RUN observations. No outer, last line, library build, runtime
+mutation execution, QEMU, footprint or benchmark ran. Future clone/dead-public
+scans were not approximated. No functional M5 item closes: root/HTTP/exchange-native
+source migration and independent parts remain open. Prototype criteria were not
+replayed or disposed of. No phase scope or policy changed.
+
+Raw logs use /tmp/vtr-m5-upkeep-after-source- with suffixes configure.log, run.log,
+deps.log, deps-full.log, coverage.log, release.log, release-full.log, compliance.log,
+summary.log, adhoc.log, gaps.log, gaps-open.log, worktrees.log, merged.log and
+branches.log. run.log preserves each owning exit and direct duration; owning exec
+5887 terminated with actual exit 0. Covered details are in deps-full/release-full.
+Only this record remains changed from base; scratch was temporary. No source,
+ratchet, shared index, phase or lead-owned generated file required correction.
+All unrelated trees, branches, artifacts and session stores were preserved.
+Tests, QEMU and mutations for the change: none, text only. Final metadata checks
+are retained in final-docs.log under the same prefix.
