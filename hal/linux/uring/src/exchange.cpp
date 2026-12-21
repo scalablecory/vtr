@@ -382,3 +382,22 @@ tcp_exchange_stream::tcp_exchange_stream(tcp_stream&& from, buffer_ring& buffers
 }
 
 } // namespace vtr::uring
+
+namespace vtr::uring::detail {
+
+bool retry_selected_capacity(buffer_ring& buffers, buffer_waiter* waiter) noexcept {
+  if (waiter->retry != &retry_recv) {
+    buffers.wait_for_release(*waiter);
+    return false; // native() also permits waiters owned by other stream engines
+  }
+  auto& st = static_cast<exchange_state&>(*waiter);
+  if (st.reader != nullptr && !st.read_canceled && !st.closed && st.bufs->stats().ready == 0) {
+    st.bufs->wait_for_release(st);
+    return false; // unrelated native completions cannot recover an empty source
+  }
+  const auto submitted = st.owner->stats().sqes;
+  retry_recv(waiter);
+  return st.owner->stats().sqes != submitted;
+}
+
+} // namespace vtr::uring::detail

@@ -210,3 +210,7 @@ new native zero-copy receive claim from this unit.
 Lead reports main deps actual0/direct108.24s and origin/main push actual0. The
 [author self-review](../self-reviews/2026-12-21-11b-exchange-source.md) records the
 development corrections and followup recommendations; it adds no runtime validation.
+
+2026-12-21 continuation: the at-that-time native capacity gap above is completed by
+[selected native capacity progress](m5-native-capacity-cost.md), with separate current
+proof and cost observations. Production HTTP/application root migration remains open.

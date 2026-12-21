@@ -36,10 +36,16 @@ Adding runtime hooks to those ordinary paths would violate strict inactive cost.
   returns source storage. Binding destruction destroys/unposts its owned observer
   before unregistering native resources. A kernel-ready lease can remain held until
   registration destruction; it is accounted separately from reader-held storage.
-  Native operation-slot/SQE recovery alone has no automatic publication wiring here.
-  Composition explicitly calls source.notify_recovery after capacity returns when no
-  source/ring release will wake a terminal waiter. Automatic availability-event
-  integration remains open M5 composition/root work; no source polling is introduced.
+  The binding is the composition's blocking event source: poll/wait forward to its
+  native ring, then inspect a bounded waiter snapshot against usable slots and SQEs.
+  Before blocking, wait also inspects capacity so known eligible work cannot sleep.
+  This observation submits native operations; terminal CQEs retain continuation
+  delivery. Inspection acquires no source storage. An active read requires a published
+  buffer; canceled/closed waiters require no buffer for a terminal NOP. Unknown native
+  waiters retain their original release callback and are not cast as exchange state.
+  No ordinary ring fields, poll work or source retry timer are added. Initial read
+  admission failure retains no_buffer_space; recovery covers already buffer-starved
+  operations, including slot release after its CQE was already observed.
 - **4. Simulator selection.** selected_exchange_stream and
   make_selected_exchange_pair retain typed backend-owned ends. Their separate
   delivery implementation preserves link latency, flow control and issued WRITE
@@ -75,7 +81,9 @@ Actual fixed/paged endpoint matrices pass GCC, Clang and ASan;
 strict default constructing consumer captures have zero allocated/symbol delta on both
 compilers. Fourteen new focused mutations and one existing bounded publication oracle
 are current compiled/baseline-clean kills; all three component gates pass. Selected
-binding/handle state and observer frames have positive costs. Production source roots
-and automatic native-capacity recovery wiring remain open as specified above.
+binding/handle state and observer frames have positive costs. Production HTTP/application
+source roots remain open. Selected native capacity observation is supplied by the
+binding's blocking-source composition above; continuation evidence is in
+[native capacity progress](../../plan/adhoc/m5-native-capacity-cost.md).
 See the [inventory](../../plan/adhoc/m5-exchange-source-inventory.md) and
 [implementation report](../../plan/adhoc/m5-exchange-source-cost.md) for the evidence.
