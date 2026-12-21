@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The awaited part is shown under a `task_scope` (a child's chain ends at its starter and
+  survives join's rethrow) and in an image (`coro_exceptions_qemu` prints it on the five
+  no-OS profiles, named offline by `tools/symbolize/symbolize.py`, which now looks an
+  `(awaited)` frame up at its own address).
+
 - Trace storage follows live exceptions: images index primary slots per core; Linux
   shares a bounded synchronized table across threads and releases entries through a
   destructor trampoline preserving the original destructor. Exhaustion counts dropped

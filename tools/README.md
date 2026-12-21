@@ -150,9 +150,10 @@ Components:
 - `symbolize/`: `symbolize.py ELF [LOG...] [--expect REGEX] [-- COMMAND...]` names a
   panic's, a serial log's or an error page's frames (`#N 0x...`) with function, file and
   line from the image's ELF (llvm-symbolizer-20), placed by the log's `image: build ID at
-  0xSTART` line and refused when the build id is another's; `vtr_qemu_test(...
-  SYMBOLIZED regex...)` runs a QEMU test through it. Tests
-  `tools/tests/test_symbolize.py`, mutations `tools/tests/symbolize_mutations.json`, 9,
+  0xSTART` line and refused when the build id is another's; a frame marked `(awaited)`
+  (a coroutine's destroy function) is named at its address, not one byte back;
+  `vtr_qemu_test(... SYMBOLIZED regex...)` runs a QEMU test through it. Tests
+  `tools/tests/test_symbolize.py`, mutations `tools/tests/symbolize_mutations.json`, 10,
   all killed.
 - `netns/`: unprivileged network namespace helpers (`netns.py`), the dnsmasq
   `nosetgroups` shim, `run_in_netns.py` and the lab. `tcp_control.py` uses tcpdump for

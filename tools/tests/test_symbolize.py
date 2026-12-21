@@ -89,6 +89,13 @@ class Symbolize(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertRegex(out, r'#3 0x[0-9a-f]+ fail\(\)\+0x4    route\(int\) at .*x\.cpp:5')
 
+    def test_an_awaited_frame_is_named_at_its_functions_start(self):
+        # One byte before route's start is fail's (or nothing's): only a lookup at the
+        # address itself names route.
+        status, out, _ = self.run_tool([self.elf], '  #4 0x%x (awaited)\n' % self.route)
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r'#4 0x[0-9a-f]+ \(awaited\)    route\(int\) at .*x\.cpp:4')
+
     def test_an_address_outside_every_function_is_unknown(self):
         status, out, _ = self.run_tool([self.elf], '  #0 0x10\n')
         self.assertEqual(status, 0)

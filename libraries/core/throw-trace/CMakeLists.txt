@@ -33,7 +33,7 @@ endif()
 
 vtr_test(NAME throw_trace_test SOURCES tests/throw_trace_test.cpp DEPS throw-trace core)
 vtr_test(NAME throw_trace_awaited_test SOURCES tests/throw_trace_awaited_test.cpp
-  DEPS throw-trace coro)
+  DEPS throw-trace coro executor)
 vtr_test(NAME throw_trace_causes_test SOURCES tests/throw_trace_causes_test.cpp
   DEPS throw-trace core)
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)

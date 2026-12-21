@@ -148,9 +148,10 @@ thrown, or whose hosted capture was dropped because the table was full.
   restored capacity, null destructors, a reentrant original destructor, the counter.
   linux-gcc, linux-clang (optimized), linux-asan; on
   Linux the standard library's throw is libstdc++.so's own, reached by interposition.
-- `throw_trace_awaited_test` (5 cases): the chain from three awaits deep, innermost first;
-  a `when_all` child's through the runner to the awaiting task; none for a throw caught
-  where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
+- `throw_trace_awaited_test` (6 cases): the chain from three awaits deep, innermost first;
+  a `when_all` child's through the runner to the awaiting task; a `task_scope` child's up
+  to its starter, kept through join's rethrow, without the joining task; none for a throw
+  caught where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
   linux-gcc and linux-clang (each frame read as the walk reads it, elided or not).
 - `throw_trace_image_test` (3 cases): actual image capture and slot accessor sources
   over two portable runtime pools, with a stand-in platform index and final throw
@@ -167,6 +168,9 @@ thrown, or whose hosted capture was dropped because the table was full.
   prints three traces, each level named by its class, the nest holding three pool slots
   and none after: kvm-x86_64,
   qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m.
+- `coro_exceptions_qemu` (coro's image, with the capture) prints a caught exception's
+  awaited part, eleven frames from nine awaits deep to the detached starter, each named
+  from the ELF by `tools/symbolize/symbolize.py`, on the same five profiles.
 - `throw_lifetime_qemu` (`tests/freestanding/throw_lifetime.cpp`) retains four primaries
   across eight more throws, compares every original frame, checks dependent-to-primary
   slot identity, exact five/four/zero pool occupancy, and never-thrown absence on all

@@ -9,8 +9,10 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/exec/scope.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/throw_trace/trace.hpp>
+#include <vtr/time/time.hpp>
 
 namespace trace = vtr::throw_trace;
 
@@ -75,6 +77,32 @@ vtr::task<void> catches_from_when_all(seen* s) {
   }
 }
 
+// A clock that never moves: the scope's children run to their throw without a timer.
+struct still_clock {
+  [[nodiscard]] vtr::time::instant now() const noexcept { return {}; }
+};
+
+vtr::task<void> scope_grandchild(seen* s) {
+  co_await own_frame{&s->level[2]};
+  throw std::runtime_error("under a task_scope child");
+}
+vtr::task<void> scope_child(seen* s) {
+  co_await own_frame{&s->level[1]};
+  co_await scope_grandchild(s);
+}
+vtr::task<void> catches_from_scope(vtr::exec::executor& ex, seen* s) {
+  co_await own_frame{&s->level[0]};
+  vtr::exec::task_scope scope(ex);
+  scope.spawn(scope_child(s));
+  try {
+    co_await scope.join();
+  } catch (const std::runtime_error& e) {
+    if (const auto r = trace::find(e))
+      s->found = *r;
+    s->caught = true;
+  }
+}
+
 vtr::task<void> catches_where_thrown(seen* s) {
   try {
     throw std::runtime_error("caught in its coroutine");
@@ -130,6 +158,24 @@ TEST_CASE("throw-trace: a throw out of a when_all child records the child, then 
   CHECK_EQ(s.found.awaited, 4u);
   CHECK_EQ(s.found.awaiters[0], s.level[1]);
   CHECK_EQ(s.found.awaiters[2], s.level[0]);
+}
+
+TEST_CASE("throw-trace: a throw under a task_scope child records the child's chain up to its "
+          "starter, not the coroutine that joins") {
+  still_clock clock;
+  vtr::exec::executor ex{vtr::time::clock_ref(clock)};
+  seen s;
+  vtr::start_detached(catches_from_scope(ex, &s));
+  REQUIRE(s.caught);
+  // The grandchild, the child and the scope's starter of it: a scope's child is detached,
+  // so its chain ends there, and join's rethrow keeps the record its boundary wrote.
+  CHECK_EQ(s.found.awaited, 3u);
+  CHECK(!s.found.awaited_truncated);
+  CHECK_EQ(s.found.awaiters[0], s.level[2]);
+  CHECK_EQ(s.found.awaiters[1], s.level[1]);
+  CHECK(s.found.awaiters[2] != s.level[0]);
+  CHECK(s.level[2] != s.level[1]);
+  CHECK(s.found.count > 0);
 }
 
 TEST_CASE("throw-trace: an exception caught in the coroutine that threw it has no awaited "
