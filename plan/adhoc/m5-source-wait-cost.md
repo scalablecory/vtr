@@ -4,7 +4,7 @@ Baseline ab360818. Cycle1 implements selected fixed/paged publication, queued ac
 and optional B-to-stream READ, with actual Linux/native/sim lifecycle proof. Exchange-native
 source preservation/ring propagation and actual application/HTTP root migration remain
 OPEN cycle2 work. Both full component gates pass; lead-owned generated plan metadata
-is pending at this revision. This is cycle1 completion, not phase11b or M5 completion.
+is complete. This is cycle1 completion, not phase11b or M5 completion.
 
 ## Historical first provider checkpoint (75a403b1)
 
@@ -156,5 +156,8 @@ Decision0120 and its decision index are added. Component README/CHANGELOG update
 test-only uring executor/simulation dependencies are included. No registry/rules.json
 change, upkeep/tool-item completion, matrix change, runtime benchmark, outer/last-line,
 worker push or executed QEMU boot is claimed. QEMU-named validation here is compile/link
-proof. Root owns final PLAN/history/milestone metadata, merge/check/push and lessons;
-the author self-review follows lead merge notes. Current source tree has no active job.
+proof. Only phase11b changed. Lead updated/staged PLAN.md date/status and regenerated
+its counts:660globalticks; phase11b3open parents,13subitems,28ticks. Plan check and diff
+check pass. History/milestones remain unchanged because phase11b stays in progress and
+no milestone transition occurred. Root owns merge/check/push and lessons; the author
+self-review follows lead merge notes. Current source tree has no active job.
