@@ -1915,12 +1915,38 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               `awaiters`, `awaited_truncated`). `throw_trace_awaited_test` on linux-gcc
               and linux-clang: three awaits deep, a `when_all` child, a throw caught where
               thrown, sixteen kept whole and a longer chain cut.
-        - [ ] A `task_scope` case in `throw_trace_awaited_test` (exec's).
-        - [ ] `coro_exceptions_qemu` prints the chain on the five no-OS presets: the
-              panic for an exception that leaves a detached task prints no record.
-        - [ ] The footprint check that a program without the capture has `coro`'s
-              await and frame code as before (measured by hand with `footprint.py
-              diff`, not gated).
+        - [x] A `task_scope` case in `throw_trace_awaited_test` (exec's): a throw two
+              awaits under a scope's child records the grandchild, the child and the
+              scope's starter, keeps that record through join's rethrow, and does not
+              reach the joining coroutine; linux-gcc, linux-clang, linux-asan.
+        - [x] `coro_exceptions_qemu` prints the chain on the five no-OS presets: the
+              three coro_exceptions images link the capture; the chain case checks its
+              record's eleven awaited frames in the image and prints each `(awaited)`
+              after the image line, and the test names them from the ELF through
+              `tools/symbolize/symbolize.py` (which now looks an awaited frame up at its
+              own address). The detached-task panic itself still prints no record.
+        - [x] The footprint check that a program without the capture has `coro`'s
+              await and frame code as before, by hand with `footprint.py diff
+              --symbols`: pre-T1 42c1e5db against T1's last coro commit 1f6b10fc
+              (later commits change the frame allocator), and this branch against
+              73d5f1c3 (+0 on `coro_example` linux-gcc and linux-clang, and
+              `hello_minimal` kvm-x86_64). The pre-T1 comparison is not identical: the
+              two sub-items below.
+        - [ ] The detached starter's header costs a program without the capture: its
+              frame grows by the header's two words (Clang `coro_example`: 0x50 to
+              0x60 bytes, one frame size class up), its ramp stores the continuation
+              and the empty failure, and its destroy releases that failure. Clang
+              `coro_example` symbols +47 bytes (`run_detached` `.resume` +16,
+              `.destroy` +16, `main` +15); `hello_minimal` kvm-x86_64 `run_detached`
+              `.resume` +16 and `exec::run` +16; linux-gcc `run_detached` +25 and its
+              actor +16. Decision 0107 item 1 puts a header in the starter and item 3
+              says nothing is added; the owner chooses (a trivially destructible
+              header for frames that never hold a failure, or a chain that ends at the
+              task a starter runs).
+        - [ ] linux-gcc (`-Og`) emits the checking `task::awaiter::await_suspend<P>`
+              forwarder out of line: +36 bytes, two instances, in `coro_example`
+              (Clang inlines it). Making the forwarder always inline would restore
+              the direct call.
   - [x] T2. Records live as long as their exception (0107 item 6): image records
         index primary exception slots per core, with dependent-to-primary identity;
         Linux shares sixteen synchronized entries, freed by a destructor trampoline
