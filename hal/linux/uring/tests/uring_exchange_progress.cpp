@@ -20,6 +20,11 @@ struct pending_write : io::lent_write {
 
 // The state and socket remain valid even when a broken completion handler resubmits.
 struct event_fixture {
+  // Callback redirection survives any test assertion until destructor cleanup ends.
+  struct terminal_script {
+    void (*original)(void*, std::int64_t) noexcept = nullptr;
+    void* context = nullptr;
+  } script;
   uring::sized_ring<> ring;
   uring::detail::exchange_state state;
   const std::array<std::byte, 3> bytes{};
@@ -116,13 +121,12 @@ TEST_CASE("uring exchange: partial positive send followed by zero ends without r
   CHECK_EQ(f.state.stats.sends, 1U);
   // The posted remainder uses a real slot/socket. Script only its terminal result,
   // preserving the original callback and its event lifetime wrapper.
-  struct terminal_script {
-    void (*original)(void*, std::int64_t) noexcept;
-    void* context;
-  } script{f.state.send_slot->payload.on_terminal, f.state.send_slot->payload.ctx};
+  auto& script = f.script;
+  script.original = f.state.send_slot->payload.on_terminal;
+  script.context = f.state.send_slot->payload.ctx;
   f.state.send_slot->payload.ctx = &script;
   f.state.send_slot->payload.on_terminal = [](void* context, std::int64_t) noexcept {
-    auto& event = *static_cast<terminal_script*>(context);
+    auto& event = *static_cast<event_fixture::terminal_script*>(context);
     event.original(event.context, 0);
   };
   const auto end = uring::monotonic_clock{}.now() + time::seconds(2);
