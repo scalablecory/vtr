@@ -130,3 +130,17 @@ automatic broad replay obligation or silently weakening proof coverage.
 
 No recommendations are implemented in this review. Artifacts and the worktree are
 retained; no jobs remain and the worker has not pushed.
+
+## Lead filing
+
+2026-12-21: extended the existing oracle-path guidance with alternate recovery,
+and the code rule with implementation identification before narrowing public
+intrusive nodes. Extended the canonical footprint capture/diff request with all
+allocated sections, zero-sized labels and literal-equality versus no-growth claims;
+recorded183.25s in the existing aggregate gate-timing request. Existing bounded
+oracle, saved-preset and current/historical evidence rules already cover the other
+lessons, so no duplicate workflow or broad replay rule was added. A fail-fast
+pressure fixture is a future maintenance improvement, not an incomplete proof:
+the actual targeted reproof was bounded and valid at55.93s. The Clang unwind
+decrease and local-label renames retain their explicit report disposition.
+Production HTTP/application source-root migration remains the next M5 unit.

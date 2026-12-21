@@ -31,6 +31,9 @@ Advice, but for the bullets that name their check.
   accessor carries `// NOLINT(value-call)` on its line.
 - Generic over the I/O concepts (`io::datagram_socket`, `io::byte_stream`,
   `io::timer_service`), not over concrete backends.
+- When inspecting a public intrusive callback list, identify the implementation before
+  narrowing an arbitrary node. Inspect its public insertion APIs and preserve the
+  dispatch of other valid node types.
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.

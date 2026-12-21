@@ -59,6 +59,11 @@ spaces). Ticked items stay as the record.
   complete allocated-section size-map comparison and raw defined-symbol equality
   summary for the same BASE/CURRENT ELF pair. All four default pairs matched
   (32 GCC sections, 29 Clang); retain exact base/target/preset/selected policy inputs.
+  The native-capacity review (2026-12-21) repeats it: Clang HTTP headline sections
+  and symbol bytes matched while .eh_frame shrank four bytes and two zero-sized
+  local labels were renamed. Report all signed allocated-section deltas, separate
+  zero-sized labels, and distinguish literal equality from no positive allocated
+  cost while retaining raw mismatches and tool exits.
   Extend this command rather than introducing a separate capture.py command.
 - [ ] From the M5 trace-lifetime self-review (2026-12-19), repeated by TCP metadata,
   native HTTP continuation, counted-parts, adjacent receive and native TCP close
@@ -173,6 +178,9 @@ spaces). Ticked items stay as the record.
   Selected exchange sources (2026-12-21) retained direct stopwatch 737.79s and actual
   owning exit zero for the combined three-component gate. Preserve this aggregate
   separately from per-stage passes and the under-five-minute inner-tier objective.
+  Native capacity (2026-12-21) records actual183.25s, including deps108.2s and
+  tidy17 translation units9.2s. One complete gate supplied deps/release without an
+  identical preliminary run; unchanged packaging correctly skipped standalone.
 - [ ] From the counted-parts self-review (2026-12-20), repeated by adjacent receive
   and moved up: label lock/collect limits as maximum admission load; distinguish
   admission, sampled range and release load. Counted-parts admitted below 1.0 then

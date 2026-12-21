@@ -106,6 +106,8 @@ spec entries, whose oracles may no longer reach the mutated line.
 **Choosing the oracle.** Trace the path the test's input takes to the mutated line: a
 test that an earlier check rejects passes for the wrong reason. To prove one of
 several independent assertions, make the others pass in that mutant's fixture.
+A recovery oracle isolates its entry point: recovery through wait() can mask a
+broken poll() path.
 Check a lookup's returned identity against its independently known input before
 keeping the result as a later expected snapshot: a consistently wrong lookup can
 otherwise agree with its own earlier result.
