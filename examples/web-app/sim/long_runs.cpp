@@ -78,8 +78,10 @@ void long_run(duration period, int periods, std::uint64_t seed, unsigned clients
 }
 } // namespace
 
+// Under ASan (`sanitized`) the same days, flaps and renewals with 300 clients: its time is
+// the clients' traffic, which ASan slows about fourfold.
 TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no growth") {
-  long_run(hours(12), 14, 7, 100); // 7.5 days, 13 flaps
+  long_run(hours(12), 14, 7, sanitized ? 30 : 100); // 7.5 days, 13 flaps
 }
 
 // The boards' twins (their drivers across many flaps and frames): periods of the board's
