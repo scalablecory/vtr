@@ -156,9 +156,11 @@ public:
     handle_type h;
     bool await_ready() noexcept { return false; }
     // The caller is a coroutine whose promise starts with an async frame (async_frame.hpp),
-    // so the chain from this task can be walked through it.
+    // so the chain from this task can be walked through it. Always inline: the check is
+    // compile-time only, and GCC at -Og would otherwise emit one forwarder per caller type.
     template <class P>
-    std::coroutine_handle<> await_suspend(std::coroutine_handle<P> caller) noexcept {
+    [[gnu::always_inline]] std::coroutine_handle<>
+    await_suspend(std::coroutine_handle<P> caller) noexcept {
       static_assert(is_async_frame_promise<P>,
                     "a vtr::task is awaited from a coroutine whose promise derives first "
                     "from vtr::async_frame (vtr/coro/async_frame.hpp)");

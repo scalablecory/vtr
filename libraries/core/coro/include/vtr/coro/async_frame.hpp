@@ -2,17 +2,20 @@
 // promise, so the chain of coroutines awaiting a frame can be walked from it with nothing
 // added at a throw or an await.
 //
-// Every promise type in vtr (`task`'s, `when_all`'s children, the detached starters',
-// `web::handler_task`'s, `http2`'s stream runs') derives first from `async_frame`, which
-// holds the continuation (the awaiting coroutine, or the no-op coroutine) and the stored
-// exception. A vtr task may be awaited only from such a coroutine (`task`'s awaiter
-// asserts it at compile time), so the continuation of every frame in a chain is itself an
-// async frame. GCC and Clang lay a frame out as its resume and destroy function pointers,
-// then the promise at the next multiple of its alignment. A promise aligned to at most two
-// pointers (asserted, `is_async_frame_promise`) therefore sits right after them, where
-// `std::coroutine_handle<async_frame>` expects its header: a frame address and its header
-// convert both ways. The header is the promise's first non-empty base, at its offset 0
-// (the Itanium C++ ABI's layout).
+// Every promise type in vtr (`task`'s, `when_all`'s children, `web::handler_task`'s, `http2`'s
+// stream runs') derives first from `async_frame`, which holds the continuation (the awaiting
+// coroutine, or the no-op coroutine) and the stored exception. A vtr task may be awaited only from
+// such a coroutine (`task`'s awaiter asserts it at compile time), so the continuation of every
+// frame in a chain is itself an async frame, but for the one exception: a detached starter
+// (detached.hpp), which ends the chain with no header. In the header's continuation place its
+// promise holds the frame of the task it runs, so a walk that reads a continuation leading back to
+// where it came from stops there, and a program pays nothing for the chain in its starters. GCC and
+// Clang lay a frame out as its resume and destroy function pointers, then the promise at the next
+// multiple of its alignment. A promise aligned to at most two pointers (asserted,
+// `is_async_frame_promise`) therefore sits right after them, where
+// `std::coroutine_handle<async_frame>` expects its header: a frame address and its header convert
+// both ways. The header is the promise's first non-empty base, at its offset 0 (the Itanium C++
+// ABI's layout).
 //
 // A frame is named by its destroy function, the frame's second word (`frame_function`):
 // GCC clears the resume word once the body ends in `unhandled_exception`, and Clang's
@@ -73,13 +76,15 @@ inline std::uintptr_t frame_function(const void* address) noexcept {
 }
 
 // Calls `visit(frame_function)` for `from` and each coroutine awaiting it, outward,
-// until the no-op coroutine, a null continuation or `limit` frames; returns how many it
-// visited, and sets `out_more` when the chain went on past `limit`.
+// until the no-op coroutine, a null continuation, a continuation leading back to the
+// frame the walk came from (a detached starter's: detached.hpp) or `limit` frames; returns
+// how many it visited, and sets `out_more` when the chain went on past `limit`.
 template <class Visit>
 std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
                           bool& out_more) noexcept {
   const void* const end = std::noop_coroutine().address();
   async_frame* at = &from;
+  const void* came_from = nullptr;
   std::size_t count = 0;
   out_more = false;
   for (;;) {
@@ -87,11 +92,13 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
       out_more = true;
       break;
     }
-    visit(frame_function(frame_address(*at)));
+    void* const here = frame_address(*at);
+    visit(frame_function(here));
     ++count;
     void* const next = at->continuation.address();
-    if (next == nullptr || next == end)
+    if (next == nullptr || next == end || next == came_from)
       break;
+    came_from = here;
     at = &std::coroutine_handle<async_frame>::from_address(next).promise();
   }
   return count;

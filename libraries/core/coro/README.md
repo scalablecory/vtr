@@ -42,12 +42,13 @@ the default pool; the frame trailer),
 header's comments are the reference.
 
 - Async frames (decision 0107 items 1 to 3): every vtr promise derives first from
-  `async_frame`, and a `task` or `when_all` is awaited only from a coroutine whose
-  promise does (a compile error otherwise; an awaiter that wraps one and passes the
-  handle on type-erased, as async-io's `legacy_op` does, is not checked), so the chain of
-  coroutines awaiting any vtr frame can be walked from it. throw-trace walks it when an
-  exception first leaves a coroutine's body; nothing walks it in a program without
-  throw-trace's capture.
+  `async_frame` (a detached starter, which ends the chain, holds its task's frame in the
+  continuation's place instead), and a `task` or `when_all` is awaited only from a
+  coroutine whose promise does (a compile error otherwise; an awaiter that wraps one and
+  passes the handle on type-erased, as async-io's `legacy_op` does, is not checked), so
+  the chain of coroutines awaiting any vtr frame can be walked from it. throw-trace walks
+  it when an exception first leaves a coroutine's body; nothing walks it in a program
+  without throw-trace's capture.
 
 - A coroutine passes its allocator on to its children by type, or a single-instance pool
   over it (`alloc::single_instance_over<A>`) to a child called in a loop.
@@ -95,8 +96,10 @@ Headers and one out-of-line function (`vtr_coro_keep_exception`, which every pro
 `unhandled_exception` calls). Its own code has no global state and no atomics; the
 default pool it takes frames from has per-CPU state (`allocators`). The async frame
 header costs no word in a task's promise (its two members are what the promise held
-before); a `when_all` child's and a detached starter's frame hold it too, two words
-more each. Example: `examples/coro_example.cpp`.
+before); a `when_all` child's frame holds it too, two words more. A detached starter
+has no header: it ends the chain with the task's frame in the continuation's place
+(`async_frame.hpp`), so its frame and code are as they were without the chain. Example:
+`examples/coro_example.cpp`.
 
 ## Not supported
 
