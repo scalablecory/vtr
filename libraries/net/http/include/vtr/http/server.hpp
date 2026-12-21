@@ -69,6 +69,10 @@
 // head and the buffered and streamed requests (detail/server_head.hpp), the streaming
 // request body (detail/server_body.hpp), and the response, its sends and the graceful
 // close (detail/server_response.hpp).
+//
+// A stream that carries the sources of its buffers (sources.hpp's http_sources) has its
+// connection wait for a buffer that has run out, under the deadlines sources.hpp gives
+// (detail/server_sources.hpp); any other is refused one at once, as above.
 #pragma once
 
 #include <concepts>
@@ -87,6 +91,7 @@
 #include <vtr/http/peer.hpp>
 #include <vtr/http/prepared.hpp>
 #include <vtr/http/server_config.hpp>
+#include <vtr/http/sources.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
@@ -485,6 +490,11 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler,
           class Frames = vtr::alloc::default_pool>
 class connection {
   static_assert(vtr::frame_allocator_source<Frames>);
+  static_assert(http_sources<Stream> || !detail::names_http_sources<Stream>,
+                "http: the stream has only part of the http_sources capability");
+  // The stream carries the sources of its buffers (sources.hpp): the connection waits for
+  // them. Every use is behind `if constexpr`; without it nothing of this is compiled.
+  static constexpr bool sourced = http_sources<Stream>;
   // How a response body is delimited.
   enum class body_kind : std::uint8_t { length, chunked, until_close };
 
@@ -498,8 +508,8 @@ public:
              alloc::arena_memory& memory) noexcept
       : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
         cfg_(&cfg), stats_(&stats), frames_(frames), arena_(memory) {
-    if constexpr (requires { stream.http_validate_pools(conn_pool, resp_pool); })
-      stream.http_validate_pools(conn_pool, resp_pool);
+    if constexpr (sourced)
+      detail::check_providers(stream, conn_pool, resp_pool);
   }
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
@@ -515,16 +525,13 @@ public:
       s_->close();
       co_return;
     }
-    vtr::lease in;
-    if constexpr (requires { s_->http_request_source(); }) {
-      in = co_await s_->http_acquire_request(*t_, cfg_->idle_timeout, stop);
-      if (in.empty()) {
+    if constexpr (sourced) {
+      if (co_await wait_request() == detail::storage_wait::ended) {
         s_->close();
         co_return;
       }
-    } else {
-      in = conn_pool_->try_acquire();
     }
+    vtr::lease in = request_storage();
     if (in.empty()) {
       // No connection buffer: say so (503, from a response buffer) and close gracefully,
       // rather than close at once with the request unread (a reset, at the client a read
@@ -577,6 +584,39 @@ private:
   static constexpr bool pulling = awaited && pulling_handler<Handler>;
 
   read_phase phase(time::instant at, io::cancel_token stop) noexcept { return {*t_, at, stop}; }
+
+  // The waits of a connection whose stream carries its sources (detail/server_sources.hpp).
+  // wait_request: the connection's buffer, under the initial idle deadline. wait_response:
+  // a response buffer with `headroom`, under the response or write deadline under way.
+  auto wait_request() -> vtr::task<detail::storage_wait>;
+  auto wait_response(std::uint32_t headroom) -> vtr::task<detail::storage_wait>;
+  template <class Source>
+  auto wait_storage(Source& source, std::uint32_t headroom, time::instant until)
+      -> vtr::task<detail::storage_wait>;
+  class bounded_stop; // an awaited handler's stop, with the response's deadline
+  using handler_stop_source =
+      std::conditional_t<http_sources<Stream>, bounded_stop, io::linked_cancel_source>;
+  // The connection's buffer, and a response buffer: what the wait before got, or without
+  // sources one try of the pool. Empty when there is none.
+  [[gnu::always_inline]] vtr::lease request_storage() noexcept {
+    if constexpr (sourced)
+      return std::move(s_->http_source_state().storage);
+    else
+      return conn_pool_->try_acquire();
+  }
+  [[gnu::always_inline]] vtr::lease response_storage(std::uint32_t headroom) noexcept {
+    if constexpr (sourced)
+      return std::move(s_->http_source_state().storage);
+    else
+      return resp_pool_->try_acquire(headroom);
+  }
+  // When a send that starts now is due.
+  [[gnu::always_inline]] time::instant send_deadline() const noexcept {
+    if constexpr (sourced)
+      return s_->http_source_state().send_deadline(t_->now() + cfg_->write_timeout);
+    else
+      return t_->now() + cfg_->write_timeout;
+  }
 
   static std::span<const char> chars(const vtr::lease& l) noexcept {
     return {reinterpret_cast<const char*>(l.bytes().data()), l.size()};
@@ -767,6 +807,7 @@ private:
 #include <vtr/http/detail/server_body.hpp>     // IWYU pragma: export
 #include <vtr/http/detail/server_head.hpp>     // IWYU pragma: export
 #include <vtr/http/detail/server_response.hpp> // IWYU pragma: export
+#include <vtr/http/detail/server_sources.hpp>  // IWYU pragma: export
 
 namespace vtr::http {
 
