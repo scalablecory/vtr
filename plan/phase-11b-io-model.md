@@ -282,9 +282,11 @@ stands (the owner, 2026-12-17).
       - [ ] Bind sources in the web application, its hosts and the images, which still
         refuse at once. Nothing runs the waiting server on a no-OS target yet (it is
         compiled for them), and its throughput is not measured.
-      - [ ] A frame budget for the waiting connection over `http_sources_test`, beside
-        `http_frames` and `http_frames_awaited`, before the web application selects
-        sources: a gate passed alike with 13,296 and 9,416 bytes in `http_hello_exchange`.
+      - [x] A frame budget for the waiting connection: `http_frames_sources` over
+        `http_sources_test` (`tests/frames_sources.json`), beside `http_frames` and
+        `http_frames_awaited`, on linux-gcc and linux-clang. The test's own handlers and
+        sources are left out of its numbers, so a program that selects sources still
+        checks its whole connection frame.
       - [ ] A native TCP read whose bytes went straight into the lease returns only those,
         leaving bytes that reached the receive ring before it resumed to another read;
         before the native close corrections (7bf97f56) one read took both. Allowed by the
