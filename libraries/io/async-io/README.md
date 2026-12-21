@@ -218,7 +218,8 @@ Single core; no atomics.
   A successful read retains received bytes before observing a shutdown failure, so a
   subsequent read retrieves them. After close, native terminal results are preserved
   without observing shutdown failure; new operations fail with `closed`. Close and
-  destruction discard unobserved shutdown failures and never throw.
+  destruction never throw. An unobserved exception remains stored until the final
+  state reference releases it, even after close prevents shared-cache observation.
 
 ## Timers: arming cannot fail
 `timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a

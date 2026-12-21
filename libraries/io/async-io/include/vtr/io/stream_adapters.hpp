@@ -20,7 +20,8 @@
 //   failure takes precedence, and successful read bytes survive shutdown-error observation.
 //   Native EOF is delivered before a cached shutdown failure. After close, already-issued
 //   native outcomes are delivered without observing shutdown errors; new operations fail
-//   with closed. Close and destruction discard any unobserved shutdown error.
+//   with closed. Unobserved shutdown exceptions remain stored until the final state
+//   reference releases them; close prevents further observation of that shared cache.
 //
 // Both keep the contract they present: abandoning an operation of the stream adapter
 // panics, and the byte-stream adapter panics where the inner stream would (an abandoned

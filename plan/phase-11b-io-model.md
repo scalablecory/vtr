@@ -74,13 +74,20 @@ machine. The steps are file 08's, "The I/O prototype".
         handled.
   - [ ] Whether a read that completed and was dropped unawaited should panic: it loses
         its data silently now (the write-up's question 1).
-  - [ ] Resolve PRV-01 and PRV-04 from the
+  - [x] Correct the current-main adapter paths corresponding to PRV-01 and PRV-04 from the
         [fresh prototype review](reviews/2026-12-20-m5-prototype.md): retain the
         shutdown adapter's native operation through terminal completion; define
         shutdown failure observation; cover an issued pending read dropped before
-        awaiting. PRV-01 has a failing delayed-close regression; PRV-04 is plausible
-        and needs its own ordinary guard case. The corresponding main adapter paths
-        also require correction; this is separate from completed-read drop policy.
+        awaiting. Stable state retains native handles/awaiters through close, abort,
+        moves and destruction; shutdown failures have consume-once observation with
+        native-terminal precedence and retained input. The pending-read regression
+        failed on main before its guard repair. GCC/Clang/ASan pass 88 ordinary cases
+        and 2 isolated allocation cases; simulation's 20 cases and HTTP interop pass.
+        The complete async-io gate passes. Evidence and selected correction costs:
+        [repair results](adhoc/m5-adapter-repair-results.md). Completed-read policy
+        remains the separate open item above.
+    - [ ] Carry equivalent terminal-ownership and pending-read repairs into any
+      off-main adapter selected at the contract verdict; those sources remain frozen.
 - [x] A `parse` library (`libraries/core/parse`: kernel helpers, the seam iterator,
       `run_segments`, `check_splits`) with the HTTP/1.1 request head as a kernel
       (`http::request_parser`, beside `head_parser`; no coroutine kernel, as the owner
