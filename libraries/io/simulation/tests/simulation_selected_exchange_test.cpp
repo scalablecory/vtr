@@ -1,5 +1,8 @@
 // Actual selected simulated exchange with fixed and refusing paged sources. Exhaustion
 // has no recurring delivery timer; publication is observed on the injected owner queue.
+#include <cstdio>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/io/testing/exchange_source_contract.hpp>
 #include <vtr/io/waitable_buffer_source.hpp>
 #include <vtr/pools/notifying_buffer_pool.hpp>
 #include <vtr/sim/memory.hpp>
@@ -95,4 +98,64 @@ TEST_CASE("sim selected exchange: refusing paged source release recovers without
   notifying_paged_buffer_pool<publication, allocator_type> pool(16384, publication{&signal},
                                                                 allocator_type(allocator));
   exhaustion(pool, queue, signal);
+}
+
+namespace {
+// Backend-owned simulated ends with the actual typed receive source at creation.
+template <class Source>
+struct selected_fixture {
+  using stream_type = sim::selected_exchange_stream<Source>;
+  sim::world* world;
+  Source* source;
+  sim::io_backend backend;
+  selected_fixture(sim::world& owner, Source& buffers)
+      : world(&owner), source(&buffers), backend(owner) {}
+  task<std::pair<stream_type, stream_type>> connect() {
+    co_return sim::make_selected_exchange_pair(backend, *source, *source);
+  }
+  bool exhausted(stream_type&, stream_type& writer) const noexcept {
+    return writer.stats().no_buffer != 0;
+  }
+  std::size_t retained_source() const noexcept { return 0; }
+  task<void> drain(exec::executor& executor) { co_await executor.sleep_for(time::milliseconds(1)); }
+};
+} // namespace
+
+TEST_CASE("sim selected exchange: shared fixed and paged release cancel close drop lifecycle") {
+  sim::world world(19);
+  sim::virtual_clock clock(world);
+  exec::executor executor{time::clock_ref(clock)};
+  using queue_type = io::testing::acquire_queue_policy<exec::executor, exec::schedule_node>;
+  queue_type queue{&executor};
+  io::buffer_release_signal<queue_type> signal(queue);
+  using notify_type = io::testing::release_publication<decltype(signal)>;
+  notifying_fixed_buffer_pool<64, 1, notify_type> fixed(notify_type{&signal});
+  io::waitable_buffer_source fixed_source(fixed, signal);
+  io::testing::report result;
+  {
+    selected_fixture fixture(world, fixed_source);
+    exec::run(executor, io::testing::exchange_source_contract(fixture, fixed, executor, result),
+              world);
+  }
+  if (!result.ok())
+    std::fprintf(stderr, "%s: %s at %d\n", result.suite_case, result.expr, result.line);
+  CHECK(result.ok());
+  sim::faulty_allocator<> allocator(19);
+  allocator.fail_after = 1;
+  using allocator_type = alloc::allocator_ref<decltype(allocator)>;
+  notifying_paged_buffer_pool<notify_type, allocator_type> paged(16384, notify_type{&signal},
+                                                                 allocator_type(allocator));
+  auto warm = paged.try_acquire();
+  REQUIRE(warm);
+  warm.reset();
+  io::waitable_buffer_source paged_source(paged, signal);
+  result = {};
+  {
+    selected_fixture fixture(world, paged_source);
+    exec::run(executor, io::testing::exchange_source_contract(fixture, paged, executor, result),
+              world);
+  }
+  if (!result.ok())
+    std::fprintf(stderr, "%s: %s at %d\n", result.suite_case, result.expr, result.line);
+  CHECK(result.ok());
 }

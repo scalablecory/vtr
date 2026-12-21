@@ -4,6 +4,8 @@
 #include <optional>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/io/testing/exchange_source_contract.hpp>
 #include <vtr/io/waitable_buffer_source.hpp>
 #include <vtr/pools/notifying_buffer_pool.hpp>
 #include <vtr/sim/memory.hpp>
@@ -172,4 +174,77 @@ TEST_CASE("uring selected exchange: actual TCP read recovers a refusing paged so
   notifying_paged_buffer_pool<publication, allocator_type> pool(16384, publication{&signal},
                                                                 allocator_type(allocator));
   alias_recovery(pool, queue, signal);
+}
+
+namespace {
+// Actual TCP endpoints and registration bound to the shared test's selected source.
+template <class Source>
+struct selected_fixture {
+  using stream_type = uring::source_tcp_exchange_stream<Source>;
+  uring::sized_ring<> ring;
+  std::optional<uring::selected_buffer_ring<Source>> binding;
+  explicit selected_fixture(Source& source) {
+    VTR_ASSERT(ring.init());
+    binding.emplace(ring, source, uring::buffer_ring_config{.entries = 4, .spare = 0});
+  }
+  task<std::pair<stream_type, stream_type>> connect() {
+    auto listener =
+        uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+    uring::tcp_stream a, b;
+    co_await when_all(accept_one(listener, a), connect_one(ring, listener.local_endpoint(), b));
+    co_return std::pair{stream_type(std::move(a), *binding), stream_type(std::move(b), *binding)};
+  }
+  bool exhausted(stream_type& reader, stream_type&) const noexcept {
+    return reader.stats().buffer_waits != 0;
+  }
+  std::size_t retained_source() const noexcept { return binding->stats().ready; }
+  task<void> drain(exec::executor& executor) {
+    for (unsigned step = 0; step != 128; ++step) {
+      if (ring.table().in_use() == 0)
+        co_return;
+      co_await executor.sleep_for(time::milliseconds(1));
+    }
+    panic("selected exchange test: native ownership failed to drain");
+  }
+};
+} // namespace
+
+TEST_CASE("uring selected exchange: shared fixed and paged release cancel close drop lifecycle") {
+  uring::monotonic_clock clock;
+  exec::executor executor{time::clock_ref(clock)};
+  using queue_type = io::testing::acquire_queue_policy<exec::executor, exec::schedule_node>;
+  queue_type queue{&executor};
+  io::buffer_release_signal<queue_type> signal(queue);
+  using notify_type = io::testing::release_publication<decltype(signal)>;
+  notifying_fixed_buffer_pool<64, 1, notify_type> fixed(notify_type{&signal});
+  io::waitable_buffer_source fixed_source(fixed, signal);
+  io::testing::report result;
+  {
+    selected_fixture fixture(fixed_source);
+    exec::run(executor, io::testing::exchange_source_contract(fixture, fixed, executor, result),
+              fixture.ring);
+  }
+  CHECK_EQ(fixed.available(), 1u);
+  if (!result.ok())
+    std::fprintf(stderr, "%s: %s at %d\n", result.suite_case, result.expr, result.line);
+  CHECK(result.ok());
+  sim::faulty_allocator<> allocator(19);
+  allocator.fail_after = 1;
+  using allocator_type = alloc::allocator_ref<decltype(allocator)>;
+  notifying_paged_buffer_pool<notify_type, allocator_type> paged(16384, notify_type{&signal},
+                                                                 allocator_type(allocator));
+  auto warm = paged.try_acquire();
+  REQUIRE(warm);
+  warm.reset();
+  io::waitable_buffer_source paged_source(paged, signal);
+  result = {};
+  {
+    selected_fixture fixture(paged_source);
+    exec::run(executor, io::testing::exchange_source_contract(fixture, paged, executor, result),
+              fixture.ring);
+  }
+  CHECK_EQ(paged.available(), 1u);
+  if (!result.ok())
+    std::fprintf(stderr, "%s: %s at %d\n", result.suite_case, result.expr, result.line);
+  CHECK(result.ok());
 }
