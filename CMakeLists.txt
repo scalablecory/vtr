@@ -361,3 +361,6 @@ endif()
 # and on io_uring sockets: a 500 before the head, a TCP reset after it.
 vtr_test(NAME http_failure_integration_test SOURCES tests/integration/http_failure_test.cpp
   DEPS http netstack executor simulation uring)
+# http's waits for buffers (http::serve_sources) on the same two transports.
+vtr_test(NAME http_sources_integration_test SOURCES tests/integration/http_sources_test.cpp
+  DEPS http netstack executor simulation uring pools)
