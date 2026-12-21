@@ -9,6 +9,7 @@
   `libraries/net/http2/`, `tools/`, `hal/linux/throw-trace-linux/`, `cmake/`,
   `CMakeLists.txt`, `examples/hello-web/`, `tests/hello-minimal/`,
   `tests/freestanding/throw_causes.cpp`, `tests/freestanding/throw_lifetime.cpp`,
+  `tests/freestanding/coro_exceptions.cpp`,
   `tests/freestanding/exception_capacity_refused.cpp`,
   `tests/freestanding/runtime_selection_refused.cmake`,
   `tests/freestanding/lifetime_without_tests.cmake`,
