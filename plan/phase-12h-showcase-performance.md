@@ -1019,6 +1019,9 @@ correctness objective are not in dispute. No held check is a pass or waiver.
 
 ## The I/O path
 
+- [ ] `net::stack::poll` constructs an `intrusive_list` on every call: about 5% of
+  `m1_sim_week`'s time under ASan (`perf`, 2026-12-21; the sim-week self-review).
+  Measure it on linux-clang before changing it.
 - From phase 11b, After the verdict:
   - [ ] io_uring provided buffer rings and multishot receive (GAP-26):
     - `IORING_REGISTER_PBUF_RING` over the pool's memory, with headroom;

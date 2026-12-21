@@ -1908,6 +1908,13 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
+- [ ] From the 12g sim-week time self-review (2026-12-21):
+      - [ ] `mutate.py --append-to` records the run's `-p` preset in the entry.
+      - [ ] `check.py test --time NAME -p A,B,C`: one test's ctest time on several
+            presets, the load beside each.
+      - [ ] `tools/ci/run.py` excludes the `long` label on linux-gcc and linux-asan;
+            with `m1_sim_week` under a minute on all three, decide whether it still
+            should.
 - [ ] From the 11b unfinished-status self-review (2026-12-21):
       - [ ] `size_check.py --report`: each file's and function's size against its limit
             (it prints only `[ok]` today).
