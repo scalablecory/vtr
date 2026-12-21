@@ -17,10 +17,19 @@ Status: preview (0.4.0). Freestanding, header-only.
   `acquire(args...)` gives an empty handle when `A` refuses.
 - Example: `examples/pools_example.cpp`.
 
+Optional `notifying_buffer_pool<Notifier>`, `notifying_fixed_buffer_pool<Size, Count,
+Notifier>` and `notifying_paged_buffer_pool<Notifier, A>` publish releases after restoring
+source accounting. Notifier queues owner-core observation without resuming a coroutine
+inline. The selected callback survives acquisition through `buffer_pool&`. External
+allocator recovery is published explicitly with `notify_recovery()`; ordinary sources
+carry no notifier. These providers publish availability; asynchronous acquire is a
+separate integration requirement.
+
 Untrusted input: none
 Footprint gate: `pools_footprint`
 
 ## Files
+- `include/vtr/pools/notifying_buffer_pool.hpp`: selected release publication providers.
 - `include/vtr/pools/buffer_pool.hpp`: `buffer_pool` (the acquire fast path, the release
   over caller memory, the growth hooks a derived pool sets), `pool_stats`,
   `fixed_buffer_pool`.
@@ -95,6 +104,9 @@ was not leased, or destroying a pool with leases outstanding.
   needs its slab, which only the handle carries.
 
 ## Verification
+
+- `tests/pools_notifying_test.cpp` (2 cases): selected fixed and paged release,
+  accounting, base-reference acquisition and explicit external recovery publication.
 
 - `tests/pools_test.cpp` (12 cases): exhaustion, reuse and accounting; leases moving
   without double release; double, foreign and misaligned releases panic.
