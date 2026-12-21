@@ -12,10 +12,12 @@ file explains them and does not restate them. Decision records
    buffer, with an active region, headroom and tailroom. Destroying it returns the
    storage to its owner (a `buffer_pool`, an allocator). Bytes cross layers as leases
    and as slices shared from them, not as copies.
-2. **Operation** (`io::op_table`, `async-io`, decision 0011). A request given to a
-   kernel, a device or the simulator lives in a slot the backend owns. The slot holds the
-   lease until the terminal completion, even when the coroutine that awaited it is gone.
-   Completions are matched by index and generation, so a stale one is recognized.
+2. **Operation** (`io::op_table`, `async-io`, decisions 0011 and 0119). Lease-owning
+   requests retain buffers in backend slots until terminal completion, even after an
+   awaiting coroutine is gone. Borrowed-write awaiters instead require caller-kept
+   immutable bytes through terminal completion and must not be abandoned while pending.
+   Cancellation is not reclamation. Index/generation guards reject stale completions.
+   Source waiting and independent receive parts remain open implementation obligations.
 3. **Task and executor** (`vtr::task`, `coro`; `exec::executor`, `executor`; decisions
    0013, 0016, 0093). A task is a lazy coroutine whose frame comes from an allocator the
    caller names. One executor per core runs ready tasks and timers and does no I/O.

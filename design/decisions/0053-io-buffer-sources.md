@@ -1,16 +1,19 @@
 # 0053: Buffer sources in the I/O contracts
 
-- Status: proposed (the owner agreed with the shape of the read capability on
-  2026-12-11, "this sounds right"; the rest, written after the owner asked for epoll,
-  IOCP, Registered I/O and Windows I/O rings, has not been seen)
+- Status: superseded by 0119
 - Date: 2026-12-11
 - Phase: ad-hoc branch `gap-review`; amends decisions 0011 and 0012
-- See also decision 0054 (proposed), which redesigns the stream contract itself. If it
+- Historical companion: decision 0054, which proposed redesigning the stream contract. If it
   is accepted, it replaces this record's `buffered_read_stream`, "the general forms
   stay" and helper bullets; `buffer_source`, binding, slicing, region lookup and the
   block-device rule here are kept and used by it.
-- Governs: `libraries/core/buffer/`, `libraries/io/async-io/`, `hal/linux/uring/`
+- Governs: `hal/linux/uring/`, `libraries/core/buffer/`, `libraries/io/async-io/`
 ## Context
+The [M5 verdict](0119-m5-io-contract-verdict.md) accepts the source direction and
+retains open implementation obligations; it rejects the tested parts representation
+without discarding independent receive slicing. The numbered proposal below is retained
+as historical context, not a claim of implementation or current acceptance.
+
 In every I/O contract the caller supplies the buffer: `byte_stream::read(lease)` appends
 received bytes to the lease's spare region, and writes send a lease the caller filled
 (`libraries/io/async-io/include/vtr/io/concepts.hpp`). Protocol code gets its buffers
@@ -175,6 +178,7 @@ D.
   written.
 
 ## Evidence
-None yet: no code. To be recorded when the work lands: memory per idle connection and
+Historical proposal evidence placeholder, superseded by the measured verdict in
+[0119](0119-m5-io-contract-verdict.md): memory per idle connection and
 per-request cost before and after on the kernel-socket and native compositions
 (`tools/perf/ab.py`), and the contract suite passing on the three implementations.

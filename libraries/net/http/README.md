@@ -114,8 +114,10 @@ bootable web app's footprint gate forbids the streaming code), and a mixed one t
 between two per request:
 - **Buffered**, `void operator()(const request&, response&)`: the whole body in the
   connection buffer, trailers in `request::trailers()`, the response built in one buffer.
-  `request::detach(retention_budget&)` keeps the request buffer past the call without a
-  copy, charged its capacity to a budget the composition owns; `response::forward()` sends
+  `request::detach(retention_budget&)` keeps the body buffer past the call without a
+  copy, charged its capacity to a budget the composition owns. The request head stays in
+  its separate request arena; retaining the body does not retain that arena.
+  `response::forward()` sends
   a detached buffer as the body without a copy, in one send with its head when the head
   fits in front of it (the room its request head left) or the body behind the head.
 - **Buffered and awaited**, `operator()(const request&, response&)` returning an

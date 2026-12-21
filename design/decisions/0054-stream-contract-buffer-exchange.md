@@ -1,15 +1,16 @@
 # 0054: The stream contract: stream-owned operations, buffers given on receive, bytes lent on send
 
-- Status: proposed (the prototype's first step is built in async-io and the simulator, its
-  questions in `plan/reviews/2026-12-11-gaps/10-prototype.md`; to be accepted or dropped
-  on the prototype's numbers, see Evidence). The write half is the owner's specification
-  of 2026-12-11; the read half and the rest are the proposal.
+- Status: superseded by 0119
 - Date: 2026-12-11
 - Phase: ad-hoc branch `gap-review`; would replace `io::byte_stream` of decision 0011
   and the stream parts of decision 0053
 - Governs: `hal/linux/uring/`, `libraries/io/async-io/`, `libraries/io/simulation/`,
   `libraries/net/http/`
 ## Context
+The [M5 verdict](0119-m5-io-contract-verdict.md) rejects the measured replacement and
+retains current local-token APIs and binding WRITE requirements. The numbered proposal
+below is historical; current source and receive obligations remain explicitly open.
+
 The owner (2026-12-11) asked for a best-in-class stream API that need not resemble
 the project's current one: one contract the HTTP client is written against, that TCP
 sockets, TLS and QUIC streams implement, at maximum performance. Then, on writing:
@@ -163,7 +164,8 @@ away. A sender knows both, so it supplies the bytes and lends them.
   accepted, which is the reason to decide before their stream adapters exist.
 
 ## Evidence
-None yet. The record is accepted only on a prototype (the review's `08-next-steps.md`, "The I/O prototype"; formerly section J, "How to find
+Historical acceptance test, now resolved by the negative measured verdict in
+[0119](0119-m5-io-contract-verdict.md). The proposal required a prototype (the review's `08-next-steps.md`, "The I/O prototype"; formerly section J, "How to find
 out whether it is right"): the concept, helpers and adapters; the simulator's and
 `uring`'s streams on it, the latter with a buffer ring; the `http` server ported;
 a TLS record adapter over it. Measured against main with `tools/perf/ab.py` on a quiet

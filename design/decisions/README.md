@@ -6,8 +6,10 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 
 1. Copy [template.md](template.md) to the next free number. Status starts as `proposed`.
 2. A record becomes `accepted` when the owner accepts it (`plan/rules.md`, 'What "implemented"
-   means', item 6); one an agent writes stays `proposed` until then, even when committed
-   with the code that relies on it. The project owner may reopen any record.
+   means', item 6). Agent records otherwise stay `proposed`, except for that rule's
+   `auto-accepted` and active-goal delegation provisions. A delegated decision does not
+   claim personal owner approval or implementation of open requirements. The project
+   owner may reopen any record.
 3. A record is never deleted. A replaced record gets status `superseded by NNNN` and the new
    record links back.
 4. Where a record and [architecture.md](../architecture.md) disagree, the record wins and the
@@ -82,8 +84,8 @@ record needs only its file; the record holds the full status.
 | [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | auto-accepted |
 | [0051](0051-block-devices-and-storage-model.md) | Block devices and the storage model | auto-accepted |
 | [0052](0052-http1-pipelining-and-gather-writes.md) | HTTP/1.1 pipelining, the shared send path and gather writes | auto-accepted |
-| [0053](0053-io-buffer-sources.md) | Buffer sources in the I/O contracts | proposed |
-| [0054](0054-stream-contract-buffer-exchange.md) | The stream contract: stream-owned operations, buffers given on receive, bytes lent on send | proposed |
+| [0053](0053-io-buffer-sources.md) | Buffer sources in the I/O contracts | superseded by 0119 |
+| [0054](0054-stream-contract-buffer-exchange.md) | The stream contract: stream-owned operations, buffers given on receive, bytes lent on send | superseded by 0119 |
 | [0055](0055-temperature-and-gain-in-the-gpsdo-loop.md) | Temperature and EFC gain in the running GPSDO loop | auto-accepted |
 | [0056](0056-full-ntp-client.md) | The full NTP client: filter, selection, discipline and its convergence bounds | auto-accepted |
 | [0057](0057-total-and-theo-edf.md) | EDF of the Total and Theo estimators, and the MTOT and HTOT bias factors | auto-accepted |
@@ -137,6 +139,7 @@ record needs only its file; the record holds the full status.
 | [0116](0116-hello-web-dashboard.md) | hello-web's dashboard: the page, its routes, and what each opts into | auto-accepted |
 | [0117](0117-server-sent-events.md) | Server-sent events in web: a streamed route, its framing, and its cancellation | auto-accepted |
 | [0118](0118-vtune-profiling.md) | VTune as an optional host development profiler | auto-accepted |
+| [0119](0119-m5-io-contract-verdict.md) | M5 I/O contract verdict and remaining adoption | auto-accepted |
 
-Proposed, waiting on the owner (3): [0053](0053-io-buffer-sources.md), [0054](0054-stream-contract-buffer-exchange.md), [0082](0082-connectable-streaming-filters.md).
+Proposed, waiting on the owner (1): [0082](0082-connectable-streaming-filters.md).
 <!-- end generated -->
