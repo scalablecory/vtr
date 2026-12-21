@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Selected provided-buffer bindings are blocking event sources that automatically
+  recover previously buffer-starved reads and queued terminal NOPs when native slots
+  or SQEs return. Native capacity inspection never acquires source storage; empty
+  active readers and custom native waiters remain waiting for buffer publication.
+
 - Add selected typed provided-buffer rings and TCP exchange handles with queued
   original-source release/recovery, constructor exhaustion back-pressure and bounded
   native waiter retries; preserve ordinary concrete types and operation paths.

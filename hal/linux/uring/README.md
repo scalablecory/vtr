@@ -275,9 +275,14 @@ native operations and delivered leases on their owner core. Valid source exhaust
 leaves a selected registration empty/partial; releases or explicit allocator recovery
 queue refill. An unused kernel-ready buffer remains held until registration teardown.
 Production HTTP/application source-root binding is not supplied by this optional API.
-Native operation-slot/SQE recovery alone does not publish: composition must call
-`source.notify_recovery()` after capacity returns when no buffer/source release will
-wake a terminal waiter. Automatic CQE-to-source publication remains open root work.
+Pass the selected binding as the executor loop's blocking source. Its poll/wait forward
+to the native ring and inspect a bounded waiter snapshot against usable operation slots
+and SQEs. Active reads also require a published buffer; terminal NOPs require none.
+Capacity inspection acquires no source buffers, and unrelated completions cannot retry
+an empty-source read. Custom native waiters retain their original release callbacks.
+Initial read admission failure still returns no_buffer_space; this recovery covers
+previously issued buffer-starved operations. Explicit allocator recovery publication
+is still required when an allocator becomes usable without returning any storage.
 
 ## Not supported
 
@@ -334,11 +339,14 @@ wake a terminal waiter. Automatic CQE-to-source publication remains open root wo
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
-`uring_selected_exchange_test` (8 cases): selected constructor exhaustion, queued
+`uring_selected_exchange_test` (11 cases): selected constructor exhaustion, queued
 observer destruction, actual fixed/paged TCP alias release, the shared exchange-native
 cancel/close/completed-data drop/reuse and multiple-waiter suite, zero-live paged
-allocator recovery, and bounded terminal waiter retries while genuine NOP operations
-occupy native slots, using explicit capacity-recovery publication; reader recycling
+allocator recovery, and bounded active/cancel/close waiter retries while genuine NOPs
+occupy native slots or an enter hook refuses SQE submission. Both capacity/source
+orderings, empty-source idle counts under unrelated CQEs, custom native waiters and
+two capacity-starved terminal waiters through the actual executor and idle entry are
+covered; reader recycling
 distinct from original provider release. Full source storage returns after binding teardown.
 
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment,

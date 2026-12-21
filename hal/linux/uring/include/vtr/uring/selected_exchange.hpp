@@ -12,7 +12,7 @@ namespace vtr::uring {
 
 namespace detail {
 // Selected capacity observation submits native work; it never resumes a continuation.
-bool retry_selected_capacity(buffer_waiter* waiter) noexcept;
+bool retry_selected_capacity(buffer_ring& buffers, buffer_waiter* waiter) noexcept;
 } // namespace detail
 
 // A native provided-buffer ring with an owned queued source-release observer.

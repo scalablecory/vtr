@@ -36,10 +36,16 @@ Adding runtime hooks to those ordinary paths would violate strict inactive cost.
   returns source storage. Binding destruction destroys/unposts its owned observer
   before unregistering native resources. A kernel-ready lease can remain held until
   registration destruction; it is accounted separately from reader-held storage.
-  Native operation-slot/SQE recovery alone has no automatic publication wiring here.
-  Composition explicitly calls source.notify_recovery after capacity returns when no
-  source/ring release will wake a terminal waiter. Automatic availability-event
-  integration remains open M5 composition/root work; no source polling is introduced.
+  The binding is the composition's blocking event source: poll/wait forward to its
+  native ring, then inspect a bounded waiter snapshot against usable slots and SQEs.
+  Before blocking, wait also inspects capacity so known eligible work cannot sleep.
+  This observation submits native operations; terminal CQEs retain continuation
+  delivery. Inspection acquires no source storage. An active read requires a published
+  buffer; canceled/closed waiters require no buffer for a terminal NOP. Unknown native
+  waiters retain their original release callback and are not cast as exchange state.
+  No ordinary ring fields, poll work or source retry timer are added. Initial read
+  admission failure retains no_buffer_space; recovery covers already buffer-starved
+  operations, including slot release after its CQE was already observed.
 - **4. Simulator selection.** selected_exchange_stream and
   make_selected_exchange_pair retain typed backend-owned ends. Their separate
   delivery implementation preserves link latency, flow control and issued WRITE

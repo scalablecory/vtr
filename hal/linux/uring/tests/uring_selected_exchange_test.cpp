@@ -44,6 +44,7 @@ using binding_type = uring::selected_buffer_ring<source_type>;
 using stream_type = uring::source_tcp_exchange_stream<source_type>;
 static_assert(io::stream<stream_type>);
 static_assert(io::abortable<stream_type>);
+static_assert(io::blocking_event_source<binding_type>);
 
 template <class Done>
 void pump(uring::ring& ring, queue_policy& queue, Done done) {
@@ -88,23 +89,98 @@ task<void> native_transfer(uring::ring& ring, uring::selected_buffer_ring<Source
 }
 template <class Source>
 task<void> canceled_terminal(uring::ring& ring, uring::selected_buffer_ring<Source>& binding,
-                             io::cancel_source& cancel, bool& issued, bool& done) {
+                             io::cancel_source& cancel, bool& issued, bool& done,
+                             io::error expected = io::error::canceled,
+                             uring::tcp_exchange_stream** exposed = nullptr) {
   auto listener =
       uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   uring::tcp_stream a, b;
   co_await when_all(accept_one(listener, a), connect_one(ring, listener.local_endpoint(), b));
   uring::source_tcp_exchange_stream<Source> reader(std::move(a), binding);
   uring::source_tcp_exchange_stream<Source> writer(std::move(b), binding);
+  if (exposed != nullptr)
+    *exposed = &reader;
   auto read = reader.read(cancel.token());
   const std::byte bytes[]{std::byte{'s'}};
   auto written = co_await writer.write(bytes);
   VTR_ASSERT(written);
   issued = true;
-  auto got = co_await read;
-  VTR_ASSERT(!got && got.error() == io::error::canceled);
+  try {
+    auto got = co_await read;
+    VTR_ASSERT(expected == io::error::canceled && !got && got.error() == expected);
+  } catch (const state_conflict& failure) {
+    VTR_ASSERT(expected == io::error::closed && failure.is(io::error::closed));
+  }
   done = true;
 }
+
+task<void> capacity_loop(uring::ring& ring, binding_type& binding, exec::executor& executor,
+                         bool inspect_wait) {
+  io::cancel_source cancel;
+  bool issued_a = false, issued_b = false, done_a = false, done_b = false;
+  start_detached(canceled_terminal(ring, binding, cancel, issued_a, done_a));
+  start_detached(canceled_terminal(ring, binding, cancel, issued_b, done_b));
+  for (unsigned step = 0; !(issued_a && issued_b && binding.stats().waits == 2); ++step) {
+    VTR_ASSERT(step < 128);
+    co_await executor.sleep_for(time::milliseconds(1));
+  }
+  std::array<uring::ring::table_type::slot*, 32> occupied{};
+  for (auto& slot : occupied) {
+    slot = ring.table().allocate();
+    VTR_ASSERT(slot != nullptr);
+    slot->payload = {};
+    auto* sqe = ring.sqe();
+    VTR_ASSERT(sqe != nullptr);
+    sqe->opcode = IORING_OP_NOP;
+    sqe->user_data = ring.table().id_of(*slot).pack();
+  }
+  cancel.request_cancel();
+  for (unsigned step = 0;; ++step) {
+    VTR_ASSERT(step < 128 && !done_a && !done_b);
+    bool completed = true;
+    for (auto* slot : occupied)
+      completed &= slot->state == io::slot_state::completed;
+    if (completed)
+      break;
+    co_await executor.sleep_for(time::milliseconds(1));
+  }
+  for (auto* slot : occupied)
+    ring.table().finish_slot(*slot);
+  if (inspect_wait) {
+    const auto before = ring.stats().sqes;
+    binding.wait(time::instant::max()); // eligible terminal work must prevent idle blocking
+    VTR_ASSERT(ring.stats().sqes == before + 2 && !done_a && !done_b);
+  }
+  for (unsigned step = 0; !(done_a && done_b && ring.table().in_use() == 0); ++step) {
+    VTR_ASSERT(step < 128);
+    co_await executor.sleep_for(time::milliseconds(1));
+  }
+}
 } // namespace
+
+TEST_CASE("uring selected exchange: executor and idle entry recover two capacity starved waiters") {
+  for (bool inspect_wait : {false, true}) {
+    CHECK(testing::holds_in_child([inspect_wait] {
+      alarm(5);
+      uring::sized_ring<32> ring;
+      VTR_ASSERT(ring.init());
+      uring::monotonic_clock clock;
+      exec::executor executor{time::clock_ref(clock)};
+      queue_policy queue;
+      signal_type signal(queue);
+      pool_type pool(publication{&signal});
+      source_type source(pool, signal);
+      auto held = pool.try_acquire();
+      {
+        binding_type binding(ring, source, {.entries = 4, .spare = 0});
+        exec::run(executor, capacity_loop(ring, binding, executor, inspect_wait), binding);
+        VTR_ASSERT(binding.stats().ready == 0 && !held.empty());
+      }
+      alarm(0);
+      return queue.nodes.empty();
+    }));
+  }
+}
 
 TEST_CASE("uring selected ring: alias release recovers constructor exhaustion on observation") {
   uring::sized_ring<> ring;
@@ -153,6 +229,72 @@ TEST_CASE("uring selected ring: destroying a queued observer unposts before sour
   }
   REQUIRE(queue.nodes.empty());
   queue.run();
+  CHECK_EQ(pool.available(), 1u);
+}
+
+TEST_CASE("uring selected ring: capacity preserves custom native waiters until publication") {
+  uring::sized_ring<> ring;
+  REQUIRE(ring.init());
+  queue_policy queue;
+  signal_type signal(queue);
+  pool_type pool(publication{&signal});
+  source_type source(pool, signal);
+  binding_type binding(ring, source, {.entries = 4, .spare = 0});
+  struct custom_waiter : uring::buffer_waiter {
+    unsigned calls = 0; // only the registered source-release callback changes this
+  } waiter;
+  waiter.retry = [](uring::buffer_waiter* node) noexcept {
+    ++static_cast<custom_waiter*>(node)->calls;
+  };
+  binding.native().wait_for_release(waiter);
+  const auto submitted = ring.stats().sqes;
+  for (unsigned step = 0; step != 8; ++step)
+    CHECK(!binding.poll());
+  CHECK(waiter.linked());
+  CHECK_EQ(waiter.calls, 0u);
+  CHECK_EQ(ring.stats().sqes, submitted);
+  auto held = pool.try_acquire();
+  held.reset();
+  queue.run();
+  CHECK_EQ(waiter.calls, 1u);
+  CHECK(!waiter.linked());
+}
+
+TEST_CASE("uring selected exchange: unrelated native events never retry an empty source") {
+  uring::sized_ring<> ring;
+  REQUIRE(ring.init());
+  queue_policy queue;
+  signal_type signal(queue);
+  pool_type pool(publication{&signal});
+  source_type source(pool, signal);
+  auto held = pool.try_acquire();
+  {
+    binding_type binding(ring, source, {.entries = 4, .spare = 0});
+    bool waiting = false, done = false;
+    start_detached(native_transfer(ring, binding, waiting, done));
+    pump(ring, queue, [&] { return waiting && binding.stats().waits != 0; });
+    const auto failures = pool.stats().acquire_failures;
+    const auto submissions = ring.stats().sqes;
+    for (unsigned step = 0; step != 8; ++step) {
+      auto* slot = ring.table().allocate();
+      REQUIRE(slot != nullptr);
+      slot->payload = {};
+      auto* sqe = ring.sqe();
+      REQUIRE(sqe != nullptr);
+      sqe->opcode = IORING_OP_NOP;
+      sqe->user_data = ring.table().id_of(*slot).pack();
+      ring.table().abandon(*slot);
+      pump(ring, queue, [&] {
+        (void)binding.poll();
+        return ring.table().in_use() == 0;
+      });
+    }
+    CHECK(!done);
+    CHECK_EQ(pool.stats().acquire_failures, failures);
+    CHECK_EQ(ring.stats().sqes, submissions + 8);
+    held.reset();
+    pump(ring, queue, [&] { return done && ring.table().in_use() == 0; });
+  }
   CHECK_EQ(pool.available(), 1u);
 }
 
@@ -299,56 +441,96 @@ TEST_CASE("uring selected exchange: explicit allocator recovery wakes a zero liv
   CHECK_EQ(pool.available(), 1u);
 }
 
-TEST_CASE("uring selected exchange: recovery bounds slot starved terminal waiter retries") {
-  CHECK(testing::holds_in_child([] {
-    // A broken recovery drain must fail within the child rather than hang a suite.
-    alarm(5);
-    uring::sized_ring<8> ring;
-    VTR_ASSERT(ring.init());
-    queue_policy queue;
-    signal_type signal(queue);
-    pool_type pool(publication{&signal});
-    source_type source(pool, signal);
-    auto held = pool.try_acquire();
-    {
-      binding_type binding(ring, source, {.entries = 4, .spare = 0});
-      io::cancel_source cancel;
-      bool issued = false, done = false;
-      start_detached(canceled_terminal(ring, binding, cancel, issued, done));
-      pump(ring, queue, [&] { return issued && binding.stats().waits != 0; });
-      std::array<uring::ring::table_type::slot*, 8> occupied{};
-      // Genuine NOP submissions occupy the native table until CQE observation.
-      for (auto& slot : occupied) {
-        slot = ring.table().allocate();
-        VTR_ASSERT(slot != nullptr);
-        slot->payload = {};
-        auto* sqe = ring.sqe();
-        VTR_ASSERT(sqe != nullptr);
-        sqe->opcode = IORING_OP_NOP;
-        sqe->user_data = ring.table().id_of(*slot).pack();
-      }
-      cancel.request_cancel();
-      held.reset();
-      queue.run(); // callback re-registers: no native slot is free, but this returns
-      if (done || binding.stats().ready != 1)
-        testing::exit_child(1);
-      pump(ring, queue, [&] {
+TEST_CASE(
+    "uring selected exchange: native slot and SQE recovery progresses active and terminal waits") {
+  for (unsigned mode = 0; mode != 12; ++mode) {
+    CHECK(testing::holds_in_child([mode] {
+      // A broken recovery drain must fail within the child rather than hang a suite.
+      alarm(5);
+      const bool sqe_starved = (mode & 1) != 0;
+      const bool close = (mode & 2) != 0;
+      const bool late_release = mode >= 10;
+      const bool release = mode < 4 || (mode >= 8 && !late_release);
+      const bool active = mode >= 8;
+      uring::sized_ring<32> ring;
+      VTR_ASSERT(ring.init(sqe_starved ? 8 : 256));
+      queue_policy queue;
+      signal_type signal(queue);
+      pool_type pool(publication{&signal});
+      source_type source(pool, signal);
+      auto held = pool.try_acquire();
+      {
+        binding_type binding(ring, source, {.entries = 4, .spare = 0});
+        io::cancel_source cancel;
+        bool issued = false, done = false;
+        uring::tcp_exchange_stream* reader = nullptr;
+        if (active)
+          start_detached(native_transfer(ring, binding, issued, done));
+        else
+          start_detached(canceled_terminal(ring, binding, cancel, issued, done,
+                                           close ? io::error::closed : io::error::canceled,
+                                           &reader));
+        pump(ring, queue, [&] { return issued && binding.stats().waits != 0; });
+        std::array<uring::ring::table_type::slot*, 32> storage{};
+        const std::span occupied(storage.data(), sqe_starved ? 8u : 32u);
+        if (sqe_starved)
+          ring.set_enter_hook([](void*, unsigned, unsigned) noexcept { return -EAGAIN; }, nullptr);
+        // Genuine NOP submissions occupy the native table until CQE observation.
+        for (auto& slot : occupied) {
+          slot = ring.table().allocate();
+          VTR_ASSERT(slot != nullptr);
+          slot->payload = {};
+          auto* sqe = ring.sqe();
+          VTR_ASSERT(sqe != nullptr);
+          sqe->opcode = IORING_OP_NOP;
+          sqe->user_data = ring.table().id_of(*slot).pack();
+        }
+        if (!active) {
+          if (close)
+            reader->close();
+          else
+            cancel.request_cancel();
+        }
+        if (release)
+          held.reset();
+        queue.run(); // callback re-registers: no native slot is free, but this returns
+        if (done || binding.stats().ready != (release ? 1u : 0u))
+          testing::exit_child(1);
+        const auto failures = pool.stats().acquire_failures;
+        const auto sqes = ring.stats().sqes;
+        for (unsigned step = 0; step != 8; ++step)
+          (void)binding.poll();
+        if (done || pool.stats().acquire_failures != failures || ring.stats().sqes != sqes)
+          testing::exit_child(1);
+        ring.set_enter_hook(nullptr, nullptr);
+        pump(ring, queue, [&] {
+          for (auto* slot : occupied)
+            if (slot->state != io::slot_state::completed)
+              return false;
+          return true;
+        });
         for (auto* slot : occupied)
-          if (slot->state != io::slot_state::completed)
-            return false;
-        return true;
-      });
-      for (auto* slot : occupied)
-        ring.table().finish_slot(*slot);
-      const auto publications = binding.stats().published;
-      (void)binding.poll(); // observe returned slots without another source publication
-      if (done || binding.stats().published != publications)
-        testing::exit_child(1);
-      pump(ring, queue, [&] { return done && ring.table().in_use() == 0; });
-    }
-    alarm(0);
-    return pool.available() == 1;
-  }));
+          ring.table().finish_slot(*slot);
+        const auto publications = binding.stats().published;
+        (void)binding.poll(); // observe returned slots without another source publication
+        if (done || binding.stats().published != publications)
+          testing::exit_child(1);
+        if (late_release) {
+          const auto before = ring.stats().sqes;
+          const auto acquire_failures = pool.stats().acquire_failures;
+          (void)binding.poll();
+          if (ring.stats().sqes != before || pool.stats().acquire_failures != acquire_failures)
+            testing::exit_child(1);
+          held.reset();
+          queue.run();
+        }
+        pump(ring, queue, [&] { return done && ring.table().in_use() == 0; });
+      }
+      held.reset();
+      alarm(0);
+      return pool.available() == 1;
+    }));
+  }
 }
 
 TEST_CASE("uring selected exchange: reader recycling and original source release are distinct") {

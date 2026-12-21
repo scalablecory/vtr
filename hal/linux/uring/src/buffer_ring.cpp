@@ -188,7 +188,7 @@ void buffer_ring::recover_source() noexcept {
   }
 }
 
-bool buffer_ring::recover_capacity(bool (*retry)(buffer_waiter*) noexcept) noexcept {
+bool buffer_ring::recover_capacity(bool (*retry)(buffer_ring&, buffer_waiter*) noexcept) noexcept {
   bool progress = false;
   auto remaining = waiters_.size();
   while (remaining-- != 0) {
@@ -197,7 +197,7 @@ bool buffer_ring::recover_capacity(bool (*retry)(buffer_waiter*) noexcept) noexc
     auto* waiter = waiters_.pop_front();
     if (waiter == nullptr)
       break;
-    progress |= retry(waiter);
+    progress |= retry(*this, waiter);
   }
   return progress;
 }
