@@ -56,6 +56,7 @@ task<void> slow_get(net::stack& client, exec::executor& ex, buffer_pool& pool, d
     if (!c.status || *c.status == 0)
       break;
     text.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
+    in.clear();
   }
   if (text.starts_with("HTTP/1.1 "))
     *code = std::stoi(text.substr(9, 3));

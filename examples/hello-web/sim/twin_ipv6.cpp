@@ -60,6 +60,7 @@ task<void> get(net::stack& client, buffer_pool& pool, io::ipv6_endpoint to, std:
     if (!c.status || *c.status == 0)
       break;
     text.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
+    in.clear();
   }
   if (!text.starts_with("HTTP/1.1 "))
     co_return;

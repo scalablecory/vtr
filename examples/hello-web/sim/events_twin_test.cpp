@@ -56,6 +56,7 @@ task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool,
     if (!c.status || *c.status == 0)
       co_return;
     seen.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
+    in.clear();
   }
   std::string text = "HTTP/1.1 200 OK\r\nDate: ";
   text.append(upstream_date).append("\r\nContent-Length: 0\r\n\r\n");

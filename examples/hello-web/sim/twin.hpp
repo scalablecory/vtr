@@ -82,6 +82,7 @@ inline task<void> get(net::stack& client, buffer_pool& pool, std::string path, r
     if (!c.status || *c.status == 0)
       break;
     text.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
+    in.clear(); // read() appends to what the lease holds
   }
   if (text.size() < 12 || !text.starts_with("HTTP/1.1 "))
     co_return;
@@ -110,6 +111,7 @@ inline task<void> converse(net::stack& client, buffer_pool& pool, std::string te
     if (!c.status || *c.status == 0)
       break;
     out->append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
+    in.clear();
   }
 }
 

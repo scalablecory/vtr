@@ -58,6 +58,7 @@ task<void> get_root(net::stack& client, buffer_pool& pool, io::ipv4_address addr
     if (!c.status || *c.status == 0)
       break;
     text.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
+    in.clear();
   }
   if (text.starts_with("HTTP/1.1 "))
     *code = std::stoi(text.substr(9, 3));
