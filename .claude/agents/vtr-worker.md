@@ -147,8 +147,11 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   their warnings differ. A header every build includes is also built on a 32-bit preset
   (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first
   build. A test that takes memory from `alloc::pages` also runs on linux-asan at its
-  first build (there the pages are `::operator new`, with no chunk alignment). A panic
-  test returns right after the call that must panic. Before the first gate, run every test
+  first build (there the pages are `::operator new`, with no chunk alignment). Include
+  indirect paged-pool benchmark fixtures and their accounting getters in this check
+  before artifact freeze. Unsupported backend gauges are reported as unavailable,
+  never zero. A panic test returns right after the call that must panic.
+  Before the first gate, run every test
   `tools/check.py list --exact <component>` names on both (a hyphenated component's tests
   use underscores and are not found: read its `CMakeLists.txt`).
 - Run `tools/lint/source_lint.py` on every new or moved header, source and test file at

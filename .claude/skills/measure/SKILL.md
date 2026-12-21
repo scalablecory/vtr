@@ -89,6 +89,11 @@ function, and against another build. Wall time then confirms it under the lock. 
 gap against a hand-written baseline, first give the baseline the same duties, or the gap
 measures the duties it skips. Before building stream comparators, fix the handler
 category, transfer direction, payload generation, complete-body oracle and copy duties.
+State producer identity, full consumer work, the resource whose pressure is tested,
+pending-operation preconditions and timer lifetime before writing benchmark loops.
+Keep fragmented input, output representation and primitive slop experiments distinct.
+Observe constructed descriptors so optimization cannot remove the measured work;
+modeled reset costs are separate from actual allocator release.
 For split parsers, match completion at both endpoint cuts; do not feed a completed
 prefix again. Verify compiled fixture size, actual selected cut or moving mode,
 comparator identity and iteration counts before counting operations, including zero/N

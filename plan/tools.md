@@ -11,6 +11,21 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the M5 TAP/holes self-review (2026-12-20): make `cmake_tests` support
+  loop control or reject unsupported semantic commands explicitly. Its silent
+  `continue()` omission added 28 nonexistent hosted checks on each freestanding
+  profile. Compare discovered registration against configured hosted and
+  freestanding profiles without suppressing valid tests.
+
+- [ ] From the tidy target self-review (2026-12-19), repeated by the M5 TAP/holes
+  self-review (2026-12-20), moved up: a compact Tidy ownership explanation using
+  existing compile, Ninja and CTest metadata. Summarize profiles, command variants,
+  missing header graphs, contract owners and current passed coverage, with
+  exceptional sources listed. Include selected-TU counts and actual lint-cache
+  reuse reasons. A compiler-cache hit is not a Tidy-cache hit; HTTP's 189 TUs took
+  238.0 s, and a repeated 32-TU gate took 85.8 s despite an unchanged-source cache
+  assumption. Reuse existing helpers instead of ad-hoc inventories or a larger runner.
+
 - [ ] From the counted-parts self-review (2026-12-20), repeated by the adjacent
   receive and native TCP close reviews and moved up: extend existing `footprint.py diff`
   with optional retained inputs, hashes, compile provenance and every physical section before
@@ -47,6 +62,10 @@ spaces). Ticked items stay as the record.
   Native TCP close joined 189 final-source entries and three retained proofs into
   192 dispositions across 33 logs. Include every member of a combined oracle,
   restoration evidence and retained-proof origin; produce the ledger during the run.
+  TAP/holes repeats this request: its 337 dispositions join 263 retained proofs,
+  five already-current proofs, 68 affected reproofs and one held task. Preserve
+  complete linked-object/header/script closures and command identity for reuse;
+  distinguish 65 compiled mutants from three unchecked CMake-command prepasses.
 - [ ] `footprint.py diff --symbols --disasm NAME`: a grown function's disassembly
   before and after (the ready line's +114 bytes were read by hand).
   Repeated by the native TCP close self-review (2026-12-20), moved up: support explicit
@@ -95,6 +114,10 @@ spaces). Ticked items stay as the record.
   processes and source/module hashes; summaries need pointwise deltas as well as
   means, independent maxima and ties. Admission 0.83, samples 0.827–1.783 and release
   1.135 did not establish continuous quiet or a confident wall-speed claim.
+  TAP/holes repeats it: retain interleaved/reversed bounded wall sweeps and
+  failure/finally records alongside exact-count instruction/syscall and separate
+  idle phases. Its HTTP admission 0.94 later sampled 1.93457; wall observations
+  still do not establish a quiet speed claim.
 - [ ] From the M5 CI scope self-review (2026-12-20): add a read-only scoped
   listing mode to the existing CI runner. Reuse preset selection and report actual
   generated test names, commands, required properties and scope identity without
@@ -210,12 +233,6 @@ spaces). Ticked items stay as the record.
   with fixtures that detect stage execution. Review the filename-oriented
   `source_lint.py` and `size_check.py` help behavior too; today an unsupported help
   flag is counted as a filename rather than explaining usage.
-
-- [ ] From the tidy target self-review (2026-12-19): a compact Tidy ownership
-  explanation using the existing compile, Ninja and CTest metadata. Summarize
-  profiles, all command variants, missing header graphs, contract owners and
-  current passed coverage, with exceptional sources listed. Reuse the new
-  helpers instead of repeating ad-hoc inventory commands or growing the runner.
 
 - [ ] From the minimal no-fetch self-review (2026-12-19): clarify alias accounting
   in `footprint.py diff --symbols`. Label totals as name-summed and distinguish
