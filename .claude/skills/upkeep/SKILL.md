@@ -7,8 +7,8 @@ description: A standing clean-up pass over the vtr tree by a session that did no
 
 The session that wrote code does not see its own duplication or drift, so this pass
 runs in a fresh session. It changes no behaviour. Its budget is the
-outer tier's twenty minutes of checking: what does not fit carries over to the next
-pass, recorded as such.
+outer tier's twenty minutes of checking (the scans; a fix's own tests and gate are extra
+and reported apart): what does not fit carries over to the next pass, recorded as such.
 
 ## 1. Run the scans
 
@@ -43,6 +43,10 @@ including coverage, also print component rows; retain the totals needed below.
 | Ad-hoc branches | `tools/adhoc.py list` | open branches; index and document disagreements |
 | Outer tier | `tools/ci.sh status outer` | units not passed at this tree |
 | Worktrees and branches | `git worktree list`; `git branch --merged main` | count (deleting them needs the owner's go-ahead, phase 13h's E4) |
+
+Merged-branch counts leave out `main` and the audit's own branch. Also read
+`git log --stat` since the last pass for a commit that makes the same edit in three or
+more files: those are copies to extract, inside one component, tests and `sim/` included.
 
 In an isolated audit worktree, take the outer-tier snapshot from the lead's
 read-only cache, recording its revision and time. Later validation is a separate

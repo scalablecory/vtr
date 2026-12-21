@@ -43,6 +43,10 @@ A split is a pure move.
   lines are the second's to move). Then `tools/check.py lint --fix --format-only HEADER
   DETAIL` and `tools/lint/source_lint.py --prune` (which drops the `header-bodies` and
   size entries `move_entries.py` leaves).
+- Types that callers name move to another public header by hand (`split_header.py` moves
+  bodies only): the old header includes the new one with `// IWYU pragma: export`, and
+  the README's Files list, the CHANGELOG and `move_entries.py` follow. GCC may then emit
+  the functions in another order; compare sized symbols and frames, not raw bytes.
 - Before committing, prove it a move: `tools/footprint/footprint.py diff --symbols --base
   main IMAGE -p PRESET --same` on the clang images that include the header (it builds
   main in its own worktree; exit 1 when a symbol's size differs), and the same on

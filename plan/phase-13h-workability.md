@@ -218,7 +218,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             `check-release/ratchet.json`'s.
 - [ ] Then: B13 (the `PostToolUse` hook running B3, B4, B14 and B16 on the edited file),
       B12 with E1 (upkeep reports: shared test structs, uncalled public functions,
-      clones) and C13 (`tools/check.py outline`).
+      clones, those inside one component or application, its tests and `sim/` included:
+      nine copies of one twin read loop shared a bug) and C13 (`tools/check.py outline`).
 
 ### Build and test time (from research/build-and-test-time.md; first in the build slots)
 

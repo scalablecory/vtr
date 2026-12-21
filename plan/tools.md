@@ -1908,6 +1908,11 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
+- [ ] From the upkeep-after-HTTP self-review (2026-12-21):
+      - [ ] `split_header.py` moves named types to another public header (it moves bodies
+            to `detail/` only), with the export include and the entries that follow.
+      - [ ] `move_entries.py` and `split_header.py` are run by path in their usage and in
+            `headers.md`, but are not executable.
 - [ ] From the 12g (i2) connection chunks self-review (2026-12-16):
       - [ ] `mutate.py --rerun-failed LOG`: rerun the entries a log marked SURVIVED or
             INVALID.

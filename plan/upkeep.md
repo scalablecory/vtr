@@ -211,6 +211,9 @@ change 2), each under a line naming its old parent.
       allocators change is settled.
 - [ ] `http_bench`'s cases and comment name a 480-byte head; it is 458 bytes (a brief
       quoted the wrong size from it). Rename the cases with their README rows.
+- [ ] The hello-web twins each write their own GET client (connect, send, read, take the
+  status and body) over the shared `examples/hello-web/sim/read_all.hpp`: make it one,
+  over plain TCP (IPv4, IPv6) and TLS.
 - [ ] The mDNS ready line's rule lives in four copies (UEFI `host.cpp`, Linux
       `host_mdns.hpp`, `examples/web-app/rpi_app.hpp` and `kernel.cpp`), each comparing
       and copying the name through `string_view` (155 bytes of x86-64 against 26 for the
