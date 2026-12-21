@@ -14,8 +14,10 @@
 //   its buffer, the handler (its stop is requested then) and the sends.
 // - Each write a streaming handler makes shares one `write_timeout` across every buffer it
 //   waits for and every send it makes.
-// Nothing restarts once a buffer is had. Detaching a request, an error response, the
-// over-capacity 503 and the closing linger never wait: they try the source's provider once.
+// Nothing restarts once a buffer is had. A wait that runs out closes the connection without
+// a response, counted in server_stats::timeouts. Detaching a request, an error response,
+// the over-capacity 503 and the closing linger never wait: they try the source's provider
+// once.
 #pragma once
 
 #include <concepts>
@@ -32,8 +34,11 @@ namespace vtr::http {
 
 // A buffer source a connection can wait on (io::waitable_buffer_source): `provider()` is
 // the pool every buffer comes from, also tried without waiting; `acquire(headroom, token)`
-// gives a buffer, waits while there is none, and returns `canceled` for the token. What it
-// throws as a `vtr::failure` is treated as a refusal, as an empty pool is without a source.
+// gives a buffer, waits while there is none, and returns `canceled` for the token. An
+// `out_of_space` or `io_failure` it throws (its memory or device failed) is a refusal, as
+// an empty pool is without a source: 503 where one can still be sent, counted in
+// server_stats::no_buffer, which with sources counts nothing else. Any other exception
+// leaves the connection, as a contract violation or std::bad_alloc does anywhere in it.
 template <class Source>
 concept http_storage_source =
     requires(Source& source, std::uint32_t headroom, io::cancel_token token) {

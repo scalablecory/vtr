@@ -97,6 +97,8 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
     keep = co_await buffered_request(in, parser.head_size(), head, stop);
   arena_.release(); // the request ended: its arena goes back (unless the handler took it)
   arena_taken_ = false;
+  if constexpr (sourced)
+    s_->http_source_state().end_response();
   co_return keep;
 }
 
@@ -244,37 +246,44 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
     vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
   failure error{};
   {
-    body_read b = co_await read_body(in, head_size, head, stop);
-    error = b.error;
-    if (b.ok) {
+    body_read body = co_await read_body(in, head_size, head, stop);
+    error = body.error;
+    if (body.ok) {
       ++stats_->requests;
-      reply r;
+      reply answer;
       if constexpr (awaited)
-        r = co_await respond_awaited(in, head_size, head, b, stop);
-      else
-        r = respond(in, head_size, head, b, stop);
-      error = r.error;
+        answer = co_await respond_awaited(in, head_size, head, body, stop);
+      else {
+        if constexpr (sourced) {
+          begin_response();
+          if (co_await wait_response(response::header_room) == detail::storage_wait::ended)
+            co_return false;
+        }
+        answer = respond(in, head_size, head, body, stop);
+      }
+      error = answer.error;
       if (!error.status) {
         // One send call site for both pieces (see `failure`).
         bool ok = true;
         for (int i = 0; ok && i < 2; ++i) {
-          vtr::lease& piece = i == 0 ? r.first : r.second;
+          vtr::lease& piece = i == 0 ? answer.first : answer.second;
           if (piece.empty())
             continue;
-          const bool last = i == 1 || r.second.empty();
-          ok = co_await send(std::move(piece), last ? last_write(r.keep) : io::write_option::none);
+          const bool last = i == 1 || answer.second.empty();
+          ok = co_await send(std::move(piece),
+                             last ? last_write(answer.keep) : io::write_option::none);
         }
-        r.refund.release();
+        answer.refund.release();
         if (!ok)
           co_return false;
         // Keep pipelined bytes, drop this request's (a detached buffer left only them).
-        if (!r.detached) {
-          const std::size_t rest = in.size() - b.consumed;
+        if (!answer.detached) {
+          const std::size_t rest = in.size() - body.consumed;
           if (rest)
-            std::memmove(in.bytes().data(), in.bytes().data() + b.consumed, rest);
-          in.trim_back(static_cast<std::uint32_t>(b.consumed));
+            std::memmove(in.bytes().data(), in.bytes().data() + body.consumed, rest);
+          in.trim_back(static_cast<std::uint32_t>(body.consumed));
         }
-        co_return r.keep;
+        co_return answer.keep;
       }
     }
   }
@@ -291,7 +300,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::s
                                                           const request_head& head,
                                                           const body_read& b,
                                                           io::cancel_token stop) noexcept -> reply {
-  vtr::lease out = resp_pool_->try_acquire(response::header_room);
+  vtr::lease out = response_storage(response::header_room);
   if (out.empty()) {
     reply r;
     r.error = {503, "no response buffer"};
@@ -320,7 +329,16 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
                                                                   body_read& b,
                                                                   io::cancel_token stop)
     -> vtr::task<reply> {
+  if constexpr (sourced)
+    begin_response();
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
+  if constexpr (sourced) {
+    if (out.empty()) {
+      if (co_await wait_response(response::header_room) == detail::storage_wait::ended)
+        co_return reply{}; // nothing to send, and the connection closes
+      out = response_storage(response::header_room);
+    }
+  }
   if (out.empty()) {
     reply r;
     r.error = {503, "no response buffer"};
@@ -338,7 +356,9 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   // without a body is watched (watch_peer reads into `in` meanwhile, so the handler holds
   // no view of it: its head is in the arena); one with a body is not, since a failed read
   // gives `in`, and the body the handler sees there, back to the pool.
-  io::linked_cancel_source handler_stop(stop);
+  handler_stop_source handler_stop(stop);
+  if constexpr (sourced)
+    handler_stop.bound(*t_, send_deadline());
   io::cancel_source quit; // ends the watch when the handler is done
   vtr::task<void> watch;
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The

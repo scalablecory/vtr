@@ -571,7 +571,9 @@ private:
 
   // The waits of a connection whose stream carries its sources (detail/server_sources.hpp).
   // wait_request: the connection's buffer, under the initial idle deadline. wait_response:
-  // a response buffer with `headroom`, under the response or write deadline under way.
+  // a response buffer with `headroom`, under the deadline begin_response or begin_write set.
+  void begin_response() noexcept;
+  void begin_write() noexcept;
   auto wait_request() -> vtr::task<detail::storage_wait>;
   auto wait_response(std::uint32_t headroom) -> vtr::task<detail::storage_wait>;
   template <class Source>

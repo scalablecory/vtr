@@ -36,8 +36,10 @@ auto connection<Stream, Timers, Handler, Frames>::wait_storage(Source& source,
     -> vtr::task<detail::storage_wait> {
   io::linked_cancel_source waiting(stop_);
   typename Timers::deadline due(*t_, waiting.source(), until);
-  // The source's failure is a refusal (decision 0096 item 16: the connection is a service
-  // loop, and nothing above it would take the throw); acted on after the catch.
+  // A failure of the source's memory or device is a refusal (decision 0096 item 16: nothing
+  // above the connection would take the throw), acted on after the catch. Any other throw
+  // leaves the connection: a headroom the source's buffers cannot hold is the composition's
+  // mistake, and the task's panic says so.
   bool refused = false;
   try {
     auto acquired = co_await source.acquire(headroom, waiting.token());
@@ -45,7 +47,9 @@ auto connection<Stream, Timers, Handler, Frames>::wait_storage(Source& source,
       s_->http_source_state().storage = std::move(*acquired);
       co_return detail::storage_wait::ready;
     }
-  } catch (const vtr::failure&) {
+  } catch (const vtr::out_of_space&) {
+    refused = true;
+  } catch (const vtr::io_failure&) {
     refused = true;
   }
   co_return refused ? detail::storage_wait::refused : detail::storage_wait::ended;
@@ -58,8 +62,8 @@ auto connection<Stream, Timers, Handler, Frames>::wait_request()
   s_->http_source_state().begin_idle(until);
   const auto got = co_await wait_storage(s_->http_request_source(), 0, until);
   if (got == detail::storage_wait::ended && !stop_.requested())
-    ++stats_->no_buffer;
-  co_return got;
+    ++stats_->timeouts;
+  co_return got; // run() counts a refusal in no_buffer
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -79,9 +83,21 @@ auto connection<Stream, Timers, Handler, Frames>::wait_response(std::uint32_t he
       co_return detail::storage_wait::ended;
   }
   const auto got = co_await wait_storage(s_->http_response_source(), headroom, send_deadline());
-  if (got == detail::storage_wait::ended && !stop_.requested())
+  if (got == detail::storage_wait::refused)
+    ++stats_->no_buffer;
+  else if (got == detail::storage_wait::ended && !stop_.requested())
     ++stats_->timeouts;
   co_return got;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::begin_response() noexcept {
+  s_->http_source_state().begin_response(t_->now() + cfg_->write_timeout);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::begin_write() noexcept {
+  s_->http_source_state().begin_write(t_->now() + cfg_->write_timeout);
 }
 
 } // namespace vtr::http

@@ -57,6 +57,7 @@ struct server_stats {
                 rejected_connections = 0, pipelined = 0, streamed = 0,
                 oversized_heads = 0, // responses whose head did not fit: answered with 500
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
+                                     // (with sources: buffers a failing source refused)
       arena_refusals = 0,            // requests whose arena's memory refused: 503, closed
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
       invalid_status = 0, // handler statuses outside 200 to 599: answered with 500, closed
