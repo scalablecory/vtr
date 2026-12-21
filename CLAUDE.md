@@ -69,8 +69,8 @@ Each says what checks it; "not checked" means only review does.
   initializers, allocations, atomics or recurring work; prefer static composition
   (concepts, `if constexpr`, `[[no_unique_address]]`) to runtime flags; a `std::optional`
   or unused `std::variant` alternative is not free. Checked where a footprint gate exists.
-- **Ownership and lifetime:** lease-taking operations own their buffers; borrowed writes
-  keep caller-owned immutable bytes alive until terminal completion (decision 0119).
+- **Ownership and lifetime:** lease-taking operations own their buffers; callers keep
+  borrowed-write bytes immutable and alive until terminal completion (decision 0119).
   Cancellation is not reclamation; guard stale completions with generation IDs. No mutex
   or interrupt guard across `co_await`; borrowed views require guaranteed backing lifetime.
   Use named coroutine functions, not capturing lambdas. Not checked.

@@ -44,10 +44,12 @@ the draft architecture override table points to 0119. No unrelated map prose cha
   performance batches: not run, as authorized for this documents-only scope. Previous
   complete repair proofs were neither overwritten nor replayed.
 
-Exact changed phase: plan/phase-11b-io-model.md only. Decision index updated; no registry,
+Exact changed phase: plan/phase-11b-io-model.md only. Decision and review indexes updated; no registry,
 library dependency, new runtime API, matrix, upkeep item or code copied/adapted.
-PLAN.md/history/milestones remain lead-owned and unchanged. Plan ticks require lead
-regeneration/check at the explicit no-jobs handoff; phase/M5 completion is not claimed.
+At the no-jobs handoff the lead regenerated PLAN.md, checked it successfully and updated
+manual phase11/11b status rows: verdict recorded, adoption still open. The lead refreshed
+the review index after the PRV03 disposition and checked all indexes successfully.
+History/milestones are unchanged; phase/M5 completion is not claimed.
 
 The durable proposal supplies actual callers, supported source types and notification
 gaps. Canonical reports stay on the preserved immutable review refs, including
