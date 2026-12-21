@@ -3,7 +3,8 @@
 Baseline ab360818. Cycle1 implements selected fixed/paged publication, queued acquisition
 and optional B-to-stream READ, with actual Linux/native/sim lifecycle proof. Exchange-native
 source preservation/ring propagation and actual application/HTTP root migration remain
-OPEN cycle2 work. Full gates and final metadata are pending at this revision.
+OPEN cycle2 work. Both full component gates pass; lead-owned generated plan metadata
+is pending at this revision. This is cycle1 completion, not phase11b or M5 completion.
 
 ## Historical first provider checkpoint (75a403b1)
 
@@ -50,7 +51,8 @@ uring::tcp_stream, net::tcp_stream and sim::stream, with exec::executor post/unp
 bound by an injected policy. All three pass GCC14, Clang20 and ASan; source-bound
 unit cases pass16/16 on GCC/Clang/ASan after queued-task and lifetime-oracle corrections.
 Provider callback accounting oracle passes2/2 both compilers. Validation remains
-partial until new mutations and full component gates finish.
+complete for the selected cycle1 scope; retained legacy paths and root adoption remain
+explicitly open as above.
 
 | State | 64-bit GCC/Clang | 32-bit RISC-V |
 |---|---:|---:|
@@ -126,4 +128,33 @@ closing-asan-lifetime.log and closing-pools-mutations.log. All runs used
 CMAKE_BUILD_PARALLEL_LEVEL=6 VTR_TIDY_JOBS=4 nice -n5, python3 -u tools/mutate.py,
 --spec <component>/tests/mutations.json --only branch --quiet, except ASan correction
 --only115; its per-entry preset overrides the command default. Sources restored.
-Final complete component gates remain pending; no full old-spec refresh is claimed.
+No full old-spec refresh is claimed.
+
+## Final gates and handoff
+
+Combined tools/check.py gate pools,async-io actual owning exec93717 exited0. Full log:
+/tmp/vtr-m5-source-wait-cost/combined-gate.log. Log birth-to-final-write elapsed590.15s
+(9min50s), not an under5min inner-tier run. Root's initial observer timeout was only
+an observer timeout; the running gate was not restarted or declared failed.
+
+Every gate stage passed: mutation-spec/source/format checks,19TU tidy14.5s, deps106.8s;
+pools7tests each GCC/Clang/ASan, release4.9s, standalone configure/build/tests;
+async-io7tests each GCC/Clang/ASan, release5.1s, standalone configure/build/tests;
+all5 freestanding link probes (KVM, AArch64 UEFI/kernel, Cortex-M, RISC-V32).
+The async component-all builds expanded to275/277/275steps and49.7/85.4/119.3s;
+its standalone build119.3s/tests10.0s. This test-dependency build expansion is a tool
+cost observation for lead filing, not a passing inner-budget claim.
+
+Code reuse: selected fixed setup/release adapts buffer_pool's checked freelist pattern;
+selected paged release delegates the original slab implementation without copying it.
+Selected parent cancellation follows linked_cancel_source registration logic, adding
+terminal detachment in the selected header. Borrowed WRITE inherits the existing pump.
+Fixtures reuse scripted_stream, sim::faulty_allocator and actual executor queues. No
+frozen experiment source or rejected parts table was imported.
+
+Decision0120 and its decision index are added. Component README/CHANGELOG updates and
+test-only uring executor/simulation dependencies are included. No registry/rules.json
+change, upkeep/tool-item completion, matrix change, runtime benchmark, outer/last-line,
+worker push or executed QEMU boot is claimed. QEMU-named validation here is compile/link
+proof. Root owns final PLAN/history/milestone metadata, merge/check/push and lessons;
+the author self-review follows lead merge notes. Current source tree has no active job.
