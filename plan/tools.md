@@ -1914,6 +1914,10 @@ spaces). Ticked items stay as the record.
             commit, without later commits swamping it).
       - [ ] `footprint.py diff --disasm SYMBOL`: one symbol's instructions in both
             builds, addresses masked.
+      - [ ] Both with `--patch FILE` on the head revision (the T1 pay-for-use worker
+            applied and reverted one by hand three times).
+      - [ ] `frames.py list` prints the full demangled name its spec `pattern` matches,
+            or the pattern matches what `list` prints.
 - [ ] From the 12g sim-week time self-review (2026-12-21):
       - [ ] `mutate.py --append-to` records the run's `-p` preset in the entry.
       - [ ] `check.py test --time NAME -p A,B,C`: one test's ctest time on several

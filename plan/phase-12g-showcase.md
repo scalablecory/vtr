@@ -1958,7 +1958,11 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               and the failure slot's release at destroy. The walk needs the child's
               continuation (the chain goes on through the parent) and the wrap needs
               the failure slot beside it, so the starter's fix does not apply; not
-              measured (no gated program here uses `when_all`).
+              measured (no gated program here uses `when_all`). Strict pay-for-use
+              asks zero: a second boundary function the capture wraps (the child
+              stores its first exception into the shared state, as before T1) still
+              leaves a word and a store per child; the walk taking the parent from the
+              state would remove them (estimate, the pay-for-use self-review).
   - [x] T2. Records live as long as their exception (0107 item 6): image records
         index primary exception slots per core, with dependent-to-primary identity;
         Linux shares sixteen synchronized entries, freed by a destructor trampoline

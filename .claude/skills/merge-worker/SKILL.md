@@ -60,7 +60,9 @@ another anchor.
   and says how to pick mutation entries: by oracle test (`mutate.py --test NAME`) when
   `--since main` selects hours of them. What a named test proves comes from its checks,
   read before the brief, not from its name. A check that code is "as before" a feature
-  names the revision before the feature's first commit, not the brief's base.
+  names the revision before the feature's first commit, not the brief's base. A brief
+  that lists a defect's known causes quotes the item's whole "Done when" beside them, so
+  the worker sees what else it covers.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not
