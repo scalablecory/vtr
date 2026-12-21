@@ -125,6 +125,10 @@ before writing it, so the scope it states is the real one (`frame_pool_set` held
 web-app frame, not only mDNS's). A brief resting on an owner decision made on numbers asks
 for them retaken against the current base.
 
+A model-based regression names the publicly permitted state and distinguishes its
+generic contract claim from an observed concrete backend event order. Its fixture
+must preserve the production operation and completion rules it claims to model.
+
 **Other workers.**
 - The busy list: every other running worker's item and the components, files and types
   it changes. A worker cannot find churn in other worktrees; never ask it to look.

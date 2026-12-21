@@ -55,6 +55,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - For a scenario failure, trace its registered host composition to the actual
   admission and release functions before reporting a cause. A nearby generic
   server may not be the path the application selects.
+  Establish which public caller can create a questioned state before proposing
+  another probe; retain the caller trace when it dismisses the question.
 - An owner direction quoted in `plan/rules.md` or the plan outranks a decision record's
   text: a record step that conflicts with a later direction goes to the lead before it
   is built.

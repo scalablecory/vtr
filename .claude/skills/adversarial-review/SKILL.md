@@ -116,6 +116,11 @@ asking what the code does not check (section 2), not from probes or mutants: ask
 then prove.
 
 ## 4. Report, don't fix
+- Add the report's `Index:` declaration and one indexed heading per finding,
+  including plausible findings. Supporting Markdown in `plan/reviews/` declares
+  `ids none` when it has no findings of its own. Stage new artifacts, run
+  `tools/indexes.py write reviews`, and inspect `tools/indexes.py open REPORT`
+  before handoff so every declared finding has its intended state and home.
 - The report is a file: `plan/reviews/<date>-<subject>.md`, committed before any fix
   starts, so the repros and reasoning outlive the session. Plan items, fixes and commit
   messages cite its finding ids.

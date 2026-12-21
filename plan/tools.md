@@ -304,6 +304,10 @@ spaces). Ticked items stay as the record.
             reconfigure (the deps worker: 75 s per CMake-touching merge).
       - [ ] `tools/indexes.py declare REPORT PREFIX`, so a new review's `Index:` line is
             one command (84 Read/Edit calls for 42 reports, 2026-12-13).
+            Repeated by the M5 prototype review self-review (2026-12-20): extend
+            existing index validation with a diagnostic for declared finding IDs
+            missing indexed headings, including inline plausible findings, where
+            they can be distinguished from ordinary references.
       - [ ] `tools/decisions.py`: exempt the area READMEs (`libraries/<area>/README.md`)
             from the Governs rule as it exempts the top-level indexes, then restore their
             decision citations; read the working tree, or warn on untracked files (it
