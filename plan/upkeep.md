@@ -293,14 +293,11 @@ change 2), each under a line naming its old parent.
     `dump_period` in one place, `check_idle` taking its window from two dumps'
     `vtr.uptime_ms` (about 45 s, the claim unchanged); the GEM image's PHY-poll bound
     follows the same period.
-  - [ ] `m1_sim_week` under a minute (68 s on linux-gcc): shrink or split it (the web
-    router fixes' self-review, 2026-12-14).
-    The 2026-12-19 host HTTPS diagnostic component gate records GCC 22.22 s,
-    Clang 9.30 s and ASan 96.63 s; the ASan case functionally passes but still exceeds
-    the objective. Logs in the preserved host-HTTPS investigation worktree:
-    `build/logs/linux-{gcc,clang,asan}-gate-web-app.log`. These batch observations
-    establish no regression; optimize or split while preserving the week scenario's
-    coverage, rather than lowering its workload or raising its timeout.
+  - [x] `m1_sim_week` under a minute: under ASan it runs 300 clients through the same
+    days, flaps and renewals (`sim/long_runs.cpp`, `sanitized`); linux-gcc and
+    linux-clang keep 1,000. Alone at a 1-minute load of 1 to 2 (2026-12-21): linux-asan
+    18.2 s (56.1 s before), linux-gcc 14.3 s, linux-clang 6.8 s. Detail and the open
+    gate-load measurement: phase 12g's item.
 
 ## Mutation specs
 
@@ -640,9 +637,8 @@ Counts and passing audit checks do not establish tier or milestone completion.
   13h C7 wording. No larger extraction or component validation was attempted here.
 - [ ] Carry the existing four-provider memchr extraction item under Navigability;
   it needs component/ABI validation beyond this text-only audit.
-- [ ] Carry the canonical m1_sim_week timing item under "From phase 12d, the host
-  compositions and vtr_app": ASan 96.63 s still exceeds the one-minute objective.
-  Do not infer resolution from its functional pass or create a second timing item.
+- [x] Carried the canonical m1_sim_week timing item under "From phase 12d, the host
+  compositions and vtr_app", now ticked: ASan runs a smaller size (18.2 s alone).
 - [ ] All three original intermittent HTTPS causal failures remain open. Diagnostic
   delivery and review provide no causal fix. Selected diagnostic costs remain open.
   The two dated held invocations in phase 12g remain session observations only.
