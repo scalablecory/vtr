@@ -847,3 +847,6 @@ Fixed, in commits of their own:
 Not fixed: `vtr/tls/connection.hpp` is at 1,000 of its 1,000 lines (13h's D11 and D15
 have it). `tools/ci/run.py --help` was already an item in `plan/tools.md`; it gained the
 evidence. No outer or last-line run, QEMU, benchmark or mutation run.
+
+The worker's final record and commit verification ended 10:48:55, 20 min 24 s after entry,
+the fixes and the 461 s `gate http` included.
