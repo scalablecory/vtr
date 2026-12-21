@@ -270,10 +270,11 @@ the table records is what the loop does next.
   cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
   `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
   at `max`, `need()`, `take()`, append storage retention, prefilled windows, held
-  remainders and cancellation). `tests/async_io_adapters_test.cpp` (12 cases) covers
+  remainders and cancellation). `tests/async_io_adapters_test.cpp` (13 cases) covers
   `byte_stream_as_stream` over `testing/scripted_stream.hpp` (order, short writes, a
   write failed partway or whole, a write taking nothing, cancel, the empty source, the
-  panics) and `stream_as_byte_stream` (leftover, early throws, lent writes, shutdown).
+  panics, including pending reads dropped before awaiting, and completed unawaited
+  reader-slot reuse) and `stream_as_byte_stream` (leftover, early throws, lent writes, shutdown).
   Their mutations are in `tests/mutations.json`; three defensive lines keep their
   mutants (`"expect": "survives"`, the reason in each `why`). The contract suite runs in
   `simulation_exchange_test`.

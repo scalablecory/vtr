@@ -202,6 +202,12 @@ TEST_CASE("async-io byte_stream_as_stream: an abandoned write or read and a seco
   CHECK(vtr::testing::panics([] {
     vtr::fixed_buffer_pool<64, 4> pool;
     as_stream s(scripted{}, pool);
+    auto dropped = s.read(); // reserves a reader before await_suspend
+    CHECK(!dropped.await_ready());
+  }));
+  CHECK(vtr::testing::panics([] {
+    vtr::fixed_buffer_pool<64, 4> pool;
+    as_stream s(scripted{}, pool);
     {
       auto dropped = s.write(bytes_of("x")); // queued at its destruction
     }
@@ -215,9 +221,35 @@ TEST_CASE("async-io byte_stream_as_stream: an abandoned write or read and a seco
   CHECK(vtr::testing::panics([] {
     vtr::fixed_buffer_pool<64, 4> pool;
     as_stream s(scripted{}, pool);
-    auto first = s.read();
-    auto second = s.read();
+    cancel_source source;
+    source.request_cancel();
+    auto first = s.read(source.token());
+    auto second = s.read(source.token());
   }));
+}
+
+TEST_CASE("async-io byte_stream_as_stream: completed unawaited reads release the reader slot") {
+  vtr::fixed_buffer_pool<64, 1> pool;
+  as_stream s(scripted{}, pool);
+  cancel_source source;
+  source.request_cancel();
+  {
+    auto completed = s.read(source.token());
+    CHECK(completed.await_ready());
+  }
+  CHECK_EQ(pool.available(), 1u);
+  vtr::lease held = pool.try_acquire();
+  {
+    auto starved = s.read();
+    CHECK(starved.await_ready());
+  }
+  held.reset();
+  ended next;
+  vtr::start_detached(read_of(s, {}, next));
+  s.inner().feed("reused");
+  s.inner().poll();
+  CHECK_EQ(next.bytes, std::string("reused"));
+  CHECK_EQ(pool.available(), 1u);
 }
 
 // --- stream_as_byte_stream ----------------------------------------------------------------

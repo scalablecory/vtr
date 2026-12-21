@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `byte_stream_as_stream` rejects dropping an issued pending read before awaiting;
+  completed unawaited reads still release the reader slot.
+
 - `reader<S, append>` retains caller-supplied window storage across fills, consumes
   and takes, with its capacity bounding `need` and `until`. The default carry reader
   remains unchanged. Direct `read_into` and automatic arena growth remain open.

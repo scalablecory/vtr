@@ -13,3 +13,16 @@ Keep main's local-token contract and borrowed write lifetime requirements.
 
 Initial source/size preflight passes for both adapter headers and adapter tests.
 No build has run; inspect named plans for cold scope before launching.
+
+PRV-04 progress: original pending-drop regression failed on GCC (build3.1s,
+test0.9s). Local guard and completed/canceled/starved reuse control pass all77
+async_io_test cases on GCC, Clang and ASan. Narrow mutation selection built3,
+clean baseline1, killed3, invalid0; final actual20.5s. Initial selection exposed
+a masked second-reader oracle; pre-canceled ready reads now isolate that guard.
+Component gate and consumer closure remain due with the whole repair.
+
+Lead approved PRV-01 stable owned state, constructor allocation/noexcept change,
+retained references for externally issued operations and shutdown coroutine, and
+preserving arbitrary native exceptions. Native coroutine-frame allocation policy
+panics; only state allocation is a recoverable constructor allocation failure.
+Inspect exact detached/frame APIs and static-cost targets before implementation.

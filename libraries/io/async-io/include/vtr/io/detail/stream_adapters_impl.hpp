@@ -21,7 +21,7 @@ public:
   read_awaiter(const read_awaiter&) = delete;
   read_awaiter& operator=(const read_awaiter&) = delete;
   ~read_awaiter() {
-    if (suspended_)
+    if (suspended_ || (issued_ && !starved_ && !inner_.await_ready()))
       vtr::panic("io: a stream operation was abandoned while outstanding (cancel it, then "
                  "await it)");
     if (issued_)
