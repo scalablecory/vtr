@@ -2,15 +2,18 @@
 // exchange implementations retain native storage through terminal completion.
 // Source, signal, queue and owner ring outlive this binding, its streams and leases;
 // all access takes place on their owner core. No source polling timer is used.
-// Recovery of operation slots/SQEs alone is not observed: when no buffer release
-// will publish, composition must call source.notify_recovery() after native capacity
-// returns. This binding supplies no automatic CQE-to-source publication wiring.
+// Pass this binding as the loop's blocking source to observe native slot/SQE capacity.
 #pragma once
 
 #include <vtr/coro/task.hpp>
 #include <vtr/uring/exchange.hpp>
 
 namespace vtr::uring {
+
+namespace detail {
+// Selected capacity observation submits native work; it never resumes a continuation.
+bool retry_selected_capacity(buffer_waiter* waiter) noexcept;
+} // namespace detail
 
 // A native provided-buffer ring with an owned queued source-release observer.
 // Uses one default-pool task frame; frame exhaustion follows its panic policy.
@@ -32,6 +35,19 @@ public:
   [[nodiscard]] Source& source() const noexcept { return *source_; }
   [[nodiscard]] buffer_ring& native() noexcept { return buffers_; }
   [[nodiscard]] const buffer_ring_stats& stats() const noexcept { return buffers_.stats(); }
+
+  // Blocking event source for the owner ring and this selected registration. Capacity
+  // inspection never acquires source storage or resumes waiting operations inline.
+  bool poll() noexcept {
+    const bool progress = buffers_.owner().poll();
+    return buffers_.recover_capacity(&detail::retry_selected_capacity) || progress;
+  }
+  void wait(time::instant deadline) noexcept {
+    if (buffers_.recover_capacity(&detail::retry_selected_capacity))
+      return; // submit on the next poll rather than sleeping with eligible work
+    buffers_.owner().wait(deadline);
+    (void)buffers_.recover_capacity(&detail::retry_selected_capacity);
+  }
 
 private:
   static buffer_ring_config empty_config(Source& source, buffer_ring_config cfg) {

@@ -246,7 +246,7 @@ TEST_CASE("uring selected exchange: shared fixed and paged release cancel close 
   {
     selected_fixture fixture(fixed_source);
     exec::run(executor, io::testing::exchange_source_contract(fixture, fixed, executor, result),
-              fixture.ring);
+              *fixture.binding);
   }
   CHECK_EQ(fixed.available(), 1u);
   if (!result.ok())
@@ -265,7 +265,7 @@ TEST_CASE("uring selected exchange: shared fixed and paged release cancel close 
   {
     selected_fixture fixture(paged_source);
     exec::run(executor, io::testing::exchange_source_contract(fixture, paged, executor, result),
-              fixture.ring);
+              *fixture.binding);
   }
   CHECK_EQ(paged.available(), 1u);
   if (!result.ok())
@@ -293,7 +293,7 @@ TEST_CASE("uring selected exchange: explicit allocator recovery wakes a zero liv
     exec::run(executor,
               io::testing::exchange_source_external_recovery(fixture, pool, source, recover,
                                                              executor, result),
-              fixture.ring);
+              *fixture.binding);
   }
   CHECK(result.ok());
   CHECK_EQ(pool.available(), 1u);
@@ -341,8 +341,7 @@ TEST_CASE("uring selected exchange: recovery bounds slot starved terminal waiter
       for (auto* slot : occupied)
         ring.table().finish_slot(*slot);
       const auto publications = binding.stats().published;
-      source.notify_recovery(); // terminal retry does not require another source buffer
-      queue.run();
+      (void)binding.poll(); // observe returned slots without another source publication
       if (done || binding.stats().published != publications)
         testing::exit_child(1);
       pump(ring, queue, [&] { return done && ring.table().in_use() == 0; });

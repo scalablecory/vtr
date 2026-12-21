@@ -250,6 +250,17 @@ void end_from_event(exchange_state& st) noexcept {
 
 } // namespace
 
+bool retry_selected_capacity(buffer_waiter* waiter) noexcept {
+  auto& st = static_cast<exchange_state&>(*waiter);
+  if (st.reader != nullptr && !st.read_canceled && !st.closed && st.bufs->stats().ready == 0) {
+    st.bufs->wait_for_release(st);
+    return false; // unrelated native completions cannot recover an empty source
+  }
+  const auto submitted = st.owner->stats().sqes;
+  retry_recv(waiter);
+  return st.owner->stats().sqes != submitted;
+}
+
 void complete_exchange_send(exchange_state& st, std::int64_t result) noexcept {
   st.send_slot = nullptr;
   VTR_ASSERT(!st.writes.empty());

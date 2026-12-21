@@ -132,6 +132,10 @@ public:
   // refill and retries a bounded snapshot, including terminal slot-starved waits.
   // Retry callbacks submit native events and never resume coroutines inline.
   void recover_source() noexcept;
+  // For selected_buffer_ring's event source only. Inspect a bounded waiter snapshot
+  // when a native operation slot and SQE are usable. The callback relinks a waiter
+  // that cannot proceed, and returns true only after submitting native work.
+  bool recover_capacity(bool (*retry)(buffer_waiter*) noexcept) noexcept;
 
 private:
   // One buffer id: its storage as the pool lent it (null while the id holds no buffer).
