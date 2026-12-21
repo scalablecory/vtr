@@ -205,3 +205,8 @@ copied. make_selected reuses the existing owned_object guard. The new shared sui
 reuses existing contract reporting and bounded terminal observation. The prior real
 native-TCP B-to-stream source control remains cycle1 evidence (decision0120), not a
 new native zero-copy receive claim from this unit.
+
+2026-12-21: source merged as e478992b with no conflicts or lead runtime changes.
+Lead reports main deps actual0/direct108.24s and origin/main push actual0. The
+[author self-review](../self-reviews/2026-12-21-11b-exchange-source.md) records the
+development corrections and followup recommendations; it adds no runtime validation.
