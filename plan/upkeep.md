@@ -643,8 +643,10 @@ after the record edit; only the covered document scan was repeated for that chan
 Fresh bounded audit of 3040b62d80cb62238b597274eaf23390000c0006. Checking began
 at 03:51:59 UTC and final scan collection ended at 03:54:57 UTC (2 min 58 s),
 including metadata setup, dependency execution and its yielded-job handoff, remaining
-scans and count inspection. Final recording and commit verification follow this
-window; the lead records their end and total elapsed at integration. All scans ran
+scans and count inspection. Final recording/commit verification ended at 03:56:04 UTC,
+4 min 5 s from the recorded start. Preliminary instruction reading preceded that
+start and was not separately timed. Later lead integration checks are separate.
+All scans ran
 at nice 5. Linux-gcc metadata configure passed (1.4 s configure, 1.2 s generate),
 building no library targets. Main merge check was already up to date.
 

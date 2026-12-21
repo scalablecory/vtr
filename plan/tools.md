@@ -11,6 +11,14 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the upkeep after TAP audit (2026-12-21): correct `adhoc.py list`'s
+  worktree field against Git's worktree registry. At main3040b62d it reported no
+  worktree for active `vtune-profile`, while `git worktree list --porcelain` showed
+  branch refs/heads/vtune-profile at /tmp/vtr-vtune-profile. Retain a fixture with
+  a worktree whose directory differs from the branch name; inventory output must
+  distinguish absence from an unsupported lookup. Evidence:
+  /tmp/vtr-m5-upkeep-after-tap-adhoc.log and its worktrees.log counterpart.
+
 - [ ] From the M5 TAP/holes self-review (2026-12-20): make `cmake_tests` support
   loop control or reject unsupported semantic commands explicitly. Its silent
   `continue()` omission added 28 nonexistent hosted checks on each freestanding
