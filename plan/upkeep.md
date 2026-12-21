@@ -323,6 +323,7 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 | 2026-12-19 | 019808f8 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 8 / 3 of 7 at base |
 | 2026-12-19 | 06423f03 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 10 / 4 of 8 at base |
 | 2026-12-19 | ccba82bd | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 10 / 4 of 8 at base |
+| 2026-12-21 | 3040b62d | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 31% | 0 | 0 failures, 3 of 107 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 11 listed, 1 active, 0 with worktrees per tool; 0 document disagreements | 23 / 6 of 20 at base |
 
 ### 2026-12-19 pass notes and carry
 
@@ -636,3 +637,70 @@ errors, source checks over 2032 files and size self-test passed. Linux-gcc's 113
 ctest names match its manifest; 21 tests name no targets, all held by the ratchet.
 No source prune or generator repair was needed. Final document verification passed
 after the record edit; only the covered document scan was repeated for that change.
+
+### 2026-12-21 pass after the TAP review batch
+
+Fresh bounded audit of 3040b62d80cb62238b597274eaf23390000c0006. Checking began
+at 03:51:59 UTC and final scan collection ended at 03:54:57 UTC (2 min 58 s),
+including metadata setup, dependency execution and its yielded-job handoff, remaining
+scans and count inspection. Final recording and commit verification follow this
+window; the lead records their end and total elapsed at integration. All scans ran
+at nice 5. Linux-gcc metadata configure passed (1.4 s configure, 1.2 s generate),
+building no library targets. Main merge check was already up to date.
+
+Dependency composition was read first. Its size/source, decision, index and document
+checks were reused once; no stale ratchet entry required pruning or regeneration.
+Deps passed with owning actual exit 0 in 111 s: 1243 tool tests in 91.028 s,
+120 libraries with zero dependency errors, size self-test passed and source checks
+over 2035 files passed. All 1145 linux-gcc ctest names match the manifest; 21 tests
+name no targets, all ratcheted. The checks execute tool fixtures, not runtime
+mutation execution or the held diagnostic stream.
+
+JSON shapes were inspected before counting. Size exceptions have 11 `files` and
+17 `functions` keys. Source ratchets count files per check: history 294,
+type-comment 291, short-name 726; the remaining 62 are header-comment 1,
+header-bodies 20, stranded-comment 0, out-name 22, heavy-include 2, value-call 8,
+await-operand 9. Coverage's `all` row is types 1612/2709 (59%), functions
+2454/4581 (53%), one-line 1094/3422 (31%). Release passed in 10 s, zero failures,
+464 held findings; its `held` maps count components: names-line 82, headings 77,
+test-files 47, config-valid 30; `known` has three entries. Release also passed
+35 tool tests in 2.997 s.
+
+Compliance passed after configure with zero problems and ctest names checked.
+Summary rows: met 1423, partial 30, unmet 12, untested 2, deviation 24, n/a 109,
+not done 14, not offered 57. The 107 numbered decisions agree with the index;
+0053, 0054 and 0082 remain proposed for the owner. Plan gaps retain 22 matching
+lines (13f 11, 11 six, 13h three, 13 one, 13c one), including one substantive
+unticked gap beneath a ticked ancestor: 13h C1/C2 path-scoped loading. The other
+13h matches describe conventions; other substantive matches have open parents.
+
+Ad-hoc lists 11 documents: ten historical merged, vtune-profile active, all shown
+without worktrees by that tool. The git inventory separately shows vtune-profile's
+live worktree, so its tool field does not prove worktree absence. Document/index
+checks report zero disagreements. There are 23 git worktree registrations, one
+marked prunable, and six of 20 local branches merged into main at the base
+(including this audit branch before its record commit). No disposal was attempted.
+
+Outer remains the lead's read-only main3040b62d snapshot at 03:51:05 UTC,
+actual exit 3, /tmp/vtr-m5-upkeep-after-tap-outer-status.log: seven stages have work
+left, format 1873 units, GCC/Clang/TSan/FMA/KVM builds out of date and tidy's
+barrier_asm_check contract not current; regenerate/deps/compliance always run.
+The two named M6 diagnostics are NOT RUN, not passes. This worker ran no outer,
+last line, library builds, QEMU, footprint, benchmark or runtime mutation execution.
+No clone or uncalled-public-API scanner was approximated. This pass closes no M5
+item and does not adopt any off-main prototype or replace its correctness review.
+
+Existing size extractions, source/release/comment ratchets, stale 13h C7 wording
+and tool-file-lifetime warnings remain in their existing homes above. Warnings
+recur in check.py:1036, ci/run.py:186/:231/:986, test_decisions.py:165 and
+interim.py:85; tool behavior repairs require their existing tests. No source fix,
+generator repair, ratchet edit, phase-file edit or PLAN regeneration was needed.
+Only this upkeep record changed; no owner approval is requested by this audit.
+All unrelated trees, branches, prototype artifacts and session stores were preserved.
+
+Immutable logs share /tmp/vtr-m5-upkeep-after-tap- with suffixes configure.log,
+deps.log, deps-full.log, coverage.log, release.log, release-full.log,
+compliance.log, summary.log, adhoc.log, gaps.log, worktrees.log, merged.log and
+branches.log. Covered scan details are retained in deps-full.log/release-full.log.
+Final record verification is final-docs.log under that prefix. Tests, QEMU and
+mutations for the change: none, text only; tool self-tests are scan evidence above.
