@@ -433,7 +433,7 @@
   "why": "one_request's frame grows by a 256-byte buffer held across a suspension (killed on linux-gcc and linux-clang)"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "file": "libraries/net/http/include/vtr/http/handler.hpp",
   "from": "    into.adopt(*arena_);\n    if (taken_ != nullptr)",
   "to": "    (void)into;\n    if (taken_ != nullptr)",
   "test": "http_entries_test",
@@ -441,7 +441,7 @@
   "why": "a handler's take leaves the head's pages in the request's arena, which gives them back when the request ends"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "file": "libraries/net/http/include/vtr/http/handler.hpp",
   "from": "    if (taken_ != nullptr)\n      *taken_ = true;",
   "to": "    if (taken_ != nullptr && false)\n      *taken_ = true;",
   "test": "http_entries_test",
@@ -449,7 +449,7 @@
   "why": "a take the server is not told of: failed_head hands on_failure the head the unwinding freed"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "file": "libraries/net/http/include/vtr/http/handler.hpp",
   "from": "    if (taken_ != nullptr)\n      *taken_ = true;",
   "to": "    if (taken_ != nullptr && false)\n      *taken_ = true;",
   "test": "http2_adapter_test",
@@ -540,11 +540,11 @@
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;", "to": "    lost = c.status ? *c.status == 0 : false;", "test": "http_awaited_test", "filter": "resets while it waits", "why": "a failed read (a reset) does not stop the handler"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    lost = c.status ? *c.status == 0 : c.status.error() != io::error::canceled;", "to": "    lost = c.status ? *c.status == 0 : true;", "test": "http_awaited_test", "expect": "survives", "why": "equivalent: the watch's own cancel comes after the handler ended, so the stop it then requests reaches nothing, and the buffer comes back with the canceled read"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (!at_once && b.body_size == 0 && !unread(b) && in.tailroom() != 0) {", "to": "    if (!at_once && !unread(b) && in.tailroom() != 0) {", "test": "http_awaited_test", "filter": "with a body is not watched", "why": "a request with a body is watched: a failed read would give its body back to the pool"},
- {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!d_ || d_->detached || d_->in->empty()) {", "to": "    if (!d_ || d_->detached) {", "test": "http_awaited_test", "filter": "cannot detach its request while the peer is watched", "expect": "survives", "why": "defensive: without it the empty buffer's size less the consumed head underflows, and the fresh buffer's tailroom check refuses by accident; the explicit test says why"},
+ {"file": "libraries/net/http/include/vtr/http/handler.hpp", "from": "    if (!d_ || d_->detached || d_->in->empty()) {", "to": "    if (!d_ || d_->detached) {", "test": "http_awaited_test", "filter": "cannot detach its request while the peer is watched", "expect": "survives", "why": "defensive: without it the empty buffer's size less the consumed head underflows, and the fresh buffer's tailroom check refuses by accident; the explicit test says why"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "    put(h_->always_fields().image);", "to": "    (void)h_->always_fields();", "test": "http_always_fields_test", "filter": "go on every response head", "why": "a handler's always_fields do not reach the response heads"},
  {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    if (!cfg_->valid() || !handler_fields_ok(*h_)) {", "to": "    if (!cfg_->valid()) {", "test": "http_always_fields_test", "filter": "is refused, the connection closed at once", "why": "a connection serves a handler whose always_fields hold Server, Content-Type or a status line"},
- {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "    return always_fields_ok(handler.always_fields());", "to": "    return ((void)handler, true);", "test": "http_always_fields_test", "filter": "is refused, the connection closed at once", "why": "handler_fields_ok accepts any set"},
- {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "  { h.always_fields() } -> std::same_as<prepared_view>;", "to": "  { h.always_fields() } -> std::same_as<int>;", "test": "http_always_fields_test", "filter": "go on every response head", "why": "no handler is a fielded_handler: the fields never reach a head"},
+ {"file": "libraries/net/http/include/vtr/http/handler.hpp", "from": "    return always_fields_ok(handler.always_fields());", "to": "    return ((void)handler, true);", "test": "http_always_fields_test", "filter": "is refused, the connection closed at once", "why": "handler_fields_ok accepts any set"},
+ {"file": "libraries/net/http/include/vtr/http/handler.hpp", "from": "  { h.always_fields() } -> std::same_as<prepared_view>;", "to": "  { h.always_fields() } -> std::same_as<int>;", "test": "http_always_fields_test", "filter": "go on every response head", "why": "no handler is a fielded_handler: the fields never reach a head"},
  {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "set.status == 0 &&\n", "to": "true &&\n", "test": "http_always_fields_test", "filter": "is refused", "why": "a set with a status line is accepted as always_fields"},
  {"file": "libraries/net/http/include/vtr/http/prepared.hpp", "from": "(set.flags & (has_server | has_content_type)) == 0);", "to": "true);", "test": "http_always_fields_test", "filter": "is refused", "why": "a set with Server or Content-Type is accepted as always_fields"},
  {"file": "libraries/net/http/include/vtr/http/parser.hpp", "from": "    if (!t)\n      return {};", "to": "    if (false)\n      return {};", "test": "http_date_test", "filter": "gives nothing while an optional is empty", "why": "an empty optional source formats a garbage time"},
@@ -557,7 +557,7 @@
  {"file": "libraries/net/http/include/vtr/http/detail/field_rules.hpp", "from": "    out = *value;", "to": "    (void)out;", "test": "http_client_test", "filter": "request bodies copied, chunked, owned and borrowed reach the server", "why": "a parsed Content-Length is the body's length"},
  {"file": "libraries/net/http/include/vtr/http/detail/request_head.hpp", "from": "    put(std::string_view(digits, charconv::format_integer(p.length, digits)));", "to": "    put(std::string_view(digits, charconv::format_integer(p.length, digits) - 1));", "test": "http_client_test", "filter": "request bodies copied, chunked, owned and borrowed reach the server", "why": "a request's Content-Length is written whole"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "put(std::string_view(d, charconv::format_integer(v, d)));", "to": "put(std::string_view(d, charconv::format_integer(v / 10, d)));", "test": "http_test", "why": "a response head's status and Content-Length are written whole"},
- {"file": "libraries/net/http/include/vtr/http/server.hpp", "from": "return write({d, charconv::format_integer(v, d)});", "to": "return write({d, charconv::format_integer(v / 10, d)});", "test": "http_test", "why": "write_number appends every digit"},
+ {"file": "libraries/net/http/include/vtr/http/handler.hpp", "from": "return write({d, charconv::format_integer(v, d)});", "to": "return write({d, charconv::format_integer(v / 10, d)});", "test": "http_test", "why": "write_number appends every digit"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    ds.stream = b.pulled.stream;", "to": "    ds.stream = nullptr;", "test": "http_pulled_test", "filter": "reads a body many times the connection buffer", "why": "a pulling handler's request has no stream to pull its body through"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    b.pulled.stream = head.body == framing::none ? nullptr : &source;", "to": "    b.pulled.stream = &source;", "test": "http_pulled_test", "filter": "request without a body has no stream", "why": "a request without a body offers a stream anyway"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "        if (body.status_ != 0) {", "to": "        if (false) {", "test": "http_pulled_test", "filter": "chunked body over max_body is answered 413", "why": "a body that failed with a status is not answered by it"},

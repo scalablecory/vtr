@@ -19,9 +19,12 @@
 #include <vtr/tls/client.hpp>
 #include <vtr/tls_stream/stream.hpp>
 
+#include "read_all.hpp"
+
 namespace hello_tls {
 
 using namespace vtr;
+using hello_twin::read_all;
 using net::testing::addr;
 
 // What the client saw: the status code (0: no response), the head, the body, and for
@@ -52,18 +55,6 @@ inline vtr::lease request_of(buffer_pool& pool, const std::string& path) {
   std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
               request.size());
   return req;
-}
-
-// Reads `s` to its end into `text`.
-template <class Stream>
-task<void> read_all(Stream& s, buffer_pool& pool, std::string* text) {
-  for (;;) {
-    auto c = co_await s.read(pool.try_acquire(), {});
-    if (!c.status || *c.status == 0)
-      co_return;
-    const auto b = c.buffer.bytes();
-    text->append(reinterpret_cast<const char*>(b.data()), b.size());
-  }
 }
 
 // GET `path` over plain HTTP on port 80.

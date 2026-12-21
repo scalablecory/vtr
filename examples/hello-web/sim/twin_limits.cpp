@@ -22,6 +22,7 @@
 #include <vtr/web_host/limits_report.hpp>
 
 #include "ipv6_link.hpp"
+#include "read_all.hpp"
 
 using namespace vtr;
 using namespace vtr::time;
@@ -49,15 +50,7 @@ task<void> slow_get(net::stack& client, exec::executor& ex, buffer_pool& pool, d
       co_return;
   }
   std::string text;
-  vtr::lease in = pool.try_acquire();
-  for (;;) {
-    auto c = co_await s->read(std::move(in), {});
-    in = std::move(c.buffer);
-    if (!c.status || *c.status == 0)
-      break;
-    text.append(reinterpret_cast<const char*>(in.bytes().data()), in.size());
-    in.clear();
-  }
+  co_await hello_twin::read_all(*s, pool, &text);
   if (text.starts_with("HTTP/1.1 "))
     *code = std::stoi(text.substr(9, 3));
   if (*code == 503 && text.find("\r\nRetry-After: 1\r\n") == std::string::npos)

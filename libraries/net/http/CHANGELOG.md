@@ -17,6 +17,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   - A handler's own leases can starve its write.
 - Changed: `server_config` and `server_stats` are in `vtr/http/server_config.hpp`, which
   `server.hpp` includes.
+- Changed: `request`, `response`, `body_stream`, `retained`, `retention_budget` and the
+  handler concepts are in `vtr/http/handler.hpp`, which `server.hpp` includes; nothing
+  else about them changed.
 - Changed: `examples/hello_exchange.cpp` waits for its buffers, over a selected receive
   ring (`examples/source_exchange_listener.hpp`).
 

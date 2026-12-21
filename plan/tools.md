@@ -304,7 +304,11 @@ spaces). Ticked items stay as the record.
 - [ ] From the Tidy reporting self-review (2026-12-19), repeated after upkeep's
   unsupported help probes: make `tools/ci/run.py --help` print usage without starting
   stages, and reject unsupported options before choosing a default tier. Prove both
-  with fixtures that detect stage execution. Review the filename-oriented
+  with fixtures that detect stage execution. Seen again (2026-12-21): `--help` ran the
+  full outer tier for 1201 s, because `main` reads a first argument that starts with `-`
+  as `outer`; an option after a tier (`tools/ci.sh outer --help`) is ignored the same
+  way. `tools/ci.sh --help` alone prints usage; the tiers and `status` it passes to
+  `run.py` need the same refusal. Review the filename-oriented
   `source_lint.py` and `size_check.py` help behavior too; today an unsupported help
   flag is counted as a filename rather than explaining usage.
 

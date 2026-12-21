@@ -347,6 +347,7 @@ under a ticked item. Worktrees: listed / branches merged into main of all branch
 | 2026-12-19 | ccba82bd | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 32% | 0 | 0 failures, 3 of 106 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 10 listed, all merged, 0 with worktrees; 0 disagreements | 10 / 4 of 8 at base |
 | 2026-12-21 | 3040b62d | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 31% | 0 | 0 failures, 3 of 107 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 11 listed, 1 active, 0 with worktrees per tool; 0 document disagreements | 23 / 6 of 20 at base |
 | 2026-12-21 | f2e23806 | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 31% | 0 | 0 failures, 1 of 109 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 11 listed, 1 active, 0 with worktrees per tool; 0 document disagreements | 30 / 10 of 25 after scratch commit |
+| 2026-12-21 | 7082d60a | 0 / 11+17 | 0 / 294, 291, 726, 62 | 59%, 53%, 31% | 0 | 0 failures, 1 of 111 proposed | 0; 1423 / 30 / 12 / 2 / 24 | 82, 77, 47, 30, 3 | 22 matching lines; 1 unticked gap under a ticked ancestor (13h C1/C2) | 11 listed, 1 active, 0 with worktrees per tool; 0 document disagreements | 37 / 16 of 31 after scratch commit |
 
 ### 2026-12-19 pass notes and carry
 
@@ -800,3 +801,49 @@ ratchet, shared index, phase or lead-owned generated file required correction.
 All unrelated trees, branches, artifacts and session stores were preserved.
 Tests, QEMU and mutations for the change: none, text only. Final metadata checks
 are retained in final-docs.log under the same prefix.
+
+### 2026-12-21 pass after the HTTP source-bindings batch
+
+Fresh worker at 7082d60a; the previous pass scanned f2e23806. Times are local (-08:00):
+task entry 10:28:31, checking began 10:28:45, the last scan ended 10:31:23 (158 s, the
+linux-gcc configure included). `ci.sh deps` exit 0 in 106.5 s, release 9.5 s, compliance
+1.9 s after the configure, coverage 1.4 s.
+
+Against the previous pass:
+
+- Unchanged: size, lint, dependency, compliance, release, gap and ad-hoc counts. The 62
+  other ratcheted files are still header-comment 1, header-bodies 20, out-name 22,
+  heavy-include 2, value-call 8, await-operand 9. Compliance's other rows: n/a 109, not
+  done 14, not offered 57.
+- Coverage: types 1631/2726, functions 2477/4634, one-line 1103/3459 (was 1620/2717,
+  2458/4599, 1097/3435); the percentages are the same.
+- Decisions: 111 records, two more, both `auto-accepted`; 0082 is still the one
+  `proposed`.
+- Tests: 1159 ctest names on linux-gcc and linux-clang, 11 more; source checks read 2065
+  files, 20 more. 1243 tool tests, the same.
+- Worktrees 37, seven more, one prunable; local branches 31, six more, with 16 merged
+  (`main` itself counted). None was deleted: that needs the owner (13h's E4).
+
+Outer tier, from the lead's read-only snapshot at 7082d60a taken 10:28:21: format,
+linux-gcc and linux-clang done; left are tidy (51 units), linux-tsan (8 units),
+linux-fma and kvm-x86_64 (builds out of date); regenerate, deps and compliance run
+every time.
+
+Fixed, in commits of their own:
+
+- The hello-web twins' read-to-end loop is one helper,
+  `examples/hello-web/sim/read_all.hpp`, for the eight copies that cleared the lease and
+  `tls_client.hpp`'s over fresh leases. Left: `events_twin_test.cpp`'s
+  `upstream_connection` (reads to the blank line, then reuses the lease) and `read_until`
+  (reads to a marker) stop on content, not at the end; `memory_test.cpp`'s `exchange`
+  counts pool allocations, which a helper's frame would join.
+- `vtr/http/server.hpp` went from 998 lines to 638: what a handler sees moved to
+  `vtr/http/handler.hpp`. Four programs keep their sized symbols, frames and section
+  sizes on both compilers; Clang's allocated bytes are identical but for the build id,
+  GCC emits the same functions in another order.
+- `retained`'s comment said the request's head was in the detached buffer; it is in the
+  request's arena.
+
+Not fixed: `vtr/tls/connection.hpp` is at 1,000 of its 1,000 lines (13h's D11 and D15
+have it). `tools/ci/run.py --help` was already an item in `plan/tools.md`; it gained the
+evidence. No outer or last-line run, QEMU, benchmark or mutation run.
