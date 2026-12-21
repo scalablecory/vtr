@@ -233,6 +233,7 @@ TEST_CASE("uring selected ring: destroying a queued observer unposts before sour
 }
 
 TEST_CASE("uring selected ring: capacity preserves custom native waiters until publication") {
+  alarm(5); // bounds a broken capacity snapshot that repeatedly relinks this waiter
   uring::sized_ring<> ring;
   REQUIRE(ring.init());
   queue_policy queue;
@@ -258,6 +259,7 @@ TEST_CASE("uring selected ring: capacity preserves custom native waiters until p
   queue.run();
   CHECK_EQ(waiter.calls, 1u);
   CHECK(!waiter.linked());
+  alarm(0);
 }
 
 TEST_CASE("uring selected exchange: unrelated native events never retry an empty source") {
@@ -498,9 +500,13 @@ TEST_CASE(
           testing::exit_child(1);
         const auto failures = pool.stats().acquire_failures;
         const auto sqes = ring.stats().sqes;
+        const auto exhausted = ring.table().stats().exhausted;
+        const auto attempted = ring.table().stats().submitted;
         for (unsigned step = 0; step != 8; ++step)
           (void)binding.poll();
-        if (done || pool.stats().acquire_failures != failures || ring.stats().sqes != sqes)
+        if (done || pool.stats().acquire_failures != failures || ring.stats().sqes != sqes ||
+            ring.table().stats().exhausted != exhausted ||
+            ring.table().stats().submitted != attempted)
           testing::exit_child(1);
         ring.set_enter_hook(nullptr, nullptr);
         pump(ring, queue, [&] {

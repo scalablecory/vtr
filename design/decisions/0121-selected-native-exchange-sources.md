@@ -81,7 +81,9 @@ Actual fixed/paged endpoint matrices pass GCC, Clang and ASan;
 strict default constructing consumer captures have zero allocated/symbol delta on both
 compilers. Fourteen new focused mutations and one existing bounded publication oracle
 are current compiled/baseline-clean kills; all three component gates pass. Selected
-binding/handle state and observer frames have positive costs. Production source roots
-and automatic native-capacity recovery wiring remain open as specified above.
+binding/handle state and observer frames have positive costs. Production HTTP/application
+source roots remain open. Selected native capacity observation is supplied by the
+binding's blocking-source composition above; continuation evidence is in
+[native capacity progress](../../plan/adhoc/m5-native-capacity-cost.md).
 See the [inventory](../../plan/adhoc/m5-exchange-source-inventory.md) and
 [implementation report](../../plan/adhoc/m5-exchange-source-cost.md) for the evidence.
