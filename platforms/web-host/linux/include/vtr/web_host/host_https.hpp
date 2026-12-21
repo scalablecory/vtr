@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdio>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -33,23 +34,58 @@ inline web_host::self_signed& self_signed_identity(const char* label) noexcept {
   return identity;
 }
 
+// The web::https option's type `Https` with web::buffer_waits's `Waits` in the same set, as
+// secure_server's first argument.
+template <class Https, class Waits>
+struct waiting_https;
+// The option types secure_server's first argument names: web::https's alone,
+template <class Https>
+struct https_parts {
+  using option_type = Https;
+  using waits_type = void;
+};
+// or web::buffer_waits's too.
+template <class Https, class Waits>
+struct https_parts<waiting_https<Https, Waits>> {
+  using option_type = Https;
+  using waits_type = Waits;
+};
+// With web::buffer_waits: the option, which outlives the server, and the buffers, made when
+// it starts to serve.
+template <class Waits>
+struct waiting_state {
+  const Waits* option = nullptr;
+  std::optional<typename Waits::buffers_type> buffers;
+};
+template <>
+struct waiting_state<void> {};
+
 // HTTP and HTTPS: the second listener (dual-stack with web::ipv6: `V6`), then both accept
 // loops with the signal watcher; the handshakes reported to `Reports`. `Versions` are the
 // HTTP versions over TLS (web_host::tls_versions). `Https` is the option's type: given
-// credentials (https<tls_credentials>) nothing of the self-signed identity is compiled.
+// credentials (https<tls_credentials>) nothing of the self-signed identity is compiled; or
+// waiting_https, with web::buffer_waits beside it.
 template <class Https, class Reports, class Versions, bool V6>
 class secure_server {
-public:
-  static constexpr bool self_signed = Https::self_signed;
-  using server_type =
-      web_host::https_server<listener_type<V6>, alloc::default_pool, Reports, Versions>;
+  using option_type = typename https_parts<Https>::option_type;
+  using waits_type = typename https_parts<Https>::waits_type; // void without the option
+  static constexpr bool waits = !std::is_void_v<waits_type>;
 
-  // The https option (its credentials) and the mdns one, if any, must outlive the server;
-  // the others are the run's.
+public:
+  static constexpr bool self_signed = option_type::self_signed;
+  using server_type =
+      web_host::https_server<web_host::carried_listener<waits_type, listener_type<V6>>,
+                             alloc::default_pool, Reports, Versions>;
+
+  // The https option (its credentials), the mdns and the buffer_waits one, if any, must
+  // outlive the server; the others are the run's.
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
-      : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)),
-        connections_(web_host::connection_limit_of(options)) {}
+      : secure_(&std::get<const option_type&>(options)), label_(mdns_label(options)),
+        connections_(web_host::connection_limit_of(options)) {
+    if constexpr (waits)
+      waiting_.option = &std::get<const waits_type&>(options);
+  }
 
   // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails, the
   // key is not the leaf's, or with web::mdns given credentials whose leaf does not cover
@@ -114,20 +150,28 @@ public:
   template <class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, listener_type<V6>& listener,
                         Router& router, alloc::arena_memory& memory, io::cancel_source& stop) {
-    const http::server_config cfg = web_host::server_config();
     ex.spawn(watch_signals(ring, stop));
-    co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats_,
-                            stop.token(), vtr::default_frames, memory);
+    if constexpr (waits) {
+      auto& buffers = waiting_.buffers.emplace(ex, conn_pool.buffer_size(), resp_pool.buffer_size(),
+                                               waiting_.option->connection_pages,
+                                               waiting_.option->response_pages);
+      co_await buffers.serve(*server_, std::move(listener), std::move(*listener_), router, cfg_,
+                             stats_, stop.token(), vtr::default_frames, memory);
+    } else {
+      co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg_,
+                              stats_, stop.token(), vtr::default_frames, memory);
+    }
     // With HTTP/2, the connections it served, the most connection buffers one of them
     // held at once, and the most the shared pool had leased at once (it grows as used: no
     // total to give).
     if constexpr (!std::is_same_v<Versions, web_host::h1_only>) {
       std::printf("h2 connections: %llu\n",
                   static_cast<unsigned long long>(server_->versions().stats.connections));
-      std::printf("h2 buffers: at most %llu per connection, %llu leased from the pool\n",
-                  static_cast<unsigned long long>(server_->versions().stats.buffers_peak),
-                  static_cast<unsigned long long>(conn_pool.stats().high_water_live /
-                                                  conn_pool.buffer_size()));
+      const buffer_pool& pool = shared_pool();
+      std::printf(
+          "h2 buffers: at most %llu per connection, %llu leased from the pool\n",
+          static_cast<unsigned long long>(server_->versions().stats.buffers_peak),
+          static_cast<unsigned long long>(pool.stats().high_water_live / pool.buffer_size()));
       std::fflush(stdout);
     }
   }
@@ -137,6 +181,13 @@ public:
   [[nodiscard]] const web_host::https_stats& tls_stats() const noexcept { return server_->stats(); }
 
 private:
+  // The connection buffers served from (after serve began).
+  const buffer_pool& shared_pool() noexcept {
+    if constexpr (waits)
+      return waiting_.buffers->conn_pool();
+    else
+      return conn_pool;
+  }
   // web::mdns's label among `options`, or nullptr when the set has none.
   template <class... Options>
   static const char* mdns_label(std::tuple<const Options&...> options) noexcept {
@@ -181,7 +232,7 @@ private:
   }
 
   struct no_identity {};
-  const Https* secure_;
+  const option_type* secure_;
   const char* label_;    // web::mdns's label, which the certificate covers; nullptr: none
   unsigned connections_; // served at once over both ports (web::connection_limit)
   std::optional<listener_type<V6>> listener_; // the HTTPS port's, from open
@@ -189,14 +240,20 @@ private:
   [[no_unique_address]] std::conditional_t<self_signed, web_host::self_signed*, no_identity>
       identity_{};
   server_type* server_ = nullptr;
+  // Read by connections that outlive serve (run_with drains them after it).
+  const web_host::server_config_for<waits_type> cfg_ =
+      web_host::settings_for<waits_type>(web_host::server_config());
   http::server_stats stats_{}; // both ports' requests, while serve runs
+  [[no_unique_address]] waiting_state<waits_type> waiting_{};
 };
 
-// web::https: the secure server, with HTTP/2 when the set has web::h2.
-template <class Https, bool H2, class Reports, bool V6>
+// web::https: the secure server, with HTTP/2 when the set has web::h2, waiting for its
+// buffers with web::buffer_waits (`Waits`).
+template <class Https, bool H2, class Reports, bool V6, class Waits>
   requires web_host::https_option<Https>
-struct server_for<Https, H2, Reports, V6> {
-  using type = secure_server<Https, Reports, typename web_host::tls_versions<H2>::type, V6>;
+struct server_for<Https, H2, Reports, V6, Waits> {
+  using option_type = std::conditional_t<std::is_void_v<Waits>, Https, waiting_https<Https, Waits>>;
+  using type = secure_server<option_type, Reports, typename web_host::tls_versions<H2>::type, V6>;
 };
 
 } // namespace linux_host

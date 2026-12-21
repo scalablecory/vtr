@@ -3,7 +3,7 @@
 - Status: auto-accepted (decided by Claude under the active M5 delegation)
 - Date: 2026-12-21
 - Phase: 11b
-- Governs: `libraries/net/http/`, `plan/phase-11b-io-model.md`,
+- Governs: `libraries/net/http/`, `platforms/web-host/`, `plan/phase-11b-io-model.md`,
   `plan/adhoc/m5-http-source-cost.md`
 
 ## Context

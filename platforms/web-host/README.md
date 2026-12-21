@@ -79,6 +79,7 @@ options from the state.
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
+| `web::buffer_waits{}` | `<vtr/web/buffer_waits.hpp>` | an HTTP/1.1 connection, over HTTP or HTTPS, waits for its buffers when memory is out instead of a 503 or a close at once (decision 0123, below) | all |
 
 ```cpp
 return web::run<api>(store{}, web::mdns("vtr"));
@@ -210,6 +211,29 @@ Where it is set:
   plain server) and `hello_web_events_linux` (the HTTPS budget) hold a limit's connections
   and see the next answered 503.
 - The twin: `environment::connections` replaces the application's.
+
+### Waiting for buffers
+
+`web::buffer_waits{}` (decision 0123) gives the host's request and response pools a
+release signal and the server their sources (http's `sources.hpp`), so an HTTP/1.1
+connection whose pool has no page left waits for a buffer. It is off by default: it costs
+an image code and each connection a larger frame, and a client waits where it would have
+been refused at once.
+
+- The wait for a request buffer shares `idle_timeout` with the first byte; a response's
+  shares `write_timeout` with its handler and its sends. A wait that runs out closes the
+  connection without a response and counts in `timeouts`, not `no_buffer`; a kernel's
+  client can see a reset, as its request was never read. The connection holds its place
+  under the connection limit meanwhile.
+- `write_timeout` is `body_timeout` plus the one the host would have, so a stalled upload
+  still gets its 408. An application's own is kept, and panics at start when it is not
+  longer than `body_timeout`.
+- A request or response buffer given back wakes the waiting connections in turn. Pages
+  given back by anything else do not (Known hazards).
+- An HTTP/2 connection keeps its own behaviour and timeouts, trying again every
+  `accept_backoff`. `web::test_services` keeps the host's ordinary pool.
+- `web::buffer_waits{pages, pages}` takes the two pools' slabs from other page sources
+  than the system's: a budget for each.
 
 ### HTTPS
 
@@ -445,6 +469,15 @@ an image on this host for a file that calls `run_services` itself.
   with `web::live_log`.
 - `{linux,sim,uefi}/include/vtr/web_host/host_live_log.hpp`: each host's part for
   `web::live_log` (none on Linux; an empty part on the twin and UEFI).
+- `common/include/vtr/web/buffer_waits.hpp`: what an application includes for
+  `web::buffer_waits`.
+- `common/include/vtr/web_host/buffer_waits_option.hpp`: `web::buffer_waits`.
+- `common/include/vtr/web_host/waiting_buffers.hpp`: `waiting_buffers`, the two pools,
+  their release signal and sources, and how a listener carries them.
+- `common/include/vtr/web_host/waiting_config.hpp`: `waiting_config`, the server's
+  settings with waiting and HTTP/2's without; `server_config_for`, `settings_for`.
+- `{linux,sim,uefi}/include/vtr/web_host/host_buffer_waits.hpp`: each host's part for
+  `web::buffer_waits`.
 - `common/include/vtr/web_host/hook_signal.hpp`: `hook_signal`, a part's wait that a host
   hook ends, with no timer firing.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,
@@ -537,6 +570,10 @@ the image's life.
 
 ## Known hazards
 
+- With `web::buffer_waits`, pages that TCP buffers, request arenas, coroutine frames, TLS
+  slots or the platform give back wake no waiting connection: with no request or response
+  buffer outstanding it can wait to its deadline although memory is there, and is then
+  closed (decision 0123 item 5).
 - The UEFI host's NICs are virtio-net, the 82574L and the 82576; `web::run` builds on
   virtio-net only (a route-table application cannot name an Intel NIC yet), and the GEM
   kernel image is not on a host.
@@ -611,6 +648,11 @@ the image's life.
   of 4 (`sim/twin_limits.cpp`) a fourth plain connection answered 503 and the held ones
   served, the limit's arithmetic and the boot report's. `hello_web_qemu` checks the
   image's limits line (the default limit, its worst case the sum of its parts).
+- `web::buffer_waits`: `hello_web_waits_twin`, `_linux` and `_qemu` and their
+  `hello_web_waits_plain` forms without HTTPS (`examples/hello-web/README.md`): recovery
+  and expiry on each host, the stalled upload's 408, HTTPS and HTTP/2 beside it.
+  `hello_web_footprint_waits_unused` and `hello_minimal_footprint_no_buffer_waits` forbid
+  its code in a program without it.
 - `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP, DNS, RAs and
   stateless DHCPv6) and chronyd named pool.ntp.org on both families, the routes, `/now`
   and `/ntp` (the source over IPv6), the holdover, the boot time, vtr.local's A and AAAA

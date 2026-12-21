@@ -40,7 +40,11 @@ app_host::app_host(network& n, std::uint64_t seed)
   net::attach_device(*st, nic);
   st->enable_reassembly(reasm_pool);
   st->use_segmentation(tso_pool);
+#ifdef VTR_WEB_APP_SIM_WAITS
+  listener.emplace(buffers.carry(*net::legacy::tcp_listen(*st, 80)));
+#else
   listener.emplace(*net::legacy::tcp_listen(*st, 80));
+#endif
   mdns.emplace(st->udp_bind(mdns::port));
   dhcp_sock.emplace(st->udp_bind(dhcp::client_port));
   st->join_group(mdns::group);
@@ -101,9 +105,17 @@ buffer_pool* app_host::pool(resource r) noexcept {
 }
 
 void app_host::refuse_growth(const buffer_pool* p, bool refuse) noexcept {
-  refuse_growth_of({&conn_pool, &resp_pool, &mdns_pool, &dhcp_pool, &tx_pool, &nic_rx_pool,
-                    &rx_pool, &reasm_pool, &tso_pool},
-                   p, refuse);
+#ifdef VTR_WEB_APP_SIM_WAITS
+  if (p == &conn_pool)
+    conn_pages.refuse = refuse;
+  if (p == &resp_pool)
+    resp_pages.refuse = refuse;
+#else
+  refuse_growth_of({&conn_pool, &resp_pool}, p, refuse);
+#endif
+  refuse_growth_of(
+      {&mdns_pool, &dhcp_pool, &tx_pool, &nic_rx_pool, &rx_pool, &reasm_pool, &tso_pool}, p,
+      refuse);
 }
 
 namespace {

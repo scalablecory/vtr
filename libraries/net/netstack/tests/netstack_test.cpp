@@ -509,6 +509,96 @@ TEST_CASE("netstack: queued direct delivery survives cancellation and local clos
     left.close();
   }
 }
+
+namespace {
+void send_flushed(stream_fixture& f, net::tcp_stream& from, std::string_view text) {
+  auto message = f.buffer();
+  const auto size = static_cast<std::uint32_t>(text.size());
+  std::memcpy(message.append(size).data(), text.data(), size);
+  auto sending = from.write(std::move(message), {}, io::write_option::flush);
+  REQUIRE(sending.await_ready());
+  auto sent = sending.await_resume();
+  REQUIRE(sent.status.has_value());
+  CHECK_EQ(*sent.status, text.size());
+}
+// Delivers frames without polling either stack, so a woken reader stays queued, until
+// `count()` is `want`.
+template <class Count>
+void deliver_until(stream_fixture& f, std::size_t want, Count count) {
+  for (unsigned step = 0; step < 64 && count() != want; ++step) {
+    f.n.ex.run_ready(64);
+    f.n.w.poll();
+    if (f.n.w.pending_events() > 0)
+      f.n.w.wait(f.n.w.next_event());
+  }
+  CHECK_EQ(count(), want);
+}
+// A read of `right` given "hello" straight into its lease, then " world" in the receive ring
+// before it resumes. `room` is the lease's spare bytes; `end` runs just before the resume.
+template <class End>
+void resume_after_both(stream_fixture& f, net::tcp_stream& left, net::tcp_stream& right,
+                       std::uint32_t room, std::string_view want, End end) {
+  auto buffer = f.buffer();
+  const auto before = static_cast<std::uint32_t>(buffer.tailroom()) - room;
+  buffer.append(before);
+  auto receiving = right.read(std::move(buffer));
+  REQUIRE(!receiving.await_ready());
+  REQUIRE(receiving.await_suspend(std::noop_coroutine()));
+  auto& receiver = f.n.hosts[1]->net;
+  const auto direct = receiver.stats().tcp_direct_bytes;
+  send_flushed(f, left, "hello");
+  deliver_until(f, 5, [&] { return receiver.stats().tcp_direct_bytes - direct; });
+  send_flushed(f, left, " world");
+  deliver_until(f, 6, [&] { return receiver.connection_for(right)->readable_bytes(); });
+  CHECK_EQ(receiver.stats().tcp_direct_bytes - direct, 5u);
+  end();
+  auto received = receiving.await_resume();
+  REQUIRE(received.status.has_value());
+  CHECK_EQ(*received.status, want.size());
+  REQUIRE(received.buffer.size() == before + want.size());
+  CHECK(std::memcmp(received.buffer.bytes().data() + before, want.data(), want.size()) == 0);
+  receiver.poll(); // the queued noop continuation goes before its operation storage does
+}
+} // namespace
+
+TEST_CASE("netstack: one read takes the bytes in its lease and those in the receive ring") {
+  stream_fixture f;
+  net::tcp_stream left, right;
+  REQUIRE(f.run(connect_for_close(f, left, right)));
+  const auto free = f.buffers_free();
+  resume_after_both(f, left, right, 1024, "hello world", [] {});
+  CHECK_EQ(f.n.hosts[1]->net.connection_for(right)->readable_bytes(), 0u);
+  CHECK_EQ(f.buffers_free(), free);
+}
+TEST_CASE("netstack: a read filled from its lease and the ring leaves the rest in the ring") {
+  stream_fixture f;
+  net::tcp_stream left, right;
+  REQUIRE(f.run(connect_for_close(f, left, right)));
+  resume_after_both(f, left, right, 8, "hello wo", [] {});
+  auto rest = right.read(f.buffer());
+  REQUIRE(rest.await_ready());
+  auto received = rest.await_resume();
+  REQUIRE(received.status.has_value());
+  REQUIRE(*received.status == 3u);
+  CHECK(std::memcmp(received.buffer.bytes().data(), "rld", 3) == 0);
+}
+TEST_CASE("netstack: a read detached before it resumes keeps its lease's bytes, not the ring's") {
+  for (bool abortive : {false, true}) {
+    stream_fixture f;
+    net::tcp_stream left, right;
+    REQUIRE(f.run(connect_for_close(f, left, right)));
+    const auto free = f.buffers_free();
+    resume_after_both(f, left, right, 1024, "hello", [&] {
+      if (abortive)
+        right.abort();
+      else
+        right.close();
+    });
+    CHECK_EQ(f.buffers_free(), free);
+    // Closing with bytes unread resets the peer, as an abort does.
+    CHECK_EQ(f.n.hosts[1]->net.stats().tcp_aborted, 1u);
+  }
+}
 TEST_CASE("netstack: TCP stream contract: a read into a full lease and a write after shutdown "
           "throw") {
   CHECK(tcp_case("misuse_throws"));

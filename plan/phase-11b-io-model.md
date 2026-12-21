@@ -279,17 +279,39 @@ stands (the owner, 2026-12-17).
         comment in `connection::finish` says nothing is held there. The same end is
         possible, by reading, when the next request's head finds the arena's memory gone
         and the response pool is empty: `send_error` then has no buffer and sends nothing.
-      - [ ] Bind sources in the web application, its hosts and the images, which still
-        refuse at once. Nothing runs the waiting server on a no-OS target yet (it is
-        compiled for them), and its throughput is not measured.
-      - [ ] A frame budget for the waiting connection over `http_sources_test`, beside
-        `http_frames` and `http_frames_awaited`, before the web application selects
-        sources: a gate passed alike with 13,296 and 9,416 bytes in `http_hello_exchange`.
-      - [ ] A native TCP read whose bytes went straight into the lease returns only those,
-        leaving bytes that reached the receive ring before it resumed to another read;
-        before the native close corrections (7bf97f56) one read took both. Allowed by the
-        contract, but an extra read and window update per response: measure it, and take
-        both in `read_awaiter::await_resume` while the connection is still attached.
+      - [x] An application asks its web host to wait for HTTP buffers: `web::buffer_waits`,
+        off by default, on the Linux, UEFI and simulated hosts, for HTTP/1.1 over TCP and
+        TLS (decision 0123). `web_app_linux` and `web_app_linux_tls` select it. Recovery
+        for both pools, a request's wait run out and the stalled upload's 408 pass in the
+        twin, on Linux and in a UEFI image under QEMU. An image without the option is
+        unchanged. [Costs and tests](adhoc/m5-app-source-cost.md).
+        - [ ] The web application over TAP, its kernel GEM image, its Raspberry Pi boards
+          and its UEFI images do not select waiting. Each would pay the code and the
+          larger connection frames for a condition they answer with a 503 today, and only
+          a buffer given back would wake it (the next item).
+        - [ ] The page heap announces nothing, so pages given back by the TCP buffers, the
+          `tx`, `rx`, `reasm` and `dhcp` pools, the request arenas, coroutine frames, TLS
+          slots or the platform wake no waiting connection: with no request or response
+          buffer outstanding it waits to its deadline although memory is there. A release
+          hook on the page heap must cost a program without waiting nothing.
+        - [ ] A response's wait that runs out is tested in the twin alone (hello-web's and
+          the web application's). FIFO waiting and the 30 s request deadlines keep real
+          clients from holding every response buffer for the 60 s it takes.
+        - [ ] `response_stream::finish` awaits `wait_response` in three places, 1,256 bytes
+          of frame each with Clang. One shared await would save about 2,500 bytes of each
+          waiting connection's frame: an estimate, not built.
+        - [ ] The waiting server's throughput is not measured against the ordinary one's.
+      - [x] A frame budget for the waiting connection: `http_frames_sources` over
+        `http_sources_test` (`tests/frames_sources.json`), beside `http_frames` and
+        `http_frames_awaited`, on linux-gcc and linux-clang. The test's own handlers and
+        sources are left out of its numbers, so a program that selects sources still
+        checks its whole connection frame.
+      - [x] A native TCP read whose bytes went straight into the lease also takes those that
+        reached the receive ring before it resumed, up to the lease's room
+        (`read_awaiter::await_resume`, which IPv6 streams share). A read detached by a close or
+        an abort still returns its lease's bytes alone.
+        - [ ] What that saves is not measured: the reads and window updates per response,
+          and bulk receive, before and after.
     - [ ] Design and implement independent mutable receive parts across required sources,
       preserving strict zero inactive cost for plain leases. Reject only the tested
       representation; immutable local_slice and borrowed WRITE spans do not satisfy it.

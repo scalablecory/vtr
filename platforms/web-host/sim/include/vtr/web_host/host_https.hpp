@@ -35,8 +35,9 @@ public:
   using reports_type = reports_of<Context>;
   using listener_type = typename Context::listener_type; // both families with web::ipv6
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
-  using server_type =
-      web_host::https_server<listener_type, alloc::default_pool, reports_type, versions_type>;
+  using server_type = web_host::https_server<
+      web_host::carried_listener<typename Context::waits_type, listener_type>, alloc::default_pool,
+      reports_type, versions_type>;
 
   // The option's credentials must outlive the environment.
   explicit option_part(const Context& context)
@@ -54,8 +55,10 @@ public:
     server_.limit_connections(context.connections);
     context.env.https = &server_.stats();
     context.env.https_budget = &server_.budget();
-    if constexpr (Context::template has<web::h2>)
+    if constexpr (Context::template has<web::h2>) {
       context.env.h2 = &server_.versions().stats;
+      context.env.h2_config = &server_.versions().cfg;
+    }
     context.env.identity = identity();
   }
   option_part(const option_part&) = delete;
@@ -87,6 +90,14 @@ public:
     co_await server_.serve(plain, *listener_, *env_->ex, *env_->ex, conn_pool, resp_pool, router,
                            cfg, stats, env_->stop, vtr::default_frames, memory);
     listener_.reset(); // closed while the stack is there: the environment goes after it
+  }
+  // The same with web::buffer_waits: from `buffers` (its part's), under the waiting settings.
+  template <class Buffers, class Router>
+  vtr::task<void> serve_waiting(listener_type plain, Buffers& buffers, Router& router,
+                                const web_host::waiting_config& cfg, http::server_stats& stats,
+                                alloc::arena_memory& memory) {
+    return buffers.serve(server_, std::move(plain), std::move(*listener_), router, cfg, stats,
+                         env_->stop, vtr::default_frames, memory);
   }
 
   // The TLS server, for its counters.

@@ -126,8 +126,15 @@ struct app_host {
   // Pools first: the driver, the stack and the sockets declared below hold their leases
   // until they are destroyed, so the pools must outlive them. They grow as the image's do
   // (paged_buffer_pool, decision 0113 item 7), with the image's buffer sizes.
+#ifdef VTR_WEB_APP_SIM_WAITS
+  twin_pages conn_pages{&pages}, resp_pages{&pages};
+  http_buffers buffers{own_ex, 16384, 4096, conn_pages, resp_pages}; // keeps own_ex's address
+  buffer_pool& conn_pool = buffers.conn_pool();
+  buffer_pool& resp_pool = buffers.resp_pool();
+#else
   twin_pool conn_pool{16384, {&pages}};
   twin_pool resp_pool{4096, {&pages}};
+#endif
   twin_pool mdns_pool{2048, {&pages}};
   twin_pool dhcp_pool{2048, {&pages}};
   twin_pool tx_pool{2048, {&pages}};
@@ -152,7 +159,7 @@ struct app_host {
   nic_type nic;
   net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, {&pages}};
   std::optional<native_stack> st;
-  std::optional<net::legacy::tcp_listener> listener;
+  std::optional<http_listener_type> listener;
   std::optional<net::legacy::udp_socket> mdns, dhcp_sock;
   std::optional<notifying_dhcp_host> adapter;
   std::optional<dhcp_client> dhcp;
