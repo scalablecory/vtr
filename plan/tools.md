@@ -1908,6 +1908,12 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
+- [ ] From the 11b held-response self-review (2026-12-21):
+      - [ ] `check.py list --footprint NAME`: the footprint tests that measure a
+            component, generated ones (`vtr_library(FOOTPRINT ...)`) included, and
+            whether each has a byte budget or only require/forbid lists.
+      - [ ] `frames.py list` applies a budget's `exclude`, so test handlers do not look
+            like server growth.
 - [ ] From the 11b app buffer waits self-review (2026-12-21):
       - [ ] `footprint.py same`: many images against one base in one call, keeping the
             base binaries for disassembly.

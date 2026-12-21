@@ -100,6 +100,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   includes runs `tools/footprint/footprint.py diff --symbols` at its first build, before
   tests or mutation entries: on a program that does not opt in (strict pay-for-use means
   zero there; a design that cannot reach zero is the wrong design) and on one that does.
+  Run `tools/readme_image.py measure --build --check` with that first diff, so a changed
+  image size lands in the same commit.
   It is due even when the change is a speed-up measured with `insn.py`. Measure an image
   that links the changed code (`nm` it first): a +0 on one that does not proves nothing.
   For shared state, also inspect an unaffected consumer that still constructs the
