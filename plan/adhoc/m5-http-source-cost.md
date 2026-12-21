@@ -20,6 +20,9 @@ diff`). The sources of these programs are byte-identical in the two trees.
 | `http_mixed_test` | identical | identical |
 | `http_pulled_test` | see below | identical |
 
+`http_test` with GCC also numbers four local constants differently (`C.2507.0` is
+`C.2514.0`, and so on), at the same sizes.
+
 Frames changed: 0 in all six on both compilers. The `http_exceptions` image (streaming and
 buffered handlers) is identical in sections and symbols on kvm-x86_64 and qemu-aarch64.
 
@@ -48,8 +51,14 @@ Coroutine frames, GCC debug build, `http_sources_test` (selected) beside `http_t
 against 304, `finish` 280 against 232, `run` 232 against 224.
 
 `http_hello_exchange`, whose root changed from the ordinary to the selected ring and
-server, text bytes: 143,406 to 172,205 with GCC (debug), 121,187 to 137,254 with Clang
-(optimized). This includes decision 0121's selected ring, not the HTTP waits alone.
+server, text bytes: 143,406 to 172,661 with GCC (debug), 121,187 to 138,838 with Clang
+(optimized). This includes decision 0121's selected ring, not the HTTP waits alone. A held
+response's own time is 456 and 1,584 of those bytes.
+
+With Clang that program's connection frame (`connection::run`, which holds the frames it
+awaits) is 9,416 bytes, 552 of them for the held response's own time. A separate coroutine
+for that send took it to 13,296, near the 16 KiB frame class, and was dropped. The web
+application's selected frame is not measured: the next unit's roots should check it.
 
 No throughput or instruction count was measured for the selected server.
 
@@ -57,7 +66,10 @@ No throughput or instruction count was measured for the selected server.
 
 All pass on linux-gcc, linux-clang and linux-asan:
 
-- `http_sources_test`, 43 cases over simulated streams;
+- `http_sources_test`, 65 cases over simulated streams, and scripted ones for the bytes
+  accepted at the deadline or the stop. The pulling and mixed kinds, the held response's
+  own time and the refusal over the connection limit are tested here only, with fixed
+  pools, not on the native stack or io_uring;
 - `http_sources_transport_test`, 7 cases: recovery with two connections, one leaving,
   then reuse and a detached body; expiry; the server's stop; each on the native stack and
   on io_uring, with fixed pools and refusing paged ones, starved of request and of response
@@ -71,13 +83,11 @@ qemu-cortex-m; the waiting server has not run on a no-OS target.
 
 ## Mutations
 
-39 new entries in `libraries/net/http/tests/mutations.json`: 34 killed, 5 survive as
-expected, none invalid. The first run killed 32 and left 4 unexpected survivors. Two of
-those needed new cases (a buffer after the stop with an awaited handler; the borrowed
-write's second buffer) and were then killed; two are early returns that change nothing a
-peer or a counter can see, now marked. The one older entry whose line changed (`web`'s
-entry 48) was updated and killed.
+52 new entries in `libraries/net/http/tests/mutations.json`: 49 killed, 3 survive as
+expected (repeated deadline checks that an earlier one makes unreachable in these tests).
+Two early returns after a wait that ended, `expect: survives` in the first round, are now
+killed: without them a 503 follows a held response whose send failed. The one older entry
+whose line changed (`web`'s entry 48) was updated and killed.
 
-Not rerun: the older entries whose file or oracle this branch changed. `tools/mutate.py
---estimate --since main` selects 464 entries in 9 specs, about 6.9 hours, the 40 above
-among them.
+Not rerun: the older entries whose file or oracle this branch changed, 464 by the first
+round's `tools/mutate.py --estimate --since main` (about 6.9 hours).
