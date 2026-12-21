@@ -58,3 +58,34 @@ Independent counted receive parts requires either a different strictly selected
 representation with universal required-source support, or an explicit delegated scope
 decision. This proposal does not implement or defer that requirement itself. No new
 performance batch is requested: canonical negative evidence suffices for rejection.
+
+## Source notification inventory
+
+Current fixed sources are buffer_pool and fixed_buffer_pool<Size,Count>; growing sources
+are paged_buffer_pool<A>, including alloc::pages and injected refusing allocators.
+Their public surface has no release subscription. Fixed release_thunk and paged
+slab-context release cannot be observed by a wrapper for leases taken directly from the
+underlying pool. A universal notifier field/check would itself add inactive cost.
+
+uring::buffer_ring already supplies buffer_waiter, wait_for_buffer, wait_for_release
+and stop_waiting. The published epoch closes the ENOBUFS/release race; recycle invokes
+one retry callback, which must not resume a coroutine inline. This tracks ring-held
+leases, not releases of arbitrary leases from the underlying source. Both current
+exchange backends expose buffer_pool&, which erases a statically selected future source
+policy. Simulation's transmit retries failed source acquisition by scheduling another
+transmit after latency; it does not wait on release. HTTP connection stores explicit
+conn_pool/resp_pool pointers and serve takes buffer_pool references.
+
+A wait-capability implementation therefore needs selected source preservation through
+composition and stream APIs, release notification reaching every supported acquisition
+path, cancellation unlinking before waiter destruction, and event-queued resumption.
+Source/pool and executor must outlive pending acquires, streams and delivered leases.
+Immediate successful acquisition may complete inline without resuming another coroutine;
+release/cancel callbacks only schedule observation. Prove release-before-registration,
+cancel-before/after-release, close and exhausted-forever without timed retry or spin.
+No new shape is selected until lead agrees this boundary.
+
+Existing local_slice uses local_count and an in-headroom shared_control without a
+separate allocation. It offers immutable retained subviews with non-atomic reference
+updates, not independent mutable ordinary leases. It does not satisfy item9's complete
+independent-part goal merely because it avoids std::shared_ptr allocation.
