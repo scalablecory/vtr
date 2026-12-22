@@ -73,9 +73,8 @@ co_await nic.start(*bus.find_offer(vtr::hyperv::network_class),
                    {.vp = vp, .out_ring_bytes = half});
 ```
 
-Untrusted input: the host's message slots and reference TSC page, fuzzed by
-`hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and
-RNDIS messages, by `hyperv_netvsc_fuzz` Footprint gate: `hyperv_footprint`
+Untrusted input: the host's message slots and reference TSC page, fuzzed by `hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and RNDIS messages, by `hyperv_netvsc_fuzz`
+Footprint gate: `hyperv_footprint`
 
 Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 
