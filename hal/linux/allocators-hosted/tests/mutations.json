@@ -22,5 +22,85 @@
   "test": "allocators_hosted_pages_test",
   "filter": "a run of several chunks is aligned, and unmapped when given back",
   "why": "a run of several chunks goes on the reuse list instead of being unmapped"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  return ::madvise(span.data(), span.size(), MADV_DONTNEED) == 0;",
+  "to": "  return ::madvise(span.data(), span.size(), MADV_NORMAL) == 0;",
+  "test": "allocators_hosted_huge_test",
+  "filter": "decommit gives the pages back to the kernel",
+  "why": "decommitted pages stay resident"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  VTR_ASSERT(whole_pages(span, page_size()));",
+  "to": "  (void)0;",
+  "test": "allocators_hosted_huge_test",
+  "filter": "decommit panics on a span that is not whole pages",
+  "why": "a decommit of part of a page reaches the kernel, which rounds it up"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  if (enabled.size == 0 || enabled.view().contains(\"[never]\"))",
+  "to": "  if (enabled.size == 0)",
+  "test": "allocators_hosted_huge_test",
+  "filter": "with transparent huge pages off a huge request gets base pages",
+  "why": "transparent huge pages switched off are claimed all the same"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  if (huge != 0 && huge <= page && ::madvise(run->data(), bytes, MADV_HUGEPAGE) == 0)",
+  "to": "  if (huge != 0 && huge <= page)",
+  "test": "allocators_hosted_huge_test",
+  "filter": "transparent huge pages are asked for where the system has them",
+  "why": "a huge run is not marked MADV_HUGEPAGE"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  const std::size_t total = bytes + (align > page ? align - page : 0);",
+  "to": "  const std::size_t total = bytes;",
+  "test": "allocators_hosted_huge_test",
+  "filter": "a reserved pool serves a huge request, and gets its pages back",
+  "why": "a reserved run aligned past its page size is not over-mapped"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  if (const std::size_t tail = (base + total) - (start + bytes))",
+  "to": "  if (const std::size_t tail = (base + total) - (start + bytes); tail && false)",
+  "test": "allocators_hosted_huge_test",
+  "filter": "a reserved pool serves a huge request, and gets its pages back",
+  "why": "the pages mapped for an alignment are kept from the pool"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "      mapped_ += bytes;",
+  "to": "      (void)0;",
+  "test": "allocators_hosted_huge_test",
+  "filter": "a reserved pool serves a huge request, and gets its pages back",
+  "why": "a run from the reserved pool is not counted as mapped"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  for (const std::size_t size : {huge_page_1g, huge_page_2m}) {\n    if (size > page)",
+  "to": "  for (const std::size_t size : {huge_page_1g, huge_page_2m}) {\n    if (size != page)",
+  "test": "allocators_hosted_huge_test",
+  "filter": "a short reserved pool falls back a page size at a time",
+  "why": "a 1 GiB request does not fall back to reserved 2 MiB pages"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  return mmap_provider::allocate_huge(bytes, align, page);",
+  "to": "  return std::unexpected(alloc_error::out_of_memory);",
+  "test": "allocators_hosted_huge_test",
+  "filter": "a short reserved pool falls back a page size at a time",
+  "why": "an empty reserved pool fails the request instead of falling back"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  return pool_count(page, \"free_hugepages\") > pool_count(page, \"resv_hugepages\") ||",
+  "to": "  return pool_count(page, \"free_hugepages\") > 0 ||",
+  "test": "allocators_hosted_huge_test",
+  "filter": "the hugetlb provider offers each reserved size with a page to spare",
+  "why": "a pool whose free pages are all reserved is offered"
  }
 ]

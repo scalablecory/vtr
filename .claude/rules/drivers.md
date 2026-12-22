@@ -27,6 +27,10 @@ indexed in `hal/README.md`; a new one gets a row there.
   tested (`CLAUDE.md`, "Failures are not timeouts").
 - Record a hardware assumption (DMA coherency, cache maintenance, ordering) in the
   README rather than block on it: phase 15 runs on hardware.
+- Before a test is written on a QEMU test device or a KVM emulation, boot a probe image
+  against it and read its source: what QEMU or KVM implements is the test's ground truth.
+- Code that leaves the guest in a loop (CPUID, MSRs, port I/O) states its count and its
+  measured time, as a footprint states its bytes.
 
 ## Register models
 

@@ -11,6 +11,21 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the Windows PC's 13g and 13i self-reviews (2026-12-22):
+  - [ ] `check.py gate NAME[,NAME..]` runs lint and `ci.sh deps` once for all the names.
+  - [ ] `ci.sh deps` names the failed unit tests in its summary, and a failed log
+    survives the next run (a concurrent run overwrote the only record of one failure).
+  - [ ] `check.py test --repeat N` for QEMU tests.
+  - [ ] `decisions.py governs --write NNNN`, one record at a time.
+  - [ ] `footprint.py` counts RISC-V's `amo*`, `lr` and `sc`; then
+    `gheap_page_footprint` is registered on qemu-riscv32.
+  - [ ] A short listing of a benchmark's measured loops.
+  - [ ] `gate_binary` excludes `.dtb` files, with a case in
+    `tools/tests/test_check_gate.py`.
+  - [x] `symbolize.py` and `trace_names.py` start `llvm-symbolizer` without
+    `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
+    deps runs), with a test each.
+
 - [ ] `tools/tests/test_tcp_control.py`'s "successful collector reaps and reports packet
   cap and kernel drops" failed once in `ci.sh deps` under a worker's build load
   (2026-12-22, returncode 1 != 0) and passed five reruns alone: find its timing

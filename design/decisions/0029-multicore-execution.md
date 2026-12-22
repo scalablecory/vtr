@@ -1,6 +1,7 @@
 # 0029: Multicore execution, shared state, locality and heap topology
 
-- Status: accepted (by the owner, 2026-12-08)
+- Status: accepted (by the owner, 2026-12-08); item 11's remote return amended, for the
+  general heap only, by [0205](0205-general-heap.md)
 - Date: 2026-12-08
 - Phase: 7
 - Governs: `examples/multicore-http/`, `examples/multiqueue-http/`,

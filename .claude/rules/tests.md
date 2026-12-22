@@ -268,3 +268,10 @@ accesses outside an object.
 `libraries/core/core/benchmarks/core_bench.cpp`). The `<name>_bench_smoke` ctest run
 (`--quick`) finishes well inside its 120 s: make `--quick` run a fraction of the work
 rather than shrink the measured size. Numbers are taken by the `measure` skill.
+
+Before asking for a quiet window, read the measured loop's disassembly: two cases that
+should differ and measure the same are a sign the compiler folded the work away.
+
+A contract suite for a memory provider also runs over one whose chunk is larger than its
+page, and on linux-asan at its first build. A tool test never depends on an outside
+server, nor sends one anything (a child process's environment included).

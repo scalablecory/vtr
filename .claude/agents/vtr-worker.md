@@ -309,6 +309,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   Every commit, merges included, ends with the attribution lines your session
   gives: a clean merge through `-m`, a conflicted one through `-F FILE`, never
   `--no-edit`. Never push.
+- Run a new fuzz target for real (`tools/ci.sh fuzz`, two minutes) at its first commit,
+  not at the close-out. Run `ci.sh deps` alone: a concurrent run overwrites
+  `build/ci-logs/deps.log`, and a failure's only record with it.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
   a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
   public header runs that library's gate before its item is ticked. In a sweep, gate only

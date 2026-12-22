@@ -76,8 +76,8 @@ Each says what checks it; "not checked" means only review does.
   Use named coroutine functions, not capturing lambdas. Not checked.
 - **Freestanding profiles:** no hosted allocator, OS threads or hosted static init;
   memory comes from the in-tree page heap and pools over the page source (decision 0113;
-  the heap is a base feature); coroutine frames support caller-provided or bounded
-  storage.
+  the heap is a base feature), or the general heap where decision 0205 item 6 puts it;
+  coroutine frames support caller-provided or bounded storage.
 - **Errors** (decision 0096): exceptions and RTTI are on in every build, through the
   toolchain's runtime when hosted and the in-tree one in an image. A failure throws a
   `vtr/core/failure.hpp` kind; outcomes, input a peer sends at line rate, exhaustion

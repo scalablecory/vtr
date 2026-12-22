@@ -41,6 +41,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   vtr_uefi_image(NAME a64_memory_demo
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/memory_demo.cpp DEPS aarch64-uefi)
   vtr_qemu_test(NAME a64_memory_qemu IMAGE a64_memory_demo TIMEOUT 60 EXPECT "memory demo ok")
+  # The memory providers' contracts on this machine, and the page sizes that map its memory.
+  vtr_uefi_image(NAME a64_paging_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/paging_demo.cpp DEPS aarch64-uefi)
+  vtr_qemu_test(NAME a64_paging_qemu IMAGE a64_paging_demo TIMEOUT 60 EXPECT "paging demo ok")
   # Several cores (decision 0037), the same demo as x86_64-uefi's: TCG runs one thread per
   # vCPU (qemu_run.py), so the cores race for real.
   set(smp_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/smp_demo.cpp)

@@ -57,6 +57,31 @@ def decode(table, application=None):
     return ([(s, z, name(n)) for s, z, n in funcs], [(a, name(n)) for a, n in types])
 
 
+class Offline(unittest.TestCase):
+    def test_the_symbolizer_gets_no_debuginfod_server(self):
+        seen = {}
+
+        def run(command, **kwargs):
+            seen['env'] = kwargs.get('env')
+            return subprocess.CompletedProcess(command, 0, '', '')
+
+        saved = (trace_names.subprocess.run, os.environ.get('DEBUGINFOD_URLS'),
+                 trace_names.os.path.exists)
+        os.environ['DEBUGINFOD_URLS'] = 'https://debuginfod.example.invalid'
+        trace_names.subprocess.run = run
+        trace_names.os.path.exists = lambda path: True
+        try:
+            trace_names.declaring_files('x.elf', [0x1000])
+        finally:
+            trace_names.subprocess.run, env, trace_names.os.path.exists = saved
+            if env is None:
+                del os.environ['DEBUGINFOD_URLS']
+            else:
+                os.environ['DEBUGINFOD_URLS'] = env
+        self.assertIsNotNone(seen['env'])
+        self.assertNotIn('DEBUGINFOD_URLS', seen['env'])
+
+
 class Names(unittest.TestCase):
     def test_template_arguments_collapse(self):
         self.assertEqual(trace_names.collapse('a<b<c>, d>::f<int>'), 'a<...>::f<...>')

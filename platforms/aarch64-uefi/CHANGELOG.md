@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `mapped_page_sizes`, as on `x86_64-uefi`; `a64_paging_qemu` checks it against the page
+  tables.
 - `rtc_seconds()`: the device tree's PL031 (the RTC AAVMF's GetTime reads; the runtime
   services are not mapped after ExitBootServices), mapped on first use; linked only into
   an image that calls it. The platform depends on `arm` and `regs`.

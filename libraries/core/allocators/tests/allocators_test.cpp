@@ -1,4 +1,6 @@
 #include <vtr/allocators/heap.hpp>
+#include <vtr/allocators/pages.hpp>
+#include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/allocators/testing/provider_contract.hpp>
 #include <vtr/testing/testing.hpp>
@@ -221,6 +223,133 @@ TEST_CASE("allocators: span provider panics on memory it did not hand out") {
     span_provider p(mem);
     auto a = p.allocate(2 * 4096, 4096);
     p.deallocate(a->subspan(4096, 4096), 4096);
+  }));
+}
+
+TEST_CASE("allocators: a page size set names its sizes and the largest up to a limit") {
+  constexpr page_size_set none;
+  CHECK_EQ(none.smallest(), 0u);
+  CHECK_EQ(none.largest(), 0u);
+  CHECK_EQ(none.largest_up_to(SIZE_MAX), 0u);
+  constexpr page_size_set sizes{4096, huge_page_2m, huge_page_1g};
+  CHECK_EQ(sizes.smallest(), 4096u);
+  CHECK_EQ(sizes.largest(), huge_page_1g);
+  CHECK(sizes.contains(huge_page_2m));
+  CHECK(!sizes.contains(8192));
+  CHECK(!sizes.contains(4096 + huge_page_2m)); // two sizes, not one
+  CHECK(!sizes.contains(0));
+  CHECK_EQ(sizes.largest_up_to(0), 0u);
+  CHECK_EQ(sizes.largest_up_to(4095), 0u);
+  CHECK_EQ(sizes.largest_up_to(4096), 4096u);
+  CHECK_EQ(sizes.largest_up_to(huge_page_2m - 1), 4096u);
+  CHECK_EQ(sizes.largest_up_to(huge_page_2m), huge_page_2m);
+  CHECK_EQ(sizes.largest_up_to(SIZE_MAX), huge_page_1g);
+  CHECK(panics([] {
+    page_size_set bad;
+    bad.add(3 * 4096);
+  }));
+}
+
+TEST_CASE("allocators: a provider without page sizes is not a paging_provider") {
+  // At run time, as above. Each still is a memory_provider.
+  CHECK(!paging_provider<span_provider>);
+  CHECK(!paging_provider<region_provider<2>>);
+  CHECK(paging_provider<mapped_provider<span_provider, page_size_set{4096}>>);
+}
+
+namespace {
+// Memory for a paging_contract of 2 MiB pages, aligned to twice that.
+class huge_region {
+public:
+  huge_region() : memory_(static_cast<std::byte*>(::operator new(bytes, align))) {}
+  ~huge_region() { ::operator delete(memory_, align); }
+  huge_region(const huge_region&) = delete;
+  huge_region& operator=(const huge_region&) = delete;
+  [[nodiscard]] std::span<std::byte> span() const { return {memory_, bytes}; }
+
+private:
+  static constexpr std::size_t bytes = 4 * huge_page_2m;
+  static constexpr std::align_val_t align{2 * huge_page_2m};
+  std::byte* memory_;
+};
+
+template <class P>
+void passes_both_contracts(P& p) {
+  const char* failure = testing::provider_contract(p).failure;
+  if (!failure)
+    failure = testing::paging_contract(p, huge_page_2m).failure;
+  if (failure)
+    vtr::testing::write(failure);
+  CHECK(failure == nullptr);
+}
+} // namespace
+
+TEST_CASE("allocators: a mapped provider passes both contracts with and without huge pages") {
+  const huge_region memory;
+  span_provider inner(memory.span());
+  mapped_provider<span_provider, page_size_set{4096, huge_page_2m}> huge(inner);
+  passes_both_contracts(huge);
+  mapped_provider<span_provider, page_size_set{4096}> base(inner);
+  passes_both_contracts(base);
+  // A platform's provider, whose chunk is many pages.
+  span_provider chunked(memory.span(), 4096, huge_page_2m);
+  mapped_provider<span_provider, page_size_set{4096, huge_page_2m}> platform(chunked);
+  CHECK_EQ(platform.chunk_size(), huge_page_2m);
+  passes_both_contracts(platform);
+#if !VTR_ALLOC_PAGES_FROM_NEW // else each run is one ::operator new block, returned whole
+  // The system pages, as a no-OS image's heap would take them.
+  pages_provider pages;
+  mapped_provider<pages_provider, page_size_set{4096, huge_page_2m}> system(pages);
+  passes_both_contracts(system);
+#endif
+}
+
+TEST_CASE("allocators: a mapped provider grants the largest mapped size up to the request") {
+  const huge_region memory;
+  span_provider inner(memory.span());
+  mapped_provider<span_provider, page_size_set{4096, huge_page_2m}> p(inner);
+  auto run = p.allocate_huge(huge_page_2m, 4096, huge_page_2m);
+  REQUIRE(run.has_value());
+  CHECK_EQ(run->page_bytes, huge_page_2m);
+  CHECK(!p.decommit(run->memory)); // the map is not changed
+  CHECK_EQ(p.used(), huge_page_2m);
+  p.deallocate(run->memory, 4096);
+  auto small = p.allocate_huge(2 * 65536, 4096, 65536); // a size the map does not have
+  REQUIRE(small.has_value());
+  CHECK_EQ(small->page_bytes, 4096u);
+  p.deallocate(small->memory, 4096);
+  // More than there is: exhaustion, at once, with nothing taken.
+  auto too_much = p.allocate_huge(5 * huge_page_2m, 4096, huge_page_2m);
+  REQUIRE(!too_much.has_value());
+  CHECK(too_much.error() == alloc_error::out_of_memory);
+  CHECK_EQ(p.used(), 0u);
+}
+
+TEST_CASE("allocators: a mapped provider panics on a misfit map or decommit") {
+  alignas(4096) static std::byte mem[4 * 4096];
+  CHECK(panics([] {
+    span_provider inner(mem);
+    mapped_provider<span_provider, page_size_set{8192}> p(inner); // its page is 4096
+  }));
+  CHECK(panics([] {
+    span_provider inner(mem);
+    mapped_provider<span_provider, page_size_set{4096}> p(inner);
+    (void)p.decommit(std::span<std::byte>(mem).subspan(64, 4096));
+  }));
+  CHECK(panics([] {
+    span_provider inner(mem);
+    mapped_provider<span_provider, page_size_set{4096}> p(inner);
+    (void)p.decommit(std::span<std::byte>(mem).first(100));
+  }));
+  CHECK(panics([] {
+    span_provider inner(mem);
+    mapped_provider<span_provider, page_size_set{4096}> p(inner);
+    (void)p.decommit({});
+  }));
+  CHECK(!panics([] {
+    span_provider inner(mem);
+    mapped_provider<span_provider, page_size_set{4096}> p(inner);
+    (void)p.decommit(std::span<std::byte>(mem).first(4096));
   }));
 }
 

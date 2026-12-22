@@ -1,7 +1,8 @@
 # aarch64-kernel tests
 
-The evidence behind the Verification summary in `../README.md`. The platform's mutation
-runs were not recorded; there is no `mutations.json` yet.
+The evidence behind the Verification summary in `../README.md`. Mutations:
+`mutations.json` (the demos' catches of a packet device's failures); other mutation runs
+were not recorded.
 
 ## On QEMU 11.1.4 (TCG)
 
@@ -21,6 +22,10 @@ runs were not recorded; there is no `mutations.json` yet.
   spinlock-protected counter and 300 barrier rounds over shared and per-core cache lines,
   no mismatch). With EL2 (`virtualization=on`): `kernel_smp_virt_el2_qemu` and
   `kernel_smp_zcu102_el2_qemu` (PSCI starts the cores at EL2).
+- `kernel_paging_{raspi3b,raspi4b,virt,zcu102}_qemu`
+  (`../../uefi-common/demo/paging_demo.cpp`): `memory()` and the system pages pass the
+  provider and paging contracts, and every chunk left is mapped by an entry of at least
+  2 MiB, read from the tables TTBR0_EL1 names.
 - Wired interrupts through `bind_irq`: `kernel_uart_{raspi3b,raspi4b,virt}_qemu` (the
   console PL011 as an interrupt-driven byte stream in loopback, `demo/uart_demo.cpp`);
   `kernel_uart_input_{raspi3b,raspi4b,virt,zcu102}_qemu` (a line typed on the host,

@@ -30,6 +30,30 @@ SOURCE = ('extern "C" __attribute__((noinline, noreturn)) void fail() {\n'  # li
           'extern "C" int _start() { route(1); return 0; }\n')
 
 
+class Offline(unittest.TestCase):
+    def test_the_symbolizer_gets_no_debuginfod_server(self):
+        seen = {}
+
+        def run(command, **kwargs):
+            seen['env'] = kwargs.get('env')
+            return subprocess.CompletedProcess(command, 0, '', '')
+
+        saved_run, saved_env = symbolize.subprocess.run, os.environ.get('DEBUGINFOD_URLS')
+        os.environ['DEBUGINFOD_URLS'] = 'https://debuginfod.example.invalid'
+        symbolize.subprocess.run = run
+        try:
+            symbolize.lookup('x.elf', [0x1000])
+        finally:
+            symbolize.subprocess.run = saved_run
+            if saved_env is None:
+                del os.environ['DEBUGINFOD_URLS']
+            else:
+                os.environ['DEBUGINFOD_URLS'] = saved_env
+        self.assertIsNotNone(seen['env'])
+        self.assertNotIn('DEBUGINFOD_URLS', seen['env'])
+        self.assertEqual(seen['env'].get('PATH'), os.environ.get('PATH'))
+
+
 @unittest.skipUnless(os.path.exists(GXX) and os.path.exists(symbolize.SYMBOLIZER),
                      'needs g++-14 and llvm-symbolizer-20')
 class Symbolize(unittest.TestCase):

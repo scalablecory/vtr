@@ -22,6 +22,7 @@
 
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/heap.hpp>
+#include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>

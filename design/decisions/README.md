@@ -147,6 +147,7 @@ record needs only its file; the record holds the full status.
 | [0124](0124-resources-grow-exhaustion-fails.md) | Resources grow; exhaustion fails at once | accepted |
 | [0200](0200-hyper-v-guest.md) | The Hyper-V guest: one component, x86-64 first, and where each protocol comes from | auto-accepted |
 | [0201](0201-vmbus-guest.md) | The VMBus guest: who talks to the host, whose shared memory is, and how a device uses a channel | auto-accepted |
+| [0205](0205-general-heap.md) | The general heap | proposed |
 
-Proposed, waiting on the owner (1): [0082](0082-connectable-streaming-filters.md).
+Proposed, waiting on the owner (2): [0082](0082-connectable-streaming-filters.md), [0205](0205-general-heap.md).
 <!-- end generated -->

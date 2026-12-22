@@ -79,6 +79,15 @@ PT_LOAD = 1
 CXXFILT = '/usr/bin/llvm-cxxfilt-20'
 SYMBOLIZER = '/usr/bin/llvm-symbolizer-20'
 
+
+def offline_env():
+    """The environment for llvm-symbolizer without DEBUGINFOD_URLS, so it sends no build id
+    to an outside server (tools/symbolize/symbolize.py's offline_env)."""
+    env = dict(os.environ)
+    env.pop('DEBUGINFOD_URLS', None)
+    return env
+
+
 STT_OBJECT, STT_FUNC = 1, 2
 SHT_SYMTAB = 2
 SHF_EXECINSTR = 0x4
@@ -267,7 +276,8 @@ def declaring_files(path, addresses):
         raise Unclassable('%s is missing' % SYMBOLIZER)
     text = subprocess.run([SYMBOLIZER, '--obj=' + path, '--verbose', '--no-inlines',
                            '--addresses'], input=''.join('%#x\n' % a for a in addresses),
-                          text=True, capture_output=True, check=True).stdout
+                          text=True, capture_output=True, check=True,
+                          env=offline_env()).stdout
     out = {}
     for block in text.split('\n\n'):
         lines = block.strip().split('\n')
