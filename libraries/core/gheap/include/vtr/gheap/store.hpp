@@ -118,11 +118,15 @@ public:
       return map_.find(reinterpret_cast<std::uintptr_t>(base)) == segment_word;
   }
 
-  // Whether `base` starts a segment or a large block that is out.
-  [[nodiscard]] bool owns(const void* base) const noexcept
+  // Whether `address` lies in a segment that is out, or in the first segment_bytes of a large
+  // block that is. A large block may end before those do, and what follows it is not ours.
+  [[nodiscard]] bool owns(const void* address) const noexcept
     requires(Policy::hardening::checks)
   {
-    return map_.find(reinterpret_cast<std::uintptr_t>(base)) != map_.absent;
+    const auto at = reinterpret_cast<std::uintptr_t>(address);
+    const std::uintptr_t offset = at % segment_bytes;
+    const std::uintptr_t word = map_.find(at - offset);
+    return word == segment_word || (word != map_.absent && offset < bytes_in(word));
   }
 
   // Memory for something as long-lived as the program, such as a heap: whole pages that never

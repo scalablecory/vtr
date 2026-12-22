@@ -138,15 +138,15 @@ public:
     all->store.purge_all(); // of a thread that has no heap
   }
 
-  // Whether `block` lies in a segment or starts a large block of this heap: any thread, any
-  // address, for a caller that also has another allocator's blocks. An address inside a large
-  // block's first segment counts too.
+  // Whether `block` is memory of this heap: any thread, any address, for a caller that also has
+  // another allocator's blocks. Never true of memory that is not. True of every block that is
+  // out, and of an address inside one, but for those of a large block beyond its first
+  // segment's worth of bytes.
   [[nodiscard]] static bool owns(const void* block) noexcept
     requires(policy::hardening::checks)
   {
     const shared* const all = shared_.load(std::memory_order_acquire);
-    return all != nullptr &&
-           all->store.owns(segment<sync, typename policy::hardening, policy::shape>::of(block));
+    return all != nullptr && all->store.owns(block);
   }
 
 #if __STDC_HOSTED__

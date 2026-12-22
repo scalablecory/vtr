@@ -246,6 +246,19 @@ TEST_CASE("gheap system: any address is known for the heap's own or not") {
   heap::deallocate(small);
 }
 
+TEST_CASE(
+    "gheap system: what lies between a large block's end and the next segment is not its own") {
+  using heap = shared_heap<13>;
+  constexpr std::size_t segment = test_system<13>::policy::shape.segment_bytes;
+  auto* const large = static_cast<std::byte*>(heap::allocate(1200 << 10));
+  const std::size_t bytes = heap::usable_size(large);
+  REQUIRE(bytes < segment); // or there is nothing between
+  CHECK(heap::owns(large + bytes - 1));
+  CHECK(!heap::owns(large + bytes));
+  CHECK(!heap::owns(large + segment - 1));
+  heap::deallocate(large);
+}
+
 TEST_CASE("gheap system: with no memory for a thread's heap it gets null, and its frees count") {
   using heap = shared_heap<4>;
   void* const small = heap::allocate(100);

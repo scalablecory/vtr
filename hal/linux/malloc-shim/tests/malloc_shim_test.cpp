@@ -10,6 +10,7 @@
 #include <malloc.h>
 #include <pthread.h>
 #include <string>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -220,6 +221,32 @@ TEST_CASE("malloc shim: a block from the C library's own malloc goes back to it"
     free_sized(__libc_malloc(bytes), bytes);
     CHECK(opaque(std::realloc(opaque(__libc_malloc(bytes)), opaque(std::size_t{0}))) == nullptr);
   }
+}
+
+TEST_CASE("malloc shim: a block of the C library's right behind one of the heap's is not its own") {
+  // A block of 1200 KiB does not fill its 2 MiB, and the kernel may give the rest to anyone.
+  // Here it holds a mapping made to look like one block of glibc's: a word of 0, the
+  // mapping's size with bit 1 set, and the block (malloc.c, "IS_MMAPPED").
+  auto* const large = static_cast<std::byte*>(c_malloc(1200 << 10));
+  REQUIRE(large != nullptr);
+  std::byte* const rest = large + malloc_usable_size(large);
+  constexpr std::size_t bytes = 64 << 10;
+  const auto map = [&] {
+    return ::mmap(rest, bytes, PROT_READ | PROT_WRITE,
+                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+  };
+  REQUIRE(!aligned(rest, std::size_t{2} << 20));
+  REQUIRE(map() == rest);
+  const std::size_t header[2] = {0, bytes | 2};
+  std::memcpy(rest, header, sizeof header);
+  void* const theirs = opaque(static_cast<void*>(rest + sizeof header));
+  CHECK(!owns(theirs));
+  CHECK(owns(rest - 1));
+  CHECK_EQ(malloc_usable_size(theirs), bytes - sizeof header);
+  std::free(theirs);
+  REQUIRE(map() == rest); // glibc unmapped it
+  ::munmap(rest, bytes);
+  std::free(large);
 }
 
 namespace {

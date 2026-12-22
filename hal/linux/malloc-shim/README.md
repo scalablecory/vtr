@@ -68,10 +68,10 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Verification
 
-- `malloc_shim_test` (12 cases) links the shim: whose blocks are whose, a thread whose
+- `malloc_shim_test` (13 cases) links the shim: whose blocks are whose, a thread whose
   first allocation comes from inside the C library, sizes, alignments and `errno`, blocks
-  of the C library's own `malloc`, misuse, and children forked while four threads
-  allocate.
+  of the C library's own `malloc`, one right behind a block of the heap's among them,
+  misuse, and children forked while four threads allocate.
 - `malloc_shim_functions_test` (3 cases): the same functions under other names, beside the
   program's own `malloc`, so that linux-asan and linux-tsan watch them.
 - `malloc_shim_programs` preloads it under real programs and compares each with a run
@@ -84,3 +84,17 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 ## Benchmarks
 
 `malloc_shim_bench`: a `malloc` and its `free` through the C names, in rounds of 64.
+2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), kernel
+6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized (linux-clang), under the
+measurement lock at a 1-minute load average of 0.94 to 0.97, fastest of 5 runs. Reproduce
+with `tools/bench/collect.py --preset linux-clang --runs 5 malloc_shim_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| 64 bytes | 9.3 |
+| 4 KiB | 19.5 |
+| 100 KiB | 81.4 |
+
+Measured before `free` compared an address with its large block's end, which adds three
+instructions to the 207 of a 64-byte block's round trip (`tools/perf/insn.py`). The heap
+under it, beside other allocators, is measured in `hal/linux/gheap-linux`.

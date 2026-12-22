@@ -91,8 +91,8 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         (0205 item 16), so the owner field needs no atomic.
   - [x] A member that only ever holds null in the single-core build still costs its
         store: the footprint gate's reference takes the same form as the code.
-  - [x] The heap's own numbers, from `gheap_linux_bench` on a quiet machine: 8.5 ns for 64
-        bytes and their free, 18.3 for 4 KiB, 68.0 for 100 KiB.
+  - [x] The heap's own numbers, from `gheap_linux_bench` on a quiet machine: 7.2 ns for 64
+        bytes and their free, 18.7 for 4 KiB, 78.0 for 100 KiB.
   - [x] With `hardened`, a free with the size looks its run up once (`run_given`, 0205 item
         17), and the look at the map is inline with one probe: an allocation and its free of
         64 bytes take 175 instructions with the size and 172 without (`tools/perf/insn.py`,
@@ -163,14 +163,19 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       in two minutes on eight workers found nothing (2026-12-22).
   - [ ] `system_heap` itself is not fuzzed: its state is the program's and does not start
         anew with each input. Its tests are `gheap_system_test`'s.
-- [ ] Benchmarks: `gheap_bench` against glibc, mimalloc and tcmalloc on a quiet machine
+- [x] Benchmarks: `gheap_bench` against glibc, mimalloc and tcmalloc on a quiet machine
       (local ns/op, Pareto sizes, producer-consumer, p99 and p99.9, memory after a burst,
       huge-page use and dTLB misses, frame churn against `default_pool`), numbers in the
       README.
   - [x] The program (`gheap_compare`, `compare.py`, decision 0206): all of the above, and
         frees across up to 16 threads that contend for the same pages.
-  - [ ] Its numbers, on a quiet machine:
-        `hal/linux/gheap-linux/benchmarks/compare.py --rounds 3`.
+  - [x] Its numbers, on a quiet machine (2026-12-22), are in the README of `gheap-linux`,
+        the losses stated first.
+  - [ ] Re-basing `default_pool` on the heap's size classes (0205 item 1), as the heap
+        stands, would slow coroutine frames down: 13.1 ns a frame hardened, against 9.8. The
+        unhardened heap takes 6.7, so the checks are the cost. Decide it only once hardened
+        frames are at least as fast; the check of a free's size, below, is a part of it.
+  - [ ] 100 KiB takes 80 ns, tcmalloc 6.5: ours makes a page run of it each time.
   - [ ] Frees of other threads' small blocks: tcmalloc, which keeps such a block in the
         freeing thread's cache, is three to four times faster in `exchange` from 2 to 16
         threads. A trade of 0205 item 3; work only if a program of ours frees that way.

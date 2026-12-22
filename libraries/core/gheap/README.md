@@ -142,8 +142,9 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
   random churn, refusals at every provider call, the cache, delay and memory target.
 - `gheap_hardening_test` (17): a panic for each check, by name, from every way to give up a
   block; no link or mark left in a block handed out; and no key drawn twice.
-- `gheap_remote_test` (5) and `gheap_system_test` (13): threads freeing each other's blocks,
-  exits, takeover, exiting threads and refusals, under linux-tsan for the memory orders.
+- `gheap_remote_test` (5) and `gheap_system_test` (14): threads freeing each other's blocks,
+  exits, takeover, exiting threads, refusals and whose an address is, under linux-tsan for
+  the memory orders.
 - `gheap_reentry_test` (1): the C library allocating in the middle of a thread's first call.
 - `gheap_model_test` (6): every interleaving with up to 3 preemptions of a push against a
   take, a page going back, abandonment and adoption against a free, and the store's lock.

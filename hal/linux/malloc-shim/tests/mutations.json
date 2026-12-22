@@ -44,6 +44,9 @@
  {"file": "hal/linux/malloc-shim/src/malloc_shim.cpp", "why": "malloc_trim gives nothing back",
   "from": "  heap::give_back();", "to": "  (void)0;",
   "test": "malloc_shim_test", "filter": "malloc_trim gives free memory back"},
+ {"file": "libraries/core/gheap/include/vtr/gheap/store.hpp", "why": "a foreign block right behind a large one is taken for the heap's",
+  "from": " && offset < bytes_in(word));", "to": " && offset < segment_bytes);",
+  "test": "malloc_shim_test", "filter": "right behind one of the heap's"},
  {"file": "libraries/core/gheap/include/vtr/gheap/system_heap.hpp", "why": "a thread's first call, called back by the C library, leaves a heap behind",
   "from": "    barred_ = true;\n    // The hook's first", "to": "    // The hook's first",
   "test": "malloc_shim_test", "filter": "a thread whose first allocation is inside the C library"}
