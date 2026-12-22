@@ -1,7 +1,8 @@
 // Memory with fault injection, to test exhaustion paths deterministically:
 //   - faulty_provider wraps a memory provider (alloc::memory_provider) and fails its
 //     allocations with a given probability or after a given count: the provider contract's
-//     tests.
+//     tests. Over a paging_provider (<vtr/allocators/paging.hpp>) it is one too, and can
+//     also refuse the huge pages of a huge request, or a decommit.
 //   - faulty_allocator wraps an allocator of the family (alloc::allocator, a page source
 //     such as alloc::pages) and refuses runs with a seeded probability, after a count, or
 //     beyond a number of pages held, until recover(): the A of a twin's pools (decision 0113
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pages.hpp>
+#include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/sim/world.hpp>
 
@@ -45,11 +47,59 @@ public:
   [[nodiscard]] std::size_t page_size() const noexcept { return inner_->page_size(); }
   [[nodiscard]] std::size_t injected_failures() const noexcept { return injected_; }
 
+  double huge_refusal_probability = 0.0; // a huge request gets base pages with this one
+  bool refuse_decommit = false;          // decommit keeps the pages and returns false
+
+  [[nodiscard]] vtr::alloc::page_size_set page_sizes() const noexcept
+    requires vtr::alloc::paging_provider<Inner>
+  {
+    return inner_->page_sizes();
+  }
+  // Fails as allocate does, in the same count. A refused huge request (counted apart) still
+  // gives the memory, aligned as asked for, with page_size() as its page size.
+  std::expected<vtr::alloc::backed_run, vtr::alloc::alloc_error>
+  allocate_huge(std::size_t bytes, std::size_t align, std::size_t page) noexcept
+    requires vtr::alloc::paging_provider<Inner>
+  {
+    if (const auto refused = vtr::alloc::huge_request_error(bytes, align, page, page_size()))
+      return std::unexpected(*refused);
+    if (page > page_size() && rng_->chance(huge_refusal_probability)) {
+      ++huge_refusals_;
+      const auto run = allocate(bytes, align > page ? align : page);
+      if (!run)
+        return std::unexpected(run.error());
+      return vtr::alloc::backed_run{*run, page_size()};
+    }
+    if (count_ >= fail_after || rng_->chance(failure_probability)) {
+      ++injected_;
+      return std::unexpected(vtr::alloc::alloc_error::out_of_memory);
+    }
+    auto run = inner_->allocate_huge(bytes, align, page);
+    if (run)
+      ++count_;
+    return run;
+  }
+  // Inner's answer, or false when `refuse_decommit` says so. A span the inner provider
+  // would panic on panics here either way.
+  bool decommit(std::span<std::byte> span) noexcept
+    requires vtr::alloc::paging_provider<Inner>
+  {
+    VTR_ASSERT(vtr::alloc::whole_pages(span, page_size()));
+    ++decommits_;
+    return !refuse_decommit && inner_->decommit(span);
+  }
+  // Huge requests given base pages by the schedule so far.
+  [[nodiscard]] std::size_t huge_refusals() const noexcept { return huge_refusals_; }
+  // Calls of decommit so far, refused or not.
+  [[nodiscard]] std::size_t decommits() const noexcept { return decommits_; }
+
 private:
   Inner* inner_;
   rng* rng_;
-  std::size_t count_ = 0;    // successful allocations so far
-  std::size_t injected_ = 0; // faults injected so far
+  std::size_t count_ = 0;         // successful allocations so far
+  std::size_t injected_ = 0;      // faults injected so far
+  std::size_t huge_refusals_ = 0; // huge requests given base pages
+  std::size_t decommits_ = 0;     // calls of decommit
 };
 
 // An allocator of the family over `Inner` that refuses (returns nullptr) on a schedule

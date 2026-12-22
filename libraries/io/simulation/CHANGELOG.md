@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `sim::faulty_provider` over a `paging_provider` is one too (decision 0205 item 11): it
+  refuses huge pages with a seeded probability (the run comes in the smallest pages) and,
+  on request, every decommit, and counts both. Its draws for `allocate` are unchanged.
+
 - Removed (decision 0124): the selected typed exchange ends (`selected_exchange.hpp`,
   `detail/selected_exchange_impl.hpp`) and their tests, and the source-bound adapter
   cases over `sim::stream`.

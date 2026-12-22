@@ -42,7 +42,8 @@ the same op-table ownership machinery as the io_uring backend.
 API: `vtr/sim/world.hpp` (`world`, an `io::blocking_event_source` an executor can be
 driven by; `rng`; `virtual_clock`), `vtr/sim/devices.hpp` (`stream` pairs,
 `datagram_network`, `ethernet_segment` and their ports, each fault a field of its
-config) and `vtr/sim/memory.hpp` (`faulty_provider`; `faulty_allocator`, an allocator of
+config) and `vtr/sim/memory.hpp` (`faulty_provider`, which over a `paging_provider` also
+refuses huge pages and decommits; `faulty_allocator`, an allocator of
 the family that refuses runs with a seeded probability, after a count or beyond a page
 limit until `recover()`, counting the runs and pages it holds: decision 0113 item 11).
 Each header's comments are the reference.
@@ -135,11 +136,12 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
 - `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with
   chunked deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints),
   packet, clock, memory-provider and entropy contracts, every fixture converted (the
-  thrown kinds and the leases back in the pool); `stream::abort()` read by the peer
-  before and after the reset arrived; a port unreachable (`refuse_unbound`) a value on
-  the next receive, once; `faulty_allocator`'s refusals after a count, beyond its page
-  limit and by a seeded probability, its recovery, and a `paged_buffer_pool` over it
-  refused a slab and growing after. Mutations: `tests/mutations.json`, each killed.
+  thrown kinds and the leases back in the pool); `stream::abort()` read by the peer before
+  and after the reset arrived; a port unreachable (`refuse_unbound`) a value on the next
+  receive, once; `faulty_provider` against the paging contract, its huge pages granted and
+  refused, and its refused decommit; `faulty_allocator`'s refusals after a count, beyond
+  its page limit and by a seeded probability, its recovery, and a `paged_buffer_pool` over
+  it refused a slab and growing after. Mutations: `tests/mutations.json`, each killed.
 - `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on

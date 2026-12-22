@@ -7,10 +7,14 @@
 // with a `used()` count must report what it held before each of those cases once the case
 // has freed everything; one without shows memory it keeps only as exhaustion, which a
 // provider of fewer than `contract_rounds` chunks reaches.
+//
+// paging_contract is the second suite, for a provider that is a paging_provider too
+// (decision 0205 item 11): page sizes, huge requests, granted or not, and decommit.
 #pragma once
 
 #include <cstdint>
 #include <cstring>
+#include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
 
 namespace vtr::alloc::testing {
@@ -125,6 +129,119 @@ contract_result provider_contract(P& p) {
   auto huge = p.allocate(std::size_t{1} << 46, page);
   if (huge.has_value() || huge.error() != alloc_error::out_of_memory)
     return {"impossible allocation did not report out_of_memory"};
+  return {};
+}
+
+namespace detail {
+inline bool aligned(const void* p, std::size_t align) noexcept {
+  return reinterpret_cast<std::uintptr_t>(p) % align == 0;
+}
+inline bool all_bytes(std::span<const std::byte> s, std::byte value) noexcept {
+  for (const std::byte b : s)
+    if (b != value)
+      return false;
+  return true;
+}
+
+// The two middle pages of four, decommitted: the outer ones keep their contents, the
+// middle ones hold what is written after, and the run is still out until it is freed.
+template <paging_provider P>
+const char* decommit_keeps_the_span(P& p) {
+  const std::size_t page = p.page_size(), before = used_of(p);
+  auto run = p.allocate(4 * page, page);
+  if (!run)
+    return "four pages failed";
+  std::memset(run->data(), 0x5a, run->size());
+  const std::size_t held = used_of(p);
+  const std::span<std::byte> middle = run->subspan(page, 2 * page);
+  (void)p.decommit(middle);
+  if (used_of(p) != held)
+    return "decommit gave the span back";
+  if (!all_bytes(run->first(page), std::byte{0x5a}) || !all_bytes(run->last(page), std::byte{0x5a}))
+    return "decommit changed the pages beside the span";
+  std::memset(middle.data(), 0xa5, middle.size());
+  if (!all_bytes(middle, std::byte{0xa5}))
+    return "a decommitted span does not hold what is written to it";
+  p.deallocate(*run, page);
+  if (used_of(p) != before)
+    return "a run partly decommitted is still counted as used once freed";
+  return nullptr;
+}
+
+// The error allocate_huge answers with, or nothing when it gave memory (then given back).
+template <paging_provider P>
+std::optional<alloc_error> huge_refusal(P& p, std::size_t bytes, std::size_t align,
+                                        std::size_t page) {
+  auto run = p.allocate_huge(bytes, align, page);
+  if (!run)
+    return run.error();
+  p.deallocate(run->memory, align);
+  return std::nullopt;
+}
+
+// Two huge pages aligned to `align`: memory whether or not `huge` is on offer, aligned to
+// it either way, its page size one of the provider's and no larger than asked for.
+template <paging_provider P>
+const char* huge_run(P& p, std::size_t huge, std::size_t align) {
+  const std::size_t before = used_of(p);
+  auto beside = p.allocate(p.page_size(), p.page_size());
+  auto run = p.allocate_huge(2 * huge, align, huge);
+  if (!beside || !run)
+    return "a huge request failed with memory left";
+  if (run->memory.size() != 2 * huge)
+    return "a huge request gave another size";
+  if (!aligned(run->memory.data(), huge) || !aligned(run->memory.data(), align))
+    return "a huge request's memory is misaligned";
+  if (overlap(run->memory, *beside))
+    return "a huge request's memory overlaps another allocation";
+  if (run->page_bytes > huge ||
+      (run->page_bytes != p.page_size() && !p.page_sizes().contains(run->page_bytes)))
+    return "a huge request was granted a page size the provider does not have";
+  std::memset(run->memory.data(), 0x3c, run->memory.size());
+  (void)p.decommit(run->memory.first(huge));
+  if (!all_bytes(run->memory.last(huge), std::byte{0x3c}))
+    return "decommit of one huge page changed the next";
+  std::memset(run->memory.data(), 0xc3, huge);
+  if (!all_bytes(run->memory.first(huge), std::byte{0xc3}))
+    return "a decommitted huge page does not hold what is written to it";
+  p.deallocate(run->memory, align);
+  p.deallocate(*beside, p.page_size());
+  if (used_of(p) != before)
+    return "a huge request's memory is still counted as used once freed";
+  return nullptr;
+}
+} // namespace detail
+
+// `huge` is a page size to ask for, above provider.page_size(); the provider need not have
+// it. `provider` has room for a run of two such pages aligned to twice their size, and a
+// page.
+template <paging_provider P>
+contract_result paging_contract(P& provider, std::size_t huge) {
+  P& p = provider;
+  const std::size_t page = p.page_size();
+  if (p.page_sizes().smallest() != page)
+    return {"page_size() is not the smallest of page_sizes()"};
+  if (const char* f = detail::decommit_keeps_the_span(p))
+    return {f};
+  if (detail::huge_refusal(p, 0, huge, huge) != alloc_error::bad_size)
+    return {"a huge request of no bytes was not bad_size"};
+  if (detail::huge_refusal(p, huge + page, huge, huge) != alloc_error::bad_size)
+    return {"a huge request of part of a page was not bad_size"};
+  if (detail::huge_refusal(p, huge, 3 * page, huge) != alloc_error::bad_alignment)
+    return {"a huge request with a bad alignment was not bad_alignment"};
+  if (detail::huge_refusal(p, 3 * huge, huge, 3 * huge) != alloc_error::bad_alignment)
+    return {"a huge request for a bad page size was not bad_alignment"};
+  if (detail::huge_refusal(p, page, page, page / 2) != alloc_error::bad_alignment)
+    return {"a huge request below the page size was not bad_alignment"};
+  if (detail::huge_refusal(p, std::size_t{1} << 46, huge, huge) != alloc_error::out_of_memory)
+    return {"an impossible huge request did not report out_of_memory"};
+  if (const char* f = detail::huge_run(p, huge, page))
+    return {f};
+  if (const char* f = detail::huge_run(p, huge, 2 * huge))
+    return {f};
+  // The base page is a page size like any other.
+  if (detail::huge_refusal(p, page, page, page).has_value())
+    return {"a request for the base page size failed"};
   return {};
 }
 

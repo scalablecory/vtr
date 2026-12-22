@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `mmap_provider` is a `paging_provider` (decision 0205 item 11): `page_sizes`,
+  `allocate_huge` (transparent huge pages, `MADV_HUGEPAGE`) and `decommit`
+  (`MADV_DONTNEED`). New `hugetlb_provider`, which asks the reserved pool first
+  (`MAP_HUGETLB`) and falls back. Both in `src/mmap_huge.cpp`, an object of its own, so a
+  program that only maps links none of it.
+- Known hazards (README): A transparent huge page is a request;
+  The reserved pool can kill a forked child.
 - The hosted system page source (decision 0113 item 5): `take_system_chunks` and
   `give_system_chunks` over mmap (`src/system_chunks.cpp`, the object library
   `vtr_allocators_hosted_pages`, which `cmake/vtr.cmake` links into every hosted

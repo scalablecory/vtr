@@ -111,13 +111,14 @@ without them (TCG has no caches and runs cores in order); phase 15 verifies them
 ## Verification
 On QEMU 11.1.4 (TCG), on raspi3b, raspi4b, virt and xlnx-zcu102: the validation image
 (`kernel_validate_*_qemu`); every core (`kernel_smp_*`, `kernel_doorbell_*`,
-`kernel_coherence_*`, and at EL2); wired interrupts through `bind_irq` (`kernel_uart_*`,
-`kernel_uart_input_*`, `kernel_uart_bulk_*`); PCI on virt (`kernel_pci_virt_qemu`,
-`kernel_pci_aer_virt_qemu`); the BCM2835 peripherals, mini UART, reset and power-off on
-raspi3b; the Cadence GEM and the M1 web app on zcu102 (`kernel_gem_zcu102_qemu`,
-`m1_kernel_zcu102`). Footprint gates `kernel_footprint` and `kernel_pci_footprint`. On
-the host: `aarch64_kernel_board_test` and `dts2dtb_test`. What each checks is in
-`tests/README.md`.
+`kernel_coherence_*`, and at EL2); the memory providers' contracts and the page sizes that
+map the memory (`kernel_paging_*_qemu`); wired interrupts through `bind_irq`
+(`kernel_uart_*`, `kernel_uart_input_*`, `kernel_uart_bulk_*`); PCI on virt
+(`kernel_pci_virt_qemu`, `kernel_pci_aer_virt_qemu`); the BCM2835 peripherals, mini UART,
+reset and power-off on raspi3b; the Cadence GEM and the M1 web app on zcu102
+(`kernel_gem_zcu102_qemu`, `m1_kernel_zcu102`). Footprint gates `kernel_footprint` and
+`kernel_pci_footprint`. On the host: `aarch64_kernel_board_test` and `dts2dtb_test`. What
+each checks is in `tests/README.md`.
 
 ## Benchmarks
 `benchmarks/runtime_bench.cpp` (`kernel_runtime_bench_qemu`): the clock reads, a
