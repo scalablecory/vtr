@@ -79,9 +79,9 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         gate cannot show these.
   - [ ] RV32: `footprint.py`'s atomic check does not know RISC-V's instructions (`amo*`,
         `lr`, `sc`), so the gate is not registered on qemu-riscv32.
-  - [ ] `gheap_bench` has no recorded numbers: it needs a quiet window. A first run is not
-        recorded, since the compiler had kept the one-core page in registers and dropped its
-        count; the benchmark now keeps the page in memory and works in rounds of 64 blocks.
+  - [x] `gheap_bench`'s first numbers for the page are in the component's README: 1.5 ns for
+        an allocate and a free on one core unhardened, 1.8 hardened, 4.0 freed by another
+        heap (2026-12-22, a quiet machine).
 - [ ] The heap: 2 MiB segments aligned to the huge page (smaller, configurable, on
       Cortex-M and RV32), 64 KiB pages, the `allocators::buckets` small classes plus
       medium classes to 1 MiB, large blocks in their own segments with a small cache,

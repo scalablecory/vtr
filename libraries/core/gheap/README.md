@@ -83,6 +83,15 @@ bits. No coroutines, no frames.
 
 ## Benchmarks
 
-`gheap_bench`: one allocation and its free, blocks going out and back in rounds of 64, on a
-plain page, a hardened one, one with a remote list, and freed by another heap. No numbers
-are recorded yet.
+`gheap_bench`: one allocation and its free, blocks going out and back in rounds of 64.
+2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized
+(linux-clang), under the measurement lock at a 1-minute load average of 0.26 to 0.37,
+fastest of 5 runs. Reproduce with
+`tools/bench/collect.py --preset linux-clang --runs 5 gheap_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| one core, no hardening | 1.5 |
+| one core, hardened | 1.8 |
+| concurrent, hardened, freed by the owner | 1.9 |
+| concurrent, hardened, freed by another heap (one thread, so no contention) | 4.0 |
