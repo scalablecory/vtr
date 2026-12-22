@@ -128,8 +128,8 @@ public:
   // As ring_writer's.
   explicit ring_reader(std::span<std::byte> memory) noexcept;
 
-  // Copies the next packet into `into` and returns it, its spans in `into`. One longer than
-  // `into` is dropped and counted.
+  // Copies the next packet's descriptor and payload into `into`, which the spans of the
+  // result refer to. A packet with more than fits there is dropped and counted.
   //
   // Empty means that the ring is empty, or corrupt. An empty ring has interrupts unmasked and
   // was looked at again after that, so the next packet signals. While there are packets,
@@ -144,6 +144,8 @@ public:
   [[nodiscard]] bool take_signal() noexcept;
 
   [[nodiscard]] bool corrupt() const noexcept { return corrupt_; }
+  // Of the data, in bytes; what the ring can hold is less.
+  [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
   // Packets dropped for being longer than the caller's memory.
   [[nodiscard]] std::uint64_t oversized() const noexcept { return oversized_; }
 

@@ -299,14 +299,23 @@ TEST_CASE("a completion nobody asked for is dropped and counted") {
   REQUIRE(got.has_value());
   CHECK(got->type == packet_type::in_band);
   CHECK_EQ(f.channel.stray_completions(), 2u);
-  for (int i = 0; i < 200; ++i) // more than one call drops
-    (void)f.host.send(f.peer(), 11, 0, 9, {}, {});
-  int calls = 0;
-  while (f.channel.stray_completions() < 202 && calls < 10) {
-    CHECK(!f.channel.try_receive(into).has_value());
-    ++calls;
-  }
-  CHECK(calls > 1 && calls < 10);
+  // However many there are, nothing received means that the next packet interrupts.
+  for (int i = 0; i < 200; ++i)
+    CHECK(f.host.send(f.peer(), 11, 0, 9, {}, {}));
+  CHECK(!f.channel.try_receive(into).has_value());
+  CHECK_EQ(f.channel.stray_completions(), 202u);
+  const std::uint64_t interrupts = f.peer().interrupts;
+  CHECK(f.host.send(f.peer(), 6, 0, 0, {}, bytes_of(value)));
+  CHECK_EQ(f.peer().interrupts - interrupts, 1u);
+}
+
+TEST_CASE("a packet of nothing but its header fits into no memory at all") {
+  open_channel f;
+  CHECK(f.host.send(f.peer(), 6, 0, 3, {}, {}));
+  const auto got = f.channel.try_receive({});
+  REQUIRE(got.has_value());
+  CHECK_EQ(got->transaction, 3u);
+  CHECK(got->payload.empty());
 }
 
 // As a block device keeps its requests: the transaction id is an op_table's id.

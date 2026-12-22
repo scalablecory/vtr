@@ -57,16 +57,19 @@ std::optional<incoming_packet> vmbus_channel::try_receive(std::span<std::byte> i
   if (ended())
     raise<state_conflict>(error::channel_ended);
   std::optional<incoming_packet> received = in_->try_receive(into);
-  // A host can write strays as fast as they are dropped: after this many, the call ends.
-  for (int strays = 64; received && received->type == packet_type::completion && requests_ == 0;) {
+  std::size_t dropped = 0; // by this call, in bytes
+  while (received && received->type == packet_type::completion && requests_ == 0) {
     ++stray_completions_;
+    dropped += packet_bytes(received->descriptor.size(), received->payload.size());
     received.reset();
-    if (--strays > 0)
-      received = in_->try_receive(into);
+    // A host that writes as fast as this drops would keep the caller here for good.
+    if (dropped >= in_->capacity())
+      break;
+    received = in_->try_receive(into);
   }
   if (in_->take_signal())
     signal_host();
-  if (in_->corrupt() && !received)
+  if (!received && (in_->corrupt() || dropped >= in_->capacity()))
     raise<protocol_failure>(error::ring_corrupt);
   if (received && received->type == packet_type::completion)
     --requests_;

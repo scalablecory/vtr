@@ -295,8 +295,8 @@ TEST_CASE("a packet longer than the caller's memory is dropped and counted") {
   shared_ring ring;
   ring_reader reader(ring.memory());
   std::vector<std::byte> into(64);
-  ring.host_send(56, 1); // 72 bytes with its header
-  ring.host_send(48, 2); // 64
+  ring.host_send(72, 1);
+  ring.host_send(64, 2);
   const auto got = reader.try_receive(into);
   REQUIRE(got.has_value());
   CHECK_EQ(got->transaction, 2u);

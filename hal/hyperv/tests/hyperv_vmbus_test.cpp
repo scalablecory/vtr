@@ -450,6 +450,21 @@ TEST_CASE("an open given up needs no close if the host says no later") {
   CHECK_EQ(f.memory.out, 0);
 }
 
+TEST_CASE("an open given up and then rescinded is closed without an answer") {
+  model::host_device echo = model::echo_device();
+  bus_fixture f;
+  f.host.add(echo);
+  hyperv::vmbus_channel channel(f.ex);
+  f.host.mute = {type::open};
+  CHECK_EQ(f.open(channel, f.offered()), said(error::host_timeout));
+  CHECK_EQ(f.memory.out, 1);
+  f.host.rescind(echo);
+  f.pass(time::milliseconds(1));
+  CHECK_EQ(f.host.count(type::close), 1u);
+  CHECK_EQ(f.memory.out, 0);
+  CHECK_EQ(f.host.count(type::relid_released), 1u);
+}
+
 TEST_CASE("memory the host never lets go of is withheld until the bus is disconnected") {
   model::host_device echo = model::echo_device();
   bus_fixture f;

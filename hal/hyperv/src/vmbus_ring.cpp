@@ -164,7 +164,8 @@ bool ring_reader::load_write_index() noexcept {
 
 void ring_reader::get(std::uint32_t at, std::span<std::byte> out) const noexcept {
   const std::size_t first = std::min<std::size_t>(out.size(), capacity_ - at);
-  std::memcpy(out.data(), data_ + at, first);
+  if (first != 0)
+    std::memcpy(out.data(), data_ + at, first);
   if (first != out.size())
     std::memcpy(out.data() + first, data_, out.size() - first);
 }
@@ -236,7 +237,7 @@ std::optional<incoming_packet> ring_reader::try_receive(std::span<std::byte> int
     const std::uint32_t start = read_index_;
     const auto total = static_cast<std::uint32_t>(length + packet_trailer_bytes);
     read_index_ = start + total >= capacity_ ? start + total - capacity_ : start + total;
-    if (length > into.size()) {
+    if (length - sizeof header > into.size()) {
       ++oversized_;
       dropped += total;
       // A host that writes as fast as this drops would keep the caller here for good.
