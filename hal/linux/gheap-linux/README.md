@@ -72,4 +72,17 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 ## Benchmarks
 
 `gheap_linux_bench`: an allocation and its free through a thread's own heap, blocks going
-out and back in rounds of 64. Not measured yet: the numbers are taken on a quiet machine.
+out and back in rounds of 64. One thread, so no free is another heap's.
+2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized
+(linux-clang), under the measurement lock at a 1-minute load average of 0.52 to 0.81,
+fastest of 5 runs. Reproduce with
+`tools/bench/collect.py --preset linux-clang --runs 5 gheap_linux_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| 64 bytes, freed without the size | 8.5 |
+| 64 bytes, freed with the size | 12.3 |
+| 4 KiB, freed without the size | 18.3 |
+| 100 KiB, freed without the size | 68.0 |
+
+A free with the size is the slower one: the hardened heap checks the size as well.

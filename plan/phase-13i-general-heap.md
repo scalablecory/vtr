@@ -91,8 +91,11 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         (0205 item 16), so the owner field needs no atomic.
   - [x] A member that only ever holds null in the single-core build still costs its
         store: the footprint gate's reference takes the same form as the code.
-  - [ ] The heap's own numbers: `gheap_linux_bench` is written and not measured (it needs
-        a quiet machine).
+  - [x] The heap's own numbers, from `gheap_linux_bench` on a quiet machine: 8.5 ns for 64
+        bytes and their free, 18.3 for 4 KiB, 68.0 for 100 KiB.
+  - [ ] With `hardened`, a free with the size takes longer than one without: 12.3 ns
+        against 8.5 for 64 bytes. `check_class` finds the block's run, map lookup
+        included, and `free_block` finds it again.
 - [x] Remote frees (decision 3), with the bounded model checker on the protocol and
       TSan. The checker (`vtr/testing/model.hpp`) tries every interleaving of up to 3
       preemptions in `gheap_model_test`; it sees atomics only, so races on plain data are

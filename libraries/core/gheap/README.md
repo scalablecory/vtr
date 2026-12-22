@@ -146,15 +146,15 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 ## Benchmarks
 
 `gheap_bench`: one allocation and its free of a page alone, blocks going out and back in
-rounds of 64. The heap around it is not measured yet.
+rounds of 64. The heap around it is measured in `hal/linux/gheap-linux`.
 2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized
-(linux-clang), under the measurement lock at a 1-minute load average of 0.26 to 0.37,
+(linux-clang), under the measurement lock at a 1-minute load average of 0.52 to 0.81,
 fastest of 5 runs. Reproduce with
 `tools/bench/collect.py --preset linux-clang --runs 5 gheap_bench`.
 
 | Benchmark | ns/op |
 |---|---|
 | one core, no hardening | 1.5 |
-| one core, hardened | 1.8 |
+| one core, hardened | 1.9 |
 | concurrent, hardened, freed by the owner | 1.9 |
-| concurrent, hardened, freed by another heap (one thread, so no contention) | 4.0 |
+| concurrent, hardened, freed by another heap (one thread, so no contention) | 4.6 |
