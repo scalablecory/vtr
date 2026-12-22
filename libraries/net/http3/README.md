@@ -127,5 +127,13 @@ memory.
 
 ## Benchmarks
 
-Not yet measured: `http3_bench` reads 64 DATA frames of 1 KiB in 1200-octet pieces, and
-answers a GET over quic's in-memory link (QUIC's costs included).
+First numbers, from `http3_bench` (`tools/bench/collect.py --runs 5`, the fastest median of
+5 runs): Intel Core i7-4810MQ at 2.80 GHz, 8 hardware threads, Clang 20.1.2, optimized,
+not pinned, under the machine lock with the 1-minute load average 0.10 to 0.24.
+
+| Benchmark | ns/op |
+|---|---|
+| read 64 DATA frames of 1 KiB in 1200-octet pieces | 1437.9 |
+| a GET answered and read back over the in-memory QUIC link | 43590.9 |
+
+The GET includes QUIC's costs over the harness's in-memory link.

@@ -111,7 +111,8 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         and responses encoded, every connection and stream error with its code, 413, 431
         and 503; `http3_frame_fuzz`; matrix `rfc9114.md`. Tested over quic's in-memory
         harness with a scripted client (`http3_connection_test`).
-    - [ ] `http3_bench` has no recorded numbers yet.
+    - [x] `http3_bench` first numbers in the README: 1437.9 ns for 64 DATA frames of
+          1 KiB, 43590.9 ns for a GET over the in-memory QUIC link.
     - [ ] Request trailers are decoded and dropped, not given to the handler; responses
           carry none.
   - [ ] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8), the
