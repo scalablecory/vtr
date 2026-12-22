@@ -4,19 +4,35 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME gheap KIND portable HEADER_ONLY DEPS core allocators)
 vtr_test(NAME gheap_page_test SOURCES tests/gheap_page_test.cpp DEPS gheap)
+vtr_test(NAME gheap_heap_test SOURCES tests/gheap_heap_test.cpp DEPS gheap)
+vtr_test(NAME gheap_store_test SOURCES tests/gheap_store_test.cpp DEPS gheap)
+vtr_test(NAME gheap_hardening_test SOURCES tests/gheap_hardening_test.cpp DEPS gheap)
 vtr_example(NAME gheap_example SOURCES examples/gheap_example.cpp DEPS gheap RUN FOOTPRINT gheap)
 vtr_benchmark(NAME gheap_bench SOURCES benchmarks/gheap_bench.cpp DEPS gheap)
 
-# Decision 0205 item 8: a single-core page has no atomic instruction, no remote list and no
-# owner check, and no_hardening no key (tests/gheap_page_probe.cpp). At -O2 on every preset,
-# so the sizes compared are optimized code's; and on the no-OS ones too, where a single-core
-# build's own default page is among those held to no atomics. Not on RV32, whose atomic
-# instructions the tool does not know, nor under a sanitizer, whose checks are the code.
-if(VTR_BUILD_TESTS AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32"
-   AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
-  add_library(gheap_page_probe OBJECT tests/gheap_page_probe.cpp)
-  target_compile_options(gheap_page_probe PRIVATE -O2)
-  target_link_libraries(gheap_page_probe PRIVATE vtr_gheap vtr_warnings vtr_profile)
+# Decision 0205 item 8: a single-core page or heap has no atomic instruction, no remote list
+# and no owner check, and no_hardening no key and no map lookup on a free
+# (tests/gheap_page_probe.cpp, tests/gheap_heap_probe.cpp). At -O2 on every preset, so the
+# sizes compared are optimized code's; and on the no-OS ones too, where a single-core build's
+# own default page is among those held to no atomics. Not under a sanitizer, whose checks are
+# the code.
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  foreach(part page heap)
+    add_library(gheap_${part}_probe OBJECT tests/gheap_${part}_probe.cpp)
+    target_compile_options(gheap_${part}_probe PRIVATE -O2)
+    target_link_libraries(gheap_${part}_probe PRIVATE vtr_gheap vtr_warnings vtr_profile)
+  endforeach()
+  add_test(NAME gheap_heap_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_OBJECTS:gheap_heap_probe>
+    --atomics-only-in "^probe_shared_" --atomics-only-in "vtr::alloc::concurrent"
+    # Hosted, <vtr/allocators/pool.hpp> alone puts the default pool's exit hook in every object.
+    --atomics-only-in "^vtr::alloc::config_.*::thread_exit::"
+    --no-larger "^probe_local_free$" "^probe_reference_free$"
+    --no-larger "^probe_local_allocate$" "^probe_reference_allocate$"
+    --no-larger "^size_local_heap$" "^size_reference_heap$"
+    --no-larger "^size_local_segment$" "^size_reference_segment$")
+  set_tests_properties(gheap_heap_footprint PROPERTIES
+    LABELS "footprint;build-target:gheap_heap_probe" TIMEOUT 60)
   add_test(NAME gheap_page_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_OBJECTS:gheap_page_probe>
     --atomics-only-in "^probe_shared_" --atomics-only-in "block_page<vtr::alloc::concurrent"

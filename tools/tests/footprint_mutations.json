@@ -94,5 +94,8 @@
  {"file": "tools/footprint/footprint.py", "why": "probe does not count the matches past --top", "from": "        if len(found) > top:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
  {"file": "tools/footprint/footprint.py", "why": "probe counts data as code", "from": "        code = sum(s for _, s, t in found if t in CODE_TYPES)", "to": "        code = sum(s for _, s, t in found)", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
  {"file": "tools/footprint/footprint.py", "why": "probe passes a pattern that matches nothing", "from": "    return 1 if any(': matches nothing' in line for line in lines) else 0", "to": "    return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+ {"file": "tools/footprint/footprint.py", "why": "RISC-V's read-modify-write atomics go unseen", "from": "swp|amo|", "to": "swp|", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+ {"file": "tools/footprint/footprint.py", "why": "an atomic after a branch label is not its function's", "from": "            if not m.group(1).startswith('.L'):", "to": "            if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
+ {"file": "tools/footprint/footprint.py", "why": "RISC-V's reserved pairs go unseen", "from": "|(lr|sc)\\.[wd]\\b)')", "to": ")')", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"},
  {"file": "tools/footprint/footprint.py", "why": "probe is not dispatched", "from": "    if args.cmd == 'probe':", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_footprint.py"}
 ]
