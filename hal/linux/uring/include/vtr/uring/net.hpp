@@ -36,8 +36,8 @@ public:
     return *this;
   }
   ~fd_handle() { close(); }
-  // Cancels operations still using the descriptor (they complete with an error), then
-  // closes it.
+  // Cancels operations still using the descriptor (they complete with an error) and has
+  // the ring close it, at once or after their terminal completions (ring::close_fd).
   void close() noexcept;
   // Gives the descriptor up without closing it (-1 when there is none); the caller then
   // owns it. Only with no operation in flight on it.

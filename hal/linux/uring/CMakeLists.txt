@@ -11,6 +11,7 @@ vtr_test(NAME uring_selected_exchange_test SOURCES tests/uring_selected_exchange
   DEPS uring pools simulation executor)
 vtr_test(NAME uring_test SOURCES tests/uring_test.cpp DEPS uring pools executor simulation)
 vtr_test(NAME uring_ipv6_test SOURCES tests/uring_ipv6_test.cpp DEPS uring pools)
+vtr_test(NAME uring_descriptor_test SOURCES tests/uring_descriptor_test.cpp DEPS uring pools)
 vtr_test(NAME uring_block_test SOURCES tests/block_file_test.cpp DEPS uring pools)
 vtr_test(NAME uring_tap_test SOURCES tests/tap_test.cpp DEPS uring pools)
 # The tests below run rings too: registered only where io_uring exists (VTR_URING_RUNS,

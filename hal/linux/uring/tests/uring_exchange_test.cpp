@@ -12,8 +12,10 @@
 #include <vtr/uring/exchange.hpp>
 
 #include <array>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <optional>
 #include <utility>
 
@@ -279,6 +281,26 @@ TEST_CASE("uring exchange: close ends a read whose receive is in the kernel") {
   right.close();
   CHECK(!closed); // ended from the receive's completion, not inside close()
   REQUIRE(pump(f.ring, [&] { return closed; }));
+  left.close();
+}
+
+TEST_CASE("uring exchange: close keeps the descriptor until its receive's terminal completion, "
+          "then closes it") {
+  exchange_fixture f;
+  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
+  REQUIRE(f.run(make_pair(f, pair)));
+  auto& [left, right] = *pair;
+  bool closed = false;
+  start_detached(read_closed(right, closed));
+  (void)pump(f.ring, [] { return false; }, time::milliseconds(30)); // the receive is submitted
+  const int fd = right.fd();
+  right.close();
+  CHECK_EQ(right.fd(), -1);
+  CHECK(::fcntl(fd, F_GETFD) >= 0); // the receive may still name it: no socket takes it yet
+  REQUIRE(pump(f.ring, [&] { return closed; }));
+  errno = 0;
+  CHECK_EQ(::fcntl(fd, F_GETFD), -1); // closed at the receive's terminal completion
+  CHECK_EQ(errno, EBADF);
   left.close();
 }
 

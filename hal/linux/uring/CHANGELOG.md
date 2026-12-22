@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: closing a socket with operations in flight no longer releases its descriptor
+  number before they end. `ring::cancel_fd` (then `::close` by the caller) is replaced by
+  `ring::close_fd`, which closes the descriptor at once when nothing names it, else at the
+  last of its operations' terminal completions. On kernels that resolve a linked
+  `IORING_OP_SHUTDOWN`'s descriptor when an io-wq worker issues it (6.14), a stream
+  closed right after a `flush_and_shutdown_write` (the HTTPS host's TLS close) shut down
+  the sending side of the next accepted connection, which took the same number: its
+  client saw the server's FIN before sending its ClientHello.
+
 - Selected provided-buffer bindings are blocking event sources that automatically
   recover previously buffer-starved reads and queued terminal NOPs when native slots
   or SQEs return. Native capacity inspection never acquires source storage; empty

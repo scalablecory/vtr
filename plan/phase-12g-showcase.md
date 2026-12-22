@@ -2485,7 +2485,10 @@ The dated session execution record is preserved there as non-normative history.
     Lead regeneration and full dependencies pass in 95 s after the implementation
     merge, completing the worker's stale-plan-blocked check.
 - From phase 12h, Security and TLS diagnostics (moved back into M5 by the owner, 2026-12-21):
-  - [ ] Diagnose intermittent host HTTPS handshake failures (2026-12-19):
+  - [x] Intermittent host HTTPS handshake failures diagnosed and fixed (2026-12-21): a
+    closed socket's linked `IORING_OP_SHUTDOWN` shut down the next accepted connection,
+    which took its descriptor number; `uring::ring::close_fd` now keeps a closed socket's
+    descriptor until its operations end. The record of the failures, as it was:
     `hello_web_linux`
     failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
     `200 {"id":1,"name":"serve"}` but receiving Python SSL
@@ -2600,3 +2603,37 @@ The dated session execution record is preserved there as non-normative history.
         have ready collectors, matched primary tuples, zero kernel drops and no
         cap/file truncation. IPv4 M1 and IPv6 hello-web both show server FIN before
         client payload. This verifies capture delivery, not a cause or correction.
+    - [x] Cause and fix (2026-12-21). The TLS host ends a connection with the pump's
+      `flush_and_shutdown_write` (a send with `IORING_OP_SHUTDOWN` linked) and then
+      `state.close()` at once; `fd_handle::close` canceled the slot by key and closed the
+      descriptor. On kernel 6.14 (the Ubuntu 24.04 family GitHub runs on) the linked
+      shutdown is issued by an io-wq worker that resolves the descriptor number only then,
+      and the cancel submitted in the same batch finds nothing (-ENOENT): the accept
+      loop's next connection took the number and had its sending side shut down. Artifact
+      17334534308's capture shows it: 52194's close_notify and FIN never came (the
+      client's FIN, then its RST), and 1.3 ms later the server's FIN went to 52224,
+      accepted after it, whose ClientHello the server then ACKed (a shut-down socket, not
+      a closed one).
+      Kernel 7.0 (this machine) resolves the number before the close, so no local run
+      fails. `ring::close_fd` replaces `cancel_fd`: it closes at once when nothing names
+      the descriptor, else at the last terminal completion (`op_payload::close_after`).
+      Reproducer `uring_descriptor_test` (5 cases): its first case failed 20 of 20 runs
+      on 6.14 in QEMU before the fix (19 or 20 stray FINs in 20 rounds each), 0 of 20
+      after; the other four check the descriptor's lifetime on any kernel. The four host
+      tests in a 6.14 QEMU guest with the host's root (main's binaries vs the fix's, under
+      busy loops; 10 runs at 4 vCPUs plus 25 at 2 vCPUs per test) failed before the fix,
+      GCC: `hello_web_linux` 2 of 35, `hello_web_mdns_linux_conflict` 4,
+      `host_https_reason_success` 4, `m1_linux_sockets_https` 2; Clang: 1, 5, 7 and 4 of
+      35; each with the CI signature (Python's UNEXPECTED_EOF or, once, no response to
+      `GET /fail`; curl's empty response with `code=connection reset stopping=0
+      has_alert=0 alert=0 peer=0`). After it: 0 of 35 for each test on both compilers.
+      On kernel 7.0 locally, 10 runs each under four busy loops: 0 of 160 failed before
+      and after, on GCC and Clang. Mutations: 11 new
+      entries in `hal/linux/uring/tests/mutations.json`, 10 killed, one defensive
+      survivor; the spec's `--since main` selection killed 78 of 82, four expected
+      survivors. `check.py gate uring` passes.
+      - [ ] Run 50517300611's `hello_web_mdns_linux_conflict` failure began with the
+        client's alert 50 (decode_error), which a stray shutdown does not explain; not
+        reproduced (its EOF form was: 4 and 5 of 35 runs before the fix on 6.14).
+      - [ ] Confirm on GitHub runs after the merge: the fix is verified on the runners'
+        kernel family in QEMU, not on the runners themselves.

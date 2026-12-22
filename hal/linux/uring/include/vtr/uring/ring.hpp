@@ -35,10 +35,13 @@ static_assert(time::clock<monotonic_clock>);
 
 // Per-operation kernel-visible state, kept in the slot so it outlives abandoned callers.
 struct op_payload {
-  int fd = -1; // the descriptor the operation was submitted on (cancel_fd matches it)
-  // Set by cancel_fd, cleared by prep: the operation was canceled because its descriptor
+  int fd = -1; // the descriptor the operation was submitted on (close_fd matches it)
+  // Set by close_fd, cleared by prep: the operation was canceled because its descriptor
   // is being closed, so a policy may report closed rather than canceled.
   bool fd_closed = false;
+  // Set by close_fd, cleared at the terminal completion (and by prep): `fd` is closed then,
+  // once no other live operation still holds it (close_fd).
+  bool close_after = false;
   // Set by ring::cancel, cleared by prep: a cancel was asked for, so a send it cut short
   // reports canceled rather than io_failure (cancellation is a value, decision 0096).
   bool cancel_asked = false;
@@ -124,9 +127,13 @@ public:
   // Asks the kernel to cancel the operation in `s` (its completion arrives later). With
   // the SQ full, the request is kept and sent by the next poll() or wait().
   void cancel(table_type::slot& s) noexcept;
-  // Cancels every operation on `fd`, each by its own key (safe to close `fd` right after:
-  // a cancel sent late cannot hit a new descriptor with the same number).
-  void cancel_fd(int fd) noexcept;
+  // Cancels every operation on `fd`, each by its own key, and closes `fd`: now when none is
+  // live, else at the terminal completion of the last of them. The kernel resolves some
+  // operations' descriptors by number only when it issues them (an SQE not yet submitted, a
+  // linked IORING_OP_SHUTDOWN after its send, run by an io-wq worker), so the number stays
+  // taken until nothing can still name it: a socket opened meanwhile never gets it. The
+  // caller gives up `fd` at the call.
+  void close_fd(int fd) noexcept;
 
   // Test seam: when set, `hook` runs in place of each io_uring_enter call and returns its
   // result (a count or -errno), or `enter_passthrough` to make the real call.
@@ -163,6 +170,9 @@ private:
             std::size_t argsz) noexcept;
   void retry_cancels() noexcept;
   bool submit_cancel(table_type::slot& s) noexcept;
+  // At `s`'s terminal completion, for close_fd: closes its descriptor unless another
+  // operation close_fd marked still holds it.
+  void close_after_terminal(table_type::slot& s) noexcept;
 
   // The ring descriptor and the kernel-shared maps, set by init and released by the
   // destructor; the sq_/cq_ pointers point into the maps.
@@ -237,6 +247,7 @@ struct ops_base {
     e->user_data = r.table().id_of(s).pack();
     s.payload.fd = fd;
     s.payload.fd_closed = false;
+    s.payload.close_after = false; // never left set: a reused slot must not close its fd
     s.payload.cancel_asked = false;
     return e;
   }

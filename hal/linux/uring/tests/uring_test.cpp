@@ -763,10 +763,10 @@ task<void> receive_status(uring::udp_socket& s, lease l, io::error* err) {
 }
 } // namespace
 
-TEST_CASE("uring: close cancels its own operations even when the descriptor is reused") {
-  // close() queued a cancel by descriptor number and closed the descriptor; when the
-  // submission failed (EBUSY), the kernel resolved the number later, after a new socket
-  // had taken it: the new socket's receive was canceled and the old one's never was.
+TEST_CASE("uring: close cancels its own operations when the cancel's submission is deferred, "
+          "and no new socket takes the number meanwhile") {
+  // A cancel by descriptor number queued at close, its submission failed (EBUSY), would be
+  // resolved by the kernel later, against whatever socket had taken the number then.
   uring::sized_ring<> r;
   REQUIRE(r.init(8).has_value());
   fixed_buffer_pool<2048, 4> pool;
@@ -781,7 +781,7 @@ TEST_CASE("uring: close cancels its own operations even when the descriptor is r
   a.close(); // its cancel is queued, not submitted
   r.set_enter_hook(nullptr, nullptr);
   auto b = uring::udp_socket::bind(r, {loopback, 0});
-  REQUIRE(b.fd() == number); // the lowest free number: the one just closed
+  CHECK(b.fd() != number); // held until the old receive's terminal completion (close_fd)
   auto tb = receive_status(b, pool.try_acquire(), &eb);
   tb.handle().resume();
   for (int i = 0; i < 50 && !ta.handle().done(); ++i)

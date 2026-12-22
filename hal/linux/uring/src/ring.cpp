@@ -291,20 +291,40 @@ void ring::retry_cancels() noexcept {
   });
 }
 
-void ring::cancel_fd(int fd) noexcept {
+namespace {
+// Whether `s` is still in the kernel (its terminal completion not yet reaped).
+bool in_kernel(const ring::table_type::slot& s) noexcept {
+  return s.state == io::slot_state::pending || s.state == io::slot_state::abandoned;
+}
+} // namespace
+
+void ring::close_fd(int fd) noexcept {
   // Each of the descriptor's operations is canceled by its own key, not by descriptor
-  // number: the caller closes the descriptor next, and a cancel by number that is not yet
-  // submitted (enter failed with EBUSY or EAGAIN) would be resolved by the kernel later,
-  // possibly against a new socket that took the number, leaving these operations live.
-  // A cancel that finds the SQ full is deferred (retry_cancels).
+  // number: a cancel by number that is not yet submitted (enter failed with EBUSY or
+  // EAGAIN) would be resolved by the kernel later, possibly against a new socket that took
+  // the number. A cancel that finds the SQ full is deferred (retry_cancels).
+  bool held = false;
   table_.for_each_live([&](table_type::slot& s) {
-    if (s.payload.fd == fd &&
-        (s.state == io::slot_state::pending || s.state == io::slot_state::abandoned)) {
+    if (s.payload.fd == fd && in_kernel(s)) {
       s.payload.fd_closed = true;
+      s.payload.close_after = true;
+      held = true;
       cancel(s);
     }
   });
   flush();
+  if (!held)
+    ::close(fd);
+}
+
+void ring::close_after_terminal(table_type::slot& s) noexcept {
+  s.payload.close_after = false; // `s` no longer holds it
+  const int fd = s.payload.fd;
+  bool held = false;
+  table_.for_each_live(
+      [&](table_type::slot& o) { held = held || (o.payload.close_after && o.payload.fd == fd); });
+  if (!held)
+    ::close(fd);
 }
 
 bool ring::reap() noexcept {
@@ -346,6 +366,10 @@ bool ring::reap() noexcept {
       s->flags = c.flags;
       s->payload.on_terminal(s->payload.ctx, c.res);
     }
+    // After on_terminal, which may resume a coroutine that closes this descriptor: the
+    // slot is still live then, so close_fd marks it.
+    if (s && s->payload.close_after)
+      close_after_terminal(*s);
     if (auto h = table_.complete(id, c.res, c.flags))
       h.resume();
   }
