@@ -304,10 +304,11 @@ TEST_CASE("a packet longer than the caller's memory is dropped and counted") {
 }
 
 TEST_CASE("a write index that cannot be corrupts the ring for good") {
-  for (const std::uint32_t bad : {std::uint32_t{capacity}, 0xfffffff8u, 4u}) {
+  for (const std::uint32_t bad : {std::uint32_t{capacity}, 0xfffffff8u, 36u}) {
     shared_ring ring;
     ring_reader reader(ring.memory());
     std::vector<std::byte> into(256);
+    ring.host_send(8); // 32 bytes, whole before any of these
     ring.header().write_index = bad;
     CHECK(!reader.try_receive(into).has_value());
     CHECK(reader.corrupt());
@@ -345,16 +346,16 @@ TEST_CASE("a packet that claims more than was written, or less than a header, is
   CHECK(reader.corrupt());
 }
 
-TEST_CASE("a write index that goes back on what was announced is refused") {
+TEST_CASE("a write index that goes back does not touch what was announced before") {
   shared_ring ring;
   ring_reader reader(ring.memory());
   std::vector<std::byte> into(256);
   ring.host_send(8);
   ring.host_send(8);
   CHECK(reader.try_receive(into).has_value());
-  ring.header().write_index = 40;              // inside the second packet, already announced whole
-  CHECK(reader.try_receive(into).has_value()); // from what was loaded and checked before
-  CHECK(!reader.try_receive(into).has_value());
+  ring.header().write_index = 40;               // inside the second packet, already announced whole
+  CHECK(reader.try_receive(into).has_value());  // from what was loaded and checked before
+  CHECK(!reader.try_receive(into).has_value()); // the rest of the ring, which holds no packet
   CHECK(reader.corrupt());
 }
 

@@ -150,12 +150,11 @@ std::uint32_t ring_reader::distance(std::uint32_t from, std::uint32_t to) const 
   return to >= from ? to - from : capacity_ - from + to;
 }
 
+// Called with everything up to end_ read, so whatever index the host gives is of new packets,
+// each of which is checked against it.
 bool ring_reader::load_write_index() noexcept {
   const std::uint32_t index = load(shared_->write_index);
-  // What was already seen as written stays written: an index that went back would let a
-  // packet be read past its end.
-  if (index >= capacity_ || index % 8 != 0 ||
-      distance(read_index_, index) < distance(read_index_, end_))
+  if (index >= capacity_ || index % 8 != 0)
     corrupt_ = true;
   else
     end_ = index;

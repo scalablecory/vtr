@@ -1,7 +1,7 @@
 # 0200: The Hyper-V guest: one component, x86-64 first, and where each protocol comes from
 
-- Status: auto-accepted (the enlightenments implemented before the owner could accept it,
-  2026-12-22; VMBus and its devices are still to be built)
+- Status: auto-accepted (the enlightenments and VMBus implemented before the owner could
+  accept it, 2026-12-22; VMBus's devices are still to be built)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `hal/hyperv/`, `hal/x86_64/`, `platforms/x86_64-uefi/`
@@ -112,10 +112,21 @@ For the enlightenments, in full or in the sections named, on 2026-12-22:
   "Advanced Programmable Interrupt Controller"). The manual was not read again for this:
   the offsets were checked against QEMU's model, hw/intc/apic.c.
 
-For VMBus and its devices, to be read by the batches that build them: the Linux document
-(docs.kernel.org/virt/hyperv/vmbus.html), Linux `drivers/hv`, `drivers/net/hyperv` and
-`drivers/scsi/storvsc_drv.c` (GPL-2.0), FreeBSD `sys/dev/hyperv` (BSD-2-Clause), OpenVMM
-(MIT), QEMU's hw/hyperv/vmbus.c, [MS-RNDIS] and [MS-VHDX].
+For VMBus, on 2026-12-22, for facts, from which notes were written and from those the code:
+
+- QEMU 11.1.4: hw/hyperv/vmbus.c, include/hw/hyperv/vmbus-proto.h, hw/hyperv/hv-balloon.c,
+  include/hw/hyperv/dynmem-proto.h, and the VMBus device in hw/i386/acpi-build.c.
+- Linux (GPL-2.0), commit c912c0c963de: Documentation/virt/hyperv/vmbus.rst; connection.c,
+  channel.c, channel_mgmt.c and ring_buffer.c of drivers/hv; definitions looked up in
+  include/linux/hyperv.h.
+- FreeBSD (BSD-2-Clause), commit 08cc00767422: sys/dev/hyperv/vmbus/vmbus_reg.h, and parts
+  of vmbus_chan.c there.
+- OpenVMM (MIT), commit 6432d34cdb15: protocol.rs of vmbus_core, lib.rs of vmbus_ring and
+  channels.rs of vmbus_server.
+
+For VMBus's devices, to be read by the batches that build them: Linux `drivers/net/hyperv`
+and `drivers/scsi/storvsc_drv.c`, FreeBSD `sys/dev/hyperv`, OpenVMM, [MS-RNDIS] and
+[MS-VHDX].
 
 ## Consequences
 

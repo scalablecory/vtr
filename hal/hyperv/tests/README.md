@@ -1,0 +1,48 @@
+# hyperv's tests
+
+On the scripted hypervisor (`hypervisor_model.hpp`):
+
+- `hyperv_test`: discovery and each privilege, on scripted CPUID leaves; the hypercall page
+  (enabled, locked by firmware, refused); message and event layouts, and every status; the
+  reference time's arithmetic, sequence 0, a change during the read and a page that never
+  settles; the description and `errc` of the errors.
+- `hyperv_synic_test`: the SynIC's start, end and reserved bits; messages, the pending flag
+  and end of message; impossible sizes; event flags; timer counts, direct and by message.
+
+VMBus:
+
+- `hyperv_vmbus_message_test`: the host's messages decoded, cut short, and with ids out of
+  range.
+- `hyperv_vmbus_ring_test`: each ring against indices set by hand: the layout, the ring's
+  end cutting a packet at every place, full and empty, signals and interrupt masks, requests
+  for space, and what a host cannot have written.
+- `hyperv_vmbus_test`, on the simulated host (`vmbus_host.hpp`, in virtual time): each
+  version from 6.0 to 4.0, no bus, no common version, a refusal; a bus the firmware left
+  connected; offers; memory from 1 to 8190 pages; opening, closing, and doing it again; a host
+  that refuses, is late, answers twice, never answers or has no buffers; a cancellation and
+  a rescind at each of 60 moments of an open and close; unloading; messages about nothing the
+  bus has, and random ones. The host checks the guest as it goes: no message out of turn, and
+  no shared page released before the host let go of it.
+- `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for space
+  at once; completions that answer nothing; ids checked by an `io::op_table`; the end of a
+  channel seen from its own core and another; corrupt rings.
+
+Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference page) and
+`hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at any
+moment). On 2026-12-22, two minutes each: 16.5 and 12.8 million runs, no finding.
+
+Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
+
+- `hyperv_direct_qemu` and `hyperv_message_qemu` (timers by vector and by message) run every
+  part but VMBus against `hyperv-testdev`; `hyperv_no_apic_features_qemu` and its variants
+  the same without the x2APIC, the TSC-deadline timer or both; `hyperv_no_kvm_leaves_qemu`
+  without KVM's own leaves; `hyperv_smp_qemu` and its variants on four cores.
+- `hyperv_absent_qemu` and the `hyperv_without_*` tests refuse, by name, a guest with a
+  property missing; `hyperv_no_timer_qemu` panics by name.
+- `hyperv_vmbus_qemu`: VMBus against `vmbus-bridge` and `hv-balloon`, every message QEMU
+  implements, with the Dynamic Memory handshake on the channel; `hyperv_vmbus_smp_qemu`, the
+  channel on another core than the bus's; `hyperv_vmbus_absent_qemu` and
+  `hyperv_vmbus_no_device_qemu`, no bus and no device.
+
+What only the simulated host shows: versions 5.0 and later, rescinds, refusals, late, double
+and missing answers, a host short of buffers, and a host that waits for space.

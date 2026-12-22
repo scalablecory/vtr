@@ -451,7 +451,7 @@ TEST_CASE("interrupts go to their own channel, and those of no channel are count
   CHECK(last.try_receive(into).has_value());
   f.pass(time::milliseconds(1));
   CHECK_EQ(f.interrupts.strays(), 0u);
-  f.hyper.set_event(hyperv::vmbus_source, 40);
+  f.hyper.set_event(hyperv::vmbus_source, first.relid() + 64); // in the same place again
   f.hyper.set_event(hyperv::vmbus_source, 0);
   f.pass(time::milliseconds(1));
   CHECK_EQ(f.interrupts.strays(), 2u);
