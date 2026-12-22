@@ -45,11 +45,12 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
      per-connection or hot.
 
 ## Items
-- [ ] Decision record: the heap's design and decisions 1 to 6, amending decision 0029
-      point 11 (the next free number; `- Governs:` the new directories). In the same
-      commit, the "no general-purpose heap" wording leaves `CLAUDE.md` ("Freestanding
-      profiles"), `plan/rules.md`, `.claude/rules/code.md` and the `new-library` gates,
-      replaced by decision 6's choosing rule.
+- [x] Decision record: the heap's design and decisions 1 to 6, amending decision 0029
+      point 11, is `design/decisions/0205-general-heap.md`. Decision 6's choosing rule is
+      in `.claude/rules/code.md`; `CLAUDE.md` ("Freestanding profiles") and
+      `plan/rules.md` ("Library obligations") name the heap beside the page heap and the
+      pools, and `ARCHITECTURE.md` no longer excludes it from images. The `new-library`
+      gates held no such wording.
 - [ ] No-OS wiring: global `operator new`/`delete` and `malloc`/`free` on every no-OS
       preset. A footprint gate shows an image that allocates nothing carries no heap.
       A test runs a standard container in a QEMU image on each architecture.

@@ -34,6 +34,9 @@ Advice, but for the bullets that name their check.
 - When inspecting a public intrusive callback list, identify the implementation before
   narrowing an arbitrary node. Inspect its public insertion APIs and preserve the
   dispatch of other valid node types.
+- Memory is chosen by performance and determinism (decision 0205 item 6): the general
+  heap where a size or lifetime is irregular or rare; a pool or arena where it is per
+  request, per packet, per connection or hot. An interrupt handler never allocates.
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.
