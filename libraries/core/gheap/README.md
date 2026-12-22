@@ -80,10 +80,11 @@ heaps; a `system_heap` is never destroyed. Nothing waits but for a spin lock, wh
 across a provider's call; nothing throws. An allocation that finds no memory answers null at
 once, leaves the heap as it was and is counted (`store_stats::refusals`). A free never fails.
 
-With `hardened`, each of these panics: a double free; a pointer the heap never gave out, or
-one into a block's middle; a block freed with a size of another class; a block of the owner's
-page that was never handed out; a freed block written to (found when it is handed out again);
-a heap or store destroyed with blocks out. With `no_hardening` they are undefined.
+With `hardened`, each of these panics: a double free, or a `reallocate` of a free block; a
+pointer the heap never gave out, or one into a block's middle; a block freed with a size
+of another class; a block of the owner's page that was never handed out; a freed block
+written to (found when it is handed out again); a heap or store destroyed with blocks out.
+With `no_hardening` they are undefined.
 
 ## Limits and frames
 
@@ -101,8 +102,14 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 ## Known hazards
 
 - **Not every misuse is found.** An overflow into a block that is out is not detected, a
-  double free whose block was handed out again frees the new owner's, and the keys are no
-  cipher: hardening finds bugs, it does not stop an attacker who can read the heap.
+  double free whose block was handed out again frees the new owner's, and `usable_size` of
+  a free block answers.
+- **A free block's bytes give its heap's keys away.** They hold its page's key for whoever
+  knows the block's address, and the heap's later keys follow from one. A block is handed
+  out with its own two words cleared, but two ways are left: a read of a block after its
+  free, and memory the caller never wrote, since a large block, or one made of a page that
+  held smaller blocks, still has those blocks' words inside. Hardening finds bugs; it does
+  not stop an attacker who can read either.
 - **Remote frees wait for the owner.** Blocks other heaps freed count as used until their
   owner allocates in that class or calls `collect()`; a thread that stops for long without
   either keeps them, and up to a chain of others' blocks.
@@ -124,7 +131,8 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 - `gheap_page_test` (6 cases), `gheap_heap_test` (9), `gheap_store_test` (10): every policy
   and shape, on both compilers, linux-asan and linux-tsan: blocks whole and apart under
   random churn, refusals at every provider call, the cache, delay and memory target.
-- `gheap_hardening_test` (11): a panic for each check, by name.
+- `gheap_hardening_test` (13): a panic for each check, by name, and no link or mark left in
+  a block handed out.
 - `gheap_remote_test` (5) and `gheap_system_test` (9): threads freeing each other's blocks,
   exits, takeover, exiting threads and refusals, under linux-tsan for the memory orders.
 - `gheap_model_test` (6): every interleaving with up to 3 preemptions of a push against a

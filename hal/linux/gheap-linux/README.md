@@ -47,6 +47,12 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
   to `exec`.
 - **Idle threads keep memory.** Without `collect()` a thread that stops allocating keeps
   what others freed to it, and the cache what it holds; nothing runs on its own.
+- **A real-time thread can wait for ever.** The heap's lock is a spin that calls
+  `sched_yield`, and that gives a `SCHED_FIFO` or `SCHED_RR` thread's CPU only to threads
+  of its priority or higher. One that waits for a lower-priority holder on its own CPU
+  goes on until the kernel's real-time throttling lets the holder run; with that off (-1
+  in `/proc/sys/kernel/sched_rt_runtime_us`), for ever. Such a thread makes its
+  allocations and frees before it raises its priority.
 - **Huge pages are a request**, as `allocators-hosted` says: `/proc/self/smaps` shows what
   the kernel did.
 

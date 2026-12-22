@@ -141,6 +141,11 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       (`gheap_hardening_test`; 0205 item 17 lists what it finds).
   - [ ] No canary after a block that is out: an overflow into a neighbour that is also out
         is not found, only one into a free block.
+  - [ ] A page's key can be read out of a new block its caller never wrote, where the
+        memory held smaller blocks before (508 of 512 such links, in new 8 KiB blocks over
+        a retired page of 64-byte ones), and SplitMix64 gives the heap's later keys from
+        one. Drawing keys with SipHash (`random`) from a 128-bit seed would keep a leaked
+        key to its own page; it changes `keys()` and costs one hash a page taken.
 - [ ] Differential fuzz target against a model of live ranges, with a seed corpus, and
       every failure point of the fault-injecting provider.
 - [ ] Benchmarks: `gheap_bench` against glibc, mimalloc and tcmalloc on a quiet machine

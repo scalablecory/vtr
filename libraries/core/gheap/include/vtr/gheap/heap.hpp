@@ -123,7 +123,8 @@ public:
 
   // A block of `bytes` with the first of `block`'s bytes in it, as many as fit: `block` itself
   // when its size still suits, else a new one, `block` freed. nullptr when there is no memory:
-  // `block` is then as it was. A null `block` is an allocation. Never frees for 0 bytes.
+  // `block` is then as it was. A null `block` is an allocation. Never frees for 0 bytes. The
+  // hardened policy panics on a `block` it would not free.
   [[nodiscard]] void* reallocate(void* block, std::size_t bytes,
                                  std::size_t align = alloc::natural) noexcept;
 
@@ -185,7 +186,10 @@ private:
   // The run a block is in. The hardened policy panics when there is none, or when the address
   // is not a block's first.
   static slot& run_of(const Store& store, const void* block) noexcept;
+  // Panics when `block` is free.
   static void check_live(const slot& run, const void* block) noexcept;
+  // Panics when `block` was never given out. Of a run of this heap: another's count may move.
+  static void check_handed_out(const slot& run, const void* block) noexcept;
   [[gnu::noinline]] void free_remote(slot& run, void* block) noexcept;
   // After a free by the owner to a run that was full or is empty now.
   [[gnu::noinline]] void after_free(slot& run) noexcept;

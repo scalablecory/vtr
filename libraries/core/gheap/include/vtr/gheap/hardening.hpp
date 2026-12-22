@@ -9,6 +9,11 @@
 //                 A block whose mark fits when it is freed is free already: the heap panics.
 // A mark is in the free block itself, so no block is larger for it. What it does not see: a
 // write past a block into one that is out, and a write that is undone before the next look.
+//
+// The two words of a free block give its page's key to whoever knows the block's address.
+// They are cleared when the block is handed out, so what still shows a key is a read of a
+// block after its free, and a block made of memory that held other blocks, whose words stay
+// inside it until its caller writes there.
 #pragma once
 
 #include <bit>
@@ -100,8 +105,12 @@ struct hardened {
     __builtin_memcpy(words, block, sizeof words);
     return words[1] == mark_of(key, block, words[0]);
   }
-  // So that a block handed out does not look free.
-  static void unmark(free_link* block) noexcept { write_second(block, 0); }
+  // Clears both words of a block about to be handed out: it no longer looks free, and does
+  // not show the key to its caller (the link to no block is the key itself).
+  static void unmark(free_link* block) noexcept {
+    block->bits = 0;
+    write_second(block, 0);
+  }
 
 private:
   static std::uintptr_t mark_of(page_key key, const void* block, std::uintptr_t bits) noexcept {

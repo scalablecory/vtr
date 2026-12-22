@@ -193,15 +193,23 @@ void* heap<Store>::reallocate(void* block, std::size_t bytes, std::size_t align)
     return allocate(bytes, align);
   if (!alloc::valid_alignment(align))
     return nullptr;
-  const std::size_t have = usable_size(block);
+  std::size_t have = 0;
   // In place only when a sized free with the new size would still find the block's class.
   if (segment_type::of(block) == block) {
+    have = store_->large_bytes(block);
     if (!classes::serves(bytes, align) && bytes <= have && bytes >= have / 2 &&
         reinterpret_cast<std::uintptr_t>(block) % alloc::resolve_alignment(bytes, align) == 0)
       return block;
-  } else if (classes::serves(bytes, align) &&
-             classes::class_of(bytes, align) == run_of(*store_, block).size_class) {
-    return block;
+  } else {
+    const slot& run = run_of(*store_, block);
+    if constexpr (hardening::checks) {
+      check_live(run, block);
+      if (segment_type::of(block)->owner == heap_id<sync>::of(this))
+        check_handed_out(run, block);
+    }
+    have = run.page.block_bytes();
+    if (classes::serves(bytes, align) && classes::class_of(bytes, align) == run.size_class)
+      return block;
   }
   void* const moved = allocate(bytes, align);
   if (moved == nullptr)
@@ -245,6 +253,14 @@ void heap<Store>::check_live(const slot& run, const void* block) noexcept {
 }
 
 template <class Store>
+void heap<Store>::check_handed_out(const slot& run, const void* block) noexcept {
+  const std::byte* const blocks = segment_type::of(block)->blocks_of(run);
+  if (!run.page.ever_used(static_cast<std::size_t>(static_cast<const std::byte*>(block) - blocks)))
+      [[unlikely]]
+    vtr::panic("gheap: a block never handed out");
+}
+
+template <class Store>
 void heap<Store>::check_class(const Store& store, const void* block, std::size_t cls) noexcept {
   if (segment_type::of(block) == block || run_of(store, block).size_class != cls) [[unlikely]]
     vtr::panic("gheap: freed with another size than allocated");
@@ -282,12 +298,8 @@ void heap<Store>::free_block(void* block) noexcept {
   if constexpr (concurrent)
     if (segment_type::of(block)->owner != heap_id<sync>::of(this)) [[unlikely]]
       return free_remote(run, block);
-  if constexpr (hardening::checks) { // of its own pages only: another heap's count may move
-    const std::byte* const blocks = segment_type::of(block)->blocks_of(run);
-    if (!run.page.ever_used(static_cast<std::size_t>(static_cast<std::byte*>(block) - blocks)))
-        [[unlikely]]
-      vtr::panic("gheap: a block never handed out");
-  }
+  if constexpr (hardening::checks)
+    check_handed_out(run, block);
   run.page.deallocate_own(block);
   if (run.full || run.page.used() == 0) [[unlikely]]
     after_free(run);

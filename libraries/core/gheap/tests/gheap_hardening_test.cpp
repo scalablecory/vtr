@@ -100,6 +100,43 @@ TEST_CASE("gheap hardening: a second free of a small block panics, whoever frees
   mine.deallocate(keep);
 }
 
+TEST_CASE("gheap hardening: a block that is free panics when it is reallocated, in place or not") {
+  many_cores one;
+  gheap::heap other(one.store);
+  auto& mine = one.heap;
+  void* const block = mine.allocate(64);
+  CHECK(mine.reallocate(block, 60) == block); // one that is out: whose heap's it is, no matter
+  CHECK(other.reallocate(block, 64) == block);
+  // In place, freed and reallocated by either heap.
+  const auto in_place = [&](auto& freeing, auto& asking) {
+    return panic_of([&] {
+      freeing.deallocate(block);
+      (void)asking.reallocate(block, 60);
+    });
+  };
+  CHECK_EQ(in_place(mine, mine), twice);
+  CHECK_EQ(in_place(mine, other), twice);
+  CHECK_EQ(in_place(other, mine), twice);
+  CHECK_EQ(in_place(other, other), twice);
+  // To another size, with no memory for the new block: found before one is asked for, not by
+  // the free that ends a move.
+  const auto moving = [&](auto& freeing, auto& asking) {
+    return panic_of([&] {
+      freeing.deallocate(block);
+      one.provider.fail_after = 0;
+      (void)asking.reallocate(block, 3 << 20);
+    });
+  };
+  CHECK_EQ(moving(mine, mine), twice);
+  CHECK_EQ(moving(mine, other), twice);
+  CHECK_EQ(moving(other, mine), twice);
+  CHECK_EQ(moving(other, other), twice);
+  // The next block of the page, which nobody was given yet.
+  CHECK_EQ(panic_of([&] { (void)mine.reallocate(static_cast<std::byte*>(block) + 64, 60); }),
+           "gheap: a block never handed out");
+  mine.deallocate(block);
+}
+
 // Two threads that free one block at once may both find it live. Then it is on the remote list
 // twice, which the owner meets as a loop.
 TEST_CASE("gheap hardening: a block twice on a page's remote list panics when it is taken back") {
@@ -262,8 +299,36 @@ TEST_CASE("gheap hardening: blocks that hold any bytes, a freed block's own too,
     one.heap.deallocate(block);
   }
   CHECK_EQ(one.heap.stats().blocks, 0u);
-  // Memory handed out does not carry the mark it had: a caller could learn the key from it.
-  auto* const again = static_cast<std::uintptr_t*>(one.heap.allocate(64));
-  CHECK_EQ(again[1], 0u);
-  one.heap.deallocate(again);
+}
+
+// A caller that sent out memory it never wrote would give the page's key away: a link to
+// nowhere is the key itself.
+TEST_CASE("gheap hardening: a block is handed out without the link and the mark it had") {
+  many_cores one;
+  gheap::heap other(one.store);
+  const auto words = [](const void* block) {
+    std::uintptr_t both[2];
+    std::memcpy(both, block, sizeof both);
+    return both[0] | both[1];
+  };
+  void* const first = one.heap.allocate(64); // never used before
+  void* const second = one.heap.allocate(64);
+  CHECK_EQ(words(first), 0u);
+  CHECK_EQ(words(second), 0u);
+  const auto again = [&](auto& freeing) { // both blocks: one with a link, one with none
+    freeing.deallocate(first);
+    freeing.deallocate(second);
+    freeing.flush();
+    CHECK(words(first) != 0 && words(second) != 0);
+    void* const one_back = one.heap.allocate(64);
+    void* const other_back = one.heap.allocate(64);
+    CHECK((one_back == first && other_back == second) ||
+          (one_back == second && other_back == first));
+    CHECK_EQ(words(first), 0u);
+    CHECK_EQ(words(second), 0u);
+  };
+  again(one.heap);
+  again(other);
+  one.heap.deallocate(first);
+  one.heap.deallocate(second);
 }

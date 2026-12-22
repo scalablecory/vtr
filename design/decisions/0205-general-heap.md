@@ -168,14 +168,18 @@ Three records written after or beside that research bind the design:
     heap at all: a free never fails.
 - **17. What `hardened` writes and finds** (refines item 4). A free block holds its
   encoded link and, after it, a mark made from the page's key and the block's address;
-  the mark goes when the block is handed out. So a free of a marked block whose link
-  leads into its own segment is a double free, and a block handed out without its mark
-  was written to since its free. That mark is item 4's canary. There is none after a live
-  block: an overflow into a live neighbour is not found, since a trailer would push every
-  power-of-two request into the next class. The keys come from SplitMix64 over the seed
-  and the heap's address; they find mistakes and are no cipher. `hardened` also records
-  every segment in the map, which is what refuses a foreign pointer before its header is
-  read; `no_hardening` records only large blocks.
+  both are cleared when the block is handed out. So a free or a reallocation of a marked
+  block whose link leads into its own segment is a double free, and a block handed out
+  without its mark was written to since its free. That mark is item 4's canary. There is
+  none after a live block: an overflow into a live neighbour is not found, since a trailer
+  would push every power-of-two request into the next class. The keys come from SplitMix64
+  over the seed and the heap's address; they find mistakes and are no cipher: a free
+  block's two words give its page's key, and one key the heap's later ones. What still
+  shows them is a read of a block after its free, and a new block's bytes its caller never
+  wrote, where a retired page or a cached run left the words of the blocks it held:
+  clearing those would cost a write of the whole run. `hardened` also records every
+  segment in the map, which is what refuses a foreign pointer before its header is read;
+  `no_hardening` records only large blocks.
 - **18. Large blocks have no header.** Only a large block starts a segment, so a free tells
   it by its address, and the map holds its size and alignment. They belong to the store,
   not to a heap: any thread frees one directly. The map is open addressing, read without
