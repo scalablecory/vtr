@@ -1941,7 +1941,12 @@ spaces). Ticked items stay as the record.
             per revision and preset (six runs rebuilt one base); `mutate.py
             --append-to` takes several mutations sharing one baseline (nine baselines
             ran for one spec). The L4 self-review asked for the same base reuse
-            (`--keep-base DIR`).
+            (`--keep-base DIR`), and the dashboard self-review for several images in
+            one base build.
+      - [ ] From the dashboard self-review (2026-12-22): `mutate.py --touching FILE`
+            lists the entries of every spec that quote FILE, before it is rewritten;
+            `rewrap.py --lines A-B` refills only those lines (a whole-item rewrap made
+            a one-line edit a 160-line reflow).
       - [ ] From the L4 self-review (2026-12-22): `tools/footprint/callees.py SYMBOL`
             lists the callees of a symbol that differ between base and branch (the
             Clang inlining shift showed only by comparing `value<T>`'s sizes by hand);
