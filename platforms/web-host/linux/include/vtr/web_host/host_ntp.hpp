@@ -98,15 +98,6 @@ private:
       return resolver_;
   }
 
-  // The resolver's config: a key from getrandom(2), and settings.dns_timeout_ms
-  // (--dns-timeout-ms) as its timeout when given.
-  static dns::config resolver_config() {
-    dns::config c{.seed = new_key()};
-    if (settings.dns_timeout_ms != 0)
-      c.timeout = time::milliseconds(settings.dns_timeout_ms);
-    return c;
-  }
-
   static sockets_type source(uring::ring& ring) noexcept {
     if constexpr (V6)
       return sockets_type(uring::udp6_socket_source{&ring});

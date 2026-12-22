@@ -108,8 +108,8 @@ std::size_t system_name_servers(std::span<io::ipv6_address> out) noexcept {
 // Usage: APP [--port N] [--https-port N] [--interface IF] [--arena-page BYTES]
 // [--dns-timeout-ms MS] (the second for an application that asks for HTTPS, the third for one
 // that asks for mDNS; the fourth the request arenas' page size,
-// web_host::default_arena_page_bytes by default; the last the first round's wait of web::ntp's
-// resolver, dns::config's by default)
+// web_host::default_arena_page_bytes by default; the last the first round's wait of the
+// resolvers, web::ntp's and the fetcher's, dns::config's by default)
 int main(int argc, char** argv) {
   namespace host = vtr::web::linux_host;
   for (int i = 1; i < argc; ++i) {

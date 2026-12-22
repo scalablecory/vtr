@@ -171,6 +171,13 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
     ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
   set_tests_properties(hello_web_events_linux PROPERTIES
     LABELS "netns;build-target:hello_web_events" TIMEOUT 60)
+  # --dns-timeout-ms on the fetcher's resolver: a name server that never answers, /fetch 502
+  # after the two short rounds, the questions a round's wait apart, the timed-out line.
+  add_test(NAME hello_web_fetch_timeout_linux COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fetch_timeout_linux_test.py
+    $<TARGET_FILE:hello_web_events>)
+  set_tests_properties(hello_web_fetch_timeout_linux PROPERTIES
+    LABELS "netns;build-target:hello_web_events" TIMEOUT 60)
 endif()
 if(VTR_BUILD_TESTS AND TARGET hello_web_events)
   if(VTR_FREESTANDING)

@@ -490,6 +490,11 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   answer's source in `/ntp`; `/` still served; the server sees the questions one lookup
   asks (time.local and pool.ntp.org, AAAA then A, twice each when failed or unanswered) and
   no more; the event log's `dns` lines; SIGTERM's exit 0.
+- `hello_web_fetch_timeout_linux` (`tests/fetch_timeout_linux_test.py`, label netns, under
+  a second): `--dns-timeout-ms 100` on the fetcher's resolver. `hello_web_events` with
+  resolv.conf naming a server that never answers: `/fetch` 502 within 2 s (the default
+  would take 6 s), upstream.test's A asked twice 100 ms apart, the event log's timed-out
+  line, SIGTERM's exit 0.
 - `hello_web_mdns_linux` (`tests/hello_mdns_linux_test.py`, label netns, about 5 s): the
   Linux process on a dummy eth0 with a default route, avahi-daemon on port 5353 first; the
   ready lines by the name, vtr.local's A and AAAA records (a tentative address and lo's
