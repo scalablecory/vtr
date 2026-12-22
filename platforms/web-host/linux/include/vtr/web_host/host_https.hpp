@@ -76,6 +76,9 @@ public:
     server_ = &tls;
     return true;
   }
+  // Closes the HTTPS listener open took from the ring; run_with calls it before the ring
+  // ends, whether or not open ran or succeeded.
+  void close() noexcept { listener_.reset(); }
   // Where the handshakes are reported (run_with, after open, with web::event_log).
   void report_to(const Reports& reports) noexcept {
     if constexpr (web_host::reports_anything<Reports>)

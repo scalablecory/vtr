@@ -254,6 +254,8 @@ struct plain_server {
       : connections_(web_host::connection_limit_of(options)) {}
   // Nothing more to open.
   bool open(uring::ring&) noexcept { return true; }
+  // Nothing of the ring's to give back.
+  void close() noexcept {}
   void announce() const noexcept {}
   // Nothing of its own to report.
   template <class Reports>
@@ -466,6 +468,15 @@ int run_with(Server& server, const Options& options, State&&... state) {
     std::fprintf(stderr, "io_uring is not available\n");
     return 1;
   }
+  // The server outlives this function, but what its open takes from the ring (the HTTPS
+  // listener) must end before the ring: closed on every return from here.
+  struct server_closer {
+    Server& server;
+    explicit server_closer(Server& closed) noexcept : server(closed) {}
+    server_closer(const server_closer&) = delete;
+    server_closer& operator=(const server_closer&) = delete;
+    ~server_closer() { server.close(); }
+  } closing{server};
   uring::monotonic_clock clock;
   web_host::arena_pages pages(settings.arena_page_bytes); // outlives every connection
   exec::executor ex{time::clock_ref(clock)};
