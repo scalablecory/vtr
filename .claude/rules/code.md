@@ -48,7 +48,9 @@ Advice, but for the bullets that name their check.
   not restructure the existing code, or a build without the feature changes too. Diff the
   unselected image's footprint before testing, on linux-gcc as well as Clang: GCC at
   `-Og` keeps small templates out of line, so a type the feature names in a return type
-  reaches the symbols of programs without it.
+  reaches the symbols of programs without it. A hook only some handlers have is chosen
+  with `if constexpr` in the caller, not a wrapper around the old path (a wrapper cost a
+  program without the hook 66 to 90 bytes).
 - A compile-time choice between two awaits is two statements under `if constexpr`, not an
   immediately invoked lambda that returns the awaitable, whose tables cost bytes for the
   branch never taken.

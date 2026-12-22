@@ -55,20 +55,22 @@ another anchor.
 - The plan item (phase file and id), the goal, what was ruled out, and the owner's
   current priority. For a tool item, grep the git log and the tool's usage for the
   command it asks for first: it may already exist.
-- The owner's words that bear on it, and the findings it acts on, by file and section
-  (for a review backlog item, the area note's finding and table, and the exact sections
-  the worker owns). A brief fixing review findings takes one or two reports per worker,
-  and names the existing tests that assert the behaviour a finding changes. A brief that
-  names a test file to extend checks its size limits first (`tools/size/exceptions.json`),
-  and says how to pick mutation entries: by oracle test (`mutate.py --test NAME`) when
-  `--since main` selects hours of them. What a named test proves comes from its checks,
-  read before the brief, not from its name; before a brief says something is untested,
-  grep the tests the item names for it (an item's "untested" can be stale). A check that code is "as before" a feature
-  names the revision before the feature's first commit, not the brief's base. A brief
-  that lists a defect's known causes quotes the item's whole "Done when" beside them, so
-  the worker sees what else it covers. A pay-for-use brief names both programs to
-  measure: one that uses the changed code without the optional feature, and one that
-  links the feature without using the changed code.
+- The owner's words that bear on it, and the findings it acts on, by file and section (for
+  a review backlog item, the area note's finding and table, and the exact sections the
+  worker owns). A brief fixing review findings takes one or two reports per worker, and
+  names the existing tests that assert the behaviour a finding changes. A brief that names
+  a test file to extend checks its size limits first (`tools/size/exceptions.json`), and
+  says how to pick mutation entries: by oracle test (`mutate.py --test NAME`) when
+  `--since main` selects hours of them. A brief that names a test file to extend says "or
+  the file for that handler kind" when the kinds' tests are split. What a named test
+  proves comes from its checks, read before the brief, not from its name; before a brief
+  says something is untested, grep the tests the item names for it (an item's "untested"
+  can be stale). A check that code is "as before" a feature names the revision before the
+  feature's first commit, not the brief's base. A brief that lists a defect's known causes
+  quotes the item's whole "Done when" beside them, so the worker sees what else it covers.
+  A pay-for-use brief names both programs to measure: one that uses the changed code
+  without the optional feature, and one that links the feature without using the changed
+  code.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not

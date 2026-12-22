@@ -1967,6 +1967,9 @@ spaces). Ticked items stay as the record.
             byte for byte (`--same` compares sections and symbols only).
       - [ ] `check.py test` refuses a list that would build the whole tree unless a flag
             says so (an unlabelled composition test pulled in 546 s).
+      - [ ] `check.py test --component NAME -p A,B`: a component's tests on each preset,
+            dropping those a preset does not register (a `check.py list --exact` list
+            fails at once on linux-asan, which has no `http_frames*`).
 - [ ] From the upkeep-after-HTTP self-review (2026-12-21):
       - [ ] `split_header.py` moves named types to another public header (it moves bodies
             to `detail/` only), with the export include and the entries that follow.
