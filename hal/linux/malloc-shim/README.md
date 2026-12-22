@@ -18,7 +18,7 @@ benchmark vehicle: nothing in the tree links it, and a program gets it only by n
 - `fork()` in a program with threads leaves the child a heap that works.
 
 ```sh
-LD_PRELOAD=build/linux-clang/vtr/malloc-shim/libvtr_malloc_shim.so program
+LD_PRELOAD=build/linux-clang/vtr/malloc-shim/vtr_malloc_shim_preload.so program
 ```
 
 Or link `vtr::malloc-shim`. Then `vtr::malloc_shim::owns(block)` says whether a block is
@@ -59,7 +59,8 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 ## Not supported
 
 - Another C library than glibc; a statically linked program.
-- A sanitizer's build: its runtime is the `malloc` there. The tests are not registered.
+- A sanitizer's build: its runtime is the `malloc` there. Only `malloc_shim_functions_test`
+  runs in one.
 - The C library's other calls about its heap (tuning, statistics) still speak of its own,
   unused one.
 - The C library's bare fork (with an underscore), which runs no handlers, in a program with
@@ -71,6 +72,8 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
   first allocation comes from inside the C library, sizes, alignments and `errno`, blocks
   of the C library's own `malloc`, misuse, and children forked while four threads
   allocate.
+- `malloc_shim_functions_test` (3 cases): the same functions under other names, beside the
+  program's own `malloc`, so that linux-asan and linux-tsan watch them.
 - `malloc_shim_programs` preloads it under real programs and compares each with a run
   without it: Python with threads and a fork, a parallel `sort`, `xz` with threads,
   `perl`, `git log`, `g++` compiling, and `coro_test`, `executor_test`,

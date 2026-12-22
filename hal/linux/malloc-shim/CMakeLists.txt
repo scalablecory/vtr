@@ -8,13 +8,22 @@ target_link_libraries(vtr_malloc_shim PUBLIC ${CMAKE_DL_LIBS})
 # A program that links it gets it, whether or not its own objects call malloc.
 target_link_options(vtr_malloc_shim INTERFACE LINKER:--undefined=malloc)
 
+# The same functions under other names, which every sanitizer can watch.
+vtr_test(NAME malloc_shim_functions_test SOURCES tests/malloc_shim_functions_test.cpp
+  DEPS allocators-hosted gheap gheap-linux)
+if(TARGET malloc_shim_functions_test)
+  target_include_directories(malloc_shim_functions_test PRIVATE include)
+  target_link_libraries(malloc_shim_functions_test PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 # A sanitizer's runtime is the malloc of its programs.
 if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize" AND NOT VTR_FREESTANDING)
   # For LD_PRELOAD. It brings the C++ runtime inside it: a C program gets no other library.
   # Only the C names leave it, and a thread's heap is found without __tls_get_addr, which may
   # itself call malloc.
+  # check.py's gate finds the target by the file's name.
   add_library(vtr_malloc_shim_preload SHARED src/malloc_shim.cpp)
-  set_target_properties(vtr_malloc_shim_preload PROPERTIES OUTPUT_NAME vtr_malloc_shim)
+  set_target_properties(vtr_malloc_shim_preload PROPERTIES PREFIX "")
   target_include_directories(vtr_malloc_shim_preload PRIVATE include)
   target_compile_options(vtr_malloc_shim_preload PRIVATE -fvisibility=hidden
     -ftls-model=initial-exec)
