@@ -186,20 +186,25 @@ and the NIC driver's object.
 
 What the pools hold once used is measured, not computed: `/metrics`' memory object
 (decision 0116 amendment A3) gives the system page heap's gauge and each pool's buffers,
-and `hello_web_qemu` prints them after its requests and 3 s idle; on 2026-12-17 (then
-from a test image's console report, which `/metrics` replaced):
+and `hello_web_qemu` prints them after its requests and 3 s idle; on kvm-x86_64,
+2026-12-22 (the `/metrics` request's own connection holds a `conn`, `resp`, `tcp rx` and
+`tcp tx` buffer):
 
-| Pool | Stride | kvm-x86_64 held | qemu-aarch64 held |
+| Pool | Stride | Held | Leased |
 |---|---|---|---|
-| page heap (all chunks) | | 2,048 KiB taken: 1,192 held, 852 free | 2,048 KiB taken: 1,176 held, 868 free |
-| `rx` (the NIC's receive buffers, posted) | 2,048 | 260 buffers, 532,480 bytes | 260 buffers, 532,480 bytes |
-| `tcp rx` | 131,072 | 1 buffer, 131,072 bytes | 1 buffer, 131,072 bytes |
-| `tcp tx` | 16,384 | 1 buffer, 16,384 bytes | 1 buffer, 16,384 bytes |
-| `conn` | 16,384 | 1 buffer, 16,384 bytes | 1 buffer, 16,384 bytes |
-| `resp` | 4,096 | 4 buffers, 16,384 bytes | 4 buffers, 16,384 bytes |
-| `dhcp`, `tx`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | 4 buffers, 8,192 bytes each |
-| `ntp` | 128 | 32 buffers, 4,096 bytes | 32 buffers, 4,096 bytes |
-| `reasm` | 9,216 | none | none |
+| page heap (all chunks) | 4,096 | 512 pages taken (2,048 KiB): 307 held, 204 free | |
+| `rx` (the NIC's receive buffers, posted) | 2,048 | 260 buffers, 532,480 bytes | 257 |
+| `tcp rx` | 131,072 | 1 buffer, 131,072 bytes | 1 |
+| `tcp tx` | 16,384 | 1 buffer, 16,384 bytes | 1 |
+| `conn` | 16,384 | 1 buffer, 16,384 bytes | 1 |
+| `resp` | 4,096 | 4 buffers, 16,384 bytes | 1 |
+| `dhcp`, `tx`, `ntp dns`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | `mdns` 1, the rest 0 |
+| `ntp` | 128 | 32 buffers, 4,096 bytes | 1 |
+| `reasm` | 9,216 | none | 0 |
+
+The default pool held 1 chunk (none given back); the request arenas 1 page, no spare,
+peak 64,144 bytes held. On qemu-aarch64 (2026-12-17, from the console report `/metrics`
+replaced) each pool held the same, the page heap 1,176 KiB of its 2,048.
 
 A pool's slab is the smallest power-of-two run of pages holding four buffers, so a small
 pool that has been used keeps a page or two (decision 0113 item 7). A slab's 112-byte
