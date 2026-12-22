@@ -128,8 +128,7 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   start, stop and the questions about a disk; `src/storvsc_data.cpp`, the channel:
   requests out, results in, and what a failure does.
 - `include/vtr/hyperv/testing/hypervisor_model.hpp`: the scripted hypervisor, for hosted
-  tests, as are the next four. The bodies of the last three are in
-  `include/vtr/hyperv/testing/detail/`.
+  tests, as are the next four.
 - `include/vtr/hyperv/testing/dynamic_memory.hpp`: the guest's side of the Dynamic Memory
   handshake, for a test or a demo to say on a channel, to QEMU or to Hyper-V.
 - `include/vtr/hyperv/testing/vmbus_host.hpp`: the simulated VMBus host;
@@ -138,6 +137,10 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `tests/netvsc_fixture.hpp`, the adapter on it.
 - `include/vtr/hyperv/testing/storvsp_model.hpp`: a SCSI controller with disks on that
   host; `tests/storvsc_fixture.hpp`, the driver on it.
+- `include/vtr/hyperv/testing/detail/vmbus_host_impl.hpp`,
+  `include/vtr/hyperv/testing/detail/netvsp_model_impl.hpp`,
+  `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of the
+  last three.
 - `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`,
   `tests/storvsc_mutations.json`: the mutations the tests kill.
 
