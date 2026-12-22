@@ -129,6 +129,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   requests out, results in, and what a failure does.
 - `include/vtr/hyperv/testing/hypervisor_model.hpp`: the scripted hypervisor, for hosted
   tests, as are the next three.
+- `include/vtr/hyperv/testing/dynamic_memory.hpp`: the guest's side of the Dynamic Memory
+  handshake, for a test or a demo to say on a channel, to QEMU or to Hyper-V.
 - `include/vtr/hyperv/testing/vmbus_host.hpp`: the simulated VMBus host;
   `tests/vmbus_fixture.hpp`, a guest on it.
 - `include/vtr/hyperv/testing/netvsp_model.hpp`: a virtual switch port on that host;
@@ -289,7 +291,9 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   the guest uses again (decision 0201, item 4).
 - **A completion's transaction id is the host's word.** The channel checks only that some
   request is outstanding. Look the id up in an `io::op_table`; never index with it.
-
+- **A `page` in a coroutine's frame is not on a page.** Frames are aligned to 64 at most,
+  whatever they hold, and the compiler says nothing. Give the hypervisor static or heap
+  pages: a `page` that is not at the start of one panics.
 - **A `netvsc` destroyed without `stop()` loses memory.** The frames being sent and its
   work page are dropped, not released, as the host may still read them.
 - **Frames nobody receives hold the host's buffers.** A device that is polled but not read
@@ -311,9 +315,10 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
 
 ## Not supported
 - Arm64 Hyper-V: discovery, hypercalls and register access differ (decision 0200, item 2).
-- A real Hyper-V host has not been tried; what is verified is QEMU/KVM's implementation,
-  and VMBus 5.0 and later, the network adapter and the SCSI controller against the
-  simulated host only, as QEMU's bus ends at 4.0 and has no such devices.
+- One real Hyper-V host has been tried, by hand (Windows build 26300: VMBus 6.0, NVSP 6.1,
+  storage protocol 6.0; decisions 0202 and 0203 list what was seen). No automatic test
+  runs there. The other versions, and hosts that are late, silent or wrong, are verified
+  against the simulated host only, as QEMU's bus ends at 4.0 and has no such devices.
 - Of the network adapter: a send buffer (other guests always offer one), subchannels,
   checksum and segmentation offloads, accelerated networking (a second, passed-through
   adapter), and changing the MTU or address while running. An 802.1Q tag travels beside
@@ -337,10 +342,10 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
 ## Verification
 What each test covers is in `tests/README.md`; in short:
 
-- On the scripted hypervisor: `hyperv_test` (19 cases), `hyperv_synic_test` (14 cases).
+- On the scripted hypervisor: `hyperv_test` (22 cases), `hyperv_synic_test` (14 cases).
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
   `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (53 cases),
-  `hyperv_vmbus_channel_test` (20 cases).
+  `hyperv_vmbus_channel_test` (21 cases).
 - NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (20 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases),
   `hyperv_netvsc_keepalive_test` (23 cases).

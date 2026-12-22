@@ -4,7 +4,8 @@ On the scripted hypervisor (`hypervisor_model.hpp`):
 
 - `hyperv_test`: discovery and each privilege, on scripted CPUID leaves; the hypercall
   page (enabled, locked by firmware, refused); message and event layouts, and every
-  status; the reference time's arithmetic, sequence 0, a change during the read and a page
+  status; a message's input in one page, from a coroutine too, and a shared page at the
+  start of one; the reference time's arithmetic, sequence 0, a change during the read and a page
   that never settles; the description and `errc` of the errors.
 - `hyperv_synic_test`: the SynIC's start, end and reserved bits; messages, the pending
   flag and end of message; impossible sizes; event flags; timer counts, direct and by
@@ -30,7 +31,8 @@ VMBus:
   host let go of it.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for
   space at once; completions that answer nothing; ids checked by an `io::op_table`; the
-  end of a channel seen from its own core and another; corrupt rings.
+  end of a channel seen from its own core and another; corrupt rings; the Dynamic Memory
+  handshake with the answers of QEMU and of Hyper-V.
 
 NetVSC, on a virtual switch port (`netvsp_model.hpp`) of that host, which checks every
 message of the driver's and can behave as Hyper-V does by the guests' accounts, or as

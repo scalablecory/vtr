@@ -47,6 +47,8 @@ takes about 11 ms.
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
+- `demo/hyperv_devices_demo.cpp`: the disks and the network adapter of a real Hyper-V
+  host. No test runs it: QEMU has neither device.
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).
 - `smoke/boot_smoke.cpp`: the phase 0 do-nothing image.
 

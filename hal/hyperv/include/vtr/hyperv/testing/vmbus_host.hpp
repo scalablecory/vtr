@@ -226,7 +226,10 @@ public:
   std::uint64_t call(std::uint64_t control, std::uint64_t input, std::uint64_t) noexcept {
     if ((control & 0xffff) == 0x5d)
       return signal(static_cast<std::uint32_t>(input), static_cast<std::uint32_t>(input >> 32));
-    if (control != 0x5c || input % 8 != 0)
+    if (control != 0x5c)
+      return 0x02;
+    // As Hyper-V, which looks at all of the input, whatever the payload's size.
+    if (input % 8 != 0 || input % 4096 > 4096 - 256)
       return 0x04;
     const auto* const bytes = reinterpret_cast<const std::byte*>(input);
     std::uint32_t head[4];

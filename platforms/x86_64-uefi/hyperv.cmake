@@ -86,6 +86,9 @@ vtr_qemu_test(NAME hyperv_vmbus_absent_qemu IMAGE hyperv_vmbus_demo TIMEOUT 60
 vtr_qemu_test(NAME hyperv_vmbus_no_device_qemu IMAGE hyperv_vmbus_demo TIMEOUT 60
   ARGS --cpu ${hv} --device vmbus-bridge --expect-status 35 --forbid "vmbus demo ok"
   EXPECT "vmbus: version 4.0, dynamic memory not offered")
+# The devices only a real host has (tools/hyperv boots it there).
+vtr_uefi_image(NAME hyperv_devices_demo SOURCES demo/hyperv_devices_demo.cpp
+  DEPS x86_64-uefi hyperv allocators buffer)
 
 if(VTR_MAX_CORES GREATER 1)
   vtr_uefi_image(NAME hyperv_smp_demo SOURCES demo/hyperv_smp_demo.cpp DEPS x86_64-uefi hyperv)

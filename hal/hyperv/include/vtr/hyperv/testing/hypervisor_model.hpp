@@ -205,8 +205,11 @@ struct port {
     host->control = control;
     host->input = input;
     host->output = output;
-    if (!(control & (1u << 16)))
+    if (!(control & (1u << 16))) {
+      if (input % 8 != 0 || input % 4096 > 4096 - sizeof host->posted)
+        return 0x04; // as Hyper-V, whatever the payload's size
       std::memcpy(host->posted, reinterpret_cast<const void*>(input), sizeof host->posted);
+    }
     return host->status;
   }
 };
