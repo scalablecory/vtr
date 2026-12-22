@@ -106,24 +106,28 @@ Dynamic tables:
 - **5. Frames.** DATA, HEADERS, SETTINGS, GOAWAY, MAX_PUSH_ID, CANCEL_PUSH and
   PUSH_PROMISE are parsed with RFC 9114 7's placement rules (H3_FRAME_UNEXPECTED for a
   frame on the wrong stream or out of order, H3_MISSING_SETTINGS, H3_SETTINGS_ERROR for a
-  duplicate or HTTP/2 setting, H3_FRAME_ERROR for a bad length). HTTP/2's frame types
-  that HTTP/3 reserves are H3_FRAME_UNEXPECTED; unknown and reserved types are skipped.
-  A frame is consumed as it arrives: DATA's payload is handed on in pieces (never
-  reassembled), a HEADERS payload is gathered in the stream's memory up to the
-  configured field-section limit.
+  duplicate or HTTP/2 setting, H3_FRAME_ERROR for a bad length). HTTP/2's frame types that
+  HTTP/3 reserves are H3_FRAME_UNEXPECTED; unknown and reserved types are skipped. A frame
+  is consumed as it arrives: DATA's payload is handed on in pieces (never reassembled), a
+  HEADERS payload is gathered in the stream's memory up to four times the configured
+  field-section limit. The limit counts decoded fields (RFC 9114 4.2.2), and an encoded
+  section can be larger than what it decodes to only through literals that Huffman coding
+  lengthens (at most 30 bits per octet, under four times). A payload over four times the
+  limit is read and dropped unparsed, as item 7's oversized section.
 - **6. Push is not offered.** The server never sends PUSH_PROMISE; MAX_PUSH_ID is
   checked (never decreasing, else H3_ID_ERROR) and otherwise ignored; CANCEL_PUSH names a
   push never promised, H3_ID_ERROR (RFC 9114 7.2.3); PUSH_PROMISE from a client is
   H3_FRAME_UNEXPECTED (RFC 9114 7.2.5).
 - **7. Requests into `http`'s types.** A request's field section is decoded into its
   stream's `alloc::arena` (over the composition's `alloc::arena_memory`, as `http2`'s
-  server) as an `http::request_head` with `version_major = 3`; the pseudo-field and
-  field checks are RFC 9114 4.1.2, 4.2 and 4.3.1 (the same rules `http2`'s
-  `detail/fields.hpp` applies, mirrored until extracted), a failure being H3_MESSAGE_ERROR
-  on the stream. A field section over SETTINGS_MAX_FIELD_SECTION_SIZE (ours) is read and
-  dropped, its QPACK state cancelled, and answered 431 (RFC 9114 4.2.2). Responses are
-  `http::response`s encoded by QPACK into one HEADERS frame, the body as DATA frames,
-  trailers not sent.
+  server) as an `http::request_head` with `version_major = 3`; the pseudo-field and field
+  checks are RFC 9114 4.1.2, 4.2 and 4.3.1 (the same rules `http2`'s `detail/fields.hpp`
+  applies, mirrored until extracted), a failure being H3_MESSAGE_ERROR on the stream. A
+  field section over SETTINGS_MAX_FIELD_SECTION_SIZE (ours) is read and dropped, its QPACK
+  state cancelled, and answered 431 (RFC 9114 4.2.2). A response is encoded by QPACK into
+  one HEADERS frame, the body as DATA frames, trailers not sent. Until `web::h3` exists,
+  `http3::connection::respond` takes a status, a span of `http::field`s and a body span;
+  `http::response` comes with `web::h3` (item 8).
 - **8. Handler kinds.** The same handler object serves every version (decision 0108 item
   13). In this cut the server runs the buffered kind (`void(const http::request&,
   http::response&)`) with the body gathered into the request's arena up to
