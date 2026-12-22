@@ -1,17 +1,25 @@
-// hello-web's twin: /metrics (decision 0116 amendment A1), the host's counters as JSON
-// through the host view the simulated host binds for web::metrics, and the dashboard's
+// hello-web's twin: /metrics (decision 0116 amendments A1 and A3), the host's counters and
+// memory gauges as JSON through the host view the simulated host binds for web::metrics,
+// the pool registry they read, and the dashboard's
 // panel script at /metrics.js, and the log panel's at /log.js (amendment A2). The fixture is
 // twin.hpp's.
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <hello_web/dashboard.hpp>
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <string>
 #include <string_view>
+#include <vtr/allocators/pages.hpp>
+#include <vtr/io/stream_util.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/json/bind.hpp>
 #include <vtr/json/writer.hpp>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/net/legacy.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/metrics.hpp>
 #include <vtr/web/stability.hpp>
@@ -60,7 +68,8 @@ TEST_CASE("hello-web twin: /metrics answers the server's, the router's, the TLS 
                       R"("syn_dropped":0\},)"
                       R"("mdns":\{"queries":\d+,"answered_multicast":\d+,)"
                       R"("answered_unicast":\d+,"probes":\d+,"announcements":\d+,)"
-                      R"("conflicts":0,"malformed":0,"rate_limited":\d+,"send_failures":0\}\}$)"));
+                      R"("conflicts":0,"malformed":0,"rate_limited":\d+,"send_failures":0\},)"
+                      R"("memory":\{.*\}\}$)"));
   // The two requests before, and this one, which is being answered.
   CHECK(member(doc.body, "connections") >= 3);
   CHECK(member(doc.body, "requests") >= 3);
@@ -228,6 +237,159 @@ TEST_CASE("hello-web twin: the log panel's script is served as JavaScript and th
   CHECK(hello_web::log_js.find("new EventSource('/log')") != std::string_view::npos);
   CHECK(hello_web::dashboard.find(R"(<script src="/log.js">)") != std::string_view::npos);
   CHECK(hello_web::dashboard.find(R"(<pre id="l")") != std::string_view::npos);
+}
+
+namespace {
+
+// The object of the pool named `name` in `body`'s memory gauges (from its `{"name":` to
+// its `}`), or empty when there is none.
+std::string pool_of(const std::string& body, const std::string& name) {
+  const auto at = body.find("{\"name\":\"" + name + "\",");
+  if (at == std::string::npos)
+    return {};
+  return body.substr(at, body.find('}', at) - at + 1);
+}
+
+// The memory object of `body` (from `"memory":` on), or empty.
+std::string memory_of(const std::string& body) {
+  const auto at = body.find("\"memory\":");
+  return at == std::string::npos ? std::string{} : body.substr(at);
+}
+
+// A GET / on its own connection from `client`, its head's last line sent `gap` after the
+// rest, so the connection holds its buffer that long; `code` its status once read.
+vtr::task<void> held_get(vtr::net::stack& client, vtr::exec::executor& ex, vtr::buffer_pool& pool,
+                         duration gap, int* code) {
+  vtr::net::legacy::tcp_stream_source streams(vtr::net::tcp_stream_source{&client});
+  auto s = co_await streams.connect({vtr::net::testing::addr(2), 80}, {});
+  if (!s)
+    co_return;
+  const std::string_view first = "GET / HTTP/1.1\r\nHost: hello\r\n";
+  const std::string_view rest = "Connection: close\r\n\r\n";
+  for (const std::string_view part : {first, rest}) {
+    if (part == rest)
+      co_await vtr::io::pause_until(ex, ex.now() + gap, {});
+    vtr::lease out = pool.try_acquire();
+    std::memcpy(out.append(static_cast<std::uint32_t>(part.size())).data(), part.data(),
+                part.size());
+    if (!(co_await vtr::io::write_all(*s, std::move(out), {}, vtr::io::write_option::flush)).status)
+      co_return;
+  }
+  std::string text;
+  co_await hello_twin::read_all(*s, pool, &text);
+  if (text.starts_with("HTTP/1.1 "))
+    *code = std::stoi(text.substr(9, 3));
+}
+
+} // namespace
+
+TEST_CASE("hello-web twin: /metrics' memory object gives the page heap, the default pool, "
+          "each of the host's pools and the request arenas") {
+  twin t;
+  REQUIRE(t.started == 0);
+  CHECK_EQ(t.request("/").code, 200);
+  const auto doc = t.request("/metrics");
+  CHECK_EQ(doc.code, 200);
+  const std::string memory = memory_of(doc.body);
+  // The page heap's gauge where the build's pages are the system page heap's; none under
+  // the sanitizers' ::operator new.
+#if !VTR_ALLOC_PAGES_FROM_NEW && VTR_ALLOC_PAGE_CHUNK_BYTES > 0
+  CHECK(has(memory, R"(^"memory":\{"page_heap":\{"page_bytes":4096,"taken":[1-9]\d*,)"
+                    R"("held":[1-9]\d*,"free":\d+\},"default_pool":)"));
+  CHECK(member(memory, "taken") >= member(memory, "held") + member(memory, "free"));
+#else
+  CHECK(has(memory, R"(^"memory":\{"default_pool":)"));
+#endif
+  // The bundle's two pools, then each part's in the options' order (NTP's resolver and
+  // client, mDNS, DHCPv6); the request arenas over pages of the twin's size.
+  CHECK(has(memory, R"("default_pool":\{"chunks":[1-9]\d*,"given_back":\d+\},"pools":\[)"
+                    R"(\{"name":"conn","buffer_bytes":16384,"buffers":8,"leased":\d+,)"
+                    R"("bytes":131072,"failures":0\},)"
+                    R"(\{"name":"resp","buffer_bytes":4096,"buffers":8,"leased":\d+,)"
+                    R"("bytes":32768,"failures":0\},)"
+                    R"(\{"name":"ntp dns","buffer_bytes":2048,"buffers":4,"leased":\d+,)"
+                    R"("bytes":8192,"failures":0\},)"
+                    R"(\{"name":"ntp","buffer_bytes":128,"buffers":\d+,"leased":\d+,)"
+                    R"("bytes":\d+,"failures":0\},)"
+                    R"(\{"name":"mdns","buffer_bytes":2048,"buffers":[1-9]\d*,"leased":\d+,)"
+                    R"("bytes":\d+,"failures":0\},)"
+                    R"(\{"name":"dhcp6","buffer_bytes":2048,"buffers":\d+,"leased":\d+,)"
+                    R"("bytes":\d+,"failures":0\}\],"pools_unlisted":0,)"
+                    R"("arenas":\{"page_bytes":4096,"pages":\d+,"runs":\d+,)"
+                    R"("spare":(true|false),"refusals":0,"peak_used":[1-9]\d*,)"
+                    R"("peak_held":[1-9]\d*\}\}\}$)"));
+  // A growing pool's bytes are its buffers' strides (2048 is its own stride).
+  const std::string mdns = pool_of(memory, "mdns");
+  CHECK_EQ(member(mdns, "bytes"), member(mdns, "buffers") * 2048);
+  // This request's connection holds its input buffer while it is answered.
+  CHECK(member(pool_of(memory, "conn"), "leased") >= 1);
+  CHECK(member(memory, "peak_held") >= member(memory, "peak_used"));
+}
+
+TEST_CASE("hello-web twin: /metrics' memory gauges follow the connections a load holds") {
+  twin t;
+  REQUIRE(t.started == 0);
+  const double idle = member(pool_of(memory_of(t.request("/metrics").body), "conn"), "leased");
+  CHECK_EQ(idle, 1.0); // the /metrics request's own connection
+  // Five connections, each holding its input buffer for 2 s mid-request.
+  int held[5] = {};
+  for (int& code : held)
+    t.sim.ex.spawn(held_get(t.sim.hosts[2]->net, t.sim.ex, t.client_pool, seconds(2), &code));
+  REQUIRE(t.sim.run_until([&] { return t.env.server->active == 5; }, seconds(1)));
+  const std::string loaded = memory_of(t.request("/metrics").body);
+  CHECK_EQ(member(pool_of(loaded, "conn"), "leased"), 6.0);
+  REQUIRE(t.sim.run_until(
+      [&] {
+        for (const int code : held)
+          if (code == 0)
+            return false;
+        return true;
+      },
+      seconds(10)));
+  for (const int code : held)
+    CHECK_EQ(code, 200);
+  const std::string after = memory_of(t.request("/metrics").body);
+  CHECK_EQ(member(pool_of(after, "conn"), "leased"), 1.0);
+  // The requests' arenas went back: none but this request's holds a page or a run.
+  CHECK(member(after, "pages") <= 1);
+  CHECK_EQ(member(after, "runs"), 0.0);
+}
+
+TEST_CASE("hello-web twin: the pool registry lists more pools than its first page holds, in "
+          "order") {
+  vtr::fixed_buffer_pool<64, 1> pool;
+  vtr::web_host::pool_registry registry;
+  constexpr std::size_t listed = 100;
+  // Past the first page's entries, so the registry grows once at least.
+  REQUIRE(listed > vtr::alloc::page_bytes / sizeof(vtr::web_host::pool_gauge));
+  static const std::string names[] = {"first", "middle", "last"};
+  for (std::size_t i = 0; i < listed; ++i)
+    registry.add(i == 0 ? names[0] : (i + 1 == listed ? names[2] : names[1]), pool);
+  const auto lease = pool.try_acquire();
+  const auto gauges = registry.read();
+  REQUIRE(gauges.size() == listed);
+  CHECK_EQ(registry.unlisted(), 0u);
+  CHECK_EQ(gauges.front().name, "first");
+  CHECK_EQ(gauges.back().name, "last");
+  CHECK_EQ(gauges[listed / 2].name, "middle");
+  CHECK_EQ(gauges.back().buffers, 1u);
+  CHECK_EQ(gauges.back().leased, 1u);
+  CHECK_EQ(gauges.back().buffer_bytes, 64u);
+  CHECK_EQ(gauges.back().bytes, 64u);
+  CHECK_EQ(gauges.front().leased, 1u); // read refreshed every entry, the first included
+}
+
+TEST_CASE("hello-web twin: a pool's gauge counts its buffers' bytes as their strides") {
+  vtr::fixed_buffer_pool<100, 3> pool; // each buffer's stride rounded up to the alignment
+  REQUIRE(100 % vtr::buffer_pool::alignment != 0);
+  vtr::web_host::pool_registry registry;
+  registry.add("odd", pool);
+  const auto gauges = registry.read();
+  REQUIRE(gauges.size() == 1);
+  CHECK_EQ(gauges[0].buffer_bytes, 100u);
+  CHECK_EQ(gauges[0].buffers, 3u);
+  CHECK_EQ(gauges[0].leased, 0u);
+  CHECK_EQ(gauges[0].bytes, 3u * 128u);
 }
 
 TEST_CASE("hello-web twin: a host view with no hooks set answers 404 for /metrics and "

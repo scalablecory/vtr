@@ -7,7 +7,6 @@
 #include <string_view>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/core/panic.hpp>
-#include <vtr/io/accept_gate.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/web_host/limits_report.hpp>
@@ -32,6 +31,18 @@ paged_buffer_pool<> tx_pool{2048};
 paged_buffer_pool<> reasm_pool{9216};
 // 256 posted to the device (a ring or queue of 256 descriptors), more for swaps.
 paged_buffer_pool<> rx_pool{2048};
+
+// The fetcher's pools (fetcher_for, fetcher_pools_of), built at the first call of
+// fetch_storage: only an
+// image whose table fetches links them or their initialization.
+struct fetch_pools {
+  paged_buffer_pool<> resolver{2048};
+  paged_buffer_pool<> client{8192}; // two per get: request and response
+};
+fetch_pools& fetch_storage() noexcept {
+  static fetch_pools pools;
+  return pools;
+}
 
 // Keyed from the platform's entropy in start_platform() before anything draws from it.
 random::generator root_rng(random::key{0, 0});
@@ -90,12 +101,6 @@ const nic_wiring* start_platform() noexcept {
   clock_in_use = &clock;
   executor_in_use = &ex;
   irq_in_use = &irq;
-  web_host::report_pool("conn", conn_buffers);
-  web_host::report_pool("resp", resp_buffers);
-  web_host::report_pool("dhcp", dhcp_pool);
-  web_host::report_pool("tx", tx_pool);
-  web_host::report_pool("reasm", reasm_pool);
-  web_host::report_pool("rx", rx_pool);
   static const nic_wiring wiring{lines, rx_pool, clock};
   return &wiring;
 }
@@ -208,75 +213,20 @@ void print_limits(web_host::limits_report report) noexcept {
 }
 
 fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {
-  static paged_buffer_pool<> resolver_pool{2048};
-  static paged_buffer_pool<> client_pool{8192}; // two per get: request and response
+  fetch_pools& pools = fetch_storage();
   static net::legacy::udp_socket_source sockets(net::udp_socket_source{&m.stack});
   static net::legacy::tcp_stream_source streams(net::tcp_stream_source{&m.stack});
-  static base_resolver resolver(sockets, m.ex, resolver_pool, dns::config{.seed = new_key()});
+  static base_resolver resolver(sockets, m.ex, pools.resolver, dns::config{.seed = new_key()});
   static resolver_type following(resolver, m.host);
   static connector_type connector(following, streams, m.ex);
-  static fetcher fetch(connector, m.ex, client_pool);
+  static fetcher fetch(connector, m.ex, pools.client);
   following.report_to(reports);
-  web_host::report_pool("resolver", resolver_pool);
-  web_host::report_pool("client", client_pool);
   return fetch;
 }
 
-#if VTR_WEB_HOST_MEMORY_REPORT
-namespace {
-
-unsigned long long kib(std::size_t bytes) { return bytes / 1024; }
-
-// The report (report_memory's comment in uefi.hpp), on the console.
-void print_memory_report() noexcept {
-  const alloc::page_gauge pages = alloc::system_pages_gauge();
-  platform::print("memory: page heap: %llu KiB taken, %llu KiB held, %llu KiB free\n",
-                  kib(pages.taken * alloc::page_bytes), kib(pages.held * alloc::page_bytes),
-                  kib(pages.free * alloc::page_bytes));
-  // The default pool's arena chunks of the core printing (the executor's: every frame).
-  const alloc::default_pool::chunk_counts chunks = alloc::default_pool::chunks();
-  platform::print("memory: default pool: %llu chunks held, %llu given back\n",
-                  static_cast<unsigned long long>(chunks.held),
-                  static_cast<unsigned long long>(chunks.given_back));
-  const unsigned listed = web_host::reported_count < web_host::max_reported_pools
-                              ? web_host::reported_count
-                              : web_host::max_reported_pools;
-  for (unsigned i = 0; i < listed; ++i) {
-    const buffer_pool& pool = *web_host::reported_pools[i].pool;
-    const std::size_t stride = (pool.buffer_size() + buffer_pool::alignment - 1) /
-                               buffer_pool::alignment * buffer_pool::alignment;
-    platform::print("memory: pool %s: stride %llu, %u buffers held (%llu bytes), %u leased\n",
-                    web_host::reported_pools[i].name, static_cast<unsigned long long>(stride),
-                    pool.count(), static_cast<unsigned long long>(stride * pool.count()),
-                    pool.count() - pool.available());
-  }
-  if (listed < web_host::reported_count)
-    platform::print("memory: %u pools not listed\n", web_host::reported_count - listed);
-  platform::print("memory: end\n");
+fetcher_pools fetcher_pools_of() noexcept {
+  const fetch_pools& pools = fetch_storage();
+  return {pools.resolver, pools.client};
 }
-
-} // namespace
-
-namespace detail {
-
-vtr::task<void> report_memory(net::stack& st, exec::executor& ex, io::cancel_token stop) {
-  net::legacy::tcp_listener listener = listen_or_panic(st, memory_report_port);
-  io::accept_gate gate; // each connection is closed at once: none is open at a failure
-  std::uint64_t accept_errors = 0;
-  while (!stop.requested()) {
-    auto accepted = co_await listener.accept(stop);
-    if (!accepted) {
-      if (!co_await gate.after(accepted.error(), ex, time::milliseconds(100), 0, accept_errors,
-                               stop))
-        co_return;
-      continue;
-    }
-    accepted->close();
-    print_memory_report();
-  }
-}
-
-} // namespace detail
-#endif
 
 } // namespace vtr::web::uefi_host

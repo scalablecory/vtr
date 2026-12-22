@@ -11,7 +11,13 @@
 //              "refused":0,"failures":2},
 //    "requests":{"http1":{"1xx":0,"2xx":80,"3xx":0,"4xx":4,"5xx":2},"http2":{...}},
 //    "tls":{"handshakes":12,"failures":1,"slot_refusals":0},
-//    "ip":{...},"tcp":{...},"dhcp":{...},"mdns":{...}}
+//    "ip":{...},"tcp":{...},"dhcp":{...},"mdns":{...},
+//    "memory":{"page_heap":{"page_bytes":4096,"taken":1023,"held":700,"free":322},
+//              "default_pool":{"chunks":3,"given_back":1},
+//              "pools":[{"name":"conn","buffer_bytes":16384,"buffers":4,"leased":1,
+//                        "bytes":65536,"failures":0}, ...],"pools_unlisted":0,
+//              "arenas":{"page_bytes":4096,"pages":1,"runs":0,"spare":true,"refusals":0,
+//                        "peak_used":1800,"peak_held":4096}}}
 //
 // `uptime_s` is the host's executor time since the server was built; `http` the HTTP server's
 // counters (http::server_stats; over HTTPS too, which shares them), `routes` the router's refusals
@@ -19,17 +25,21 @@
 // (web_host::request_counter: every host); `tls` the HTTPS part's (with web::https); `ip` and `tcp`
 // the native stack's (net::stack_stats: the UEFI host and the twin; the Linux host's kernel stack
 // gives none); `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host, the only one that
-// runs one); `mdns` the responder's (mdns::responder_stats, with web::mdns). An object is absent
+// runs one); `mdns` the responder's (mdns::responder_stats, with web::mdns); `memory` the memory
+// gauges (web_host::fill_memory, amendment A3: every host): the page heap's pages, the default
+// pool's chunks, each of the host's buffer pools and the request arenas. An object is absent
 // when the host has no source for it, so a client reads the objects it knows. Without web::metrics
 // the handler answers 404. An application that does not include this has none of it.
 #pragma once
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vtr/json/fields.hpp>
 #include <vtr/web/host_view.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/results.hpp>
+#include <vtr/web_host/memory_gauges.hpp>
 #include <vtr/web_host/options.hpp>
 
 namespace vtr::web {
@@ -133,6 +143,51 @@ struct mdns_metrics {
       "send_failures", &mdns_metrics::send_failures);
 };
 
+// The page heap's chunks, in pages of `page_bytes` (alloc::page_gauge: taken = held + free
+// + a header page a chunk; the runs above half a chunk are in none of them).
+struct page_heap_metrics {
+  std::uint64_t page_bytes = 0, taken = 0, held = 0, free = 0;
+  static constexpr auto json = vtr::json::fields(
+      "page_bytes", &page_heap_metrics::page_bytes, "taken", &page_heap_metrics::taken, "held",
+      &page_heap_metrics::held, "free", &page_heap_metrics::free);
+};
+
+// The default pool's arena chunks on the executor's core (every coroutine frame's): held now,
+// the current and the spare included, and given back to the pages since start.
+struct default_pool_metrics {
+  std::uint64_t chunks = 0, given_back = 0;
+  static constexpr auto json = vtr::json::fields("chunks", &default_pool_metrics::chunks,
+                                                 "given_back", &default_pool_metrics::given_back);
+};
+
+// The request arenas' memory (web_host::arena_pages): its page size, the pages and the
+// larger runs the live arenas hold now, whether a spare page is kept, the takes the heap
+// refused (each a 503), and the largest bytes one request used and held.
+struct arena_metrics {
+  std::uint64_t page_bytes = 0, pages = 0, runs = 0;
+  bool spare = false;
+  std::uint64_t refusals = 0, peak_used = 0, peak_held = 0;
+  static constexpr auto json = vtr::json::fields(
+      "page_bytes", &arena_metrics::page_bytes, "pages", &arena_metrics::pages, "runs",
+      &arena_metrics::runs, "spare", &arena_metrics::spare, "refusals", &arena_metrics::refusals,
+      "peak_used", &arena_metrics::peak_used, "peak_held", &arena_metrics::peak_held);
+};
+
+// The memory gauges (web_host::fill_memory, the header comment): `page_heap` absent where the
+// build's pages come from ::operator new (the sanitizers); `pools` each pool the host lists
+// (web_host::pool_gauge), `pools_unlisted` those the heap left out of the list.
+struct memory_metrics {
+  std::optional<page_heap_metrics> page_heap;
+  default_pool_metrics default_pool;
+  std::span<const web_host::pool_gauge> pools;
+  std::uint64_t pools_unlisted = 0;
+  arena_metrics arenas;
+  static constexpr auto json = vtr::json::fields(
+      "page_heap", &memory_metrics::page_heap, "default_pool", &memory_metrics::default_pool,
+      "pools", &memory_metrics::pools, "pools_unlisted", &memory_metrics::pools_unlisted, "arenas",
+      &memory_metrics::arenas);
+};
+
 // The host's counters as /metrics answers them (the header comment).
 struct server_metrics {
   double uptime_s = 0.0;
@@ -144,11 +199,12 @@ struct server_metrics {
   std::optional<tcp_metrics> tcp;
   std::optional<dhcp_metrics> dhcp;
   std::optional<mdns_metrics> mdns;
+  std::optional<memory_metrics> memory;
   static constexpr auto json = vtr::json::fields(
       "uptime_s", &server_metrics::uptime_s, "http", &server_metrics::http, "routes",
       &server_metrics::routes, "requests", &server_metrics::requests, "tls", &server_metrics::tls,
       "ip", &server_metrics::ip, "tcp", &server_metrics::tcp, "dhcp", &server_metrics::dhcp, "mdns",
-      &server_metrics::mdns);
+      &server_metrics::mdns, "memory", &server_metrics::memory);
 };
 
 // A handler: the host's counters as JSON, or 404 when the host shows none (no

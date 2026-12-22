@@ -487,30 +487,40 @@ task<void> read_until(net::legacy::tcp_stream& s, buffer_pool& pool, std::string
 
 TEST_CASE("hello-web events twin: the live log streams each record in order, as the console "
           "colours it, named by its level") {
-  twin t;
+  twin site;
   std::optional<net::legacy::tcp_stream> log;
-  REQUIRE(t.sim.run(open_log(t.sim.hosts[3]->net, t.client_pool, &log), seconds(10)));
+  REQUIRE(site.sim.run(open_log(site.sim.hosts[3]->net, site.client_pool, &log), seconds(10)));
   REQUIRE(log.has_value());
-  CHECK_EQ(t.request("/a").code, 404);
-  CHECK_EQ(t.request("/b").code, 404);
-  CHECK_EQ(t.request("/c").code, 404);
+  CHECK_EQ(site.request("/a").code, 404);
+  CHECK_EQ(site.request("/b").code, 404);
+  CHECK_EQ(site.request("/c").code, 404);
+  CHECK_EQ(site.request("/fetch/fail").code, 500);
   std::string text;
   bool found = false;
-  REQUIRE(t.sim.run(read_until(*log, t.client_pool, &text, "GET /c ", &found), seconds(10)));
+  REQUIRE(site.sim.run(read_until(*log, site.client_pool, &text, "GET /fetch/fail ", &found),
+                       seconds(10)));
   REQUIRE(found);
   const auto a = text.find("GET /a ");
   const auto b = text.find("GET /b ");
   const auto c = text.find("GET /c ");
+  const auto threw = text.find("GET /fetch/fail ");
   REQUIRE(a != std::string::npos);
   CHECK(a < b);
   CHECK(b < c);
+  CHECK(c < threw);
   // Each a notice (404), its line the console's: the level's letter and the category in
   // their colours.
   const auto line = text.rfind("event:notice\ndata:", c);
   REQUIRE(line != std::string::npos);
   CHECK(text.find("\x1b[96mN\x1b[0m", line) < c);
-  CHECK_EQ(t.env.live_log->streams(), 1u);
-  CHECK_EQ(t.env.live_log->dropped(), 0u);
+  // The throw an error, its event "err" (amendment A4), never "error", which a browser's
+  // EventSource would also hand to onerror.
+  const auto error_line = text.rfind("event:", threw);
+  REQUIRE(error_line != std::string::npos);
+  CHECK_EQ(text.substr(error_line, 15), "event:err\ndata:");
+  CHECK_EQ(text.find("event:error"), std::string::npos);
+  CHECK_EQ(site.env.live_log->streams(), 1u);
+  CHECK_EQ(site.env.live_log->dropped(), 0u);
 }
 
 namespace {

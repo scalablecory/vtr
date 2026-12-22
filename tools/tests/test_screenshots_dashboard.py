@@ -45,12 +45,11 @@ EMPTY = {'/ntp': {'time': {}, 'system': {}, 'sources': []},
 class Image:
     """The stand-in: ROUTES {path: JSON} (the metrics' `requests` counted per request
     driven), FILES {path: bytes} over the app's own files, and /log streaming LINES, each
-    'LEVEL TEXT' as an event named for the level, as web::log_stream sends them: an error
-    line among them is an event named "error", which the page must not take for the
-    stream's own failure."""
+    'LEVEL TEXT' as an event named for the level, as web::log_stream sends them (an error
+    line's event is "err")."""
 
     def __init__(self, routes=None, files=None,
-                 lines=('info boot', 'error GET /fail threw: 500', 'info ntp')):
+                 lines=('info boot', 'err GET /fail threw: 500', 'info ntp')):
         self.routes = dict({'/ntp': NTP, '/stability': STABILITY}, **(routes or {}))
         self.files = {'/': (APP / 'dashboard.html').read_bytes(),
                       '/dashboard.js': (APP / 'dashboard.js').read_bytes(),
@@ -85,7 +84,12 @@ class Image:
                 if self.path == '/metrics' and '/metrics' not in image.routes:
                     body = {'uptime_s': 93784.2,
                             'http': {'active_now': 1, 'requests': image.requests},
-                            'requests': {'http1': {'2xx': image.requests, '4xx': 0}}}
+                            'requests': {'http1': {'2xx': image.requests, '4xx': 0}},
+                            'memory': {'default_pool': {'chunks': 3},
+                                       'pools': [{'name': 'conn', 'buffer_bytes': 16384,
+                                                  'buffers': 4, 'leased': 1,
+                                                  'bytes': 65536, 'failures': 0}],
+                                       'pools_unlisted': 0}}
                 elif self.path in image.routes:
                     body = image.routes[self.path]
                 else:
@@ -168,6 +172,9 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(image.requests, len(shots.DASHBOARD_TRAFFIC))
         # One cell of the counters, joined to wrap within the page.
         self.assertEqual(server[0], ['http', 'active now 1 · requests %d' % image.requests])
+        # The memory object a row of its own, each pool a row after it.
+        self.assertEqual(server[2:], [['memory', 'default pool chunks 3 · pools unlisted 0'],
+                                      ['pool conn', 'leased 1 of 4 · 16384 B each · 64 KiB']])
         self.assertIn('panels filled', said)
         self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
         path = os.path.join(tempfile.mkdtemp(), 'shot.png')
@@ -191,7 +198,8 @@ class DashboardTest(unittest.TestCase):
         image = Image()
         image.log_ends = True
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: log; its panels: '
-                                    r'.*log \(stale\) "04 Live event log boot GET /fail threw: 500 ntp"(;|$)'):
+                                    r'.*log \(stale\) "04 Live event log boot GET /fail '
+                                    r'threw: 500 ntp"(;|$)'):
             self.shoot(image, 2)
 
     def test_a_route_that_fails_marks_its_panel_and_is_reported(self):

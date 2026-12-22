@@ -77,6 +77,11 @@ private:
 
 namespace vtr::web_host {
 
+// The pools a host with web::metrics lists (<vtr/web_host/memory_gauges.hpp>, which
+// <vtr/web/metrics.hpp> includes): named here for the hosts' sets, which hold one only with
+// the option.
+class pool_registry;
+
 // No host view: the application passed none of web::stability, web::metrics and
 // web::live_log.
 struct no_view {};

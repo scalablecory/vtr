@@ -322,9 +322,10 @@ struct no_metrics {};
 // server's counters (`Server`: plain_server, or the HTTPS server, whose handshakes count
 // too), the router's (`App`), the requests by version and status (`Counter`, a
 // web_host::request_counter) and, with web::mdns, the responder's (`Names`, the mDNS part;
-// no_mdns_part has no counters). The kernel's TCP/IP counters are not read: no ip or tcp;
-// nor is a DHCP client's, as the host runs none.
-template <class Server, class App, class Counter, class Names>
+// no_mdns_part has no counters), and the memory gauges: the pools run_with listed
+// (`Registry`, web_host::pool_registry) and the request arenas' memory. The kernel's TCP/IP
+// counters are not read: no ip or tcp; nor is a DHCP client's, as the host runs none.
+template <class Server, class App, class Counter, class Names, class Registry>
 struct metrics_source {
   const exec::executor* ex;
   time::instant started;
@@ -332,6 +333,8 @@ struct metrics_source {
   App* app;
   const Counter* requests;
   const Names* names;
+  const Registry* pools;
+  const alloc::arena_memory* arenas;
 
   static void metrics_of(const void* ctx, web::server_metrics& out) noexcept {
     const auto* self = static_cast<const metrics_source*>(ctx);
@@ -342,8 +345,30 @@ struct metrics_source {
       web_host::fill_tls(out, self->server->tls_stats());
     if constexpr (requires { self->names->stats(); })
       web_host::fill_mdns(out, self->names->stats());
+    self->pools->fill_memory(out, *self->arenas);
   }
 };
+
+// With web::metrics: the host's pools into `registry` (web_host::pool_registry): the
+// connections' and the responses', then each part's (its list_pools; the fetcher's parts
+// hold their pools as members).
+template <class Registry, class... Parts>
+void list_pools(Registry& registry, const Parts&... parts) noexcept {
+  registry.add("conn", conn_pool);
+  registry.add("resp", resp_pool);
+  const auto each = [&registry](const auto& part) {
+    if constexpr (requires { part.list_pools(registry); })
+      part.list_pools(registry);
+    else if constexpr (requires {
+                         part.resolver_pool;
+                         part.client_pool;
+                       }) {
+      registry.add("fetch dns", part.resolver_pool);
+      registry.add("fetch", part.client_pool);
+    }
+  };
+  (each(parts), ...);
+}
 
 // No mDNS part: the application did not pass web::mdns.
 struct no_mdns_part {
@@ -523,13 +548,16 @@ int run_with(Server& server, const Options& options, State&&... state) {
     time.show_stability(app.view()); // the NTP service's record, to the application's view
   // With web::metrics, the requests by version and status; else empty.
   counter_type counter(log.events());
-  using metrics_type =
-      std::conditional_t<metered_in<Options>,
-                         metrics_source<Server, application_type, counter_type, mdns_type>,
-                         no_metrics>;
+  using registry_type =
+      std::conditional_t<metered_in<Options>, web_host::pool_registry, no_metrics>;
+  using metrics_type = std::conditional_t<
+      metered_in<Options>,
+      metrics_source<Server, application_type, counter_type, mdns_type, registry_type>, no_metrics>;
+  [[maybe_unused]] registry_type pools;
   [[maybe_unused]] metrics_type metered{};
-  if constexpr (metered_in<Options>) { // the counters, to the view, timed from now
-    metered = {&ex, ex.now(), &server, &app, &counter, &names};
+  if constexpr (metered_in<Options>) { // the counters and the pools, to the view, from now
+    list_pools(pools, parts, time, names);
+    metered = {&ex, ex.now(), &server, &app, &counter, &names, &pools, &pages.memory()};
     app.view().show_metrics(&metrics_type::metrics_of, &metered);
   }
   if constexpr (live_in<Options>)

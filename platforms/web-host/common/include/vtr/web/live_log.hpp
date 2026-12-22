@@ -7,7 +7,9 @@
 //   web::run<api>(..., web::event_log{}, web::live_log{});
 //
 // Each record becomes one event named for its level ("debug", "info", "notice", "warning",
-// "error") whose data is the record's line as the console prints it with colours: the time,
+// "err": syslog's priority keywords; amendment A4: not "error", which an EventSource also
+// delivers to its onerror) whose data is the record's line as the console prints it with
+// colours: the time,
 // the level's letter, the category and the message, with ANSI SGR sequences (log's
 // console_sink; the time is UTC once the host's clock is set, as on the console). A client
 // renders the sequences or strips them.
@@ -180,7 +182,7 @@ private:
 
 // The event name of a line of level `lvl`.
 constexpr std::string_view level_event(log::level lvl) noexcept {
-  constexpr std::string_view names[] = {"debug", "info", "notice", "warning", "error"};
+  constexpr std::string_view names[] = {"debug", "info", "notice", "warning", "err"};
   return names[static_cast<std::uint8_t>(lvl) % 5];
 }
 

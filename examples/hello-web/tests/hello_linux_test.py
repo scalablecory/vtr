@@ -49,7 +49,10 @@ With --ipv6 (hello_web: it passes web::ipv6), each port also serves ::1: the ser
 name [::1], and step 3's requests (and with --https, over HTTPS, the certificate verified
 for ::1) are made over IPv6 as well, to the same listener that serves 127.0.0.1.
 
-usage: hello_linux_test.py BINARY [--https] [--error-page] [--event-log] [--ipv6]
+--sanitized: the build's pages come from the sanitizers' ::operator new, so /metrics' memory
+object has no page heap gauge (otherwise it must have one).
+
+usage: hello_linux_test.py BINARY [--https] [--error-page] [--event-log] [--ipv6] [--sanitized]
 """
 import datetime
 import email.utils
@@ -68,6 +71,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+SANITIZED = '--sanitized' in sys.argv  # no page heap gauge (the docstring)
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import netns  # noqa: E402
@@ -289,6 +293,21 @@ def check_time():
             'probes' not in counters.get('mdns', {}) or
             'ip' in counters or 'tcp' in counters or 'dhcp' in counters):
         return 'GET /metrics: %r' % ((status, doc),)
+    # The memory gauges (amendment A3): the pools the run lists, the connections' holding
+    # buffers after the requests above, and the request arenas, which took pages for them.
+    # The page heap's gauge is absent under the sanitizers, whose ::operator new serves the
+    # pages.
+    memory = counters.get('memory', {})
+    pools = {p.get('name'): p for p in memory.get('pools', [])}
+    if (not {'conn', 'resp', 'ntp', 'ntp dns', 'mdns', 'mdns netlink'} <= set(pools) or
+            pools['conn'].get('buffers', 0) < 1 or
+            pools['conn'].get('bytes', 0) < pools['conn']['buffers'] * 16384 or
+            memory.get('pools_unlisted') != 0 or
+            'chunks' not in memory.get('default_pool', {}) or
+            memory.get('arenas', {}).get('page_bytes') != 8192 or
+            not memory.get('arenas', {}).get('peak_held', 0) > 0 or
+            ('page_heap' in memory) == SANITIZED):
+        return 'GET /metrics: memory %r' % (memory,)
     # /stability through the same view (web::stability's hook, set by the run).
     status, record, _ = get(8080, '/stability', accept='application/json')
     if status != 200 or not re.match(r'\{("tau0_s":[0-9.e+-]+,)?"samples":\d+,', record):

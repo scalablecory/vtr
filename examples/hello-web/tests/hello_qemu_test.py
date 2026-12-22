@@ -19,11 +19,10 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    for its level, its data a console line);
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
-With --memory-report (hello_web_report_qemu, on hello_web_report: hello.cpp with the UEFI
-host's memory report), after step 3 and 3 s idle a connection to TCP port 11 asks for the
-report: the console's "memory:" lines, the page heap's gauge, the default pool's chunks
-held and given back, and each pool's buffers held, are checked for every host and service
-pool and printed.
+With --memory (hello_web_qemu), after step 3 and 3 s idle GET /metrics' memory gauges
+(decision 0116 amendment A3): the page heap's pages held, the default pool's chunks, every
+host and service pool listed in order with its buffers held, and the request arenas back
+to their spare, are checked and printed.
 
 With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
 1 first checks the certificate the image made (self_signed_check.py): the one whose fingerprint the
@@ -89,6 +88,7 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https] [--mdns NAME] 
                           [--display DEVICE] [--save-screen PNG]
 """
 import http.client
+import json
 import os
 import re
 import shutil
@@ -420,7 +420,8 @@ def check_dashboard(addr, tls):
                      r'[1-9]\d*,.*\},"tcp":\{"segments_in":[1-9]\d*,.*\},'
                      r'"dhcp":\{"discovers":[1-9]\d*,"offers":[1-9]\d*,"requests":[1-9]\d*,'
                      r'"acks":[1-9]\d*,[^{}]*\},"mdns":\{"queries":\d+,[^{}]*"probes":[1-9]\d*,'
-                     r'"announcements":[1-9]\d*,[^{}]*\}\}$', got[1])
+                     r'"announcements":[1-9]\d*,[^{}]*\},"memory":\{"page_heap":\{.*\}\}$',
+                     got[1])
     if got[0] != 200 or not found or int(found.group(2)) < 2 or \
             (tls and int(found.group(3)) < 1):
         return 'GET /metrics: %r' % ((got[0], got[1][:300]),)
@@ -439,8 +440,9 @@ def check_dashboard(addr, tls):
 
 # How many events check_dashboard reads from /log: the ring holds the boot's lines by then.
 LOG_EVENTS = 3
-# An event of the live log (amendment A2): named for its level, its data a console line.
-LOG_EVENT = re.compile(r'event:(debug|info|notice|warning|error)\ndata:([^\n]+)\n\n')
+# An event of the live log (amendments A2 and A4): named for its level, its data a console
+# line.
+LOG_EVENT = re.compile(r'event:(debug|info|notice|warning|err)\ndata:([^\n]+)\n\n')
 
 
 def read_log(addr, tls, count):
@@ -873,50 +875,48 @@ def check_self_signed(addr, out, tmp, checks):
     return tls
 
 
-MEMORY_PORT = 11  # uefi.hpp's memory_report_port (systat, RFC 866)
-MEMORY_GAUGE = re.compile(r'^memory: page heap: (\d+) KiB taken, (\d+) KiB held, (\d+) KiB free$',
-                          re.M)
-MEMORY_DEFAULT_POOL = re.compile(r'^memory: default pool: (\d+) chunks held, (\d+) given back$',
-                                 re.M)
-MEMORY_POOL = re.compile(r'^memory: pool ([a-z0-9 ]+): stride (\d+), (\d+) buffers held '
-                         r'\((\d+) bytes\), (\d+) leased$', re.M)
-# The pools hello_web_report enters (host.cpp, uefi.hpp and the services' parts).
-MEMORY_POOLS = {'conn', 'resp', 'dhcp', 'tx', 'reasm', 'rx', 'tcp rx', 'tcp tx', 'ntp', 'mdns',
-                'dhcp6'}
+# The pools the UEFI host lists for /metrics' memory gauges (decision 0116 amendment A3;
+# uefi_services.hpp's list_pools and the parts'). hello.cpp's table fetches nothing.
+MEMORY_POOLS = ['conn', 'resp', 'rx', 'tx', 'reasm', 'dhcp', 'tcp rx', 'tcp tx', 'ntp dns',
+                'ntp', 'mdns', 'dhcp6']
 
 
-def check_memory_report(addr, out):
-    """With --memory-report (hello_web_report): after the run's requests and 3 s idle, a
-    connection to port 11 asks the image for its memory report; its lines are printed. A
-    problem, or None."""
+def check_memory(addr):
+    """After the run's requests and 3 s idle, /metrics' memory gauges (amendment A3): the
+    page heap's pages held, the executor core's chunks, each listed pool in order with
+    its buffers' size and strides, none unlisted and the request arenas back to at most
+    their spare; each pool is printed. A problem, or None."""
     time.sleep(3)  # the connections' slots and buffers go back (the orphan drain is 2 s)
-    before = len(output(out))
-    with socket.create_connection((addr, MEMORY_PORT), timeout=5) as s:
-        s.recv(1)  # the image closes it
-    deadline = time.monotonic() + 10
-    report = ''
-    while time.monotonic() < deadline:
-        report = output(out)[before:]
-        if '\nmemory: end' in '\n' + report:
-            break
-        time.sleep(0.2)
-    else:
-        return 'no memory report on the console after a connection to port %d' % MEMORY_PORT
-    gauge = MEMORY_GAUGE.search(report)
-    pools = {m.group(1): m for m in MEMORY_POOL.finditer(report)}
-    if not gauge or int(gauge.group(2)) == 0:
-        return 'memory report: no page heap line, or nothing held: %r' % report
-    # At idle the executor's core holds its current chunk and at most one spare, plus a
-    # chunk for each block a long-lived object keeps.
-    default_pool = MEMORY_DEFAULT_POOL.search(report)
-    if not default_pool or int(default_pool.group(1)) == 0:
-        return 'memory report: no default pool line, or no chunk held: %r' % report
-    if not MEMORY_POOLS <= set(pools):
-        return 'memory report: pools %r, wanted at least %r' % (sorted(pools),
-                                                                 sorted(MEMORY_POOLS))
-    for line in report.splitlines():
-        if line.startswith('memory: ') and line != 'memory: end':
-            print('hello_qemu: ' + line)
+    got = _get(addr, '/metrics', None, {'Accept': 'application/json'})
+    try:
+        memory = json.loads(got[1])['memory'] if got[0] == 200 else None
+    except (ValueError, KeyError):
+        memory = None
+    if memory is None:
+        return 'GET /metrics at idle: no memory object: %r' % ((got[0], got[1][-300:]),)
+    heap = memory['page_heap']
+    if heap['held'] == 0 or heap['held'] + heap['free'] > heap['taken']:
+        return '/metrics at idle: page heap %r' % heap
+    if memory['default_pool']['chunks'] == 0:
+        return '/metrics at idle: no default pool chunk held: %r' % memory['default_pool']
+    names = [p['name'] for p in memory['pools']]
+    if names != MEMORY_POOLS or memory['pools_unlisted'] != 0:
+        return '/metrics at idle: pools %r (%d unlisted), wanted %r' % (
+            names, memory['pools_unlisted'], MEMORY_POOLS)
+    for p in memory['pools']:
+        if p['leased'] > p['buffers'] or p['bytes'] < p['buffers'] * p['buffer_bytes']:
+            return '/metrics at idle: pool %r' % p
+    arenas = memory['arenas']
+    if arenas['runs'] != 0 or arenas['pages'] > 1 or arenas['peak_held'] == 0:
+        return '/metrics at idle: arenas %r' % arenas
+    print('hello_qemu: memory at idle: page heap %d pages of %d B taken, %d held, %d free; '
+          'default pool %d chunks, %d given back; arenas %r' % (
+              heap['taken'], heap['page_bytes'], heap['held'], heap['free'],
+              memory['default_pool']['chunks'], memory['default_pool']['given_back'], arenas))
+    for p in memory['pools']:
+        print('hello_qemu: memory at idle: pool %s: %d B buffers, %d held (%d B), %d leased, '
+              '%d refused' % (p['name'], p['buffer_bytes'], p['buffers'], p['bytes'],
+                              p['leased'], p['failures']))
     return None
 
 
@@ -933,7 +933,7 @@ def main():
     dns6_only = ipv6 and ('--dns6-only' in sys.argv or dns6_late)
     dns4_only = not ipv6 and '--dns4-only' in sys.argv
     error_page = '--error-page' in sys.argv
-    memory_report = '--memory-report' in sys.argv
+    memory = '--memory' in sys.argv
     conflict = mdns is not None and secure and '--mdns-conflict' in sys.argv
     # The name the image ends up answering for: NAME-2 when the rival holds NAME (RFC 6762 9).
     # A ready line comes at the first serving state, by NAME while the image has only its
@@ -1076,10 +1076,10 @@ def main():
             screen_problem = check_screen(out, tmp, image, display, save, wanted)
             if screen_problem:
                 raise RuntimeError(screen_problem)
-        if memory_report:
-            report_problem = check_memory_report(addr, out)
-            if report_problem:
-                raise RuntimeError(report_problem)
+        if memory:
+            memory_problem = check_memory(addr)
+            if memory_problem:
+                raise RuntimeError(memory_problem)
     except Finished as e:
         problem = e.problem
     except RuntimeError as e:

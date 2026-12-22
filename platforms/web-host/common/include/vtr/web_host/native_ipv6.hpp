@@ -29,7 +29,6 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
-#include <vtr/web_host/memory_report.hpp>
 #include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
@@ -62,7 +61,6 @@ public:
         client_(socket_, ex, host_, st.mac(), pool_, dhcp6::config{.seed = seed}, frames),
         observer_(observer) {
     net::report_router_flags(st, client_);
-    report_pool("dhcp6", pool_);
   }
   native_ipv6(const native_ipv6&) = delete;
   native_ipv6& operator=(const native_ipv6&) = delete;
@@ -91,6 +89,12 @@ public:
   // What the watch last read.
   [[nodiscard]] const ipv6_view& view() const noexcept { return seen_; }
   [[nodiscard]] const dhcp6::client_stats& dhcp6_stats() const noexcept { return client_.stats(); }
+  // With web::metrics: the DHCPv6 client's pool to the host's `registry`
+  // (web_host::pool_registry).
+  template <class Registry>
+  void list_pools(Registry& registry) const noexcept {
+    registry.add("dhcp6", pool_);
+  }
   [[nodiscard]] const client_type& client() const noexcept { return client_; }
 
 private:

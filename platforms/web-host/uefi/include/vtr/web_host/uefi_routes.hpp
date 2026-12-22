@@ -45,6 +45,13 @@ namespace uefi_host {
 // whose table takes one calls this, so only its image holds the resolver), its resolver's
 // answers reported to `reports` from now on.
 fetcher& fetcher_for(machine& running, web_host::dns_hook reports) noexcept;
+// The pools fetcher_for's fetcher draws from: its resolver's and its client's.
+struct fetcher_pools {
+  const buffer_pool& resolver;
+  const buffer_pool& client;
+};
+// Called only with web::metrics by an application whose table fetches, as fetcher_for is.
+fetcher_pools fetcher_pools_of() noexcept;
 
 // `Api` over `State...`: the application `run` gives its service set (option_services,
 // <vtr/web_host/uefi_services.hpp>), with the NTP part's clock when `Clock` is
@@ -76,6 +83,15 @@ public:
   template <class T>
   [[nodiscard]] T* state() noexcept {
     return app_.template state<T>();
+  }
+  // With web::metrics: the fetcher's pools to the set's `registry`, when the table fetches.
+  template <class Registry>
+  static void list_pools(Registry& registry) noexcept {
+    if constexpr (application_type::fetches) {
+      const fetcher_pools pools = fetcher_pools_of();
+      registry.add("fetch dns", pools.resolver);
+      registry.add("fetch", pools.client);
+    }
   }
 
 private:

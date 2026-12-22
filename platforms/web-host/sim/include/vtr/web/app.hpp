@@ -329,8 +329,9 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     (void)options;                                            // unused when there is no option
     if constexpr (context_type::template has<web::stability>) // the record, to the view
       part<web::ntp>().service().show_stability(app.view());
-    if constexpr (metered) { // the counters, to the view, timed from now
+    if constexpr (metered) { // the counters and the pools, to the view, timed from now
       started = env.ex->now();
+      list_pools();
       app.view().show_metrics(&metrics_of, this);
     }
     if constexpr (context_type::template has<web::live_log>) { // the event log's feed, to the view
@@ -431,9 +432,28 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     if constexpr (context_type::template has<mdns>)
       web_host::fill_mdns(out,
                           std::get<option_part<mdns, context_type>>(built->options_parts).stats());
+    built->pools.fill_memory(out, built->pages.memory());
+  }
+  // With web::metrics, once the parts and the application are built: the bundle's pools, the
+  // fetcher's when the table fetches, and each part's (its list_pools), into `pools`. The
+  // stack's own pools are the test's, not the host's: not listed.
+  void list_pools() noexcept {
+    pools.add("conn", conn_pool);
+    pools.add("resp", resp_pool);
+    if constexpr (application_type::fetches) {
+      pools.add("fetch dns", parts.resolver_pool);
+      pools.add("fetch", parts.client_pool);
+    }
+    std::apply([&](const auto&... each) { (list_pools_of(each), ...); }, options_parts);
+  }
+  template <class Part>
+  void list_pools_of(const Part& each) noexcept {
+    if constexpr (requires { each.list_pools(pools); })
+      each.list_pools(pools);
   }
 
   struct not_metered {};
+  struct no_pools {};
   environment* home;    // the one run built this on, which owns it
   unsigned connections; // served at once over every port: env.connections, else the options'
   fixed_buffer_pool<16384, 8> conn_pool;
@@ -450,6 +470,9 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   served_type served; // the router, or the router with each request counted or logged
   // With web::metrics: when the bundle was built, /metrics' uptime_s counts from (set once).
   [[no_unique_address]] std::conditional_t<metered, time::instant, not_metered> started{};
+  // With web::metrics: the pools /metrics' memory gauges read (list_pools, once).
+  // (no_pools, not not_metered: two empty members of one type would take distinct bytes).
+  [[no_unique_address]] std::conditional_t<metered, web_host::pool_registry, no_pools> pools;
 };
 
 // The accept loop, owning its listener: the listener closes when the server stops.

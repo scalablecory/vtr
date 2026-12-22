@@ -75,14 +75,6 @@ static_assert(dashboard_js.size() <= 3584, \"dashboard.js: at most 3,584 bytes (
 # stability: hello.cpp passes web::stability (decision 0116 item 6), the clock's ADEV, MDEV
 # and TDEV at /stability.
 vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
-# A test image: hello.cpp unchanged, built with VTR_WEB_HOST_MEMORY_REPORT 1, so the UEFI
-# host prints the system pages' gauge and each pool's buffers held on a connection to TCP
-# port 11 (platforms/web-host/common/include/vtr/web_host/memory_report.hpp). The shipped
-# image has none of it.
-vtr_app(NAME hello_web_report SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json stability HOSTS uefi TRACES EVENT_LOG DISPLAY LINK_LOCAL)
-if(TARGET hello_web_report)
-  target_compile_definitions(hello_web_report PRIVATE VTR_WEB_HOST_MEMORY_REPORT=1)
-endif()
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults;
@@ -254,10 +246,15 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   # (77, skipped, without chronyd), the routes over HTTP and HTTPS (--https-port: the
   # self-signed certificate checked by its printed pin, curl over HTTP/1.1 and HTTP/2), the
   # error page, the event log on stderr, the routes over ::1 too (web::ipv6: one dual-stack
-  # listener per port), and SIGTERM's clean exit.
+  # listener per port), and SIGTERM's clean exit. --sanitized: the build's pages come from
+  # the sanitizers' ::operator new, so /metrics has no page heap gauge.
+  set(hello_sanitized "")
+  if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[a-z,]*(address|thread)")
+    set(hello_sanitized --sanitized)
+  endif()
   add_test(NAME hello_web_linux COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:hello_web>
-    --https --error-page --event-log --ipv6)
+    --https --error-page --event-log --ipv6 ${hello_sanitized})
   set_tests_properties(hello_web_linux PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
   # /now when the NTP names get no answer, a failure or a late one: --dns-timeout-ms refusing
@@ -376,11 +373,13 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     --require "clock_stability_record" --require "stability_of")
   set_tests_properties(hello_web_footprint_stability PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
-  # web::metrics (decision 0116 amendment A1): the host's hook that fills /metrics, the
-  # handler's JSON writer for the document, and the requests' counter on the served handler.
+  # web::metrics (decision 0116 amendments A1 and A3): the host's hook that fills /metrics,
+  # the handler's JSON writer for the document, the requests' counter on the served handler
+  # and the list of pools the memory gauges read.
   add_test(NAME hello_web_footprint_metrics COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
-    --require "::metrics_of" --require "server_metrics" --require "request_counter")
+    --require "::metrics_of" --require "server_metrics" --require "request_counter"
+    --require "pool_registry")
   set_tests_properties(hello_web_footprint_metrics PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::live_log (decision 0116 amendment A2): the feed's sink and the /log stream.
@@ -444,7 +443,8 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   # stateless DHCPv6 (curl -6 to the SLAAC address over HTTP and HTTPS, the leaf naming it,
   # the name's AAAA records, the pool's source over IPv6). On a display (q35's VGA at
   # 1280x800; AArch64's ramfb, 800x600 from AAVMF) the event log's screendump is checked
-  # against the console's log lines.
+  # against the console's log lines. Last, after 3 s idle, /metrics' memory gauges, each
+  # host and service pool printed (--memory).
   if(VTR_UEFI_ARCH STREQUAL "x86_64")
     set(hello_display VGA,xres=1280,yres=800)
   else()
@@ -453,19 +453,9 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   add_test(NAME hello_web_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --display ${hello_display}
-    --error-page --image-https --https --mdns vtr --ipv6)
+    --error-page --image-https --https --mdns vtr --ipv6 --memory)
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
-  # The same run on hello_web_report (no display), then its memory report at idle: the page
-  # heap's gauge and each pool's buffers held, printed by the test.
-  if(TARGET hello_web_report)
-    add_test(NAME hello_web_report_qemu COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
-      $<TARGET_FILE_DIR:hello_web_report>/hello_web_report.img --arch ${VTR_UEFI_ARCH}
-      --error-page --image-https --https --mdns vtr --ipv6 --memory-report)
-    set_tests_properties(hello_web_report_qemu PROPERTIES
-      LABELS "netns;qemu;build-target:hello_web_report" TIMEOUT 120 SKIP_RETURN_CODE 77)
-  endif()
   # web::link_local on the image (tests/link_local_qemu_test.py): no DHCP server, so a
   # 169.254/16 address, vtr.local and GET / on it; then dnsmasq, whose offer the image
   # takes by the BROADCAST flag, the link-local address given up for the lease (console
