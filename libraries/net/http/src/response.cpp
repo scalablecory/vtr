@@ -27,4 +27,9 @@ namespace vtr::http {
   return true;
 }
 
+void detail::end_reply(response_more& more, retained& refund) noexcept {
+  more.reset();
+  refund.release();
+}
+
 } // namespace vtr::http

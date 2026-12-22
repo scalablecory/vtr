@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a sent reply's teardown (`detail::end_reply`) and `response_more`'s checks
+  past its inline state are out of line, so the HTTP/1 send loops grow less for the
+  response chain (hello_minimal `buffered_request` +668 bytes on kvm-x86_64, was +1000).
 - Changed (decision 0124 item 1): a buffered or awaited handler's body longer than the
   connection buffer is gathered into the request's arena up to `limits.max_body` (was
   413); memory refused is 503 (`arena_refusals`). `request::detach` refuses such a body

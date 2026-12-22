@@ -70,7 +70,7 @@ public:
   // Appends `entry` to `which`. Its first call copies `first` (the list's inline fields,
   // which stop being the list) in front; the list then lives here, grown by doubling.
   // False, and nothing changed, when the memory refuses.
-  [[nodiscard]] bool add(list which, std::span<const field> first, field entry) noexcept;
+  [[nodiscard, gnu::cold]] bool add(list which, std::span<const field> first, field entry) noexcept;
   // The list since add() first took it; empty before (or after a clear).
   [[nodiscard]] std::span<const field> fields(list which) const noexcept {
     return s_ == nullptr ? std::span<const field>{} : fields_of(which);
@@ -83,15 +83,15 @@ public:
 
   // Appends `bytes` to `which`: into the last buffer's room, then into further buffers
   // from the pool. All or nothing: false, with nothing appended, when the pool refuses.
-  [[nodiscard]] bool append(part which, std::span<const std::byte> bytes) noexcept;
+  [[nodiscard, gnu::cold]] bool append(part which, std::span<const std::byte> bytes) noexcept;
   // Bytes appended to `which` and not yet taken.
   [[nodiscard]] std::uint64_t size(part which) const noexcept {
     return s_ == nullptr ? 0 : size_of(which);
   }
   // Buffers of `which` not yet taken.
-  [[nodiscard]] std::size_t pieces(part which) const noexcept;
+  [[nodiscard, gnu::cold]] std::size_t pieces(part which) const noexcept;
   // The oldest buffer of `which`, now the caller's; empty when there is none.
-  [[nodiscard]] vtr::lease take(part which) noexcept;
+  [[nodiscard, gnu::cold]] vtr::lease take(part which) noexcept;
   // Gives back the buffers of `which`.
   void clear(part which) noexcept {
     if (s_ != nullptr)
@@ -100,19 +100,19 @@ public:
 
   // `bytes` of room for the caller's use until reset (a head formatted before it is
   // appended); null when the memory refuses.
-  [[nodiscard]] void* scratch(std::size_t bytes, std::size_t align) noexcept;
+  [[nodiscard, gnu::cold]] void* scratch(std::size_t bytes, std::size_t align) noexcept;
 
   [[nodiscard]] vtr::buffer_pool* buffers() const noexcept { return buffers_; }
   [[nodiscard]] alloc::arena_memory* memory() const noexcept { return memory_; }
 
 private:
   struct store; // src/response_more.cpp
-  bool make() noexcept;
-  void release() noexcept;
-  std::span<const field> fields_of(list which) const noexcept;
-  void clear_list(list which) noexcept;
-  std::uint64_t size_of(part which) const noexcept;
-  void clear_part(part which) noexcept;
+  [[gnu::cold]] bool make() noexcept;
+  [[gnu::cold]] void release() noexcept;
+  [[gnu::cold]] std::span<const field> fields_of(list which) const noexcept;
+  [[gnu::cold]] void clear_list(list which) noexcept;
+  [[gnu::cold]] std::uint64_t size_of(part which) const noexcept;
+  [[gnu::cold]] void clear_part(part which) noexcept;
 
   vtr::buffer_pool* buffers_ = nullptr;
   alloc::arena_memory* memory_ = nullptr;
@@ -123,10 +123,13 @@ namespace detail {
 // The next piece of a buffered response that holds more (http::connection's reply): the
 // head's buffers, then `first` (the response buffer), the body's buffers, then `second` (a
 // forwarded body); empty when all went. Out of line and cold.
-vtr::lease next_piece(vtr::lease& first, vtr::lease& second, response_more& more) noexcept;
+[[gnu::cold]] vtr::lease next_piece(vtr::lease& first, vtr::lease& second,
+                                    response_more& more) noexcept;
+// Whether `more` has no head or body bytes left to send.
+[[gnu::cold]] bool more_sent(const response_more& more) noexcept;
 // Whether at most one piece is left of those next_piece hands out.
-bool last_piece(const vtr::lease& first, const vtr::lease& second,
-                const response_more& more) noexcept;
+[[gnu::cold]] bool last_piece(const vtr::lease& first, const vtr::lease& second,
+                              const response_more& more) noexcept;
 } // namespace detail
 
 } // namespace vtr::http

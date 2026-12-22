@@ -107,10 +107,12 @@ public:
     write_scalar(b ? std::string_view("true") : std::string_view("false"));
   }
   // Any integer type but `bool` and the character types. `signed char` and `unsigned
-  // char` are integers here (they are `std::int8_t` and `std::uint8_t`).
+  // char` are integers here (they are `std::int8_t` and `std::uint8_t`). One out-of-line
+  // copy per integer type: whether Clang inlines its digit loop into every caller otherwise
+  // turns on the size of the sink's write.
   template <std::integral T>
     requires(!std::same_as<T, bool> && !detail::character<T>)
-  void value(T n) noexcept;
+  [[gnu::noinline]] void value(T n) noexcept;
   // A character is not a value: without this, `value('a')` would reach `value(double)`
   // and write its code. Write it as a string (`value(std::string_view(&c, 1))`).
   template <detail::character T>

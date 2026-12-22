@@ -358,8 +358,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
               answer.last() ? last_write(answer.keep) : io::write_option::none;
           ok = co_await send(answer.next(), o);
         }
-        answer.more.reset();
-        answer.refund.release();
+        detail::end_reply(answer.more, answer.refund);
         if (!ok)
           co_return false;
         // Keep pipelined bytes, drop this request's (a detached buffer left only them).
@@ -515,8 +514,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::pulled_request(vtr:
         const io::write_option o = r.last() ? last_write(r.keep) : io::write_option::none;
         ok = co_await send(r.next(), o);
       }
-      r.more.reset();
-      r.refund.release();
+      detail::end_reply(r.more, r.refund);
       if (!ok)
         co_return false;
       if (!r.detached) {

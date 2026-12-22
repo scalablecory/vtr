@@ -151,6 +151,9 @@ struct detach_state {
   body_stream* stream = nullptr;
   bool gathered = false; // the body is in the request's arena, not in `in`: not detached
 };
+// A sent reply's teardown (http::connection's): gives back what `more` holds and releases
+// `refund`'s buffer and charge. One out-of-line copy for every send loop (src/response.cpp).
+[[gnu::noinline]] void end_reply(response_more& more, retained& refund) noexcept;
 } // namespace detail
 
 // The request as a buffered handler sees it: the head (its bytes and field entries in the
@@ -352,7 +355,7 @@ protected:
     more_.reset();
   }
   // add_field past inline_fields (src/response.cpp).
-  bool add_more(field f) noexcept;
+  [[gnu::noinline, gnu::cold]] bool add_more(field f) noexcept;
   static bool valid_field(std::string_view name, std::string_view value) noexcept {
     if (name.empty())
       return false;
@@ -427,7 +430,7 @@ private:
   template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
   // write() past the response buffer, or after a forward (src/response.cpp).
-  bool write_more(std::string_view s) noexcept;
+  [[gnu::noinline, gnu::cold]] bool write_more(std::string_view s) noexcept;
   vtr::lease* buf_;
   retained forwarded_;
 };

@@ -262,8 +262,7 @@ private:
     }
     // Whether nothing is left to send.
     [[nodiscard]] bool sent() const noexcept {
-      return first.empty() && second.empty() && more.size(response_more::part::head) == 0 &&
-             more.size(response_more::part::body) == 0;
+      return first.empty() && second.empty() && (!more.holds() || detail::more_sent(more));
     }
   };
   // The chunked body's decoding state, across reads.

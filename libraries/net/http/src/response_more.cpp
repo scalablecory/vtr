@@ -193,6 +193,10 @@ struct response_more::store {
   return std::move(second);
 }
 
+[[gnu::cold]] bool detail::more_sent(const response_more& more) noexcept {
+  return more.size(response_more::part::head) == 0 && more.size(response_more::part::body) == 0;
+}
+
 [[gnu::cold]] bool detail::last_piece(const vtr::lease& first, const vtr::lease& second,
                                       const response_more& more) noexcept {
   const std::size_t left = std::size_t{!first.empty()} + std::size_t{!second.empty()} +
