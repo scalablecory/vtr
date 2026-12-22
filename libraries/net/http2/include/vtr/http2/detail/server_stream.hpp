@@ -244,6 +244,17 @@ private:
     failed_ = true;
     return false;
   }
+  // The handler threw before its head (stream_failed): what it set and wrote is replaced by
+  // the answer its failure_response wrote into `rs`, the body in `rb`, as if written whole
+  // and not yet finished (finish() declares its length).
+  void answer_with(const response& rs, vtr::lease rb) noexcept {
+    static_cast<http::response_fields&>(*this) = rs;
+    h2_ = rs.h2_prepared();
+    content_length = unknown_length;
+    accepted_ = written_ = rb.size();
+    pending_ = std::move(rb);
+    finished_ = failed_ = false;
+  }
   // Bytes beyond a declared length are refused before any of them is sent, failing the
   // response.
   bool admit(std::size_t n) noexcept {
@@ -502,8 +513,10 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_pull
 }
 
 // A streaming handler's task: the handler awaited from its one call site, then what its end
-// leaves for the loop (answer_ended): a failure before its head answered 500 (408, 413
-// for a body that failed so), one after it a reset; else the response finished.
+// leaves for the loop (answer_ended): a failure before its head answered by
+// failure_response's answer when stream_failed made one (finished as a response), else 500;
+// a body that failed before the head 408 or 413; a failure after the head a reset; else the
+// response finished.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_streaming(
     server_connection& self, stream_ctx& c, io::cancel_token stop) {
@@ -512,30 +525,62 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
   body_reader reader(self, c, handler_stop.token());
   response_stream out(self, c, handler_stop.token());
   c.body.out = &out;
-  bool threw = false;
+  bool threw = false, answered = false; // answered: by failure_response (stream_failed)
   try {
     co_await self.h_->stream(*c.head, reader, out);
   } catch (const std::exception& e) {
     threw = true;
-    self.handler_failed(failed_head(c), &e);
+    answered = self.stream_failed(failed_head(c), &e, out);
   } catch (...) {
     threw = true;
-    self.handler_failed(failed_head(c), nullptr);
+    answered = self.stream_failed(failed_head(c), nullptr, out);
   }
   reader.take_into_ = nullptr;
   pulled_state& q = c.body;
-  if (threw) {
+  if (threw && !answered) {
     if (q.head_sent)
       q.reset = true;
     else
       q.answer = 500;
-  } else if (q.failed && q.status != 0 && !q.head_sent) {
+  } else if (!threw && q.failed && q.status != 0 && !q.head_sent) {
     q.answer = q.status;
   } else if (!out.finished_) {
     (void)co_await out.finish();
   }
   q.out = nullptr;
   co_await end_of_run{&self, &c};
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
+    const http::request_head& head, const std::exception* what, response_stream& out) noexcept {
+  // Mirrored in libraries/net/http/include/vtr/http/detail/server_head.hpp's stream_failed:
+  // change both.
+  handler_failed(head, what);
+  if constexpr (requires(response& rs) { h_->failure_response(head, what, rs); }) {
+    if (out.c_->body.head_sent || out.c_->body.reset)
+      return false; // reset: after the head, or abort()ed
+    // What the handler wrote and did not hand on goes back first, so its buffer can take
+    // the answer.
+    out.pending_.reset();
+    vtr::lease rb = resp_pool_->try_acquire();
+    if (rb.empty()) {
+      ++stats_->no_response_buffer;
+      return false;
+    }
+    response rs(rb);
+    rs.discard(rb);
+    static_assert(noexcept(h_->failure_response(head, what, rs)),
+                  "a handler's failure_response is noexcept (decision 0105)");
+    h_->failure_response(head, what, rs);
+    if (rs.take_forwarded()) // not a stream's to send: the bare 500 stands
+      return false;
+    out.answer_with(rs, std::move(rb));
+    return true;
+  } else {
+    (void)out;
+    return false;
+  }
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

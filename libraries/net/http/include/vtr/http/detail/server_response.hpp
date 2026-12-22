@@ -430,6 +430,13 @@ private:
     written_ = accepted_ = 0;
     started_ = finished_ = failed_ = false;
   }
+  // After replace_with_error: the answer a handler's failure_response wrote into `rs`, its
+  // body in `buf` (header_room in front), goes out instead, with a Content-Length.
+  void answer_with(const response& rs, vtr::lease buf) noexcept {
+    static_cast<response_fields&>(*this) = rs;
+    content_length = buf.size();
+    pending_ = std::move(buf);
+  }
 
 public:
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept {

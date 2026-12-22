@@ -2,12 +2,15 @@
 // that throws before its response head went out is answered 500 with an empty body and
 // none of what it set, the connection kept by the usual rules; one that throws after it
 // gets a reset (a close on a stream without abort()), never a complete-looking body.
-// Both are counted and reach the handler's on_failure; a request the parser refuses stays
-// a value. Over simulated streams; the native stack and io_uring run it in
+// Both are counted and reach the handler's on_failure; a handler of any kind with a
+// failure_response answers a failure before its head itself. A request the parser refuses
+// stays a value. Over simulated streams; the native stack and io_uring run it in
 // tests/integration/http_failure_test.cpp, an image in tests/freestanding/.
 #include "http_fixture.hpp"
+#include <coroutine>
 #include <exception>
 #include <string>
+#include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -103,6 +106,55 @@ struct streaming_thrower {
   }
   void on_failure(const http::request_head& head, const std::exception* what) noexcept {
     log.record(head, what);
+  }
+};
+
+// streaming_thrower that answers its own failures, as answering_thrower: before the head
+// what failure_response writes goes out with a Content-Length, none of what the handler
+// buffered; after it the stream is reset as before, failure_response not called.
+struct answering_streamer : streaming_thrower {
+  int answered = 0;
+  bool emptied = false; // whether failure_response was given an emptied 500
+  void failure_response(const http::request_head& head, const std::exception* what,
+                        http::response& rs) noexcept {
+    ++answered;
+    emptied = rs.status == 500 && rs.body_size() == 0;
+    rs.content_type = "text/plain";
+    (void)rs.add_field("X-Failed", head.target);
+    (void)rs.write(what != nullptr ? "failed: std\n" : "failed: other\n");
+  }
+};
+
+// A mixed handler whose failure_response forwards a body (response::forward), which a
+// streamed request's answer cannot carry: POST /keep is awaited and keeps its body
+// (request::detach), other paths answer "fine"; /s/odd streams and throws, and
+// failure_response adds a field and forwards the kept body.
+struct forwarding_streamer {
+  http::retention_budget budget{1 << 20};
+  http::retained kept;
+  int answered = 0;
+  bool streams(const http::request_head& head) const noexcept {
+    return head.target.starts_with("/s/");
+  }
+  std::suspend_never operator()(const http::request& rq, http::response& rs) {
+    if (rq.path() != "/keep") {
+      (void)rs.write("fine");
+      return {};
+    }
+    kept = rq.detach(budget);
+    (void)rs.write(kept ? "kept" : "refused");
+    return {};
+  }
+  template <class Body, class Out>
+  task<void> stream(const http::request_head&, Body&, Out&) {
+    throw 7;
+    co_return;
+  }
+  void failure_response(const http::request_head&, const std::exception*,
+                        http::response& rs) noexcept {
+    ++answered;
+    (void)rs.add_field("X-Failed", "1");
+    rs.forward(std::move(kept));
   }
 };
 
@@ -292,6 +344,129 @@ TEST_CASE("http boundary: a streaming handler's throw after its head resets the 
   CHECK_EQ(f.stats.handler_failures, 1u);
   CHECK_EQ(f.stats.requests, 1u); // the pipelined request behind it is never served
   CHECK(f.h.log.last_target == "/late");
+}
+
+TEST_CASE("http boundary: a streaming handler's failure_response answers its throw before its "
+          "head, with a Content-Length and none of what it buffered, and the connection is kept") {
+  fixture_t<answering_streamer> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f,
+                         "POST /early HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello" +
+                             get("/odd") + std::string(get_fine),
+                         &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 2u);
+  CHECK_EQ(count(seen.bytes, "X-Failed: /early\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "X-Failed: /odd\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "Content-Length: 12\r\n"), 1u); // "failed: std\n"
+  CHECK_EQ(count(seen.bytes, "Content-Length: 14\r\n"), 1u); // "failed: other\n"
+  CHECK_EQ(count(seen.bytes, "\r\n\r\nfailed: std\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "\r\n\r\nfailed: other\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "Transfer-Encoding"), 0u);
+  CHECK_EQ(count(seen.bytes, "secret"), 0u);
+  CHECK_EQ(count(seen.bytes, "X-Leak"), 0u);
+  CHECK_EQ(count(seen.bytes, "201"), 0u);
+  CHECK(seen.bytes.ends_with("ok"));
+  CHECK(seen.eof);
+  CHECK(f.h.emptied);
+  CHECK_EQ(f.h.answered, 2);
+  CHECK_EQ(f.h.log.failures, 2);
+  CHECK_EQ(f.stats.handler_failures, 2u);
+  CHECK_EQ(f.stats.requests, 3u);
+}
+
+TEST_CASE("http boundary: a HEAD whose streaming handler throws gets failure_response's head, "
+          "its Content-Length that of the body, and no body") {
+  fixture_t<answering_streamer> f;
+  transcript seen;
+  REQUIRE(
+      f.run(converse(f, "HEAD /odd HTTP/1.1\r\nHost: a\r\n\r\n" + std::string(get_fine), &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 1u);
+  CHECK_EQ(count(seen.bytes, "X-Failed: /odd\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "Content-Length: 14\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "failed: other"), 0u);
+  CHECK_EQ(count(seen.bytes, "HTTP/1.1 200 OK\r\n"), 1u);
+  CHECK(seen.bytes.ends_with("ok"));
+  CHECK_EQ(f.h.answered, 1);
+}
+
+TEST_CASE("http boundary: a streaming handler that throws after its body failed is answered by "
+          "its failure_response, not the body's status, and the connection closes") {
+  fixture_t<answering_streamer> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f,
+                         "POST /read HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         "zz\r\n",
+                         &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 1u);
+  CHECK_EQ(count(seen.bytes, "HTTP/1.1 400 "), 0u);
+  CHECK_EQ(count(seen.bytes, "X-Failed: /read\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "Connection: close\r\n"), 1u);
+  CHECK(seen.bytes.ends_with("\r\n\r\nfailed: std\n"));
+  CHECK_EQ(f.h.answered, 1);
+}
+
+TEST_CASE("http boundary: a streaming handler's failure_response is not called for a throw "
+          "after its head: the stream is reset") {
+  fixture_t<answering_streamer> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f, get("/late") + std::string(get_fine), &seen)));
+  CHECK_EQ(count(seen.bytes, "partial "), 1u);
+  CHECK_EQ(count(seen.bytes, "failed: "), 0u);
+  CHECK_EQ(count(seen.bytes, status_500), 0u);
+  CHECK(seen.error == io::error::connection_reset);
+  CHECK_EQ(f.h.answered, 0);
+  CHECK_EQ(f.h.log.failures, 1);
+}
+
+TEST_CASE("http boundary: a streaming handler's failure answer takes the buffer its unsent "
+          "response held when every other response buffer is in use") {
+  fixture_t<answering_streamer> f;
+  std::vector<lease> held;
+  for (int i = 0; i < 7; ++i)
+    held.push_back(f.resp_pool.try_acquire());
+  REQUIRE(!held.back().empty());
+  transcript seen;
+  REQUIRE(f.run(
+      converse(f, "POST /early HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello", &seen)));
+  CHECK_EQ(count(seen.bytes, "X-Failed: /early\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "failed: std\n"), 1u);
+  CHECK_EQ(f.h.answered, 1);
+}
+
+TEST_CASE("http boundary: with no response buffer, a streaming handler's throw before its head "
+          "is not handed to failure_response, and the connection closes unanswered") {
+  fixture_t<answering_streamer> f;
+  std::vector<lease> held;
+  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire()) {
+    REQUIRE(held.size() < 8u);
+    held.push_back(std::move(l));
+  }
+  transcript seen;
+  REQUIRE(f.run(converse(f, get("/odd") + std::string(get_fine), &seen)));
+  CHECK_EQ(seen.bytes, "");
+  CHECK(seen.eof);
+  CHECK_EQ(f.h.answered, 0);
+  CHECK_EQ(f.stats.handler_failures, 1u);
+  CHECK_EQ(f.stats.requests, 1u);
+}
+
+TEST_CASE("http boundary: a streamed failure answer that forwards a body is replaced by the bare "
+          "500, the forwarded body given back") {
+  fixture_t<forwarding_streamer> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f,
+                         "POST /keep HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello" +
+                             get("/s/odd") + std::string(get_fine),
+                         &seen)));
+  CHECK_EQ(count(seen.bytes, "HTTP/1.1 200 OK\r\n"), 2u);
+  CHECK_EQ(count(seen.bytes, "kept"), 1u);
+  CHECK_EQ(count(seen.bytes, status_500), 1u);
+  CHECK_EQ(count(seen.bytes, "Content-Length: 0\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "X-Failed"), 0u);
+  CHECK_EQ(count(seen.bytes, "hello"), 0u);
+  CHECK_EQ(f.h.answered, 1);
+  CHECK(!f.h.kept);
+  CHECK_EQ(f.h.budget.used, 0u);
 }
 
 TEST_CASE("http boundary: a close-delimited HTTP/1.0 body cut by a throw ends in a reset, so it "

@@ -400,8 +400,9 @@ conversion boundary in this component.
   lines, chunked; each send's await ending with no response buffer held; the table's other
   routes, 405 and 404 as before; a HEAD's head alone; the writer's stop at the client's
   half-close and reset; a send after the client went false; a name that would start a line
-  refused before a byte, alone and in a batch; only a table with one a mixed handler (10
-  cases); over HTTP/2 in `web_h2_test`.
+  refused before a byte, alone and in a batch; a route failing after its first event reset
+  with the table's error handler not called (a route runs only once the head went out);
+  only a table with one a mixed handler (11 cases); over HTTP/2 in `web_h2_test`.
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind (a rejected route's run given back before the
   request ends, a handler's own mark and rewind), results, response overflow, lambdas,

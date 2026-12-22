@@ -398,6 +398,17 @@ struct streaming_arena_handler {
   }
 };
 
+// streaming_arena_handler answering its failures: failure_response records the target it
+// saw and answers "page".
+struct streaming_arena_answerer : streaming_arena_handler {
+  std::string answered_target = "none";
+  void failure_response(const http::request_head& head, const std::exception*,
+                        http::response& rs) noexcept {
+    answered_target = head.target;
+    (void)rs.write("page");
+  }
+};
+
 // Serves `text` to a streaming_arena_handler keeping into `k`; the reply in `reply`.
 void stream_keeping(test_memory& memory, kept& k, std::string_view text, std::string* reply,
                     streaming_arena_handler* out_handler = nullptr) {
@@ -570,6 +581,23 @@ TEST_CASE("http: a streaming handler that took the arena into a local, allocated
     REQUIRE(f.run(exchange_with(f, memory, request, &reply)));
     CHECK_EQ(count(reply, "HTTP/1.1 500"), 1u);
     CHECK_EQ(f.h.failed_target, "");
+    CHECK_EQ(memory.live, 0u);
+  }
+}
+
+TEST_CASE("http: a streaming handler that took the arena into a local and threw gives "
+          "failure_response an empty head") {
+  for (const char* request : {"GET /local-throw HTTP/1.1\r\nHost: a\r\n\r\n",
+                              "POST /local-late-throw HTTP/1.1\r\nHost: a\r\n"
+                              "Content-Length: 3\r\n\r\nabc"}) {
+    fixture_t<streaming_arena_answerer> f;
+    test_memory memory;
+    f.h.memory = &memory;
+    std::string reply;
+    REQUIRE(f.run(exchange_with(f, memory, request, &reply)));
+    CHECK_EQ(count(reply, "HTTP/1.1 500"), 1u);
+    CHECK(reply.ends_with("\r\n\r\npage"));
+    CHECK_EQ(f.h.answered_target, "");
     CHECK_EQ(memory.live, 0u);
   }
 }
