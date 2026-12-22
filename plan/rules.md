@@ -161,10 +161,11 @@ Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repea
 last line waits for M5, Claude declares milestones, open findings go into the next phase,
 hardware is brought up one target per milestone (M10 to M17).
 
-- **M5 focus** (the owner, 2026-12-19): security-related diagnostics, including the
-  current HTTPS investigation, move to M6/12h for another agent. Do not continue that
-  diagnostic stream during M5. Deliver M5 features and ordinary functional regression
-  coverage; preserve existing assertions and report carried failures accurately.
+- **M5 focus** (the owner, 2026-12-19): security-related diagnostics move to M6/12h
+  for another agent. Deliver M5 features and ordinary functional regression coverage;
+  preserve existing assertions and report carried failures accurately. Exception (the
+  owner, 2026-12-21): the intermittent host HTTPS handshake failures are M5 work again
+  (phase 12g, "M5 validation").
 - **Individual execution holds** (the owner, 2026-12-19): defer the specific held task
   and continue independent M5 work without pausing the goal. A session determination
   is a dated execution record, not a technical finding or future agent instruction.

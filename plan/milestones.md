@@ -82,8 +82,9 @@ says where they are now. Where the two differ:
   latency, image size, memory at idle and under load) recorded on each host. Reached when
   every open cost item on the path is closed or its gap is accepted by the owner.
   The owner also assigned security-related diagnostics to M6 for another agent on
-  2026-12-19, including the current HTTPS investigation; their carried failures remain
-  open in phase 12h.
+  2026-12-19; their carried items remain open in phase 12h. The intermittent host HTTPS
+  handshake failures moved back into M5 on 2026-12-21 (the owner; phase 12g, "M5
+  validation").
 - **M7: encrypted DNS in hello-web.** 11's EDNS(0), DNS over TLS, DNS over HTTPS and DNS
   over QUIC, used by hello-web's resolver (NTP server names among them) and shown on its
   dashboard.

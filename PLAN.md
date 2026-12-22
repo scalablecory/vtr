@@ -124,14 +124,14 @@ row over ticked items is marked here.
   - The direct factories on the concept:
   - SOCKS5 client as a factory over an inner factory (RFC 1928; username and...
   - SOCKS4 and SOCKS4a clients and servers (the owner, 2026-12-14; decision 0106...
-- [12g](plan/phase-12g-showcase.md): 8 open, 79 open sub-items, 236 ticked (the first 3 of 14 below)
+- [12g](plan/phase-12g-showcase.md): 9 open, 80 open sub-items, 240 ticked (the first 3 of 15 below)
   - hello-web, the full demo (the owner, 2026-12-14): (60 open sub-items)
   - (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2): (6 open sub-items)
   - (ticked) (c) names in an image (decision 0107 item 10; 13j's T9): (1 open sub-item)
-- [12h](plan/phase-12h-showcase-performance.md): 26 open, 52 open sub-items, 99 ticked (the first 3 of 27 below)
-  - Diagnose intermittent host HTTPS handshake failures (2026-12-19): (1 open sub-item)
+- [12h](plan/phase-12h-showcase-performance.md): 25 open, 51 open sub-items, 95 ticked (the first 3 of 26 below)
   - Account for the eleven reported skips:
   - Verification held by this assistant in this session only: (2 open sub-items)
+  - The additional native HTTP heap-frame ASan late-EOF probe deferred at the...
 - [13](plan/phase-13-precision-time.md): 8 open, 6 open sub-items, 20 ticked (the first 3 of 9 below)
   - (ticked) A full NTP client: (2 open sub-items)
   - The review of phase 13 (plan/reviews/2026-12-11-p13-time.md, 2026-12-11; 15...
