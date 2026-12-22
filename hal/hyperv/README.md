@@ -386,3 +386,20 @@ are masked here) and its mapping of pages are not in them.
 | netvsc: receive 60 bytes, one at a time | 119.1 |
 | netvsc: receive 60 bytes, of 16 | 88.2 |
 | netvsc: receive 1514 bytes, of 16 | 105.0 |
+
+StorVSC: `hyperv_storvsc_bench` on the same machine and compiler, 2026-12-22, at
+ab40c97ff, load 0.47 to 0.59, fastest of 5 runs
+(`tools/bench/collect.py --preset linux-clang --runs 5 hyperv_storvsc_bench`). These are
+the driver against a simulated host on the same core, not any disk's speed: that host
+reads each packet's header, answers it, and never touches the data. Each figure is a
+request from the call to the coroutine's resumption. A real host's hypercalls (signals are
+masked here), its mapping of pages and the disk itself are not in them.
+
+| Benchmark | ns/op |
+|---|---|
+| storvsc: read 4 KiB, one at a time | 129.6 |
+| storvsc: read 4 KiB, 32 in flight | 101.5 |
+| storvsc: write 4 KiB, one at a time | 133.1 |
+| storvsc: write 4 KiB, 32 in flight | 102.2 |
+| storvsc: read 256 KiB, one at a time | 142.5 |
+| storvsc: flush, one at a time | 120.9 |

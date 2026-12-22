@@ -130,8 +130,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         every flush would fail there; whether a command that the host itself reports as
         timed out (adapter status 0x09, 0x0b) is over, as the driver assumes; and what a
         disk says that was swapped, as only 28/00 and 3F/03 are taken for another disk.
-  - [ ] Its benchmarks (`hyperv_storvsc_bench`) have no numbers yet: they need a quiet
-        machine.
+  - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
+        `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with
       the ESP wrapped in a GPT, from a VHDX disk. A VHDX writer goes in the image
       tooling, checked by `qemu-img check` and by booting the converted image on QEMU.
