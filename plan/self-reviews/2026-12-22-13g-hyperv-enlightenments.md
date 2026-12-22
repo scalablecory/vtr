@@ -24,6 +24,13 @@
   command and overwrote `build/ci-logs/deps.log`. `deps` passed four times straight after
   at the same commit. The cause is unknown, not established as a flake. If it comes back,
   copy that log before running anything else.
+- `deps` can also be very slow on this PC: 842 s once, against 83 s. Ubuntu's login profile
+  sets `DEBUGINFOD_URLS`, so `llvm-symbolizer-20` asks debuginfod.ubuntu.com about the
+  binaries `tools/tests/test_symbolize.py` builds, and waits. Its ten tests took 6.6 and
+  33 s with the variable and 1.3 s both times without it; in a full run of the tool tests
+  its four slowest took 226 of 294 s. A slow answer may also explain the lost failure, which
+  I have not shown. I did not change `tools/symbolize/symbolize.py`; until it clears the
+  variable for its child process, run `DEBUGINFOD_URLS= tools/ci.sh deps`.
 - The PC lead's trial merge of `hyperv` with `gheap` conflicts in three files. In
   `platforms/x86_64-uefi/CHANGELOG.md` both sides' lines stay. `PLAN.md` and
   `design/decisions/README.md` are generated: both sides' lines stay there too, through
@@ -115,6 +122,8 @@
   `deps` once for all of them.
 - script: `ci.sh deps` names the failed unit tests in its summary, and a failed log
   survives the next run.
+- script: `symbolize.py` clears `DEBUGINFOD_URLS` for `llvm-symbolizer`, with a test: a tool
+  test must not depend on, or send build ids to, an outside server.
 - script: `check.py test --repeat N` for QEMU tests.
 - rule (`drivers.md`): a QEMU test device or a KVM emulation gets a probe boot, and a
   reading of its source, before a test is written on it.
