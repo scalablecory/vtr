@@ -99,11 +99,12 @@ other cores start (making a page executable changes a present mapping) and used 
 
 **Memory shared over VMBus** (a channel's rings, or what `share` takes) is a lease the bus
 owns from the call until the host has let go of it: it answered the teardown, refused the
-memory, or answered the unload. `close` and `unshare` return the lease then. A timeout, a
-cancellation, a destroyed coroutine or a rescind does not shorten that: the bus keeps the
-lease, finishes the exchange from `poll()`, and releases it itself. What the host never lets
-go of is never used again, and `withheld_pages()` counts it; a successful `disconnect` frees
-it. A `vmbus` destroyed with memory still at the host drops those leases unreleased.
+memory, answered the unload, or rescinded the channel `rescind_linger` (1 s) ago. `close` and
+`unshare` return the lease then. A timeout, a cancellation or a destroyed coroutine does not
+shorten that: the bus keeps the lease, finishes the exchange from `poll()`, and releases it
+itself. What the host never lets go of is never used again, and `withheld_pages()` counts it;
+a successful `disconnect` frees it. A `vmbus` destroyed with memory still at the host drops
+those leases unreleased.
 
 `vmbus` keeps offers and shared memory in slots the caller provides, and lives on one core. A
 channel belongs to the core of the virtual processor it was opened for: that core attaches
@@ -166,8 +167,12 @@ sending, receiving, `readable` and `writable` have no frame.
   `idle_source` empties its slot before each wait: an expiry that finds it full raises no
   interrupt. KVM hides that, waking the halted core without one.
 - **A host that never answers keeps the memory it was given.** No timeout makes that memory
-  safe to use, so the guest is without it until the bus is unloaded (Ownership, above). Size
-  the slots and pools for a `close` that fails.
+  safe to use, so the guest is without it until the channel is rescinded or the bus unloaded
+  (Ownership, above). Size the slots and pools for a `close` that fails.
+- **A rescinded channel's memory comes back after a margin, not on proof.** Hyper-V has
+  stopped using it at the rescind and answers nothing more. OpenVMM closes the device just
+  after, and no message says when: a device still writing 1 s later would write to memory the
+  guest uses again (decision 0201, item 4).
 - **A completion's transaction id is the host's word.** The channel checks only that some
   request is outstanding. Look the id up in an `io::op_table`; never index with it.
 
@@ -187,7 +192,7 @@ What each test covers is in `tests/README.md`; in short:
 
 - On the scripted hypervisor: `hyperv_test` (19 cases), `hyperv_synic_test` (14 cases).
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
-  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (44 cases),
+  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (52 cases),
   `hyperv_vmbus_channel_test` (20 cases).
 - Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`.
 - Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`): every part against QEMU's

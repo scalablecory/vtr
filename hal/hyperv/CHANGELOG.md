@@ -10,5 +10,6 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   x2APIC or the TSC-deadline timer.
 - VMBus (decision 0201): version negotiation from 6.0 down to 4.0, offers, shared memory
   (GPADLs), channels with their rings, and channel interrupts to the owning core. New
-  hazards: "A host that never answers keeps the memory it was given" and "A completion's
-  transaction id is the host's word".
+  hazards: "A host that never answers keeps the memory it was given", "A rescinded channel's
+  memory comes back after a margin, not on proof" and "A completion's transaction id is the
+  host's word".

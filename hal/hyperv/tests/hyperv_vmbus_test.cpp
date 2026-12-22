@@ -475,6 +475,8 @@ TEST_CASE("an open given up and then rescinded is closed without an answer") {
   f.host.rescind(echo);
   f.pass(time::milliseconds(1));
   CHECK_EQ(f.host.count(type::close), 1u);
+  CHECK_EQ(f.memory.out, 1);
+  f.pass(hyperv::rescind_linger);
   CHECK_EQ(f.memory.out, 0);
   CHECK_EQ(f.host.count(type::relid_released), 1u);
 }
@@ -624,6 +626,9 @@ TEST_CASE("a message refused outright leaves with the host what it may have") {
   f.host.failing = {type::close}; // so the host still uses the rings
   CHECK_EQ(f.close(channel), said(error::host_unreachable));
   f.host.failing.clear();
+  // Nothing more is given to a device that still has the channel open.
+  CHECK_EQ(f.open(channel, offer), said(error::channel_in_use));
+  CHECK_EQ(f.share(offer, f.memory.take(1)), said(error::channel_in_use));
   f.pass(time::seconds(1));
   CHECK_EQ(f.host.count(type::gpadl_teardown), 1u); // of the refused open only
   CHECK_EQ(f.bus->withheld_pages(), 30u + 8);
@@ -633,47 +638,301 @@ TEST_CASE("a message refused outright leaves with the host what it may have") {
 
 // --- rescinds ---------------------------------------------------------------------------
 
-TEST_CASE("a rescinded channel's memory comes back only when the host has torn it down") {
+TEST_CASE("a rescinded channel's memory comes back after the margin, with no teardown posted") {
   model::host_device echo = model::echo_device();
   bus_fixture f;
   f.host.add(echo);
   hyperv::vmbus_channel channel(f.ex);
   CHECK_EQ(f.open(channel, f.offered()), ok);
   CHECK_EQ(f.share(f.offered(), f.memory.take(3)), ok);
+  const time::instant start = f.loop.now();
   f.host.rescind(echo);
   f.pass(time::milliseconds(1));
   CHECK(channel.ended());
+  CHECK(f.bus->next_deadline() == start + hyperv::rescind_linger);
   CHECK_EQ(f.memory.out, 2);
-  CHECK_EQ(f.host.count(type::relid_released), 0u); // it is still in use here
   CHECK_EQ(f.close(channel), ok);
+  CHECK(f.loop.now() == start + hyperv::rescind_linger);
   f.returned.reset();
-  CHECK_EQ(f.host.count(type::relid_released), 0u);
+  CHECK_EQ(f.memory.out, 1);
+  CHECK_EQ(f.host.count(type::relid_released), 0u); // it is still in use here
   CHECK_EQ(f.unshare(f.shared), ok);
+  CHECK(f.loop.now() == start + hyperv::rescind_linger);
   f.pass(time::milliseconds(1));
-  CHECK_EQ(f.host.count(type::relid_released), 1u); // after the last teardown
+  CHECK_EQ(f.host.count(type::close), 1u);
+  CHECK_EQ(f.host.count(type::gpadl_teardown), 0u);
+  CHECK_EQ(f.host.count(type::relid_released), 1u);
   CHECK(f.host.heard.back() == type::relid_released);
+  CHECK(f.bus->next_deadline() == time::instant::max());
 }
 
-TEST_CASE("a rescinded channel's memory is withheld if the host says nothing more") {
+TEST_CASE("a close after a rescind ends with the memory, however short the bound on answers") {
   model::host_device echo = model::echo_device();
   bus_fixture f;
   f.host.add(echo);
+  f.host.answers_rescinded = false;
+  CHECK_EQ(f.connect({.vp = 3, .reply_timeout = time::milliseconds(100)}), ok);
+  hyperv::vmbus_channel channel(f.ex);
+  CHECK_EQ(f.open(channel, f.offered()), ok);
+  const time::instant start = f.loop.now();
+  // The teardown is posted before the rescind, which comes while close() waits.
+  f.host.late[type::gpadl_teardown] = time::milliseconds(50);
+  f.loop.after(time::milliseconds(20), [&] { f.host.rescind(echo); });
+  CHECK_EQ(f.close(channel), ok);
+  CHECK((f.loop.now() - start).count_ms() == 20 + 1000);
+  f.returned.reset();
+  CHECK_EQ(f.memory.out, 0);
+  CHECK_EQ(f.host.count(type::gpadl_teardown), 1u);
+}
+
+namespace {
+// Where the sharing or the return of memory is when the host stops helping.
+enum class stopped { posting, creating, closing, tearing, stuck_posting, stuck_open };
+
+// Brings a piece of memory there, and its caller to give up. How that ended.
+std::string give_up_at(bus_fixture<>& f, hyperv::vmbus_channel& channel, stopped at) {
+  const auto offer = f.offered();
+  if (at == stopped::stuck_open) {
+    CHECK_EQ(f.open(channel, offer), ok);
+    f.host.failing = {type::close};
+    return f.close(channel);
+  }
+  if (at == stopped::posting) // the first of two messages
+    f.host.busy_after = f.host.posts + 1;
+  if (at == stopped::creating)
+    f.host.mute = {type::gpadl_header};
+  if (at == stopped::stuck_posting)
+    f.host.failing = {type::gpadl_body};
+  const std::string shared = f.share(offer, f.memory.take(30));
+  if (at != stopped::closing && at != stopped::tearing)
+    return shared;
+  CHECK_EQ(shared, ok);
+  if (at == stopped::closing)
+    f.host.busy_after = f.host.posts;
+  else
+    f.host.mute = {type::gpadl_teardown};
+  return f.unshare(f.shared);
+}
+} // namespace
+
+TEST_CASE("a rescind takes memory back however far its sharing or its return had got") {
+  for (const stopped at : {stopped::posting, stopped::creating, stopped::closing, stopped::tearing,
+                           stopped::stuck_posting, stopped::stuck_open}) {
+    model::host_device echo = model::echo_device();
+    bus_fixture f;
+    f.host.add(echo);
+    f.host.answers_rescinded = false;
+    f.host.closes_after = time::milliseconds(900);
+    f.host.post_failure = 6;
+    hyperv::vmbus_channel channel(f.ex);
+    const bool stuck = at == stopped::stuck_posting || at == stopped::stuck_open;
+    CHECK_EQ(give_up_at(f, channel, at),
+             said(stuck ? error::host_unreachable : error::host_timeout));
+    CHECK_EQ(f.memory.out, 1);
+    f.host.busy_after = ~std::uint64_t{0};
+    const std::size_t bodies = f.host.count(type::gpadl_body);
+    const std::size_t teardowns = f.host.count(type::gpadl_teardown);
+    f.host.rescind(echo);
+    f.pass(hyperv::rescind_linger - time::microseconds(1));
+    CHECK_EQ(f.memory.out, 1);
+    CHECK_EQ(f.host.count(type::relid_released), 0u);
+    f.pass(time::milliseconds(1));
+    CHECK_EQ(f.memory.out, 0);
+    CHECK_EQ(f.bus->withheld_pages(), 0u);
+    CHECK_EQ(f.host.count(type::relid_released), 1u);
+    CHECK_EQ(f.host.count(type::gpadl_body), bodies);
+    CHECK_EQ(f.host.count(type::gpadl_teardown), teardowns);
+  }
+}
+
+TEST_CASE("a device withdrawn and offered again ten times costs no slot, channel id or page") {
+  for (const bool answers : {true, false}) {
+    model::host_device echo = model::echo_device();
+    bus_fixture<1, 2> f; // no slot to spare
+    f.host.add(echo);
+    f.host.answers_rescinded = answers;
+    f.host.closes_after = time::milliseconds(5);
+    const std::uint32_t relid = f.offered().relid;
+    for (int round = 1; round <= 10; ++round) {
+      const time::instant start = f.loop.now();
+      const auto offer = f.offered();
+      CHECK_EQ(offer.relid, relid);
+      hyperv::vmbus_channel channel(f.ex);
+      CHECK_EQ(f.open(channel, offer), ok);
+      CHECK_EQ(f.share(offer, f.memory.take(30)), ok);
+      f.host.rescind(echo);
+      f.host.add(echo); // offered once the last channel's id is released
+      CHECK_EQ(f.close(channel), ok);
+      CHECK_EQ(f.unshare(f.shared), ok);
+      f.returned.reset();
+      f.pass(time::milliseconds(1));
+      CHECK_EQ(f.host.count(type::relid_released), static_cast<std::size_t>(round));
+      CHECK_EQ(f.memory.out, 0);
+      CHECK_EQ(f.bus->withheld_pages(), 0u);
+      CHECK_EQ(f.host.gpadls(), 0u);
+      CHECK((f.loop.now() - start).count_ms() < 1010);
+    }
+    CHECK_EQ(f.bus->offers_dropped(), 0u);
+    CHECK_EQ(f.bus->unexpected(), 0u);
+    CHECK_EQ(f.host.late_writes, 10);
+  }
+}
+
+TEST_CASE("a device that writes to the rings after the rescind writes to memory nobody has") {
+  model::host_device echo = model::echo_device();
+  bus_fixture f;
+  f.host.add(echo);
+  f.host.closes_after = time::milliseconds(900);
   hyperv::vmbus_channel channel(f.ex);
   CHECK_EQ(f.open(channel, f.offered()), ok);
   f.host.rescind(echo);
-  f.host.mute = {type::gpadl_teardown};
+  bool written = false;
+  f.loop.after(time::milliseconds(901), [&] {
+    written = f.host.late_writes == 1;
+    CHECK(!f.returned);
+    CHECK_EQ(f.memory.out, 1);
+  });
+  CHECK_EQ(f.close(channel), ok);
+  CHECK(written);
+  const std::byte* const in_ring = f.returned.storage() + 5 * hyperv::shared_page_bytes;
+  CHECK(*in_ring == std::byte{0xee}); // so the write was there before the memory came back
+}
+
+TEST_CASE("only the answer to a teardown that was posted ends the margin early") {
+  model::host_device echo = model::echo_device();
+  bus_fixture f;
+  f.host.add(echo);
+  const auto offer = f.offered();
+  hyperv::vmbus_channel channel(f.ex);
+  CHECK_EQ(f.open(channel, offer), ok);
+  CHECK_EQ(f.share(offer, f.memory.take(1)), ok);
+  const time::instant start = f.loop.now();
+  f.host.late[type::gpadl_teardown] = time::milliseconds(50);
+  f.loop.after(time::milliseconds(20), [&] {
+    f.host.rescind(echo);
+    f.host.say_numbers(type::gpadl_torndown, {f.shared}); // which nobody asked for
+  });
+  CHECK_EQ(f.close(channel), ok);
+  CHECK((f.loop.now() - start).count_ms() == 50);
+  CHECK_EQ(f.bus->unexpected(), 1u);
+  CHECK_EQ(f.unshare(f.shared), ok);
+  CHECK((f.loop.now() - start).count_ms() == 20 + 1000);
+}
+
+namespace {
+// A device withdrawn while its channel was open, and offered again under the same id. The new
+// channel and its memory can only take the slots the old ones had.
+struct reoffered : bus_fixture<1, 1> {
+  model::host_device echo = model::echo_device();
+  hyperv::vmbus_channel channel{ex};
+  std::uint32_t old_gpadl = 0, old_open = 0, relid = 0;
+
+  reoffered() {
+    host.add(echo);
+    const auto offer = offered();
+    relid = offer.relid;
+    CHECK_EQ(open(channel, offer), ok);
+    old_gpadl = gpadls[0].id;
+    old_open = offers[0].request.open_id;
+    host.rescind(echo);
+    host.add(echo);
+    CHECK_EQ(close(channel), ok);
+    returned.reset();
+    pass(time::milliseconds(1));
+    CHECK_EQ(offered().relid, relid);
+  }
+  // An answer about the old channel, while the new one waits for its own, which differs.
+  void answer_late(type kind, std::vector<std::uint32_t> numbers) {
+    loop.after(time::microseconds(5), [this, kind, numbers] { host.say_numbers(kind, numbers); });
+  }
+};
+} // namespace
+
+TEST_CASE("late answers about a rescinded channel's memory do not touch the slot's next user") {
+  reoffered f;
+  f.host.refuse_gpadls = 1;
+  f.answer_late(type::gpadl_created, {f.relid, f.old_gpadl, 0});
+  CHECK_EQ(f.share(f.offered(), f.memory.take(1)), said(error::share_refused));
+  CHECK_EQ(f.bus->unexpected(), 1u);
+  CHECK_EQ(f.share(f.offered(), f.memory.take(1)), ok);
+  const time::instant start = f.loop.now();
+  f.host.late[type::gpadl_teardown] = time::milliseconds(20);
+  f.answer_late(type::gpadl_torndown, {f.old_gpadl});
+  CHECK_EQ(f.unshare(f.shared), ok);
+  CHECK((f.loop.now() - start).count_ms() == 20);
+  CHECK_EQ(f.bus->unexpected(), 2u);
+}
+
+TEST_CASE("a late answer to a rescinded channel's open does not open the id's next channel") {
+  reoffered f;
+  f.echo.refuse_open = true;
+  f.host.late[type::gpadl_header] = time::microseconds(1); // so that the OPEN is out by then
+  f.answer_late(type::open_result, {f.relid, f.old_open, 0});
+  CHECK_EQ(f.open(f.channel, f.offered()), said(error::open_refused));
+  CHECK_EQ(f.bus->unexpected(), 1u);
   f.pass(time::milliseconds(1));
-  CHECK_EQ(f.close(channel), said(error::host_timeout));
+  CHECK_EQ(f.memory.out, 0);
+}
+
+TEST_CASE("each rescind has its own margin, and takes back that channel's memory only") {
+  std::vector<model::host_device> devices;
+  for (std::uint8_t i = 1; i <= 3; ++i)
+    devices.push_back(model::echo_device(i));
+  bus_fixture f;
+  for (model::host_device& device : devices)
+    f.host.add(device);
+  CHECK_EQ(f.connect(), ok);
+  f.host.mute = {type::gpadl_teardown};
+  for (unsigned i = 0; i < 3; ++i) {
+    CHECK_EQ(f.share(f.offers[i].offer, f.memory.take(1)), ok);
+    CHECK_EQ(f.unshare(f.shared), said(error::host_timeout));
+  }
+  f.host.rescind(devices[0]);
+  f.pass(time::milliseconds(600));
+  f.host.rescind(devices[1]);
+  f.pass(time::milliseconds(500));
+  CHECK_EQ(f.memory.out, 2);
+  f.pass(time::milliseconds(400));
+  CHECK_EQ(f.memory.out, 2);
+  f.pass(time::milliseconds(200));
+  CHECK_EQ(f.memory.out, 1); // the third is still the host's
+  CHECK_EQ(f.host.count(type::relid_released), 2u);
+}
+
+TEST_CASE("a disconnect during the margin gives everything back, once") {
+  model::host_device echo = model::echo_device();
+  bus_fixture f;
+  f.host.add(echo);
+  const auto offer = f.offered();
+  hyperv::vmbus_channel channel(f.ex);
+  CHECK_EQ(f.open(channel, offer), ok);
+  f.host.mute = {type::gpadl_header};
+  CHECK_EQ(f.share(offer, f.memory.take(2)), said(error::host_timeout));
+  f.host.mute.clear();
+  f.host.rescind(echo);
+  f.pass(time::milliseconds(10));
+  CHECK_EQ(f.memory.out, 2);
+  CHECK_EQ(f.disconnect(), ok);
+  CHECK_EQ(f.memory.out, 1); // the channel's, until it is closed
+  CHECK_EQ(f.close(channel), ok);
+  f.returned.reset();
+  CHECK_EQ(f.memory.out, 0);
+  f.host.add(echo);
+  CHECK_EQ(f.open(channel, f.offered()), ok);
+  f.pass(hyperv::rescind_linger * 2); // the old margin ends, and is nothing to the new channel
+  CHECK(!channel.ended());
   CHECK_EQ(f.memory.out, 1);
-  CHECK_EQ(f.bus->withheld_pages(), 8u);
+  CHECK_EQ(f.close(channel), ok);
 }
 
 TEST_CASE("a rescind at any moment of an open or close ends it, and nothing is left over") {
   bool ended[3] = {};
-  for (int microseconds = 0; microseconds < 60; ++microseconds) {
+  for (int moment = 0; moment < 120; ++moment) {
+    const int microseconds = moment / 2;
     model::host_device echo = model::echo_device();
     bus_fixture f;
     f.host.add(echo);
+    f.host.answers_rescinded = moment % 2 == 0;
     const auto offer = f.offered();
     f.loop.after(time::microseconds(microseconds), [&] { f.host.rescind(echo); });
     hyperv::vmbus_channel channel(f.ex);
@@ -686,9 +945,10 @@ TEST_CASE("a rescind at any moment of an open or close ends it, and nothing is l
       ended[before ? 1 : 2] = true;
     } else {
       ended[0] = true;
+      CHECK(f.loop.now().ns < 1'001'000'000); // from 1 s: open() does not wait for the margin
     }
-    CHECK(f.loop.now().ns < 1'100'000'000); // no bound was waited out
-    f.pass(time::milliseconds(1));
+    CHECK(f.loop.now().ns < 2'100'000'000); // from 1 s: the margin, but no bound was waited out
+    f.pass(hyperv::rescind_linger);
     CHECK_EQ(f.memory.out, 0);
     CHECK_EQ(f.host.gpadls(), 0u);
     CHECK_EQ(f.host.count(type::relid_released), 1u);

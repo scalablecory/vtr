@@ -206,8 +206,12 @@ offer_slot& vmbus::live_offer(const channel_offer& offer) {
   if (phase_ != phase::connected)
     raise<state_conflict>(error::bus_not_connected);
   for (offer_slot& slot : offers_)
-    if (slot.live && !slot.rescinded && slot.offer.serial == offer.serial)
+    if (slot.live && !slot.rescinded && slot.offer.serial == offer.serial) {
+      // The host still has the channel open, and would keep what is shared with it now.
+      if (slot.wedged)
+        raise<state_conflict>(error::channel_in_use);
       return slot;
+    }
   raise<state_conflict>(error::offer_gone);
 }
 
@@ -349,9 +353,13 @@ task<lease> vmbus::take_back(gpadl_slot& share, io::cancel_token token) {
   if (share.state == stage::created)
     share.state = stage::closing;
   due_ = true;
-  const wait_outcome outcome = co_await until(
-      [&share]() noexcept { return share.state == stage::returned || share.state == stage::stuck; },
-      reply_timeout_, token);
+  const auto ended = [&share]() noexcept {
+    return share.state == stage::returned || share.state == stage::stuck;
+  };
+  wait_outcome outcome = co_await until(ended, reply_timeout_, token);
+  // After a rescind reclaim() ends the wait, whatever the host does.
+  if (outcome == wait_outcome::timed_out && share.offer->rescinded)
+    outcome = co_await waits_.until(*ex_, ended, time::instant::max(), token);
   if (outcome == wait_outcome::canceled)
     co_return lease{};
   if (outcome == wait_outcome::timed_out)

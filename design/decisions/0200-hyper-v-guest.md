@@ -123,6 +123,11 @@ For VMBus, on 2026-12-22, for facts, from which notes were written and from thos
   of vmbus_chan.c there.
 - OpenVMM (MIT), commit 6432d34cdb15: protocol.rs of vmbus_core, lib.rs of vmbus_ring and
   channels.rs of vmbus_server.
+- For what a host does after a rescind, at the same revisions: of Linux, parts of
+  drivers/pci/controller/pci-hyperv.c and drivers/net/hyperv/netvsc.c, and the messages of
+  commits ccb61f8a99e6, 6f3d791f3006, 7fa32e5ec28b, 5e030d5ce9d9, 17978524a636 and
+  34c6801e3310; of FreeBSD, vmbus_xact.c; of OpenVMM, parts of channel.rs of vmbus_channel and
+  of vmbus_server's lib.rs.
 
 For VMBus's devices, to be read by the batches that build them: Linux `drivers/net/hyperv`
 and `drivers/scsi/storvsc_drv.c`, FreeBSD `sys/dev/hyperv`, OpenVMM, [MS-RNDIS] and

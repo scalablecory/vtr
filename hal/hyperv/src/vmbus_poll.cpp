@@ -29,6 +29,7 @@ bool vmbus::poll() noexcept {
     handle(*received);
     progress = true;
   }
+  progress |= reclaim();
   progress |= pump();
   if (progress)
     waits_.wake();
@@ -36,7 +37,7 @@ bool vmbus::poll() noexcept {
 }
 
 time::instant vmbus::next_deadline() const noexcept {
-  return due_ ? retry_at_ : time::instant::max();
+  return std::min(due_ ? retry_at_ : time::instant::max(), reclaim_at_);
 }
 
 // --- what the host says -----------------------------------------------------------------
@@ -115,6 +116,8 @@ bool vmbus::accept_rescind(std::uint32_t relid) noexcept {
   if (slot == nullptr || slot->rescinded)
     return false;
   slot->rescinded = true;
+  slot->reclaim_at = ex_->now() + rescind_linger;
+  reclaim_at_ = std::min(reclaim_at_, slot->reclaim_at);
   due_ = true;
   if (slot->channel != nullptr)
     slot->channel->end();
@@ -168,6 +171,25 @@ bool vmbus::accept_torndown(std::uint32_t id) noexcept {
     return true;
   }
   return false;
+}
+
+// Takes back, however far its sharing had got, what channels rescinded rescind_linger ago had.
+bool vmbus::reclaim() noexcept {
+  const time::instant now = ex_->now();
+  if (now < reclaim_at_)
+    return false;
+  for (gpadl_slot& share : gpadls_) {
+    if (share.state == stage::free || now < share.offer->reclaim_at)
+      continue;
+    share.state = stage::returned;
+    if (!share.owned)
+      free(share);
+  }
+  reclaim_at_ = time::instant::max();
+  for (const offer_slot& slot : offers_)
+    if (slot.reclaim_at > now)
+      reclaim_at_ = std::min(reclaim_at_, slot.reclaim_at);
+  return true;
 }
 
 // --- what the host is told --------------------------------------------------------------
@@ -260,10 +282,14 @@ vmbus::step vmbus::post_offer_work(offer_slot& slot) noexcept {
 }
 
 vmbus::step vmbus::post_share_work(gpadl_slot& share) noexcept {
+  if (share.state != stage::posting && share.state != stage::closing)
+    return step::idle;
+  if (share.offer->rescinded)
+    return step::idle; // the host would not answer; reclaim() ends it
   if (share.state == stage::posting)
     return post_pages(share);
   // The rings of a channel the host may still open are not to be torn down.
-  if (share.state != stage::closing || share.offer->open == opening::abandoned)
+  if (share.offer->open == opening::abandoned)
     return step::idle;
   posted outcome = posted::failed;
   if (!share.offer->wedged)

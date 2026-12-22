@@ -3,14 +3,17 @@
 // virtual time (`virtual_loop`).
 //
 // Models (the sources are in decision 0200): connection ids and version negotiation from 4.0
-// to 6.0, the 5.0 change of connection included; offers, rescinds and releases; GPADLs in
+// to 6.0, the 5.0 change of connection included; offers, rescinds and releases (a relid is
+// used again, and a withdrawn device offered again, once the guest has released it); GPADLs in
 // several messages; opening and closing; unload, and a contact on a bus in use; both rings of
 // an open channel, read and written through the GPADL's page list, with the signals each
 // side owes the other. A device is a `host_device`: what it does with a packet is a function.
 // What a guest must not do is recorded in `violations`, among it releasing memory the host
 // still has (guest_memory reports that).
 // Faults: a message type left unanswered, answered twice or answered late; no buffers for a
-// number of posts; refusals; and `say`, which sends the guest any bytes.
+// number of posts; refusals; and `say`, which sends the guest any bytes. A withdrawn channel's
+// requests are answered as OpenVMM does or not at all (`answers_rescinded`), and its device
+// stops using the shared memory at the rescind or, as OpenVMM's, later (`closes_after`).
 // Does not model: monitor pages, subchannel requests, moving a channel to another processor,
 // protocol 6.0's optional features, the throttling of a guest that signals too much.
 #pragma once
@@ -102,7 +105,9 @@ struct host_gpadl {
 struct host_channel {
   host_device* device = nullptr;
   std::uint32_t relid = 0, connection = 0;
+  std::uint64_t serial = 0; // of the offer: tells apart channels of one relid
   bool open = false, revoked = false;
+  bool gone = false;   // revoked, and the device has let go of the memory
   bool paused = false; // the device reads nothing until vmbus_host::resume
   std::uint32_t gpadl = 0, in_page = 0;
   std::vector<std::byte> user;
@@ -124,15 +129,20 @@ public:
   bool has_contact_connection = true;      // false as hosts before 5.0: connection 4 is unknown
   std::uint32_t message_connection = 0x51; // what 5.0 and later are told to use
   std::uint8_t contact_state = 0;
-  bool absent = false;              // no VMBus: every connection is unknown
-  int busy_posts = 0;               // this many more posts find no buffer
-  int unknown_connection_posts = 0; // and this many no connection
-  std::uint16_t post_failure = 0;   // the status of posts of `failing`
+  bool absent = false;                          // no VMBus: every connection is unknown
+  int busy_posts = 0;                           // this many more posts find no buffer
+  std::uint64_t busy_after = ~std::uint64_t{0}; // and so does every one after this many
+  int unknown_connection_posts = 0;             // this many more find no connection
+  std::uint16_t post_failure = 0;               // the status of posts of `failing`
   std::set<channel_message_type> failing;
   std::set<channel_message_type> mute, twice; // by the type of the guest's message
   std::map<channel_message_type, vtr::time::duration> late;
   vtr::time::duration delay = vtr::time::microseconds(10); // of every answer
   int refuse_gpadls = 0;
+  bool answers_rescinded = true; // teardowns and GPADLs of a withdrawn channel
+  // From a rescind until the device lets go of the memory. When it does it writes to the ring
+  // the guest reads, every byte of its data: a last packet, for all the guest knows.
+  vtr::time::duration closes_after{0};
 
   // --- what a test reads ---------------------------------------------------------------
   std::vector<std::string> violations;
@@ -140,6 +150,7 @@ public:
   std::uint32_t version = 0; // agreed; 0: not connected
   std::uint32_t contact_vp = 0;
   std::uint64_t posts = 0; // every attempt, refused ones included
+  int late_writes = 0;     // to the rings of a withdrawn channel
 
   [[nodiscard]] std::size_t count(channel_message_type type) const {
     return static_cast<std::size_t>(std::ranges::count(heard, type));
@@ -173,6 +184,21 @@ public:
       return;
     channel->revoked = true;
     say_numbers(channel_message_type::rescind, {channel->relid});
+    if (closes_after.ns == 0)
+      let_go(*channel);
+    else
+      loop_->after(closes_after, [this, relid = channel->relid, serial = channel->serial] {
+        const auto found = channels_.find(relid);
+        if (found == channels_.end() || found->second.serial != serial)
+          return;
+        if (found->second.open) {
+          const auto bytes = static_cast<std::uint32_t>(ring_bytes(found->second, true));
+          for (std::uint32_t at = 0; at < bytes; ++at)
+            *ring_byte(found->second, true, at) = std::byte{0xee};
+          ++late_writes;
+        }
+        let_go(found->second);
+      });
   }
   // Any channel message, from raw bytes.
   void say(std::span<const std::byte> payload) {
@@ -319,10 +345,35 @@ private:
     return gpadls_.at(channel.gpadl).pages[page] + at % 4096;
   }
 
+  // A withdrawn channel's device is done with everything the guest shared.
+  void let_go(host_channel& channel) {
+    channel.gone = true;
+    if (channel.open)
+      close(channel);
+    std::erase_if(gpadls_, [this, &channel](const auto& each) {
+      if (each.second.relid != channel.relid)
+        return false;
+      dropped_gpadls_.insert(each.first);
+      return true;
+    });
+  }
+  // Whether the guest may be told no more about this channel.
+  bool silent(std::uint32_t relid) const {
+    const auto found = channels_.find(relid);
+    return !answers_rescinded && (found == channels_.end() || found->second.revoked);
+  }
+
   void offer(host_device& device) {
+    if (channel_of(device) != nullptr) { // the guest has not released the last one
+      waiting_.push_back(&device);
+      return;
+    }
     host_channel channel;
     channel.device = &device;
-    channel.relid = next_relid_++;
+    channel.serial = ++offers_made_;
+    channel.relid = 1;
+    while (channels_.contains(channel.relid))
+      ++channel.relid;
     channel.connection = 0x1000 + channel.relid;
     std::vector<std::byte> bytes(196);
     const auto put = [&](std::size_t at, const auto& value) {
@@ -351,7 +402,8 @@ private:
 
   std::uint64_t post(std::uint32_t connection, std::uint32_t message_type,
                      std::span<const std::byte> payload) {
-    ++posts;
+    if (++posts > busy_after)
+      return 0x13;
     if (busy_posts > 0) {
       --busy_posts;
       return 0x13;
@@ -423,6 +475,8 @@ private:
         channel.device->on_close(*this, channel);
     channels_.clear();
     gpadls_.clear();
+    dropped_gpadls_.clear();
+    waiting_.clear();
     version = 0;
     offered_ = false;
   }
@@ -455,14 +509,20 @@ private:
       open(payload);
       break;
     case channel_message_type::close:
-      if (host_channel* const channel = known(first, "a close"))
-        close(*channel);
+      if (host_channel* const channel = known(first, "a close"); channel && !channel->revoked)
+        close(*channel); // a withdrawn channel's device closes in its own time
       break;
     case channel_message_type::relid_released:
       if (host_channel* const channel = known(first, "a release")) {
         if (channel->open || !channel->revoked)
           violations.emplace_back("a release of a channel in use");
+        for (const auto& [id, gpadl] : gpadls_)
+          if (gpadl.relid == first)
+            violations.emplace_back("a release before the device let go of the memory");
+        host_device* const device = channel->device;
         channels_.erase(first);
+        if (std::erase(waiting_, device) != 0)
+          offer(*device);
       }
       break;
     default:
@@ -493,12 +553,15 @@ private:
       gpadls_.erase(id);
     }
     answer(channel_message_type::gpadl_header, [this, relid, id, refused] {
+      if (silent(relid))
+        return;
       say_numbers(channel_message_type::gpadl_created, {relid, id, refused ? 0xc0000001 : 0});
     });
   }
   void gpadl_header(std::span<const std::byte> payload) {
     host_gpadl gpadl{.relid = word(payload, 8), .id = word(payload, 12)};
-    if (known(gpadl.relid, "a GPADL") == nullptr)
+    const host_channel* const channel = known(gpadl.relid, "a GPADL");
+    if (channel == nullptr)
       return;
     const std::uint32_t lengths = word(payload, 16);
     gpadl.expected = ((lengths & 0xffff) - 8) / 8;
@@ -508,8 +571,14 @@ private:
       return;
     }
     add_pages(gpadls_[gpadl.id] = gpadl, payload.subspan(28));
+    if (channel->gone) { // posted before the guest heard of the rescind
+      gpadls_.erase(gpadl.id);
+      dropped_gpadls_.insert(gpadl.id);
+    }
   }
   void gpadl_body(std::span<const std::byte> payload) {
+    if (dropped_gpadls_.contains(word(payload, 12)))
+      return; // posted before the guest heard of the rescind
     const auto found = gpadls_.find(word(payload, 12));
     if (found == gpadls_.end() || found->second.complete() ||
         word(payload, 8) != ++found->second.bodies) {
@@ -521,14 +590,17 @@ private:
   void teardown(std::uint32_t relid, std::uint32_t id) {
     host_channel* const channel = known(relid, "a teardown");
     const auto found = gpadls_.find(id);
-    if (channel == nullptr || found == gpadls_.end() || !found->second.complete()) {
+    const bool dropped = dropped_gpadls_.contains(id); // by a rescind not yet heard of
+    if (!dropped && (channel == nullptr || found == gpadls_.end() || !found->second.complete())) {
       violations.emplace_back("a teardown of an unknown GPADL");
       return;
     }
-    if (channel->open && channel->gpadl == id && !channel->revoked)
+    if (channel != nullptr && channel->open && channel->gpadl == id && !channel->revoked)
       violations.emplace_back("a teardown of an open channel's rings");
     // The host uses the memory up to the moment it answers.
     answer(channel_message_type::gpadl_teardown, [this, relid, id] {
+      if (silent(relid))
+        return;
       if (gpadls_.erase(id) != 0)
         for (auto& [other, each] : channels_)
           if (other == relid && each.gpadl == id)
@@ -573,7 +645,7 @@ private:
            });
   }
   void close(host_channel& channel) {
-    if (!channel.open && !channel.revoked)
+    if (!channel.open)
       violations.emplace_back("a close of a closed channel");
     if (channel.open && channel.device->on_close)
       channel.device->on_close(*this, channel);
@@ -616,7 +688,9 @@ private:
   std::vector<host_device*> devices_;
   std::map<std::uint32_t, host_channel> channels_;
   std::map<std::uint32_t, host_gpadl> gpadls_;
-  std::uint32_t next_relid_ = 1;
+  std::set<std::uint32_t> dropped_gpadls_; // let go of at a rescind, without a teardown
+  std::vector<host_device*> waiting_;      // to be offered when their last channel is released
+  std::uint64_t offers_made_ = 0;
   bool offered_ = false;
 };
 static_assert(vtr::hyperv::hypercall_port<vmbus_host>);

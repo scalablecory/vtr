@@ -75,9 +75,16 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         the simulated host only, which was written from the same notes as the driver. The
         first run on the real host ("Hyper-V, on the owner's Windows machine", below)
         checks them.
+  - [ ] On the real host, remove a device while its channel is open and look at two things.
+        Does the host answer a GPADL_TEARDOWN posted after the rescind (the driver posts
+        none, so this takes a probe)? Does it still write to the rings after the rescind,
+        and for how long (fill them with a pattern and watch it for more than the 1 s of
+        `rescind_linger`)? Decision 0201, item 4, rests on Linux's and FreeBSD's word for
+        both.
   - [ ] No device uses the channel yet, so its fit for a packet device and a
         `block_device` was checked by reading their contracts. NetVSC and StorVSC, below,
-        show whether it holds.
+        show whether it holds. They also have to keep the buffers of packets in flight at a
+        rescind for `rescind_linger`: no completion for them may come.
 - [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
       against the simulated host (link faults included). The host's packets are fuzzed.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the

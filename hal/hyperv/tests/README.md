@@ -21,8 +21,11 @@ VMBus:
   connected; offers; memory from 1 to 8190 pages; opening, closing, and doing it again; a host
   that refuses, is late, answers twice, never answers or has no buffers; a cancellation and
   a rescind at each of 60 moments of an open and close; unloading; messages about nothing the
-  bus has, and random ones. The host checks the guest as it goes: no message out of turn, and
-  no shared page released before the host let go of it.
+  bus has, and random ones. Rescinds, on a host that then answers nothing and on one that
+  does: memory at every stage of its sharing, ten withdrawals and re-offers, a device that
+  still writes to the rings, late answers once the channel id and the slots are used again,
+  and a disconnect meanwhile. The host checks the guest as it goes: no message out of turn,
+  and no shared page released before the host let go of it.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for space
   at once; completions that answer nothing; ids checked by an `io::op_table`; the end of a
   channel seen from its own core and another; corrupt rings.

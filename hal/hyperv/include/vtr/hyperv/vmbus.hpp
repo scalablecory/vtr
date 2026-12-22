@@ -8,10 +8,14 @@
 // finishes or undoes it.
 //
 // Shared memory (a GPADL) is the host's from the first message about it until the host says it
-// has torn it down. No timeout, cancellation, rescind or destructor returns it earlier: the
-// bus keeps the lease in a gpadl_slot, still trying, and releases it when the host lets go.
-// A host that never does keeps the memory, and a bus destroyed then drops such leases without
-// releasing them. disconnect() answered is letting go of everything.
+// has torn it down. No timeout, cancellation or destructor returns it earlier: the bus keeps
+// the lease in a gpadl_slot, still trying, and releases it when the host lets go. A host that
+// never does keeps the memory, and a bus destroyed then drops such leases without releasing
+// them. disconnect() answered is letting go of everything.
+//
+// A rescind is letting go of what was shared with that channel: Hyper-V has stopped using it
+// then, and answers nothing more about it. The bus returns it rescind_linger later. That is
+// a margin, not a proof: OpenVMM closes the device after it rescinds, and no message says when.
 //
 // The host is untrusted: a message about a channel, a GPADL or a request the bus does not
 // have in that very state is counted and changes nothing.
@@ -33,6 +37,9 @@
 
 namespace vtr::hyperv {
 
+// How long after a rescind the memory shared with the channel stays unused.
+inline constexpr time::duration rescind_linger = time::seconds(1);
+
 // One offer the bus remembers, in memory the caller provides. The members are the bus's.
 struct offer_slot {
   // An OPEN: none; to be posted; posted; answered yes; answered no; posted, and whoever
@@ -40,9 +47,10 @@ struct offer_slot {
   enum class opening : std::uint8_t { none, due, sent, open, refused, abandoned };
 
   channel_offer offer;
-  open_message request;             // while `open` is due
-  vmbus_channel* channel = nullptr; // being opened, or open
-  std::uint32_t shares = 0;         // gpadl_slots that name this one
+  open_message request;                            // while `open` is due
+  vmbus_channel* channel = nullptr;                // being opened, or open
+  std::uint32_t shares = 0;                        // gpadl_slots that name this one
+  time::instant reclaim_at = time::instant::max(); // rescinded: when its shares are ours
   opening open = opening::none;
   bool live = false;      // holds an offer
   bool rescinded = false; // the slot is freed, and the host told, when nothing uses it
@@ -63,8 +71,8 @@ struct gpadl_slot {
     refused,  // the host did not take it: ours
     closing,  // a teardown is to be posted
     tearing,  // it was, and is not answered
-    returned, // torn down: ours
-    stuck,    // the host cannot be told: its until the bus is disconnected
+    returned, // torn down, or its channel rescinded and the margin over: ours
+    stuck,    // the host cannot be told: its until a rescind or a disconnect
   };
 
   lease memory;
@@ -147,14 +155,16 @@ public:
   // rings. False if canceled. Whatever goes wrong, `rings` is released when the host has let
   // go of it.
   // Throws: `invalid_argument` (`bad_shared_memory`) if either ring is not whole pages, two or
-  // more; `state_conflict` (`offer_gone`, `channel_in_use`, `bus_not_connected`);
+  // more; `state_conflict` (`offer_gone`; `bus_not_connected`; `channel_in_use`, also where
+  // the CLOSE of an earlier channel could not be posted);
   // `out_of_space` (`too_many_shares`); `io_failure` (`share_refused`, `open_refused`,
   // `host_timeout`, `host_unreachable`).
   task<bool> open(vmbus_channel& channel, channel_offer offer, lease rings, open_options options,
                   io::cancel_token token = {});
 
   // Closes a channel, rescinded or not, and returns its rings' memory. The caller has detached
-  // it from its interrupts. An offer not rescinded can be opened again at once.
+  // it from its interrupts. An offer not rescinded can be opened again at once. After a rescind
+  // no answer is needed: this returns the memory once rescind_linger has passed.
   // Empty if canceled, or if the channel was not open: canceled memory is released later.
   // Throws: `io_failure` (`host_timeout`, `host_unreachable`): the channel is closed, and the
   // memory released when the host lets go of it.
@@ -170,7 +180,8 @@ public:
 
   // Takes the host's messages and posts what is due. For the event loop.
   bool poll() noexcept;
-  // When a message the host had no room for is due again.
+  // When poll() has work that no message from the host announces: a message the host had no room
+  // for is due again, or a rescinded channel's memory is.
   [[nodiscard]] time::instant next_deadline() const noexcept;
 
   [[nodiscard]] bool connected() const noexcept { return phase_ == phase::connected; }
@@ -179,7 +190,8 @@ public:
   // slot for: dropped.
   [[nodiscard]] std::uint64_t unexpected() const noexcept { return unexpected_; }
   [[nodiscard]] std::uint64_t offers_dropped() const noexcept { return offers_dropped_; }
-  // Pages the host still holds that no caller has any use for.
+  // Pages the host still holds that no caller has any use for: until it answers their teardown,
+  // or rescind_linger after their channel is rescinded.
   [[nodiscard]] std::size_t withheld_pages() const noexcept;
 
 private:
@@ -220,6 +232,7 @@ private:
   bool accept_open_result(const host_message& heard) noexcept;
   bool accept_created(const host_message& heard) noexcept;
   bool accept_torndown(std::uint32_t id) noexcept;
+  bool reclaim() noexcept;
   bool pump() noexcept;
   step post_next() noexcept;
   step post_request() noexcept;
@@ -252,9 +265,10 @@ private:
   time::duration reply_timeout_ = time::seconds(10);
   time::duration unload_timeout_ = time::seconds(100);
 
-  unsigned busy_posts_ = 0;                       // in a row
-  time::instant retry_at_ = time::instant::min(); // not before
-  std::uint32_t next_id_ = 1;                     // for GPADLs and OPENs
+  unsigned busy_posts_ = 0;                         // in a row
+  time::instant retry_at_ = time::instant::min();   // not before
+  time::instant reclaim_at_ = time::instant::max(); // the next of the slots' reclaim_at
+  std::uint32_t next_id_ = 1;                       // for GPADLs and OPENs
   std::uint32_t next_serial_ = 1;
   std::uint64_t unexpected_ = 0, offers_dropped_ = 0;
 };
