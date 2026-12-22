@@ -154,7 +154,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   of NAME's tests on the gate's presets; after a `footprint.py diff` reads +0 for the
   unselected program, its footprint gate tests add nothing until the batch's final gate.
   QEMU runs only when image-specific code changed or the brief names one.
-- At most two build-heavy agents share the 8 cores. Build and test only what you touch
+- One build-heavy agent at a time uses the 8 cores. Build and test only what you touch
   (`tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate
   <name>`), one target at a time, never the tree: a first build on a preset names its
   targets. Compile and test the first unit before writing the second. Never run

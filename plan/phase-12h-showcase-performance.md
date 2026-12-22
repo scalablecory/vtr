@@ -956,6 +956,85 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         the walk's end-link test: `hello_web` kvm-x86_64 `.text` +16 bytes
         (`throw_trace::walk_from` 186 to 202), file size unchanged (1,435,648
         bytes; the showcase rewritten).
+- From phase 11b, L1. Buffer waiting removed (decisions 0120, 0122, 0123 and 0121's waits, superseded by 0124) (the owner, 2026-12-22):
+  - [ ] hello_minimal on linux-gcc grows by `reserve_descriptors` (241 bytes; `.text`
+        +320 with its call), the descriptor check the lead directed; no other host
+        grows.
+- From phase 11b, One shared accept loop instead of six hand-written ones (http's serve_with, http2's server, web-host bulk.hpp, detail/https_server.hpp twice, the UEFI host, examples/https/https_app.hpp) (the owner, 2026-12-22):
+  - [ ] The gate grows the images instead of winning back L3's growth (`footprint.py
+        diff --symbols --base 7109ad4d5`, the whole batch): hello_minimal `.text`
+        +1024 (kvm-x86_64), +0 (qemu-aarch64; symbols +880), +2816 (linux-gcc, most
+        of it the growing table); hello_web +1696, +2048, +2496. `accept_wait`'s
+        constructor, `after` and `wake` are 534 bytes on kvm-x86_64; each loop grows
+        100 to 450 bytes with the larger awaiter in its frame. An out-of-line wait (one
+        non-template body per executor type) is the likely saving: an inline
+        retry-at-once fast path and an out-of-line sleeping path. Before M5's last
+        line: the growth is in every image.
+- From phase 11b, L3. A coroutine frame that cannot be allocated fails its spawn, not the process (the owner, 2026-12-22):
+  - [ ] L3 costs hello_minimal the accept loop's catches (L1 and L3 together against
+        fc653aa4, `footprint.py diff --symbols`): `.text` +160 on kvm-x86_64, +0 on
+        qemu-aarch64, +960 on linux-gcc (of which L1's +320); hello_web stays smaller
+        (`.text` -3520, +0, -2112).
+- From phase 11b, L4. HTTP bodies and responses beyond one buffer (the owner, 2026-12-22):
+  - [ ] The cost of L4 in programs whose responses fit, against 9a183b934 (`.text`
+        bytes): hello_minimal +5904 on kvm-x86_64, +6288 on qemu-aarch64, +5067 on
+        linux-gcc; hello_web +14320, +12288, +7104. About 3.1 KB is the cold out-of-line
+        growth every server links (on kvm-x86_64: `response_more::append` 656,
+        `spill_chunks` 422, `response_more::add` 345, `start_gather` 259, `make` 218,
+        `spill_room` 197, `write_long_head` 158, `next_piece` 154), accepted as the
+        design (decision 0124). The rest is inline in the coroutines (hello_minimal
+        kvm-x86_64: `respond` +959, `buffered_request` +668, `read_body` +264,
+        `send_error` +252) and, in hello_web, the error page (+2065, its cut) and
+        `write_time_status` (+1506). One pass moved the reply's teardown out of line and
+        pinned `json::basic_writer::value` out of line (hello_web +38560 before it). A
+        footprint gate on one hello_web metrics lambda's size would keep that inlining
+        from coming back unseen.
+- From phase 11b, A streaming handler that sets a status outside 200 to 599 and returns without finish() gets its 500 (counted in invalid_status) behind any held response, then the close (the owner, 2026-12-22):
+  - [ ] Its code, against 039a31ae (`footprint.py diff --symbols`): `hello_web`
+    +102 symbol bytes on kvm-x86_64 (.text +96), all in `stream_request`.
+    qemu-aarch64 and linux-gcc not measured.
+- From phase 11b, A response held for the next pipelined request goes out on every end of that request on the ordinary server (the owner, 2026-12-22):
+  - [ ] The fix's code, against 1061b42c (`footprint.py diff --symbols`):
+    `hello_web` +136 symbol bytes on kvm-x86_64 (.text +96; the `.efi` +512 bytes),
+    +160 on qemu-aarch64 (.text +0), +186 on linux-gcc (.text +128), in
+    `stream_request`, `send_error` and `one_request`; `hello_minimal` -67 on
+    kvm-x86_64 (.text -80) and +48 on qemu-aarch64 (.text +0).
+- From phase 12g, The feed and /log (decision 0116 amendment A2) (the owner, 2026-12-22):
+  - [ ] The option costs `hello_web` +83,760 B of symbols on kvm-x86_64
+    (`footprint.py diff --symbols --base main`; .text +84,560), about 57,750 B once
+    the second console formatter is gone (the sub-item below; 83,760 less its
+    26,005, not measured as one diff). Most of what is left is `http`'s and
+    `http2`'s streaming paths, which any events route pulls in.
+    - [x] One console formatter: with `web::live_log` the UEFI host's
+      `paced_console` and `log_feed_sink` both format through `log::text_target`
+      (an output chosen at run time), so `console_sink` and the message formatter
+      are instantiated once. `footprint.py diff --symbols --base main hello_web`:
+      kvm-x86_64 −25,766 B (with the paced restart's +239: −26,005 for this
+      change), qemu-aarch64 −21,012 B (+144: −21,156); `hello_web.efi` 1,451,008
+      → 1,424,896 bytes (`readme_image.py measure`). An image without the
+      live log keeps the window output it had: no image links the paced console
+      without `web::live_log` today, so the zero cost holds by type identity, not
+      by a diff. The serial path pays an indirect call per `console_chunk`
+      bytes: `insn.py` on linux-clang's `log_bench`, a console line into an
+      out-of-line output (the paced window's shape) 3,548.5 instructions, through a
+      `text_target` 3,550.5. An inlined output takes 3,024.4, but no host's console
+      is one.
+    - [ ] The Linux host's stderr console and the feed's sink are still two
+      instantiations (`console_sink<fd_out>` and `console_sink<text_target>`):
+      Linux processes are not size-bound, so the change stopped at the images.
+- From phase 12g, The Linux process and the twin name a coroutine's frames (the owner, 2026-12-22):
+  - [ ] Measure what dropping `-rdynamic` (ENABLE_EXPORTS) from the TRACES Linux
+    process and the twin saves (the dynamic symbol table's size), and whether the
+    dladdr fallback is still needed for anything but the shared libraries' frames
+    (libstdc++'s, libc's) and a stripped executable.
+  - [ ] The Linux and sim `app.hpp` include `hosted_symbols.hpp` (and so
+    throw-trace-linux's header) in every build: include it only in TRACES builds,
+    so a program without the error page does not compile it (from the hosted
+    frame-names self-review, 2026-12-16).
+- From phase 12g, Retain the server's first public handshake failure before cleanup (2026-12-19) (the owner, 2026-12-22):
+  - [ ] Selected Linux M1 diagnostic byte cost remains open: GCC text +3904,
+    rodata +192, bss +32 bytes; Clang text +1936, rodata +272, data +208,
+    bss +48 bytes. Existing footprint budgets were not raised.
 
 ## The I/O path
 
@@ -992,6 +1071,92 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         own send before the body's gather: putting it in the gather needs the gather
         table without a second response buffer while the prefix is held (M3 review
         M3N-11).
+- From phase 11b, uring::tcp_stream on the contract with a buffer ring, then the http server on it (the owner, 2026-12-22):
+  - [ ] Through the adapter a request costs more than on `tcp_stream`: 6,700.2 against
+        6,246.2 instructions (+7.3%, `insn.py`, client included), 13,462 to 13,778
+        against 12,937 to 13,038 ns; system calls are equal (2 `io_uring_enter`, 4 SQEs a
+        request) and an idle connection still holds its 16 KiB buffer, plus 208 bytes.
+  - [ ] Incremental buffer rings (`IOU_PBUF_RING_INC`, the adjacent refill: the installed
+        kernel header lacks the flag) and multishot receive are not used.
+    - [x] Reject completed off-main adjacent source adoption (decision 0119 item 6).
+          Source1e559745 and matched benchmark653752e8 remain on
+          `codex/m5-adjacent`; the
+          [self-review](self-reviews/2026-12-20-11b-adjacent-receive.md) records
+          passing selected ownership/reader/HTTP proofs, full gates and unchanged
+          unselected allocated sizes. Tiny instructions rose 3.59% versus adapter;
+          ring calls did not fall. Per-fd groups add a mapped page and initial/warm
+          root retention. These results do not waive the acceptance criteria.
+    - [x] Reject adoption with the experiment's remaining boundaries (decision 0119):
+          shared-group ordering/progress and universal kernel/source support are
+          unproved, as are exhaustive state-heap/mmap/unregister fault injection,
+          adjacent record-endpoint coverage, actual HTTP coroutine-frame allocation
+          and universal copy totals. Existing carry/append record tests and reader
+          counter subsets do not establish those claims. Decision 0119 rejects this
+          mechanism without claiming those missing proofs.
+- From phase 11b, buffer_ring takes its buffers from the pool on demand (the owner, 2026-12-22):
+  - [ ] Through the adapter a request costs 23 instructions more with the growth:
+        6,723.2 against 6,700.2 (+0.3%, `insn.py`; wall time within noise), the
+        top-up check in `take()` and the counts.
+  - [ ] Past the kernel's 32,768 slots a ring cannot grow; a second buffer group
+        (receives switched to it) would lift that, and is not built.
+- From phase 11b, L2. uring and the simulation backend grow their operation tables (the owner, 2026-12-22):
+  - [ ] A buffer group holds at most `buffer_ring::max_ids` (65535) buffers out at once;
+        past it a receive ends `no_buffer_space`. A second group would lift it; no test
+        reaches it (its guard keeps an `expect: survives` entry).
+  - [ ] The CQ size from `init`'s `operations` has no test that tells it from a smaller
+        one: past it the kernel keeps completions (NODROP), so only speed differs.
+- From phase 11b, A uring descriptor's operations are listed per descriptor, not found by a table scan (from the M5 host HTTPS self-review) (the owner, 2026-12-22):
+  - [ ] The cancel walk stays one cancel per listed operation by key;
+        `IORING_ASYNC_CANCEL_FD | ALL` was not adopted (the list makes the walk bounded
+        by the descriptor's own operations already).
+- From phase 11b, The prototype (the owner, 2026-12-22):
+  - [ ] Parts counting in `buffer_pool` and `lease::split_front`, benchmarked against
+        `basic_slice` and `std::shared_ptr`.
+    - [x] Reject tested constructor/raw API migration at the verdict (decision 0119).
+      The completed `codex/m5-parts` experiment remains off main:
+      ordinary pools need opt-in, and ring/arena-growth sources lack retaining
+      operations. See the
+      [counted-parts self-review](self-reviews/2026-12-20-m5-counted-parts.md).
+    - [x] Reject the tested representation for failed strict unselected-cost criteria
+      (decision 0119): versus runtime 71d4405d, KVM adds 16 data/24 unwind/24 relocation bytes;
+      AArch64 adds 2048 text/16 data/24 relocation bytes; ordinary object ownership adds
+      4 instructions. The unchanged ordinary local pair rises 93.1→150.1 instructions
+      versus pre-query prototype fd1fab7d. These are off-main experiment observations,
+      not regressions claimed against current main or criteria waived by smaller text.
+    - [x] PRV-03 ownership-table documentation is inapplicable without table adoption
+          (decision 0119 item 7). Current-main HTTP detach prose independently corrected:
+          head storage is in the request arena; body retention does not retain the head.
+- From phase 11b, The contract as accepted, across the simulator, uring and the native stack (GAP-28, GAP-30; decision 0119) (the owner, 2026-12-22):
+  - [ ] Design and implement independent mutable receive parts across required sources,
+    preserving strict zero inactive cost for plain leases. Reject only the tested
+    representation; immutable local_slice and borrowed WRITE spans do not satisfy it.
+    No new ownership/control representation is selected or proved by this verdict.
+- From phase 11b, The stream concept, io::reader, io::send_ring, and adapters to and from byte_stream in async-io, beside byte_stream (the owner, 2026-12-22):
+  - [ ] The default carry `io::reader` window is at most one source buffer:
+        `need()` and `until()` refuse more
+        with `invalid_argument`. The direction that arenas grow beyond their buffer
+        through the heap is not built into the reader.
+    - [x] A caller-supplied bounded append window (2026-12-19), compatible with
+      main's token/outcome contract. It retains storage across consume/take, joins
+      held remainders without an extra read, and bounds need/until by supplied
+      capacity. `async_io_test` passes 76 cases on GCC, Clang and ASan; simulation's
+      existing reader caller passes 20 cases on GCC and Clang. The async-io gate
+      passes all steps, including its five freestanding link probes. Closing
+      mutations: 87 built, 46 clean baseline oracles, 84 killed and three existing
+      expected survivors; all four new append mutants killed, none invalid.
+      No production image instantiates the reader; no opt-in image footprint claim.
+      No runtime members were added to the default carry reader.
+      - [ ] Optional direct `read_into` and automatic arena growth remain open;
+        caller-supplied bounded storage does not implement either.
+- From phase 11b, A native TCP read whose bytes went straight into the lease also takes those that reached the receive ring before it resumed, up to the lease's room (read_awaiter::await_resume, which IPv6 streams share) (the owner, 2026-12-22):
+  - [ ] What that saves is not measured: the reads and window updates per response,
+    and bulk receive, before and after.
+- From phase 11b, IPv6 on the hosted sockets (the owner, 2026-12-22):
+  - [ ] Multicast group joins and the hop limit on `udp6_socket` (the IPv4 socket's
+        `multicast_group` and `set_ttl`): no Linux composition needs them until a Linux
+        mDNS or DHCPv6 part.
+  - [ ] IPv6 socket and stream sources for a resolver (`udp6_socket_source`,
+        `tcp6_stream_source`), and a scope id for link-local peers.
 
 ## HTTP and routing
 
@@ -1179,6 +1344,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
             README's Benchmarks.
     - [x] after HTTPS and HTTP/2 are in hello.cpp (12g (f)), since it changes the same
           server paths.
+- From phase 11b, A parse library (libraries/core/parse: kernel helpers, the seam iterator, run_segments, check_splits) with the HTTP/1.1 request head as a kernel (http::request_parser, beside head_parser; no coroutine kernel, as the owner decided) (the owner, 2026-12-22):
+  - [ ] Split at every offset, the kernel takes more instructions than `head_parser`
+        split the same way: 6,039.7 against 5,828.8 a head (+3.6%, `insn.py`, the mean
+        over the 457 offsets of `http_bench`'s 456-byte head), though 4.0% less time
+        (672.5 against 700.6 ns); whole it is 5,620.3 against 5,713.3 (-1.6%), 574.8
+        against 634.2 ns.
 
 ## Benchmarks carried from 13k
 
@@ -1196,3 +1367,204 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         handler boundary, awaited and pulling handlers, prepared heads). Find which
         of the later commits cost what, and recover what a request that uses none of
         them pays.
+
+## From M5 (the owner, 2026-12-22)
+
+M5 leftovers that neither block the dashboard nor add a feature, moved word for word.
+
+### RFC 8305 and 6724 refinements
+
+- From phase 12g, RFC 8305's racing (Happy Eyeballs v2) in the dual-stack dns::connector (the owner, 2026-12-22):
+  - [ ] RFC 6724 6's rules 1 to 5, 7 and 9 (RFC 8305 4's MUST sorts by all ten)
+        compare the source address each destination would use; no stream source
+        gives it, so they are not applied (matrix row 8, partial). Each source
+        would need a "source address for this destination" query (Linux: a
+        connected UDP socket's getsockname; the native stack: its route and
+        source selection).
+  - [ ] Section 5's SHOULD that the resolver go on processing answers for 1 s
+        after the connection, for its cache, is not done: a canceled lookup's
+        socket closes at once (matrix row 14). It needs a lookup that outlives
+        its caller, with the name copied.
+  - [ ] Section 3.1: the resolver asks its servers in the order set, not IPv6
+        first, and keeps at most three whatever their families (matrix rows 6
+        and 7).
+  - [ ] Section 7 (NAT64 and DNS64: detection, synthesis for IPv4 literals and
+        broken AAAA records) is not done (matrix rows 19 to 21).
+
+### Hardware and console
+
+- From phase 12g, LOG-3: the images' serial console polls the UART per byte, about 9 ms a line and 70 ms a drain batch at 115,200 baud on hardware (the owner, 2026-12-22):
+  - [ ] On AArch64 the paced console's wait on a stalled UART is shown by the
+        PL011 model only (`arm_test`'s `put_some` case): QEMU's PL011 blocks
+        the CPU's thread in its write (hw/char/pl011.c), so no QEMU run can
+        show it; phase 15's hardware can.
+  - [ ] No image test prints while a paced line is half out: the HAL's
+        newline before a print (`write` and `vprint` ending the open line) is
+        shown by the log's UART model alone.
+  - [ ] The pacing assumes 115,200 baud: COM1 is set to it, but on AArch64
+        the firmware chose the PL011's rate, which nothing reads back.
+- From phase 12g, The option web::ipv6{} (the owner, 2026-12-22):
+  - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
+        address changes at each boot (RFC 7217 wants it stable per network).
+
+### Diagnostics and repeat runs
+
+- From phase 12g, Cause and fix (2026-12-21) (the owner, 2026-12-22):
+  - [ ] Run 50517300611's `hello_web_mdns_linux_conflict` failure began with the
+    client's alert 50 (decode_error), which a stray shutdown does not explain; not
+    reproduced (its EOF form was: 4 and 5 of 35 runs before the fix on 6.14).
+- From phase 12g, hello_web_qemu on kvm-x86_64 passes 20 runs in 20 (it failed 2 in 20, both on the ~-stamped GET /now line) (the owner, 2026-12-22):
+  - [ ] The mDNS and screendump failures did not recur in 40 kvm-x86_64 runs and 10
+    qemu-aarch64 runs, so their causes (the ULA added in the same change as another
+    address; a line printed but not yet painted, or the offset change above) are
+    read from the code, not a kept log. qemu-aarch64 passed 10 runs in 10.
+- From phase 12g, hello_web_qemu no longer loses the mDNS address line ula_advertised looks for (the owner, 2026-12-22):
+  - [ ] `hello_web_qemu` on qemu-aarch64 timed out at its 120 s limit twice in a
+    row through `check.py test` with both changes in, printing nothing (ctest
+    keeps a timed-out test's output). The next six runs passed in 20 to 22 s:
+    one run directly, one under `ctest -V`, four through `check.py test`. Main's
+    last run passed in 21.8 s. Cause not found. The next timeout needs its
+    console; the test prints it only when it fails itself, not when ctest kills it.
+- From phase 12g, Run in a browser (the owner, 2026-12-22):
+  - [ ] The screenshot's stability charts hold one averaging time (64 s), a lone
+    point each: the first estimate needs three polls (the panels filled 190 s after
+    the console traffic), and each further octave doubles that. The x axis then
+    reads "tau 64 s … 65 s". A chart worth showing needs a run of about ten
+    minutes, or a lab NTP poll below the image's 64 s minimum.
+- From phase 12g, m1_sim_week runs under ASan at a smaller size through the twin's existing sanitized knob (the owner, 2026-12-22):
+  - [ ] Not measured at the gate's load (the 2026-12-19 96.63 s was at a component gate's
+    load); the next gate of `web-app` on linux-asan records it.
+
+### Small edges
+
+- From phase 11b, L3. A coroutine frame that cannot be allocated fails its spawn, not the process (the owner, 2026-12-22):
+  - [ ] Untested: a starter's refusal (`executor::spawn`'s and `task_scope::spawn`'s
+        false, `make_detached`'s null; the default pool cannot be made to refuse in a
+        test), `run_tls`'s catch of a refusal after the handshake, and a refusal of
+        `quiesce`'s frame after it (which still escapes). `frame_refusals` is not in
+        `/stats`.
+  - [ ] An HTTP/2 awaited handler's refused frame is a 503 (`no_frame`, which predates
+        L3), untested: `stream_run` takes its frame from the default pool only. (A
+        refused connection frame closes by design: no connection state exists to send
+        SETTINGS or a stream's 503 from.)
+  - [ ] Spawns not converted, where a refused frame still throws through the spawning
+        coroutine into the detached starter's panic: web_host `bulk.hpp`'s sessions
+        (test services), `examples/https/https_app.hpp`'s `serve_one`, the hosts'
+        service spawns at start (mDNS, NTP, DHCP, the log drain: once, not per request).
+- From phase 11b, One shared accept loop instead of six hand-written ones (http's serve_with, http2's server, web-host bulk.hpp, detail/https_server.hpp twice, the UEFI host, examples/https/https_app.hpp) (the owner, 2026-12-22):
+  - [ ] The hosts' start-up service spawns are not converted to `spawn_started`.
+- From phase 11b, L4. HTTP bodies and responses beyond one buffer (the owner, 2026-12-22):
+  - [ ] `detach` refuses a request whose body was gathered into the arena (counted in the
+        budget's `refused`, documented in http's README; `take_arena` keeps such a body).
+        What would let it carry one: `detach` moving the request's arena into the retained
+        request, the connection adopting a fresh arena; the cost is an arena (its first
+        block) per retained request.
+  - [ ] A streamed HTTP/1 response's head longer than `header_room` is still 500
+        (`oversized_heads`); only buffered responses format a long head into the
+        overflow.
+  - [ ] The HTTP/1 trailer section of a streamed response is written into one response
+        buffer.
+- From phase 11b, L1. Buffer waiting removed (decisions 0120, 0122, 0123 and 0121's waits, superseded by 0124) (the owner, 2026-12-22):
+  - [ ] The mDNS responder pauses before re-taking its receive lease after a thrown
+        receive failure (the lease went back in the unwinding); with none, `run()` ends,
+        counted. `examples/https/https_app.hpp`'s `accept_errors` count has no test.
+- From phase 11b, The prototype (the owner, 2026-12-22):
+  - [ ] A ring destroyed while an `fd_handle` or exchange stream still refers to it is a
+        contract violation that only ASan finds, and only when the ring's frame fits
+        ASan's fake stack (the Linux host's HTTPS listener outlived `run_with`'s ring
+        until 7f0721efb; the old 1024-slot inline table hid it). `~ring` panics while any
+        remain (a count of live handles and streams), so the defect fails on every
+        compiler; that changes uring's contract, so decide it with its cost.
+- From phase 12g, The route (items 2, 3, 5, 6) (the owner, 2026-12-22):
+  - [ ] An events route's path is literal (no captures, no predicates); an escaped
+    spelling of it is answered 404 by its stand-in handler rather than streamed.
+  - [ ] Handlers that `co_yield` events (the owner, 2026-12-17), beside
+    `event_writer::send()`: an events handler's task type whose `yield_value` sends
+    the event (it calls `send()` behind the scenes and suspends until the send
+    completes, so back-pressure holds), and which also allows `co_await` in the same
+    handler (a timer, a fetch, a queue between events). An amendment to 0117 first,
+    settling:
+    - the task type (a `web::event_task`, or `handler_task` grown to yield) and
+      what a yield takes: a string as `data`, or an `event` with name, id and
+      retry, or the handler's own type formatted through its JSON mapping;
+    - how the client's leaving ends it: the next yield or await returns at once and
+      the coroutine is destroyed at its next suspension, its frame from the
+      request's arena as `handler_task`'s;
+    - errors: a throw between yields ends the stream (no status line to change
+      after the head) and is counted; `stop()` stays for a handler that polls;
+    - the cost: a table without a yielding handler carries none of it (a footprint
+      gate), and the frame is measured against the `send()` form.
+    Tests: a handler that awaits a timer between yields, a client that leaves
+    mid-stream, a throw after the first event, on HTTP/1.1 and HTTP/2; mutation
+    entries. The dashboard's `/log` handler is written this way if it reads better.
+- From phase 12g, T6. Causes (0107 item 8) (the owner, 2026-12-22):
+  - [ ] The panic prints no exception's trace, so it walks no causes: an exception
+        escaping a detached task panics with its type alone (`escaped_detached`
+        in `vtr/coro/detached.hpp`), and the platform's panic walks only its own
+        stack. Suggested fix: make `escaped_detached` an out-of-line function in
+        coro's library that throw-trace's capture wraps (as it wraps
+        `vtr_coro_keep_exception`), printing the trace and each cause; a program
+        without the capture keeps its call as it is, and `hello_minimal` must stay
+        +0 (`footprint.py diff --symbols`).
+- From phase 12g, The Linux process and the twin name a coroutine's frames (the owner, 2026-12-22):
+  - [ ] GCC 14 builds name `vtr::web::run<...>` on the Linux page as
+    `int vtr::web::run<...>(store&&, vtr::web::tls_identity&&, ...` cut at 255
+    bytes: `trace_names.py`'s short name keeps the return type and the parameters
+    for that symbol (seen in hello_web's trace on linux-gcc; Clang's builds and
+    the images are not affected).
+- From phase 12g, The hosts' mDNS ready line follows a rename (the owner, 2026-12-22):
+  - [ ] The web-app's fresh ready line after a rename (`rpi_app.hpp`,
+    `kernel.cpp`) has no test: no test of those images holds their name with a
+    rival, and the web-app twin has no `on_mdns_state`.
+- From phase 12g, The UEFI hosts start the wall clock about ten years from real time (the first step is 314,104,570 s) (the owner, 2026-12-22):
+  - [ ] The Linux host still starts its clock at the leap table's last
+        change (a first step of years): it could seed from
+        CLOCK_REALTIME the same way.
+- From phase 12g, The hosts' events through it (the bullet above) (the owner, 2026-12-22):
+  - [ ] The Linux host logs no address (it has no DHCP); the level is chosen at
+        compile time only (`event_log_at<level>`).
+- From phase 12g, TLS handshake lines tested end to end (the owner, 2026-12-22):
+  - [ ] The line names no server name: the hosts' TLS servers configure no
+        names (they accept any), and `tls::server` keeps only a configured
+        one, so the name the client sent is not available after its
+        ClientHello.
+  - [ ] `sim/events_twin_test.cpp` copies the HTTPS twin's client helpers
+        (marked "mirrored in"): move them to a shared test header.
+- From phase 12g, The DNS and TLS hooks are static (the owner, 2026-12-22):
+  - [ ] The fetcher's resolver keeps a run-time `dns_hook` (handlers name
+        `web::fetcher`'s type, so it cannot depend on the options): a
+        program that fetches without the log pays a null check per lookup.
+        Neither hello-web image fetches.
+- From phase 12g, The Linux host has no mDNS or test-services part (its headers refuse them); hello_web_mdns builds for UEFI and the twin only (the owner, 2026-12-22):
+  - [ ] An IPv6-only Linux host finds no interface without `--interface` (only
+    /proc/net/route, IPv4, is read for the default route).
+  - [ ] With `web::ipv6` the socket is dual-stack, and while avahi runs the kernel gives
+    an IPv4 unicast datagram to avahi's IPv4 socket: a unicast query to the host's IPv4
+    address (RFC 6762 5.5) goes unanswered (web-host README, Known hazards).
+  - [ ] The test-services refusal takes its reason from `errno` after uring's throw
+    (the failure carries no errno): a uring listen that reports its errno would make
+    it exact.
+- From phase 12g, tests/hello-minimal (minimal.cpp, hello_minimal on the Linux and UEFI hosts) (the owner, 2026-12-22):
+  - [ ] `h3` and `json` gates: with (d)'s HTTP/3 and (a)'s JSON, which add them.
+- From phase 12g, The options web::h2{} (ALPN h2 on TCP 443) and web::h3{} (QUIC on UDP 443, ALPN h3), each requiring web::https (decision 0108, items 14 and 15); https_server dispatches on alpn() (the owner, 2026-12-22):
+  - [ ] `examples/https` still keeps its own copy of the TLS slots for HTTP/2; retire
+    it onto `https_server` with `h1_h2` (the item below).
+    - [ ] It cannot retire today (the owner to decide): it is the libraries composed
+      by hand (`http`, `http2`, `tls`, `tls-stream`, `uring`; no `web` or `web-host`)
+      and the server tlsfuzzer, testssl.sh and h2spec run against, and it needs what
+      `https_server` lacks: session tickets (`--tickets`, tlsfuzzer's resumption
+      scripts), a slot count of its own (`--connections N`, the HTTP/2 build's 16
+      slots for h2spec), TLS without the plain listener, and the TLS client
+      (`https get`, the self test, the twin's client). It could retire once
+      `https_server` takes ticket keys and a slot count and can serve TLS alone, and
+      the client moves to an example of its own; or once the suites run against
+      `hello_web_https` and the example is reduced to the client. Its HTTP/2 now
+      shares its connection pool (the `h2_request_buffers` item under "No fixed cache
+      of frame buffers"); the README's "Why this is not `web_host::https_server`" says
+      the same.
+- From phase 12g, A streaming handler's throw before its head is answered by its failure_response (decision 0105 item 1, amended), as the buffered and awaited kinds' are, on HTTP/1.1 (http_failure_test, http_entries_test) and at HTTP/2's per-stream boundary (http2_streaming_test; http2_awaited_test already covered the awaited kind) (the owner, 2026-12-22):
+  - [ ] With no response buffer free, or an answer that forwards a body, the bare 500
+    stands (HTTP/2 also after `abort()`); on HTTP/1.1 with no buffer free at all the
+    bare 500 finds none either and the connection closes unanswered. HTTP/1.1 answers
+    `abort()` followed by a throw (head unsent) with the 500 or the page, HTTP/2 resets:
+    the two protocols differ there, as before this change.
