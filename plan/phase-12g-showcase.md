@@ -1807,9 +1807,15 @@ line), each part's absence still proven by a footprint gate.
   - Tests: `wall_clock`'s cases for each quality and each change between them; the twin
     (an RTC, none, an implausible one) and `hello_web_qemu`'s lines; mutation entries.
     The showcase and `examples/hello-web/README.md` describe it.
-- [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
-  routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
-  TLS item; `/now` through a resolver is not tested on Linux.
+- [x] A ctest for the Linux host: `hello_web_linux` (the routes over HTTP and HTTPS in a
+  network namespace, SIGTERM's exit; HTTPS is its `--https`, no test of its own) landed
+  with the TLS item, and drives `/now` through the host's resolver (dnsmasq naming
+  pool.ntp.org, chronyd behind it: 503, then the time). `/now` when the resolver gets no
+  answer: `hello_web_now_linux` (`tests/now_linux_test.py`), two processes, each with a
+  resolv.conf of its own naming a server that answers NXDOMAIN or never answers
+  pool.ntp.org: 503 with no Date, Retry-After 1 during the lookup and the pool's next
+  lookup (64) after it, as the twin's "/now stays 503 while the pool's name does not
+  resolve"; the questions one lookup asks and no more; the event log's warnings.
 - [x] A footprint gate for hello-web: no resolver, connector or client in an
   application whose table takes no fetcher. `hello_minimal_footprint_no_fetch` (no
   `basic_fetcher`, HTTP client, `dns::` code or UEFI lease resolver) on every host.
