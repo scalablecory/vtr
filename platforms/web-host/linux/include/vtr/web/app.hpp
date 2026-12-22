@@ -121,6 +121,15 @@ inline options settings;
 // SIGINT and SIGTERM blocked and read from a signalfd on the ring (src/main.cpp). Exits
 // the process when the signals cannot be blocked.
 void install_signals();
+// The descriptors the host keeps besides its connections and its two listeners: the ring,
+// the standard streams, the signalfd, the mDNS, NTP and resolver sockets and the event
+// log's output, with room to spare.
+inline constexpr unsigned descriptor_reserve = 64;
+// Makes EMFILE unreachable by configuration (decision 0124): raises RLIMIT_NOFILE's soft
+// limit to its hard limit, then exits the process (status 2, with a message naming
+// web::connection_limit) when the limit cannot hold `connections`, two listeners and
+// descriptor_reserve, so the connection limit's 503 answers before accept could fail.
+void reserve_descriptors(unsigned connections) noexcept;
 // Cancels `stop` when SIGINT or SIGTERM arrives; when the read fails the signals are
 // unblocked, so they end the process the default way.
 vtr::task<void> watch_signals(uring::ring& ring, io::cancel_source& stop);
@@ -447,6 +456,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   using served_type = web_host::served_handler<
       typename application_type::router_type,
       web_host::served_events_for<metered_in<Options>, typename log_type::events_type>>;
+  reserve_descriptors(web_host::connection_limit_of(options));
   install_signals();
   uring::sized_ring<> ring;
   if (!ring.init()) {

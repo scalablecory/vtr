@@ -259,18 +259,18 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
       (`detail/server_sources.hpp`, `source_stream.hpp`; the plain path's "no connection
       buffer: 503" stays); http2's source waits and DATA parked on a dry pool (refuse at
       once: RST_STREAM, or 503 before HEADERS are answered; parking on a stream's own
-      `body_buffers` window stays); `io::waitable_buffer_source`,
-      `buffer_release_signal` and the `notifying_*buffer_pool` family; uring's
-      `buffer_waiter`, `wait_for_buffer`, `wait_for_release`, `recover_source`,
-      `recover_capacity` and `retry_selected_capacity`; the buffer-wait examples
-      (`hello_exchange.cpp`, `source_exchange_listener.hpp`); the mDNS responder's
-      sleep-and-retry on an empty receive pool; `after_failed_accept`'s back-off on
-      `no_buffer_space` (kept for EMFILE/ENFILE). Reword the contract
-      (`io/concepts.hpp`, `io/error.hpp`, `arena.hpp`, decision 0096 item 4.4's
-      citations) to "exhaustion is answered at once". Done when no wait on exhaustion
-      remains (grep the removed names and `pause_until` callers on `no_buffer_space`),
-      every host still refuses with 503 at once (a test per host), and the footprint of
-      hello_web and hello_minimal is no larger on any host.
+      `body_buffers` window stays); `io::waitable_buffer_source`, `buffer_release_signal`
+      and the `notifying_*buffer_pool` family; uring's `buffer_waiter`, `wait_for_buffer`,
+      `wait_for_release`, `recover_source`, `recover_capacity` and
+      `retry_selected_capacity`; the buffer-wait examples (`hello_exchange.cpp`,
+      `source_exchange_listener.hpp`); the mDNS responder's sleep-and-retry on an empty
+      receive pool; `after_failed_accept`'s back-off on `no_buffer_space` (kept for
+      EMFILE/ENFILE). Reword the contract (`io/concepts.hpp`, `io/error.hpp`, `arena.hpp`,
+      decision 0096 item 4.4's citations) to "exhaustion is answered at once". Done when
+      no wait on exhaustion remains (grep the removed names and `pause_until` callers on
+      `no_buffer_space`), the twin and the server unit tests prove 503 at once (the Linux
+      and UEFI hosts share that code; their pools cannot run dry short of real OOM), and
+      the footprint of hello_web and hello_minimal is no larger on any host.
 - [ ] L2. uring and the simulation backend grow their operation tables: `io::op_table`
       gets a growing mode (chunks from the page provider, stable slot addresses,
       generation-guarded ids, as netstack's `slot_chunks`), `sized_ring<MaxOps>` goes,
@@ -283,6 +283,16 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
       ops at once (a test past 1100 with the connection limit above it), a
       `multicore-http` example drops its `static_assert` on ring ops, and an operation
       that cannot get memory fails at once.
+  - [ ] One shared accept loop instead of six hand-written ones (http's `serve_with`,
+        http2's server, web-host `bulk.hpp`, `detail/https_server.hpp` twice, the UEFI
+        host, `examples/https/https_app.hpp`), with multishot accept. On EMFILE or
+        ENFILE it waits for the server's own "connection ended" event (a connection
+        ending frees a descriptor) and re-arms then, with no timer; that needs a code
+        of its own (uring's `from_errno` maps both to `io_failure` today, the same as a
+        device failure). EMFILE with no connection active has no event source and keeps
+        the counted pause, as kernel ENOMEM/ENOBUFS do (decision 0124 item 3). Op-slot
+        and SQE exhaustion stop reaching accept once the table grows; until then they
+        keep `after_failed_accept`'s counted back-off.
 - [ ] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
       `frame_allocate` panics today ("coroutine frame allocation failed"), so an
       accepted connection's task brings the server down on out of memory. The task

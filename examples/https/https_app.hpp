@@ -183,6 +183,7 @@ vtr::task<void> serve(Listener& l, Timers& timers, Spawner& sp, slots<N>& slots,
       const auto action = vtr::io::after_failed_accept(s.error());
       if (action == vtr::io::accept_action::stop)
         co_return;
+      ++ctx.stats.accept_errors; // shows when accept is pausing
       if (action == vtr::io::accept_action::back_off)
         (void)co_await vtr::io::pause_until(timers, timers.now() + vtr::time::milliseconds(100),
                                             stop);

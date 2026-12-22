@@ -6,7 +6,8 @@ serving its local clock on 127.0.0.1, ntp_peer.py) and dnsmasq on 127.0.0.1 nami
 pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 
 0. --arena-page refuses a page size out of range (exit 2), and the runs below take pages
-   of 8192 bytes;
+   of 8192 bytes; the host raises RLIMIT_NOFILE's soft limit to the hard one, and exits 2
+   when the limit cannot hold its connection limit (EMFILE never reaches accept);
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
 2. GET /now is 503 with Retry-After (or already the time) until web::ntp's clock is set,
    then 200 with the time (JSON, "synchronized") within 2 s of the system's; GET /ntp
@@ -57,6 +58,7 @@ import http.client
 import json
 import os
 import re
+import resource
 import signal
 import socket
 import subprocess
@@ -532,6 +534,43 @@ def check_page_option(binary):
     return None
 
 
+def check_descriptor_limit(binary):
+    """The host raises RLIMIT_NOFILE's soft limit to its hard limit, and exits 2 naming
+    web::connection_limit when even the hard limit cannot hold the connections, the
+    listeners and its reserve (so EMFILE never reaches accept); why not, or None."""
+    _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard < 1024:
+        return 'the hard RLIMIT_NOFILE is %d: too small to show the soft one raised' % hard
+    tight = subprocess.run([binary, '--port', '8082'], capture_output=True, text=True,
+                           timeout=10, check=False,
+                           preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (40, 40)))
+    if tight.returncode != 2 or 'web::connection_limit:' not in tight.stderr or \
+            'RLIMIT_NOFILE allows 40\n' not in tight.stderr:
+        return 'RLIMIT_NOFILE 40: exit %d, stderr %r; wanted 2 and the refusal' % (
+            tight.returncode, tight.stderr[-300:])
+    proc = subprocess.Popen(
+        [binary, '--port', '8082'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (40, hard)))
+    try:
+        line = ''
+        for _ in range(20):  # the serving line comes after the certificate's lines
+            line = proc.stdout.readline()
+            if not line or 'serving on' in line:
+                break
+        if 'serving on' not in line:
+            return 'soft RLIMIT_NOFILE 40 under a hard %d: not serving: %r' % (hard, line)
+        with open('/proc/%d/limits' % proc.pid) as f:
+            row = [x for x in f if x.startswith('Max open files')][0].split()
+        want = 'unlimited' if hard == resource.RLIM_INFINITY else str(hard)
+        if row[3] != want:
+            return 'soft RLIMIT_NOFILE %s after start, wanted the hard limit %s' % (row[3], want)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+    print('hello_linux: the host raises its descriptor limit and refuses one too small')
+    return None
+
+
 def print_failure_output(proc, event_log):
     """Keep bounded server evidence in CTest's output when an early request fails."""
     sys.stdout.write(proc.stdout.read()[-2000:])
@@ -554,7 +593,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix='vtr-hello-linux-')
     dns = own_resolver(tmp)
     peer = ntp_peer.Chronyd('127.0.0.1', '127.0.0.1')
-    page_problem = check_page_option(binary)
+    page_problem = check_page_option(binary) or check_descriptor_limit(binary)
     if page_problem:
         sys.exit('hello_linux FAILED: ' + page_problem)
     # Pages twice the default size (the twin measures what a page size changes).
