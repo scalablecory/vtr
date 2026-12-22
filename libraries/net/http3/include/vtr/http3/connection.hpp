@@ -1,0 +1,242 @@
+// An HTTP/3 server connection (RFC 9114) over a borrowed quic::connection: sans-I/O, no
+// executor, no timer (decision 0125 alternative A). The caller drives the QUIC connection
+// and hands each of its events to on_quic_event; this turns them into requests, and
+// writes the responses it is given straight into the QUIC streams, whose send rings and
+// credit are the back-pressure (output that does not fit waits here, on the heap, until
+// the stream is writable again).
+//
+// Streams (decision 0125 item 4): once the handshake completes it opens the control
+// stream (SETTINGS first) and the QPACK encoder and decoder streams. Of the peer's
+// unidirectional streams, a control, encoder and decoder stream each at most once (a second
+// is H3_STREAM_CREATION_ERROR; closing one is H3_CLOSED_CRITICAL_STREAM), a push stream is
+// H3_STREAM_CREATION_ERROR, and an unknown type is answered STOP_SENDING with
+// H3_STREAM_CREATION_ERROR and read no further (6.2.3). Client-initiated bidirectional
+// streams are requests.
+//
+// Frames (item 5; RFC 9114 7): the peer's control stream starts with SETTINGS
+// (H3_MISSING_SETTINGS otherwise) and holds no second one, no DATA, HEADERS or
+// PUSH_PROMISE (H3_FRAME_UNEXPECTED); GOAWAY's push ID never grows and MAX_PUSH_ID never
+// shrinks (H3_ID_ERROR); push is not offered, so CANCEL_PUSH names a push never promised
+// (H3_ID_ERROR, 7.2.3) and PUSH_PROMISE from a client is H3_FRAME_UNEXPECTED (7.2.5).
+// HTTP/2's reserved frame types are H3_FRAME_UNEXPECTED anywhere; unknown types are
+// skipped. A request stream is HEADERS, then DATA frames, then at most one trailing
+// HEADERS; anything else, or a frame after the trailers, is H3_FRAME_UNEXPECTED. A
+// one-integer frame whose payload is not exactly one integer, and a SETTINGS frame that
+// ends inside a setting, are H3_FRAME_ERROR.
+//
+// Requests (item 7): a request's field section is gathered in its stream's heap block (at
+// most four times our SETTINGS_MAX_FIELD_SECTION_SIZE: Huffman codes reach 30 bits per
+// octet), decoded by QPACK (a section ahead of the table waits, counted against our
+// SETTINGS_QPACK_BLOCKED_STREAMS; one past it is QPACK_DECOMPRESSION_FAILED), checked as
+// RFC 9114 4.2 and 4.3.1 say (a failure is H3_MESSAGE_ERROR on the stream: RESET_STREAM
+// and STOP_SENDING) and copied into the stream's alloc::arena as an http::request_head
+// with version_major 3. A section whose decoded size passes our limit is answered 431,
+// a body past config::max_body 413, and memory refused 503: each without the handler, the
+// stream's remaining input then refused with STOP_SENDING (H3_NO_ERROR, 4.1.2). A
+// Content-Length that disagrees with the DATA received is H3_MESSAGE_ERROR (4.1.2). The
+// body is gathered into the arena (the buffered handler kind, decision 0125 item 8); a
+// request is offered (poll) once its stream's end is read.
+//
+// Errors are values throughout (decision 0096 item 4.3: a peer sends them at line rate):
+// a connection error closes the QUIC connection with its code (close_code() says which);
+// a stream error resets the stream. Nothing here throws, and every function is noexcept.
+//
+// Memory (item 10): the QPACK tables, stream records, queued output and gathered sections
+// come from the heap of the alloc::arena_memory given (its take and give), each request's
+// head and body from an arena over it; nothing is fixed in count. The tables are taken
+// when the handshake completes; refused, the connection closes with H3_INTERNAL_ERROR.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vtr/arena/arena.hpp>
+#include <vtr/http/parser.hpp>
+#include <vtr/http3/detail/bytes.hpp>
+#include <vtr/http3/frame.hpp>
+#include <vtr/qpack/decoder.hpp>
+#include <vtr/qpack/encoder.hpp>
+#include <vtr/quic/connection.hpp>
+
+namespace vtr::http3 {
+
+// What the server advertises and enforces. Run-time values (decision 0124): no field has
+// a compile-time ceiling.
+struct config {
+  // SETTINGS_MAX_FIELD_SECTION_SIZE: a request's decoded field section past it is 431.
+  std::uint64_t max_field_section_size = 16384;
+  // SETTINGS_QPACK_MAX_TABLE_CAPACITY: our decoder's table, in octets (0: no table).
+  std::uint64_t qpack_max_table_capacity = 4096;
+  // SETTINGS_QPACK_BLOCKED_STREAMS: request streams that may wait on the encoder stream.
+  std::uint64_t qpack_blocked_streams = 16;
+  // Our encoder's table, at most (the peer's capacity bounds it too).
+  std::uint64_t encoder_table_capacity = 4096;
+  // Our encoder's unacknowledged sections; past them it writes static references and
+  // literals only.
+  std::size_t encoder_sections = 32;
+  // A request body gathered for the handler, in octets: past it the answer is 413.
+  std::uint64_t max_body = 1u << 20;
+};
+
+// What on_quic_event and poll report.
+enum class event_kind : std::uint8_t {
+  none,
+  request, // `stream`'s request is whole: request_head(), request_body(); then respond()
+  closed,  // the connection is closed (close_code(), or the QUIC connection's reason)
+};
+
+// One event.
+struct event {
+  event_kind kind = event_kind::none;
+  quic::stream_id stream = 0;
+};
+
+// What the connection did; written only by its own calls.
+struct stats {
+  std::uint64_t requests = 0;        // requests offered to the caller
+  std::uint64_t responses = 0;       // respond() calls taken
+  std::uint64_t answered_here = 0;   // 413, 431 and 503 answers made without the caller
+  std::uint64_t stream_errors = 0;   // request streams reset with a stream error
+  std::uint64_t blocked = 0;         // field sections that waited on the encoder stream
+  std::uint64_t skipped_frames = 0;  // frames of unknown types
+  std::uint64_t refused_streams = 0; // unknown unidirectional streams refused
+  std::uint64_t memory_refusals = 0; // heap or arena refusals
+};
+
+// The server side of HTTP/3 on one QUIC connection: streams, frames and QPACK as the
+// header comment says; requests out through poll(), responses in through respond().
+class server_connection {
+public:
+  // `quic` is the server side of one QUIC connection (it must outlive this, as must
+  // `memory`). Call before its handshake completes, or at once after.
+  server_connection(quic::connection& quic, alloc::arena_memory& memory,
+                    const config& cfg = {}) noexcept;
+  server_connection(const server_connection&) = delete;
+  server_connection& operator=(const server_connection&) = delete;
+  ~server_connection();
+
+  // Hands one of the QUIC connection's events on (poll_event's, in order).
+  void on_quic_event(const quic::event& happened) noexcept;
+  // The next request or close, oldest first; false when there is none.
+  bool poll(event& out) noexcept;
+
+  // The request `poll` offered on `stream`: its head (version_major 3, fields in the
+  // stream's arena) and body. Valid until respond() or abandon() for the stream.
+  // nullptr / empty when `stream` has no request offered.
+  [[nodiscard]] const http::request_head* request_head(quic::stream_id stream) const noexcept;
+  [[nodiscard]] std::span<const std::byte> request_body(quic::stream_id stream) const noexcept;
+  // The stream's arena, which holds the head and body (for the handler's allocations).
+  [[nodiscard]] alloc::arena* request_arena(quic::stream_id stream) noexcept;
+
+  // Answers the request on `stream`: `status` (200 to 599, or the caller's error), the
+  // fields (lowercase names; connection-specific fields are dropped), and the body as one
+  // DATA frame, then the stream's end. A HEAD request's body is not sent; 204 and 304
+  // send none. The bytes are copied: the arguments may go when this returns. False when
+  // the stream has no request to answer, or the heap refused the output (the stream is
+  // then reset with H3_INTERNAL_ERROR).
+  bool respond(quic::stream_id stream, std::uint16_t status, std::span<const http::field> fields,
+               std::span<const std::byte> body) noexcept;
+  // Gives up on the request: the stream is reset with H3_REQUEST_CANCELLED.
+  void abandon(quic::stream_id stream) noexcept;
+
+  // Sends GOAWAY: requests on streams the peer opens afterwards are rejected
+  // (H3_REQUEST_REJECTED); those already open are served.
+  void shutdown() noexcept;
+
+  // The H3 or QPACK code the connection was closed with; no_error while it is open.
+  [[nodiscard]] error_code close_code() const noexcept { return close_; }
+  [[nodiscard]] bool closed() const noexcept { return closed_; }
+  // The peer's SETTINGS (defaults until they arrive).
+  [[nodiscard]] const settings& peer_settings() const noexcept { return peer_; }
+  [[nodiscard]] bool peer_settings_received() const noexcept { return have_peer_settings_; }
+  [[nodiscard]] const http3::stats& statistics() const noexcept { return stats_; }
+  [[nodiscard]] const qpack::decoder& qpack_decoder() const noexcept { return decoder_; }
+  [[nodiscard]] const qpack::encoder& qpack_encoder() const noexcept { return encoder_; }
+
+private:
+  struct stream_record;
+  enum class critical : std::uint8_t { control, encoder, decoder };
+
+  // Connection setup and the streams (src/connection.cpp).
+  void start() noexcept;
+  stream_record* find(quic::stream_id id) const noexcept;
+  stream_record* add(quic::stream_id id) noexcept;
+  void remove(stream_record* s) noexcept;
+  void fail(error_code e) noexcept;
+  void on_readable(stream_record& s) noexcept;
+  void read_uni(stream_record& s) noexcept;
+  bool uni_type(stream_record& s, std::span<const std::byte>& in) noexcept;
+  void control_bytes(std::span<const std::byte> in) noexcept;
+  void control_frame_end(std::uint64_t type) noexcept;
+  void settings_bytes(std::span<const std::byte> payload, bool last) noexcept;
+  void encoder_bytes(std::span<const std::byte> in) noexcept;
+  void decoder_bytes(std::span<const std::byte> in) noexcept;
+  void on_peer_reset(quic::stream_id id) noexcept;
+  void critical_closed() noexcept;
+  // Output: our three streams and the request streams (src/response.cpp).
+  bool queue(quic::stream_id id, detail::byte_queue& q, std::span<const std::byte> bytes,
+             bool fin) noexcept;
+  void flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept;
+  void flush_all() noexcept;
+  void maybe_retire(stream_record& s) noexcept;
+  void write_decoder_stream(std::span<const std::byte> bytes) noexcept;
+  bool answer_here(stream_record& s, std::uint16_t status) noexcept;
+  bool encode_response(stream_record& s, std::uint16_t status, std::span<const http::field> fields,
+                       std::span<const std::byte> body, bool head_only) noexcept;
+  void stream_error(stream_record& s, error_code e) noexcept;
+  // Request streams (src/request.cpp). Those returning bool return false when the record
+  // is gone (a stream error) or the connection failed.
+  enum class head_result : std::uint8_t { ok, malformed, no_memory };
+  void read_request(stream_record& s) noexcept;
+  bool request_frames(stream_record& s, std::span<const std::byte> in) noexcept;
+  bool headers_payload(stream_record& s, std::span<const std::byte> payload, bool last) noexcept;
+  bool decode_section(stream_record& s) noexcept;
+  void retry_blocked() noexcept;
+  head_result build_head(stream_record& s, std::span<const qpack::field_line> lines,
+                         std::span<http::field> fields) noexcept;
+  bool data_payload(stream_record& s, std::span<const std::byte> payload) noexcept;
+  void request_end(stream_record& s) noexcept;
+  void offer(stream_record& s) noexcept;
+
+  quic::connection* quic_;
+  alloc::arena_memory* memory_;
+  config cfg_;
+  // QPACK: our decoder (the peer's encoder stream), our encoder (the peer's decoder
+  // stream), over tables and spans taken from the heap at start().
+  qpack::dynamic_table decoder_table_{{}, {}}, encoder_table_{{}, {}};
+  qpack::decoder decoder_;
+  qpack::encoder encoder_;
+  void* tables_ = nullptr; // the heap block the tables and spans live in
+  std::size_t tables_size_ = 0;
+  // Our streams, opened by start(); their output waiting for room.
+  quic::stream_id control_ = 0, encoder_stream_ = 0, decoder_stream_ = 0;
+  detail::byte_queue control_out_, encoder_out_, decoder_out_;
+  bool started_ = false;
+  // The peer's streams: which critical ones have been opened; the peer's control state.
+  bool peer_critical_[3] = {};
+  bool have_peer_settings_ = false;
+  settings peer_{};
+  std::uint32_t peer_seen_ = 0;        // settings ids applied (apply_setting's bits)
+  frame_reader control_frames_;        // the peer's control stream
+  std::byte control_payload_[24] = {}; // a control frame's payload gathered (or a setting)
+  std::uint8_t control_have_ = 0;      // octets of it
+  std::uint64_t peer_goaway_ = ~std::uint64_t{0}; // the push ID of the last GOAWAY
+  std::uint64_t max_push_id_ = 0;
+  bool have_max_push_id_ = false;
+  detail::byte_queue encoder_in_; // a partial encoder instruction, held
+  detail::byte_queue decoder_in_; // a partial decoder instruction, held
+  // Every peer stream with a record: requests, and uni streams before and after their type.
+  stream_record* streams_ = nullptr;
+  std::size_t blocked_ = 0; // request streams whose section waits on the encoder stream
+  // Requests to offer, in the order their ends were read (an intrusive list).
+  stream_record* ready_head_ = nullptr;
+  stream_record* ready_tail_ = nullptr;
+  bool closed_ = false, close_reported_ = false;
+  error_code close_ = error_code::no_error;
+  bool goaway_sent_ = false;
+  quic::stream_id goaway_id_ = 0;    // requests from here on are rejected
+  quic::stream_id next_request_ = 0; // one past the largest request stream seen
+  http3::stats stats_{};
+};
+
+} // namespace vtr::http3

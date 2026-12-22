@@ -13,6 +13,7 @@
     "field-coding": ["http", "http2", "coro", "async-io", "executor", "buffer", "pools"],
     "qpack": ["http", "http2", "coro", "async-io", "executor", "buffer", "pools"],
     "quic": ["executor", "uring", "tcp", "udp", "netstack", "http", "http2"],
+    "http3": ["executor", "uring", "tcp", "udp", "netstack", "http2"],
     "uri": ["executor", "uring", "tcp", "netstack", "tls", "coro", "async-io", "http"],
     "uring": ["executor"],
     "executor": ["uring"],
@@ -32,6 +33,7 @@
     "http": ["driver", "platform", "hosted"],
     "tls": ["driver", "platform", "hosted"],
     "http2": ["driver", "platform", "hosted"],
-    "quic": ["driver", "platform", "hosted"]
+    "quic": ["driver", "platform", "hosted"],
+    "http3": ["driver", "platform", "hosted"]
   }
 }

@@ -1,0 +1,211 @@
+// server_connection (connection.hpp): output. Responses encoded by QPACK into a HEADERS
+// frame and the body as a DATA frame (RFC 9114 4.1), the answers made here (413, 431,
+// 503), stream errors, and the queues that hold what a QUIC stream cannot take yet.
+#include <utility>
+#include <vtr/http3/detail/fields.hpp>
+
+#include "stream_record.hpp"
+
+namespace vtr::http3 {
+
+bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
+                              std::span<const std::byte> bytes, bool fin) noexcept {
+  if (q.empty()) {
+    const auto w = quic_->write(
+        id, bytes, fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
+    if (!w)
+      return false;
+    bytes = bytes.subspan(*w);
+    if (bytes.empty())
+      return true;
+  }
+  if (q.append(bytes))
+    return true;
+  ++stats_.memory_refusals;
+  return false;
+}
+
+void server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept {
+  if (q.empty())
+    return;
+  const auto w = quic_->write(
+      id, q.bytes(), fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
+  if (w)
+    q.consume(*w);
+}
+
+void server_connection::flush_all() noexcept {
+  if (started_) {
+    flush(control_, control_out_, false);
+    flush(encoder_stream_, encoder_out_, false);
+    flush(decoder_stream_, decoder_out_, false);
+  }
+  for (stream_record* s = streams_; s != nullptr;) {
+    stream_record* next = s->next;
+    if (!s->out.empty()) {
+      flush(s->id, s->out, s->out_fin);
+      maybe_retire(*s);
+    }
+    s = next;
+  }
+}
+
+// A request whose response is all with QUIC and whose input is read (or refused) needs
+// no record.
+void server_connection::maybe_retire(stream_record& s) noexcept {
+  if (s.at == stream_record::phase::answered && s.out.empty() && (s.fin_read || s.stopped))
+    remove(&s);
+}
+
+void server_connection::write_decoder_stream(std::span<const std::byte> bytes) noexcept {
+  if (!started_ || !queue(decoder_stream_, decoder_out_, bytes, false))
+    fail(error_code::internal_error);
+}
+
+void server_connection::stream_error(stream_record& s, error_code e) noexcept {
+  ++stats_.stream_errors;
+  if (s.section_unread && cfg_.qpack_max_table_capacity != 0) {
+    std::byte out[qpack::decoder::max_instruction_size];
+    write_decoder_stream({out, qpack::decoder::stream_cancellation(out, s.id)});
+  }
+  if (!s.fin_read)
+    (void)quic_->stop_sending(s.id, code(e));
+  (void)quic_->reset_stream(s.id, code(e));
+  remove(&s);
+}
+
+// An answer without the caller: the status and no content; the rest of the request is
+// refused with STOP_SENDING H3_NO_ERROR (4.1.2). False when the record is gone.
+bool server_connection::answer_here(stream_record& s, std::uint16_t status) noexcept {
+  ++stats_.answered_here;
+  if (s.section_unread && cfg_.qpack_max_table_capacity != 0) {
+    std::byte out[qpack::decoder::max_instruction_size];
+    write_decoder_stream({out, qpack::decoder::stream_cancellation(out, s.id)});
+    s.section_unread = false;
+  }
+  if (!encode_response(s, status, {}, {}, false)) {
+    stream_error(s, error_code::internal_error);
+    return false;
+  }
+  if (!s.fin_read && !s.stopped) {
+    (void)quic_->stop_sending(s.id, code(error_code::no_error));
+    s.stopped = true;
+  }
+  const quic::stream_id id = s.id;
+  maybe_retire(s);
+  return find(id) != nullptr;
+}
+
+bool server_connection::encode_response(stream_record& s, std::uint16_t status,
+                                        std::span<const http::field> fields,
+                                        std::span<const std::byte> body, bool head_only) noexcept {
+  const bool no_content = status < 200 || status == 204 || status == 304;
+  // :status is exactly three digits (4.3.2).
+  const char digits[3] = {static_cast<char>('0' + status / 100 % 10),
+                          static_cast<char>('0' + status / 10 % 10),
+                          static_cast<char>('0' + status % 10)};
+  char length[20];
+  std::size_t length_size = 0;
+  for (std::uint64_t v = body.size();; v /= 10) {
+    length[length_size++] = static_cast<char>('0' + v % 10);
+    if (v < 10)
+      break;
+  }
+  for (std::size_t i = 0; i < length_size / 2; ++i)
+    std::swap(length[i], length[length_size - 1 - i]);
+  detail::byte_queue lines(*memory_), instructions(*memory_);
+  encoder_.begin_section(s.id);
+  auto line = [&](std::string_view name, std::string_view value) {
+    const std::size_t room = qpack::encoder::max_line_size(name, value);
+    std::byte* to = lines.reserve(room);
+    std::byte* ins = instructions.reserve(room);
+    if (to == nullptr || ins == nullptr)
+      return false;
+    const qpack::written w = encoder_.encode(to, ins, name, value);
+    lines.commit(w.section);
+    instructions.commit(w.stream);
+    return true;
+  };
+  bool ok = line(":status", {digits, 3});
+  for (const http::field& f : fields) {
+    // The framing is ours, and connection-specific fields do not exist here (4.2).
+    if (!ok || detail::connection_specific(f.name) || f.name == "content-length" ||
+        f.name.empty() || f.name[0] == ':' || !detail::valid_value(f.value))
+      continue;
+    ok = line(f.name, f.value);
+  }
+  if (ok && !no_content)
+    ok = line("content-length", {length, length_size});
+  std::byte prefix[qpack::encoder::max_prefix_size];
+  const std::size_t prefix_size = encoder_.end_section(prefix);
+  if (!ok) {
+    // The encoder's table took inserts the peer will never see: the connection cannot go on.
+    ++stats_.memory_refusals;
+    fail(error_code::internal_error);
+    return false;
+  }
+  const bool with_body = !no_content && !head_only && !body.empty();
+  std::byte header[max_frame_header_size];
+  const std::size_t header_size =
+      write_frame_header(header, frame_type::headers, prefix_size + lines.size());
+  std::byte data_header[max_frame_header_size];
+  const std::size_t data_header_size =
+      with_body ? write_frame_header(data_header, frame_type::data, body.size()) : 0;
+  // The encoder's instructions go out first; the peer blocks on them if it must (RFC
+  // 9204 2.1.2 bounds how many streams do).
+  if (!instructions.empty() && !queue(encoder_stream_, encoder_out_, instructions.bytes(), false)) {
+    fail(error_code::internal_error);
+    return false;
+  }
+  // The response into the stream's queue, then as much as QUIC takes.
+  if (!s.out.append({header, header_size}) || !s.out.append({prefix, prefix_size}) ||
+      !s.out.append(lines.bytes()) || !s.out.append({data_header, data_header_size}) ||
+      (with_body && !s.out.append(body))) {
+    ++stats_.memory_refusals;
+    s.out.release();
+    return false;
+  }
+  s.out_fin = true;
+  s.at = stream_record::phase::answered;
+  flush(s.id, s.out, true);
+  return true;
+}
+
+bool server_connection::respond(quic::stream_id stream, std::uint16_t status,
+                                std::span<const http::field> fields,
+                                std::span<const std::byte> body) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr || s->at != stream_record::phase::offered || closed_)
+    return false;
+  if (!encode_response(*s, status, fields, body, s->head_request)) {
+    stream_error(*s, error_code::internal_error);
+    return false;
+  }
+  ++stats_.responses;
+  maybe_retire(*s);
+  return true;
+}
+
+void server_connection::abandon(quic::stream_id stream) noexcept {
+  if (stream_record* s = find(stream))
+    stream_error(*s, error_code::request_cancelled);
+}
+
+const http::request_head* server_connection::request_head(quic::stream_id stream) const noexcept {
+  const stream_record* s = find(stream);
+  return s != nullptr && s->at == stream_record::phase::offered ? &s->head : nullptr;
+}
+
+std::span<const std::byte> server_connection::request_body(quic::stream_id stream) const noexcept {
+  const stream_record* s = find(stream);
+  if (s == nullptr || s->at != stream_record::phase::offered)
+    return {};
+  return {s->body, s->body_size};
+}
+
+alloc::arena* server_connection::request_arena(quic::stream_id stream) noexcept {
+  stream_record* s = find(stream);
+  return s != nullptr ? &s->arena : nullptr;
+}
+
+} // namespace vtr::http3
