@@ -2,9 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-http2 VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME http2 KIND portable DEPS http charconv SOURCES src/hpack.cpp src/connection.cpp
-  src/connection_receive.cpp src/connection_pieces.cpp src/connection_headers.cpp
-  src/connection_send.cpp)
+vtr_library(NAME http2 KIND portable DEPS http charconv field-coding
+  SOURCES src/hpack.cpp src/connection.cpp src/connection_receive.cpp src/connection_pieces.cpp
+  src/connection_headers.cpp src/connection_send.cpp)
 vtr_test(NAME http2_hpack_test SOURCES tests/http2_hpack_test.cpp DEPS http2)
 if(TARGET http2_hpack_test)
   # The whole hpack-test-case corpus when it is installed (decision 0048), else the
@@ -75,6 +75,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME http2_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
       -I${CMAKE_CURRENT_SOURCE_DIR}/../http/include
+      -I${CMAKE_CURRENT_SOURCE_DIR}/../field-coding/include
       -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
       -I${VTR_ROOT}/libraries/core/arena/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/http2_prepared_refused.cpp)

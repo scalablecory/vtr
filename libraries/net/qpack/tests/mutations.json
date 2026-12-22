@@ -1,0 +1,221 @@
+[
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (len->value > (huffman ? 4 * capacity : capacity))",
+  "to": "  if ((void)huffman, (void)capacity, false)",
+  "test": "qpack_test",
+  "why": "an encoder-stream literal that cannot fit is refused at its length, not held",
+  "filter": "encoder stream errors"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "    if (enc->value > full_range)",
+  "to": "    if (enc->value > full_range + 1)",
+  "test": "qpack_test",
+  "why": "an encoded Required Insert Count past the full range is refused",
+  "filter": "past the full range"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "      if (ric <= full_range)",
+  "to": "      if (false)",
+  "test": "qpack_test",
+  "why": "a count no total of inserts reconstructs is refused",
+  "filter": "prefixes, indices"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "    if (prefix.required_insert_count <= delta->value) // 4.5.1.2: Base must not be negative",
+  "to": "    if (prefix.required_insert_count < delta->value)",
+  "test": "qpack_test",
+  "why": "defensive: at the boundary the Base wraps to 2^64 - 1, which decode()'s check of a Base past 2^62 refuses as well; this check states 4.5.1.2's rule where it applies",
+  "filter": "prefixes, indices",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (prefix->base > (u64{1} << 62))",
+  "to": "  if (false)",
+  "test": "qpack_test",
+  "why": "defensive: a negative Base is refused by read_prefix, and a positive one is at most the Required Insert Count plus 2^62 - 1, so no index can wrap past 2^64 to name an entry; the check keeps that true whatever read_prefix accepts",
+  "filter": "prefixes, indices",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (absolute >= st.ric || !st.table || absolute < st.table->first())",
+  "to": "  if (absolute >= st.ric || !st.table)",
+  "test": "qpack_test",
+  "why": "a reference to an evicted entry is refused",
+  "filter": "past the full range"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (absolute >= st.ric || !st.table || absolute < st.table->first())",
+  "to": "  if (absolute > st.ric || !st.table || absolute < st.table->first())",
+  "test": "qpack_test",
+  "why": "defensive: a reference at or above the Required Insert Count makes the largest reference exceed it, which the section's end refuses (largest + 1 != Required Insert Count), so this early refusal only saves decoding the rest of the section",
+  "filter": "prefixes, indices",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  return dynamic_entry(st, st.base - 1 - relative);",
+  "to": "  return dynamic_entry(st, st.base - relative);",
+  "test": "qpack_test",
+  "why": "a relative index counts back from Base - 1",
+  "filter": "B.1 to B.5"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (index >= static_count)",
+  "to": "  if (index > static_count)",
+  "test": "qpack_test",
+  "why": "static index 99 is past the table",
+  "filter": "prefixes, indices"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (d.overflow || d.list_size > st.out.max_list_size || d.count == st.out.fields.size()) {",
+  "to": "  if (d.overflow || d.count == st.out.fields.size()) {",
+  "test": "qpack_test",
+  "why": "a line past the list size limit is counted, not kept",
+  "filter": "past the output"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "    return entry_line(st, dynamic_entry(st, st.base + v->value));",
+  "to": "    return entry_line(st, dynamic_entry(st, st.base + v->value + 1));",
+  "test": "qpack_test",
+  "why": "a post-base index counts from Base",
+  "filter": "B.1 to B.5"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (d.required_insert_count > insert_count()) {",
+  "to": "  if (false) {",
+  "test": "qpack_test",
+  "why": "a section ahead of the table is blocked, not refused",
+  "filter": "blocked, then decodes"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (st.largest != d.required_insert_count)",
+  "to": "  if (st.largest > d.required_insert_count)",
+  "test": "qpack_test",
+  "why": "a Required Insert Count above the largest reference is refused",
+  "filter": "prefixes, indices"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (required_insert_count > known_)",
+  "to": "  if (false)",
+  "test": "qpack_test",
+  "why": "an acknowledgment tells the encoder of the section's inserts",
+  "filter": "B.1 to B.5"
+ },
+ {
+  "file": "libraries/net/qpack/src/decoder.cpp",
+  "from": "  if (increment == 0)",
+  "to": "  if (false)",
+  "test": "qpack_test",
+  "why": "no increment is written when the encoder knows every insert",
+  "filter": "B.1 to B.5"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "  dynamic_ = table_ && table_->capacity() > 0 && count_ < sections_.size();",
+  "to": "  dynamic_ = table_ && table_->capacity() > 0;",
+  "test": "qpack_test",
+  "why": "with its records full the encoder uses no dynamic entry",
+  "filter": "records full"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "  may_block_ = dynamic_ && (stream_blocked(stream) || blocked_streams() < peer_blocked_);",
+  "to": "  may_block_ = dynamic_;",
+  "test": "qpack_test",
+  "why": "no unacknowledged reference past SETTINGS_QPACK_BLOCKED_STREAMS",
+  "filter": "blocked stream to spare"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "  const bool never = mode == indexing::never;",
+  "to": "  const bool never = false;",
+  "test": "qpack_test",
+  "why": "a never-indexed field is a literal with the N bit, not inserted",
+  "filter": "never-indexed"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "      if (size <= max_insert_ && evicts_to <= pinned() && evicts_to <= table_->insert_count()) {",
+  "to": "      if (evicts_to <= pinned() && evicts_to <= table_->insert_count()) {",
+  "test": "qpack_test",
+  "why": "an entry over the insert share is not inserted",
+  "filter": "never-indexed"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "      if (size <= max_insert_ && evicts_to <= pinned() && evicts_to <= table_->insert_count()) {",
+  "to": "      if (size <= max_insert_ && evicts_to <= table_->insert_count()) {",
+  "test": "qpack_test",
+  "why": "an insertion never evicts an entry an unacknowledged section references",
+  "filter": "never evicted"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "  std::size_t n = fc::encode_integer(out, ric_ % (2 * max_entries_) + 1, 8, 0);",
+  "to": "  std::size_t n = fc::encode_integer(out, ric_ + 1, 8, 0);",
+  "test": "qpack_qifs_test",
+  "why": "the Required Insert Count is encoded modulo twice the peer's entries",
+  "filter": "encoded by ours"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "  if (base_ >= ric_) // 4.5.1.2: S = 0, Delta Base = Base - RIC",
+  "to": "  if (true)",
+  "test": "qpack_test",
+  "why": "a Base below the Required Insert Count is sent with the sign bit",
+  "filter": "examples' octets"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "      if (i == count_)",
+  "to": "      if (false && i == count_)",
+  "test": "qpack_test",
+  "why": "an acknowledgment of a stream with no section is a decoder stream error",
+  "filter": "decoder stream errors"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "      if (v->value == 0 || v->value > sent - known_)",
+  "to": "      if (v->value > sent - known_)",
+  "test": "qpack_test",
+  "why": "an increment of zero is a decoder stream error",
+  "filter": "decoder stream errors"
+ },
+ {
+  "file": "libraries/net/qpack/src/encoder.cpp",
+  "from": "      if (v->value == 0 || v->value > sent - known_)",
+  "to": "      if (v->value == 0 || ((void)sent, false))",
+  "test": "qpack_test",
+  "why": "an increment past the inserts sent is a decoder stream error",
+  "filter": "decoder stream errors"
+ },
+ {
+  "file": "libraries/net/qpack/src/table.cpp",
+  "from": "  if (end_ + std::uint64_t{n} + v > bytes_.size()) {",
+  "to": "  if (false) {",
+  "test": "qpack_qifs_test",
+  "why": "the live bytes are compacted to the front when the end is reached",
+  "filter": "decode to their QIF"
+ },
+ {
+  "file": "libraries/net/qpack/src/table.cpp",
+  "from": "      p[k] = field_coding::lower(name[k]);",
+  "to": "      p[k] = name[k];",
+  "test": "qpack_test",
+  "why": "an entry inserted lowercased holds its name in lowercase",
+  "filter": "inserted lowercased"
+ }
+]

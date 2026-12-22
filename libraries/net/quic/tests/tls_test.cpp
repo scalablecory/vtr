@@ -6,13 +6,15 @@
 // violation.
 #include <memory>
 #include <optional>
+#include <vtr/quic/testing/harness.hpp>
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include "../../../security/tls/tests/harness.hpp"
-#include "harness.hpp"
 
-using namespace quic_test;
+using namespace vtr;
+using namespace vtr::quic;
+using namespace vtr::quic::testing;
 namespace tt = vtr::tls::testing;
 
 namespace {

@@ -1,7 +1,8 @@
 // Fuzzes the HPACK decoder (RFC 7541) on a sequence of field blocks sharing one dynamic
-// table, with a data-derived SETTINGS_HEADER_TABLE_SIZE and list limit, and the Huffman
-// decoder alone. Every decoded field is re-encoded and decoded again by a second pair,
-// which must give the same field back (a round-trip check).
+// table, with a data-derived SETTINGS_HEADER_TABLE_SIZE and list limit (the Huffman
+// decoder alone is field-coding's `field_coding_huffman_fuzz`). Every decoded field is
+// re-encoded and decoded again by a second pair, which must give the same field back (a
+// round-trip check).
 #include <cstdint>
 #include <cstring>
 #include <vtr/http2/hpack.hpp>
@@ -12,8 +13,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (size < 3 || size > (1 << 16))
     return 0;
   const auto* in = reinterpret_cast<const std::byte*>(data);
-  static char hbuf[1 << 17];
-  (void)hpack::huffman_decode({in + 3, size - 3}, hbuf);
 
   static char table[4096];
   static hpack::dynamic_table::slot slots[128];
@@ -59,7 +58,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       if (f2[i].value != fields[i].value || f2[i].name.size() != fields[i].name.size())
         __builtin_trap();
       for (std::size_t k = 0; k < f2[i].name.size(); ++k)
-        if (f2[i].name[k] != hpack::lower(fields[i].name[k]))
+        if (f2[i].name[k] != vtr::field_coding::lower(fields[i].name[k]))
           __builtin_trap();
     }
   }

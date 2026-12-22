@@ -1,0 +1,379 @@
+[
+ {
+  "file": "libraries/net/http3/src/frame.cpp",
+  "from": "  if (out_seen & bit)",
+  "to": "  if ((void)out_seen, false)",
+  "test": "http3_frame_test",
+  "why": "a setting identifier twice is H3_SETTINGS_ERROR (7.2.4)",
+  "filter": "applied once each"
+ },
+ {
+  "file": "libraries/net/http3/src/frame.cpp",
+  "from": "  if (reserved_http2_setting(id))",
+  "to": "  if (reserved_http2_setting(id) && false)",
+  "test": "http3_frame_test",
+  "why": "HTTP/2's setting identifiers are H3_SETTINGS_ERROR (7.2.4.1)",
+  "filter": "applied once each"
+ },
+ {
+  "file": "libraries/net/http3/src/frame.cpp",
+  "from": "  return r.varint(out) && r.empty();",
+  "to": "  return r.varint(out);",
+  "test": "http3_frame_test",
+  "why": "a one-integer frame's payload is exactly one integer (7.1)",
+  "filter": "exactly one integer"
+ },
+ {
+  "file": "libraries/net/http3/src/frame.cpp",
+  "from": "    in_payload_ = !piece.last;",
+  "to": "    in_payload_ = false;",
+  "test": "http3_frame_test",
+  "why": "a payload cut by the input continues in the next piece",
+  "filter": "however the bytes are cut"
+ },
+ {
+  "file": "libraries/net/http3/src/frame.cpp",
+  "from": "  piece.used = r.position() - have_;",
+  "to": "  piece.used = r.position();",
+  "test": "http3_frame_test",
+  "why": "a header completed from held octets consumes only the new ones",
+  "filter": "held, not reported"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/frame.hpp",
+  "from": "  return type == 0x02 || type == 0x06 || type == 0x08 || type == 0x09;",
+  "to": "  return type == 0x02 || type == 0x08 || type == 0x09;",
+  "test": "http3_connection_test",
+  "why": "HTTP/2's PING type on a request stream is H3_FRAME_UNEXPECTED (7.2.8)",
+  "filter": "out of frame order"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "      if (goaway_sent_ && happened.stream >= goaway_id_) { // 5.2: rejected, never processed",
+  "to": "      if (goaway_sent_ && happened.stream >= goaway_id_ + 4) { // 5.2: rejected, never processed",
+  "test": "http3_connection_test",
+  "why": "the first request stream at GOAWAY's identifier is rejected (5.2)",
+  "filter": "after GOAWAY"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "      if (peer_critical_[which]) {",
+  "to": "      if (peer_critical_[which] && false) {",
+  "test": "http3_connection_test",
+  "why": "a second control, encoder or decoder stream is H3_STREAM_CREATION_ERROR (6.2.1)",
+  "filter": "each critical one at most once"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "    } else if (type == stream_type::push) {",
+  "to": "    } else if (type == stream_type::push && false) {",
+  "test": "http3_connection_test",
+  "why": "a push stream from a client is H3_STREAM_CREATION_ERROR (6.2.2)",
+  "filter": "each critical one at most once"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "      (void)quic_->stop_sending(s.id, code(error_code::stream_creation_error));",
+  "to": "      (void)0;",
+  "test": "http3_connection_test",
+  "why": "an unknown stream type is answered STOP_SENDING (6.2.3)",
+  "filter": "unknown stream type"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "      if (!have_peer_settings_ && piece.type != frame_type::settings)",
+  "to": "      if (!have_peer_settings_ && piece.type != frame_type::settings && false)",
+  "test": "http3_connection_test",
+  "why": "a control stream that does not start with SETTINGS is H3_MISSING_SETTINGS",
+  "filter": "control stream frames out of place"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "      if (piece.type == frame_type::settings && have_peer_settings_)",
+  "to": "      if (piece.type == frame_type::settings && have_peer_settings_ && false)",
+  "test": "http3_connection_test",
+  "why": "a second SETTINGS is H3_FRAME_UNEXPECTED (7.2.4)",
+  "filter": "control stream frames out of place"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "          piece.type == frame_type::push_promise || reserved_http2_frame(piece.type))",
+  "to": "          piece.type == frame_type::push_promise)",
+  "test": "http3_connection_test",
+  "why": "HTTP/2's reserved frame types on the control stream are H3_FRAME_UNEXPECTED",
+  "filter": "control stream frames out of place"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "      if (!r.varint(id) || !r.varint(value))",
+  "to": "      if (!r.varint(id) || !r.varint(value) || id == 0x21)",
+  "test": "http3_connection_test",
+  "why": "settings after an unknown one are still applied (7.2.4: unknown identifiers ignored)",
+  "filter": "unknown settings, pass"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "  if (control_have_ != 0)",
+  "to": "  if (control_have_ != 0 && false)",
+  "test": "http3_connection_test",
+  "why": "a SETTINGS frame that ends inside a setting is H3_FRAME_ERROR",
+  "filter": "control stream frames out of place"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "    if (value > peer_goaway_)",
+  "to": "    if (false)",
+  "test": "http3_connection_test",
+  "why": "a peer's GOAWAY identifier never grows (5.2)",
+  "filter": "control stream frames out of place"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "    if (have_max_push_id_ && value < max_push_id_)",
+  "to": "    if (have_max_push_id_ && value + 1 < max_push_id_)",
+  "test": "http3_connection_test",
+  "why": "MAX_PUSH_ID never shrinks (7.2.7)",
+  "filter": "control stream frames out of place"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "    return fail(error_code::id_error); // 7.2.3: no push was promised",
+  "to": "    return; // 7.2.3: no push was promised",
+  "test": "http3_connection_test",
+  "why": "CANCEL_PUSH names a push never promised: H3_ID_ERROR (7.2.3)",
+  "filter": "control stream frames out of place"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "  if (n != 0)",
+  "to": "  if (n != 0 && false)",
+  "test": "http3_connection_test",
+  "why": "inserts the decoder applied are acknowledged with an Insert Count Increment (RFC 9204 4.4.3), so the client's encoder may reference them without blocking",
+  "filter": "acknowledged by Insert Count"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "      cfg_.qpack_max_table_capacity != 0) {",
+  "to": "      cfg_.qpack_max_table_capacity == 0) {",
+  "test": "http3_connection_test",
+  "why": "a peer reset of a request with its section unread is a Stream Cancellation (RFC 9204 4.4.2)",
+  "filter": "cancels its section"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "  VTR_ASSERT(cfg.valid()); // a contract: the composition's configuration",
+  "to": "  (void)cfg; // a contract: the composition's configuration",
+  "test": "http3_connection_test",
+  "why": "the constructor refuses a configuration valid() refuses",
+  "filter": "constructor panics"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/connection.hpp",
+  "from": "    return max_field_section_size != 0 && max_field_section_size <= quic::max_varint / 4 &&",
+  "to": "    return max_field_section_size <= quic::max_varint / 4 &&",
+  "test": "http3_connection_test",
+  "why": "valid() refuses a field section limit of 0",
+  "filter": "constructor panics"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "      if (reserved_http2_frame(type) ||",
+  "to": "      if (false ||",
+  "test": "http3_connection_test",
+  "why": "HTTP/2's reserved frame types on a request stream are H3_FRAME_UNEXPECTED (7.2.8)",
+  "filter": "out of frame order"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "          (known && type != frame_type::data && type != frame_type::headers)) {",
+  "to": "          (known && type != frame_type::data && type != frame_type::headers && false)) {",
+  "test": "http3_connection_test",
+  "why": "SETTINGS or GOAWAY on a request stream is H3_FRAME_UNEXPECTED",
+  "filter": "out of frame order"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "      } else if (s.at == stream_record::phase::trailers_done ||",
+  "to": "      } else if (false ||",
+  "test": "http3_connection_test",
+  "why": "a frame after the trailers is H3_FRAME_UNEXPECTED (4.1)",
+  "filter": "out of frame order"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "                 (s.at == stream_record::phase::headers && type == frame_type::data)) {",
+  "to": "                 (s.at == stream_record::phase::headers && type == frame_type::data && false)) {",
+  "test": "http3_connection_test",
+  "why": "DATA before HEADERS is H3_FRAME_UNEXPECTED (4.1)",
+  "filter": "out of frame order"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "        s.section_skipped = piece.length > 4 * cfg_.max_field_section_size;",
+  "to": "        s.section_skipped = false;",
+  "test": "http3_connection_test",
+  "why": "a section longer than four times the limit is not gathered or decoded, and is cancelled on the decoder stream",
+  "filter": "past its limit is answered 431"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "      if (blocked_ >= cfg_.qpack_blocked_streams) {",
+  "to": "      if (blocked_ >= cfg_.qpack_blocked_streams + 1) {",
+  "test": "http3_connection_test",
+  "why": "more blocked streams than our setting is QPACK_DECOMPRESSION_FAILED (RFC 9204 2.1.2)",
+  "filter": "blocked streams past its setting"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (decoded->required_insert_count != 0) {",
+  "to": "  if (decoded->required_insert_count != 0 && false) {",
+  "test": "http3_connection_test",
+  "why": "a section referencing the table is acknowledged (RFC 9204 4.4.1)",
+  "filter": "a blocked section waits and decodes"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (decoded->overflow || decoded->list_size > cfg_.max_field_section_size)",
+  "to": "  if (decoded->overflow)",
+  "test": "http3_connection_test",
+  "why": "defensive: the decoder is given max_field_section_size as its list limit and reports a larger section as overflow itself, so the list_size test cannot differ",
+  "filter": "past its limit is answered 431",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "      return head_result::malformed; // unknown, repeated, :status or :protocol",
+  "to": "      continue; // unknown, repeated, :status or :protocol",
+  "test": "http3_connection_test",
+  "why": "a repeated or response pseudo field is malformed (4.3)",
+  "filter": "break 4.2 or 4.3.1"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  } else if (!has_scheme || !has_path || path.empty()) {",
+  "to": "  } else if (!has_path || path.empty()) {",
+  "test": "http3_connection_test",
+  "why": "a request without :scheme is malformed (4.3.1)",
+  "filter": "break 4.2 or 4.3.1"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "    if (has_scheme || has_path || authority.empty()) // 4.4",
+  "to": "    if (authority.empty()) // 4.4",
+  "test": "http3_connection_test",
+  "why": "a CONNECT with :scheme and :path is malformed (4.4)",
+  "filter": "break 4.2 or 4.3.1"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "        detail::connection_specific(x.name))",
+  "to": "        false)",
+  "test": "http3_connection_test",
+  "why": "a connection-specific field is malformed (4.2)",
+  "filter": "break 4.2 or 4.3.1"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "    if (x.name == \"te\" && x.value != \"trailers\")",
+  "to": "    if (x.name == \"te\" && false)",
+  "test": "http3_connection_test",
+  "why": "TE other than trailers is malformed (4.2)",
+  "filter": "break 4.2 or 4.3.1"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (has_authority && !host.empty() && host != authority)",
+  "to": "  if (has_authority && !host.empty() && false)",
+  "test": "http3_connection_test",
+  "why": ":authority and Host must agree (4.3.1)",
+  "filter": "break 4.2 or 4.3.1"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "      if (cookies > 1)",
+  "to": "      if (cookies > 100)",
+  "test": "http3_connection_test",
+  "why": "Cookie crumbs are joined for the handler (4.2.1)",
+  "filter": "Cookie crumbs"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (s.has_content_length && s.data_received > s.content_length) {",
+  "to": "  if (s.has_content_length && s.data_received > s.content_length + 100) {",
+  "test": "http3_connection_test",
+  "why": "DATA past Content-Length is H3_MESSAGE_ERROR at once (4.1.2)",
+  "filter": "Content-Length the DATA disagrees"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (s.body_size + payload.size() > cfg_.max_body)",
+  "to": "  if (s.body_size + payload.size() > cfg_.max_body + 100)",
+  "test": "http3_connection_test",
+  "why": "a body past max_body is answered 413",
+  "filter": "past max_body"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (s.frames.in_payload() || s.frames.held() != 0) {",
+  "to": "  if (false) {",
+  "test": "http3_connection_test",
+  "why": "a frame cut by the stream's end is H3_FRAME_ERROR (7.1)",
+  "filter": "out of frame order"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (s.at == stream_record::phase::headers) {",
+  "to": "  if (false) {",
+  "test": "http3_connection_test",
+  "why": "a request stream ending before its HEADERS is H3_REQUEST_INCOMPLETE (4.1)",
+  "filter": "ends before its HEADERS"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (s.has_content_length && s.data_received != s.content_length) {",
+  "to": "  if (s.has_content_length && s.data_received > s.content_length) {",
+  "test": "http3_connection_test",
+  "why": "DATA short of Content-Length is H3_MESSAGE_ERROR at the stream's end (4.1.2)",
+  "filter": "Content-Length the DATA disagrees"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "    return !detail::connection_specific(f.name) && f.name != \"content-length\" && !f.name.empty() &&",
+  "to": "    return f.name != \"content-length\" && !f.name.empty() &&",
+  "test": "http3_connection_test",
+  "why": "connection-specific fields are never sent (4.2)",
+  "filter": "a GET is decoded"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "  const bool no_content = status < 200 || status == 204 || status == 304;",
+  "to": "  const bool no_content = status < 200 || status == 304;",
+  "test": "http3_connection_test",
+  "why": "a 204 carries no Content-Length and no DATA",
+  "filter": "HEAD response and a 204"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "  const bool with_body = !no_content && !head_only && !body.empty();",
+  "to": "  const bool with_body = !no_content && ((void)head_only, true) && !body.empty();",
+  "test": "http3_connection_test",
+  "why": "a HEAD response's body is not sent",
+  "filter": "HEAD response and a 204"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "    (void)quic_->stop_sending(s.id, code(error_code::no_error));",
+  "to": "    (void)0;",
+  "test": "http3_connection_test",
+  "why": "an answer made before the request is whole refuses the rest with STOP_SENDING H3_NO_ERROR (4.1.2)",
+  "filter": "past max_body"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "    ++stats_.memory_refusals;\n    return false;\n  }\n  encoder_.begin_section(s.id);",
+  "to": "    ++stats_.memory_refusals;\n    fail(error_code::internal_error);\n    return false;\n  }\n  encoder_.begin_section(s.id);",
+  "test": "http3_connection_test",
+  "why": "a refused response buffer fails that stream, not the connection",
+  "filter": "heap refusing at each take"
+ }
+]

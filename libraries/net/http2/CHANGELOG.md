@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0125 item 1): HPACK's integers, string literals and Huffman code moved
+  to `field-coding` (`vtr/field_coding/integer.hpp`, `huffman.hpp`), which QPACK shares:
+  `hpack::encode_integer`, `decode_integer`, `integer_size`, `huffman_*`, `string_size`,
+  `encode_string`, `lower` and `equal_lower` are `field_coding::`'s now, and their tests
+  are `field_coding_test`'s. HPACK's behaviour is unchanged.
 - Changed (decision 0124 item 1): a buffered request's body longer than its buffer is
   gathered into the stream's arena up to `limits.max_body` (was 413; memory refused: 503,
   `arena_refusals`); a buffered response written past its response buffer is sent from
