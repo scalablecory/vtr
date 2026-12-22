@@ -7,7 +7,7 @@
   `libraries/core/core/`, `libraries/core/allocators/`, `libraries/core/arena/`,
   `libraries/io/executor/`, `libraries/io/simulation/`, `hal/linux/uring/`,
   `libraries/net/http/`, `libraries/net/http2/`, `libraries/net/mdns/`,
-  `platforms/web-host/`, `examples/hello-web/`, `examples/https/`, `examples/web-app/`,
+  `libraries/formats/json/`, `libraries/net/web-json/`, `platforms/web-host/`, `examples/hello-web/`, `examples/https/`, `examples/web-app/`,
   `plan/rules.md`
 
 ## Context
