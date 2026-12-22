@@ -308,10 +308,12 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
     --https --error-page --event-log --ipv6)
   set_tests_properties(hello_web_linux PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
-  # /now when the NTP names get no answer: two processes at once, each with its own resolv.conf
-  # naming a name server that answers NXDOMAIN or never answers; /now 503 with Retry-After 1
-  # during the lookup and the pool's next lookup after it, no Date, the questions one lookup
-  # asks and no more, the event log's warnings, and SIGTERM's exit.
+  # /now when the NTP names get no answer, a failure or a late one: --dns-timeout-ms refusing
+  # values out of range, then five processes at once with short resolver timeouts, each with
+  # its own resolv.conf naming a name server that answers NXDOMAIN, SERVFAIL, REFUSED, never,
+  # or late; /now 503 with Retry-After 1 during the lookup and the pool's next lookup after a
+  # failed one, no Date, the late answer's source added, the questions one lookup asks and no
+  # more, the event log's lines, and SIGTERM's exit.
   add_test(NAME hello_web_now_linux COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/now_linux_test.py $<TARGET_FILE:hello_web>)
   set_tests_properties(hello_web_now_linux PROPERTIES LABELS "netns;build-target:hello_web"

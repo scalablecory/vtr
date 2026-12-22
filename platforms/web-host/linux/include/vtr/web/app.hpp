@@ -115,6 +115,8 @@ struct options {
   const char* interface = nullptr; // web::mdns's interface; nullptr: the default route's
   // The request arenas' page size (web_host::arena_pages; --arena-page).
   std::uint32_t arena_page_bytes = web_host::default_arena_page_bytes;
+  // The NTP part's resolver timeout (dns::config::timeout; --dns-timeout-ms); 0: its default.
+  std::uint32_t dns_timeout_ms = 0;
 };
 inline options settings;
 

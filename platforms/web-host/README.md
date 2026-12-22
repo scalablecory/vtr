@@ -18,7 +18,7 @@ Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hel
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
-| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
+| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); `--dns-timeout-ms MS` (web::ntp's resolver's first-round wait, 10 to 60000; default dns::config's 2 s); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
 | uefi | `uefi/include`, `uefi/src/host.cpp`, `uefi/src/virtio_nic.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), the NIC on PCI with MSI-X (virtio-net for `run`; a service set may name an Intel NIC), the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server. An image with more services than a route table runs them on the same machine (`run_services`, below) |
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
@@ -511,11 +511,12 @@ an image on this host for a file that calls `run_services` itself.
   for.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
-- `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`, `parse_page_bytes`.
+- `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`, `parse_page_bytes`,
+  `parse_timeout_ms`.
 - `linux/include/vtr/web_host/host_log.hpp`, `uefi/include/vtr/web_host/host_log.hpp`,
   `sim/include/vtr/web_host/host_log.hpp`: each host's event-log part and its sinks.
-- `linux/src/main.cpp`: `main` (`--port`, `--https-port`, `--interface`, `--arena-page`),
-  the signals, getrandom(2), the realtime clock, `/etc/resolv.conf`.
+- `linux/src/main.cpp`: `main` (`--port`, `--https-port`, `--interface`, `--arena-page`,
+  `--dns-timeout-ms`), the signals, getrandom(2), the realtime clock, `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
   primary `option_part`.
