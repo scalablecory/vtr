@@ -19,8 +19,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   - A buffered handler is not interrupted.
   - A pulled body is read inside the response's time.
   - A handler's own leases can starve its write.
-- Added: `http_frames_sources`, frame budgets for the connection that waits for its
-  buffers (`tests/frames_sources.json`).
 - Changed: `server_config` and `server_stats` are in `vtr/http/server_config.hpp`, which
   `server.hpp` includes.
 - Changed: `request`, `response`, `body_stream`, `retained`, `retention_budget` and the

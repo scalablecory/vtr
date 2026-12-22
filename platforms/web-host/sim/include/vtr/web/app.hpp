@@ -18,9 +18,7 @@
 // (<vtr/web/ntp.hpp>; the service's resolver at dns_server, keyed from the seed; its clock
 // the router's Date source, environment::clock), web::event_log
 // (<vtr/web/log.hpp>; the host's events in a recording sink, environment::log, drained by
-// a task on the executor; every request through web_host::logged_handler),
-// web::buffer_waits (<vtr/web/buffer_waits.hpp>: the server's buffers from the option's pages
-// in place of the bundle's fixed pools) and
+// a task on the executor; every request through web_host::logged_handler) and
 // web::connection_limit (<vtr/web_host/options.hpp>; environment::connections, when set,
 // replaces it as the Linux host's flags replace options). Each is a part,
 // `option_part<Option, Context>`, that the option's header defines
@@ -52,7 +50,6 @@
 #include <vtr/web_host/reported_resolver.hpp>
 #include <vtr/web_host/request_counts.hpp>
 #include <vtr/web_host/request_log.hpp>
-#include <vtr/web_host/waiting_config.hpp>
 
 namespace vtr::platform {
 // The application file's entry, which calls web::run (the image platforms declare it in
@@ -61,8 +58,7 @@ int app_main() noexcept;
 } // namespace vtr::platform
 
 namespace vtr::http2 {
-struct server_config; // <vtr/http2/server.hpp>, with web::h2
-struct server_stats;  // likewise
+struct server_stats; // <vtr/http2/server.hpp>, with web::h2
 } // namespace vtr::http2
 
 namespace vtr::web_host {
@@ -141,7 +137,6 @@ struct environment {
   // Set by run when the application asks for web::h2: HTTP/2's counters (buffers_peak: the
   // most connection buffers one HTTP/2 connection held at once).
   const http2::server_stats* h2 = nullptr;
-  const http2::server_config* h2_config = nullptr; // likewise its settings, once serving
   // Set by run when the application asks for HTTPS without credentials: the self-signed
   // identity the host made (its certificate, fingerprint and pin).
   const web_host::self_signed* identity = nullptr;
@@ -241,8 +236,6 @@ struct part_context {
   // The set's web::https (its type says whether credentials were given), or void.
   using https_type = web_host::https_of<Options...>;
   static constexpr bool secure = !std::is_void_v<https_type>;
-  using waits_type = web_host::buffer_waits_of<Options...>; // void: a refused buffer is a 503
-  static constexpr bool waits = !std::is_void_v<waits_type>;
   // web::ipv6: every listener is the stack's dual-stack one (both families on its port).
   static constexpr bool dual = has<ipv6>;
   using listener_type =
@@ -432,7 +425,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     const environment& env = *built->home;
     web_host::fill_http(out, env.ex->now() - built->started, built->stats, built->app.stats());
     web_host::fill_requests(out, built->counter.counts());
-    if constexpr (secure)
+    if (env.https != nullptr)
       web_host::fill_tls(out, *env.https);
     web_host::fill_stack(out, env.stack->stats());
     if constexpr (context_type::template has<mdns>)
@@ -450,9 +443,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   // Before the application, whose router may refer to the NTP part's clock.
   std::tuple<option_part<Options, context_type>...> options_parts;
   application_type app;
-  using waits_type = typename context_type::waits_type;
-  web_host::server_config_for<waits_type> cfg =
-      web_host::settings_for<waits_type>(web_host::server_config());
+  http::server_config cfg = web_host::server_config();
   http::server_stats stats;
   // With web::metrics, the requests by version and status class; else empty.
   [[no_unique_address]] counter_type counter;
@@ -496,17 +487,8 @@ int start(Bundle& built, environment& env) {
     if (!secure.listening())
       return 1;
     secure.connect(built.app);
-    if constexpr (Bundle::context_type::waits)
-      env.ex->spawn(secure.serve_waiting(
-          std::move(*listener), built.template part<typename Bundle::waits_type>().buffers(),
-          built.served.get(), built.cfg, built.stats, built.pages.memory()));
-    else
-      env.ex->spawn(secure.serve(std::move(*listener), built.conn_pool, built.resp_pool,
-                                 built.served.get(), built.cfg, built.stats, built.pages.memory()));
-  } else if constexpr (Bundle::context_type::waits) {
-    env.ex->spawn(built.template part<typename Bundle::waits_type>().buffers().serve(
-        std::move(*listener), built.served.get(), built.cfg, built.stats, built.connections,
-        env.stop, vtr::default_frames, built.pages.memory()));
+    env.ex->spawn(secure.serve(std::move(*listener), built.conn_pool, built.resp_pool,
+                               built.served.get(), built.cfg, built.stats, built.pages.memory()));
   } else {
     env.ex->spawn(serve(std::move(*listener), *env.ex, built.conn_pool, built.resp_pool,
                         built.served.get(), built.cfg, built.stats, built.connections,

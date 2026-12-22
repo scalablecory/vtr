@@ -474,9 +474,7 @@ pooling or name resolution (the composition connects the stream).
   a growing buffer. `http_request_parser_fuzz` is the same comparison on fuzzed input.
 - `http_frames`: each server coroutine's frame against its budget in `tests/frames.json`
   (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang);
-  `http_frames_awaited` the same for the awaited kind (`tests/frames_awaited.json`), and
-  `http_frames_sources` for a connection that waits for its buffers
-  (`tests/frames_sources.json`, over `http_sources_test`).
+  `http_frames_awaited` the same for the awaited kind (`tests/frames_awaited.json`).
 - `tests/http_awaited_test.cpp` (`http_awaited_test`): the awaited kind: the response sent
   only when the awaitable completes, its throw a 500 before the head, pipelining, no
   response buffer (503), frames from the allocator given; the peer watch: a half-close or

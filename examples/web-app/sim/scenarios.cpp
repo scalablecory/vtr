@@ -430,18 +430,12 @@ void check_refusals(sim_world& w, resource r, const refusals& before) {
     std::fprintf(stderr, "    no_buffer %llu, timeouts %llu\n",
                  static_cast<unsigned long long>(now.no_buffer - before.no_buffer),
                  static_cast<unsigned long long>(now.timeouts - before.timeouts));
-#ifdef VTR_WEB_APP_SIM_WAITS
-    // The connections waited to their deadlines: none was refused.
-    CHECK_EQ(now.no_buffer, before.no_buffer);
-    CHECK(now.timeouts > before.timeouts);
-#else
     // Refused at once: with no response buffer the 503 goes out in the request's, and only a
     // connection with none for its request is counted.
     if (r == resource::conn_pool)
       CHECK(now.no_buffer > before.no_buffer);
     CHECK(now.unavailable > before.unavailable);
     CHECK_EQ(now.timeouts, before.timeouts);
-#endif
   }
 }
 

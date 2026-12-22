@@ -26,9 +26,6 @@
 //   optional: https(), https_listener()   the TLS builds (https.hpp): HTTPS on the second
 //             listener beside plain HTTP on http_listener(), one connection budget for both,
 //             and both advertised with DNS-SD; without them no TLS code is instantiated
-//   optional: static constexpr bool waits_for_buffers = true   the HTTP and HTTPS listeners
-//             carry their buffers' sources (web_host::waiting_buffers, decision 0123), whose
-//             pools are conn_pool() and resp_pool(): connections wait for a buffer
 #pragma once
 
 #include "report.hpp"
@@ -43,7 +40,6 @@
 #include <vtr/web/router.hpp>
 #include <vtr/web_host/bulk.hpp>
 #include <vtr/web_host/options.hpp>
-#include <vtr/web_host/waiting_config.hpp>
 
 namespace web_app {
 
@@ -95,20 +91,6 @@ template <class Env>
 concept has_https = requires(Env& e) {
   e.https();
   e.https_listener();
-};
-
-// The server's settings: with an env that waits for its buffers, waiting_config, whose
-// write_timeout leaves a stalled upload its 408; http's defaults otherwise.
-template <class Env>
-struct http_settings {
-  using type = http::server_config;
-  static constexpr type defaults() noexcept { return {}; }
-};
-template <class Env>
-  requires requires { requires Env::waits_for_buffers; }
-struct http_settings<Env> {
-  using type = web_host::waiting_config;
-  static type defaults() noexcept { return type::derived_from(http::server_config{}); }
 };
 
 // An env with on_mdns_state(state, hostname) is told of the responder's state changes
@@ -423,7 +405,7 @@ struct app {
   [[no_unique_address]] std::conditional_t<has_wall_clock<Env>, env_clock<Env>, no_clock> clock{
       env};
   front<router_type> handler; // after hello, stats and clock, which its router refers to
-  typename http_settings<Env>::type http_cfg = http_settings<Env>::defaults();
+  http::server_config http_cfg{};
   http::server_stats http_stats{};
   bulk_stats discard_stats{}, chargen_stats{};
 };

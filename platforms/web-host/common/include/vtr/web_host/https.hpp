@@ -48,7 +48,6 @@
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/http/server.hpp>
-#include <vtr/http/source_stream.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -57,7 +56,6 @@
 #include <vtr/web_host/limits.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reports.hpp>
-#include <vtr/web_host/waiting_config.hpp>
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/hostname.hpp>
 
@@ -269,10 +267,6 @@ template <class S>
 struct converted_of<io::legacy_stream<S>> {
   using type = S;
 };
-// A stream carrying http's buffer sources (web::buffer_waits): the transport's under it.
-// http gets the sources again around the TLS stream (run_tls).
-template <class S, class Requests, class Responses>
-struct converted_of<http::source_stream<S, Requests, Responses>> : converted_of<S> {};
 
 // One TLS connection's memory, taken by the accept loop and given back by the connection's
 // task; its frames from `Frames`. The buffers are not cleared: the TLS stream writes each
@@ -362,22 +356,6 @@ public:
     memory_ = &memory;
     if constexpr (!std::is_same_v<Versions, h1_only>)
       versions_.configure(cfg);
-    co_await when_all(accept_plain(plain, timers, sp, cp, rp, handler, cfg, st, stop, frames),
-                      accept_tls(secure, timers, sp, cp, rp, handler, cfg, st, stop, frames));
-  }
-  // The same with listeners that carry http's buffer sources, `cp` and `rp` their
-  // providers (web::buffer_waits): HTTP/1.1 waits for its buffers under `cfg`; HTTP/2
-  // keeps the timeouts cfg.http2() has, and tries for its buffers as ever.
-  template <io::stream_listener Plain, io::timer_service Timers, http::spawner Spawner,
-            class Handler>
-    requires(http::http_sources<typename Plain::stream_type> && http::http_sources<stream_type>)
-  vtr::task<void> serve(Plain& plain, Listener& secure, Timers& timers, Spawner& sp,
-                        buffer_pool& cp, buffer_pool& rp, Handler& handler,
-                        const waiting_config& cfg, http::server_stats& st, io::cancel_token stop,
-                        Frames& frames, alloc::arena_memory& memory) {
-    memory_ = &memory;
-    if constexpr (!std::is_same_v<Versions, h1_only>)
-      versions_.configure(cfg.http2());
     co_await when_all(accept_plain(plain, timers, sp, cp, rp, handler, cfg, st, stop, frames),
                       accept_tls(secure, timers, sp, cp, rp, handler, cfg, st, stop, frames));
   }

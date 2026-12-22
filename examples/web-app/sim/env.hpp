@@ -4,31 +4,15 @@
 // The Pi boards take the image's environment instead (rpi_app.hpp).
 #pragma once
 
-#ifdef VTR_WEB_APP_SIM_WAITS
-#include <vtr/web_host/waiting_buffers.hpp>
-#endif
-
 namespace m1_sim {
 struct app_host;
 
-#ifdef VTR_WEB_APP_SIM_WAITS
-// The connections wait for their buffers (decision 0123), as web_app_linux's do; each pool's
-// pages are its own view of the host's, which a scenario refuses.
-using http_buffers = web_host::waiting_buffers<alloc::allocator_ref<twin_pages>>;
-using http_listener_type = http_buffers::listener_type<net::legacy::tcp_listener>;
-#else
-using http_listener_type = net::legacy::tcp_listener;
-#endif
-
 struct env {
   app_host* h;
-#ifdef VTR_WEB_APP_SIM_WAITS
-  static constexpr bool waits_for_buffers = true;
-#endif
   static constexpr bool address_events = true; // app_host wires the DHCP host's hook
   exec::executor& timers();
   exec::executor& spawner();
-  http_listener_type& http_listener();
+  net::legacy::tcp_listener& http_listener();
   net::legacy::udp_socket& mdns_socket();
   io::ipv4_address address() const noexcept;
   bool on_link(io::ipv4_address a) const noexcept;

@@ -175,19 +175,6 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_tls(
     http::server_stats& st, io::cancel_token stop) {
   {
     sl.conn.emplace(self.tls_cfg_, sl.storage);
-    // With web::buffer_waits, the sources `s` carries, read before it moves; else null.
-    [[maybe_unused]] auto* requests = [&] {
-      if constexpr (http::http_sources<stream_type>)
-        return &s.http_request_source();
-      else
-        return static_cast<void*>(nullptr);
-    }();
-    [[maybe_unused]] auto* responses = [&] {
-      if constexpr (http::http_sources<stream_type>)
-        return &s.http_response_source();
-      else
-        return static_cast<void*>(nullptr);
-    }();
     auto& state =
         sl.state.emplace(*sl.conn, std::move(s),
                          tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain}, f);
@@ -244,16 +231,9 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_tls(
         }
       }
       if (!served) {
-        if constexpr (http::http_sources<stream_type>) {
-          http::source_stream waiting(std::move(ts), *requests, *responses);
-          http::connection<decltype(waiting), Timers, Handler, Frames> c(waiting, t, cp, rp, h, cfg,
-                                                                         st, f, *self.memory_);
-          co_await c.run(stop);
-        } else {
-          http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f,
-                                                                    *self.memory_);
-          co_await c.run(stop);
-        }
+        http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f,
+                                                                  *self.memory_);
+        co_await c.run(stop);
       }
     } else {
       ++self.stats_.handshake_failures;
