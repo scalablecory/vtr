@@ -174,8 +174,14 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   Before the first gate, run every test
   `tools/check.py list --exact <component>` names on both (a hyphenated component's tests
   use underscores and are not found: read its `CMakeLists.txt`).
-- Run `tools/lint/source_lint.py` on every new or moved header, source and test file at
-  its first build, before you write mutation entries.
+- Run `tools/lint/source_lint.py` on every new, moved or changed header, source and test
+  file at its first build, before you write mutation entries. After a component's first
+  code commit, run `tools/check.py gate NAME --only lint`: a gate's tests run before its
+  lint, so a lint failure found at the end costs the whole gate again.
+- Before removing names (a revert, a deleted header or type), grep every reference to
+  each name across the tree first and fix them in one pass, not one build error at a
+  time; then run `tools/check-deps/docs_check.py` for stale paths in documents, before
+  `ci.sh deps`.
 - Before a long mutation selection with an affected frame-budget oracle, check its
   clean frame selectors and verify that the claimed growth fault exceeds the unchanged
   cap on the effective compiler. A smaller frame can make an old perturbation fit;

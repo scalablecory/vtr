@@ -11,6 +11,13 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the L1/L3 batch self-review (2026-12-22): `check.py gate` runs lint first and
+  stops on its failure (a lint-only failure came after 34 minutes of tests);
+  `mutate.py` compile-checks every selected spec's mutants before any oracle runs (an
+  INVALID entry surfaced only at its spec's turn); a `tools/removed_names.py NAME...`
+  listing each remaining reference to removed names, one line each, grouped by kind
+  (code, CMake, docs, plan).
+
 - [ ] From the selected exchange-source self-review (2026-12-21): diagnose detected
   but unclassified coroutine DWARF names in `frames.py list`. GCC selected simulated
   observer frames were omitted by name handling; raw DWARF retained four exact
