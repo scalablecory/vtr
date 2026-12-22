@@ -347,8 +347,9 @@ that the lease was renewed throughout and never lost. It does not exercise the r
 devices, firmware or KVM.
 
 ## Tests
-- `host_https_reason_test` (`tests/host_https_reason_test.cpp`, eight cases) drives the
-  real host handshake failure paths. `host_https_reason_carrier` checks first-reason
+- `host_https_reason_test` (`tests/host_https_reason_test.cpp`, ten cases) drives the
+  real host handshake failure paths, and a connection whose task's frame is refused on
+  each port. `host_https_reason_carrier` checks first-reason
   retention before cleanup, public error/alert metadata and the eight-line bound through
   M1's failure-output function; `host_https_reason_throwing_refused` rejects throwing
   diagnostic hooks. The Linux `web_app_linux_tls` demo selects

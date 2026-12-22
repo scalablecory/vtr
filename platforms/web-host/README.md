@@ -229,7 +229,9 @@ budget (the connection limit over both ports, `reserve_for(limit)` guaranteed to
 `listener_reserve`, or a quarter of a smaller limit; `limit_connections`), a TLS
 slot per connection taken from the request arenas' heap when it is admitted and given back
 when it ends (a refused one closes the connection, counted in `slot_refusals`; decision
-0113), the handshake deadline, HTTP/1.1 without `web::h2` (no ALPN offered). An
+0113), the handshake deadline, a connection whose coroutine frame is refused failing alone
+(a plain one answered with the busy 503, a TLS one closed, a served one ended; counted in
+`http::server_stats::frame_refusals`, decision 0124), HTTP/1.1 without `web::h2` (no ALPN offered). An
 application that does not include `<vtr/web/https.hpp>` has no TLS code. A composition
 that serves more than a route table uses the server through the UEFI host's set (below) or
 itself (`examples/web-app`'s other compositions), and on Linux the file credentials of
@@ -600,9 +602,11 @@ the image's life.
 
 ## Verification
 
-- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, eight
+- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, ten
   cases): actual accept/handshake/cleanup transitions for transport EOF and failure,
-  deadline and shutdown cancellation, public peer/local alerts and bounded reports.
+  deadline and shutdown cancellation, public peer/local alerts and bounded reports; a
+  plain connection whose task's frame is refused gets the busy 503, a TLS one is closed,
+  each with its budget, slot and response buffer given back (decision 0124).
   `host_https_reason_carrier` checks reason and alert metadata before transport close
   through M1's failure-output carrier. `host_https_reason_throwing_refused` rejects a
   throwing reporter. `host_https_reason_success` checks the actual Linux M1's successful

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a refused coroutine frame fails one connection, not the process (decision 0124):
+  `serve()` answers a connection whose task's frame is refused with the busy 503 and
+  closes it, closes one a later refusal ends, and counts both in
+  `server_stats::frame_refusals`; a lingering rejection whose frame is refused gets its
+  503 from the accept loop. The connection tasks take the stream by reference and move it
+  in before their first suspension; `spawner`'s comment says `spawn` must start the task
+  now. Added `spawn_started` and `busy_reply`, which web_host's accept loop shares.
+
 - Changed: a streaming handler's throw before its head is answered by the handler's
   `failure_response` too (decision 0105 item 1), written into a response buffer and sent
   with a Content-Length; the bare 500 stays when no response buffer is free or the answer

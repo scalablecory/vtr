@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A refused frame no longer panics (decision 0124): `frame_allocate` throws
+  `out_of_space` (`no_space`) from the coroutine's call, and `frame_try_allocate` returns
+  null. The detached starter takes its frame without a throw: `make_detached` returns a
+  null handle and `start_detached` returns `bool`, false when the starter's frame was
+  refused (the task destroyed unstarted). `counting_frames` can refuse frames
+  (`refuse_after`, `refusals`, `refused`). The hazard "A frame the pages cannot hold
+  panics" becomes "A refused frame throws from the coroutine's call".
+
 - A group child (dns's race children) can do without the async frame header (decision
   0107 items 1 and 2): `async_linked`, an empty first base that lets a promise await a
   vtr task, `async_end_tag`, a link that ends the walk, and `vtr_coro_store_exception`,

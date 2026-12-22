@@ -293,13 +293,33 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         the counted pause, as kernel ENOMEM/ENOBUFS do (decision 0124 item 3). Op-slot
         and SQE exhaustion stop reaching accept once the table grows; until then they
         keep `after_failed_accept`'s counted back-off.
-- [ ] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
-      `frame_allocate` panics today ("coroutine frame allocation failed"), so an
-      accepted connection's task brings the server down on out of memory. The task
-      promise gives an empty task (`get_return_object_on_allocation_failure`) or throws
-      `out_of_space`; the HTTP accept loop answers 503 and closes, and every other
-      spawn on the request path is checked. Done when a test with a refusing frame
-      allocator gets a 503 on HTTP/1.1 and HTTP/2, and the server keeps serving.
+- [x] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
+      `frame_allocate` throws `out_of_space` (`no_space`) from the coroutine's call; the
+      detached starter's frame is taken without a throw, and `executor::spawn`,
+      `task_scope::spawn` and `start_detached` return false on its refusal. The
+      connection tasks of `http::serve`, `http2::serve` and web_host's `https_server`
+      take the accepted stream by reference and move it in before their first
+      suspension (spawn is eager: `executor_test`'s "spawn and task_scope::spawn run the
+      task to its first suspension before they return" pins it), so a refused frame
+      leaves the stream with the accept loop: HTTP/1.1 answers the busy 503 (plain
+      web_host too), HTTP/2 and TLS close, all counted in `frame_refusals`; a connection
+      a later refusal ends is closed and counted. Tests with `counting_frames`' refusals:
+      `http_failure_test` (503, the next served; a request frame; a lingering
+      rejection's), `http2_adapter_test`, `host_https_reason_test` (plain and TLS),
+      `coro_exception_test`.
+  - [ ] HTTP/2 answers a refused connection frame with a close, not a 503: no stream
+        exists before the connection's frame does (a 503 needs SETTINGS and a HEADERS
+        stream). An awaited handler's refused frame is a 503 (`no_frame`, which predates
+        L3), untested: `stream_run` takes its frame from the default pool only.
+  - [ ] Spawns not converted, where a refused frame still throws through the spawning
+        coroutine into the detached starter's panic: web_host `bulk.hpp`'s sessions
+        (test services), `examples/https/https_app.hpp`'s `serve_one`, the hosts'
+        service spawns at start (mDNS, NTP, DHCP, the log drain: once, not per request).
+  - [ ] Untested: a starter's refusal (`executor::spawn`'s and `task_scope::spawn`'s
+        false, `make_detached`'s null; the default pool cannot be made to refuse in a
+        test), `run_tls`'s catch of a refusal after the handshake, and a refusal of
+        `quiesce`'s frame after it (which still escapes). `frame_refusals` is not in
+        `/stats`.
 - [ ] L4. HTTP bodies and responses beyond one buffer: a buffered or awaited request body
       is gathered into the request's arena up to `max_body` (today head plus body must
       fit the 16 KiB connection buffer, else 413, so `max_body`'s 64 KiB never takes

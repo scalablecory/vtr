@@ -63,6 +63,10 @@ The executor throws nothing of its own (decision 0096 items 6 and 16):
 - An exception that leaves a task given to `spawn` or `run` panics: "exception escaped
   the detached task NAME (TYPE)", NAME being `spawn`'s optional name or `exec::run`. A
   service loop catches its failures itself, counts them and suspends before retrying.
+- `spawn` and `task_scope::spawn` start the task now, to its first suspension, and
+  return `bool`: false when the starter's frame was refused (out of memory, decision
+  0124; the task destroyed unstarted, uncounted). The task's own frame was made by the
+  call that built the task, which throws `out_of_space` on refusal before `spawn` runs.
 - `task_scope`: the first child exception is kept and the scope requests cancellation
   through its token; `join` waits until every child has ended (cancellation is not
   reclamation), then rethrows it. Later ones are counted in `failures_dropped()` and
@@ -134,7 +138,9 @@ and interrupts are separate headers.
 under TSan), benchmark smoke test. Arming never fails: "arming never fails: 5000
 sleeps and deadlines at once all fire on time" (more than the 256 the bounded heap
 held), and "pause_until waits out every period, and cancellation ends it at once".
-"drain waits for a scope's children through the spawned task that owns it".
+"drain waits for a scope's children through the spawned task that owns it"; "spawn and
+task_scope::spawn run the task to its first suspension before they return", the
+eager start `http::serve`'s connection tasks rely on.
 `tests/executor_exception_test.cpp`: a scope whose child throws cancels the sibling on
 its token, joins the one without it, rethrows the first and counts the second; a join
 after a rethrow returns; `when_any` ends on a throw; `exec::when_all` cancels the

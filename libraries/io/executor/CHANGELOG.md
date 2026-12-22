@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `executor::spawn` and `task_scope::spawn` return `bool`: false when the detached
+  starter's frame was refused (decision 0124), the task destroyed unstarted. A test pins
+  that both start the task to its first suspension before returning.
+
 - `exec::when_all(io::cancel_source&, tasks...)` (`vtr/exec/when_all.hpp`): the first
   task to throw requests cancellation on the source; the join waits for every task and
   rethrows that exception. `when_any`'s and `exec::when_all`'s tasks, awaited at once,

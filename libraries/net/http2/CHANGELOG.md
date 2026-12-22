@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a refused coroutine frame fails one connection, not the process (decision
+  0124): `serve()` closes a connection whose task's frame, or a later frame it needs, is
+  refused, counted in `server_stats::frame_refusals`. Added a `serve()` overload taking
+  the connections' frame allocator.
+
 - Changed: a dry `conn_pool` is answered at once, never waited out (decision 0124): a
   connection that finds no pair of buffers, or a request no output buffer, closes
   (`no_buffer`); a request that finds no body buffer is refused with REFUSED_STREAM, and

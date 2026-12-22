@@ -195,6 +195,12 @@ answer dropped when it ends; until then the slot stays held, and a new stream pa
 slots is refused with REFUSED_STREAM (RFC 9113 8.7, counted in `refused_no_slot`). The
 connection ends only after every task has ended, so no task outlives what it borrows.
 
+`serve()`'s connection task takes its frame from the `frames` given (`alloc::default_pool`
+when none). A refused one (decision 0124) closes that connection at once, before its
+SETTINGS, counted in `frame_refusals`, and the loop serves the next; a frame the
+connection needs later being refused ends it the same way. The task takes the accepted
+stream by reference and moves it in before its first suspension (`http::spawner`).
+
 ### Errors
 The handler boundary (decision 0096 item 19) is the server's one catch: a buffered
 handler's call and an awaited handler's `co_await`. A throw there counts in
@@ -285,7 +291,8 @@ Every limit is a template argument or a config value; the defaults:
   refusing at each allocation site of a request (503) and of a response, a handler that
   frees the arena it took: a HEAD answered without content, in a forked child; a throw
   giving `on_failure` an empty head; a pulling handler's trailers after an early take),
-  with request and response trailers sent by a peer driven frame by frame.
+  with request and response trailers sent by a peer driven frame by frame; a connection
+  whose task's frame is refused closed and counted, the next one served.
 - `http2_awaited_test`: the awaited kind (handlers running at once, capped at the
   streams setting, past `read_timeout`, stopped by a reset, a close and the server's
   stop, a reset stream's slot refusing the next), both kinds' failure boundary, and

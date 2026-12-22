@@ -120,5 +120,21 @@
   "filter": "awaited at once take no frames",
   "preset": "linux-clang",
   "why": "when_any passes its entries' elision on (Clang)"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "    --stats_.live_tasks;\n    return false;",
+  "to": "    return false;",
+  "test": "executor_test",
+  "expect": "survives",
+  "why": "defensive: only the default pool refusing the starter's frame reaches it, which no hosted test can make happen"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/scope.hpp",
+  "from": "    child_done(&hook_);\n    return false;",
+  "to": "    return false;",
+  "test": "executor_test",
+  "expect": "survives",
+  "why": "defensive: only the default pool refusing the starter's frame reaches it, which no hosted test can make happen"
  }
 ]

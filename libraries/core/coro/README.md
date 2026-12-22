@@ -33,8 +33,8 @@ Footprint gate: `coro_footprint`
   the starter that ends a chain with no header, and the panic for an exception that
   leaves a detached task.
 - `include/vtr/coro/testing/counting_frames.hpp`: a frame allocator for tests that
-  counts its calls (the frames in use, the most at once, the largest), and whether the
-  build elides awaited frames.
+  counts its calls (the frames in use, the most at once, the largest) and can refuse
+  frames, and whether the build elides awaited frames.
 
 API (decisions 0013, 0040): `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue;
 what destroying it does in each state), `vtr/coro/frame.hpp` (where a frame comes from,
@@ -73,9 +73,14 @@ suspended inside an I/O operation abandons that operation; the operation keeps i
 until terminal completion (see `async-io`). Coroutine lambdas with captures are not used.
 
 ### Errors
-coro throws nothing of its own; it carries what a task's body lets escape (decision 0096
-items 5, 6 and 16):
+coro throws one failure of its own, and carries what a task's body lets escape (decision
+0096 items 5, 6 and 16):
 
+- The call that makes a coroutine throws `out_of_space` (`no_space`) when its frame's
+  allocator refuses (decision 0124); nothing of the coroutine ran, and its by-value
+  arguments are destroyed in the unwinding. A detached starter's refusal is a value
+  instead: `make_detached` returns a null handle and `start_detached` false, the task
+  destroyed unstarted and the hook not called.
 - `co_await` of a `task` rethrows the exception that ended its body, after the body's
   frames have unwound; the task keeps it in its promise (an `exception_ptr`) from the
   end of the body until the await or its destruction. Guarantee: the awaiting frame is
@@ -147,10 +152,14 @@ Example: `examples/coro_example.cpp`.
   large even while it runs something else: an `http` connection's `run` holds its
   handler's frame between requests. Keep buffers out of frames, and check a
   component's frames with `tools/frames/frames.py` (`http`'s `tests/frames.json`).
-- **A frame the pages cannot hold panics.** Frame allocation has no failure path: the
-  default pool refusing (its pages exhausted) or a caller's allocator returning null
-  panics. Protocol limits (connections, request heads) bound how many frames a
-  composition holds.
+- **A refused frame throws from the coroutine's call.** The default pool refusing (its
+  pages exhausted) or a caller's allocator returning null throws `out_of_space`
+  (`no_space`) from the call that makes the coroutine, before its body runs (decision
+  0124); arguments taken by value were already moved into the call, so a caller that must
+  keep an object on refusal passes it by reference and the coroutine moves it first
+  (`http::serve`'s connections). A detached starter's frame is taken without a throw:
+  `start_detached` returns false and destroys the task unstarted. Protocol limits
+  (connections, request heads) bound how many frames a composition holds.
 - **A stateful allocator must outlive its frames**: the frame's trailer holds its
   address, as does a class that keeps it (`held_allocator`).
 - **Held exceptions fill a small pool.** On no-OS, a task that catches a failure and
@@ -170,8 +179,9 @@ Example: `examples/coro_example.cpp`.
 - `tests/coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch
   (every frame unwound, the exception released), a destroyed task releasing its stored
   exception, `when_all` waiting for every child and rethrowing the first, a detached
-  task's exception given to its hook before `on_done`, and the panic naming the task
-  and the type.
+  task's exception given to its hook before `on_done`, the panic naming the task and
+  the type, and a refused frame throwing `out_of_space` before the body runs (through
+  `testing/counting_frames.hpp`'s refusals).
 - `tests/coro_elide_test.cpp`: frames counted through a counting allocator: under an
   optimizing Clang 20 a child awaited at once, a child that throws and `when_all`'s
   children take none of their own, and destroying a caller suspended in an elided child

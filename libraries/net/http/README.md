@@ -244,7 +244,14 @@ buffer releases its budget charge when destroyed. Streaming pieces are borrowed 
 next `read()`.
 
 A pool that has run out refuses the connection or the response at once (503, `no_buffer`),
-and never waits for a buffer to come back (decision 0124).
+and never waits for a buffer to come back (decision 0124). A coroutine frame refused the
+same way fails one connection, not the server: `serve()` answers a connection whose task's
+frame is refused with the busy 503 (from a response buffer, else a bare close), and a
+connection whose later frame is refused (a request's) is closed; both count in
+`frame_refusals`. The connection task takes the accepted stream by reference and moves it
+into its frame before its first suspension, which `spawner` requires (`spawn` runs the task
+now), so a refused frame leaves the stream with the accept loop. `spawn_started` and
+`busy_reply` are the accept loop's pieces web_host's server uses too.
 
 Coroutine frames: every frame of the server's own coroutines (the connection, each
 request, reads, sends, the streaming body reader and response writer) comes from the
@@ -475,7 +482,10 @@ pooling or name resolution (the composition connects the stream).
   buffer its unsent response held, none free, and a forwarded answer: the bare 500
   stands); the native stack and io_uring in `tests/integration/http_failure_test.cpp`, the
   in-tree runtime on QEMU (five connections failing at once within the four-slot exception
-  pool) in `tests/freestanding/http_exceptions.cpp`.
+  pool) in `tests/freestanding/http_exceptions.cpp`. Its last cases refuse frames
+  (decision 0124): a connection's task (the 503, the next connection served), a request's
+  (closed, counted; Clang elides that frame into the connection's, so there it is served),
+  and a lingering rejection's (the 503 written by the accept loop).
 - `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
   server and scripted responses, and each config's `valid()` with its refusal where the
   config is used (the accept loop, a connection, `begin`).
