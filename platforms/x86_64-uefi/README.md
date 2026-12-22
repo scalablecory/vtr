@@ -39,6 +39,8 @@ takes about 11 ms.
 - `../uefi-common/demo/memory_demo.cpp`: the system pages' growth and give-back, and the
   memory provider's regions (`memory_qemu`, `a64_memory_qemu`).
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
+- `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
+  QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).
 - `smoke/boot_smoke.cpp`: the phase 0 do-nothing image.
 
@@ -86,7 +88,8 @@ More than 16 cores (`max_cores`, the toolchain's `VTR_MAX_CORES`; several cores 
 decision 0037's `start_cores`, which starts the MADT's enabled processors; the
 `kvm-x86_64-1core` preset builds with 1, a single-core profile with no allocator atomics
 and no SMP tests), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF
-only), legacy BIOS boot, Secure Boot, an IOMMU, xAPIC (x2APIC is required), a TSC that is
+only), legacy BIOS boot, Secure Boot, an IOMMU, a CPU without the x2APIC or the TSC-deadline timer
+(but for an image that uses `hal/hyperv`'s timers), a TSC that is
 not invariant (a warning is printed and time may drift), power management; of the
 display, mode setting (the firmware's mode is kept) and a framebuffer the page tables
 cannot reach or whose tables would not fit their pool (`unmappable`).
@@ -106,7 +109,8 @@ cannot reach or whose tables would not fit their pool (`unmappable`).
   `display_1280x800_qemu` (q35 VGA at two sizes: OVMF's GOP takes `xres`/`yres`; the
   framebuffer is write-combining and the screendump equals
   `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `display_none_qemu` (no
-  display device: no GOP, no error).
+  display device: no GOP, no error), `no_x2apic_qemu` and `no_tsc_deadline_qemu` (a CPU
+  without either is refused by name), and `hal/hyperv`'s (`hyperv.cmake`).
 - Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
   (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

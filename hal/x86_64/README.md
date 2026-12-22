@@ -26,8 +26,8 @@ image does at boot).
   identity paging with no-execute data and read-only rodata, x2APIC with the TSC-deadline
   timer), `allow_execute`, the main stack and its guard; the TSC clock and calibration
   (`reported_tsc_hz`: CPUID leaf 0x15, else KVM's pvclock parameters, MSR `0x4b564d01`,
-  read once and released; `calibrate_tsc(stall)` times a firmware delay otherwise); the
-  interrupt sink, MSI messages and self-IPIs (`apic_lines`), the idle source; `map_mmio`,
+  read once and released, else Hyper-V's frequency register; `calibrate_tsc(stall)` times
+  a firmware delay otherwise); `kvm_features`; the interrupt sink, MSI messages and self-IPIs (`apic_lines`), the idle source; `map_mmio`,
   `identity_dma`, `uncached_mmio` (whole 2 MiB pages of a range inside a write-back GiB
   are made uncached as they are, so a 256 MiB ECAM window takes one page directory);
   PCI configuration through ports (`port_config_access`: the first 256 bytes, all ones
@@ -47,6 +47,12 @@ image does at boot).
   tests and latency measurement. The stubs call `vtr_isr_route`, a weak alias of the
   dispatch that the macro replaces, so an image without a hook is unchanged; the route
   saves the x87 and SSE state around the hook (FXSAVE64).
+- `include/vtr/x86_64/hypervisor.hpp`: `find_hypervisor_leaves`, the search for a
+  hypervisor's CPUID leaves by signature (QEMU moves KVM's from 0x40000000 to 0x40000100
+  when it also presents Hyper-V's), and the Hyper-V leaves the TSC frequency needs.
+- `include/vtr/x86_64/local_apic.hpp`: booting without the x2APIC or the TSC-deadline
+  timer, for an image with another timer (`hal/hyperv`): `vtr_local_apic_fallback`, a weak
+  function that panics by default, and `setup_local_apic_without_timer`.
 - `include/vtr/x86_64/tsc_math.hpp`: tick and nanosecond conversions, and the tick a
   timer deadline is armed for. The idle source checks, with interrupts off, whether the
   one-shot timer already fired by comparing the TSC with the value it programmed. A soak
@@ -61,7 +67,11 @@ image does at boot).
 - `src/core_setup.hpp`: internal; the per-core GDT, TSS and IDT setup shared by
   `machine.cpp` (the boot core) and `smp.cpp` (the others).
 - `src/isr.cpp`: the interrupt and exception entry stubs, compiled with
-  `-mgeneral-regs-only`.
+  `-mgeneral-regs-only`; `src/isr_dispatch.hpp`: what they do with an interrupt, over the
+  way it is ended.
+- `src/xapic.cpp`, `src/isr_xapic.cpp`, `src/xapic.hpp`: the memory-mapped local APIC, and
+  the interrupt entry and IPIs that work with either APIC; linked only by an image that
+  calls `setup_local_apic_without_timer`.
 - `src/smp.cpp`: `start_cores`: INIT-SIPI-SIPI and the real-mode trampoline to long mode;
   linked only by an image that calls it.
 - `src/entropy.cpp`: RDSEED and RDRAND with the feature probe; also built for the host
@@ -147,15 +157,17 @@ trips between two cores with no timer armed).
 
 ## Not supported
 
-More than 16 cores (`platform::max_cores`), CPU hot-plug, a core stopping, xAPIC
-(x2APIC is required), a TSC that is not invariant (the platform warns; time may drift),
+More than 16 cores (`platform::max_cores`), CPU hot-plug, a core stopping, a CPU without
+the x2APIC or the TSC-deadline timer unless the image has another timer source
+(`local_apic.hpp`; setup panics by name), an xAPIC moved from 0xfee00000, a TSC that is not invariant (the platform warns; time may drift),
 an IOMMU, non-coherent DMA, legacy PIC or IO-APIC routing (the PICs are masked; devices
 use MSI), PCI segments other than 0 (the MCFG's other windows), power management.
 
 ## Verification
 
 - Host tests: `tsc_math_test` (tick and nanosecond conversions and deadline ticks over a
-  day of uptime at several frequencies), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
+  day of uptime at several frequencies), `x86_64_hypervisor_test` (the leaf search on a
+  scripted CPUID, the bounds on a published frequency), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
   through the shared entropy contract), `x86_64_crypto_features_test` (the CPUID bit
   mapping; this host's probe against `__builtin_cpu_supports`, selecting AES-NI).
 - Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
@@ -167,6 +179,9 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
   hook: `interrupt_hook_qemu` and `interrupt_hook_throw_qemu`
   (`tests/freestanding/interrupt_hook.cpp`, the same on every no-OS HAL). `write_some`
   under a serial reader that stops: `hello_web_serial_stall_qemu` (`examples/hello-web`).
+  A missing x2APIC or TSC-deadline timer: `no_x2apic_qemu` and `no_tsc_deadline_qemu` (the
+  panics); the memory-mapped APIC, and the leaves behind Hyper-V's: `hal/hyperv`'s booted
+  tests.
 - The mutation specs are in `tests/mutations.json`, and the one recorded without a
   spec in `tests/README.md`.
 

@@ -102,7 +102,8 @@ def qemu_command_riscv32(image, smp=1, semihosting=True):
     # in machine mode). No network. Semihosting carries the exit status, as on Cortex-M;
     # without it (as on a chip with no debugger) the image must halt instead.
     cmd = [qemu_binary('qemu-system-riscv32'), '-machine', 'virt', '-cpu', HAZARD3_CPU,
-           '-smp', str(smp), '-m', '128', '-bios', 'none', '-display', 'none', '-serial', 'stdio', '-no-reboot']
+           '-smp', str(smp), '-m', '128', '-bios', 'none', '-display', 'none',
+           '-serial', 'stdio', '-no-reboot']
     if semihosting:
         cmd += ['-semihosting-config', 'enable=on,target=native']
     return cmd + ['-kernel', image]
@@ -209,7 +210,8 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
     accel = 'kvm' if cpu.split(',')[0] == 'host' else 'tcg'
     # q35 (PCIe, with an MCFG); 'pc' (i440FX: conventional PCI, no MCFG) tests the ports path.
     cmd = [qemu_binary('qemu-system-x86_64'), '-machine', machine + ',accel=' + accel,
-           '-cpu', cpu, '-smp', str(smp), '-m', str(memory), '-display', 'none', '-serial', 'stdio', '-no-reboot',
+           '-cpu', cpu, '-smp', str(smp), '-m', str(memory), '-display', 'none',
+           '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
            '-drive', 'format=raw,file=' + image + ',if=none,id=esp',
@@ -231,8 +233,8 @@ def qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp=1, queues=1)
     # Semihosting carries the exit status (the platform's finish), as isa-debug-exit does
     # on x86: status 33 for success, 35 for failure.
     cmd = [qemu_binary('qemu-system-aarch64'), '-machine', 'virt,acpi=off,gic-version=2',
-           '-cpu', 'max', '-smp', str(smp), '-m', str(memory), '-display', 'none', '-serial', 'stdio',
-           '-no-reboot', '-semihosting-config', 'enable=on,target=native',
+           '-cpu', 'max', '-smp', str(smp), '-m', str(memory), '-display', 'none',
+           '-serial', 'stdio', '-no-reboot', '-semihosting-config', 'enable=on,target=native',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + AAVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
            '-drive', 'format=raw,file=' + image + ',if=none,id=esp',

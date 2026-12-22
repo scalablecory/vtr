@@ -138,6 +138,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   target_compile_definitions(display_none_demo PRIVATE VTR_DISPLAY_NONE)
   vtr_qemu_test(NAME display_none_qemu IMAGE display_none_demo TIMEOUT 60
     EXPECT "display: none .no Graphics Output Protocol." "display demo ok" ARGS --no-vga)
+  include(${CMAKE_CURRENT_LIST_DIR}/hyperv.cmake)
   # An image without the display links none of it (strict pay-for-use).
   if(VTR_BUILD_TESTS)
     add_test(NAME display_footprint_absent COMMAND ${Python3_EXECUTABLE}

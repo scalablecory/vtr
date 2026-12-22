@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `hyperv_demo` and `hyperv_smp_demo`: `hal/hyperv` booted under QEMU/KVM's `hv-*`
+  properties, with each property or CPU feature it needs missing in turn.
 - `rtc_seconds()`: the firmware's RTC through GetTime in the runtime services, which the
   platform keeps mapped; linked only into an image that calls it.
 - `display()` and `vtr::platform-display` (decision 0108 item 28): the firmware's GOP
