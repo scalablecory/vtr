@@ -35,7 +35,8 @@ API:
 - `vtr/hyperv/netvsc.hpp`: `netvsc`, a network adapter as an `io::packet_device`: `start`,
   `stop`, `receive`, `try_transmit`, `poll`, `link_up`, `stats`; `netvsc_storage`, its
   slots.
-- `vtr/hyperv/error.hpp`: `error`, the domain of what is thrown.
+- `vtr/hyperv/error.hpp`: `error`, the codes of what is thrown;
+  `vtr/hyperv/netvsc_error.hpp`: `netvsc_error`, those of the network adapter.
 
 A core's set-up, in this order (`platforms/x86_64-uefi/demo/hyperv_smp_demo.cpp` has it
 for several cores):
@@ -101,6 +102,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   true.
 - `include/vtr/hyperv/netvsc_message.hpp`, `src/netvsc_message.cpp`: the adapter's
   messages, NVSP and RNDIS: writers, and parsers of the host's.
+- `include/vtr/hyperv/netvsc_error.hpp`: the adapter's error codes, in a domain of their
+  own, so that an image without it does not link their texts.
 - `include/vtr/hyperv/netvsc.hpp`: the adapter; `src/netvsc.cpp`, its start and stop;
   `src/netvsc_data.cpp`, its channel: frames both ways and the host's control messages.
 - `tests/hypervisor_model.hpp`: the scripted hypervisor.
@@ -142,7 +145,10 @@ packet's bytes are copied during `try_send`; a received packet is in the caller'
 pieces of memory `start` takes until `stop` returns them. `stop` waits for frames on their
 way out for `drain_timeout`; closing the channel gets back the rest, after a rescind once
 `rescind_linger` has passed. If the host does not close the channel, `stop` throws, and
-those leases are dropped unreleased, as they are when a running `netvsc` is destroyed. A
+those leases are dropped unreleased, as they are when a running `netvsc` is destroyed.
+After a `start` that was canceled or threw, `stop` returns the memory too, but for a
+receive buffer whose sharing did not succeed: the bus releases that one itself. If the
+channel was not opened, all three pieces are released, and `stop` has nothing to do. A
 received frame is copied, once, to the caller's lease: its header is copied out and
 checked first, so what the host writes to the shared buffer later changes a frame's bytes
 at most, never where they are read from. A pending `receive` can be canceled or destroyed
@@ -170,13 +176,14 @@ and the interrupts.
   once the host has withdrawn the channel; `protocol_failure` (`ring_corrupt`) once it
   wrote what cannot be true, after which only `close` is left; `io_failure` if the host
   could not be signaled, with the packet in the ring.
-- `netvsc`: `start` and `stop` throw what `netvsc.hpp` says at each; after either, `stop`
-  is what is left to call. Once running, what ends the device (a rescind, a corrupt ring,
-  a HALT) is thrown by every `receive` and `try_transmit` until `stop`, as `io_failure`.
-  Values: a full ring or no free slot, a cancellation, and a frame longer than the lease.
-  Its conversion boundaries are where it calls the channel from `poll` and `try_transmit`,
-  which remember a throw for the next call, and the close in `stop`, which goes on to the
-  next piece of memory.
+- `netvsc`: `start` and `stop` throw what `netvsc.hpp` says at each: a `netvsc_error` when
+  the adapter's side of the host is at fault, an `error` from the bus and the channel.
+  After either, `stop` is what is left to call. Once running, what ends the device (a
+  rescind, a corrupt ring, a HALT) is thrown by every `receive` and `try_transmit` until
+  `stop`, as `io_failure`. Values: a full ring or no free slot, a cancellation, and a
+  frame longer than the lease. Its conversion boundaries are where it calls the channel
+  from `poll` and `try_transmit`, which remember a throw for the next call, and the close
+  in `stop`, which goes on to the next piece of memory.
 - Malformed frames and messages, frames beyond the slots and answers to nothing are
   dropped and counted in `netvsc_stats`; the device goes on.
 - Host messages about nothing the bus knows, offers beyond the slots, completions nobody
@@ -243,9 +250,9 @@ allocate nothing.
   checksum and segmentation offloads, accelerated networking (a second, passed-through
   adapter), and changing the MTU or address while running. An 802.1Q tag travels beside
   the frame; a tag of type 0x88a8 stays in it, and what a host makes of that is not known.
-  Three deviations from [MS-RNDIS] wait for the owner (decision 0202): RESET is never
-  sent, no KEEPALIVE is sent (the host's are answered), and a QUERY without input has the
-  offset Hyper-V wants.
+  Four deviations from [MS-RNDIS] wait for the owner (decision 0202): RESET is never sent,
+  no KEEPALIVE is sent (the host's are answered), a QUERY without input has the offset
+  Hyper-V wants, and one bad message is dropped without a HALT or RESET.
 - Memory whose physical address is not its virtual one: what the host reads is listed by
   address, as in every image here.
 - Auto-EOI, polled sources, periodic and lazy timers, timers 1 to 3, the APIC's registers
@@ -262,7 +269,7 @@ What each test covers is in `tests/README.md`; in short:
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
   `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (53 cases),
   `hyperv_vmbus_channel_test` (20 cases).
-- NetVSC there: `hyperv_netvsc_message_test` (7 cases), `hyperv_netvsc_test` (19 cases,
+- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (20 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases).
 - Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`, `hyperv_netvsc_fuzz`.
 - Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`): every part against QEMU's

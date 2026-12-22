@@ -91,20 +91,21 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         RNDIS it needs, 802.1Q tags, an MTU of up to 9000; the contract suite on three
         kinds of simulated host, the fuzz target, and
         `research/protocols/compliance/ms-rndis.md`.
-  - [ ] Three deviations from [MS-RNDIS] wait for the owner (decision 0202, a to c): a
+  - [ ] Four deviations from [MS-RNDIS] wait for the owner (decision 0202, a to d): a
         QUERY's offset of 20, which Hyper-V wants, where the document has 0; no RESET; no
-        KEEPALIVE of our own.
+        KEEPALIVE of our own; and one bad received message is dropped and the device goes
+        on, where the document wants HALT or RESET.
   - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
         machine", below) answers two questions. Does the switch take a driver that offers
         no send buffer? Linux, FreeBSD and Hyper-V's firmware always offer one; if it is
-        needed, two pages that are never used should do (decision 0202). And do real
-        packets pass the two checks that [MS-RNDIS] requires and no other guest makes, the
-        channel of a message (3.1.5) and a PACKET's reserved words (2.2.14)? Refusals are
-        in `stats().receive_malformed`.
-  - [ ] An image with VMBus and no adapter grew by 224 bytes (`hyperv_vmbus_demo`,
-        kvm-x86_64: 64 of `.text`, 160 of `.rodata`): the texts of the four new codes in
-        `hal/hyperv`'s one error domain. A domain for the devices would make it 0, before
-        StorVSC adds more.
+        needed, two pages that are never used should do (decision 0202). And does the host
+        pass the three checks that [MS-RNDIS] asks for and no other guest makes: the
+        channel of a message (3.1.5), and the reserved words of a PACKET (2.2.14) and of
+        the INITIALIZE reply (2.2.9)? Refusals of the first two are in
+        `stats().receive_malformed`; the third ends `start` with `bad_reply`.
+  - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
+        are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
+        against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
   - [ ] Its benchmarks (`hyperv_netvsc_bench`) wait for a quiet window.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
       simulated host. Fuzzed likewise.

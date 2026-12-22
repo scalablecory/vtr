@@ -37,11 +37,11 @@ message of the driver's and can behave as Hyper-V does by the guests' accounts, 
 OpenVMM:
 
 - `hyperv_netvsc_message_test`: the bytes of each message written; the host's parsed from
-  copies of their exact size.
+  copies of their exact size; the description and `errc` of the adapter's errors.
 - `hyperv_netvsc_test`: the packet-device contract suite on three kinds of host; each step
-  of starting refused, answered wrongly, late or never, or canceled; the MTU; stopping,
-  with frames in flight both ways; rescinds; a host that does not let go; a device
-  destroyed while it runs.
+  of starting refused, answered wrongly, late or never, or canceled, and which memory
+  `stop` returns after it; the MTU; stopping, with frames in flight both ways; rescinds; a
+  host that does not let go; a device destroyed while it runs.
 - `hyperv_netvsc_data_test`: frames wherever they lie in memory and however they are
   packed; tags; a link that loses, repeats, reorders and damages; every slot, ring and
   lease run out; keepalives, link changes and HALT; and a host that lies about each
@@ -51,7 +51,7 @@ Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference pag
 `hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at
 any moment) and `hyperv_netvsc_fuzz` (the message parsers, and the driver on a port that
 says anything at any time). On 2026-12-22, two minutes each: 16.5 million, 34.2 million
-and 279 thousand runs, no finding.
+and 199 thousand runs, no finding.
 
 Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
