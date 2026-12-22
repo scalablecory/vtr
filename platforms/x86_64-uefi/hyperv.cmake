@@ -65,6 +65,24 @@ vtr_qemu_test(NAME no_tsc_deadline_qemu IMAGE tick_demo TIMEOUT 60
   ARGS --cpu ${hv_all},-tsc-deadline --expect-status 35
   EXPECT "CPU lacks the TSC-deadline timer")
 
+# VMBus, on QEMU's bus and its one device.
+vtr_uefi_image(NAME hyperv_vmbus_demo SOURCES demo/hyperv_vmbus_demo.cpp
+  DEPS x86_64-uefi hyperv allocators buffer)
+set(vmbus --device vmbus-bridge --device hv-balloon)
+vtr_qemu_test(NAME hyperv_vmbus_qemu IMAGE hyperv_vmbus_demo TIMEOUT 60
+  ARGS --cpu ${hv} ${vmbus}
+  EXPECT "vmbus: version 4.0, dynamic memory offered" "vmbus: 1 pages shared and taken back"
+         "vmbus: 100 pages shared and taken back"
+         "vmbus: dynamic memory 9.9 -> 0, 2.0 -> 1, capabilities -> 7"
+         "vmbus: unloaded: yes" "vmbus demo ok")
+# The host has a SynIC and no VMBus; and a bus with no device on it.
+vtr_qemu_test(NAME hyperv_vmbus_absent_qemu IMAGE hyperv_vmbus_demo TIMEOUT 60
+  ARGS --cpu ${hv} --expect-status 35 --forbid "vmbus demo ok"
+  EXPECT "vmbus refused: VMBus: the host has none")
+vtr_qemu_test(NAME hyperv_vmbus_no_device_qemu IMAGE hyperv_vmbus_demo TIMEOUT 60
+  ARGS --cpu ${hv} --device vmbus-bridge --expect-status 35 --forbid "vmbus demo ok"
+  EXPECT "vmbus: version 4.0, dynamic memory not offered")
+
 if(VTR_MAX_CORES GREATER 1)
   vtr_uefi_image(NAME hyperv_smp_demo SOURCES demo/hyperv_smp_demo.cpp DEPS x86_64-uefi hyperv)
   foreach(boot IN ITEMS "hyperv_smp_qemu|${hv_all}" "hyperv_smp_message_qemu|${hv}"
@@ -76,6 +94,13 @@ if(VTR_MAX_CORES GREATER 1)
       EXPECT "hyperv smp: 4 of 4 cores started" "core 3 is vp 3, 20 of 20 sleeps, 20 of 20 bells"
              "hyperv smp ok")
   endforeach()
+  # A channel on another core than the bus's.
+  vtr_uefi_image(NAME hyperv_vmbus_smp_demo SOURCES demo/hyperv_vmbus_smp_demo.cpp
+    DEPS x86_64-uefi hyperv allocators buffer)
+  vtr_qemu_test(NAME hyperv_vmbus_smp_qemu IMAGE hyperv_vmbus_smp_demo TIMEOUT 60
+    ARGS --cpu ${hv} --smp 2 ${vmbus}
+    EXPECT "vmbus: dynamic memory 9.9 -> 0, 2.0 -> 1, capabilities -> 7"
+           "vmbus smp: the channel on vp 1, [1-9][0-9]* interrupts there" "vmbus smp ok")
 endif()
 
 # An image that does not select hal/hyperv links none of it, nor the memory-mapped APIC.

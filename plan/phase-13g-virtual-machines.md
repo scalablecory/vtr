@@ -62,14 +62,51 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         prints it ("one search for KVM's leaves took"). If it matters, search once a boot.
   - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
         as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
-- [ ] VMBus: version negotiation, channel offers, GPADLs, ring buffers and channel
-      interrupts. Tested against QEMU's `vmbus-bridge` with `hv-balloon` as the channel
-      (QEMU accepts protocol versions only up to 4.0, and only under KVM), and against
-      the simulated host for what QEMU does not exercise, protocol 5.x and 6.0 included
-      (Azure uses 5.x). The host's messages are untrusted input: a fuzz target and
-      seeds.
+- [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs,
+      ring buffers and channel interrupts. Tested against QEMU's `vmbus-bridge` with
+      `hv-balloon` as the channel (QEMU accepts protocol versions only up to 4.0, and only
+      under KVM), and against the simulated host for what QEMU does not exercise, protocol
+      5.x and 6.0 included (Azure uses 5.x). The host's messages are untrusted input: a
+      fuzz target and seeds.
+  - [x] The rings' benchmarks (`hyperv_bench`, "vmbus: ...") have their first numbers in
+        `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
+        Their loops were read as machine code first, and nothing in them is folded away.
+  - [ ] Versions 5.0 to 6.0, rescinds, and hosts that are late or silent have run against
+        the simulated host only, which was written from the same notes as the driver. The
+        first run on the real host ("Hyper-V, on the owner's Windows machine", below)
+        checks them.
+  - [ ] On the real host, remove a device while its channel is open and look at two
+        things. Does the host answer a GPADL_TEARDOWN posted after the rescind (the driver
+        posts none, so this takes a probe)? Does it still write to the rings after the
+        rescind, and for how long (fill them with a pattern and watch it for more than the
+        1 s of `rescind_linger`)? Decision 0201, item 4, rests on Linux's and FreeBSD's
+        word for both.
+  - [ ] The channel carries a packet device (NetVSC, below). Its fit for a `block_device`
+        was checked by reading the contract, and StorVSC shows whether it holds. That too
+        has to keep the buffers of packets in flight at a rescind for `rescind_linger`: no
+        completion for them may come.
 - [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
       against the simulated host (link faults included). The host's packets are fuzzed.
+  - [x] The driver (decision 0202, `hal/hyperv`'s `netvsc.hpp`): NVSP 6.1 to 4.0, the
+        RNDIS it needs, 802.1Q tags, an MTU of up to 9000; the contract suite on three
+        kinds of simulated host, the fuzz target, and
+        `research/protocols/compliance/ms-rndis.md`.
+  - [ ] Four deviations from [MS-RNDIS] wait for the owner (decision 0202, a to d): a
+        QUERY's offset of 20, which Hyper-V wants, where the document has 0; no RESET; no
+        KEEPALIVE of our own; and one bad received message is dropped and the device goes
+        on, where the document wants HALT or RESET.
+  - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
+        machine", below) answers two questions. Does the switch take a driver that offers
+        no send buffer? Linux, FreeBSD and Hyper-V's firmware always offer one; if it is
+        needed, two pages that are never used should do (decision 0202). And does the host
+        pass the three checks that [MS-RNDIS] asks for and no other guest makes: the
+        channel of a message (3.1.5), and the reserved words of a PACKET (2.2.14) and of
+        the INITIALIZE reply (2.2.9)? Refusals of the first two are in
+        `stats().receive_malformed`; the third ends `start` with `bad_reply`.
+  - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
+        are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
+        against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
+  - [ ] Its benchmarks (`hyperv_netvsc_bench`) wait for a quiet window.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
       simulated host. Fuzzed likewise.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with

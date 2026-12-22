@@ -35,6 +35,26 @@ enum class error : std::uint16_t {
   // Refusals of this library's own.
   hypercall_page_refused, // the hypervisor did not enable the page
   bad_message,            // a message type or payload size that cannot be posted
+  // VMBus: what the host did, or did not do.
+  no_vmbus = 0x200,  // nothing listens for a guest's first message
+  no_common_version, // the host refused every version proposed
+  contact_refused,   // the version was accepted, the connection was not
+  bad_version_reply, // accepted, but without the connection the version calls for
+  host_timeout,      // no answer in the time allowed
+  host_unreachable,  // the host has no buffer for a message, however often tried
+  share_refused,     // the host did not take the memory
+  open_refused,      // the host did not open the channel
+  ring_corrupt,      // the host wrote what cannot be true into a ring
+  // VMBus: what the caller asked for.
+  bus_connected, // connect() on a bus in use, or with an answer still outstanding
+  bus_not_connected,
+  offer_gone,        // rescinded, or from an earlier connection
+  channel_in_use,    // the offer or the channel object is already open
+  channel_ended,     // rescinded or closed
+  too_many_shares,   // every gpadl_slot is taken
+  bad_shared_memory, // not whole, aligned pages, too few, or too many
+  packet_too_long,   // for this ring, however empty
+  // A device on a channel has a domain of its own (netvsc_error.hpp).
 };
 
 constexpr const char* describe(error code) noexcept {
@@ -83,6 +103,40 @@ constexpr const char* describe(error code) noexcept {
     return "Hyper-V: the hypercall page was not enabled";
   case error::bad_message:
     return "Hyper-V: a message that cannot be posted";
+  case error::no_vmbus:
+    return "VMBus: the host has none";
+  case error::no_common_version:
+    return "VMBus: the host refused every version proposed";
+  case error::contact_refused:
+    return "VMBus: the host refused the connection";
+  case error::bad_version_reply:
+    return "VMBus: the host's version reply names no connection";
+  case error::host_timeout:
+    return "VMBus: the host did not answer in time";
+  case error::host_unreachable:
+    return "VMBus: the host takes no messages";
+  case error::share_refused:
+    return "VMBus: the host refused the shared memory";
+  case error::open_refused:
+    return "VMBus: the host refused to open the channel";
+  case error::ring_corrupt:
+    return "VMBus: the host corrupted a ring";
+  case error::bus_connected:
+    return "VMBus: already connected, or an earlier attempt was not answered";
+  case error::bus_not_connected:
+    return "VMBus: not connected";
+  case error::offer_gone:
+    return "VMBus: the host withdrew the offer";
+  case error::channel_in_use:
+    return "VMBus: the channel is already open";
+  case error::channel_ended:
+    return "VMBus: the channel is closed";
+  case error::too_many_shares:
+    return "VMBus: no slot left for shared memory";
+  case error::bad_shared_memory:
+    return "VMBus: memory that cannot be shared";
+  case error::packet_too_long:
+    return "VMBus: a packet longer than the ring takes";
   }
   return "Hyper-V: unknown error";
 }
@@ -99,12 +153,33 @@ constexpr errc to_errc(error code) noexcept {
   case error::invalid_hypercall_input:
   case error::invalid_vp_index:
   case error::bad_message:
+  case error::bad_shared_memory:
     return errc::invalid_argument;
   case error::invalid_port_id:
   case error::invalid_connection_id:
+  case error::no_vmbus:
+  case error::offer_gone:
     return errc::not_found;
   case error::invalid_hypercall_code:
+  case error::no_common_version:
     return errc::unsupported;
+  case error::bad_version_reply:
+  case error::ring_corrupt:
+    return errc::protocol_violation;
+  case error::host_timeout:
+    return errc::timed_out;
+  case error::bus_connected:
+    return errc::already_connected;
+  case error::bus_not_connected:
+    return errc::not_connected;
+  case error::channel_in_use:
+    return errc::exists;
+  case error::channel_ended:
+    return errc::closed;
+  case error::too_many_shares:
+    return errc::no_space;
+  case error::packet_too_long:
+    return errc::message_too_long;
   default:
     return errc::io_failure;
   }
