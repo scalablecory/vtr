@@ -122,20 +122,15 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
   };
   const std::string_view status_text(digits, 3), length_text(length, length_size);
   std::size_t room = qpack::encoder::max_line_size(":status", status_text);
-  std::size_t lowered = 0; // octets of the names that need lowercasing
   for (const http::field& f : fields)
-    if (sent(f)) {
+    if (sent(f))
       room += qpack::encoder::max_line_size(f.name, f.value);
-      if (detail::has_upper(f.name))
-        lowered += f.name.size();
-    }
   if (with_length)
     room += qpack::encoder::max_line_size("content-length", length_text);
   // Every buffer the response needs, before the encoder's table changes: a refusal leaves
   // QPACK's state as it was, and only this response fails.
-  detail::byte_queue lines(*memory_), instructions(*memory_), names(*memory_);
+  detail::byte_queue lines(*memory_), instructions(*memory_);
   if (lines.reserve(room) == nullptr || instructions.reserve(room) == nullptr ||
-      (lowered != 0 && names.reserve(lowered) == nullptr) ||
       encoder_out_.reserve(room) == nullptr ||
       s.out.reserve(max_frame_header_size + qpack::encoder::max_prefix_size + room + after) ==
           nullptr) {
@@ -151,18 +146,9 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
     instructions.commit(w.stream);
   };
   line(":status", status_text);
-  for (const http::field& f : fields)
-    if (sent(f)) {
-      std::string_view name = f.name;
-      if (detail::has_upper(name)) { // into the room reserved above: never allocates
-        auto* to = reinterpret_cast<char*>(names.reserve(name.size()));
-        for (std::size_t i = 0; i < name.size(); ++i)
-          to[i] = detail::upper(name[i]) ? static_cast<char>(name[i] - 'A' + 'a') : name[i];
-        names.commit(name.size());
-        name = {to, name.size()};
-      }
-      line(name, f.value);
-    }
+  for (const http::field& f : fields) // the encoder lowercases names (RFC 9114 4.2)
+    if (sent(f))
+      line(f.name, f.value);
   if (with_length)
     line("content-length", length_text);
   std::byte prefix[qpack::encoder::max_prefix_size];
@@ -274,6 +260,11 @@ std::size_t server_connection::pending_output(quic::stream_id stream) const noex
   return s != nullptr ? s->out.size() : 0;
 }
 
+bool server_connection::response_ended(quic::stream_id stream) const noexcept {
+  const stream_record* s = find(stream);
+  return s != nullptr && s->at == stream_record::phase::answered && !s->gone;
+}
+
 void server_connection::release(quic::stream_id stream) noexcept {
   stream_record* s = find(stream);
   if (s == nullptr || !s->claimed)
@@ -299,6 +290,22 @@ void server_connection::abandon(quic::stream_id stream, error_code e) noexcept {
     remove(s);
   else
     stream_error(*s, e);
+}
+
+void server_connection::reset(quic::stream_id stream, error_code e) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr)
+    return;
+  if (!s->claimed) {
+    abandon(stream, e);
+    return;
+  }
+  if (!s->gone && !closed_)
+    (void)quic_->reset_stream(s->id, code(e));
+  s->out.release();
+  s->out_fin = false;
+  s->gone = true;
+  s->at = stream_record::phase::answered;
 }
 
 const http::request_head* server_connection::request_head(quic::stream_id stream) const noexcept {

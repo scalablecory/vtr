@@ -55,15 +55,6 @@ inline bool connection_specific(std::string_view n) noexcept {
          n == "transfer-encoding" || n == "upgrade";
 }
 
-// Whether `n` holds an uppercase letter (an HTTP/1.1 name a response is given, which
-// HTTP/3 sends lowercased).
-inline bool has_upper(std::string_view n) noexcept {
-  for (char c : n)
-    if (upper(c))
-      return true;
-  return false;
-}
-
 // `n` is `lower` (lowercase) in any case.
 inline bool equal_any_case(std::string_view n, std::string_view lower) noexcept {
   if (n.size() != lower.size())

@@ -1,0 +1,274 @@
+// A small HTTP/3 client for tests and twins (hosted only: std::string and std::vector),
+// run as the application of a client quic::connection (quic::driver::run calls it each
+// turn): once the handshake is confirmed it opens its control stream (SETTINGS: no QPACK
+// table, so every response's section is static references and literals) and its QPACK
+// streams, then sends each queued request on a stream of its own, all at once, and reads
+// each response to its stream's end. It closes the connection (code 0) once every request
+// has its answer, when `close_when_done`.
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <vtr/http3/frame.hpp>
+#include <vtr/qpack/decoder.hpp>
+#include <vtr/qpack/encoder.hpp>
+#include <vtr/quic/connection.hpp>
+#include <vtr/quic/varint.hpp>
+
+namespace vtr::http3::testing {
+
+// One request and what came back.
+struct exchange {
+  std::string method = "GET";
+  std::string path = "/";
+  std::string authority = "vtr";
+  std::vector<std::pair<std::string, std::string>> fields; // lowercase names
+  std::string body;
+  // What came back: the status (0 until a HEADERS frame decoded), the response's fields,
+  // its body; `done` at the stream's end or reset (`reset`, `reset_code`).
+  std::uint16_t status = 0;
+  std::vector<std::pair<std::string, std::string>> response_fields;
+  std::string response_body;
+  std::size_t data_frames = 0;
+  bool done = false;
+  bool reset = false;
+  std::uint64_t reset_code = 0;
+  bool malformed = false; // a frame or section the client could not read
+  // The value of a response field, or "" (first match).
+  [[nodiscard]] std::string field(std::string_view name) const {
+    for (const auto& [n, v] : response_fields)
+      if (n == name)
+        return v;
+    return {};
+  }
+};
+
+// The client application (the header comment).
+class client {
+public:
+  std::deque<exchange> requests; // append before or while it runs; read once done
+  bool close_when_done = true;
+
+  [[nodiscard]] bool all_done() const {
+    for (const exchange& x : requests)
+      if (!x.done)
+        return false;
+    return true;
+  }
+  [[nodiscard]] bool closed() const { return closed_; }
+
+  void operator()(quic::connection& c) {
+    quic::event e;
+    while (c.poll_event(e)) {
+      if (e.kind == quic::event_kind::stream_reset || e.kind == quic::event_kind::stop_sending)
+        for (auto& [id, x] : open_)
+          if (id == e.stream && !x->done) {
+            x->done = x->reset = true;
+            x->reset_code = e.code;
+          }
+      if (e.kind == quic::event_kind::closed)
+        closed_ = true;
+    }
+    if (!c.handshake_confirmed() || closed_)
+      return;
+    if (!started_ && !start(c))
+      return;
+    flush(c);
+    for (exchange& x : requests)
+      if (!x.done && !sent(x))
+        send(c, x);
+    read(c);
+    if (close_when_done && all_done() && !requests.empty() && !closed_) {
+      c.close(0);
+      closed_ = true;
+    }
+  }
+
+private:
+  struct outgoing {
+    quic::stream_id id;
+    std::vector<std::byte> bytes;
+    bool fin;
+  };
+
+  static void put_varint(std::vector<std::byte>& out, std::uint64_t v) {
+    const std::size_t n = quic::varint_size(v);
+    const std::size_t at = out.size();
+    out.resize(at + n);
+    quic::put_varint_at(out.data() + at, v, n);
+  }
+  static void put_frame(std::vector<std::byte>& out, std::uint64_t type,
+                        std::span<const std::byte> payload) {
+    put_varint(out, type);
+    put_varint(out, payload.size());
+    out.insert(out.end(), payload.begin(), payload.end());
+  }
+
+  bool start(quic::connection& c) {
+    const auto control = c.open_stream(quic::stream_kind::uni);
+    const auto enc = c.open_stream(quic::stream_kind::uni);
+    const auto dec = c.open_stream(quic::stream_kind::uni);
+    if (!control || !enc || !dec)
+      return false;
+    std::vector<std::byte> s;
+    put_varint(s, stream_type::control);
+    const settings ours{};
+    const std::size_t at = s.size();
+    s.resize(at + settings_frame_size(ours));
+    write_settings(s.data() + at, ours);
+    queue_.push_back({*control, std::move(s), false});
+    std::vector<std::byte> e, d;
+    put_varint(e, stream_type::qpack_encoder);
+    put_varint(d, stream_type::qpack_decoder);
+    queue_.push_back({*enc, std::move(e), false});
+    queue_.push_back({*dec, std::move(d), false});
+    started_ = true;
+    return true;
+  }
+
+  bool sent(const exchange& x) const {
+    for (const auto& [id, p] : open_)
+      if (p == &x)
+        return true;
+    return false;
+  }
+
+  void send(quic::connection& c, exchange& x) {
+    const auto id = c.open_stream(quic::stream_kind::bidi);
+    if (!id)
+      return; // past the server's stream limit: the next turn tries again
+    std::vector<std::pair<std::string_view, std::string_view>> lines = {{":method", x.method},
+                                                                        {":scheme", "https"},
+                                                                        {":authority", x.authority},
+                                                                        {":path", x.path}};
+    for (const auto& [n, v] : x.fields)
+      lines.emplace_back(n, v);
+    std::vector<std::byte> section(qpack::encoder::max_prefix_size), ins;
+    std::vector<std::byte> body;
+    encoder_.begin_section(*id);
+    for (const auto& [n, v] : lines) {
+      const std::size_t room = qpack::encoder::max_line_size(n, v);
+      const std::size_t at = body.size();
+      body.resize(at + room);
+      ins.resize(room);
+      const qpack::written w = encoder_.encode(body.data() + at, ins.data(), n, v);
+      body.resize(at + w.section);
+    }
+    section.resize(encoder_.end_section(section.data()));
+    section.insert(section.end(), body.begin(), body.end());
+    std::vector<std::byte> out;
+    put_frame(out, frame_type::headers, section);
+    if (!x.body.empty())
+      put_frame(out, frame_type::data, std::as_bytes(std::span(x.body.data(), x.body.size())));
+    queue_.push_back({*id, std::move(out), true});
+    open_.emplace_back(*id, &x);
+    flush(c);
+  }
+
+  void flush(quic::connection& c) {
+    for (auto it = queue_.begin(); it != queue_.end();) {
+      const auto w =
+          c.write(it->id, it->bytes,
+                  it->fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
+      if (!w) {
+        ++it;
+        continue;
+      }
+      it->bytes.erase(it->bytes.begin(), it->bytes.begin() + static_cast<std::ptrdiff_t>(*w));
+      if (it->bytes.empty())
+        it = queue_.erase(it);
+      else
+        ++it;
+    }
+  }
+
+  void read(quic::connection& c) {
+    for (auto& [id, x] : open_) {
+      if (x->done)
+        continue;
+      auto& in = input_[id];
+      for (;;) {
+        std::byte buf[4096];
+        bool fin = false;
+        const auto r = c.read(id, buf, fin);
+        if (!r)
+          break;
+        in.insert(in.end(), buf, buf + *r);
+        if (fin) {
+          parse(in, *x);
+          x->done = true;
+          break;
+        }
+        if (*r == 0)
+          break;
+      }
+    }
+    // The server's unidirectional streams are read and dropped (its SETTINGS included).
+    for (quic::stream_id id = 3; id < 3 + 4 * 8; id += 4)
+      for (;;) {
+        std::byte buf[512];
+        bool fin = false;
+        const auto r = c.read(id, buf, fin);
+        if (!r || *r == 0)
+          break;
+      }
+  }
+
+  void parse(const std::vector<std::byte>& in, exchange& x) {
+    frame_reader reader;
+    std::span<const std::byte> rest(in);
+    std::vector<std::byte> payload;
+    std::uint64_t type = 0;
+    while (!rest.empty()) {
+      const frame_piece p = reader.next(rest);
+      rest = rest.subspan(p.used);
+      if (p.what == frame_piece::kind::more) {
+        x.malformed = true;
+        return;
+      }
+      if (p.what == frame_piece::kind::header) {
+        type = p.type;
+        payload.clear();
+      } else {
+        payload.insert(payload.end(), p.bytes.begin(), p.bytes.end());
+      }
+      if (!p.last)
+        continue;
+      if (type == frame_type::headers && x.status == 0) {
+        std::vector<char> bytes(16384);
+        std::vector<qpack::field_line> fields(128);
+        const auto d = decoder_.decode(payload, {bytes, fields, ~std::uint64_t{0}});
+        if (!d || d->blocked) {
+          x.malformed = true;
+          return;
+        }
+        for (std::size_t i = 0; i < d->count; ++i) {
+          const std::string name(fields[i].name), value(fields[i].value);
+          if (name == ":status")
+            x.status = static_cast<std::uint16_t>(std::stoi(value));
+          else
+            x.response_fields.emplace_back(name, value);
+        }
+      } else if (type == frame_type::data) {
+        x.response_body.append(reinterpret_cast<const char*>(payload.data()), payload.size());
+        ++x.data_frames;
+      }
+    }
+  }
+
+  qpack::dynamic_table enc_table_{{}, {}}, dec_table_{{}, {}};
+  qpack::encoder encoder_{enc_table_, {}};
+  qpack::decoder decoder_{dec_table_, {}};
+  std::vector<outgoing> queue_;
+  std::vector<std::pair<quic::stream_id, exchange*>> open_;
+  std::map<quic::stream_id, std::vector<std::byte>> input_; // each response, until its end
+  bool started_ = false;
+  bool closed_ = false;
+};
+
+} // namespace vtr::http3::testing

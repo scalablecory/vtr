@@ -183,12 +183,19 @@ public:
   // Response octets queued on `stream` that QUIC has not taken yet (the steps' back-
   // pressure: a writer waits while it is past its bound). 0 for an unknown stream.
   [[nodiscard]] std::size_t pending_output(quic::stream_id stream) const noexcept;
+  // Whether `stream`'s response is whole (its end queued: a head without content ends it)
+  // and the peer has not reset it.
+  [[nodiscard]] bool response_ended(quic::stream_id stream) const noexcept;
   // The caller is done with the request (its head, body and arena go): a response that
   // has ended goes on leaving; one that has not is reset (H3_REQUEST_CANCELLED).
   void release(quic::stream_id stream) noexcept;
   // Gives up on the request: the stream is reset with H3_REQUEST_CANCELLED (`code`), and
   // the request released.
   void abandon(quic::stream_id stream, error_code code = error_code::request_cancelled) noexcept;
+  // Cuts a claimed request's response short: the stream is reset with `code` and its
+  // queued output dropped, the request kept (head and arena) until release(); further
+  // steps are refused. A request not claimed is abandoned.
+  void reset(quic::stream_id stream, error_code code) noexcept;
 
   // Sends GOAWAY: requests on streams the peer opens afterwards are rejected
   // (H3_REQUEST_REJECTED); those already open are served.

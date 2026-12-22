@@ -79,6 +79,22 @@ TEST_CASE("http3 steps: a declared length goes as content-length, HTTP/1.1's fra
   CHECK_EQ(r.body, std::string("body"));
 }
 
+TEST_CASE("http3 steps: a caller's Content-Length is never sent, with no length declared") {
+  fixture fx;
+  REQUIRE(fx.start());
+  fx.handler = [&](stream_id id) {
+    const vtr::http::field fields[] = {{"Content-Length", "99"}};
+    CHECK(fx.server->respond_head(id, 200, fields));
+    CHECK(fx.server->respond_data(id, text("body"), true));
+    fx.server->release(id);
+  };
+  const stream_id id = fx.get("/");
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  auto r = fx.read_response(id);
+  CHECK(r.fields.count("content-length") == 0);
+  CHECK_EQ(r.body, std::string("body"));
+}
+
 TEST_CASE("http3 steps: a HEAD's head ends the stream and its DATA is dropped") {
   fixture fx;
   REQUIRE(fx.start());
