@@ -6,9 +6,9 @@ Names: target `vtr::hyperv`, include `<vtr/hyperv/...>`, namespace `vtr::hyperv`
 
 A guest's side of Hyper-V's own interface, on x86-64: finding it, hypercalls, reference
 time, the synthetic interrupt controller (SynIC) and synthetic timers. Also what QEMU/KVM
-offers under its `hv-*` properties, where it is tested. Written from Microsoft's Hypervisor
-Top-Level Functional Specification (TLFS); decision 0200 lists what was read. VMBus and
-its devices are not here yet.
+offers under its `hv-*` properties, where it is tested. Written from Microsoft's
+Hypervisor Top-Level Functional Specification (TLFS); decision 0200 lists what was read.
+VMBus and its devices are not here yet.
 
 API:
 - `vtr/hyperv/features.hpp`: `discover()` finds the interface by its signature and gives
@@ -70,9 +70,10 @@ other cores start (making a page executable changes a present mapping) and used 
   register is written.
 - `hypercall_page`: also `io_failure` (`hypercall_page_refused`) when the page does not
   read back enabled.
-- `post_message`: `false` when the host has no buffer (exhaustion: try again after a pause);
-  `invalid_argument` (`bad_message`) for a type or size that cannot be posted, before the
-  call; `io_failure` with the hypervisor's status otherwise. `signal_event`: `io_failure`.
+- `post_message`: `false` when the host has no buffer (exhaustion: try again after a
+  pause); `invalid_argument` (`bad_message`) for a type or size that cannot be posted,
+  before the call; `io_failure` with the hypervisor's status otherwise. `signal_event`:
+  `io_failure`.
 - A malformed message from the host is a value, as the host sends them at will: `take`
   drops it and counts it in `malformed()`.
 
@@ -94,6 +95,8 @@ whole tick. `now()` holds for 292 years of partition time. No coroutines, so no 
   connection on one source stops sending after its first full slot. Seen with
   `hyperv-testdev`.
 - **SINT 1 is the timer's** (`timer_source`) where the hypervisor has no direct timers.
+  `idle_source` empties its slot before each wait: an expiry that finds it full raises no
+  interrupt. KVM hides that, waking the halted core without one.
 
 ## Not supported
 - Arm64 Hyper-V: discovery, hypercalls and register access differ (decision 0200, item 2).
@@ -102,10 +105,10 @@ whole tick. `now()` holds for 292 years of partition time. No coroutines, so no 
   as MSRs, extended and rep hypercalls, and the flush and IPI hypercalls.
 
 ## Verification
-- `hyperv_test` (19 cases): discovery and each privilege, on scripted CPUID leaves;
-  the hypercall page (enabled, locked by firmware, refused); message and event layouts, and
-  every status; the reference time's arithmetic, sequence 0, a change during the read and a
-  page that never settles.
+- `hyperv_test` (19 cases): discovery and each privilege, on scripted CPUID leaves; the
+  hypercall page (enabled, locked by firmware, refused); message and event layouts, and
+  every status; the reference time's arithmetic, sequence 0, a change during the read and
+  a page that never settles.
 - `hyperv_synic_test` (14 cases): the SynIC's start, end and reserved bits; messages, the
   pending flag and end of message; impossible sizes; event flags; timer counts, direct and
   by message.

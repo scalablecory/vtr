@@ -27,18 +27,18 @@ image does at boot).
   timer), `allow_execute`, the main stack and its guard; the TSC clock and calibration
   (`reported_tsc_hz`: CPUID leaf 0x15, else KVM's pvclock parameters, MSR `0x4b564d01`,
   read once and released, else Hyper-V's frequency register; `calibrate_tsc(stall)` times
-  a firmware delay otherwise); `kvm_features`; the interrupt sink, MSI messages and self-IPIs (`apic_lines`), the idle source; `map_mmio`,
-  `identity_dma`, `uncached_mmio` (whole 2 MiB pages of a range inside a write-back GiB
-  are made uncached as they are, so a 256 MiB ECAM window takes one page directory);
-  PCI configuration through ports (`port_config_access`: the first 256 bytes, all ones
-  past them) and through an ECAM window with ports for other buses (`pci_config_access`,
-  which the platform fills from the MCFG); RDSEED/RDRAND
-  (`x86_rng`, `cpu_entropy`); `crypto_features()` (`crypto_features.hpp`: AES-NI, and
-  PCLMULQDQ with SSSE3, from CPUID, for `crypto::cpu_features`; unprivileged, so Linux
-  processes on x86-64 use it too); the COM1 console (`print`, `format`, `serial_console`,
-  and `write_some`, a FIFO's worth when it is empty, for a writer that must not wait).
-  The machine services also satisfy the `machine` concepts (`dma_domain`, `mmio_mapper`,
-  `interrupt_lines`, `console`).
+  a firmware delay otherwise); `kvm_features`; the interrupt sink, MSI messages and
+  self-IPIs (`apic_lines`), the idle source; `map_mmio`, `identity_dma`, `uncached_mmio`
+  (whole 2 MiB pages of a range inside a write-back GiB are made uncached as they are, so
+  a 256 MiB ECAM window takes one page directory); PCI configuration through ports
+  (`port_config_access`: the first 256 bytes, all ones past them) and through an ECAM
+  window with ports for other buses (`pci_config_access`, which the platform fills from
+  the MCFG); RDSEED/RDRAND (`x86_rng`, `cpu_entropy`); `crypto_features()`
+  (`crypto_features.hpp`: AES-NI, and PCLMULQDQ with SSSE3, from CPUID, for
+  `crypto::cpu_features`; unprivileged, so Linux processes on x86-64 use it too); the COM1
+  console (`print`, `format`, `serial_console`, and `write_some`, a FIFO's worth when it
+  is empty, for a writer that must not wait). The machine services also satisfy the
+  `machine` concepts (`dma_domain`, `mmio_mapper`, `interrupt_lines`, `console`).
 - `include/vtr/x86_64/cpu.hpp`: instruction wrappers (port I/O, MSRs, CPUID, `cli`/`sti`).
 - `include/vtr/x86_64/vectors.hpp`: interrupt vectors and the stub frame, shared with
   `src/isr.cpp` (compiled with `-mgeneral-regs-only`, so it includes no libstdc++ header).
@@ -89,23 +89,23 @@ Footprint gate: `m1_footprint_uefi`
 After `setup_cpu` this owns the GDT, IDT and identity page tables, the x2APIC and its
 timer, and the serial port. Page tables come from a fixed pool of 32 in `.bss`; `map_mmio`
 maps a range uncached: a GiB page of its own where nothing is mapped, or uncached 4 KiB
-pages inside memory already mapped write-back (the low GiBs, where OVMF's 32-bit PCI window
-starts), so MMIO does not rely on the firmware's MTRRs. `map_write_combining` (a
-framebuffer) sets PAT entry 4 to write-combining once, splits the range's GiBs into
-2 MiB pages and selects entry 4 on each page of the range; it returns nullptr for an
-empty, wrapping or out-of-reach range or one whose tables would not fit the pool, and
-must run before other cores start (they copy the boot core's PAT). The 4 KiB split of a
-later `map_mmio` inside such a 2 MiB page does not carry the PAT bit: that page becomes
-write-back under the MTRRs (slower, never wrong). `page_write_combining` reports a
-page's type. Exhausting the pool panics. RAM is
-mapped up to `max_mapped_ram` (8 TiB) and no further (the composition gives out no memory
-above it); a map describing RAM up to 2^64 no longer wraps the count of GiBs to map. DMA is
-identity mapped and assumed cache-coherent (`identity_dma`, a `machine::linear_dma_domain`
-over `identity_memory`, decision 0039; true for x86-64 with virtio under QEMU; recorded for
-the hardware phases). MMIO is mapped by `phys_addr`. Interrupt handlers do no work beyond
-acknowledging and marking an `interrupt_source`; the idle source wakes the executor, which
-runs the handoff in task context. An image's interrupt hook (`interrupt_hook.hpp`) runs
-before that, on the interrupted stack with interrupts masked. Nothing allocates.
+pages inside memory already mapped write-back (the low GiBs, where OVMF's 32-bit PCI
+window starts), so MMIO does not rely on the firmware's MTRRs. `map_write_combining` (a
+framebuffer) sets PAT entry 4 to write-combining once, splits the range's GiBs into 2 MiB
+pages and selects entry 4 on each page of the range; it returns nullptr for an empty,
+wrapping or out-of-reach range or one whose tables would not fit the pool, and must run
+before other cores start (they copy the boot core's PAT). The 4 KiB split of a later
+`map_mmio` inside such a 2 MiB page does not carry the PAT bit: that page becomes
+write-back under the MTRRs (slower, never wrong). `page_write_combining` reports a page's
+type. Exhausting the pool panics. RAM is mapped up to `max_mapped_ram` (8 TiB) and no
+further (the composition gives out no memory above it); a map describing RAM up to 2^64 no
+longer wraps the count of GiBs to map. DMA is identity mapped and assumed cache-coherent
+(`identity_dma`, a `machine::linear_dma_domain` over `identity_memory`, decision 0039;
+true for x86-64 with virtio under QEMU; recorded for the hardware phases). MMIO is mapped
+by `phys_addr`. Interrupt handlers do no work beyond acknowledging and marking an
+`interrupt_source`; the idle source wakes the executor, which runs the handoff in task
+context. An image's interrupt hook (`interrupt_hook.hpp`) runs before that, on the
+interrupted stack with interrupts masked. Nothing allocates.
 
 The image runs on `main_stack_bytes` (256 KiB) in `.bss`, with an unmapped 4 KiB guard
 page below it. An overflow faults on the guard, and pushing that fault's frame faults

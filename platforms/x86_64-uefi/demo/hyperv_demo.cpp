@@ -185,10 +185,17 @@ task<void> events(exec::interrupt_source& irq, hyperv::synic& synic,
 constexpr unsigned handoff_line = 3;
 constexpr int handoffs = 10, short_sleeps = 2000;
 
+bool interrupts_enabled() noexcept {
+  std::uint64_t flags = 0;
+  asm volatile("pushfq; popq %0" : "=r"(flags)::"memory");
+  return (flags & (1u << 9)) != 0;
+}
+
 task<void> raiser(exec::executor& ex) {
   for (int i = 0; i < handoffs; ++i) {
     co_await ex.sleep_for(time::milliseconds(10));
     platform::self_interrupt(handoff_line);
+    check(interrupts_enabled(), "sending an interrupt left interrupts off");
   }
 }
 task<void> waiter(exec::interrupt_source& irq, int* got) {
@@ -252,6 +259,17 @@ void guest() {
       idle.wait(until);
   });
   check(broken == nullptr, broken ? broken : "");
+  // Every expiry raises an interrupt. KVM wakes a halted core without one while a timer's
+  // message cannot be delivered, so waking alone does not show it.
+  constexpr std::uint64_t expiries = 10;
+  const std::uint64_t taken = x86_64::interrupts_taken().timer;
+  for (std::uint64_t i = 0; i < expiries; ++i) {
+    const time::instant until = clock.now() + time::milliseconds(1);
+    do // at least once, however late: a deadline in the past expires at once
+      idle.wait(until);
+    while (clock.now() < until);
+  }
+  check(x86_64::interrupts_taken().timer - taken >= expiries, "a timer expired without interrupt");
 
   exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);

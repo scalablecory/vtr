@@ -114,6 +114,7 @@ struct hypervisor {
     std::vector<std::byte> m(256);
     std::memcpy(m.data(), &type, 4);
     m[4] = std::byte{size};
+    m[5] = std::byte{0x8a}; // reserved flags, which KVM has been seen to leave set
     const std::uint64_t origin = 77;
     std::memcpy(m.data() + 8, &origin, 8);
     std::memset(m.data() + 16, std::to_integer<int>(fill), 240);

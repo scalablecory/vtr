@@ -70,11 +70,11 @@ contiguous (a DMA ring, a display's cells) comes from `alloc::pages_provider`. `
 is not synchronized: once other cores run, only the system page heap calls it. Coroutine
 frames given no allocator come from the default pool (decision 0040) over the system
 pages; `default_frames()` reports that pool's counters on the running core (every
-default-pool block, "fallbacks" being those too large for a bucket; the web app's
-`/stats` reports the same pool as `frames.*`). Exhaustion panics. DMA is identity mapped and assumed
-cache-coherent (true for x86-64 with virtio under QEMU; recorded for the hardware phases).
-Exceptions print the vector and registers, then panic: the runtime's `vtr_panic_handler`
-prints the message and `finish(1)` exits QEMU with status 35.
+default-pool block, "fallbacks" being those too large for a bucket; the web app's `/stats`
+reports the same pool as `frames.*`). Exhaustion panics. DMA is identity mapped and
+assumed cache-coherent (true for x86-64 with virtio under QEMU; recorded for the hardware
+phases). Exceptions print the vector and registers, then panic: the runtime's
+`vtr_panic_handler` prints the message and `finish(1)` exits QEMU with status 35.
 
 Once the CPU tables are loaded the image leaves the firmware's stack for its own
 (`main_stack_bytes`, 256 KiB, with a guard page; `hal/x86_64`). The page permissions come
@@ -87,12 +87,12 @@ for ResetSystem.
 More than 16 cores (`max_cores`, the toolchain's `VTR_MAX_CORES`; several cores are
 decision 0037's `start_cores`, which starts the MADT's enabled processors; the
 `kvm-x86_64-1core` preset builds with 1, a single-core profile with no allocator atomics
-and no SMP tests), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF
-only), legacy BIOS boot, Secure Boot, an IOMMU, a CPU without the x2APIC or the TSC-deadline timer
-(but for an image that uses `hal/hyperv`'s timers), a TSC that is
-not invariant (a warning is printed and time may drift), power management; of the
-display, mode setting (the firmware's mode is kept) and a framebuffer the page tables
-cannot reach or whose tables would not fit their pool (`unmappable`).
+and no SMP tests), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF only), legacy
+BIOS boot, Secure Boot, an IOMMU, a CPU without the x2APIC or the TSC-deadline timer (but
+for an image that uses `hal/hyperv`'s timers), a TSC that is not invariant (a warning is
+printed and time may drift), power management; of the display, mode setting (the
+firmware's mode is kept) and a framebuffer the page tables cannot reach or whose tables
+would not fit their pool (`unmappable`).
 
 ## Verification
 
@@ -117,10 +117,11 @@ cannot reach or whose tables would not fit their pool (`unmappable`).
 
 ## Benchmarks
 
-The clock arithmetic's numbers are in `hal/x86_64`'s README. The runtime's memory functions, timed in the guest (`runtime_bench` image, run by
-`runtime_bench_qemu`; the same machine under KVM, 2026-12-08, fastest of 5 rounds), against
-the versions they replaced: rep movsb at every size, `std; rep movsb` backward, and a
-bytewise memcmp. ns per call:
+The clock arithmetic's numbers are in `hal/x86_64`'s README. The runtime's memory
+functions, timed in the guest (`runtime_bench` image, run by `runtime_bench_qemu`; the
+same machine under KVM, 2026-12-08, fastest of 5 rounds), against the versions they
+replaced: rep movsb at every size, `std; rep movsb` backward, and a bytewise memcmp. ns
+per call:
 
 | Size | memcpy | was | memmove backward | was | memcmp (equal) | was |
 |---|---|---|---|---|---|---|

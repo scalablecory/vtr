@@ -1,9 +1,10 @@
 # 0200: The Hyper-V guest: one component, x86-64 first, and where each protocol comes from
 
-- Status: proposed
+- Status: auto-accepted (the enlightenments implemented before the owner could accept it,
+  2026-12-22; VMBus and its devices are still to be built)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: hal/hyperv/ (not built yet), `hal/x86_64/`, `platforms/x86_64-uefi/`
+- Governs: `hal/hyperv/`, `hal/x86_64/`, `platforms/x86_64-uefi/`
 
 ## Context
 
@@ -37,15 +38,15 @@ The groundwork is [the research note](../../research/vm-and-cloud-13g.md), secti
 
 ## Decision
 
-- **1. One component, hal/hyperv.** It holds the enlightenments now and VMBus, NetVSC and
-  StorVSC later, each in headers and objects of its own, so an image links only what it
-  names. It depends on `hal/x86_64` and on portable libraries, never the other way round:
-  `hal/x86_64` does not know Hyper-V's timers or SynIC.
+- **1. One component, `hal/hyperv`.** It holds the enlightenments now and VMBus, NetVSC
+  and StorVSC later, each in headers and objects of its own, so an image links only what
+  it names. It depends on `hal/x86_64` and on portable libraries, never the other way
+  round: `hal/x86_64` does not know Hyper-V's timers or SynIC.
 - **2. x86-64 first.** Arm64 Hyper-V is a known limit until there is a host to run on. It
   differs in three places: discovery (an SMCCC call in place of CPUID), the hypercall
   instruction, and register access (hypercalls in place of MSRs). So everything above
-  those takes its register access as a template parameter, which is also how host tests
-  drive it with a scripted hypervisor.
+  those takes its register access as a template parameter (`partition_access`), which is
+  also how host tests drive it with a scripted hypervisor.
 - **3. Compatibility is decided by the interface signature,** CPUID leaf 0x40000001's
   "Hv#1", never by the vendor string, as the specification asks. What is used is decided
   by the partition's privilege mask (leaf 0x40000003). Each part refuses to start without
@@ -60,10 +61,11 @@ The groundwork is [the research note](../../research/vm-and-cloud-13g.md), secti
   clock are both the partition's reference time. A timer asserts its interrupt directly
   where the hypervisor offers that mode, and otherwise posts a SynIC message.
 - **6. An image that has them boots without the x2APIC and the TSC-deadline timer.**
-  `hal/x86_64` asks a weak function what to do when either is missing; its default panics
-  as before. hal/hyperv defines it, checks that the synthetic timers exist, and lets the
-  boot go on, through the memory-mapped local APIC if there is no x2APIC. An image that
-  does not select Hyper-V gets no code, object or recurring work from this.
+  `hal/x86_64` asks a weak function, `vtr_local_apic_fallback`, what to do when either is
+  missing; its default panics as before. `hal/hyperv` defines it beside its `idle_source`,
+  checks that the synthetic timers exist, and lets the boot go on, through the
+  memory-mapped local APIC if there is no x2APIC. An image that does not select Hyper-V
+  gets no code, object or recurring work from this.
 - **7. The guest OS identity** is the specification's open-source form with OS type 0 and
   vtr's version. Microsoft allocates the types and vtr has none; the hypervisor requires
   only a value other than zero. Asking for an allocation is the owner's to decide.
@@ -71,9 +73,9 @@ The groundwork is [the research note](../../research/vm-and-cloud-13g.md), secti
   before any field is checked, and its length is bounded by the slot, not by its header.
   Every parser of host input gets a fuzz target with its first commit.
 - **9. The simulated host** (for VMBus and its devices) is a test fixture behind the same
-  seam as item 2: the driver posts messages and signals events through a port that is
-  either the hypervisor or a host object in the test. QEMU's VMBus is the independent
-  check, for every message it implements.
+  seam as item 2: the driver posts messages and signals events through a `hypercall_port`
+  that is either the hypervisor or a host object in the test. QEMU's VMBus is the
+  independent check, for every message it implements.
 - **10. No source is copied.** Other projects' code is read for facts (numbers, layouts,
   orders of operations), written down as notes, and the code is written from the notes and
   the specification. The table below names what is read for what. A later batch that reads
@@ -135,3 +137,8 @@ For VMBus and its devices, to be read by the batches that build them: the Linux 
 - The pinned QEMU started on this PC (2026-12-22, KVM nested under Windows' hypervisor, an
   AMD Zen 3 host) with every property the tests need, and with `x2apic` and
   `tsc-deadline` removed.
+- The booted tests (`platforms/x86_64-uefi/hyperv.cmake`) pass there in both timer modes,
+  with either CPU feature or both hidden, and on four cores.
+- The seam's cost to an image without Hyper-V, `hello_web` on kvm-x86_64 against main:
+  115 bytes of symbols, of which 103 are the leaf search and the frequency register (item
+  4), and none the timers, SynIC or memory-mapped APIC.

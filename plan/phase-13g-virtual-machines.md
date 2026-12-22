@@ -25,29 +25,35 @@ owner's Windows machine (the last section) only verifies it. The pinned QEMU
 QEMU has no NetVSC or StorVSC, so those are tested against a simulated VMBus host, the
 way the Raspberry Pi devices QEMU lacks are tested against register models.
 
-- [ ] Decision record: the shape (a new hal/hyperv, x86-64 first, Arm64 Hyper-V a known
-      limit until a host exists) and the sources. Microsoft's Hypervisor Top-Level
-      Functional Specification is public. The record says which of VMBus, NetVSC, RNDIS
-      and StorVSC have a public specification, and how the rest is established. Other
-      projects' drivers are research references, never copied.
-- [ ] Enlightenments on QEMU/KVM:
+- [x] Decision record 0200: the shape (`hal/hyperv`, x86-64 first, Arm64 Hyper-V a known
+      limit until a host exists) and the sources. Of VMBus, NetVSC, RNDIS and StorVSC only
+      RNDIS has a public specification; the record's table says how each of the rest is
+      established. Other projects' drivers are research references, never copied.
+- [x] Enlightenments on QEMU/KVM, in `hal/hyperv` (2026-12-22):
   - CPUID detection that refuses to run without the needed features;
   - the hypercall page;
   - the reference TSC page as a `time::clock`;
   - SynIC (message and event pages, SINT interrupts);
   - synthetic timers as the executor's timer source on Hyper-V.
 
-  Each is tested under `-cpu host,hv-...` and without the property, where it must fail
-  loudly. SynIC's tests use QEMU's `hyperv-testdev`. From `research/vm-and-cloud-13g.md`:
-  - [ ] Hypervisor leaf discovery: `hal/x86_64` reads KVM's leaves only at 0x40000000.
-        Once any `hv-*` property is on, QEMU moves them to 0x40000100, so
-        `kvmclock_tsc_hz` and the MSI extended-destination check silently fall back.
-        Scan the hypervisor leaf range. On Hyper-V, take the TSC frequency from MSR
-        0x40000022 (privilege bit 11). A test runs under `hv-*` properties.
-  - [ ] `setup_local_apic` panics without x2APIC or the TSC-deadline timer, and whether
-        Hyper-V exposes either is unconfirmed. The timer source falls back to the
-        synthetic timers rather than panicking, and a test runs with both features
-        hidden.
+  Each runs under `-cpu host,hv-...` (`hyperv_direct_qemu`, `hyperv_message_qemu`,
+  `hyperv_smp_qemu`, with QEMU's `hyperv-testdev` for SynIC) and is refused by name
+  without its property (`hyperv_absent_qemu`, `hyperv_without_*_qemu`). QEMU always offers
+  hypercalls with any property, so the refusal of a missing hypercall page is a host
+  test's (`hyperv_test`). From `research/vm-and-cloud-13g.md`:
+  - [x] Hypervisor leaf discovery: `hal/x86_64` finds KVM's leaves by signature over the
+        hypervisor range (QEMU moves them to 0x40000100 with any `hv-*` property on), for
+        `kvmclock_tsc_hz` and the MSI extended-destination check, and takes the TSC
+        frequency from MSR 0x40000022 where KVM's clock is absent and privilege bit 11
+        allows it (`hyperv_no_kvm_leaves_qemu`, `hyperv_no_frequencies_qemu`).
+  - [x] Without the x2APIC or the TSC-deadline timer, an image that uses the synthetic
+        timers boots on them, over the memory-mapped APIC if it must
+        (`hyperv_no_apic_features_qemu`, `hyperv_smp_no_apic_features_qemu`, and each
+        feature hidden alone). Any other image panics as before (`no_x2apic_qemu`,
+        `no_tsc_deadline_qemu`). Whether Hyper-V exposes either is for the real host.
+  - [ ] `hyperv_bench`'s first numbers, from a quiet machine.
+  - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
+        as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
 - [ ] VMBus: version negotiation, channel offers, GPADLs, ring buffers and channel
       interrupts. Tested against QEMU's `vmbus-bridge` with `hv-balloon` as the channel
       (QEMU accepts protocol versions only up to 4.0, and only under KVM), and against
