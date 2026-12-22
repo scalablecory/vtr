@@ -239,6 +239,11 @@ machine. The steps are file 08's, "The I/O prototype".
       O(1); the cancel walk can then become `IORING_ASYNC_CANCEL_FD | ALL`. Before
       changing, keep `uring_descriptor_test` green on kernel 6.14 (a linked shutdown
       names its descriptor late there).
+- [ ] Find why `uring_test` panicked with `io_uring_enter failed: errno 9` (EBADF) on
+      the early-return path of a failing assertion (seen once by the host HTTPS
+      worker, 2026-12-21, before its test change). A ring torn down before an object
+      still holding a descriptor or a pending operation is the suspicion; reproduce by
+      making that case's assertion fail, then fix the teardown order or the panic.
 
 ## The contract, before HTTP/3
 

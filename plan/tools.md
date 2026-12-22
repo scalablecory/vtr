@@ -1908,6 +1908,15 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
+- [ ] From the 12g host HTTPS handshake self-review (2026-12-21):
+      - [ ] `tools/kernel_vm.py --kernel VMLINUZ [--cpus N] -- CMD` (and `--ci-kernel`):
+            boot an installed kernel under QEMU/KVM with the host root read-only over
+            9p plus a tmpfs overlay, and run host-built tests as uid 1000 (the worker's
+            scripts were scratch only).
+      - [ ] `tools/repeat.py TEST -n N [--load K]`: a test's failure count over N runs
+            under K busy loops, before/after binaries side by side.
+      - [ ] `check.py build --at REV --out DIR`: build a revision's binaries without
+            touching the worktree (the "before" side of a repeat count).
 - [ ] From the 12g T1 race-child self-review (2026-12-21):
       - [ ] `footprint.py` and `readme_image.py` count symbols that share an address and
             size once (an alias added +91 bytes on paper, 0 of `.text`).
