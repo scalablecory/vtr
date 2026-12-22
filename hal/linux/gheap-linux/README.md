@@ -47,7 +47,7 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
   `fork()` safe with threads are registered in the process's first call here; a child forked
   while another thread is in that call may wait for ever at its own. Allocate once before
   the threads start. A `pthread_atfork` handler registered before that call must not
-  allocate from the heap, and `_Fork()` runs no handlers.
+  allocate from the heap, and the C library's bare fork (with an underscore) runs none.
 - **A forked child keeps the other threads' free memory.** The heaps of the threads it does
   not have stay as they were: their blocks can be freed, and nothing allocates from them.
 - **Idle threads keep memory.** Without `collect()` a thread that stops allocating keeps

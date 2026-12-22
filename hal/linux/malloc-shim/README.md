@@ -60,9 +60,10 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 - Another C library than glibc; a statically linked program.
 - A sanitizer's build: its runtime is the `malloc` there. The tests are not registered.
-- `mallopt`, `mallinfo`, `malloc_stats` and `malloc_info` still speak of the C library's
-  own, unused heap.
-- `_Fork()`, which runs no handlers, in a program with threads.
+- The C library's other calls about its heap (tuning, statistics) still speak of its own,
+  unused one.
+- The C library's bare fork (with an underscore), which runs no handlers, in a program with
+  threads.
 
 ## Verification
 
@@ -72,7 +73,8 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
   allocate.
 - `malloc_shim_programs` preloads it under real programs and compares each with a run
   without it: Python with threads and a fork, a parallel `sort`, `xz` with threads,
-  `perl`, `git log`, `g++` compiling, and tests of this tree.
+  `perl`, `git log`, `g++` compiling, and `coro_test`, `executor_test`,
+  `gheap_system_test`, `http_pipeline_test`, `http_test` and `json_fields_test`.
 - Mutations: `tests/mutations.json`; those of the fork handlers are in `gheap` and
   `gheap-linux`.
 
