@@ -14,6 +14,13 @@ below it, its span trimmed to chunk boundaries, and a chunk returned to its own 
 a randomized heap workload that must coalesce back to one block, over-aligned requests
 refused.
 
+The paging providers (`paging.hpp`): `page_size_set`'s queries; that a plain provider is
+not a `paging_provider`; `mapped_provider` over a span of pages, over one of 2 MiB chunks
+(as a platform's) and over the system pages against both contracts; the page size it says
+it granted; its panics (a map that disagrees with the inner provider, a decommit of part
+of a page). The same contracts run on the real identity maps in
+`platforms/uefi-common/demo/paging_demo.cpp`.
+
 ## allocators_chunk_heap_test
 
 `tests/allocators_chunk_heap_test.cpp` (decision 0113 items 3 and 4), with 64 KiB chunks

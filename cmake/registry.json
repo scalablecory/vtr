@@ -19,7 +19,7 @@
   "hal_backends": ["linux"],
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
-                 "throw-trace", "cxxabi", "allocators", "arena", "async-io", "executor", "sync", "log", "core-cache", "pci", "acpi",
+                 "throw-trace", "cxxabi", "allocators", "arena", "async-io", "executor", "sync", "log", "core-cache", "gheap", "pci", "acpi",
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "uri", "field-coding", "qpack", "http", "http2", "web", "web-json", "ntp",
                  "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
@@ -32,11 +32,11 @@
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1"],
     "hosted": ["allocators-hosted", "log-linux", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
-    "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
+    "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat"]
   },
   "freestanding": {
-    "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "uefi", "x86_64-uefi"]},
+    "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
     "aarch64-kernel": {"platform": "aarch64-kernel", "components": ["aarch64", "aarch64-kernel", "rpi-3b", "rpi-zero-2w"]},
     "arm": {"platform": "mps2-an505", "components": ["cortex_m", "mps2-an505", "rp2350-gpsdo-hat"]},

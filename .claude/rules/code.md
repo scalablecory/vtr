@@ -19,6 +19,12 @@ or protocols (`protocols.md`).
 
 Advice, but for the bullets that name their check.
 
+- An optional member that falls back to an empty type gets an empty type of its own:
+  two `[[no_unique_address]]` members of one empty type must have distinct addresses,
+  so they cost bytes (hello_minimal's set grew 8 bytes reusing `not_metered`). An object
+  only some images use is a function-local static, not an `inline` global, which can
+  take a dynamic initializer even under `constinit` (+43 bytes).
+
 - An overload set pairing a `T&&...` pack with an overload on a specific type constrains
   the pack to exclude that type, with a test proving which one is chosen: unconstrained,
   the pack binds the argument by rvalue reference and wins. The same holds for a
@@ -34,6 +40,9 @@ Advice, but for the bullets that name their check.
 - When inspecting a public intrusive callback list, identify the implementation before
   narrowing an arbitrary node. Inspect its public insertion APIs and preserve the
   dispatch of other valid node types.
+- Memory is chosen by performance and determinism (decision 0205 item 6): the general
+  heap where a size or lifetime is irregular or rare; a pool or arena where it is per
+  request, per packet, per connection or hot. An interrupt handler never allocates.
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.

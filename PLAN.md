@@ -60,8 +60,8 @@ Last updated: 2026-12-21. What changed is in [plan/history.md](plan/history.md).
 | [13b](plan/done/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done (closed 2026-12-14, the owner: its last-line and review conditions are M5's own) |
 | [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (M18; its driver correctness questions moved to 13f) | Host | In progress (added 2026-12-13, the owner): waves A to C, the header splits (storage, drivers, network protocols), five tool batches and `tools/plan.py` landed; its standing tool requests and splits moved to `plan/tools.md` and `plan/upkeep.md` (2026-12-14) |
 | [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M8**) | Host, QEMU | Started: the GPIO, SPI, I²C, I²S and PWM concepts (simulated); partial (no review yet): PCIe enumeration on virt, xHCI on qemu-xhci, and the BCM2837's GPIO, clocks, thermal, revision, framebuffer, BSC I²C, SPI0, AUX SPI and DMA on raspi3b (PCM/I²S, PWM and GPCLK open) |
-| [13g](plan/phase-13g-virtual-machines.md) | Hyper-V and Windows: the enlightenments, VMBus, NetVSC, StorVSC and the `hyperv-x86_64` composition on QEMU/KVM and a simulated host; the Windows toolchain, IOCP, Registered I/O and I/O rings under Wine; then the owner's Windows machine (**M9**) | Host, QEMU, Windows VM | Started (split from 13b, 2026-12-13): one item landed (it moved to 14 with the clouds section, 2026-12-17); the Windows items came from 11c and 15 |
-| [13i](plan/phase-13i-general-heap.md) | A general-purpose heap, available to no-OS code where a heap fits (pools and arenas stay preferred where performance calls for them): per-core heaps, huge pages where the CPU has them, a hardened default, a `pmr` resource, a Linux `malloc` shim for testing, a coalescing native page allocator (**M8**) | Host, QEMU | Not started (added 2026-12-13, the owner) |
+| [13g](plan/phase-13g-virtual-machines.md) | Hyper-V and Windows: the enlightenments, VMBus, NetVSC, StorVSC and the `hyperv-x86_64` composition on QEMU/KVM and a simulated host; the Windows toolchain, IOCP, Registered I/O and I/O rings under Wine; then the owner's Windows machine (**M9**) | Host, QEMU, Windows VM | Started (split from 13b, 2026-12-13): decision 0200 and the enlightenments landed (2026-12-22, from the owner's Windows PC); the Windows items came from 11c and 15 |
+| [13i](plan/phase-13i-general-heap.md) | A general-purpose heap, available to no-OS code where a heap fits (pools and arenas stay preferred where performance calls for them): per-core heaps, huge pages where the CPU has them, a hardened default, a `pmr` resource, a Linux `malloc` shim for testing, a coalescing native page allocator (**M8**) | Host, QEMU | Started (added 2026-12-13, the owner): decision 0205 (proposed), the first page and its footprint gate, and the memory-provider contract's paging additions landed (2026-12-22, from the owner's Windows PC) |
 | [13j](plan/phase-13j-exceptions.md) | vtr designed around C++ exceptions, with RTTI, in every build: an in-tree no-OS unwinder and runtime with type info and `dynamic_cast`, propagation through coroutines, values kept for non-failures and line-rate input, every library converted by layer (**M8**, first; the traces hello-web needs are in 12g) | Host, QEMU | In progress (added 2026-12-13, the owner): the decision, the in-tree runtime and unwinder, coroutine propagation, the error kinds, E1 to E7 and E8's packet devices landed; E8's streams, the traces T4, T5, T7, T8 and T10 (decision 0107) and E9 open; T1, T2, T3, T6 and T9 moved to 12g (2026-12-17) |
 | [13k](plan/phase-13k-hardware-ready.md) | Hardware-ready: every driver, composition and test phase 15 needs that needs no hardware, written against QEMU or models built from the best references, with each model's uncertain points listed for the board (**M8**; its x86-64 item in 15) | Host, QEMU | Started (added 2026-12-13, the owner's definition of the old M6): the quiet-machine benchmark numbers moved here landed (2026-12-16); the board items are not started |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread, Matter, Zigbee (M18) | Host, QEMU | Not started (added 2026-12-11; Matter and Zigbee added 2026-12-13) |
@@ -84,7 +84,7 @@ fails when it is stale. The status sentences above are written by hand; a "Not s
 row over ticked items is marked here.
 
 <!-- generated by tools/plan.py: do not edit by hand -->
-31 phase files open: 450 open, 400 open sub-items, 705 ticked. Each lists its first 3 open items (a ticked one has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.
+31 phase files open: 446 open, 410 open sub-items, 714 ticked. Each lists its first 3 open items (a ticked one has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.
 
 - [11](plan/phase-11-http2-http3.md): 5 open, 17 open sub-items, 39 ticked (the first 3 of 5 below)
   - HTTP/2 with HPACK, flow control, stream limits and prioritization. (3 open sub-items)
@@ -144,14 +144,14 @@ row over ticked items is marked here.
   - SDHOST, the BCM2835's other SD controller (the card is on the Arasan SDHCI...
   - SDMA and ADMA2 in hal/sdhci (PIO only today).
   - SD speed modes above default speed (CMD6 switch, high speed; UHS where a...
-- [13g](plan/phase-13g-virtual-machines.md): 11 open, 2 open sub-items, 0 ticked (the first 3 of 11 below)
-  - Decision record:
-  - Enlightenments on QEMU/KVM: (2 open sub-items)
+- [13g](plan/phase-13g-virtual-machines.md): 9 open, 2 open sub-items, 5 ticked (the first 3 of 10 below)
+  - (ticked) Enlightenments on QEMU/KVM, in hal/hyperv (2026-12-22): (2 open sub-items)
   - VMBus: version negotiation, channel offers, GPADLs, ring buffers and channel...
-- [13i](plan/phase-13i-general-heap.md): 16 open, 0 open sub-items, 0 ticked (the first 3 of 16 below)
-  - Decision record:
+  - NetVSC with RNDIS, as a packet device, passing the packet-device contract...
+- [13i](plan/phase-13i-general-heap.md): 14 open, 10 open sub-items, 4 ticked (the first 3 of 15 below)
   - No-OS wiring:
-  - Memory-provider contract:
+  - (ticked) Memory-provider contract: (2 open sub-items)
+  - Footprint gate first: (2 open sub-items)
 - [13j](plan/phase-13j-exceptions.md): 9 open, 64 open sub-items, 66 ticked (the first 3 of 14 below)
   - (ticked) E3. The DWARF unwinder (CFI parser and row interpreter, .eh_frame_hdr... (2 open sub-items)
   - (ticked) E4. The personality routine, LSDA parser, __cxa_* layer, per-core pool and... (3 open sub-items)

@@ -11,6 +11,26 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the Windows PC's 13g and 13i self-reviews (2026-12-22):
+  - [ ] `check.py gate NAME[,NAME..]` runs lint and `ci.sh deps` once for all the names.
+  - [ ] `ci.sh deps` names the failed unit tests in its summary, and a failed log
+    survives the next run (a concurrent run overwrote the only record of one failure).
+  - [ ] `check.py test --repeat N` for QEMU tests.
+  - [ ] `decisions.py governs --write NNNN`, one record at a time.
+  - [ ] `footprint.py` counts RISC-V's `amo*`, `lr` and `sc`; then
+    `gheap_page_footprint` is registered on qemu-riscv32.
+  - [ ] A short listing of a benchmark's measured loops.
+  - [ ] `gate_binary` excludes `.dtb` files, with a case in
+    `tools/tests/test_check_gate.py`.
+  - [x] `symbolize.py` and `trace_names.py` start `llvm-symbolizer` without
+    `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
+    deps runs), with a test each.
+
+- [ ] From the QPACK batch (2026-12-22): `lock.py run -- tools/bench/collect.py` waits on
+  itself (collect.py takes the lock its parent holds) until the wait runs out. A tool
+  that takes the lock inside `lock.py run` is told so at once, or is admitted as its
+  holder's child.
+
 - [ ] `tools/tests/test_tcp_control.py`'s "successful collector reaps and reports packet
   cap and kernel drops" failed once in `ci.sh deps` under a worker's build load
   (2026-12-22, returncode 1 != 0) and passed five reruns alone: find its timing
@@ -1941,7 +1961,12 @@ spaces). Ticked items stay as the record.
             per revision and preset (six runs rebuilt one base); `mutate.py
             --append-to` takes several mutations sharing one baseline (nine baselines
             ran for one spec). The L4 self-review asked for the same base reuse
-            (`--keep-base DIR`).
+            (`--keep-base DIR`), and the dashboard self-review for several images in
+            one base build.
+      - [ ] From the dashboard self-review (2026-12-22): `mutate.py --touching FILE`
+            lists the entries of every spec that quote FILE, before it is rewritten;
+            `rewrap.py --lines A-B` refills only those lines (a whole-item rewrap made
+            a one-line edit a 160-line reflow).
       - [ ] From the L4 self-review (2026-12-22): `tools/footprint/callees.py SYMBOL`
             lists the callees of a symbol that differ between base and branch (the
             Clang inlining shift showed only by comparing `value<T>`'s sizes by hand);

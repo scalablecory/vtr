@@ -1,0 +1,88 @@
+# hal/hyperv booted under QEMU/KVM's hv-* properties (included by CMakeLists.txt here).
+# QEMU enforces the dependencies between the properties, so a test "without" one drops a
+# property nothing else needs, or a whole set.
+vtr_uefi_image(NAME hyperv_demo SOURCES demo/hyperv_demo.cpp DEPS x86_64-uefi hyperv async-io)
+set(hv host,hv-vpindex,hv-time,hv-synic,hv-stimer)
+set(hv_all ${hv},hv-stimer-direct,hv-frequencies)
+set(no_apic_features -x2apic,-tsc-deadline)
+set(hv_ok "reference page valid" "hyperv: messages ok" "hyperv: events ok"
+  "hyperv: 10 handoffs, 2000 sleeps" "hyperv demo ok")
+
+# Name, CPU, how the timer interrupts, how the local APIC is reached.
+foreach(boot IN ITEMS
+    "hyperv_direct_qemu|${hv_all}|vector|x2APIC"
+    "hyperv_message_qemu|${hv}|message|x2APIC"
+    # Neither the x2APIC nor the TSC-deadline timer: Hyper-V promises a guest neither.
+    "hyperv_no_apic_features_qemu|${hv_all},${no_apic_features}|vector|MMIO"
+    "hyperv_no_apic_features_message_qemu|${hv},${no_apic_features}|message|MMIO"
+    "hyperv_no_x2apic_qemu|${hv_all},-x2apic|vector|MMIO"
+    "hyperv_no_tsc_deadline_qemu|${hv_all},-tsc-deadline|vector|x2APIC")
+  string(REPLACE "|" ";" boot "${boot}")
+  list(GET boot 0 name)
+  list(GET boot 1 cpu)
+  list(GET boot 2 timer)
+  list(GET boot 3 apic)
+  vtr_qemu_test(NAME ${name} IMAGE hyperv_demo TIMEOUT 60
+    ARGS --cpu ${cpu} --device hyperv-testdev
+    EXPECT "timer by ${timer}, local APIC by ${apic}" "KVM leaves found, TSC frequency reported"
+           ${hv_ok})
+endforeach()
+# KVM's own leaves hidden, as on a real Hyper-V: the frequency is Hyper-V's register's, and
+# without the privilege to read it, no hypervisor's.
+vtr_qemu_test(NAME hyperv_no_kvm_leaves_qemu IMAGE hyperv_demo TIMEOUT 60
+  ARGS --cpu ${hv_all},kvm=off --device hyperv-testdev
+  EXPECT "KVM leaves absent, TSC frequency reported" ${hv_ok})
+vtr_qemu_test(NAME hyperv_no_frequencies_qemu IMAGE hyperv_demo TIMEOUT 60
+  ARGS --cpu ${hv},kvm=off --device hyperv-testdev
+  EXPECT "KVM leaves absent, TSC frequency not reported" ${hv_ok})
+
+# Each missing part is refused by name.
+foreach(refusal IN ITEMS
+    "hyperv_absent_qemu|host|not running on Hyper-V"
+    "hyperv_without_time_qemu|host,hv-vpindex|Hyper-V: no partition reference counter"
+    "hyperv_without_vpindex_qemu|host,hv-time|Hyper-V: no virtual processor index"
+    "hyperv_without_synic_qemu|host,hv-vpindex,hv-time|Hyper-V: no synthetic interrupt controller"
+    "hyperv_without_stimer_qemu|host,hv-vpindex,hv-time,hv-synic|Hyper-V: no synthetic timers")
+  string(REPLACE "|" ";" refusal "${refusal}")
+  list(GET refusal 0 name)
+  list(GET refusal 1 cpu)
+  list(GET refusal 2 says)
+  vtr_qemu_test(NAME ${name} IMAGE hyperv_demo TIMEOUT 60
+    ARGS --cpu ${cpu} --expect-status 35 --forbid "hyperv demo ok"
+    EXPECT "hyperv refused: ${says}")
+endforeach()
+# No timer at all: the boot panics, naming the CPU's lack and the hypervisor's.
+vtr_qemu_test(NAME hyperv_no_timer_qemu IMAGE hyperv_demo TIMEOUT 60
+  ARGS --cpu host,${no_apic_features} --expect-status 35
+  EXPECT "vtr: no timer: CPU lacks x2APIC; not running on Hyper-V")
+vtr_qemu_test(NAME hyperv_no_timer_stimer_qemu IMAGE hyperv_demo TIMEOUT 60
+  ARGS --cpu host,hv-vpindex,hv-time,hv-synic,-tsc-deadline --expect-status 35
+  EXPECT "vtr: no timer: CPU lacks the TSC-deadline timer; Hyper-V: no synthetic timers")
+# An image without hal/hyperv panics on either missing feature, whatever the hypervisor has.
+vtr_qemu_test(NAME no_x2apic_qemu IMAGE tick_demo TIMEOUT 60
+  ARGS --cpu ${hv_all},-x2apic --expect-status 35 EXPECT "CPU lacks x2APIC")
+vtr_qemu_test(NAME no_tsc_deadline_qemu IMAGE tick_demo TIMEOUT 60
+  ARGS --cpu ${hv_all},-tsc-deadline --expect-status 35
+  EXPECT "CPU lacks the TSC-deadline timer")
+
+if(VTR_MAX_CORES GREATER 1)
+  vtr_uefi_image(NAME hyperv_smp_demo SOURCES demo/hyperv_smp_demo.cpp DEPS x86_64-uefi hyperv)
+  foreach(boot IN ITEMS "hyperv_smp_qemu|${hv_all}" "hyperv_smp_message_qemu|${hv}"
+      "hyperv_smp_no_apic_features_qemu|${hv_all},${no_apic_features}")
+    string(REPLACE "|" ";" boot "${boot}")
+    list(GET boot 0 name)
+    list(GET boot 1 cpu)
+    vtr_qemu_test(NAME ${name} IMAGE hyperv_smp_demo TIMEOUT 60 ARGS --cpu ${cpu} --smp 4
+      EXPECT "hyperv smp: 4 of 4 cores started" "core 3 is vp 3, 20 of 20 sleeps, 20 of 20 bells"
+             "hyperv smp ok")
+  endforeach()
+endif()
+
+# An image that does not select hal/hyperv links none of it, nor the memory-mapped APIC.
+if(VTR_BUILD_TESTS)
+  add_test(NAME hyperv_footprint_absent COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:tick_demo>
+    --forbid "vtr::hyperv::" --forbid "setup_local_apic_without_timer" --forbid "xapic_enabled")
+  set_tests_properties(hyperv_footprint_absent PROPERTIES
+    LABELS "footprint;build-target:tick_demo")
+endif()

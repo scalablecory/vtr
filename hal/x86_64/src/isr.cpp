@@ -1,11 +1,9 @@
 // Interrupt entry. Compiled with -mgeneral-regs-only: the stubs save only general-purpose
 // registers, so nothing on the interrupt path may touch SSE state. Exceptions are fatal and
 // may call into ordinary code. Clang rejects libstdc++ headers under -mgeneral-regs-only
-// (they declare long double functions), so this file includes nothing beyond cpu.hpp and
-// vectors.hpp, and reaches the interrupt sink through its raw pending word.
-#include <cstdint>
-#include <vtr/x86_64/cpu.hpp>
-#include <vtr/x86_64/vectors.hpp>
+// (they declare long double functions), so this file includes only isr_dispatch.hpp (with
+// cpu.hpp and vectors.hpp), and reaches the interrupt sink through its raw pending word.
+#include "isr_dispatch.hpp"
 
 // 256 stubs, 16 bytes apart. Vectors with a CPU-pushed error code skip the dummy push.
 asm(R"(
@@ -65,40 +63,12 @@ vtr_isr_common:
 
 namespace vtr::x86_64::detail {
 
-[[noreturn]] void fatal_exception(const interrupt_frame& f, std::uint64_t cr2) noexcept;
-
-namespace {
-constexpr std::uint32_t x2apic_eoi = 0x80b;
-inline void eoi() noexcept { cpu::wrmsr(x2apic_eoi, 0); }
-} // namespace
-
-extern "C" void vtr_isr_dispatch(interrupt_frame* f) noexcept {
-  const auto v = f->vector;
-  if (v < 32)
-    fatal_exception(*f, cpu::read_cr2());
-  // This core's counters and sink (an interrupt is taken on the core it targets).
-  core_block* const b = this_core_block();
-  if (v == timer_vector) {
-    ++b->timer_interrupts; // the wakeup from hlt is the point; the loop fires timers
-    eoi();
-    return;
-  }
-  if (v >= msi_vector_base && v < msi_vector_base + msi_lines) {
-    ++b->device_interrupts;
-    if (b->pending_word)
-      __atomic_fetch_or(b->pending_word, std::uint64_t{1} << (v - msi_vector_base),
-                        __ATOMIC_RELEASE);
-    eoi();
-    return;
-  }
-  if (v == spurious_vector)
-    return; // spurious: no EOI
-  eoi();
-}
+extern "C" void vtr_isr_dispatch(interrupt_frame* f) noexcept { dispatch(f, x2apic_eoi{}); }
 
 // What the stubs call: the dispatch above, unless the image defines its own route
-// (interrupt_hook.hpp), which runs the image's hook and then calls the dispatch. A weak
-// alias, so an image without a hook has the same code as with a direct call.
+// (interrupt_hook.hpp), which runs the image's hook and then calls the dispatch, or links
+// isr_xapic.cpp's. A weak alias, so an image with neither has the same code as with a
+// direct call.
 extern "C" [[gnu::weak, gnu::alias("vtr_isr_dispatch")]] void
 vtr_isr_route(interrupt_frame* f) noexcept;
 

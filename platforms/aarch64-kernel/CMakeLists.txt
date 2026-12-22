@@ -56,6 +56,14 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "ethernet: PHY at 23, ID 0x01410cc2 .OUI 0x005043 model 0x0c rev 2., link up 1000 Mb/s full duplex"
     "entropy: rng-seed, 32 bytes")
 
+  # The memory providers' contracts, and the page sizes that map the memory, on each machine.
+  vtr_kernel_image(NAME kernel_paging_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/paging_demo.cpp DEPS aarch64-kernel)
+  foreach(m IN ITEMS raspi3b raspi4b virt zcu102)
+    vtr_qemu_test(NAME kernel_paging_${m}_qemu IMAGE kernel_paging_demo TIMEOUT 60
+      ARGS ${${m}} EXPECT "paging demo ok")
+  endforeach()
+
   # Every core (decision 0037): by the spin table on raspi3b and raspi4b (entered at EL2),
   # by PSCI on virt (HVC) and xlnx-zcu102 (SMC). The shared SMP demo (each core's executor,
   # timer and self-interrupts at once; the doorbell between two cores: an SGI on a GIC, a

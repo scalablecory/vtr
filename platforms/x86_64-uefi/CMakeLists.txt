@@ -88,6 +88,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_uefi_image(NAME memory_demo SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/memory_demo.cpp
     DEPS x86_64-uefi)
   vtr_qemu_test(NAME memory_qemu IMAGE memory_demo TIMEOUT 60 EXPECT "memory demo ok")
+  # The memory providers' contracts on this machine, and the page sizes that map its memory.
+  vtr_uefi_image(NAME paging_demo SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/paging_demo.cpp
+    DEPS x86_64-uefi)
+  vtr_qemu_test(NAME paging_qemu IMAGE paging_demo TIMEOUT 60 EXPECT "paging demo ok")
   vtr_uefi_image(NAME mmio_demo SOURCES demo/mmio_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME mmio_qemu IMAGE mmio_demo TIMEOUT 60 EXPECT "mmio demo ok")
   # PCI configuration through the MCFG's ECAM window (q35), and through the ports alone
@@ -138,6 +142,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   target_compile_definitions(display_none_demo PRIVATE VTR_DISPLAY_NONE)
   vtr_qemu_test(NAME display_none_qemu IMAGE display_none_demo TIMEOUT 60
     EXPECT "display: none .no Graphics Output Protocol." "display demo ok" ARGS --no-vga)
+  include(${CMAKE_CURRENT_LIST_DIR}/hyperv.cmake)
   # An image without the display links none of it (strict pay-for-use).
   if(VTR_BUILD_TESTS)
     add_test(NAME display_footprint_absent COMMAND ${Python3_EXECUTABLE}

@@ -70,7 +70,7 @@ second as a pointer.
 | Strict pay-for-use | enforced where a footprint gate exists, else advice | `footprint.py` gates; `check_release.py` (the named gate exists) |
 | Ownership and lifetime (buffers, cancellation, generations, nothing held across `co_await`, named coroutines) | advice | |
 | Errors: exceptions and RTTI per decision 0096 (on in every build; failures throw `vtr/core/failure.hpp`'s kinds; home `rules/errors.md`) | advice, with E9's lints | `freestanding_link_probe` (throws and catches through the in-tree runtime); `unwind_frames_qemu` |
-| Freestanding: no heap, OS threads, hosted static init | enforced for portable and driver kinds | `freestanding_link_probe` |
+| Freestanding: no hosted allocator, OS threads or hosted static init; the page heap and pools, or the general heap where decision 0205 item 6 puts it | enforced for portable and driver kinds | `freestanding_link_probe` |
 | Single core first | enforced for what the profile builds | `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`) |
 | No hardware dependency outside the cloud-host and physical-hardware phases | advice | |
 | From scratch; third-party dev tools need a decision record | advice | |

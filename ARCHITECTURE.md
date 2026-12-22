@@ -92,9 +92,10 @@ built in every shape: its builds are the table in
   (`libraries/core/unwind`, `libraries/core/cxxabi`); a hosted program the toolchain's.
   A library written before the kinds landed returns its failures as `std::expected`
   until 13j's E9 converts it.
-- No general-purpose heap in a freestanding image. Frames, buffers and tables come from
-  pools and allocators that the composition sizes. A general-purpose heap (`gheap`,
-  planned) is an opt-in library that no profile requires.
+- No general-purpose heap behind the libraries' backs. Frames, buffers and tables come
+  from pools and allocators that the composition chooses. The general heap (`gheap`,
+  being built; decision 0205) is for sizes and lifetimes that are irregular or rare; no
+  profile requires it, and an image that does not use it links none of it.
 - No threads and no preemption. Each core runs one executor cooperatively, and cores
   pass work to each other through explicit rings with doorbells (decisions 0029, 0037).
 - No POSIX layer, no kernel and user split, no processes. In an image, the application

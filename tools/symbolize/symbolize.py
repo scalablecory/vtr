@@ -34,7 +34,18 @@ import subprocess
 import sys
 
 SYMBOLIZER = '/usr/bin/llvm-symbolizer-20'
-FRAME = re.compile(r'#(\d+) 0x([0-9a-fA-F]+)')
+
+
+def offline_env():
+    """The environment for llvm-symbolizer without DEBUGINFOD_URLS: with it (Ubuntu's login
+    profile sets it), the symbolizer sends the binaries' build ids to an outside server
+    and waits for its answers."""
+    env = dict(os.environ)
+    env.pop('DEBUGINFOD_URLS', None)
+    return env
+
+
+FRAME =re.compile(r'#(\d+) 0x([0-9a-fA-F]+)')
 # Marks an awaited frame (a page's or an image's): a coroutine's destroy function, whose
 # start is the address (libraries/net/web/src/error_page.cpp prints it).
 AWAITED = '(awaited)'
@@ -109,7 +120,7 @@ def lookup(elf, addresses):
         return {}
     proc = subprocess.run([SYMBOLIZER, '--obj=' + elf, '--output-style=JSON', '--demangle'],
                           input=''.join('0x%x\n' % a for a in addresses), text=True,
-                          capture_output=True, check=True)
+                          capture_output=True, check=True, env=offline_env())
     out = {}
     for line in proc.stdout.splitlines():
         if not line.strip():

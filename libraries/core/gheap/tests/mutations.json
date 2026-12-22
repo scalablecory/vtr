@@ -1,0 +1,119 @@
+[
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "  static constexpr free_link* take() noexcept { return nullptr; }",
+  "to": "  static constexpr free_link* take() noexcept { return nullptr; }\n  free_link* planted = nullptr;",
+  "test": "gheap_page_footprint",
+  "why": "a single-core page carries a remote list"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "  static constexpr free_link* take() noexcept { return nullptr; }",
+  "to": "  static free_link* take() noexcept {\n    static std::atomic<free_link*> planted;\n    return planted.exchange(nullptr);\n  }",
+  "test": "gheap_page_footprint",
+  "why": "a single-core page has an atomic instruction"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "  friend constexpr bool operator==(heap_id, heap_id) noexcept { return true; }",
+  "to": "  std::uint32_t value = 0;\n  friend constexpr bool operator==(heap_id, heap_id) noexcept = default;",
+  "test": "gheap_page_footprint",
+  "why": "a single-core free checks who owns the block"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "      if (free_link* const remote = remote_.take()) {",
+  "to": "      free_ = remote_.take();\n      if (free_link* const remote = free_) {",
+  "test": "gheap_page_footprint",
+  "why": "a single-core allocation stores what the remote list never holds"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "  struct page_key {};",
+  "to": "  struct page_key {\n    std::uintptr_t planted = 0;\n  };",
+  "test": "gheap_page_footprint",
+  "why": "an unhardened page carries a key"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "    if (owner != self) {",
+  "to": "    if (owner != self && false) {",
+  "test": "gheap_page_test",
+  "filter": "another heap's free is counted when the owner takes it back",
+  "why": "another heap's free goes on the owner's own list"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "    free_ = std::exchange(local_free_, nullptr);",
+  "to": "    (void)std::exchange(local_free_, nullptr);",
+  "test": "gheap_page_test",
+  "filter": "every block is served once a round, on one core",
+  "why": "the owner's frees are lost"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "        free_ = remote;\n        return true;",
+  "to": "        (void)0;",
+  "test": "gheap_page_test",
+  "filter": "every block is served once a round, freed by its owner or another heap",
+  "why": "blocks other heaps freed are lost"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "at = Hardening::decode(key_, at->bits))\n          --used_;",
+  "to": "at = Hardening::decode(key_, at->bits))\n          (void)0;",
+  "test": "gheap_page_test",
+  "filter": "another heap's free is counted when the owner takes it back",
+  "why": "blocks taken back from other heaps still count as out"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "    if (free_ == nullptr && carved_ < capacity_) {",
+  "to": "    if (free_ == nullptr && carved_ <= capacity_) {",
+  "test": "gheap_page_test",
+  "filter": "every block is served once a round, on one core",
+  "why": "a block past the page's last is handed out"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "    return reinterpret_cast<std::uintptr_t>(next) ^ key.bits;\n  }\n  static free_link* decode(page_key key, std::uintptr_t bits) noexcept {\n    return reinterpret_cast<free_link*>(bits ^ key.bits);",
+  "to": "    return reinterpret_cast<std::uintptr_t>(next) ^ (key.bits & 0);\n  }\n  static free_link* decode(page_key key, std::uintptr_t bits) noexcept {\n    return reinterpret_cast<free_link*>(bits ^ (key.bits & 0));",
+  "test": "gheap_page_test",
+  "filter": "a hardened page's links are not the pointers they lead to",
+  "why": "a hardened page's links are plain pointers"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "    explicit constexpr page_key(std::uintptr_t entropy) noexcept : bits(entropy) {}",
+  "to": "    explicit constexpr page_key(std::uintptr_t entropy = 0) noexcept : bits(entropy) {}",
+  "test": "gheap_page_test",
+  "filter": "a hardened page's links are not the pointers they lead to",
+  "why": "a page's key can be forgotten"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "    VTR_ASSERT(block_bytes >= sizeof(free_link) && block_bytes % alignof(free_link) == 0);",
+  "to": "    (void)0;",
+  "test": "gheap_page_test",
+  "filter": "blocks too small or misaligned for a link are refused",
+  "why": "blocks that cannot hold a link are accepted"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "compare_exchange_weak(head, link, std::memory_order_release,",
+  "to": "compare_exchange_weak(head, link, std::memory_order_relaxed,",
+  "test": "gheap_page_test",
+  "filter": "three threads free to a page while its owner allocates",
+  "preset": "linux-tsan",
+  "why": "the owner can read a block before the writes of the thread that freed it"
+ },
+ {
+  "file": "libraries/core/gheap/include/vtr/gheap/page.hpp",
+  "from": "    return head_.exchange(nullptr, std::memory_order_acquire);",
+  "to": "    return head_.exchange(nullptr, std::memory_order_relaxed);",
+  "test": "gheap_page_test",
+  "filter": "three threads free to a page while its owner allocates",
+  "preset": "linux-tsan",
+  "why": "the owner does not see what the freeing threads wrote"
+ }
+]

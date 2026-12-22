@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- KVM's CPUID leaves are found wherever the hypervisor puts them (`hypervisor.hpp`,
+  `kvm_features`): with any of QEMU's `hv-*` properties on they move, and the TSC
+  frequency and the MSI extended destination ids silently fell back. `reported_tsc_hz`
+  also reads Hyper-V's frequency register.
+- `local_apic.hpp`: `vtr_local_apic_fallback`, a weak function called where the CPU lacks
+  the x2APIC or the TSC-deadline timer (the default panics as before), and
+  `setup_local_apic_without_timer` with the memory-mapped APIC, for `hal/hyperv`.
 - `write_some`, `paced_line_unfinished`, `serial_fifo_drain` and `serial_console`'s paced
   members: COM1 written without waiting, a FIFO's worth when it is empty, for the event
   log's paced console; `write` and `print` end a line it left open with a newline first.

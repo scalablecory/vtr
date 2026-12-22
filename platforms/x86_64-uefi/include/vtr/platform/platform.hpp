@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/uefi/gop.hpp>
 #include <vtr/uefi/rtc.hpp>
@@ -85,6 +86,10 @@ inline void disable_interrupts() noexcept { cpu::cli(); }
 inline constexpr std::size_t memory_regions_max = 32;
 using memory_provider = alloc::region_provider<memory_regions_max>;
 memory_provider& memory() noexcept;
+// The page sizes that map memory(), for alloc::mapped_provider. The identity map starts in
+// 1 GiB pages, but mapping a device range inside one breaks it into 2 MiB pages, so 1 GiB
+// is not promised.
+inline constexpr alloc::page_size_set mapped_page_sizes{4096, alloc::huge_page_2m};
 // The running core's default-pool counters (alloc::default_pool::stats()): frames and
 // other blocks allocated, those too large for a bucket (sent to pages: "fallbacks"), in
 // use (allocated less freed on this core: a block freed on another core counts as freed

@@ -1,0 +1,205 @@
+// A scripted Hyper-V, as seen through partition_access and hypercall_port, for host tests.
+//
+// Models (TLFS sections in brackets): the guest OS id and hypercall registers with the lock
+// bit [Hypercall Interface]; the reference counter and reference TSC registers [Timers]; the
+// SynIC registers, posting into a message slot with the pending flag and redelivery at the
+// end of a message, and event flags [Inter-Partition Communication]; one one-shot synthetic
+// timer with auto-enable, direct or by message [Synthetic Timers]. A write the hypervisor
+// would answer with #GP is counted in `faults`, as is a change of a bit it reserves.
+// Does not model: interrupts beyond recording their vectors, periodic or lazy timers,
+// auto-EOI, more than one virtual processor.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <vector>
+#include <vtr/hyperv/access.hpp>
+#include <vtr/hyperv/hypercall.hpp>
+#include <vtr/hyperv/synic.hpp>
+
+namespace model {
+
+using vtr::hyperv::reg;
+
+struct hypervisor {
+  std::map<std::uint32_t, std::uint64_t> registers;
+  std::vector<unsigned> interrupts; // vectors asserted, in order
+  std::vector<std::uint64_t> executable;
+  std::vector<reg> writes; // every register written, in order
+  int faults = 0;
+  bool refuse_hypercall_page = false;
+  std::uint64_t now = 0; // reference time
+
+  // The last hypercall, and the status the next ones return.
+  std::uint64_t control = 0, input = 0, output = 0;
+  std::byte posted[256] = {};
+  std::uint64_t status = 0;
+  int calls = 0;
+
+  // Messages that found their slot full, per source.
+  std::map<unsigned, std::vector<std::vector<std::byte>>> waiting;
+
+  hypervisor() {
+    // Bits the hypervisor reserves, set so that a write that loses them shows.
+    for (const reg r : {reg::message_page, reg::event_page, reg::reference_tsc, reg::hypercall})
+      at(r) = 0xa00;
+    for (unsigned s = 0; s < 16; ++s)
+      source(s) = 1ull << 40 | 1u << 16;
+  }
+
+  std::uint64_t& at(reg r) { return registers[static_cast<std::uint32_t>(r)]; }
+  std::uint64_t& source(unsigned s) {
+    return registers[static_cast<std::uint32_t>(reg::interrupt_source0) + s];
+  }
+
+  std::uint64_t read(reg r) { return r == reg::reference_count ? now : at(r); }
+
+  void write(reg r, std::uint64_t v) {
+    writes.push_back(r);
+    const auto number = static_cast<std::uint32_t>(r);
+    const auto sint0 = static_cast<std::uint32_t>(reg::interrupt_source0);
+    if (number >= sint0 && number < sint0 + 16) {
+      if (((v ^ registers[number]) & ~std::uint64_t{0x700ff}) != 0 ||
+          (!(v & (1u << 16)) && (v & 0xff) < 16))
+        ++faults;
+      registers[number] = v;
+      return;
+    }
+    switch (r) {
+    case reg::vp_index:
+    case reg::reference_count:
+      ++faults; // read-only
+      return;
+    case reg::hypercall:
+      if (at(r) & 2)
+        return; // locked
+      if ((v & 1) && (at(reg::guest_os_id) == 0 || refuse_hypercall_page))
+        v &= ~1ull;
+      reserved(r, v, 0xffc);
+      break;
+    case reg::message_page:
+    case reg::event_page:
+    case reg::reference_tsc:
+      reserved(r, v, 0xffe);
+      break;
+    case reg::end_of_message:
+      at(r) = v;
+      redeliver();
+      return;
+    case reg::timer0_count:
+      at(r) = v;
+      if (v == 0)
+        at(reg::timer0_config) &= ~1ull;
+      else if (at(reg::timer0_config) & (1u << 3))
+        at(reg::timer0_config) |= 1;
+      expire();
+      return;
+    default:
+      break;
+    }
+    at(r) = v;
+  }
+
+  // Lets reference time reach `t`.
+  void advance_to(std::uint64_t t) {
+    now = t;
+    expire();
+  }
+
+  // Posts to `s`'s slot as the host does: into it if free, else marks it and keeps the
+  // message for the guest's end-of-message.
+  void post(unsigned s, std::uint32_t type, std::uint8_t size, std::byte fill) {
+    std::vector<std::byte> m(256);
+    std::memcpy(m.data(), &type, 4);
+    m[4] = std::byte{size};
+    m[5] = std::byte{0x8a}; // reserved flags, which KVM has been seen to leave set
+    const std::uint64_t origin = 77;
+    std::memcpy(m.data() + 8, &origin, 8);
+    std::memset(m.data() + 16, std::to_integer<int>(fill), 240);
+    deliver(s, std::move(m));
+  }
+  void set_event(unsigned s, unsigned flag) {
+    auto* const flags = page(reg::event_page) + s * std::size_t{256};
+    flags[flag / 8] |= std::byte{static_cast<unsigned char>(1u << (flag % 8))};
+    assert_source(s);
+  }
+
+private:
+  void reserved(reg r, std::uint64_t v, std::uint64_t bits) {
+    if ((v ^ at(r)) & bits)
+      ++faults;
+  }
+  std::byte* page(reg r) {
+    const std::uint64_t v = at(r);
+    return (v & 1) ? reinterpret_cast<std::byte*>(v & ~std::uint64_t{0xfff}) : nullptr;
+  }
+  void assert_source(unsigned s) {
+    if (!(source(s) & (1u << 16)))
+      interrupts.push_back(static_cast<unsigned>(source(s) & 0xff));
+  }
+  void deliver(unsigned s, std::vector<std::byte> m) {
+    std::byte* const pages = page(reg::message_page);
+    if (pages == nullptr || !(at(reg::synic_control) & 1))
+      return;
+    std::byte* const slot = pages + s * std::size_t{256};
+    std::uint32_t type = 0;
+    std::memcpy(&type, slot, 4);
+    if (type != 0) {
+      slot[5] |= std::byte{1};
+      waiting[s].push_back(std::move(m));
+      return;
+    }
+    std::memcpy(slot, m.data(), 256);
+    if (!waiting[s].empty())
+      slot[5] |= std::byte{1};
+    assert_source(s);
+  }
+  void redeliver() {
+    for (auto& [s, queue] : waiting)
+      if (!queue.empty()) {
+        auto m = std::move(queue.front());
+        queue.erase(queue.begin());
+        deliver(s, std::move(m));
+      }
+  }
+  void expire() {
+    std::uint64_t& config = at(reg::timer0_config);
+    if (!(config & 1) || now < at(reg::timer0_count))
+      return;
+    config &= ~1ull;
+    if (config & (1u << 12))
+      interrupts.push_back(static_cast<unsigned>((config >> 4) & 0xff));
+    else if (const auto s = static_cast<unsigned>((config >> 16) & 15); s != 0)
+      post(s, vtr::hyperv::timer_expired_message, 24, std::byte{0});
+  }
+};
+
+// partition_access on a model.
+struct access {
+  hypervisor* host;
+  std::uint64_t read(reg r) const noexcept { return host->read(r); }
+  void write(reg r, std::uint64_t v) const noexcept { host->write(r, v); }
+  void make_executable(std::uint64_t address) const noexcept {
+    host->executable.push_back(address);
+  }
+};
+static_assert(vtr::hyperv::partition_access<access>);
+
+// hypercall_port on a model.
+struct port {
+  hypervisor* host;
+  std::uint64_t call(std::uint64_t control, std::uint64_t input, std::uint64_t output) noexcept {
+    ++host->calls;
+    host->control = control;
+    host->input = input;
+    host->output = output;
+    if (!(control & (1u << 16)))
+      std::memcpy(host->posted, reinterpret_cast<const void*>(input), sizeof host->posted);
+    return host->status;
+  }
+};
+static_assert(vtr::hyperv::hypercall_port<port>);
+
+} // namespace model
