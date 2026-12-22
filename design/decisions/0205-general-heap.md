@@ -172,14 +172,32 @@ Three records written after or beside that research bind the design:
   block whose link leads into its own segment is a double free, and a block handed out
   without its mark was written to since its free. That mark is item 4's canary. There is
   none after a live block: an overflow into a live neighbour is not found, since a trailer
-  would push every power-of-two request into the next class. The keys come from SplitMix64
-  over the seed and the heap's address; they find mistakes and are no cipher: a free
-  block's two words give its page's key, and one key the heap's later ones. What still
-  shows them is a read of a block after its free, and a new block's bytes its caller never
-  wrote, where a retired page or a cached run left the words of the blocks it held:
-  clearing those would cost a write of the whole run. `hardened` also records every
+  would push every power-of-two request into the next class. `hardened` also records every
   segment in the map, which is what refuses a foreign pointer before its header is read;
   `no_hardening` records only large blocks.
+  - A page's key is SipHash-2-4, under a 128-bit seed from the host's entropy, of its
+    heap's number in the store and of how many keys that heap drew before. No pair comes
+    twice in a store: a heap's address would, since a new heap often stands where the last
+    one stood. `random` has the function and its key type, and needs only `core`.
+  - A free block's two words still give its own page's key, and no other's. What shows them
+    is a read of a block after its free, and a new block's bytes its caller never wrote,
+    where a retired page or a cached run left the words of the blocks it held: clearing
+    those would cost a write of the whole run.
+  - One private function, `run_given`, turns a caller's small block into its page run, and
+    every way to give a block up goes through it, so that none lacks a check:
+
+    | Entry point | Not ours | Inside a block | Free already | Never handed out | Size |
+    |---|---|---|---|---|---|
+    | `deallocate(p)`, `reallocate` | yes | yes | yes | own heap's | - |
+    | `deallocate(p, bytes, align)` | yes | yes | yes | own heap's | yes |
+    | `deallocate_unowned`, both forms | yes | yes | yes | no | the form with one |
+    | `usable_size`, both forms | yes | yes | no | no | - |
+    | any, of a large block | yes | yes | yes | yes | that it is large |
+
+    Another heap's block is not checked for "never handed out": that count is its owner's
+    and may move meanwhile. `usable_size` looks at the address alone and answers for a free
+    block. Whoever gives a block up has it to itself, but a size may be asked by one thread
+    while another writes to the block, and reading its mark then would be a data race.
 - **18. Large blocks have no header.** Only a large block starts a segment, so a free tells
   it by its address, and the map holds its size and alignment. They belong to the store,
   not to a heap: any thread frees one directly. The map is open addressing, read without

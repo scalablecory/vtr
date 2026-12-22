@@ -13,6 +13,7 @@
 #include <vtr/core/panic.hpp>
 #include <vtr/gheap/system_heap.hpp>
 #include <vtr/platform/platform.hpp>
+#include <vtr/random/entropy.hpp>
 
 using namespace vtr;
 
@@ -29,10 +30,11 @@ struct demo_system {
     return mapped;
   }
   static policy::hardening::seed keys() noexcept {
-    std::uint64_t bits = 0;
-    if (!platform::entropy{}.fill(std::as_writable_bytes(std::span(&bits, 1))))
+    platform::entropy machine;
+    policy::hardening::seed drawn(0, 0);
+    if (!random::make_key(machine, drawn))
       vtr::panic("gheap demo: no entropy");
-    return policy::hardening::seed(bits);
+    return drawn;
   }
 };
 using heap = gheap::system_heap<demo_system>;

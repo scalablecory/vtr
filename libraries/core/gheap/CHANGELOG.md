@@ -11,6 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   their own, `reallocate`, frees without a size, bounded `collect()`, a panic for each
   misuse the hardened policy finds; held to hand-written size by `gheap_heap_footprint`.
 - `system_heap`: a heap a thread, taken over after its exit, or a heap a CPU.
-- Known hazards (README): Not every misuse is found; A free block's bytes give its heap's
-  keys away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory
+- Page keys are SipHash-2-4 under a 128-bit seed (`random::key`), and every way to give up a
+  block makes the same checks; a free with the size looks its page up once.
+- Known hazards (README): Not every misuse is found; A free block's bytes give its page's
+  key away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory
   target breaks huge pages.

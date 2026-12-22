@@ -93,9 +93,9 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         store: the footprint gate's reference takes the same form as the code.
   - [x] The heap's own numbers, from `gheap_linux_bench` on a quiet machine: 8.5 ns for 64
         bytes and their free, 18.3 for 4 KiB, 68.0 for 100 KiB.
-  - [ ] With `hardened`, a free with the size takes longer than one without: 12.3 ns
-        against 8.5 for 64 bytes. `check_class` finds the block's run, map lookup
-        included, and `free_block` finds it again.
+  - [x] With `hardened`, a free with the size looks its run up once (`run_given`, 0205 item
+        17): an allocation and its free of 64 bytes take 206 instructions with the size and
+        201 without (`tools/perf/insn.py`, linux-clang), not 314 and 201.
 - [x] Remote frees (decision 3), with the bounded model checker on the protocol and
       TSan. The checker (`vtr/testing/model.hpp`) tries every interleaving of up to 3
       preemptions in `gheap_model_test`; it sees atomics only, so races on plain data are
@@ -146,9 +146,11 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         is not found, only one into a free block.
   - [ ] A page's key can be read out of a new block its caller never wrote, where the
         memory held smaller blocks before (508 of 512 such links, in new 8 KiB blocks over
-        a retired page of 64-byte ones), and SplitMix64 gives the heap's later keys from
-        one. Drawing keys with SipHash (`random`) from a 128-bit seed would keep a leaked
-        key to its own page; it changes `keys()` and costs one hash a page taken.
+        a retired page of 64-byte ones).
+  - [x] A leaked key is its own page's alone: keys are SipHash-2-4, from a 128-bit seed, of
+        the heap's number in its store and the key's in its heap.
+  - [x] Every way to give up a block makes the same checks, in one function; `usable_size`
+        answers for a free block (0205 item 17 has the table and why).
 - [ ] Differential fuzz target against a model of live ranges, with a seed corpus, and
       every failure point of the fault-injecting provider.
 - [ ] Benchmarks: `gheap_bench` against glibc, mimalloc and tcmalloc on a quiet machine

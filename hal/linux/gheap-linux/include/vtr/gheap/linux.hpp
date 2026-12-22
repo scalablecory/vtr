@@ -13,13 +13,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <sched.h>
-#include <span>
 #include <time.h>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/paging.hpp>
 #include <vtr/allocators_hosted/mmap_provider.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/gheap/system_heap.hpp>
+#include <vtr/random/entropy.hpp>
 #include <vtr/random/getrandom.hpp>
 
 namespace vtr::gheap {
@@ -52,10 +52,11 @@ struct linux_heap_system {
   }
   // From getrandom(2). Panics when the kernel gives none.
   static hardened::seed keys() noexcept {
-    std::uint64_t bits = 0;
-    if (!random::getrandom_source{}.fill(std::as_writable_bytes(std::span(&bits, 1))))
+    random::getrandom_source kernel;
+    hardened::seed drawn(0, 0);
+    if (!random::make_key(kernel, drawn))
       vtr::panic("general_heap: no entropy");
-    return hardened::seed(bits);
+    return drawn;
   }
 };
 

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-gheap VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME gheap KIND portable HEADER_ONLY DEPS core allocators)
+vtr_library(NAME gheap KIND portable HEADER_ONLY DEPS core allocators random)
 vtr_test(NAME gheap_page_test SOURCES tests/gheap_page_test.cpp DEPS gheap)
 vtr_test(NAME gheap_heap_test SOURCES tests/gheap_heap_test.cpp DEPS gheap)
 vtr_test(NAME gheap_store_test SOURCES tests/gheap_store_test.cpp DEPS gheap)

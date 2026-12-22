@@ -98,7 +98,7 @@ struct test_clock {
 template <class Policy>
 constexpr typename Policy::hardening::seed test_seed() {
   if constexpr (Policy::hardening::checks)
-    return typename Policy::hardening::seed(0x6b8b4567327b23c6u);
+    return typename Policy::hardening::seed(0x6b8b4567327b23c6u, 0x643c986966334873u);
   else
     return {};
 }

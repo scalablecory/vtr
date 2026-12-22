@@ -183,6 +183,8 @@ TEST_CASE("gheap linux: threads that come and go share it") {
 }
 
 TEST_CASE("gheap linux: each process draws other keys") {
-  CHECK(linux_heap_system<alloc::mmap_provider>::keys().bits !=
-        linux_heap_system<alloc::mmap_provider>::keys().bits);
+  const hardened::seed one = linux_heap_system<alloc::mmap_provider>::keys();
+  const hardened::seed other = linux_heap_system<alloc::mmap_provider>::keys();
+  CHECK(one.k0 != other.k0);
+  CHECK(one.k1 != other.k1);
 }

@@ -120,7 +120,7 @@ auto heap<Store>::take_run(std::size_t cls) noexcept -> slot* {
     from->first_page[i] = static_cast<std::uint8_t>(first);
   return ::new (static_cast<void*>(&from->slots[first]))
       slot{.page = {static_cast<std::uint32_t>(classes::block_bytes(cls)),
-                    classes::run_capacity(cls), keys_.next()},
+                    classes::run_capacity(cls), keys_.next(store_->keys())},
            .size_class = static_cast<std::uint8_t>(cls),
            .run = static_cast<std::uint8_t>(pages)};
 }
@@ -201,12 +201,7 @@ void* heap<Store>::reallocate(void* block, std::size_t bytes, std::size_t align)
         reinterpret_cast<std::uintptr_t>(block) % alloc::resolve_alignment(bytes, align) == 0)
       return block;
   } else {
-    const slot& run = run_of(*store_, block);
-    if constexpr (hardening::checks) {
-      check_live(run, block);
-      if (segment_type::of(block)->owner == heap_id<sync>::of(this))
-        check_handed_out(run, block);
-    }
+    const slot& run = run_given(*store_, block, heap_id<sync>::of(this));
     have = run.page.block_bytes();
     if (classes::serves(bytes, align) && classes::class_of(bytes, align) == run.size_class)
       return block;
@@ -241,29 +236,38 @@ auto heap<Store>::run_of(const Store& store, const void* block) noexcept -> slot
 }
 
 template <class Store>
-void heap<Store>::check_live(const slot& run, const void* block) noexcept {
-  const void* next = nullptr;
-  if (!run.page.looks_free(block, next)) [[likely]]
-    return;
-  // Chance alone makes a block of the caller's look free once in 2^32 on a 32-bit target; that
-  // its link also leads to a block of the same segment, or nowhere, it does not.
-  if (next != nullptr && segment_type::of(next) != segment_type::of(block))
-    return;
-  vtr::panic("gheap: double free");
+VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::run_given(const Store& store, const void* block,
+                                                          heap_id<sync> self) noexcept -> slot& {
+  slot& run = run_of(store, block);
+  if constexpr (hardening::checks) {
+    segment_type* const in = segment_type::of(block);
+    // Chance alone makes a block of the caller's look free once in 2^32 on a 32-bit target;
+    // that its link also leads to a block of the same segment, or nowhere, it does not.
+    const void* next = nullptr;
+    if (run.page.looks_free(block, next) && (next == nullptr || segment_type::of(next) == in))
+        [[unlikely]]
+      vtr::panic("gheap: double free");
+    if (in->owner == self) {
+      const auto offset = static_cast<const std::byte*>(block) - in->blocks_of(run);
+      if (!run.page.ever_used(static_cast<std::size_t>(offset))) [[unlikely]]
+        vtr::panic("gheap: a block never handed out");
+    }
+  }
+  return run;
 }
-
 template <class Store>
-void heap<Store>::check_handed_out(const slot& run, const void* block) noexcept {
-  const std::byte* const blocks = segment_type::of(block)->blocks_of(run);
-  if (!run.page.ever_used(static_cast<std::size_t>(static_cast<const std::byte*>(block) - blocks)))
-      [[unlikely]]
-    vtr::panic("gheap: a block never handed out");
-}
-
-template <class Store>
-void heap<Store>::check_class(const Store& store, const void* block, std::size_t cls) noexcept {
-  if (segment_type::of(block) == block || run_of(store, block).size_class != cls) [[unlikely]]
+VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::run_given(const Store& store, const void* block,
+                                                          heap_id<sync> self,
+                                                          std::size_t cls) noexcept -> slot& {
+  if constexpr (hardening::checks) {
+    if (segment_type::of(block) != block) [[likely]] {
+      slot& run = run_given(store, block, self);
+      if (run.size_class == cls) [[likely]]
+        return run;
+    }
     vtr::panic("gheap: freed with another size than allocated");
+  }
+  return run_given(store, block, self);
 }
 
 template <class Store>
@@ -272,11 +276,9 @@ void heap<Store>::deallocate_unowned(Store& store, void* block) noexcept
 {
   if (segment_type::of(block) == block)
     return store.deallocate_large(block);
-  slot& run = run_of(store, block);
-  if constexpr (hardening::checks)
-    check_live(run, block);
-  free_link* const alone = run.page.link_remote(block, nullptr);
-  run.page.push_remote(alone, alone);
+  block_page<sync, hardening>& page = run_given(store, block, {}).page;
+  free_link* const alone = page.link_remote(block, nullptr);
+  page.push_remote(alone, alone);
 }
 template <class Store>
 void heap<Store>::deallocate_unowned(Store& store, void* block, std::size_t bytes,
@@ -285,21 +287,26 @@ void heap<Store>::deallocate_unowned(Store& store, void* block, std::size_t byte
 {
   if (!classes::serves(bytes, align))
     return store.deallocate_large(block);
-  if constexpr (hardening::checks)
-    check_class(store, block, classes::class_of(bytes, align));
-  deallocate_unowned(store, block);
+  block_page<sync, hardening>& page =
+      run_given(store, block, {}, classes::class_of(bytes, align)).page;
+  free_link* const alone = page.link_remote(block, nullptr);
+  page.push_remote(alone, alone);
 }
 
 template <class Store>
 void heap<Store>::free_block(void* block) noexcept {
-  slot& run = run_of(*store_, block);
-  if constexpr (hardening::checks)
-    check_live(run, block);
+  free_into(run_given(*store_, block, heap_id<sync>::of(this)), block);
+}
+template <class Store>
+void heap<Store>::free_sized(void* block, std::size_t cls) noexcept {
+  free_into(run_given(*store_, block, heap_id<sync>::of(this), cls), block);
+}
+
+template <class Store>
+VTR_ALLOC_FORCE_INLINE inline void heap<Store>::free_into(slot& run, void* block) noexcept {
   if constexpr (concurrent)
     if (segment_type::of(block)->owner != heap_id<sync>::of(this)) [[unlikely]]
       return free_remote(run, block);
-  if constexpr (hardening::checks)
-    check_handed_out(run, block);
   run.page.deallocate_own(block);
   if (run.full || run.page.used() == 0) [[unlikely]]
     after_free(run);

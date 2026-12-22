@@ -140,7 +140,17 @@ public:
   }
 
   [[nodiscard]] store_stats stats() const noexcept;
-  [[nodiscard]] seed keys() const noexcept { return keys_; }
+
+  // For a new heap: what it draws its pages' keys with, from keys().
+  [[nodiscard]] typename Policy::hardening::key_source key_source() noexcept {
+    if constexpr (Policy::hardening::checks) {
+      const guard hold(lock_);
+      return key_sources_.next();
+    } else {
+      return key_sources_.next();
+    }
+  }
+  [[nodiscard]] const seed& keys() const noexcept { return keys_; }
 
 private:
   using lock_type = spin_lock<sync>;
@@ -194,6 +204,7 @@ private:
   Provider* provider_;
   store_options options_;
   [[no_unique_address]] seed keys_;
+  [[no_unique_address]] typename Policy::hardening::key_sources key_sources_{};
   [[no_unique_address]] mutable lock_type lock_{};
   segment_map<sync, segment_bytes> map_; // hardened: all that is out; else the large blocks
   cached_run cache_[cache_runs]{};       // the first cached_, oldest first

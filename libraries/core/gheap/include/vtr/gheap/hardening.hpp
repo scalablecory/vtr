@@ -13,7 +13,7 @@
 // The two words of a free block give its page's key to whoever knows the block's address.
 // They are cleared when the block is handed out, so what still shows a key is a read of a
 // block after its free, and a block made of memory that held other blocks, whose words stay
-// inside it until its caller writes there.
+// inside it until its caller writes there. That key is good for its own page alone.
 #pragma once
 
 #include <bit>
@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vtr/core/panic.hpp>
+#include <vtr/random/siphash.hpp>
 
 namespace vtr::gheap {
 
@@ -37,8 +38,11 @@ struct no_hardening {
   struct seed {};
   // Draws pages' keys: none to draw.
   struct key_source {
-    constexpr key_source(seed, std::uintptr_t) noexcept {}
-    static constexpr page_key next() noexcept { return {}; }
+    static constexpr page_key next(const seed&) noexcept { return {}; }
+  };
+  // Tells heaps apart: no need to.
+  struct key_sources {
+    static constexpr key_source next() noexcept { return {}; }
   };
   static std::uintptr_t encode(page_key, free_link* next) noexcept {
     return reinterpret_cast<std::uintptr_t>(next);
@@ -63,27 +67,26 @@ struct hardened {
     explicit constexpr page_key(std::uintptr_t entropy) noexcept : bits(entropy) {}
     std::uintptr_t bits;
   };
-  // What every key of a program is drawn from: 64 bits of the host's entropy. No default.
-  struct seed {
-    explicit constexpr seed(std::uint64_t entropy) noexcept : bits(entropy) {}
-    std::uint64_t bits;
-  };
-  // Draws one heap's page keys (SplitMix64); `heap` tells the heaps of one seed apart. Not a
-  // cipher: whoever learns one page's whole key can compute the heap's later ones.
+  // What every key of a store is drawn from: 128 bits of the host's entropy. No default.
+  using seed = random::key;
+  // Draws one heap's page keys: SipHash-2-4, keyed by the seed, of the heap's number and the
+  // key's. That pair never comes twice in a store, and a key tells nothing of another.
   class key_source {
   public:
-    constexpr key_source(seed from, std::uintptr_t heap) noexcept
-        : state_(from.bits ^ (heap * 0xd6e8feb86659fd93u)) {}
-    constexpr page_key next() noexcept {
-      state_ += 0x9e3779b97f4a7c15u;
-      std::uint64_t mixed = state_;
-      mixed = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9u;
-      mixed = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebu;
-      return page_key(static_cast<std::uintptr_t>(mixed ^ (mixed >> 31)));
+    explicit constexpr key_source(std::uint64_t heap) noexcept : heap_(heap) {}
+    constexpr page_key next(const seed& from) noexcept {
+      const std::uint64_t which[2] = {heap_, drawn_++};
+      return page_key(static_cast<std::uintptr_t>(random::siphash24_words(from, which)));
     }
 
   private:
-    std::uint64_t state_; // advances with each key
+    std::uint64_t heap_;
+    std::uint64_t drawn_ = 0; // keys so far
+  };
+  // Numbers the heaps a store ever had: an address would come again.
+  struct key_sources {
+    std::uint64_t heaps = 0; // so far
+    constexpr key_source next() noexcept { return key_source(heaps++); }
   };
 
   static std::uintptr_t encode(page_key key, free_link* next) noexcept {

@@ -58,8 +58,7 @@ public:
   static constexpr std::size_t chain_blocks = 32; // the most remote frees held back
   static constexpr std::size_t full_scan = 8;     // full pages looked at before a new one
 
-  explicit heap(Store& store) noexcept
-      : store_(&store), keys_(store.keys(), reinterpret_cast<std::uintptr_t>(this)) {}
+  explicit heap(Store& store) noexcept : store_(&store), keys_(store.key_source()) {}
   heap(const heap&) = delete;
   heap& operator=(const heap&) = delete;
   // Every block is back (stop the other heaps and collect() them first); panics otherwise.
@@ -100,15 +99,17 @@ public:
     if (!classes::serves(bytes, align)) [[unlikely]]
       return store_->deallocate_large(block);
     if constexpr (hardening::checks)
-      check_class(*store_, block, classes::class_of(bytes, align));
-    free_block(block);
+      free_sized(block, classes::class_of(bytes, align));
+    else
+      free_block(block);
   }
   template <std::size_t Size, std::size_t Align = alloc::natural>
   void deallocate(void* block) noexcept {
     deallocate(block, Size, Align);
   }
 
-  // The bytes of `block` the caller may use: at least what it asked for. Any thread.
+  // The bytes of `block` the caller may use: at least what it asked for. Any thread, while
+  // another writes to the block: so it does not look into it, and answers for a free one.
   [[nodiscard]] std::size_t usable_size(const void* block) const noexcept {
     return usable_size(*store_, block);
   }
@@ -180,16 +181,21 @@ private:
   }
   [[gnu::noinline]] void* allocate_slow(std::size_t cls) noexcept;
 
-  // Both for a block that is not large.
-  void free_block(void* block) noexcept;
-  static void check_class(const Store& store, const void* block, std::size_t cls) noexcept;
-  // The run a block is in. The hardened policy panics when there is none, or when the address
-  // is not a block's first.
+  // The run an address is in, by the address alone, which any thread may ask of any block. The
+  // hardened policy panics when there is none, or when it is not a block's first.
   static slot& run_of(const Store& store, const void* block) noexcept;
-  // Panics when `block` is free.
-  static void check_live(const slot& run, const void* block) noexcept;
-  // Panics when `block` was never given out. Of a run of this heap: another's count may move.
-  static void check_handed_out(const slot& run, const void* block) noexcept;
+  // The run of a small block that its caller gives up: every way to free or reallocate one
+  // starts here. `self` is the caller's heap, or no heap's id. The hardened policy panics as
+  // run_of does, when the block is free, and when it is of `self`'s and was never handed out
+  // (another heap's count may move meanwhile).
+  static slot& run_given(const Store& store, const void* block, heap_id<sync> self) noexcept;
+  // The same for a caller that says the block's class: panics when it is another.
+  static slot& run_given(const Store& store, const void* block, heap_id<sync> self,
+                         std::size_t cls) noexcept;
+  void free_block(void* block) noexcept;
+  void free_sized(void* block, std::size_t cls) noexcept;
+  // The free itself, of a block of `run`.
+  void free_into(slot& run, void* block) noexcept;
   [[gnu::noinline]] void free_remote(slot& run, void* block) noexcept;
   // After a free by the owner to a run that was full or is empty now.
   [[gnu::noinline]] void after_free(slot& run) noexcept;

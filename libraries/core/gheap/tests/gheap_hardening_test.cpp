@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <unistd.h>
 #include <vector>
+#include <vtr/random/siphash.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -51,15 +53,55 @@ const std::string written = "gheap: a freed block was written to";
 } // namespace
 
 TEST_CASE("gheap hardening: every page has a key of its own, drawn from the seed and the heap") {
-  using source = gheap::hardened::key_source;
   std::vector<std::uintptr_t> keys;
-  for (std::uint64_t seed : {1u, 2u})
-    for (std::uintptr_t heap : {0x1000u, 0x2000u}) {
-      source from(gheap::hardened::seed(seed), heap);
+  for (const gheap::hardened::seed& seed :
+       {random::key{1, 7}, random::key{2, 7}, random::key{1, 8}}) {
+    gheap::hardened::key_sources heaps;
+    for (int heap = 0; heap < 2; ++heap) {
+      gheap::hardened::key_source from = heaps.next();
       for (int page = 0; page < 1000; ++page)
-        keys.push_back(from.next().bits);
+        keys.push_back(from.next(seed).bits);
     }
+  }
   std::sort(keys.begin(), keys.end());
+  CHECK(std::adjacent_find(keys.begin(), keys.end()) == keys.end());
+}
+
+// Whoever knows a page's key must not get another's from it: only a keyed function of what
+// the page is gives that, so the keys are held to one.
+TEST_CASE("gheap hardening: a page's key is SipHash-2-4 of its heap's number and its own") {
+  const gheap::hardened::seed seed{0x0706050403020100u, 0x0f0e0d0c0b0a0908u};
+  gheap::hardened::key_sources heaps;
+  for (std::uint64_t heap = 0; heap < 3; ++heap) {
+    gheap::hardened::key_source from = heaps.next();
+    for (std::uint64_t page = 0; page < 3; ++page) {
+      const std::uint64_t which[] = {heap, page};
+      CHECK_EQ(from.next(seed).bits,
+               static_cast<std::uintptr_t>(random::siphash24_words(seed, which)));
+    }
+  }
+}
+
+// A thread's heap is often where the last thread's was.
+TEST_CASE("gheap hardening: a heap made where another was does not draw its keys again") {
+  recording_provider provider;
+  gheap::segment_store<recording_provider, shared_policy> store(provider,
+                                                                test_seed<shared_policy>());
+  const auto first_key = [&store](std::optional<gheap::heap<decltype(store)>>& at) {
+    at.emplace(store);
+    void* const only = at->allocate(64);
+    std::uintptr_t key = 0;
+    at->deallocate(only);
+    std::memcpy(&key, only, sizeof key); // a link to nowhere is the page's key
+    at.reset();
+    return key;
+  };
+  std::optional<gheap::heap<decltype(store)>> at;
+  std::vector<std::uintptr_t> keys;
+  for (int heap = 0; heap < 4; ++heap)
+    keys.push_back(first_key(at));
+  std::sort(keys.begin(), keys.end());
+  CHECK(keys.front() != 0);
   CHECK(std::adjacent_find(keys.begin(), keys.end()) == keys.end());
 }
 
@@ -134,6 +176,61 @@ TEST_CASE("gheap hardening: a block that is free panics when it is reallocated, 
   // The next block of the page, which nobody was given yet.
   CHECK_EQ(panic_of([&] { (void)mine.reallocate(static_cast<std::byte*>(block) + 64, 60); }),
            "gheap: a block never handed out");
+  mine.deallocate(block);
+}
+
+// The size is asked while others write to the block, so its bytes are not looked at.
+TEST_CASE("gheap hardening: the size of a block is told by its address alone, free or not") {
+  many_cores one;
+  void* const keep = one.heap.allocate(64);
+  void* const block = one.heap.allocate(64);
+  one.heap.deallocate(block);
+  CHECK_EQ(one.heap.usable_size(block), 64u);
+  CHECK_EQ(many_cores::heap_type::usable_size(one.store, block), 64u);
+  one.heap.deallocate(keep);
+}
+
+// Each way to give up a block, with each thing wrong with it: a way that lacks a check shows.
+TEST_CASE("gheap hardening: every way to give up a block makes the same checks") {
+  many_cores one;
+  gheap::heap other(one.store);
+  auto& mine = one.heap;
+  using heap_type = many_cores::heap_type;
+  const auto block = static_cast<std::byte*>(mine.allocate(64));
+  static int elsewhere;
+  const auto each = [&](const std::string& expected, std::size_t bytes, auto bad, bool own_only) {
+    const auto check = [&](const char* way, auto give_up) {
+      const std::string said = panic_of([&] { give_up(bad()); });
+      if (said != expected)
+        std::fprintf(stderr, "%s\n", way);
+      CHECK_EQ(said, expected);
+    };
+    check("free", [&](void* p) { mine.deallocate(p); });
+    check("sized free", [&](void* p) { mine.deallocate(p, bytes, 0); });
+    check("reallocate", [&](void* p) { (void)mine.reallocate(p, 60); });
+    if (own_only)
+      return;
+    check("another heap's free", [&](void* p) { other.deallocate(p); });
+    check("another heap's sized free", [&](void* p) { other.deallocate(p, bytes, 0); });
+    check("another heap's reallocate", [&](void* p) { (void)other.reallocate(p, 60); });
+    check("no heap's free", [&](void* p) { heap_type::deallocate_unowned(one.store, p); });
+    check("no heap's sized free",
+          [&](void* p) { heap_type::deallocate_unowned(one.store, p, bytes, 0); });
+  };
+  each(foreign, 64, [&]() -> void* { return &elsewhere; }, false);
+  each("gheap: not the start of a block", 64, [&]() -> void* { return block + 16; }, false);
+  each(
+      twice, 64,
+      [&]() -> void* {
+        mine.deallocate(block);
+        return block;
+      },
+      false);
+  each("gheap: a block never handed out", 64, [&]() -> void* { return block + 64; }, true);
+  const std::string size = "gheap: freed with another size than allocated";
+  CHECK_EQ(panic_of([&] { mine.deallocate(block, 200, 0); }), size);
+  CHECK_EQ(panic_of([&] { other.deallocate(block, 200, 0); }), size);
+  CHECK_EQ(panic_of([&] { heap_type::deallocate_unowned(one.store, block, 200, 0); }), size);
   mine.deallocate(block);
 }
 

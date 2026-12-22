@@ -9,7 +9,7 @@
   "from": "heap_policy<thread_sync, hardened, huge_page_shape, coarse_clock>;", "to": "heap_policy<thread_sync, hardened, small_shape, coarse_clock>;",
   "test": "gheap_linux_test", "filter": "huge pages back its segments"},
  {"file": "hal/linux/gheap-linux/include/vtr/gheap/linux.hpp", "why": "the keys are the same in every process",
-  "from": "    return hardened::seed(bits);", "to": "    return hardened::seed(bits & 0);",
+  "from": "    return drawn;", "to": "    return hardened::seed(0, 0);",
   "test": "gheap_linux_test", "filter": "draws other keys"},
  {"file": "libraries/core/gheap/include/vtr/gheap/detail/heap_impl.hpp", "why": "a sweep gives back pages of segments in use whatever is held",
   "from": "  if (store_->over_target())\n    return_free_pages(one);", "to": "  return_free_pages(one);",
