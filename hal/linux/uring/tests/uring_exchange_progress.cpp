@@ -25,7 +25,7 @@ struct event_fixture {
     void (*original)(void*, std::int64_t) noexcept = nullptr;
     void* context = nullptr;
   } script;
-  uring::sized_ring<> ring;
+  uring::ring ring;
   uring::detail::exchange_state state;
   const std::array<std::byte, 3> bytes{};
   pending_write first;

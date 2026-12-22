@@ -13,9 +13,19 @@
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr::uring {
+
+namespace {
+void* take_pages(void*, std::size_t bytes) noexcept { return alloc::pages::allocate(bytes); }
+void give_pages(void*, void* memory, std::size_t bytes) noexcept {
+  alloc::pages::deallocate(memory, bytes);
+}
+} // namespace
+
+ring::ring() noexcept : ring(io::op_page_source{nullptr, &take_pages, &give_pages}) {}
 
 time::instant monotonic_clock::now() const noexcept {
   ::timespec ts;
@@ -90,7 +100,7 @@ int ring::enter(unsigned to_submit, unsigned min_complete, unsigned flags, void*
   return r < 0 ? -errno : r;
 }
 
-io::result<void> ring::init(unsigned entries) noexcept {
+io::result<void> ring::init(unsigned entries, unsigned operations) noexcept {
   // TASKRUN_FLAG: the kernel sets IORING_SQ_TASKRUN when completions wait for the task to
   // enter, so poll() enters only then (it entered on every pass with anything in flight).
   const std::uint32_t attempts[] = {IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN |
@@ -100,12 +110,13 @@ io::result<void> ring::init(unsigned entries) noexcept {
   for (std::uint32_t flags : attempts) {
     std::memset(&p, 0, sizeof p);
     p.flags = flags | IORING_SETUP_SUBMIT_ALL;
-    // Twice the operations that can be in flight (with cancels; linked pairs and zero-copy
-    // sends can exceed it,
-    // see sized_ring), and never fewer than the submission queue (the kernel refuses a
-    // smaller CQ).
+    // Twice the operations expected in flight (with cancels; linked pairs and zero-copy
+    // sends have two CQEs each, so they can exceed it: NODROP keeps the excess), and never
+    // fewer than the submission queue (the kernel refuses a smaller CQ).
+    const std::uint64_t wanted =
+        std::max<std::uint64_t>(std::uint64_t{operations} * 2, std::uint64_t{entries} * 2);
     p.cq_entries =
-        std::max(static_cast<std::uint32_t>(table_.capacity()) * 2, std::bit_ceil(entries));
+        static_cast<std::uint32_t>(std::bit_ceil(std::min<std::uint64_t>(wanted, max_completions)));
     p.flags |= IORING_SETUP_CQSIZE;
     fd_ = static_cast<int>(::syscall(__NR_io_uring_setup, entries, &p));
     if (fd_ >= 0) {
@@ -191,6 +202,8 @@ ring::~ring() {
     ::munmap(sq_map_, sq_map_size_);
   if (fd_ >= 0)
     ::close(fd_);
+  if (fds_ != nullptr)
+    pages_.give(pages_.ctx, fds_, fds_size_ * sizeof(fd_ops));
 }
 
 int ring::register_resource(unsigned opcode, void* arg, unsigned count) noexcept {
@@ -291,40 +304,86 @@ void ring::retry_cancels() noexcept {
   });
 }
 
-namespace {
-// Whether `s` is still in the kernel (its terminal completion not yet reaped).
-bool in_kernel(const ring::table_type::slot& s) noexcept {
-  return s.state == io::slot_state::pending || s.state == io::slot_state::abandoned;
+bool ring::grow_fds(int fd) noexcept {
+  std::uint32_t size = fds_size_ == 0 ? 64 : fds_size_;
+  while (size <= static_cast<std::uint32_t>(fd))
+    size *= 2;
+  void* memory = pages_.take(pages_.ctx, size * sizeof(fd_ops));
+  if (memory == nullptr)
+    return false;
+  auto* grown = static_cast<fd_ops*>(memory);
+  for (std::uint32_t i = 0; i < size; ++i)
+    ::new (static_cast<void*>(grown + i)) fd_ops(i < fds_size_ ? fds_[i] : fd_ops{});
+  if (fds_ != nullptr)
+    pages_.give(pages_.ctx, fds_, fds_size_ * sizeof(fd_ops));
+  fds_ = grown;
+  fds_size_ = size;
+  return true;
 }
-} // namespace
+
+bool ring::track(table_type::slot& s, int fd) noexcept {
+  if (s.payload.on_fd) { // a linked pair's second SQE: the same descriptor
+    VTR_ASSERT(s.payload.fd == fd);
+    return true;
+  }
+  if (fd < 0)
+    return true; // no descriptor (none of the operations here has one): nothing to close
+  if (static_cast<std::uint32_t>(fd) >= fds_size_ && !grow_fds(fd))
+    return false;
+  fd_ops& f = fds_[fd];
+  VTR_ASSERT(!f.close_pending); // the number is not reused before its close
+  s.payload.fd = fd;
+  s.payload.on_fd = true;
+  s.payload.fd_prev = nullptr;
+  s.payload.fd_next = f.head;
+  if (f.head != nullptr)
+    f.head->payload.fd_prev = &s;
+  f.head = &s;
+  return true;
+}
+
+void ring::untrack(table_type::slot& s) noexcept {
+  if (!s.payload.on_fd)
+    return;
+  fd_ops& f = fds_[s.payload.fd];
+  if (s.payload.fd_prev != nullptr)
+    s.payload.fd_prev->payload.fd_next = s.payload.fd_next;
+  else
+    f.head = s.payload.fd_next;
+  if (s.payload.fd_next != nullptr)
+    s.payload.fd_next->payload.fd_prev = s.payload.fd_prev;
+  s.payload.on_fd = false;
+  s.payload.fd_prev = s.payload.fd_next = nullptr;
+}
 
 void ring::close_fd(int fd) noexcept {
   // Each of the descriptor's operations is canceled by its own key, not by descriptor
   // number: a cancel by number that is not yet submitted (enter failed with EBUSY or
   // EAGAIN) would be resolved by the kernel later, possibly against a new socket that took
   // the number. A cancel that finds the SQ full is deferred (retry_cancels).
-  bool held = false;
-  table_.for_each_live([&](table_type::slot& s) {
-    if (s.payload.fd == fd && in_kernel(s)) {
-      s.payload.fd_closed = true;
-      s.payload.close_after = true;
-      held = true;
-      cancel(s);
-    }
-  });
-  flush();
-  if (!held)
+  if (fd < 0)
+    return;
+  table_type::slot* s = static_cast<std::uint32_t>(fd) < fds_size_ ? fds_[fd].head : nullptr;
+  if (s == nullptr) {
     ::close(fd);
+    return;
+  }
+  fds_[fd].close_pending = true;
+  for (; s != nullptr; s = s->payload.fd_next) {
+    s->payload.fd_closed = true;
+    cancel(*s);
+  }
+  flush();
 }
 
-void ring::close_after_terminal(table_type::slot& s) noexcept {
-  s.payload.close_after = false; // `s` no longer holds it
+void ring::end_on_fd(table_type::slot& s) noexcept {
   const int fd = s.payload.fd;
-  bool held = false;
-  table_.for_each_live(
-      [&](table_type::slot& o) { held = held || (o.payload.close_after && o.payload.fd == fd); });
-  if (!held)
+  untrack(s);
+  fd_ops& f = fds_[fd];
+  if (f.head == nullptr && f.close_pending) {
+    f.close_pending = false;
     ::close(fd);
+  }
 }
 
 bool ring::reap() noexcept {
@@ -367,9 +426,9 @@ bool ring::reap() noexcept {
       s->payload.on_terminal(s->payload.ctx, c.res);
     }
     // After on_terminal, which may resume a coroutine that closes this descriptor: the
-    // slot is still live then, so close_fd marks it.
-    if (s && s->payload.close_after)
-      close_after_terminal(*s);
+    // slot is still on the descriptor's list then, so close_fd waits for it.
+    if (s && s->payload.on_fd)
+      end_on_fd(*s);
     if (auto h = table_.complete(id, c.res, c.flags))
       h.resume();
   }

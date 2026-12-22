@@ -7,9 +7,10 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
-#include <vtr/io/op_table.hpp>
+#include <vtr/io/growing_op_table.hpp>
 #include <vtr/sim/world.hpp>
 
 namespace vtr::sim {
@@ -45,13 +46,14 @@ private:
 };
 } // namespace detail
 
-// The op table (1024 slots) shared by every simulated device of one world, and the owner
-// of their state. Single-threaded, as the world.
+// The op table shared by every simulated device of one world (it grows from the system
+// pages as operations need slots, as uring's does: decision 0124), and the owner of their
+// state. Single-threaded, as the world.
 class io_backend {
 public:
-  using table_type = io::op_table<op_payload, 1024>;
+  using table_type = io::growing_op_table<op_payload>;
   // `owner` must outlive the backend.
-  explicit io_backend(world& owner) noexcept : w_(&owner) {}
+  explicit io_backend(world& owner) noexcept : w_(&owner), table_(pages()) {}
   world& w() noexcept { return *w_; }
   table_type& table() noexcept { return table_; }
 
@@ -73,6 +75,12 @@ public:
   std::uint64_t next_tag() noexcept { return ++tags_; }
 
 private:
+  static void* take(void*, std::size_t bytes) noexcept { return alloc::pages::allocate(bytes); }
+  static void give(void*, void* memory, std::size_t bytes) noexcept {
+    alloc::pages::deallocate(memory, bytes);
+  }
+  static io::op_page_source pages() noexcept { return {nullptr, &take, &give}; }
+
   world* w_;
   table_type table_;
   std::vector<detail::owned_object> owned_; // what make() created, freed with the backend

@@ -30,7 +30,7 @@ bool queue_nop(uring::ring& r) {
 }
 
 void nops(std::uint64_t n, unsigned batch) {
-  uring::sized_ring<> r;
+  uring::ring r;
   if (!r.init(256))
     __builtin_trap();
   for (std::uint64_t i = 0; i < n; i += batch) {
@@ -62,7 +62,7 @@ BENCHMARK("uring: NOP submit and complete, one per enter", n) { nops(n, 1); }
 BENCHMARK("uring: NOP submit and complete, 32 per enter (per 32 NOPs)", n) { nops(n * 32, 32); }
 
 BENCHMARK("uring: UDP 64-byte datagram over loopback, send and receive", n) {
-  uring::sized_ring<> r;
+  uring::ring r;
   if (!r.init(256))
     __builtin_trap();
   fixed_buffer_pool<2048, 8> pool;
@@ -157,7 +157,7 @@ task<void> pump_chunks(uring::tcp_stream& tx, uring::tcp_stream& rx, buffer_pool
   done = true;
 }
 void chunk_sends(std::uint64_t n, bool gather) {
-  uring::sized_ring<> r;
+  uring::ring r;
   if (!r.init(256))
     __builtin_trap();
   fixed_buffer_pool<1024, 8> txp;
@@ -180,7 +180,7 @@ void chunk_sends(std::uint64_t n, bool gather) {
   }
 }
 void owned_sends(std::uint64_t n, bool zero_copy) {
-  uring::sized_ring<> r;
+  uring::ring r;
   if (!r.init(256))
     __builtin_trap();
   fixed_buffer_pool<65536, 8> txp, rxp;

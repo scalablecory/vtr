@@ -77,7 +77,7 @@ struct file_fixture {
     status = f.kind == thrown::none ? io::result<void>{} : std::unexpected(f.code);
     dev = std::move(f.file);
   }
-  uring::sized_ring<64> r;
+  uring::ring r;
   scratch_file file;
   uring::block_file dev;
   io::result<void> status;
@@ -134,7 +134,7 @@ TEST_CASE("uring block_file: passes the block contract through the page cache") 
   REQUIRE(f.status);
   CHECK_EQ(f.dev.geometry().block_count, 2048u); // 1 MiB of 512-byte blocks
   CHECK_EQ(f.dev.geometry().buffer_alignment, 1u);
-  CHECK_EQ(f.dev.geometry().queue_depth, 64u);
+  CHECK_EQ(f.dev.geometry().queue_depth, f.r.sq_entries()); // init's 256
   contract(f);
 }
 
@@ -214,7 +214,7 @@ TEST_CASE("uring block_file: a write the kernel cuts short (the file size limit)
 
 TEST_CASE("uring block_file: refuses bad options, small files, other file types, and writes "
           "when read-only") {
-  uring::sized_ring<8> r;
+  uring::ring r;
   REQUIRE(r.init());
   scratch_file small(511);
   auto refused = open_file(r, small.path.c_str());

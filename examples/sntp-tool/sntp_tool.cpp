@@ -212,7 +212,7 @@ bool parse_ipv4(const char* text, io::ipv4_address* out) {
 } // namespace
 
 int main(int argc, char** argv) {
-  uring::sized_ring<> ring;
+  uring::ring ring;
   if (!ring.init())
     return 2;
   uring::monotonic_clock mono;

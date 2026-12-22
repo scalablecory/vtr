@@ -458,8 +458,11 @@ int run_with(Server& server, const Options& options, State&&... state) {
       web_host::served_events_for<metered_in<Options>, typename log_type::events_type>>;
   reserve_descriptors(web_host::connection_limit_of(options));
   install_signals();
-  uring::sized_ring<> ring;
-  if (!ring.init()) {
+  // The completion queue for the connection limit: a receive and a send each at most, and
+  // the listeners' and services' few (init clamps it to the kernel's largest).
+  const unsigned limit = web_host::connection_limit_of(options);
+  uring::ring ring;
+  if (!ring.init(256, (limit < uring::ring::max_completions ? 2 * limit : limit) + 64)) {
     std::fprintf(stderr, "io_uring is not available\n");
     return 1;
   }

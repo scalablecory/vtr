@@ -13,8 +13,9 @@
 // size), and the block size must be a multiple of the DIO offset alignment. Without it the
 // page cache is used and any buffer alignment works. The cache is always reported
 // volatile (the page cache, or the device's), and FUA is never native (RWF_DSYNC also
-// writes back the file's metadata the data needs). queue_depth is the ring's operation
-// table, which the ring's other users share: when it is full, a request fails with
+// writes back the file's metadata the data needs). queue_depth is the ring's submission
+// queue (the requests one flush submits); more may be in flight, the ring's operation
+// table growing with them, and a request that cannot get a slot or an SQE fails with
 // no_buffer_space at once.
 //
 // Errors (decision 0096; concepts.hpp's block_device): read_blocks, write_blocks and flush

@@ -66,19 +66,19 @@ struct group {
 // connection buffer and, while it answers, a response buffer, so the pools match it (a
 // pool smaller than the limit turned the connections past it into 503s that wrk counted
 // as answers: research/benchmarks/m2.md). Each holds one ring operation and one timer at
-// a time, inside the ring's and the executor's 512 (the rest: accept, doorbell, pump).
+// a time; the ring's operation table grows with them, and its completion queue is sized
+// for them and the rest (accept, doorbell, pump).
 // 256 clients and room for 64 more: a connection closing after max_requests_per_connection
 // lingers (counted active) until the client's FIN, and the client's replacement arrives
 // meanwhile. At a limit of exactly 256 that replacement got a 503.
 constexpr unsigned connections_per_core = 320;
-constexpr std::size_t ring_ops = 512;
-static_assert(connections_per_core + 8 <= ring_ops);
+constexpr unsigned other_ops = 8; // accept, doorbell, pump
 using core_server = multicore_app::core_server<connections_per_core>;
 
 void run_core(group& g, core& c) {
   c.pinned = topology::linux_sysfs::pin_this_thread(c.cpu);
-  uring::sized_ring<ring_ops> ring;
-  if (!ring.init())
+  uring::ring ring;
+  if (!ring.init(256, connections_per_core + other_ops))
     std::abort();
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
     std::vector<std::thread> clients;
     for (int t = 0; t < 4; ++t)
       clients.emplace_back([port, &answered] {
-        uring::sized_ring<> ring;
+        uring::ring ring;
         if (!ring.init())
           return;
         uring::monotonic_clock clock;

@@ -57,7 +57,7 @@ const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
 
 struct exchange_fixture {
   using stream_type = uring::tcp_exchange_stream;
-  uring::sized_ring<> ring;
+  uring::ring ring;
   fixed_buffer_pool<2048, 64> pool;
   std::optional<uring::buffer_ring> bufs;
   std::uint32_t entries;
@@ -287,7 +287,7 @@ TEST_CASE("uring exchange: close keeps the descriptor until its receive's termin
 }
 
 TEST_CASE("uring buffer_ring: refuses a bad config, a short pool and a group taken") {
-  uring::sized_ring<> ring;
+  uring::ring ring;
   REQUIRE(ring.init().has_value());
   fixed_buffer_pool<2048, 8> pool;
   using make_fn = void (*)(uring::ring&, buffer_pool&, uring::buffer_ring_config);
@@ -433,7 +433,7 @@ TEST_CASE("uring buffer_ring: with the pool dry, a read ends no_buffer_space at 
 
 TEST_CASE("uring buffer_ring: spare buffers past one block of ids are taken when made and all "
           "go back when destroyed") {
-  uring::sized_ring<> ring;
+  uring::ring ring;
   REQUIRE(ring.init().has_value());
   fixed_buffer_pool<256, 128> pool;
   {

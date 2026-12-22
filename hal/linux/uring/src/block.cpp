@@ -140,7 +140,7 @@ block_file block_file::open(ring& r, const char* path, const block_options& o) {
       vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
     g.buffer_alignment = mem_align;
   }
-  g.queue_depth = static_cast<std::uint32_t>(r.table().capacity());
+  g.queue_depth = r.sq_entries();
   g.read_only = o.read_only;
   g.volatile_cache = true;
   g.native_fua = false;

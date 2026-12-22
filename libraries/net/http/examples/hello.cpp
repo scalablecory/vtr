@@ -26,7 +26,7 @@ vtr::fixed_buffer_pool<4096, 64> resp_pool;
 } // namespace
 
 int main(int argc, char** argv) {
-  vtr::uring::sized_ring<> ring;
+  vtr::uring::ring ring;
   if (!ring.init())
     return 1;
   vtr::uring::monotonic_clock clock;

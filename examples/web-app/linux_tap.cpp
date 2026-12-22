@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
   tls_files::load_tls(topt, material);
 #endif
   lh::install_signals();
-  uring::sized_ring<> ring;
+  uring::ring ring;
   if (!ring.init())
     return 1;
   uring::monotonic_clock clock;

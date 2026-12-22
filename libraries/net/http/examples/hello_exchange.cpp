@@ -30,7 +30,7 @@ vtr::fixed_buffer_pool<4096, 64> receive_pool; // the buffer ring's
 } // namespace
 
 int main(int argc, char** argv) {
-  vtr::uring::sized_ring<> ring;
+  vtr::uring::ring ring;
   if (!ring.init())
     return 1;
   vtr::uring::buffer_ring buffers(ring, receive_pool, {.entries = 64});
