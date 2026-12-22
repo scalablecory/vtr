@@ -21,13 +21,13 @@ the owner moved the intermittent host HTTPS handshake failures back into M5 (pha
 or passing results.
 
 The preserved investigation tree is `/tmp/vtr-m5-host-https-failures`, with baseline
-`/tmp/vtr-m5-host-https-baseline`. Both are clean; no diagnostic jobs remain running.
-The latest source is on main at `b44780ca`. Actual CI evidence is in
-`/tmp/vtr-m5-97e1-gcc-diagnostics.zip` (run 50551271073, artifact 17334534308).
-Matched IPv4 and IPv6 flows show server FIN before the first client TCP payload,
-with confirmed capture readiness, zero kernel drops and no cap/file truncation.
-An old linked shutdown affecting a reused descriptor is an unproven hypothesis;
-no reproducer or runtime fix was completed. All three original failures remain open.
+`/tmp/vtr-m5-host-https-baseline`. Both are clean; no diagnostic jobs remain running. The
+latest source is on main at `b44780ca`. Actual CI evidence is in
+`/tmp/vtr-m5-97e1-gcc-diagnostics.zip` (run 50551271073, artifact 17334534308). Matched
+IPv4 and IPv6 flows show server FIN before the first client TCP payload, with confirmed
+capture readiness, zero kernel drops and no cap/file truncation. Current (2026-12-21): the
+cause, an old linked shutdown acting on a reused descriptor (once an unproven hypothesis),
+is proven with a reproducer and fixed in phase 12g's item (`uring::ring::close_fd`).
 
 Historical session record, 2026-12-19 (non-normative): the held-verification entry
 below describes one assistant's session limits. It is not a repository rule, security

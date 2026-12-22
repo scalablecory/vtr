@@ -376,10 +376,11 @@ kernel, its descriptor kept until then; the buffer ring's growth from its pool, 
 gives back, a receive with no spare taking one, a read waiting on a dry pool, ids past one
 block; its refusals and its panic when destroyed with a lease out; bounded SEND length and
 scripted zero, negative and canceled completions on real ring/socket state). Mutations:
-`tests/mutations.json`, each killed but three whose `why` says why they survive (a cancel
+`tests/mutations.json`, each killed but four whose `why` says why they survive (a cancel
 the kernel cuts short only under load; set_ttl's closed check, equivalent because the
 closed handle's EBADF maps to `closed`; a buffer returned between an empty ring and its
-ENOBUFS completion).
+ENOBUFS completion; `prep` clearing `close_after`, which every terminal completion has
+cleared already).
 
 ## Benchmarks
 
