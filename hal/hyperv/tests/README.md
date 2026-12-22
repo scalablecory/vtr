@@ -62,12 +62,18 @@ records a violation if a command's data changed or was released before that:
   a reset; forced writes with and without the disk's help; rescinds, corrupt rings, disks
   that are taken away, replaced, resized or write-protected; the largest transfer from any
   place in a page; every slot in use and a full ring; callers that go away.
+- `hyperv_storvsc_loss_test`: writes not yet flushed when the disk is reset, replaced or
+  taken away, whoever hears of it, or when the controller is stopped, rescinded or timed
+  out; writes, flushes and forced writes in flight across that; the loss told once, to
+  someone who hears it; and nothing told when nothing was lost.
 
 Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference page),
 `hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at
 any moment), `hyperv_netvsc_fuzz` and `hyperv_storvsc_fuzz` (the message parsers, and the
-driver on a port that says anything at any time). On 2026-12-22, two minutes each: 16.5
-million, 34.2 million, 199 thousand and 571 thousand runs, no finding.
+driver on a port that says anything at any time; StorVSC's also swaps disks, and checks
+that no flush answers for writes to another). On 2026-12-22, two minutes each and two and
+a half for the last: 16.5 million, 34.2 million, 199 thousand and 682 thousand runs, no
+finding.
 
 Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 

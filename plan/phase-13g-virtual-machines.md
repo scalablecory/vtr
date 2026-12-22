@@ -113,12 +113,20 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         controller, blocks of 512 and 4096 bytes, flushes and forced writes; the contract
         suite on four kinds of simulated disk, the fuzz target. An image that does not name
         it pays nothing: `hyperv_vmbus_demo` on kvm-x86_64 against 174d84cdd, +0.
-  - [ ] Nine rules that no guest we read has wait for a review (decision 0203, a to i).
+  - [x] Eight rules that no guest we read has are reviewed and accepted by the PC's lead
+        (decision 0203, a to h).
+  - [ ] A lease does not always come back with a failure, where the block contract says
+        that it does (decision 0203, i). The lead raises it with the owner, as the
+        contract is async-io's.
   - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
         machine", below) shows whether two rules are too strict: a result is good only if
         the packet's own status is 0 too (`stats().contradictory` counts the others), and
         an adapter status of 0 is a failure. It also shows whether a live migration
-        reports a reset, which would fail the next flush though nothing was lost.
+        reports a reset, which would fail the next flush though nothing was lost. Three
+        more to look for: a host that refuses the flush of a disk without a cache, as
+        every flush would fail there; whether a command that the host itself reports as
+        timed out (adapter status 0x09, 0x0b) is over, as the driver assumes; and what a
+        disk says that was swapped, as only 28/00 and 3F/03 are taken for another disk.
   - [ ] Its benchmarks (`hyperv_storvsc_bench`) have no numbers yet: they need a quiet
         machine.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with

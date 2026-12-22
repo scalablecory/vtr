@@ -1,6 +1,7 @@
 # 0203: StorVSC: Hyper-V's disks as block devices, and when a write is done
 
-- Status: proposed (the rules that no guest we read has, below, wait for a review)
+- Status: proposed (rules a to h, below, were reviewed and accepted by the PC's lead on
+  2026-12-22; rule i, on the block contract, waits for the owner)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `hal/hyperv/`
@@ -48,17 +49,38 @@ the sources differ the driver must work with each.
   top of them.
 - **6. A request that times out fails the whole controller,** for every disk, until
   `stop()` has closed the channel. The host may still carry out what it has not completed,
-  and OpenVMM waits for just that before it answers the close.
+  and OpenVMM waits for just that before it answers the close. A timeout that the host
+  itself reports (adapter status 0x09 or 0x0b) is different: it fails that request alone.
+  This **assumes that the host has finished with a command it reports so.** No source says
+  it: FreeBSD's comment is "the backend has timed this out", and it repeats the command at
+  once; Linux does nothing special. Failing the controller would not help, as `stop()`
+  waits for what the host has not completed, and this it has.
 - **7. A flush always goes to the host,** even if the disk says that it has no cache. A
   forced write uses the disk's own (FUA) if it has one, or else a flush after the write,
   within one request. Either refused is a failure of the request.
-- **8. A failed flush is told once.** What it was to make durable may be lost, and a later
-  flush does not cover it. The same goes for a disk that says it was reset while writes
-  were in its cache: the next flush fails, and so does every other that was asked for
-  before that was known.
+- **8. A flush answers only for writes it can know of, and a loss is told once.** What a
+  failed flush was to make durable may be lost, and a later flush does not cover it.
+  Writes completed but not yet flushed are lost as well, as far as the driver can tell,
+  when it no longer knows that this is the same disk with the same cache:
+  - the disk says that it was reset;
+  - the disk is gone or may be another (item 9), whoever hears it, `open()` included;
+  - the disk is opened in a new life of the controller, whatever ended the last one.
+
+  An orderly `stop()` counts too. The next channel may lead to another disk, or to a host
+  that has restarted, and a flush on it says nothing of the old one's cache. A caller that
+  flushed first, as `stop()` asks, loses nothing by this; one that did not has to hear it.
+
+  The next flush fails, and so does every other that was asked for before the loss was
+  known. The loss counts as told only by a `flush()` that someone waited for, and that was
+  asked for after the last of the lost writes was completed. A write that was sent before
+  such a change and completed after it is lost too, as it may have been carried out
+  before. A forced write that needs a flush fails if this happened to its own data, and
+  says nothing of the others.
 - **9. A changed disk is the caller's to look at again.** A new size sets `changed()`;
   `open()` reads it. A disk that is gone, or may have been replaced, fails every request
-  without asking the host, until `open()`.
+  without asking the host, until an `open()` succeeds. If `open()` hears of it between its
+  own questions it asks them all again, eight times at most, so that no size of one disk
+  goes with the cache of another.
 - **10. Exhaustion is a value, at once:** no slot, no room in the ring, a disk that says
   "busy". The one exception is the flush that follows a write (item 7), which waits for
   room in the ring, as its write is already done.
@@ -79,9 +101,10 @@ FreeBSD send, but for one thing: they send no flush to a disk without a cache (i
 - **c. A request has a time limit,** 180 s unless configured, and at most a quarter more.
   Linux has the same number and starts again when it is reached. FreeBSD's is 60 s.
 - **d. One late request fails all the controller's disks** (item 6).
-- **e. A reset with unflushed writes fails the next flush** (item 8). Guests send the
-  command again and hear a success. This raises a false alarm if a host reports a reset
-  that lost nothing, as a migration might.
+- **e. A reset, a replaced disk or a new channel with unflushed writes fails the next
+  flush** (item 8). After a reset, guests send the command again and hear a success. This
+  raises a false alarm if a host reports a reset that lost nothing, as a migration might,
+  and when the same disk comes back with its cache whole.
 - **f. "Medium may have changed" and "inquiry data has changed" take the disk away** until
   `open()` (item 9). Linux goes on using it.
 - **g. "Recovered error" is a failure.** Linux takes it for a success.
@@ -114,14 +137,18 @@ One clause of the block contract holds only in part:
   the same blocks again. The header of `storvsc.hpp` says so.
 - One disk whose host storage hangs takes the controller's other disks with it. Disks that
   must not share that fate go on controllers of their own.
-- OpenVMM says nothing when it swaps a disk, so the driver cannot tell. Nothing here
-  compares identities (INQUIRY page 0x83).
+- OpenVMM says nothing when it swaps a disk, so the driver cannot tell, and a flush then
+  answers for writes on the old one. A host that says only "reported LUNs data has
+  changed" (3F/0E) sets `changed()` and no more, as adding another disk may say the same.
+  Nothing here compares identities (INQUIRY page 0x83). For the same reason `open()` does
+  not say that the disk is another when it heard so: only unflushed writes are told of.
 - A host that completes one request twice may cost another its completion: the channel
   takes as many as were asked for. That request times out, which is safe and slow.
 - An image pays only if it names the driver. Its error codes are a domain of their own.
 - The driver and the simulated host come from one reading of the sources. A real host
   shows first whether rule a or b is too strict: `stats()` and `last_failure()` say what
-  it answered.
+  it answered. A host that refuses the flush of a disk without a cache (item 7) would fail
+  every flush there.
 - Revisit when a real host has run it, or when several cores want subchannels.
 
 ## Evidence
@@ -132,8 +159,12 @@ One clause of the block contract holds only in part:
   short, with an error, with sense data; a refused flush; a rescind with writes in flight;
   a disk that shrinks, grows or goes away. The simulated host records a violation if data
   changes or is released while a command that has it is not completed.
+- `hyperv_storvsc_loss_test` has each way to lose unflushed writes, and each way that the
+  report of it could be lost (item 8).
 - `hyperv_storvsc_fuzz` runs the parsers and the whole driver against a host that says
-  anything at any time: 571,346 runs in two minutes on four jobs, no finding.
+  anything at any time, and swaps disks. While the host has not lied, a flush that answers
+  for a write of another disk or another life is a finding: 681,680 runs in two and a half
+  minutes on four jobs, none.
 - `hal/hyperv/tests/storvsc_mutations.json` breaks each rule above that the driver
   enforces, and a named test fails for it.
 - The sources read, with their revisions, are in decision 0200's list.

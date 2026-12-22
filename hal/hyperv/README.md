@@ -295,8 +295,10 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   so may one that timed out or was abandoned. Until the same blocks are written again,
   they may hold either content.
 - **A flush that failed is not made good by the next.** The host may have dropped what it
-  could not write. Write again what was written since the last flush that succeeded. A
-  disk that reports a reset with writes in its cache fails the next flush for that reason.
+  could not write. Write again what was written since the last flush that succeeded. For
+  that reason the next flush also fails, once, if there were unflushed writes when the
+  disk was reset, taken away or replaced, or when its controller was stopped, in good
+  order or not. A forced write that fails says nothing of the writes before it.
 - **One request that times out fails every disk of its controller,** until `stop()`. The
   host may still carry the late one out, and then on top of whatever came after it.
 - **A lease may stay with the controller after its request has failed.** After a timeout,
@@ -339,7 +341,8 @@ What each test covers is in `tests/README.md`; in short:
 - NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (20 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases).
 - StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30
-  cases, the block contract suite among them), `hyperv_storvsc_data_test` (42 cases).
+  cases, the block contract suite among them), `hyperv_storvsc_data_test` (42 cases),
+  `hyperv_storvsc_loss_test` (22 cases).
 - Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`, `hyperv_netvsc_fuzz`,
   `hyperv_storvsc_fuzz`.
 - Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`): every part against QEMU's
