@@ -97,7 +97,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   most of the tree includes (every preset rebuilds its includers). A change to a library
   an image links, to a shared header (core, `raise`, a
   concept every component uses) or to a host header every image of an application
-  includes runs `tools/footprint/footprint.py diff --symbols` at its first build, before
+  includes runs `tools/footprint/footprint.py diff --symbols` at the first build of each
+  such unit (not once at the end of a batch), before
   tests or mutation entries: on a program that does not opt in (strict pay-for-use means
   zero there; a design that cannot reach zero is the wrong design) and on one that does.
   Run `tools/readme_image.py measure --build --check` with that first diff, so a changed

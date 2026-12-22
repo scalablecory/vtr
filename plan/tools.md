@@ -11,6 +11,10 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the kernel_vm.py self-review (2026-12-22): `check.py lint` on a `.c` file
+  under `tools/` prints "no changed C++ sources" and passes; it formats such a file or
+  says it skipped it.
+
 - [ ] From the L1/L3 batch self-review (2026-12-22): `check.py gate` runs lint first and
   stops on its failure (a lint-only failure came after 34 minutes of tests);
   `mutate.py` compile-checks every selected spec's mutants before any oracle runs (an
@@ -1916,10 +1920,22 @@ spaces). Ticked items stay as the record.
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
 - [ ] From the 12g host HTTPS handshake self-review (2026-12-21):
-      - [ ] `tools/kernel_vm.py --kernel VMLINUZ [--cpus N] -- CMD` (and `--ci-kernel`):
-            boot an installed kernel under QEMU/KVM with the host root read-only over
-            9p plus a tmpfs overlay, and run host-built tests as uid 1000 (the worker's
-            scripts were scratch only).
+      - [x] `tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] -- CMD` boots
+            an installed kernel under QEMU/KVM (about a second) with the host root
+            read-only over 9p under a tmpfs overlay and runs CMD as the calling user
+            (`setpriv`; `--root` stays root): `tools/kernel_vm/init.c`, compiled static
+            into a cache directory that keeps only the current build; the 9p and overlay
+            modules and their dependencies from `/lib/modules/<release>`'s `modules.dep`,
+            loaded compressed when the kernel decompresses modules itself
+            (`CONFIG_MODULE_DECOMPRESS`), else `.gz` and `.xz` decompressed first and
+            `.zst` refused; CMD's exit status passed back through a second serial port
+            (124 on `--timeout`, 125 when none came). Tests:
+            `tools/tests/test_kernel_vm.py` (the initramfs unpacked again, no QEMU);
+            mutations: `tools/tests/kernel_vm_mutations.json`.
+      - [ ] From the L2 self-review: `footprint.py diff --base` caches its base build
+            per revision and preset (six runs rebuilt one base); `mutate.py
+            --append-to` takes several mutations sharing one baseline (nine baselines
+            ran for one spec).
       - [ ] `tools/repeat.py TEST -n N [--load K]`: a test's failure count over N runs
             under K busy loops, before/after binaries side by side (or `check.py test
             --repeat N`: a one-line pass count and min/median/max time; the /now worker
