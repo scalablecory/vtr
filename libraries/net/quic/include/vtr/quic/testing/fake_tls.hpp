@@ -16,9 +16,7 @@
 #include <vtr/quic/protection.hpp>
 #include <vtr/quic/tls.hpp>
 
-namespace quic_test {
-
-using namespace vtr::quic;
+namespace vtr::quic::testing {
 
 enum : std::uint8_t {
   msg_client_hello = 1,
@@ -28,6 +26,7 @@ enum : std::uint8_t {
   msg_session_ticket = 4,
 };
 
+// How a fake_tls behaves: its side, suite and random, and the misbehaviour it shows.
 struct fake_tls_options {
   role side = role::client;
   cipher_suite suite = cipher_suite::aes128_gcm_sha256;
@@ -41,9 +40,10 @@ struct fake_tls_options {
   std::size_t ticket = 0;               // server: a session ticket of this size at 1-RTT
 };
 
+// The handshake double: one side of the message flow above, as a tls_session.
 class fake_tls final : public tls_session {
 public:
-  explicit fake_tls(fake_tls_options o = {}) : o_(std::move(o)) {
+  explicit fake_tls(fake_tls_options options = {}) : o_(std::move(options)) {
     for (std::size_t i = 0; i < 32; ++i)
       random_[i] = static_cast<std::byte>(o_.seed * 31 + i);
   }
@@ -241,9 +241,9 @@ public:
     return sink.write_handshake(level::initial, hello_) ? tls_status::ok()
                                                         : tls_status::fail(alert_internal_error);
   }
-  tls_status provide(level l, std::span<const std::byte> d, handshake_sink&) noexcept override {
+  tls_status provide(level l, std::span<const std::byte> data, handshake_sink&) noexcept override {
     received_[static_cast<std::size_t>(l)].insert(received_[static_cast<std::size_t>(l)].end(),
-                                                  d.begin(), d.end());
+                                                  data.begin(), data.end());
     return tls_status::ok();
   }
   std::span<const std::byte> peer_transport_parameters() const noexcept override { return {}; }
@@ -259,9 +259,9 @@ class collecting_server final : public tls_session {
 public:
   void set_transport_parameters(std::span<const std::byte>) noexcept override {}
   tls_status start(handshake_sink&) noexcept override { return tls_status::ok(); }
-  tls_status provide(level l, std::span<const std::byte> d, handshake_sink&) noexcept override {
+  tls_status provide(level l, std::span<const std::byte> data, handshake_sink&) noexcept override {
     received[static_cast<std::size_t>(l)].insert(received[static_cast<std::size_t>(l)].end(),
-                                                 d.begin(), d.end());
+                                                 data.begin(), data.end());
     return tls_status::ok();
   }
   std::span<const std::byte> peer_transport_parameters() const noexcept override { return {}; }
@@ -269,4 +269,4 @@ public:
   std::array<std::vector<std::byte>, 3> received;
 };
 
-} // namespace quic_test
+} // namespace vtr::quic::testing

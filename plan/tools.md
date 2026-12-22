@@ -26,6 +26,14 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the HTTP/3 batch self-review (2026-12-22):
+  - [ ] `tools/fuzz/campaign.py TARGET` builds only the named targets (a 120 s campaign
+    took 28 minutes, nearly all a full linux-fuzz build), and its merge keeps
+    hand-written seeds.
+  - [ ] A quick pre-gate check: release, lint and the 32-bit link probe, in a minute
+    (three gates of the batch failed only at release).
+  - [ ] `footprint.py diff --base` warns when the base is not the merge base.
+
 - [ ] From the QPACK batch (2026-12-22): `lock.py run -- tools/bench/collect.py` waits on
   itself (collect.py takes the lock its parent holds) until the wait runs out. A tool
   that takes the lock inside `lock.py run` is told so at once, or is admitted as its

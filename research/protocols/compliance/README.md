@@ -96,6 +96,8 @@ compliance`; `tools/ci.sh deps` fails when it is stale. A new matrix needs only 
 | RFC 9110: HTTP semantics (origin server) | [rfc9110.md](rfc9110.md) |
 | RFC 9112: HTTP/1.1 (server) | [rfc9112.md](rfc9112.md) |
 | RFC 9113: HTTP/2 | [rfc9113.md](rfc9113.md) |
+| RFC 9114: HTTP/3 | [rfc9114.md](rfc9114.md) |
+| RFC 9204: QPACK | [rfc9204.md](rfc9204.md) |
 | RFC 9293: Transmission Control Protocol | [rfc9293.md](rfc9293.md) |
 | RFC 9438: CUBIC congestion control | [rfc9438.md](rfc9438.md) |
 | RFC 9457: Problem Details for HTTP APIs | [rfc9457.md](rfc9457.md) |

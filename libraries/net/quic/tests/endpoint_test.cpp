@@ -1,11 +1,15 @@
 // The server endpoint: routing by connection ID, Version Negotiation, Retry tokens,
 // stateless resets (smaller than their trigger, rate limited), and refusals.
+#include <memory>
+#include <vtr/quic/testing/harness.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include "decode.hpp"
-#include "harness.hpp"
 #include "util.hpp"
 
+using namespace vtr;
+using namespace vtr::quic;
+using namespace vtr::quic::testing;
 using namespace quic_test;
 
 namespace {

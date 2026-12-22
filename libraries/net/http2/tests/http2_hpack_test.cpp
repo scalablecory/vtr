@@ -1,6 +1,7 @@
-// HPACK (RFC 7541): integers, Huffman both ways, the Appendix C examples byte for byte,
-// the dynamic table's eviction and compaction, size updates, the decoder's limits, and
-// the hpack-test-case corpus (decoded, then re-encoded and decoded again).
+// HPACK (RFC 7541): the Appendix C examples byte for byte, the dynamic table's eviction
+// and compaction, size updates, the decoder's limits, and the hpack-test-case corpus
+// (decoded, then re-encoded and decoded again). Integers and Huffman are field-coding's
+// (field_coding_test).
 #include <vtr/http2/hpack.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -151,79 +152,6 @@ void check_encodes(const std::vector<example>& ex, std::uint32_t table, bool huf
 }
 
 } // namespace
-
-TEST_CASE("hpack integers: RFC 7541 C.1 examples, limits and truncation") {
-  std::byte b[8];
-  CHECK_EQ(hpack::encode_integer(b, 10, 5, 0), 1u);
-  CHECK_EQ(hex({b, 1}), std::string("0a"));
-  CHECK_EQ(hpack::encode_integer(b, 1337, 5, 0), 3u);
-  CHECK_EQ(hex({b, 3}), std::string("1f9a0a"));
-  CHECK_EQ(hpack::encode_integer(b, 42, 8, 0), 1u);
-  CHECK_EQ(hex({b, 1}), std::string("2a"));
-  CHECK_EQ(hpack::integer_size(1337, 5), 3u);
-  auto v = hpack::decode_integer(unhex("1f9a0a"), 5);
-  REQUIRE(v.has_value());
-  CHECK_EQ(v->value, 1337u);
-  CHECK_EQ(v->used, 3u);
-  // The largest 32-bit value round trips; one more overflows.
-  CHECK_EQ(hpack::encode_integer(b, 0xffffffffu, 7, 0), 6u);
-  v = hpack::decode_integer({b, 6}, 7);
-  REQUIRE(v.has_value());
-  CHECK_EQ(v->value, 0xffffffffu);
-  CHECK(hpack::decode_integer(unhex("7f81ffffff0f"), 7).error() == hpack::error::integer_overflow);
-  // Six continuation octets, even of zeros, are refused.
-  CHECK(hpack::decode_integer(unhex("7f808080808000"), 7).error() ==
-        hpack::error::integer_overflow);
-  CHECK(hpack::decode_integer(unhex("1f9a"), 5).error() == hpack::error::truncated);
-  CHECK(hpack::decode_integer({}, 5).error() == hpack::error::truncated);
-}
-
-TEST_CASE("hpack Huffman: every symbol both ways, and the padding and EOS errors") {
-  std::string all;
-  for (int c = 0; c < 256; ++c)
-    all += static_cast<char>(c);
-  std::vector<std::byte> enc(hpack::huffman_size(all));
-  CHECK_EQ(hpack::huffman_encode(all, enc.data()), enc.size());
-  std::string back(all.size(), '\0');
-  auto n = hpack::huffman_decode(enc, back);
-  REQUIRE(n.has_value());
-  CHECK_EQ(*n, all.size());
-  CHECK(back == all);
-  // Every symbol alone (its padding differs per length).
-  for (int c = 0; c < 256; ++c) {
-    const char s[1] = {static_cast<char>(c)};
-    std::byte e[8];
-    const std::size_t k = hpack::huffman_encode({s, 1}, e);
-    char o[2];
-    auto r = hpack::huffman_decode({e, k}, o);
-    REQUIRE(r.has_value());
-    CHECK_EQ(*r, 1u);
-    CHECK_EQ(o[0], s[0]);
-  }
-  // RFC 7541 C.4.1.
-  std::byte e[32];
-  const std::size_t k = hpack::huffman_encode("www.example.com", e);
-  CHECK_EQ(hex({e, k}), std::string("f1e3c2e5f23a6ba0ab90f4ff"));
-  // A short output gets the length and a prefix.
-  char small[3];
-  auto r = hpack::huffman_decode({e, k}, small);
-  REQUIRE(r.has_value());
-  CHECK_EQ(*r, 15u);
-  CHECK_EQ(std::string_view(small, 3), std::string_view("www"));
-  char o[64];
-  // 8 bits of padding, padding that is not ones, EOS inside.
-  CHECK(hpack::huffman_decode(unhex("ff"), o).error() == hpack::error::huffman);
-  CHECK(hpack::huffman_decode(unhex("1fff"), o).error() == hpack::error::huffman); // 'a' + 11 ones
-  CHECK(hpack::huffman_decode(unhex("00"), o).error() == hpack::error::huffman);   // '0' + 000
-  CHECK(hpack::huffman_decode(unhex("fffffffc"), o).error() == hpack::error::huffman);
-  CHECK(hpack::huffman_decode(unhex("ffffffff"), o).error() == hpack::error::huffman);
-  // '0' (00000) then 111 of padding.
-  r = hpack::huffman_decode(unhex("07"), o);
-  REQUIRE(r.has_value());
-  CHECK_EQ(*r, 1u);
-  CHECK_EQ(o[0], '0');
-  CHECK_EQ(*hpack::huffman_decode({}, o), 0u);
-}
 
 TEST_CASE("hpack RFC 7541 C.2: single literal and indexed representations") {
   {
@@ -405,12 +333,12 @@ TEST_CASE("hpack decoder: an HPACK bomb is counted, not stored, and the table st
   // One 4000-octet entry, then 2000 one-octet references to it: 8 MB of list from 6 KB.
   std::vector<std::byte> b;
   std::byte head[8];
-  std::size_t n = hpack::encode_integer(head, 0, 6, 0x40);
+  std::size_t n = vtr::field_coding::encode_integer(head, 0u, 6, 0x40);
   b.insert(b.end(), head, head + n);
-  n = hpack::encode_integer(head, 1, 7, 0);
+  n = vtr::field_coding::encode_integer(head, 1u, 7, 0);
   b.insert(b.end(), head, head + n);
   b.push_back(std::byte{'b'});
-  n = hpack::encode_integer(head, 4000, 7, 0);
+  n = vtr::field_coding::encode_integer(head, 4000u, 7, 0);
   b.insert(b.end(), head, head + n);
   b.insert(b.end(), 4000, std::byte{'x'});
   for (int i = 0; i < 2000; ++i)

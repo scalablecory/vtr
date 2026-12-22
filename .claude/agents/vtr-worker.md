@@ -166,14 +166,14 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   Use `build-target:TARGET` for a consumed binary and `build-nothing` when the
   script needs no compiled artifact.
 - Build a changed header template on linux-gcc and linux-clang both at its first build:
-  their warnings differ. A header every build includes is also built on a 32-bit preset
-  (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first
-  build. A test that takes memory from `alloc::pages` also runs on linux-asan at its
-  first build (there the pages are `::operator new`, with no chunk alignment). Include
-  indirect paged-pool benchmark fixtures and their accounting getters in this check
-  before artifact freeze. Unsupported backend gauges are reported as unavailable,
-  never zero. A panic test returns right after the call that must panic.
-  Before the first gate, run every test
+  their warnings differ. A new or changed library (every library reaches the 32-bit link
+  probe) is also built on a 32-bit preset (`qemu-cortex-m`, `qemu-riscv32`, through
+  `vtr_freestanding_probe`) at its first build. A test that takes memory from
+  `alloc::pages` also runs on linux-asan at its first build (there the pages are
+  `::operator new`, with no chunk alignment). Include indirect paged-pool benchmark
+  fixtures and their accounting getters in this check before artifact freeze. Unsupported
+  backend gauges are reported as unavailable, never zero. A panic test returns right after
+  the call that must panic. Before the first gate, run every test
   `tools/check.py list --exact <component>` names on both (a hyphenated component's tests
   use underscores and are not found: read its `CMakeLists.txt`).
 - Run `tools/lint/source_lint.py` on every new, moved or changed header, source and test
@@ -309,9 +309,11 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   Every commit, merges included, ends with the attribution lines your session
   gives: a clean merge through `-m`, a conflicted one through `-F FILE`, never
   `--no-edit`. Never push.
-- Run a new fuzz target for real (`tools/ci.sh fuzz`, two minutes) at its first commit,
-  not at the close-out. Run `ci.sh deps` alone: a concurrent run overwrites
-  `build/ci-logs/deps.log`, and a failure's only record with it.
+- Run a new fuzz target for real at its first commit, not at the close-out:
+  `tools/fuzz/campaign.py --seconds 120 --jobs 1 TARGET`. Its first run in a worktree
+  builds the whole linux-fuzz tree (about 30 minutes), and its merge drops hand-written
+  seeds: check that they are still in the corpus. Run `ci.sh deps` alone: a concurrent run
+  overwrites `build/ci-logs/deps.log`, and a failure's only record with it.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
   a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
   public header runs that library's gate before its item is ticked. In a sweep, gate only

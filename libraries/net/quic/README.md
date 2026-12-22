@@ -64,6 +64,13 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   connection ID, Version Negotiation, Retry and stateless resets.
 - `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
   endpoint over an `io::datagram_socket` and an `io::timer_service`.
+- `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
+  handshake double with the same message flow and levels that can misbehave on request,
+  and two scripted sessions.
+- `include/vtr/quic/testing/harness.hpp`: testing support (hosted): `basic_harness`, a
+  client and a server connection behind an endpoint on an in-memory link with seeded
+  faults and a virtual clock, and `transfer` for one-way stream transfers; used by these
+  tests and by `http3`'s.
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), streams,
   closing and timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
@@ -135,8 +142,9 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
 - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
   packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
   9002's arithmetic (`quic_recovery_test`).
-- `quic_connection_test` (33 cases): handshakes, transfers, twelve lossy and corrupting
-  link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing.
+- `quic_connection_test` (34 cases): handshakes, transfers, twelve lossy and corrupting
+  link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
+  the test link's `link_config::valid`.
   `quic_misbehaviour_test` (38): each nameable peer misbehaviour closes with RFC 9000's
   error, and resource exhaustion leaves the connection working. `quic_endpoint_test`:
   routing, slots, stateless reset, Retry tokens.

@@ -13,15 +13,14 @@
 #include <vtr/quic/tls_adapter.hpp>
 
 #include "credentials.hpp"
+#include <vtr/quic/testing/fake_tls.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 
-#include "fake_tls.hpp"
-
 using namespace vtr;
 using namespace vtr::quic;
-using namespace quic_test;
+using namespace vtr::quic::testing;
 
 namespace {
 
