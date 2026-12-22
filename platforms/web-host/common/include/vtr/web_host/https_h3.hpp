@@ -1,0 +1,231 @@
+// HTTP/3 on every web host (decision 0125 item 8; decision 0108 items 14 and 17): the
+// option `web::h3` and what a host's HTTPS part serves with it, `h3_service`: a QUIC
+// endpoint on UDP at the HTTPS port, TLS 1.3 over QUIC with ALPN "h3" (RFC 9001; RFC 9114
+// 3.1) from the HTTPS part's credentials, and http3::server answering through the same
+// handler HTTP/1.1 and HTTP/2 do, so one route table answers all three. With it the host
+// announces HTTP/3 by Alt-Svc on TCP (<vtr/web_host/alt_svc.hpp>). Included by
+// <vtr/web/h3.hpp> only: an application without web::h3 links no QUIC, QPACK or HTTP/3.
+//
+// Memory: the endpoint's connection slots (h3_slot: a QUIC connection, its stream and
+// crypto buffers, and its TLS session; `web::h3::connections` of them) are one block from
+// the heap of the arena memory serve is given, taken when serve starts and given back when
+// it returns (refused: nothing is served over HTTP/3, counted in slot_refusals). Each
+// connection's HTTP/3 state, request records and arenas come from that memory too, the
+// datagrams from the host's datagram pool, the responses' buffers from its response pool
+// (http3::server, "Memory"). A dry pool or heap is answered at once (decision 0124): a
+// refused connection state closes it, a refused request is a 503. A free slot is what
+// admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused).
+//
+// Decision 0124 caveat: quic::driver waits (1 ms doubling to 1 s) when its datagram pool
+// is dry; the hosts' datagram pools take pages on demand, so that wait is out of memory.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <new>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vtr/core/panic.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/http3/server.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/quic/adapter.hpp>
+#include <vtr/quic/endpoint.hpp>
+#include <vtr/quic/tls_adapter.hpp>
+#include <vtr/telemetry/counters.hpp>
+#include <vtr/web_host/alt_svc.hpp>
+#include <vtr/web_host/https.hpp>
+#include <vtr/web_host/options.hpp>
+
+namespace vtr::web {
+
+// The option (a host_option, decision 0104): HTTP/3 on UDP at the HTTPS port. Requires
+// web::https in the same set (each host's part refuses it alone at compile time).
+struct h3 {
+  static constexpr web_host::option_needs needs{.udp_sockets = 1};
+  // QUIC connections served at once (the endpoint's slots), 1 or more.
+  unsigned connections = 4;
+};
+
+} // namespace vtr::web
+
+namespace vtr::web_host {
+
+// The ALPN offered over QUIC (RFC 9114 3.1).
+inline constexpr std::string_view h3_alpn[] = {"h3"};
+// Request streams a peer may open at once (initial_max_streams_bidi), and unidirectional
+// ones (its control stream and QPACK's two, and one spare).
+inline constexpr std::uint64_t h3_request_streams = 8;
+inline constexpr std::uint64_t h3_unidirectional_streams = 4;
+// A QUIC connection's buffers: 16 streams (the peer's 8 + 4 and our 3), 8 KiB each way per
+// stream, 4 KiB of crypto data per level each way, 64 packets in flight.
+using h3_storage = quic::connection_storage<16, 8192, 4096, 64>;
+using h3_tls = quic::tls_server_session<tls_provider, tls_signer>;
+
+// One endpoint slot: a QUIC connection over its storage and the TLS session its handshake
+// runs (made afresh for each connection the slot takes).
+struct h3_slot {
+  h3_storage storage;
+  quic::connection conn{storage.memory()};
+  std::optional<h3_tls> tls;
+};
+
+// HTTP/3 on one UDP socket (the header comment), over `Socket` (failures as values:
+// io::legacy_datagram_socket) and `Timers`. Built once and never moved (its slots' TLS
+// sessions point at its config).
+template <io::datagram_socket Socket, io::timer_service Timers>
+class h3_service {
+public:
+  // The memory one connection slot holds while serve runs.
+  static constexpr std::size_t slot_bytes = sizeof(h3_slot);
+
+  // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
+  // must outlive the service, as must the source behind `entropy` (the DRBG reseeds from it,
+  // and QUIC's connection IDs come from it). Panics as https_server's constructor does, when
+  // `connections` is 0, or when the entropy cannot give the static key.
+  h3_service(const web::tls_credentials& credentials, random::entropy_ref entropy,
+             tls::clock_ref clock, unsigned connections) noexcept
+      : drbg_(drbg_or_panic(entropy)), signer_(signer_or_panic(credentials)),
+        tls_cfg_{
+            .random = drbg_, .clock = clock, .certificates = credentials.chain, .key = signer_},
+        entropy_(entropy), connections_(connections) {
+    tls_cfg_.alpn = h3_alpn;
+    if (connections_ == 0)
+      vtr::panic("web::h3: no connections");
+    if (!entropy_.fill(static_key_))
+      vtr::panic("web::h3: no static key (the entropy source failed)");
+  }
+  h3_service(const h3_service&) = delete;
+  h3_service& operator=(const h3_service&) = delete;
+
+  // Serves HTTP/3 on `socket` until `stop`, answering through `handler` (which must
+  // outlive the call), its datagrams from `datagrams`, its responses' buffers from
+  // `responses`, its state, slots and arenas from `memory`; `server_name` on every response.
+  template <class Handler>
+  vtr::task<void> serve(Socket& socket, Timers& timers, buffer_pool& datagrams,
+                        buffer_pool& responses, Handler& handler, alloc::arena_memory& memory,
+                        std::string_view server_name, io::cancel_token stop) {
+    const std::size_t bytes = connections_ * (sizeof(h3_slot) + sizeof(quic::connection*));
+    void* place = memory.take(memory.ctx, bytes, alignof(h3_slot));
+    if (place == nullptr) {
+      ++slot_refusals_;
+      co_return;
+    }
+    slots_ = static_cast<h3_slot*>(place);
+    auto** connections = reinterpret_cast<quic::connection**>(slots_ + connections_);
+    for (unsigned i = 0; i < connections_; ++i)
+      connections[i] = &(::new (slots_ + i) h3_slot)->conn;
+    {
+      quic::endpoint ep(quic::endpoint_config{.connection = quic_config(), .tls = {this, &make}},
+                        std::span<quic::connection* const>(connections, connections_));
+      http3::server_config cfg{};
+      cfg.server_name = server_name;
+      http3::server<Socket, Timers, Handler> server(socket, timers, datagrams, responses, handler,
+                                                    memory, cfg, stats_, driver_stats_);
+      endpoint_ = &ep;
+      co_await server.serve(ep, stop);
+      endpoint_stats_ = ep.statistics();
+      endpoint_ = nullptr;
+    }
+    for (unsigned i = 0; i < connections_; ++i)
+      slots_[i].~h3_slot();
+    memory.give(memory.ctx, slots_, bytes, alignof(h3_slot));
+    slots_ = nullptr;
+  }
+
+  // The counters, as `h3.*` (examples/web-app/report.hpp's emit).
+  template <class Emit>
+  void report(Emit&& emit) const {
+    const quic::endpoint_stats ep = endpoint_stats();
+    const telemetry::counter c[] = {{"connections", stats_.connections},
+                                    {"requests", stats_.requests},
+                                    {"responses", stats_.responses},
+                                    {"handler_failures", stats_.handler_failures},
+                                    {"peer_resets", stats_.peer_resets},
+                                    {"refused_connections", stats_.refused_connections},
+                                    {"refused_requests", stats_.refused_requests},
+                                    {"no_response_buffer", stats_.no_response_buffer},
+                                    {"write_timeouts", stats_.write_timeouts},
+                                    telemetry::peak("running_peak", stats_.running_peak),
+                                    {"quic_accepted", ep.accepted},
+                                    {"quic_refused", ep.refused},
+                                    {"quic_retries", ep.retries},
+                                    {"datagrams_in", driver_stats_.datagrams_in},
+                                    {"datagrams_out", driver_stats_.datagrams_out},
+                                    {"no_datagram_buffer", driver_stats_.no_buffer},
+                                    {"slot_refusals", slot_refusals_}};
+    emit("h3", std::span<const telemetry::counter>(c));
+  }
+  [[nodiscard]] const http3::server_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] const quic::driver_stats& driver_stats() const noexcept { return driver_stats_; }
+  // The endpoint's counters: live while serve runs, the last ones after.
+  [[nodiscard]] quic::endpoint_stats endpoint_stats() const noexcept {
+    return endpoint_ != nullptr ? endpoint_->statistics() : endpoint_stats_;
+  }
+  [[nodiscard]] unsigned connections() const noexcept { return connections_; }
+
+private:
+  quic::config quic_config() const noexcept {
+    quic::config c{.entropy = entropy_, .static_key = static_key_};
+    c.max_streams_bidi = h3_request_streams;
+    c.max_streams_uni = h3_unidirectional_streams;
+    return c;
+  }
+  // The endpoint's TLS factory: a fresh handshake in slot `index` for each connection.
+  static quic::tls_session* make(void* self, std::size_t index) noexcept {
+    auto* service = static_cast<h3_service*>(self);
+    h3_slot& slot = service->slots_[index];
+    slot.tls.emplace(service->tls_cfg_);
+    return &*slot.tls;
+  }
+
+  crypto::hmac_drbg drbg_;  // the handshakes' randomness, reseeded from the entropy source
+  const tls_signer signer_; // the leaf's key
+  h3_tls::config tls_cfg_;  // every slot's TLS sessions read it
+  random::entropy_ref entropy_;
+  std::array<std::byte, 32> static_key_{}; // QUIC's stateless reset and Retry token key
+  unsigned connections_;
+  h3_slot* slots_ = nullptr;                 // while serve runs
+  const quic::endpoint* endpoint_ = nullptr; // while serve runs
+  quic::endpoint_stats endpoint_stats_{};    // the endpoint's, when serve returned
+  http3::server_stats stats_{};              // the HTTP/3 server's, over every run
+  quic::driver_stats driver_stats_{};        // the datagram driver's
+  std::uint64_t slot_refusals_ = 0;          // serve runs whose slots the heap refused
+};
+
+// What a host's HTTPS part holds for web::h3: the Alt-Svc sets for its HTTPS port, the
+// service, the UDP socket the part binds at that port (`Socket`), and the datagrams' pool,
+// which takes pages as the load asks (decision 0113 item 7).
+template <io::datagram_socket Socket, io::timer_service Timers>
+struct h3_side {
+  // The service over `credentials` (as h3_service's constructor), announced at `port`,
+  // with HTTP/2 among the plain port's alternatives when `h2`.
+  h3_side(const web::tls_credentials& credentials, random::entropy_ref entropy,
+          tls::clock_ref clock, const web::h3& option, std::uint16_t port, bool h2) noexcept
+      : alt(port, h2), service(credentials, entropy, clock, option.connections) {}
+
+  // The HTTPS server `tcp` (https_server) on `plain` and `secure` and HTTP/3 on `socket`,
+  // until `stop`: the plain port's responses carry the plain set's Alt-Svc, TCP's at the
+  // HTTPS port the TLS set's, HTTP/3's none. The other arguments are https_server::serve's.
+  template <class Server, class Plain, class Secure, class Spawner, class Handler, class Frames>
+  vtr::task<void> serve(Server& tcp, Plain& plain, Secure& secure, Timers& timers, Spawner& sp,
+                        buffer_pool& cp, buffer_pool& rp, Handler& handler,
+                        const http::server_config& cfg, http::server_stats& st,
+                        io::cancel_token stop, Frames& frames, alloc::arena_memory& memory) {
+    announced_handler<Handler> on_plain(handler, alt.plain()), on_tls(handler, alt.tls());
+    co_await when_all(
+        tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop, frames,
+                  memory),
+        service.serve(*socket, timers, datagrams, rp, handler, memory, cfg.server_name, stop));
+  }
+
+  alt_svc alt;
+  h3_service<Socket, Timers> service;
+  std::optional<Socket> socket; // bound by the part; none: the part does not start
+  paged_buffer_pool<> datagrams{2048};
+};
+
+} // namespace vtr::web_host

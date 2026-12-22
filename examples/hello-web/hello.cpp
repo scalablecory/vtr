@@ -3,6 +3,7 @@
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <vtr/web/h2.hpp>
+#include <vtr/web/h3.hpp>
 #include <vtr/web/html.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
@@ -126,6 +127,7 @@ int vtr::platform::app_main() noexcept {
     web::tls_identity{},
     web::https{},
     web::h2{},
+    web::h3{},
     web::ntp("pool.ntp.org", {.local = "time.local"}),
     web::stability{},
     web::metrics{},

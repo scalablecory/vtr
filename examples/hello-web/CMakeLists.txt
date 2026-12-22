@@ -74,7 +74,7 @@ static_assert(dashboard_js.size() <= 3584, \"dashboard.js: at most 3,584 bytes (
 # when DHCP gives none, on UEFI and in the twin.
 # stability: hello.cpp passes web::stability (decision 0116 item 6), the clock's ADEV, MDEV
 # and TDEV at /stability.
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 http3 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults;
@@ -98,6 +98,14 @@ if(TARGET hello_web_sim)
     # and the exported symbols for what the table does not hold.
     set_target_properties(hello_web_twin PROPERTIES ENABLE_EXPORTS ON)
     vtr_trace_names(TARGET hello_web_twin APP_SOURCES hello.cpp)
+  endif()
+  # The twin over HTTP/3 (twin_h3.cpp): pages over QUIC with link faults, Alt-Svc on both
+  # TCP ports, the awaited, pulling and streaming routes, a refused connection state.
+  vtr_test(NAME hello_web_h3_twin SOURCES sim/twin_h3.cpp LABELS "sim"
+    DEPS web dns netstack simulation executor pools tls tls-stream crypto x509 random http3
+      quic)
+  if(TARGET hello_web_h3_twin)
+    target_link_libraries(hello_web_h3_twin PRIVATE hello_web_sim)
   endif()
   # The twin under a refusing page source (decision 0113 item 11): SYNs dropped or answered
   # with cookies, no receive buffer posted, a refused arena answered 503, then recovery.
@@ -254,7 +262,7 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   endif()
   add_test(NAME hello_web_linux COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:hello_web>
-    --https --error-page --event-log --ipv6 ${hello_sanitized})
+    --https --h3 --error-page --event-log --ipv6 ${hello_sanitized})
   set_tests_properties(hello_web_linux PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
   # /now when the NTP names get no answer, a failure or a late one: --dns-timeout-ms refusing

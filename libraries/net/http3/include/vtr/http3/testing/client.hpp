@@ -35,6 +35,7 @@ struct exchange {
   std::vector<std::pair<std::string, std::string>> response_fields;
   std::string response_body;
   std::size_t data_frames = 0;
+  std::size_t received = 0; // octets of the response's stream read so far (frames included)
   bool done = false;
   bool reset = false;
   std::uint64_t reset_code = 0;
@@ -199,6 +200,7 @@ private:
         if (!r)
           break;
         in.insert(in.end(), buf, buf + *r);
+        x->received += *r;
         if (fin) {
           parse(in, *x);
           x->done = true;

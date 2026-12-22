@@ -61,6 +61,10 @@ namespace vtr::http2 {
 struct server_stats; // <vtr/http2/server.hpp>, with web::h2
 } // namespace vtr::http2
 
+namespace vtr::http3 {
+struct server_stats; // <vtr/http3/server.hpp>, with web::h3
+} // namespace vtr::http3
+
 namespace vtr::web_host {
 struct https_stats;       // <vtr/web_host/https.hpp>
 struct connection_budget; // likewise
@@ -86,6 +90,7 @@ class recording_sink; // <vtr/log/recording.hpp>
 namespace vtr::web {
 
 struct h2;         // <vtr/web/h2.hpp>
+struct h3;         // <vtr/web/h3.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
 struct mdns;       // <vtr/web/mdns.hpp>
@@ -138,6 +143,9 @@ struct environment {
   // Set by run when the application asks for web::h2: HTTP/2's counters (buffers_peak: the
   // most connection buffers one HTTP/2 connection held at once).
   const http2::server_stats* h2 = nullptr;
+  // Set by run when the application asks for web::h3: HTTP/3's counters (its service on
+  // UDP at the HTTPS port).
+  const http3::server_stats* h3 = nullptr;
   // Set by run when the application asks for HTTPS without credentials: the self-signed
   // identity the host made (its certificate, fingerprint and pin).
   const web_host::self_signed* identity = nullptr;

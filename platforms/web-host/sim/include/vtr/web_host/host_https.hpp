@@ -25,6 +25,19 @@ struct mdns; // <vtr/web/mdns.hpp>
 
 namespace sim_host {
 
+// The HTTPS part's HTTP/3 side without web::h3: nothing.
+struct no_h3_side {};
+// The HTTPS part's HTTP/3 side for a set over `Context`: no_h3_side, unless the set has
+// web::h3, whose part (<vtr/web_host/host_h3.hpp>) specializes this.
+template <class Context, bool H3 = Context::template has<web::h3>>
+struct h3_side_of {
+  using type = no_h3_side;
+  template <class Part>
+  static no_h3_side make(const Context&, const Part&) noexcept {
+    return {};
+  }
+};
+
 // The HTTPS part of the set over `Context` (<vtr/web/app.hpp>). Given credentials
 // (https<tls_credentials>) it holds and calls nothing of the self-signed identity.
 template <class Credentials, class Context>
@@ -37,13 +50,16 @@ public:
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
   using server_type =
       web_host::https_server<listener_type, alloc::default_pool, reports_type, versions_type>;
+  static constexpr bool h3 = Context::template has<web::h3>;
+  using h3_type = typename h3_side_of<Context>::type; // with web::h3: web_host::h3_side
 
   // The option's credentials must outlive the environment.
   explicit option_part(const Context& context)
       : env_(&context.env),
         entropy_(context.env.seed.k0 ^ context.env.seed.k1 ^ 0x68747470735f6472ull),
         identity_(context), clock_{context.env.ex},
-        server_(credentials_of(context), random::entropy_ref(entropy_), tls::clock_ref(clock_)) {
+        server_(credentials_of(context), random::entropy_ref(entropy_), tls::clock_ref(clock_)),
+        h3_(h3_side_of<Context>::make(context, *this)) {
     if constexpr (!self_signed && Context::template has<mdns>)
       web_host::require_leaf_covers(context.template option<option_type>().credentials,
                                     context.template option<mdns>().name);
@@ -68,8 +84,14 @@ public:
     server_.report_to(reports);
   }
 
-  // Whether the HTTPS port could be listened on (start returns 1 otherwise).
-  [[nodiscard]] bool listening() const noexcept { return listener_.has_value(); }
+  // Whether the HTTPS port could be listened on, and with web::h3 bound on UDP (start
+  // returns 1 otherwise).
+  [[nodiscard]] bool listening() const noexcept {
+    if constexpr (h3)
+      return listener_.has_value() && h3_.socket.has_value();
+    else
+      return listener_.has_value();
+  }
 
   // Points the application's web::tls_identity, if it has one, at the identity (none with
   // given credentials).
@@ -84,13 +106,32 @@ public:
   vtr::task<void> serve(listener_type plain, buffer_pool& conn_pool, buffer_pool& resp_pool,
                         Router& router, const http::server_config& cfg, http::server_stats& stats,
                         alloc::arena_memory& memory) {
-    co_await server_.serve(plain, *listener_, *env_->ex, *env_->ex, conn_pool, resp_pool, router,
-                           cfg, stats, env_->stop, vtr::default_frames, memory);
+    if constexpr (h3) {
+      co_await h3_.serve(server_, plain, *listener_, *env_->ex, *env_->ex, conn_pool, resp_pool,
+                         router, cfg, stats, env_->stop, vtr::default_frames, memory);
+      h3_.socket.reset();
+    } else {
+      co_await server_.serve(plain, *listener_, *env_->ex, *env_->ex, conn_pool, resp_pool, router,
+                             cfg, stats, env_->stop, vtr::default_frames, memory);
+    }
     listener_.reset(); // closed while the stack is there: the environment goes after it
   }
 
   // The TLS server, for its counters.
   [[nodiscard]] const server_type& server() const noexcept { return server_; }
+  // With web::h3 and web::metrics: the datagrams' pool, among /metrics' memory gauges.
+  template <class Registry>
+  void list_pools(Registry& registry) noexcept
+    requires h3
+  {
+    registry.add("h3 datagrams", h3_.datagrams);
+  }
+  // With web::h3: its side (the service's counters, the UDP socket, the datagrams' pool).
+  [[nodiscard]] h3_type& h3_part() noexcept
+    requires h3
+  {
+    return h3_;
+  }
 
   // With web::ipv6 and no credentials: where the usable IPv6 addresses are (the set, once
   // every part is built), and the hook after they change, which reissues the self-signed
@@ -182,6 +223,8 @@ private:
   [[no_unique_address]] identity_type identity_;
   web_host::uptime_clock<exec::executor> clock_;
   server_type server_;
+  // With web::h3: the HTTP/3 side (web_host::h3_side), its socket bound by its part's make.
+  [[no_unique_address]] h3_type h3_;
   std::optional<listener_type> listener_; // https::port, from the constructor
   // With web::ipv6 and no credentials: the IPv6 part's view, set by use_ipv6.
   [[no_unique_address]] std::conditional_t<self_signed && Context::template has<ipv6>,

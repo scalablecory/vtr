@@ -20,6 +20,11 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    table, and through curl pinning the key over HTTP/1.1 and HTTP/2 (self_signed_check.py);
    /cert serves the fingerprint and pin; curl POSTs an item as JSON over each (201, read
    back over HTTP), a bad one (400, its problem) and a text body (415);
+4b. with --h3 too: the serving lines name h3 on 8443; aioquic (h3_fetch.py, h3_client.py)
+   fetches /, /items/1, /items/9, /metrics and the dashboard over HTTP/3 on UDP 8443 on one
+   connection, pinning the key, from each host address; port 8080 announces
+   `h3=":8443"; ma=86400, h2=":8443"; ma=86400` by Alt-Svc and TCP 8443 `h3=":8443";
+   ma=86400` (decision 0108 item 17);
 5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
    the page (the exception and the trace of its throw, each frame named and classed by the
    executable's appended name table), else a bare 500;
@@ -52,7 +57,8 @@ for ::1) are made over IPv6 as well, to the same listener that serves 127.0.0.1.
 --sanitized: the build's pages come from the sanitizers' ::operator new, so /metrics' memory
 object has no page heap gauge (otherwise it must have one).
 
-usage: hello_linux_test.py BINARY [--https] [--error-page] [--event-log] [--ipv6] [--sanitized]
+usage: hello_linux_test.py BINARY [--https [--h3]] [--error-page] [--event-log] [--ipv6]
+                           [--sanitized]
 """
 import datetime
 import email.utils
@@ -78,6 +84,7 @@ import netns  # noqa: E402
 import tcp_control  # noqa: E402
 import ntp_peer  # noqa: E402
 import self_signed_check  # noqa: E402
+import h3_fetch  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
           ('/items/9', 404, None)]
@@ -120,6 +127,38 @@ def check_h2_buffers(output):
     if not peak <= pool_peak <= H2_BUFFERS_PER_CONNECTION:
         return 'the pool leased %d at most, outside %d (one connection\'s) to %d' % (
             pool_peak, peak, H2_BUFFERS_PER_CONNECTION)
+    return None
+
+
+H3_CHECKS = [('/', 200, len(CHECKS[0][2])), ('/items/1', 200, len(CHECKS[1][2])),
+             ('/items/9', 404, None), ('/metrics', 200, None), ('/|text/html', 200, None)]
+
+
+def check_h3(hosts, pin, tls):
+    """Why HTTP/3 (step 4b) is not served as it should be, or None."""
+    interpreter = h3_fetch.python()
+    if interpreter is None:
+        return 'no aioquic Python (VTR_AIOQUIC_PYTHON, or ~/.local/opt/aioquic-*/bin/python)'
+    for host in hosts:
+        answers, why = h3_fetch.fetch(interpreter, host, 8443, pin, [p for p, _, _ in H3_CHECKS])
+        if why:
+            return 'HTTP/3 on %s: %s' % (host, why)
+        for path, status, length in H3_CHECKS:
+            got_status, got_length, _ = answers[path]
+            if got_status != status or (length is not None and got_length != length):
+                return 'HTTP/3 GET %s on %s: %d, %d octets, wanted %d %r' % (
+                    path, host, got_status, got_length, status, length)
+        if answers['/|text/html'][1] < 1000:
+            return 'HTTP/3: the dashboard is %d octets' % answers['/|text/html'][1]
+        print('hello_linux: HTTP/3 on %s: %d pages, the dashboard and /metrics' % (
+            host, len(H3_CHECKS)))
+    plain = get(8080, '/', field='Alt-Svc')[2]
+    secure = get(8443, '/', tls, field='Alt-Svc', name='127.0.0.1')[2]
+    if plain != h3_fetch.alt_svc_plain(8443):
+        return 'Alt-Svc on 8080: %r, wanted %r' % (plain, h3_fetch.alt_svc_plain(8443))
+    if secure != h3_fetch.alt_svc_tls(8443):
+        return 'Alt-Svc on 8443: %r, wanted %r' % (secure, h3_fetch.alt_svc_tls(8443))
+    print('hello_linux: Alt-Svc %r on 8080 and %r on 8443' % (plain, secure))
     return None
 
 
@@ -605,6 +644,7 @@ def print_failure_output(proc, event_log):
 def main():
     binary = sys.argv[1]
     secure = '--https' in sys.argv
+    h3 = secure and '--h3' in sys.argv
     ipv6 = '--ipv6' in sys.argv
     tls = None
     if not ntp_peer.available():
@@ -637,6 +677,10 @@ def main():
             wanted.append('serving on https://127.0.0.1:8443/')
             if ipv6:
                 wanted.append('serving on https://[::1]:8443/')
+            if h3:
+                wanted.append('serving on h3://127.0.0.1:8443/')
+                if ipv6:
+                    wanted.append('serving on h3://[::1]:8443/')
         seen = []
 
         def missing():
@@ -671,6 +715,8 @@ def main():
                 problem = self_signed_check.check_post(
                     '127.0.0.1', 8443, pem, pin, lambda s: print('hello_linux: ' + s),
                     lambda path: get(8080, path))
+            if problem is None and h3:
+                problem = check_h3(hosts, pin, tls)
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
