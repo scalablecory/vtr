@@ -2,9 +2,10 @@
 // not await, each a lookup or a connection attempt, which wake it when they end. Needs no
 // executor: the connect sleeps on its timer service with the group's `wake` token, and a
 // child ending cancels that sleep (the timer service resumes the connect from its own
-// loop, never inside the child's end). Mirrors `when_all`'s children
+// loop, never inside the child's end). Shaped like `when_all`'s children
 // (`libraries/core/coro/include/vtr/coro/when_all.hpp`) for a number of children known only
-// at run time: change both.
+// at run time, but with an async frame header: a child's own body throws, so it keeps the
+// boundary that a `when_all` child, which only runs a task, does without.
 #pragma once
 
 #include <coroutine>
