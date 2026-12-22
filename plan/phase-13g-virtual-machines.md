@@ -101,6 +101,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         packets pass the two checks that [MS-RNDIS] requires and no other guest makes, the
         channel of a message (3.1.5) and a PACKET's reserved words (2.2.14)? Refusals are
         in `stats().receive_malformed`.
+  - [ ] An image with VMBus and no adapter grew by 224 bytes (`hyperv_vmbus_demo`,
+        kvm-x86_64: 64 of `.text`, 160 of `.rodata`): the texts of the four new codes in
+        `hal/hyperv`'s one error domain. A domain for the devices would make it 0, before
+        StorVSC adds more.
   - [ ] Its benchmarks (`hyperv_netvsc_bench`) wait for a quiet window.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
       simulated host. Fuzzed likewise.

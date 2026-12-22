@@ -139,8 +139,9 @@ For b and c: Linux, FreeBSD and Hyper-V's firmware send neither RESET nor KEEPAL
 
 ## Consequences
 
-- An image pays for the driver only if it names it. It shares `vtr_hyperv` with the bus,
-  whose users link none of it.
+- An image pays for the driver's code only if it names it. It shares `vtr_hyperv` with the
+  bus, whose users link none of that. They do link the texts of its error codes, which are
+  in `hal/hyperv`'s one error domain: 224 bytes in `hyperv_vmbus_demo`.
 - A frame sent costs the host a mapping of the guest's pages. If a real host shows that
   this matters, a send buffer is added to item 2, and the measurement decides from what
   size.
