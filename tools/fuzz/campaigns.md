@@ -25,6 +25,7 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `dns_message_fuzz` | a DNS message (names, compression pointers, records) | `dns` (in `mdns` before 2026-12-10) |
 | `http_parser_fuzz` | request heads and bodies through the parser | `http` |
 | `http_chunked_fuzz` | the chunked decoder alone, trailers included | `http` |
+| `http3_frame_fuzz` | an HTTP/3 frame stream, cut in two, checked against the uncut read; SETTINGS payloads | `http3` |
 | `http_scan_fuzz` | the SIMD and portable scans, checked against each other | `http` |
 | `pci_config_fuzz` | configuration space and BAR sizing answers, bridges included | `pci` |
 | `netstack_input_fuzz` | frames into `net::stack::input`: Ethernet, ARP, IPv4 (options, fragments), ICMP, IGMP, UDP, TCP | `netstack` |
@@ -67,6 +68,7 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `tcp_connection_pacing_fuzz` | 2026-12-11 | 300 | 92,653 | 1579 / 10523 | - | clean (new; `--no-merge`) |
 | `http2_connection_fuzz` | 2026-12-11 | 300 | 1,707,317 | 968 / 3473 | 767 | clean (new target; 2 in parallel on a loaded machine) |
 | `http2_hpack_fuzz` | 2026-12-11 | 300 | 834,897 | 226 / 1570 | 450 | clean (new target; 2 in parallel on a loaded machine) |
+| `http3_frame_fuzz` | 2026-12-22 | 120 | 2,018,599 | 104 / 540 | 193 | clean (new target; the 6 hand-written seeds kept beside the merge) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any
