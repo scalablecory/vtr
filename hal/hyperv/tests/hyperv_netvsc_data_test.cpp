@@ -44,8 +44,10 @@ struct running : netvsc_fixture<Sends, Received, Transfers> {
   }
   void settle_cancel() { this->pass(time::milliseconds(2)); }
   const hyperv::netvsc_stats& stats() { return this->nic->stats(); }
-  // The words at the start of section `index` of the receive buffer.
-  void put(std::size_t section, const words& message) {
+  // Writes a message at the start of a section of the receive buffer, with zeros for the rest of
+  // a PACKET's header: the section may hold what was said while the device started.
+  void put(std::size_t section, words message) {
+    message.resize(std::max<std::size_t>(message.size(), 11));
     std::memcpy(this->port.receive_byte(section * 1806), message.data(), message.size() * 4);
   }
 };
@@ -363,8 +365,7 @@ TEST_CASE("only bytes of its own section are taken for a frame, whatever the hos
   for (const lie& each : lies) {
     running<> f;
     if (!each.message.empty())
-      std::memcpy(f.port.receive_byte(each.range[1]), each.message.data(),
-                  each.message.size() * 4);
+      std::memcpy(f.port.receive_byte(each.range[1]), each.message.data(), each.message.size() * 4);
     const bool control = !each.message.empty() && each.message[0] != 1;
     f.port.transfer({each.range}, {}, control ? 1 : 0);
     // The device goes on, and nothing of it is a frame.
@@ -384,8 +385,7 @@ TEST_CASE("a message on the wrong channel is refused") {
     std::uint32_t channel;
   };
   const words frame = {1, 100, 36, 56, 0, 0, 0, 0, 0, 0, 0}, halt = {3, 12, 0};
-  for (const misplaced& each :
-       {misplaced{frame, 1}, misplaced{frame, 2}, misplaced{halt, 0}, misplaced{halt, 2}}) {
+  for (const misplaced& each : {misplaced{frame, 1}, misplaced{halt, 0}, misplaced{halt, 2}}) {
     running<> f;
     f.put(0, each.message);
     f.port.transfer({{100, 0}}, {}, each.channel);
@@ -394,6 +394,20 @@ TEST_CASE("a message on the wrong channel is refused") {
     CHECK_EQ(f.stats().receive_malformed, 1u);
     f.port.arrive(f.frame(80, 3));
     CHECK(f.next() == f.frame(80, 3));
+  }
+}
+
+TEST_CASE("a frame may come on any channel but the control channel") {
+  for (const std::uint32_t channel : {0u, 2u, 0xffffffffu}) {
+    running<> f;
+    const frame_bytes frame = f.frame(56, 9);
+    f.put(0, {1, 100, 36, 56});
+    std::memcpy(f.port.receive_byte(44), frame.data(), 56);
+    f.port.transfer({{100, 0}}, {}, channel);
+    CHECK(f.next() == frame);
+    f.settle();
+    CHECK(f.port.completions == words({1}));
+    CHECK_EQ(f.stats().receive_malformed, 0u);
   }
 }
 
@@ -513,22 +527,24 @@ TEST_CASE("completions and replies that answer nothing are counted and change no
 }
 
 TEST_CASE("a send completed twice releases one lease, and its slot's next user is safe") {
-  running<1> f;
+  // Other sends are outstanding, or the channel itself would refuse the second completion.
+  running<4> f;
   f.port.hold_sends = true;
-  CHECK_EQ(f.send(100, 1), sent);
+  for (std::uint8_t i = 1; i <= 3; ++i)
+    CHECK_EQ(f.send(100, i), sent);
   const std::uint64_t first = std::uint64_t{1} << 32; // the first use of slot 0
-  f.port.release_sends();
+  f.port.release_sends(1);
   f.settle();
-  CHECK_EQ(f.buffers_free(), f.buffers);
+  CHECK_EQ(f.buffers_free(), f.buffers - 2);
   f.port.say(11, 0, first, {}, {108, 1}); // while nothing is in the slot
   f.settle();
-  CHECK_EQ(f.nic->sending(), 0u);
+  CHECK_EQ(f.nic->sending(), 2u);
   CHECK_EQ(f.stats().unexpected, 1u);
-  CHECK_EQ(f.send(100, 2), sent);
+  CHECK_EQ(f.send(100, 4), sent); // in slot 0 again
   f.port.say(11, 0, first, {}, {108, 1});
   f.settle();
-  CHECK_EQ(f.buffers_free(), f.buffers - 1);
-  CHECK_EQ(f.nic->sending(), 1u);
+  CHECK_EQ(f.buffers_free(), f.buffers - 3);
+  CHECK_EQ(f.nic->sending(), 3u);
   CHECK_EQ(f.stats().unexpected, 2u);
 }
 

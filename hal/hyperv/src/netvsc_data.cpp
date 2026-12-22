@@ -300,9 +300,11 @@ void netvsc::on_transfer(const incoming_packet& packet) noexcept {
   if (descriptor.size() >= sizeof head)
     std::memcpy(&head, descriptor.data(), sizeof head);
   const nvsp_message carrier = read_nvsp(packet.payload);
-  const std::uint32_t channel = carrier.words[1]; // RNDIS's: 0 for data, 1 for control
-  if (carrier.type() != nvsp_type::rndis_packet || channel > 1 ||
-      head.buffer != receive_buffer_id || head.ranges >= descriptor.size() / 8) {
+  // RNDIS's channel: 1 is control and 0 data. Hyper-V's own firmware says 2 for data, so any
+  // other number stands for data (decision 0202).
+  const bool control = carrier.words[1] == 1;
+  if (carrier.type() != nvsp_type::rndis_packet || head.buffer != receive_buffer_id ||
+      head.ranges >= descriptor.size() / 8) {
     head.ranges = 0;
     transfer.status = nvsp_failure;
     ++stats_.receive_malformed;
@@ -310,7 +312,7 @@ void netvsc::on_transfer(const incoming_packet& packet) noexcept {
   for (std::uint32_t i = 1; i <= head.ranges; ++i) {
     std::array<std::uint32_t, 2> range; // length, offset
     std::memcpy(range.data(), descriptor.data() + std::size_t{8} * i, sizeof range);
-    if (!on_range(range[1], range[0], index, channel == 1)) {
+    if (!on_range(range[1], range[0], index, control)) {
       transfer.status = nvsp_failure;
       ++stats_.receive_malformed;
     }
@@ -320,7 +322,8 @@ void netvsc::on_transfer(const incoming_packet& packet) noexcept {
 }
 
 // The messages in one part of the receive buffer; [MS-RNDIS] 2.2.14 lets a transfer carry
-// several packets. False if there is not even one, or one that is on the wrong channel.
+// several packets. False if there is not even one, or one that is on the wrong channel, which
+// 3.1.5 calls a protocol violation.
 bool netvsc::on_range(std::uint32_t offset, std::uint32_t bytes, std::uint32_t transfer,
                       bool control) noexcept {
   if (offset > receive_bytes_ || bytes > receive_bytes_ - offset || bytes > section_bytes_)

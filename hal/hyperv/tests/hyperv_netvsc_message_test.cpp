@@ -164,10 +164,15 @@ TEST_CASE("control messages are parsed from their exact bytes") {
   CHECK_EQ(init->max_transfer, 0x4000u);
   CHECK(!control(started, 51));
   CHECK(init->conforms);
-  for (const std::size_t field : {4u, 5u, 7u, 8u, 11u, 12u}) {
+  for (const std::size_t field : {4u, 5u, 7u, 8u}) {
     words odd = started;
     odd[field] = field == 8 ? 0 : odd[field] + 1;
     CHECK(!control(odd, 52)->conforms);
+  }
+  for (const std::size_t ignored : {6u, 11u, 12u}) { // the flags, and what is reserved
+    words odd = started;
+    odd[ignored] = 0x10;
+    CHECK(control(odd, 52)->conforms);
   }
 
   const words answer = {0x80000004, 28, 4, 0, 4, 16, 1500};

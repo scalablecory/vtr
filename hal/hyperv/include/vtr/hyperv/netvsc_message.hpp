@@ -138,8 +138,8 @@ struct rndis_frame {
 };
 // `head` is the first min(message_bytes, rndis_head_bytes) bytes of a PACKET message
 // `message_bytes` long. Empty if it is not one, if anything it names is outside it, or if a
-// reserved field is not 0. A frame may start at any offset, though 2.2.14 wants a multiple of 4:
-// Hyper-V does not keep to that (decision 0202).
+// reserved field is not 0, which 2.2.14 says to treat as an error. A frame may start at any
+// offset, though 2.2.14 wants a multiple of 4: Hyper-V does not keep to that (decision 0202).
 std::optional<rndis_frame> parse_rndis_packet(std::span<const std::byte> head,
                                               std::uint32_t message_bytes) noexcept;
 
@@ -150,7 +150,7 @@ struct rndis_control {
   std::uint32_t status = 0;     // of a reply or an indication
   std::span<const std::byte> value = {};
   std::uint32_t max_transfer = 0; // of initialize_complete
-  bool conforms = false;          // initialize_complete: RNDIS 1.0 over Ethernet, as 2.2.9 requires
+  bool conforms = false;          // initialize_complete: RNDIS 1.0 over Ethernet (2.2.9)
 };
 // `message` is what was copied of a message whose header is known to be sound. Empty if it is
 // too short for its type, or its value is outside it. Types not named above are given as they
