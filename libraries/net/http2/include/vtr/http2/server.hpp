@@ -99,6 +99,7 @@
 #include <vtr/allocators/pool.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>
@@ -157,6 +158,9 @@ struct server_stats {
   std::uint64_t handler_failures = 0;
   // Awaited handlers not started for want of their task's frame: answered 503.
   std::uint64_t no_frame = 0;
+  // Connections serve() accepted whose task's frame, or a frame the task needed, was
+  // refused (out of memory, decision 0124): closed, counted.
+  std::uint64_t frame_refusals = 0;
   // Streams refused (REFUSED_STREAM) because every slot held a stream, some of them reset
   // while their awaited handlers were still running.
   std::uint64_t refused_no_slot = 0;
@@ -573,11 +577,11 @@ struct own_memory {};
 // serve(), every connection's request arenas over `*memory` (alloc::arena_memory*), or over
 // its own (own_memory).
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner, class Memory>
+          http::spawner Spawner, class Memory, class Frames>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           Memory memory);
+                           Memory memory, Frames& frames);
 } // namespace detail
 
 // Serves one accepted stream to completion, each request's arena over `memory` (which must
@@ -596,7 +600,8 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                                  server_stats& stats, io::cancel_token stop);
 
 // Accept loop (as http::serve): at most `max_connections` at once, a further one closed at
-// once (counted); a failed accept is retried, backed off or ends the loop, never spun. Each
+// once (counted); one whose task's frame is refused, closed at once (frame_refusals); a
+// failed accept is retried, backed off or ends the loop, never spun. Each
 // request's arena draws from `memory`, which must outlive every connection, or from an
 // arena_memory of its connection's own (pages from the default pool) when not given.
 template <class Storage = connection_storage<>, io::stream_listener Listener,
@@ -610,6 +615,15 @@ template <class Storage = connection_storage<>, io::stream_listener Listener,
 vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop);
+// serve() with each connection's task frame from `frames` (coro/frame.hpp; a stateful one
+// outlives every connection), over an arena_memory of the connection's own.
+template <class Storage = connection_storage<>, io::stream_listener Listener,
+          io::timer_service Timers, class Handler, http::spawner Spawner,
+          vtr::frame_allocator_source Frames>
+vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
+                      buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
+                      server_stats& stats, unsigned max_connections, io::cancel_token stop,
+                      Frames& frames);
 
 } // namespace vtr::http2
 

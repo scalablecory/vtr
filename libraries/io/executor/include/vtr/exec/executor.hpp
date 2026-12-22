@@ -216,9 +216,15 @@ public:
   // starter comes from the default frame allocator. An exception that leaves the task
   // panics, naming it by `name` (a string that outlives the task, or null) and the
   // exception's type (decision 0096 item 6): a service loop catches its failures itself.
-  void spawn(task<void> t, const char* name = nullptr) noexcept {
+  // False when the starter's frame was refused (out of memory, decision 0124): the task is
+  // destroyed unstarted. A caller that hands a task a reference relies on the start being
+  // now: the task moves what it was given before its first suspension.
+  bool spawn(task<void> t, const char* name = nullptr) noexcept {
     ++stats_.live_tasks;
-    start_detached(std::move(t), &spawn_hook_, name);
+    if (start_detached(std::move(t), &spawn_hook_, name)) [[likely]]
+      return true;
+    --stats_.live_tasks;
+    return false;
   }
 
   // --- diagnostics -----------------------------------------------------------------

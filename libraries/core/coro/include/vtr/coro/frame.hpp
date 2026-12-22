@@ -28,8 +28,11 @@
 // under 64 bytes shares no cache line with another, a larger one starts on a line.
 // There is no frame pool of fixed classes: the default pool's per-CPU buckets serve frames
 // as they serve everything else, growing from the pages and giving empty chunks back
-// (decision 0113 items 9 and 10). Allocation failure is fatal (panic): with the default
-// pool, only when the pages run out.
+// (decision 0113 items 9 and 10). A refused allocation throws `out_of_space` from the
+// coroutine's call (decision 0124: out of memory fails the one call, not the process);
+// with the default pool, only when the pages run out. A detached task's starter
+// (detached.hpp) takes its frame with frame_try_allocate instead, so a spawn says no
+// without a throw.
 #pragma once
 
 #include <concepts>
@@ -41,6 +44,7 @@
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr {
@@ -94,36 +98,54 @@ inline std::size_t frame_offset(std::size_t n) noexcept {
   return (n + frame_word - 1) / frame_word * frame_word;
 }
 
-// A frame of n bytes plus its trailer, from `a`. Panics when out of memory.
+namespace detail {
+// frame_allocate's refusal, out of line and cold.
+[[noreturn, gnu::cold, gnu::noinline]] inline void frame_refused() {
+  vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+}
+} // namespace detail
+
+// A frame of `size` bytes plus its trailer, from `source`; nullptr when `source` refuses.
 template <frame_allocator_source A>
-VTR_ALLOC_FORCE_INLINE inline void* frame_allocate(std::size_t n, A&& a) noexcept {
+VTR_ALLOC_FORCE_INLINE inline void* frame_try_allocate(std::size_t size, A&& source) noexcept {
   using T = std::remove_cvref_t<A>;
-  const std::size_t off = frame_offset(n);
+  const std::size_t off = frame_offset(size);
   void* p;
   std::uintptr_t tag;
   if constexpr (std::same_as<T, alloc::default_pool>) {
     p = alloc::default_pool::allocate(off + frame_word);
     tag = detail::frame_tag_default;
   } else if constexpr (alloc::deallocate_is_noop<T>) {
-    p = a.allocate(off + frame_word, alloc::natural);
+    p = source.allocate(off + frame_word, alloc::natural);
     tag = detail::frame_tag_nothing;
   } else if constexpr (!detail::frame_needs_self<T>) {
-    p = a.allocate(off + frame_word, alloc::natural);
+    p = source.allocate(off + frame_word, alloc::natural);
     tag = reinterpret_cast<std::uintptr_t>(&detail::ops_for<T>) | 1;
   } else {
     static_assert(std::is_lvalue_reference_v<A>,
                   "a stateful allocator is referenced: pass an lvalue that outlives the frames");
-    p = a.allocate(off + 2 * frame_word, alloc::natural);
+    p = source.allocate(off + 2 * frame_word, alloc::natural);
     tag = reinterpret_cast<std::uintptr_t>(&detail::ops_for<T>) | 3;
   }
-  if (!p)
-    vtr::panic("coroutine frame allocation failed");
+  if (!p) [[unlikely]]
+    return nullptr;
   auto* t = static_cast<std::byte*>(p) + off;
   std::memcpy(t, &tag, sizeof tag);
   if constexpr (!std::same_as<T, alloc::default_pool> && detail::frame_needs_self<T>) {
-    const void* self = __builtin_addressof(a); // std::addressof without <memory>'s <ostream>
+    const void* self = __builtin_addressof(source); // std::addressof without <memory>'s <ostream>
     std::memcpy(t + frame_word, &self, sizeof self);
   }
+  return p;
+}
+
+// A frame of n bytes plus its trailer, from `a`. Throws: `out_of_space` (`no_space`) when
+// `a` refuses: the coroutine's call throws and nothing of it runs (its by-value arguments
+// were already made at the call site).
+template <frame_allocator_source A>
+VTR_ALLOC_FORCE_INLINE inline void* frame_allocate(std::size_t n, A&& a) {
+  void* p = frame_try_allocate(n, static_cast<A&&>(a));
+  if (!p) [[unlikely]]
+    detail::frame_refused();
   return p;
 }
 

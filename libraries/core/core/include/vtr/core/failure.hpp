@@ -220,7 +220,9 @@ public:
       : failure(code, domain, detail) {}
 };
 // A bound that holds for the object's life (a full volume, a table that must hold what was
-// loaded). Running out of memory for one operation is a value, not this (decision 0124).
+// loaded), and a coroutine frame its allocator refused (`no_space`, coro/frame.hpp: the
+// call cannot return a value, so the spawn or connection it belongs to fails, decision
+// 0124). Running out of memory for one operation otherwise is a value, not this.
 class out_of_space final : public failure {
 public:
   explicit out_of_space(errc code, const error_domain* domain = nullptr,

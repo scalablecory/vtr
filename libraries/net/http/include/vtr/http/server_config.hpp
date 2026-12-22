@@ -64,6 +64,9 @@ struct server_stats {
   std::uint64_t invalid_config = 0; // connections closed at once: server_config::valid() false
   // Handlers that threw: answered 500 when no head had gone out, else the stream aborted.
   std::uint64_t handler_failures = 0;
+  // Accepted connections whose task's frame was refused (out of memory, decision 0124):
+  // answered with the busy 503 when a response buffer is free, else closed.
+  std::uint64_t frame_refusals = 0;
   std::uint64_t active = 0;    // connections being served now
   std::uint64_t rejecting = 0; // rejected connections closing gracefully now
 };

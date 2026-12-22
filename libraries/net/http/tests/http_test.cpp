@@ -1304,22 +1304,6 @@ TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
 // --- admission: the connection limit and rejections --------------------------------------
 
 namespace {
-// Hands out queued server ends, then reports the listener closed (which ends serve()).
-struct queue_listener {
-  using stream_type = sim::legacy::stream;
-  using endpoint_type = io::ipv4_endpoint;
-  std::vector<sim::legacy::stream> queued;
-  io::testing::ready<io::result<sim::legacy::stream>> accept(io::cancel_token = {}) {
-    if (queued.empty())
-      return {std::unexpected(io::error::closed)};
-    sim::legacy::stream s = std::move(queued.front());
-    queued.erase(queued.begin());
-    return {std::move(s)};
-  }
-  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
-};
-static_assert(io::stream_listener<queue_listener>);
-
 task<void> over_capacity(fixture& f, std::string* first, std::string* second) {
   auto [c1, s1] = sim::legacy::make_stream_pair(f.b);
   auto [c2, s2] = sim::legacy::make_stream_pair(f.b);

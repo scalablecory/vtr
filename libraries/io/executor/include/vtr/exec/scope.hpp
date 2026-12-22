@@ -35,13 +35,17 @@ public:
   // Exceptions from children after the first, released unseen (the header comment).
   [[nodiscard]] std::size_t failures_dropped() const noexcept { return failures_dropped_; }
 
-  // Starts a child now (runs until its first suspension).
-  void spawn(task<void> t) noexcept {
+  // Starts a child now (runs until its first suspension). False when its starter's frame
+  // was refused (out of memory): the child is destroyed unstarted, as if it had ended.
+  bool spawn(task<void> t) noexcept {
     // The last child may have posted the joiner, which has not run yet: with a child live
     // again, join is not done, so take the post back (the child's end posts it again).
     ex_->unpost(joiner_);
     ++live_;
-    start_detached(std::move(t), &hook_);
+    if (start_detached(std::move(t), &hook_)) [[likely]]
+      return true;
+    child_done(&hook_);
+    return false;
   }
 
   struct join_awaiter {
