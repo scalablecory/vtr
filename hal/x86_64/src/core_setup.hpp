@@ -40,9 +40,16 @@ void load_tss(gdt_table& gdt, task_state& tss, ist_stack* ist) noexcept;
 void load_idt_shared() noexcept;
 // Points IA32_GS_BASE at `b` (b.self = &b).
 void enter_core_block(core_block& b) noexcept;
-// This core's x2APIC: x2APIC mode, its id and MSI address into `b`, the spurious vector and
-// the TSC-deadline timer. Panics as setup_cpu documents.
+// This core's x2APIC with the TSC-deadline timer, or vtr_local_apic_fallback
+// (local_apic.hpp) on a CPU without both. Panics as setup_cpu documents.
 void setup_local_apic(core_block& b) noexcept;
+// x2APIC mode, this core's id and MSI address into `b`, the spurious vector, and
+// `lvt_timer` as the timer's local vector table entry. Panics if no MSI can name the id.
+void enable_x2apic(core_block& b, std::uint32_t lvt_timer) noexcept;
+// Sends `command` (the interrupt command register's low half: INIT, SIPI) to the core with
+// this APIC id. What was stored before is visible to that core. Weak in smp.cpp:
+// xapic.cpp replaces it.
+void send_ipi(std::uint32_t apic_id, std::uint32_t command) noexcept;
 
 // Paging (the tables every core shares).
 extern std::uint64_t pml4[512];
