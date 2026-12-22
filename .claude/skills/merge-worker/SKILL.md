@@ -129,7 +129,9 @@ check of a program without a feature names one that links the code it changes (`
 first). A brief whose goal step sits behind library changes puts the goal in its own
 worker, or orders it first where it can stand alone. A "bytes gone" target names an image
 that has the shape it describes. A size target names `footprint.py diff --symbols` against
-the merge base: the footprint gates only forbid and require symbols. A requested log or
+the merge base: the footprint gates only forbid and require symbols. A "no larger" promise
+names the change it excludes or the bytes it accepts (a catch every spawning server needs
+adds code to each). A requested log or
 status line names the getter whose value fills it, and for a line with a width budget the
 worker reports its worst case in columns before the design. Plan items are anchored by
 their quoted first line (with its parent when it repeats), never a line number, and

@@ -357,10 +357,10 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
       `http_failure_test` (503, the next served; a request frame; a lingering
       rejection's), `http2_adapter_test`, `host_https_reason_test` (plain and TLS),
       `coro_exception_test`.
-  - [ ] HTTP/2 answers a refused connection frame with a close, not a 503: no stream
-        exists before the connection's frame does (a 503 needs SETTINGS and a HEADERS
-        stream). An awaited handler's refused frame is a 503 (`no_frame`, which predates
-        L3), untested: `stream_run` takes its frame from the default pool only.
+  - [ ] An HTTP/2 awaited handler's refused frame is a 503 (`no_frame`, which predates
+        L3), untested: `stream_run` takes its frame from the default pool only. (A
+        refused connection frame closes by design: no connection state exists to send
+        SETTINGS or a stream's 503 from.)
   - [ ] Spawns not converted, where a refused frame still throws through the spawning
         coroutine into the detached starter's panic: web_host `bulk.hpp`'s sessions
         (test services), `examples/https/https_app.hpp`'s `serve_one`, the hosts'
