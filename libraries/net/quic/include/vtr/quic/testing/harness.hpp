@@ -13,6 +13,7 @@
 #include <optional>
 #include <random>
 #include <vector>
+#include <vtr/core/panic.hpp>
 #include <vtr/quic/connection.hpp>
 #include <vtr/quic/endpoint.hpp>
 #include <vtr/quic/testing/fake_tls.hpp>
@@ -38,6 +39,14 @@ inline path_address addr(std::uint8_t host, std::uint16_t port) {
 struct link_config {
   double loss = 0, duplicate = 0, reorder = 0, corrupt = 0;
   duration latency = time::milliseconds(10);
+
+  // False for a probability outside [0, 1] (NaN included) or a negative latency.
+  [[nodiscard]] bool valid() const noexcept {
+    for (const double p : {loss, duplicate, reorder, corrupt})
+      if (!(p >= 0 && p <= 1))
+        return false;
+    return latency >= duration::zero();
+  }
 };
 
 // Which way a datagram goes.
@@ -75,6 +84,7 @@ public:
       : opts(std::move(options)), ent(opts.seed), rng(opts.seed), cs(1), ss(1),
         client(cs.front().memory()), server(ss.front().memory()), ctls(opts.client_tls),
         stls(opts.server_tls) {
+    VTR_ASSERT(opts.link.valid());
     for (std::size_t i = 0; i < key.size(); ++i)
       key[i] = static_cast<std::byte>(opts.seed * 13 + i);
     ccfg.emplace(config{.entropy = random::entropy_ref(ent), .static_key = key});

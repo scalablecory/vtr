@@ -2,6 +2,7 @@
 // connection's own send path, handshakes, transfers with the write options, links with
 // loss, duplication, reordering and corruption under fixed seeds, key updates, migration,
 // idle timeout, closing, stateless reset, Version Negotiation and Retry.
+#include <limits>
 #include <memory>
 #include <vtr/quic/testing/harness.hpp>
 #include <vtr/testing/testing.hpp>
@@ -912,4 +913,15 @@ TEST_CASE("quic suites: the handshake and a transfer under AES-256-GCM and ChaCh
     REQUIRE(h.run_until([&] { return up.pump(); }));
     CHECK(up.got == up.data);
   }
+}
+
+TEST_CASE("quic harness: a link's fault probabilities lie in [0, 1] and its latency is not "
+          "negative") {
+  CHECK(link_config{}.valid());
+  CHECK(link_config{.loss = 1, .duplicate = 1, .reorder = 1, .corrupt = 1}.valid());
+  CHECK(!link_config{.loss = -0.1}.valid());
+  CHECK(!link_config{.duplicate = 1.5}.valid());
+  CHECK(!link_config{.reorder = std::numeric_limits<double>::quiet_NaN()}.valid());
+  CHECK(!link_config{.corrupt = 2}.valid());
+  CHECK(!link_config{.latency = time::milliseconds(-1)}.valid());
 }

@@ -486,5 +486,21 @@
   "test": "quic_misbehaviour_test",
   "why": "P11T-10: CRYPTO past the end of a level TLS has left is PROTOCOL_VIOLATION (RFC 9001 4.1.3)",
   "filter": "Initial CRYPTO past"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/testing/harness.hpp",
+  "from": "      if (!(p >= 0 && p <= 1))",
+  "to": "      if (!(p >= 0))",
+  "test": "quic_connection_test",
+  "why": "link_config::valid refuses a fault probability above 1",
+  "filter": "fault probabilities lie in"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/testing/harness.hpp",
+  "from": "    return latency >= duration::zero();",
+  "to": "    return true;",
+  "test": "quic_connection_test",
+  "why": "link_config::valid refuses a negative latency",
+  "filter": "fault probabilities lie in"
  }
 ]
