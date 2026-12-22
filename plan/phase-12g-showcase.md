@@ -2450,3 +2450,119 @@ The dated session execution record is preserved there as non-normative history.
     while retaining its new negative fixture. Source and Python lint pass.
     Lead regeneration and full dependencies pass in 95 s after the implementation
     merge, completing the worker's stale-plan-blocked check.
+- From phase 12h, Security and TLS diagnostics (moved back into M5 by the owner, 2026-12-21):
+  - [ ] Diagnose intermittent host HTTPS handshake failures (2026-12-19):
+    `hello_web_linux`
+    failed in 7.56 s on `GET /items/1` over HTTPS on 127.0.0.1, expecting
+    `200 {"id":1,"name":"serve"}` but receiving Python SSL
+    `UNEXPECTED_EOF_WHILE_READING`. Pinned curl HTTP/1.1 and HTTP/2 GETs and
+    POSTs, the HTTP/2 multiplexed paths, and the first Python HTTPS GET `/`
+    passed beforehand. Investigate the actual host composition and connection
+    lifecycle with retained diagnostics; do not replace the failed assertion
+    with a retry or infer a TLS implementation cause from the EOF alone.
+    Clang failed in 7.55 s on the same HTTPS path over `::1`, after all IPv4
+    HTTP/HTTPS paths and the first IPv6 HTTPS GET `/` had passed.
+    Run 50516733969 at `b2e34965` instead fails only `m1_linux_sockets_https`
+    (3.67 s), concurrent curl index 13: `SSL_ERROR_SYSCALL`. Its eight HTTP and
+    eight HTTPS clients retain all response assertions; metrics show nine TLS
+    handshakes, one handshake failure, peak eight and zero refusals. Artifact
+    17321995751 retains the full output; `hello_web_linux` passed in that run.
+    Run 50517300611 at `2b02b0f1` passes GCC (1124 passed, seven skipped) but
+    Clang fails only `hello_web_mdns_linux_conflict` (7.12 s). Rename, resolution,
+    new-leaf verification and `GET /cert` passed, then the server logged the
+    client's alert 50 before Python's EOF. Artifact 17321639619 retains this
+    output; both other HTTPS cases passed. A local named M1 GCC run passed in
+    20.4 s without rebuilding. These passing runs do not close the intermittent
+    defect; establish causes in the actual compositions and retain diagnostics.
+    Run 50525998561 at `0a9ea4e5` again fails only M1 HTTPS (3.58467 s), curl
+    index 11 with SSL_ERROR_SYSCALL. Artifact 17325461410 records seven completed
+    handshakes, three failures, peak eight and zero refusals. Shutdown can cancel
+    other pending handshakes after the first failure; these counters do not prove
+    three independent defects. Checks jobs in runs 50525223065 and 50525998561
+    passed Clang (1133 run, 1126 passed, seven skipped) and Tidy (809 passed,
+    67 compiler contracts current).
+    Run 50530745254 at `bcb663a0` instead fails only M1 HTTPS on Clang (3.91522 s),
+    concurrent HTTPS curl 12, with the new diagnostics retained in artifact
+    17327058086. Its transcript shows TCP connected and ClientHello sent, then
+    SSL_ERROR_SYSCALL, with no incoming server TLS flight shown. App counters were
+    eight completed handshakes, two failures, peak six and zero refusals; cleanup
+    cancellations may contribute to the failure count. This narrows the observed
+    phase, not the cause. GCC passed; KVM passed all 171 tests as recorded above.
+    Run 50535810183 at `0d7b95f6` subsequently passed all six jobs: GCC 1126 passed
+    of 1133 with seven skips; Clang 1127 of 1134 with seven skips; KVM 172 of 172;
+    Tidy 809 passed with 67 compiler contracts current, plus TSan, FMA and native lint.
+    This verifies that tree's repairs, not an HTTPS cause or an unqualified full-tier
+    pass; the intermittent scenarios and optional verification gaps remain open.
+    Run 50544202294 at `02df375e`, with the selected server reasons, again failed only
+    M1 HTTPS on GCC (3.86717 s), concurrent curl 14. Artifact 17332686752 retains the
+    first server report:
+    `code=connection reset stopping=0 has_alert=0 alert=0 peer=0`.
+    The client connected and sent ClientHello (512 bytes), then reported
+    SSL_ERROR_SYSCALL with no incoming TLS flight shown. Counters were nine completed
+    handshakes, one failure, TLS peak seven, no refusals and zero held slots. GCC ran
+    1137 tests: 1129 passed, seven skipped, one failed, in 206 s at load 4.46/3.25/1.37.
+    The error category does not identify a peer TCP reset or the failing operation:
+    tls-stream maps transport EOF and handshake close_notify to `connection_reset`;
+    uring maps both ECONNRESET and EPIPE to it. Preserve this distinction before a runtime
+    correction; the other two original scenarios also remain open. Retained local
+    artifact: `/tmp/vtr-m5-02df-gcc-diagnostics.zip`, JUnit
+    `ci-state/linux-gcc.junit.xml`.
+    Run 50869395471 at `7082d60a` passed all six jobs; the next, 50873794082 at `b3bedcda`
+    (test clients and a header move only), failed `hello_web_linux` on GCC (7.88 s,
+    `GET /items/1` over `::1`) and, for the first time, `host_https_reason_success` on
+    Clang (0.87 s): concurrent curl 12 connected, sent its ClientHello, then got
+    SSL_ERROR_SYSCALL, and the server's first report was the one above,
+    `code=connection reset stopping=0 has_alert=0 alert=0 peer=0`.
+    - [x] Retain diagnostic evidence before further causal investigation:
+      hello reports the failed operation phase and bounded remaining server log;
+      M1 keeps file-backed verbose curl stderr separate from response stdout and
+      prints the failed client's last 4000 bytes into retained CTest output.
+      The initial delivery passed five forced-failure fixtures on GCC, Clang
+      and ASan+UBSan (0.4 s each), killing its seven entries in
+      examples/web-app/tests/host_https_diagnostics_mutations.json.
+      Updated M1 passed locally in 20.4/20.5/20.5 s respectively. These checks
+      establish diagnostics, not a cause or runtime correction; all three
+      intermittent scenarios remain open, with their assertions unchanged.
+    - [x] Retain the server's first public handshake failure before cleanup (2026-12-19):
+      an optional compile-time-selected `noexcept` reports hook records the error code,
+      stopping state and alert presence/value/origin. The Linux M1 demo selects a
+      nonblocking reporter bounded to eight lines. Eight actual accept/handshake/cleanup
+      cases, the real M1 failure-output carrier, throwing-hook refusal and eight verified
+      successful TLS clients cover metadata, ordering, releases and no false reports.
+      All fourteen closing mutations were killed with zero invalid or unchecked entries.
+      GCC, Clang, ASan+UBSan and focused TSan checks pass; the component gate passes,
+      with the separate ASan week-duration gap in
+      [upkeep](upkeep.md#slow-and-load-sensitive-tests). Native hello-web and M1 integration
+      pass on single-core x86, ordinary x86 and AArch64. Unselected plaintext/ordinary
+      HTTPS images retain identical sections and symbol names on both architectures;
+      ordinary Linux GCC HTTPS is also unchanged. Detailed scope, costs and timings:
+      [the investigation record](adhoc/scratch-m5-host-https-failures.md).
+      No spontaneous failure, cause or runtime correction is claimed; all three
+      original scenarios remain open.
+      - [ ] Selected Linux M1 diagnostic byte cost remains open: GCC text +3904,
+        rodata +192, bss +32 bytes; Clang text +1936, rodata +272, data +208,
+        bss +48 bytes. Existing footprint budgets were not raised.
+    - [x] Retain connection tuples and bounded TCP controls for the three Linux HTTPS
+      scenarios (2026-12-19). The Python harness confirms collector readiness, SLL2
+      and separate IPv4/IPv6 snapshots, preserving primary-flow control events and
+      cap/drop/truncation status through the existing failure output. Curl metadata
+      uses stderr; Python records its tuple before TLS wrapping. Collector failures
+      preserve the primary functional error. CI explicitly installs decision 0008's
+      existing tcpdump tool under `--peers`; application code and assertions are unchanged.
+      Four collector fixtures and eight diagnostic fixtures cover positive collection,
+      IPv6 matching, early RST retention through noise, failed collection, pre-connect
+      failure, response stdout and owned-child cleanup. All 53 affected closing mutations
+      were killed: 45 built, eight compile-unchecked shell/CMake/workflow entries, zero
+      invalid or failed compiles; all baselines passed. GCC, Clang and ASan+UBSan pass
+      the diagnostic suite and all three scenarios; focused TSan passes. Compliance
+      passes in 2 s and source dependencies in 109 s. No C++/header/CMake/image inputs
+      changed, and no new footprint claim is made. Exact scope, probe limitations,
+      historical versus closing logs and timings are in
+      [the investigation record](adhoc/scratch-m5-host-https-failures.md).
+      These checks establish metadata delivery; no spontaneous failure was reproduced
+      and no cause or runtime correction is claimed.
+      - [x] Retrieved actual CI primary-flow metadata from run 50551271073,
+        GCC job 155980697960, artifact 17334534308. Both retained failed attempts
+        have ready collectors, matched primary tuples, zero kernel drops and no
+        cap/file truncation. IPv4 M1 and IPv6 hello-web both show server FIN before
+        client payload. This verifies capture delivery, not a cause or correction.
