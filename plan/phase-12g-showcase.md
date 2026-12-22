@@ -1816,6 +1816,12 @@ line), each part's absence still proven by a footprint gate.
   pool.ntp.org: 503 with no Date, Retry-After 1 during the lookup and the pool's next
   lookup (64) after it, as the twin's "/now stays 503 while the pool's name does not
   resolve"; the questions one lookup asks and no more; the event log's warnings.
+  - [ ] It waits out the shipped resolver timeouts (2 s + 4 s per question, 12 of its
+        13 s): the Linux host takes no resolver timeout. A `--dns-timeout-ms N` option
+        beside `--arena-page` (`linux_options.hpp`, range-checked, exit 2), passed to
+        `dns::config` in `host_ntp.hpp`, takes it to about 1.5 s; then add a refused
+        out-of-range value, its mutation entry, and the SERVFAIL/REFUSED and
+        late-answer peers.
 - [x] A footprint gate for hello-web: no resolver, connector or client in an
   application whose table takes no fetcher. `hello_minimal_footprint_no_fetch` (no
   `basic_fetcher`, HTTP client, `dns::` code or UEFI lease resolver) on every host.

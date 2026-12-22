@@ -236,7 +236,9 @@ up to 16). Other presets run it slower, bounded by its timeout times the preset'
 `VTR_TEST_TIME_SCALE` (`cmake/vtr.cmake`). A long test under ASan runs at a small size;
 the full-size scenario runs on linux-gcc and linux-clang. A test that waits on a real
 peer (chrony, testssl, tlsfuzzer) is held to the same minute. A test that proves a
-deadline runs its program with short timeouts of its own, never the shipped defaults.
+deadline runs its program with short timeouts of its own, never the shipped defaults; when
+the program takes no such option, the missing option is an open sub-item with the time
+it costs.
 
 Before asserting on a counter in an existing scenario, read where it is incremented.
 

@@ -1914,7 +1914,11 @@ spaces). Ticked items stay as the record.
             9p plus a tmpfs overlay, and run host-built tests as uid 1000 (the worker's
             scripts were scratch only).
       - [ ] `tools/repeat.py TEST -n N [--load K]`: a test's failure count over N runs
-            under K busy loops, before/after binaries side by side.
+            under K busy loops, before/after binaries side by side (or `check.py test
+            --repeat N`: a one-line pass count and min/median/max time; the /now worker
+            ran shell loops).
+      - [ ] `rewrap.py` says "already wrapped" for a list item with a 93-character line
+            holding inline code; it states the width it checked.
       - [ ] `check.py build --at REV --out DIR`: build a revision's binaries without
             touching the worktree (the "before" side of a repeat count).
 - [ ] From the 12g T1 race-child self-review (2026-12-21):

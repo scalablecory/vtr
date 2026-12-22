@@ -59,7 +59,8 @@ another anchor.
   names a test file to extend checks its size limits first (`tools/size/exceptions.json`),
   and says how to pick mutation entries: by oracle test (`mutate.py --test NAME`) when
   `--since main` selects hours of them. What a named test proves comes from its checks,
-  read before the brief, not from its name. A check that code is "as before" a feature
+  read before the brief, not from its name; before a brief says something is untested,
+  grep the tests the item names for it (an item's "untested" can be stale). A check that code is "as before" a feature
   names the revision before the feature's first commit, not the brief's base. A brief
   that lists a defect's known causes quotes the item's whole "Done when" beside them, so
   the worker sees what else it covers. A pay-for-use brief names both programs to
