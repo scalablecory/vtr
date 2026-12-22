@@ -82,6 +82,11 @@ struct vmbus_config {
   std::span<const vmbus_version> versions = vmbus_versions; // proposed in this order
   time::duration reply_timeout = time::seconds(10);         // each answer but the next
   time::duration unload_timeout = time::seconds(100);       // a host may flush its disks first
+  // Refuses no version at all, and a bound that has passed before the host can answer.
+  // connect() panics on what this refuses.
+  [[nodiscard]] bool valid() const noexcept {
+    return !versions.empty() && reply_timeout.ns > 0 && unload_timeout.ns > 0;
+  }
 };
 
 // How to open a channel.

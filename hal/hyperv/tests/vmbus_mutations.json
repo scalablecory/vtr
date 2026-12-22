@@ -1,4 +1,6 @@
 [
+ {"file": "hal/hyperv/src/vmbus.cpp", "from": "VTR_ASSERT(config.valid());", "to": "VTR_ASSERT(config.valid() || true);", "test": "hyperv_vmbus_test", "filter": "configuration without", "why": "connect refuses what valid() does"},
+ {"file": "hal/hyperv/include/vtr/hyperv/vmbus.hpp", "from": "reply_timeout.ns > 0 && unload_timeout.ns > 0;", "to": "reply_timeout.ns > 0;", "test": "hyperv_vmbus_test", "filter": "configuration without", "why": "an unload needs time to answer"},
  {"file": "hal/hyperv/src/vmbus_message.cpp", "from": "if (payload.size() < body_at)", "to": "if (payload.size() < body_at && false)", "test": "hyperv_vmbus_message_test", "filter": "cut header", "why": "a message shorter than its header is refused", "preset": "linux-asan"},
  {"file": "hal/hyperv/src/vmbus_ring.cpp", "from": "if (total >= capacity_ - used(read_index))", "to": "if (total > capacity_ - used(read_index))", "test": "hyperv_vmbus_ring_test", "filter": "never filled", "why": "a full ring would look empty"},
  {"file": "hal/hyperv/src/vmbus_ring.cpp", "from": "if (load(shared_->interrupt_mask) != 0)", "to": "if (load(shared_->interrupt_mask) != 0 && false)", "test": "hyperv_vmbus_ring_test", "filter": "signaled only when", "why": "a host that masked signals gets none"},

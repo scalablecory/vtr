@@ -66,6 +66,20 @@ TEST_CASE("a host without the 5.x contact connection is asked for the versions b
   CHECK_EQ(f.host.count(type::initiate_contact), 2u); // 4.1 and 4.0; none of 5.x got there
 }
 
+TEST_CASE("a configuration without a version or with no time to answer is the caller's error") {
+  CHECK(hyperv::vmbus_config{.vp = 0}.valid());
+  const hyperv::vmbus_config refused[] = {{.vp = 0, .versions = {}},
+                                          {.vp = 0, .reply_timeout = time::duration{0}},
+                                          {.vp = 0, .unload_timeout = time::duration{0}}};
+  for (const auto& config : refused) {
+    CHECK(!config.valid());
+    CHECK(vtr::testing::panics([&] {
+      bus_fixture f;
+      (void)f.connect(config);
+    }));
+  }
+}
+
 TEST_CASE("only the versions the caller names are proposed") {
   bus_fixture f;
   constexpr vmbus_version only[] = {vmbus_version::v5_1};

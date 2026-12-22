@@ -187,7 +187,7 @@ What each test covers is in `tests/README.md`; in short:
 
 - On the scripted hypervisor: `hyperv_test` (19 cases), `hyperv_synic_test` (14 cases).
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
-  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (43 cases),
+  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (44 cases),
   `hyperv_vmbus_channel_test` (20 cases).
 - Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`.
 - Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`): every part against QEMU's

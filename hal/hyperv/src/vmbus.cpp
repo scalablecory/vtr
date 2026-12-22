@@ -129,7 +129,7 @@ bool vmbus::contacted(wait_outcome outcome) {
 }
 
 task<std::optional<vmbus_version>> vmbus::connect(vmbus_config config, io::cancel_token token) {
-  VTR_ASSERT(!config.versions.empty());
+  VTR_ASSERT(config.valid());
   if (phase_ != phase::idle)
     raise<state_conflict>(error::bus_connected);
   reply_timeout_ = config.reply_timeout;
