@@ -3,8 +3,7 @@
 // 503), stream errors, and the queues that hold what a QUIC stream cannot take yet.
 #include <utility>
 #include <vtr/http3/detail/fields.hpp>
-
-#include "stream_record.hpp"
+#include <vtr/http3/detail/stream_record.hpp>
 
 namespace vtr::http3 {
 

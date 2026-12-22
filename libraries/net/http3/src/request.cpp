@@ -4,8 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <vtr/http3/detail/fields.hpp>
-
-#include "stream_record.hpp"
+#include <vtr/http3/detail/stream_record.hpp>
 
 namespace vtr::http3 {
 

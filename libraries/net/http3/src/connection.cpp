@@ -3,9 +3,8 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <vtr/http3/detail/stream_record.hpp>
 #include <vtr/quic/varint.hpp>
-
-#include "stream_record.hpp"
 
 namespace vtr::http3 {
 

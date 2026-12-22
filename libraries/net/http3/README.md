@@ -49,8 +49,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`.
 - `include/vtr/http3/detail/bytes.hpp`: `byte_queue`, a growing octet queue on the heap.
 - `include/vtr/http3/detail/fields.hpp`: field name and value checks (mirrored in
   `libraries/net/http2/include/vtr/http2/detail/fields.hpp`).
+- `include/vtr/http3/detail/stream_record.hpp`: the per-stream record the sources share.
 - `src/frame.cpp`: the frame codecs and reader.
-- `src/stream_record.hpp`: the per-stream record.
 - `src/connection.cpp`: start, stream records, events, the control and QPACK streams.
 - `src/request.cpp`: request streams: frames, field sections, the request head, the body.
 - `src/response.cpp`: responses, answers made here, stream errors, output queues.
