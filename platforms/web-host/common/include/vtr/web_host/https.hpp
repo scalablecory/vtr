@@ -359,6 +359,22 @@ public:
     co_await when_all(accept_plain(plain, timers, sp, cp, rp, handler, cfg, st, stop, frames),
                       accept_tls(secure, timers, sp, cp, rp, handler, cfg, st, stop, frames));
   }
+  // As above, `plain`'s connections answered by `plain_handler` and the TLS ones by
+  // `secure_handler` (the same table with each port's Alt-Svc, alt_svc.hpp).
+  template <io::stream_listener Plain, io::timer_service Timers, http::spawner Spawner,
+            class PlainHandler, class SecureHandler>
+  vtr::task<void> serve(Plain& plain, Listener& secure, Timers& timers, Spawner& sp,
+                        buffer_pool& cp, buffer_pool& rp, PlainHandler& plain_handler,
+                        SecureHandler& secure_handler, const http::server_config& cfg,
+                        http::server_stats& st, io::cancel_token stop, Frames& frames,
+                        alloc::arena_memory& memory) {
+    memory_ = &memory;
+    if constexpr (!std::is_same_v<Versions, h1_only>)
+      versions_.configure(cfg);
+    co_await when_all(
+        accept_plain(plain, timers, sp, cp, rp, plain_handler, cfg, st, stop, frames),
+        accept_tls(secure, timers, sp, cp, rp, secure_handler, cfg, st, stop, frames));
+  }
 
   // The counters, as `https.*` (examples/web-app/report.hpp's emit).
   template <class Emit>

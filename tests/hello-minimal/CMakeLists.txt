@@ -15,6 +15,9 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   set(minimal_no_x509_writer --forbid "vtr::x509::" --forbid "self_signed")
   # web::h2 (decision 0108 item 14): no HTTP/2 (its HPACK included).
   set(minimal_no_h2 --forbid "vtr::http2::" --forbid "h1_h2")
+  # web::h3 (decision 0125 item 8): no HTTP/3, QPACK or QUIC, no host side or Alt-Svc.
+  set(minimal_no_h3 --forbid "vtr::http3::" --forbid "vtr::qpack::" --forbid "vtr::quic::"
+    --forbid "h3_service" --forbid "h3_side" --forbid "alt_svc" --forbid "announced_handler")
   # web::mdns (decision 0104): no responder, and on Linux no part or interface watch.
   set(minimal_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns" --forbid "mdns_part"
     --forbid "link_went_down" --forbid "open_route_events")
@@ -63,7 +66,7 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   # and no pulled body (http's body_reader and body_stream).
   set(minimal_no_json --forbid "vtr::json::" --forbid "json_detail" --forbid "body_parameter"
     --forbid "body_writer" --forbid "body_reader" --forbid "body_stream")
-  foreach(part tls x509_writer h2 mdns ipv6 link_local ntp log display trace test_services fetch json)
+  foreach(part tls x509_writer h2 h3 mdns ipv6 link_local ntp log display trace test_services fetch json)
     add_test(NAME hello_minimal_footprint_no_${part} COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_minimal>
       ${minimal_no_${part}})

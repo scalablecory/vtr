@@ -4,7 +4,7 @@
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `platforms/web-host/`
+  `platforms/web-host/`, `libraries/net/http3/`
 
 ## Context
 

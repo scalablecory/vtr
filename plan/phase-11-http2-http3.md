@@ -115,21 +115,53 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           1 KiB, 43590.9 ns for a GET over the in-memory QUIC link.
     - [ ] Request trailers are decoded and dropped, not given to the handler; responses
           carry none.
-  - [ ] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8), the
-        awaited, streaming and pulling handler kinds, and the hello-web twin over it.
-    - [ ] `respond` reserves the whole response at once, so it cannot stream: the
-          streaming and pulling kinds need a header step and a body step, each able to
-          refuse without changing state. Every http3 write flushes (quic holds
-          `write_option::none` writes for batching).
-    - [ ] hello-web's footprint gate forbids the `http3` and `qpack` namespaces: h3 is a
-          variant macro with a footprint gate of its own.
-    - [ ] The twin needs quic over the simulated network's datagrams; check whether a
-          driver exists before planning it (the batch used only quic's in-memory
-          harness, whose storage slots must cover the stream limits).
-  - [ ] Alt-Svc advertisement from the HTTP/1.1 and HTTP/2 servers (`web`'s responses;
-        http3 needs nothing for it).
-  - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12). aioquic needs
-        a decision record; curl needs a build with HTTP/3.
+  - [x] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8) on every
+        host (`web_host::h3_service`, `h3_side`; each host's `host_h3.hpp`),
+        `http3::server` over `quic::driver` with `http`'s buffered, awaited, streaming,
+        pulling and mixed kinds (`http3_server_test`, 15 cases), and the hello-web twin
+        over it (`hello_web_h3_twin`, 6 cases).
+    - [x] Responses in steps: `respond_head`, `respond_data` and `release`, each refusing
+          without changing state; every http3 write flushes.
+    - [x] hello.cpp selects `web::h3{}`, so `hello_web` requires it
+          (`hello_web_footprint_h3`); `hello_minimal_footprint_no_h3` and
+          `hello_web_footprint_given_credentials` forbid `vtr::http3::`, `vtr::qpack::`,
+          `vtr::quic::` and the host's side in programs without it (an option with its
+          gates, not a variant macro). hello_minimal and hello_web_events are +0 bytes
+          against the merge base (kvm-x86_64, qemu-aarch64, linux-gcc; hello_web_events
+          on linux-clang too).
+    - [x] The twin runs quic's `driver` over the simulated stack's UDP sockets
+          (`net::legacy::udp_socket`), no new driver needed.
+    - [ ] hello_web grows .text by 262,400 bytes and .rodata by 11,348 on kvm-x86_64
+          (219,136 and 10,976 on qemu-aarch64). At least 51.5 KB of that is a second
+          `tls::server` instance: QUIC's `tls_server_session` uses
+          `tls::server<quic_provider<P>, Signer>` beside TCP's `tls::server<P, Signer>`
+          (`finish` +12,052, `answer` +23,232 over three, `derive_handshake_secrets`
+          +6,547, `send_ticket` +6,015, `choose_psk` +3,676). One instance for both
+          transports needs a change to quic's provider shape.
+    - [ ] Request bodies over HTTP/3 are gathered whole before the handler's body reader
+          sees them, not streamed with flow control as back-pressure.
+    - [ ] `/metrics` counts HTTP/3 requests in its `http2` row (`request_counter` counts
+          every version from 2 there), and `h3_service`'s counters are not in the page;
+          the boot report's worst case leaves out HTTP/3's slots and connections.
+    - [ ] A coroutine frame refused by the default pool (`no_frame`) in the HTTP/3 server
+          has no test; `vtr_http3`'s server template is not built on a 32-bit preset.
+    - [ ] `quic::driver` waits on an empty datagram pool (1 ms doubling to 1 s) instead of
+          answering at once (decision 0124); the hosts' datagram pools are paged, so the
+          wait is out of memory only.
+  - [x] Alt-Svc advertisement from the HTTP/1.1 and HTTP/2 servers (decision 0108 item 17;
+        `web_host::alt_svc`, `announced_handler` through `http::fielded_handler`): TCP 443
+        `h3=":443"; ma=86400`, port 80 every TLS alternative, nothing over HTTP/3, nothing
+        when HTTP/3's slots were refused (`hello_web_h3_twin`, `hello_web_linux`,
+        `hello_web_qemu`).
+    - [ ] A host with `web::h2` and no `web::h3` announces nothing on port 80.
+  - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12; aioquic is
+        decision 0063's development test input).
+    - [x] aioquic 1.9.3 (`examples/hello-web/tests/h3_client.py`) fetches `/`, an item, a
+          404, `/metrics` and the dashboard over HTTP/3 from `hello_web_linux` (127.0.0.1
+          and ::1) and `hello_web_qemu` (kvm-x86_64 and qemu-aarch64), pinning the key, and
+          follows Alt-Svc from curl's HTTP/2 answer.
+    - [ ] curl: the machine's curl 8.5.0 has no HTTP/3, and no build with it is here.
+    - [ ] h3spec: not installed on this machine.
   - [ ] QPACK images with HTTP/3 (the prepared-header item above).
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.

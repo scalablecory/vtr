@@ -3,7 +3,8 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`
+- Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`,
+  `libraries/net/http3/`
 
 ## Context
 A route handler must be able to await I/O before it answers (the hello-web example fetches

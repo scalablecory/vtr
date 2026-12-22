@@ -20,6 +20,12 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    table, and through curl pinning the key over HTTP/1.1 and HTTP/2 (self_signed_check.py);
    /cert serves the fingerprint and pin; curl POSTs an item as JSON over each (201, read
    back over HTTP), a bad one (400, its problem) and a text body (415);
+4b. with --h3 too: the serving lines name h3 on 8443; aioquic (h3_fetch.py, h3_client.py)
+   fetches /, /items/1, /items/9, /metrics and the dashboard over HTTP/3 on UDP 8443 on one
+   connection, pinning the key, from each host address; port 8080 announces
+   `h3=":8443"; ma=86400, h2=":8443"; ma=86400` by Alt-Svc and TCP 8443 `h3=":8443";
+   ma=86400` (decision 0108 item 17); and a client follows Alt-Svc from curl's HTTP/2
+   answer to HTTP/3 for the same body;
 5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
    the page (the exception and the trace of its throw, each frame named and classed by the
    executable's appended name table), else a bare 500;
@@ -52,7 +58,8 @@ for ::1) are made over IPv6 as well, to the same listener that serves 127.0.0.1.
 --sanitized: the build's pages come from the sanitizers' ::operator new, so /metrics' memory
 object has no page heap gauge (otherwise it must have one).
 
-usage: hello_linux_test.py BINARY [--https] [--error-page] [--event-log] [--ipv6] [--sanitized]
+usage: hello_linux_test.py BINARY [--https [--h3]] [--error-page] [--event-log] [--ipv6]
+                           [--sanitized]
 """
 import datetime
 import email.utils
@@ -78,6 +85,7 @@ import netns  # noqa: E402
 import tcp_control  # noqa: E402
 import ntp_peer  # noqa: E402
 import self_signed_check  # noqa: E402
+import h3_fetch  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
           ('/items/9', 404, None)]
@@ -121,6 +129,14 @@ def check_h2_buffers(output):
         return 'the pool leased %d at most, outside %d (one connection\'s) to %d' % (
             pool_peak, peak, H2_BUFFERS_PER_CONNECTION)
     return None
+
+
+def check_h3(hosts, pem, pin, tls):
+    """Why HTTP/3 (step 4b) is not served as it should be, or None."""
+    announced = (get(8080, '/', field='Alt-Svc')[2],
+                 get(8443, '/', tls, field='Alt-Svc', name='127.0.0.1')[2])
+    return h3_fetch.check_host(hosts, 8443, CHECKS, pem, pin, announced,
+                               lambda s: print('hello_linux: ' + s))
 
 
 def date_problem(value):
@@ -605,6 +621,7 @@ def print_failure_output(proc, event_log):
 def main():
     binary = sys.argv[1]
     secure = '--https' in sys.argv
+    h3 = secure and '--h3' in sys.argv
     ipv6 = '--ipv6' in sys.argv
     tls = None
     if not ntp_peer.available():
@@ -637,6 +654,10 @@ def main():
             wanted.append('serving on https://127.0.0.1:8443/')
             if ipv6:
                 wanted.append('serving on https://[::1]:8443/')
+            if h3:
+                wanted.append('serving on h3://127.0.0.1:8443/')
+                if ipv6:
+                    wanted.append('serving on h3://[::1]:8443/')
         seen = []
 
         def missing():
@@ -671,6 +692,8 @@ def main():
                 problem = self_signed_check.check_post(
                     '127.0.0.1', 8443, pem, pin, lambda s: print('hello_linux: ' + s),
                     lambda path: get(8080, path))
+            if problem is None and h3:
+                problem = check_h3(hosts, pem, pin, tls)
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
