@@ -202,14 +202,18 @@ What each test covers is in `tests/README.md`; in short:
 
 ## Benchmarks
 2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized
-(linux-clang), under the measurement lock at a 1-minute load average of 0.95 to 0.96,
-fastest of 5 runs. Reproduce with `tools/bench/collect.py --runs 5 hyperv_bench`. They time
-the guest's own code on the host, against pages in memory: no hypervisor is involved.
+(linux-clang), at 56cfd6265, with a 1-minute load average of 0.92 to 0.94, fastest of 5
+runs. Reproduce with `tools/bench/collect.py --preset linux-clang --runs 5 hyperv_bench`.
+They time the guest's own code on the host, against pages in memory: no hypervisor is
+involved.
 
 | Benchmark | ns/op |
 |---|---|
-| reference time, valid page | 7.7 |
-| take a message | 30.9 |
-| take one event of 2048 | 11.9 |
-
-The rings' benchmarks (`vmbus: send ...`, `vmbus: receive ...`) have no numbers yet.
+| hyperv: reference time, valid page | 7.5 |
+| hyperv: take a message | 30.2 |
+| hyperv: take one event of 2048 | 11.2 |
+| vmbus: send 40 bytes | 25.1 |
+| vmbus: send 1000 bytes | 34.1 |
+| vmbus: receive 40 bytes, one at a time | 29.4 |
+| vmbus: receive 40 bytes, of 16 | 10.9 |
+| vmbus: receive 1000 bytes, of 8 | 23.9 |

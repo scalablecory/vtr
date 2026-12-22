@@ -68,9 +68,9 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
       under KVM), and against the simulated host for what QEMU does not exercise, protocol
       5.x and 6.0 included (Azure uses 5.x). The host's messages are untrusted input: a
       fuzz target and seeds.
-  - [ ] The rings' benchmarks (`hyperv_bench`, "vmbus: ...") have no numbers in the README
-        yet: they need a quiet window. Their loops were read as machine code first, and
-        nothing in them is folded away.
+  - [x] The rings' benchmarks (`hyperv_bench`, "vmbus: ...") have their first numbers in
+        `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
+        Their loops were read as machine code first, and nothing in them is folded away.
   - [ ] Versions 5.0 to 6.0, rescinds, and hosts that are late or silent have run against
         the simulated host only, which was written from the same notes as the driver. The
         first run on the real host ("Hyper-V, on the owner's Windows machine", below)
