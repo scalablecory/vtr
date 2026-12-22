@@ -1951,18 +1951,29 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         - [x] `task`'s and `when_all`'s checking `await_suspend<P>` are always
               inline: linux-gcc `coro_example` loses the two out-of-line forwarders
               (-36 bytes); `coro_inline_awaits` refuses one in `coro_exception_test`.
-        - [ ] A `when_all` child's frame still carries the header a program without
-              the capture pays for: pre-T1 its promise held only the state pointer
-              and its `unhandled_exception` stored into the state; now two words more
-              (continuation, failure), a continuation store per child at the await,
-              and the failure slot's release at destroy. The walk needs the child's
-              continuation (the chain goes on through the parent) and the wrap needs
-              the failure slot beside it, so the starter's fix does not apply; not
-              measured (no gated program here uses `when_all`). Strict pay-for-use
-              asks zero: a second boundary function the capture wraps (the child
-              stores its first exception into the shared state, as before T1) still
-              leaves a word and a store per child; the walk taking the parent from the
-              state would remove them (estimate, the pay-for-use self-review).
+        - [x] A `when_all` child has no header (0107 items 1 and 2 amended,
+              auto-accepted): its promise holds only the state's address plus
+              `async_join_tag` where the continuation would be, the walk takes the
+              parent from a tagged link's state (`async_join`, the state's front),
+              and the child awaits its task through `child_awaiter`, which moves the
+              task's exception into the state without a rethrow, so the child calls
+              no boundary and its body cannot throw. `coro_example` gains a
+              `when_all`; `coro_frames` holds the child's frame. Measured on it
+              (`footprint.py diff --symbols`, `frames.py`) against pre-T1 42c1e5db
+              (main's example) and against a synthetic zero (main with the pre-T1
+              child: state pointer only, no continuation store, the plain boundary
+              into the state's slot): frames as pre-T1 (`when_all_run` 48 Clang, 64
+              GCC; main 64 and 80), symbols below the zero (Clang -44, GCC -103;
+              main was +742 and +206 over it) and below pre-T1 on coro's names
+              (Clang -16, GCC -103). Not byte-identical: a load through the tagged
+              link takes a displacement byte where pre-T1's offset was 0 (GCC
+              `final_awaiter::await_suspend` +2, Clang `run<>` `.resume` +3), inside
+              the reductions. Images against main: `hello_web` kvm-x86_64 -512 bytes
+              (1,436,160 to 1,435,648, README and showcase rewritten),
+              `web_app_kernel` qemu-aarch64-kernel symbols -484, `coro_exceptions`
+              kvm-x86_64 (with the capture) -351; `hello_minimal` and `web_app_uefi`
+              kvm-x86_64 +0 (no `when_all`). `throw_trace_awaited_test`'s `when_all`
+              case unchanged.
   - [x] T2. Records live as long as their exception (0107 item 6): image records
         index primary exception slots per core, with dependent-to-primary identity;
         Linux shares sixteen synchronized entries, freed by a destructor trampoline
