@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `mapped_page_sizes`, as on `x86_64-uefi`; `kernel_paging_*_qemu` checks it against the
+  page tables on all four machines.
 - The GEM, USB and xHCI demos catch what their packet device throws (decision 0096,
   `demo/catching.hpp`): the kind and code are printed and the image fails. Their QEMU
   tests check a refused frame and a refused receive (and on the GEM, a receive after

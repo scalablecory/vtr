@@ -38,6 +38,9 @@ takes about 11 ms.
   serial console for the harness's comparison (`display_*_qemu`).
 - `../uefi-common/demo/memory_demo.cpp`: the system pages' growth and give-back, and the
   memory provider's regions (`memory_qemu`, `a64_memory_qemu`).
+- `../uefi-common/demo/paging_demo.cpp`: the memory providers against the shared
+  contracts, and `mapped_page_sizes` against the page tables (`paging_qemu`,
+  `a64_paging_qemu`, `kernel_paging_*_qemu`).
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).
 - `smoke/boot_smoke.cpp`: the phase 0 do-nothing image.
@@ -101,8 +104,10 @@ cannot reach or whose tables would not fit their pool (`unmappable`).
   forbidden access ends in a diagnosed #PF), `memory_qemu` (the system pages grow by
   chunks and give wholly free ones back with one spare, a run above half a chunk comes
   from `memory()`, every region is used, the map came through a pool buffer; also
-  `a64_memory_qemu` on aarch64-uefi), `mmio_qemu` (an MMIO range in a write-back GiB gets
-  uncached pages, its neighbours stay cached), `display_1024x768_qemu` and
+  `a64_memory_qemu` on aarch64-uefi), `paging_qemu` (`memory()` and the system pages pass
+  the provider and paging contracts, and every chunk left is mapped by an entry of at
+  least the largest of `mapped_page_sizes`), `mmio_qemu` (an MMIO range in a write-back
+  GiB gets uncached pages, its neighbours stay cached), `display_1024x768_qemu` and
   `display_1280x800_qemu` (q35 VGA at two sizes: OVMF's GOP takes `xres`/`yres`; the
   framebuffer is write-combining and the screendump equals
   `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `display_none_qemu` (no
@@ -110,6 +115,7 @@ cannot reach or whose tables would not fit their pool (`unmappable`).
 - Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
   (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.
+- Mutations: `tests/mutations.json` (the page sizes the platform promises).
 
 ## Benchmarks
 

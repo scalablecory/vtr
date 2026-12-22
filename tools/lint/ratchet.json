@@ -334,7 +334,6 @@
   "hal/e1000/include/vtr/e1000/nic.hpp": ["chip", "init_error", "nic_config", "nic_device", "nic_device::receive_awaiter", "nic_stats"],
   "hal/e1000/include/vtr/e1000/pci.hpp": ["pci_function"],
   "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp": ["device", "device_stats"],
-  "hal/linux/allocators-hosted/include/vtr/allocators_hosted/mmap_provider.hpp": ["mmap_provider"],
   "hal/linux/random-linux/include/vtr/random/getrandom.hpp": ["getrandom_source"],
   "hal/linux/uring/include/vtr/uring/block.hpp": ["block_flush_ops", "block_write_ops"],
   "hal/linux/uring/include/vtr/uring/net.hpp": ["connect_ops", "sendmsg_ops"],

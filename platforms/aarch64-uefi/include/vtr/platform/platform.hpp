@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <expected>
 #include <vtr/aarch64/aarch64.hpp>
+#include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/uefi/gop.hpp>
@@ -48,6 +49,9 @@ using aarch64::write;
 inline constexpr std::size_t memory_regions_max = 32;
 using memory_provider = alloc::region_provider<memory_regions_max>;
 memory_provider& memory() noexcept;
+// The page sizes that map memory(), for alloc::mapped_provider. A region's ends keep its
+// gibibyte from being one block, so 1 GiB is not promised.
+inline constexpr alloc::page_size_set mapped_page_sizes{4096, alloc::huge_page_2m};
 // The running core's default-pool counters, as on x86_64-uefi.
 struct frame_counters {
   std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;

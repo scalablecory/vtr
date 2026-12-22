@@ -4,8 +4,10 @@
   to 6 are that day's decisions)
 - Date: 2026-12-22
 - Phase: 13i
-- Governs: `ARCHITECTURE.md`, `CLAUDE.md`, `plan/rules.md`, `.claude/rules/`; and, once
-  they exist, libraries/core/gheap/ and hal/linux/malloc-shim/
+- Governs: `ARCHITECTURE.md`, `CLAUDE.md`, `plan/rules.md`, `.claude/rules/`,
+  `libraries/core/allocators/`, `hal/linux/allocators-hosted/`,
+  `libraries/io/simulation/`; and, once they exist, libraries/core/gheap/ and
+  hal/linux/malloc-shim/
 
 ## Context
 

@@ -1,0 +1,10 @@
+[
+ {
+  "file": "platforms/x86_64-uefi/include/vtr/platform/platform.hpp",
+  "from": "mapped_page_sizes{4096, alloc::huge_page_2m};",
+  "to": "mapped_page_sizes{4096, alloc::huge_page_2m, alloc::huge_page_1g};",
+  "test": "paging_qemu",
+  "preset": "kvm-x86_64",
+  "why": "the platform promises a page size that does not map its memory"
+ }
+]

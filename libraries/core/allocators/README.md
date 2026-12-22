@@ -42,6 +42,9 @@ Each header opens with its contract; these lines say only what lives where.
 
 - `include/vtr/allocators/provider.hpp`: backing-memory providers (decision 0014):
   `memory_provider`, `span_provider`, `region_provider<N>`.
+- `include/vtr/allocators/paging.hpp`: `paging_provider` (decision 0205 item 11), a memory
+  provider that also says its page sizes, takes a request for huge pages and decommits;
+  `page_size_set`; `mapped_provider<Inner, Map>`, which makes a no-OS provider one.
 - `include/vtr/allocators/heap.hpp`: independent heaps, `heap` and `free_list_heap`.
 - `include/vtr/allocators/allocator.hpp`: the family's concept (decision 0040),
   `allocator` and `allocation_source`, natural alignment, `create`/`destroy`,
@@ -63,8 +66,8 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
-- `include/vtr/allocators/testing/provider_contract.hpp`: the contract suite for
-  providers.
+- `include/vtr/allocators/testing/provider_contract.hpp`: the contract suites for
+  providers, `provider_contract` and, for a paging provider, `paging_contract`.
 
 ## Ownership
 Providers and heaps never track ownership beyond their own bookkeeping; freeing memory the
@@ -162,6 +165,12 @@ undefined (the page heap asserts its range).
   platform's memory is always mapped).
 - **`platform::memory()` and the system page heap share the platform's provider**, which
   is not synchronized: once other cores run, only the heap (under its lock) may call it.
+- **A huge run goes back whole.** `allocate_huge`'s run is not returned in pieces: over
+  the system pages, a run above half a chunk is the source's own and a piece of it would
+  leak.
+- **`mapped_provider` believes its `Map`**: it reports the page sizes it is given, not what
+  the page tables hold. A platform's `mapped_page_sizes` is checked against the tables on
+  QEMU (`paging_qemu` and its AArch64 counterparts).
 - **A concurrent chunk carver's install race can retire a chunk** with its tail unused
   (counted in `retired()`).
 - **A single-instance pool held while its block is live** hands the same block out
@@ -179,13 +188,14 @@ undefined (the page heap asserts its range).
 - A system page heap that grows on a build with no MMU (decision 0113 item 6): there it is
   one region.
 - Growth of a heap beyond its region.
+- Decommit with no operating system: `mapped_provider::decommit` keeps the pages and says so.
 
 ## Verification
-- `allocators_test`: the span and region providers against the provider contract
-  (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted` and the
-  simulated faulty provider; it frees out of order and returns a run chunk by chunk),
-  their free list, bump and trimming, a randomized heap workload, over-aligned requests
-  refused. Mutations: `tests/mutations.json`.
+- `allocators_test` (17 cases): the span and region providers against the provider contract
+  (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted`, the
+  simulated faulty provider and the no-OS platforms' `paging_demo`), `mapped_provider`
+  against it and the paging contract, their free list, bump and trimming, a randomized
+  heap workload, over-aligned requests refused. Mutations: `tests/mutations.json`.
 - `allocator_family_test` (also under linux-asan and linux-tsan): every member of the
   family, its buckets, exhaustion and failure, four-thread runs (no block handed out
   twice), cross-thread frees and thread exit, the adapters, and every allocator against

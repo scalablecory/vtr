@@ -11,6 +11,12 @@ contract of `allocators`. It is the hosted counterpart of the span provider a ba
 platform builds from the firmware memory map. Separate from `allocators` so freestanding
 consumers never link OS code. Example: `examples/mmap_example.cpp`.
 
+It is a `paging_provider` too (`<vtr/allocators/paging.hpp>`, decision 0205 item 11): it
+gives pages back inside a live run (`MADV_DONTNEED`) and asks for transparent huge pages
+(`MADV_HUGEPAGE`). `hugetlb_provider`, a type of its own because the administrator must
+set the pages aside, takes 2 MiB and 1 GiB pages from the kernel's reserved pool
+(`MAP_HUGETLB`) and falls back to the same.
+
 It is also every hosted program's system page source (decision 0113 item 5): the two
 functions `<vtr/allocators/pages.hpp>` declares, `take_system_chunks` and
 `give_system_chunks`, over mmap, in the object library `vtr_allocators_hosted_pages`,
@@ -23,7 +29,9 @@ Footprint gate: `allocators-hosted_footprint`
 ## Files
 
 - `include/vtr/allocators_hosted/mmap_provider.hpp`, `src/mmap_provider.cpp`:
-  `mmap_provider`.
+  `mmap_provider` and `hugetlb_provider`.
+- `src/mmap_huge.cpp`: their page sizes (read from `/sys`), huge requests and decommit; an
+  object of its own, so a program that only maps links none of it.
 - `src/system_chunks.cpp`: the system page source (`vtr_allocators_hosted_pages`).
 
 ## Ownership, cancellation, allocation
@@ -33,6 +41,11 @@ size) that belongs to the caller until `deallocate` unmaps it; the provider only
 mapped bytes. Failure is `alloc_error::out_of_memory`, never an exception. A system
 call per allocation: meant for coarse regions (pools, arenas), not per-object use. Not
 cancellable; single owner.
+
+`allocate_huge` never fails for want of huge pages: it gives the memory aligned as asked
+for and says in `backed_run::page_bytes` what it arranged. A run from the reserved pool is
+reserved whole when it is mapped, and goes back to the pool at `deallocate`. `decommit`
+returns false when the kernel refuses (locked memory, part of a reserved page).
 
 The system page source maps each chunk (over-mapped by its alignment and trimmed) and
 answers a refusal of the kernel with a null pointer. A chunk given back is released to
@@ -51,16 +64,27 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
 - **The system page source keeps the address space of its peak**: chunks given back are
   released but stay mapped, so a process's mapped size is its peak in chunks, while its
   resident size follows what it holds.
+- **A transparent huge page is a request.** `page_bytes` says what the kernel was asked
+  for; short of free 2 MiB blocks it uses base pages (`/proc/self/smaps`, `AnonHugePages`,
+  shows which), and decommitting part of one breaks it.
+- **The reserved pool can kill a forked child**: its first write to a private reserved
+  page needs a page of its own, which the child's mapping did not reserve, and an empty
+  pool answers with SIGBUS. So can a hugetlb cgroup limit below what was mapped.
 
 ## Not supported
 
-- Huge pages, NUMA placement, locked (`mlock`) memory.
+- NUMA placement, locked (`mlock`) memory.
 - Platforms other than Linux.
 
 ## Verification
 
 - `tests/mmap_provider_test.cpp`: the provider contract
   (`vtr/allocators/testing/provider_contract.hpp`) and large alignments.
+- `allocators_hosted_huge_test` (9 cases): both providers against the provider and paging
+  contracts on the running kernel; decommitted pages gone from the resident set; the
+  requests made with transparent huge pages on, off and refused, and with a reserved pool
+  full, short and empty, over a scripted kernel (the linker's `--wrap`). **Not run: a real
+  reserved pool's success path**, which needs a machine with `nr_hugepages` set.
 - `allocators_hosted_pages_test` (three cases a build): a chunk aligned to its size, still
   mapped and released once given back and taken again first; a larger run aligned and
   unmapped; refusals; the system page heap over it growing and giving chunks back (under a

@@ -529,6 +529,98 @@ TEST_CASE("sim: faulty provider passes the contract and injects failures") {
   CHECK_EQ(p.injected_failures(), 1u);
 }
 
+namespace {
+// A faulty_provider over 8 MiB mapped in 4 KiB and 2 MiB pages.
+struct huge_fixture {
+  static constexpr std::size_t bytes = 4 * alloc::huge_page_2m;
+  static constexpr std::align_val_t align{2 * alloc::huge_page_2m};
+  using mapped =
+      alloc::mapped_provider<alloc::span_provider, alloc::page_size_set{4096, alloc::huge_page_2m}>;
+
+  huge_fixture() : memory(static_cast<std::byte*>(::operator new(bytes, align))) {}
+  ~huge_fixture() { ::operator delete(memory, align); }
+  huge_fixture(const huge_fixture&) = delete;
+  huge_fixture& operator=(const huge_fixture&) = delete;
+
+  std::byte* memory;
+  alloc::span_provider span{std::span<std::byte>(memory, bytes)};
+  mapped inner{span};
+  sim::rng rng{5};
+  sim::faulty_provider<mapped> faulty{inner, rng};
+};
+} // namespace
+
+TEST_CASE("sim: faulty provider passes the paging contract, huge requests granted or refused") {
+  huge_fixture f;
+  auto granted = alloc::testing::paging_contract(f.faulty, alloc::huge_page_2m);
+  if (granted.failure)
+    vtr::testing::write(granted.failure);
+  CHECK(granted.failure == nullptr);
+  CHECK_EQ(f.faulty.huge_refusals(), 0u);
+  CHECK(f.faulty.decommits() > 0);
+  f.faulty.huge_refusal_probability = 1.0;
+  f.faulty.refuse_decommit = true;
+  auto refused = alloc::testing::paging_contract(f.faulty, alloc::huge_page_2m);
+  if (refused.failure)
+    vtr::testing::write(refused.failure);
+  CHECK(refused.failure == nullptr);
+  CHECK(f.faulty.huge_refusals() > 0);
+  CHECK_EQ(f.faulty.injected_failures(), 0u);
+  CHECK_EQ(f.span.used(), 0u);
+}
+
+TEST_CASE("sim: faulty provider refuses huge pages but not the memory, then the memory") {
+  huge_fixture f;
+  CHECK(!alloc::paging_provider<sim::faulty_provider<alloc::span_provider>>);
+  f.faulty.huge_refusal_probability = 1.0;
+  auto run = f.faulty.allocate_huge(alloc::huge_page_2m, 4096, alloc::huge_page_2m);
+  REQUIRE(run.has_value());
+  CHECK_EQ(run->page_bytes, 4096u);
+  CHECK_EQ(reinterpret_cast<std::uintptr_t>(run->memory.data()) % alloc::huge_page_2m, 0u);
+  CHECK_EQ(f.faulty.huge_refusals(), 1u);
+  f.faulty.deallocate(run->memory, 4096);
+  f.faulty.huge_refusal_probability = 0.0;
+  run = f.faulty.allocate_huge(alloc::huge_page_2m, 4096, alloc::huge_page_2m);
+  REQUIRE(run.has_value());
+  CHECK_EQ(run->page_bytes, alloc::huge_page_2m);
+  f.faulty.deallocate(run->memory, 4096);
+  // Two granted: both kinds counted toward fail_after, and both refused past it.
+  f.faulty.fail_after = 2;
+  run = f.faulty.allocate_huge(alloc::huge_page_2m, 4096, alloc::huge_page_2m);
+  REQUIRE(!run.has_value());
+  CHECK(run.error() == alloc::alloc_error::out_of_memory);
+  f.faulty.huge_refusal_probability = 1.0;
+  run = f.faulty.allocate_huge(alloc::huge_page_2m, 4096, alloc::huge_page_2m);
+  REQUIRE(!run.has_value());
+  CHECK(run.error() == alloc::alloc_error::out_of_memory);
+  CHECK_EQ(f.faulty.injected_failures(), 2u);
+  CHECK_EQ(f.span.used(), 0u);
+}
+
+TEST_CASE("sim: faulty provider counts a decommit and keeps the pages when told to") {
+  alignas(4096) static std::byte mem[4 * 4096];
+  // A provider that always gives the pages back, so a false is the schedule's.
+  struct releasing : alloc::span_provider {
+    using span_provider::span_provider;
+    [[nodiscard]] alloc::page_size_set page_sizes() const noexcept { return {4096}; }
+    std::expected<alloc::backed_run, alloc::alloc_error> allocate_huge(std::size_t, std::size_t,
+                                                                       std::size_t) noexcept {
+      return std::unexpected(alloc::alloc_error::out_of_memory);
+    }
+    bool decommit(std::span<std::byte>) noexcept { return true; }
+  };
+  releasing inner{std::span<std::byte>(mem)};
+  sim::rng rng(5);
+  sim::faulty_provider<releasing> p(inner, rng);
+  auto run = p.allocate(2 * 4096, 4096);
+  REQUIRE(run.has_value());
+  CHECK(p.decommit(*run));
+  p.refuse_decommit = true;
+  CHECK(!p.decommit(*run));
+  CHECK_EQ(p.decommits(), 2u);
+  p.deallocate(*run, 4096);
+}
+
 TEST_CASE("sim: faulty allocator refuses after a count, then recovers") {
   sim::faulty_allocator<> pages(1);
   void* a = pages.allocate(4096, 4096);

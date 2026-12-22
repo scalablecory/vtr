@@ -409,5 +409,77 @@
   "test": "allocators_giveback_test",
   "filter": "the default pool counts each block it carves and the largest carved",
   "why": "default_pool's carve does not raise pool_stats::largest"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "    return std::bit_floor(bits & (top | (top - 1)));",
+  "to": "    return std::bit_floor(bits & (top - 1));",
+  "test": "allocators_test",
+  "filter": "a page size set names its sizes and the largest up to a limit",
+  "why": "a limit equal to a size in the set does not find that size"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "    return is_pow2(size) && (bits & size) != 0;",
+  "to": "    return (bits & size) != 0;",
+  "test": "allocators_test",
+  "filter": "a page size set names its sizes and the largest up to a limit",
+  "why": "contains() says yes to a sum of the set's sizes"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "  if (!is_pow2(align) || !is_pow2(page) || page < smallest_page)",
+  "to": "  if (!is_pow2(align) || !is_pow2(page) || (page < smallest_page && false))",
+  "test": "allocators_test",
+  "filter": "a mapped provider passes both contracts with and without huge pages",
+  "why": "a huge request below the page size is not refused as a bad alignment"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "  if (bytes == 0 || bytes % page != 0)",
+  "to": "  if (bytes == 0)",
+  "test": "allocators_test",
+  "filter": "a mapped provider passes both contracts with and without huge pages",
+  "why": "a huge request of part of a page is not refused"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "    const auto run = inner_->allocate(bytes, align > page ? align : page);",
+  "to": "    const auto run = inner_->allocate(bytes, align);",
+  "test": "allocators_test",
+  "filter": "a mapped provider passes both contracts with and without huge pages",
+  "why": "a huge run is not aligned to its page size"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "    return backed_run{*run, Map.largest_up_to(page)};",
+  "to": "    return backed_run{*run, page};",
+  "test": "allocators_test",
+  "filter": "a mapped provider passes both contracts with and without huge pages",
+  "why": "a mapped provider claims a page size its map does not have"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "    VTR_ASSERT(whole_pages(span, Map.smallest()));",
+  "to": "    (void)span;",
+  "test": "allocators_test",
+  "filter": "a mapped provider panics on a misfit map or decommit",
+  "why": "a decommit of part of a page goes unnoticed with no operating system"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "    VTR_ASSERT(inner.page_size() == Map.smallest());",
+  "to": "    (void)0;",
+  "test": "allocators_test",
+  "filter": "a mapped provider panics on a misfit map or decommit",
+  "why": "a map whose smallest page is not the inner provider's is accepted"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/paging.hpp",
+  "from": "    return inner_->chunk_size();",
+  "to": "    return Map.smallest();",
+  "test": "allocators_test",
+  "filter": "a mapped provider passes both contracts with and without huge pages",
+  "why": "a run over a platform's provider is thought returnable page by page"
  }
 ]
