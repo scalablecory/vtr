@@ -93,7 +93,8 @@ compare the two loops, not an Arm core's speed. ns per call:
 `a64_exec_data_qemu`, `a64_stack_overflow_qemu`, `a64_undefined_qemu` (each fault
 diagnosed and the run failed with status 35), `a64_memory_qemu` (as `memory_qemu`, from
 `../uefi-common/demo/memory_demo.cpp`), `a64_paging_qemu` (as `paging_qemu`, from
-`../uefi-common/demo/paging_demo.cpp`), `freestanding_link_probe_qemu`, `a64_footprint`
+`../uefi-common/demo/paging_demo.cpp`), `a64_gheap_qemu` (as `gheap_qemu`, from
+`../uefi-common/demo/gheap_demo.cpp`), `freestanding_link_probe_qemu`, `a64_footprint`
 (no x86 or ACPI code in an AArch64 image), `a64_display_ramfb_qemu` (the screendump equals
 `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `a64_display_none_qemu`
 and `a64_display_bltonly_qemu` (no display, no error), `a64_display_footprint_absent` (an

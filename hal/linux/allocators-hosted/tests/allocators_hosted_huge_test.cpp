@@ -44,6 +44,7 @@ struct scripted_kernel {
   bool refuse_advice = false;               // madvise fails with EINVAL
   int huge_advice = 0;                      // MADV_HUGEPAGE calls
   std::map<std::string, std::string> sysfs; // contents of /sys files; "" is a missing one
+  int sys_reads = 0;                        // opens of the files in `sysfs`
 } kernel;
 
 std::size_t bytes_out(const scripted_kernel& k) { return k.run_bytes; }
@@ -115,6 +116,7 @@ int __wrap_madvise(void* at, std::size_t length, int advice) noexcept {
 }
 int __wrap_open(const char* path, int flags, ...) {
   if (const auto found = kernel.sysfs.find(path); found != kernel.sysfs.end()) {
+    ++kernel.sys_reads;
     if (found->second.empty()) {
       errno = ENOENT;
       return -1;
@@ -293,6 +295,23 @@ TEST_CASE("hosted huge: with transparent huge pages off a huge request gets base
   auto run = p.allocate_huge(huge_page_2m, 4096, huge_page_2m);
   REQUIRE(run.has_value());
   CHECK_EQ(run->page_bytes, 4096u);
+  p.deallocate(run->memory, 4096);
+}
+
+TEST_CASE("hosted huge: a provider reads the system's setting once") {
+  script s;
+  s.transparent("[always] madvise never\n");
+  mmap_provider p;
+  auto run = p.allocate_huge(huge_page_2m, 4096, huge_page_2m);
+  REQUIRE(run.has_value());
+  const int reads = kernel.sys_reads;
+  CHECK(reads > 0);
+  p.deallocate(run->memory, 4096);
+  run = p.allocate_huge(huge_page_2m, 4096, huge_page_2m);
+  REQUIRE(run.has_value());
+  CHECK_EQ(run->page_bytes, huge_page_2m);
+  CHECK(p.page_sizes().contains(huge_page_2m));
+  CHECK_EQ(kernel.sys_reads, reads);
   p.deallocate(run->memory, 4096);
 }
 

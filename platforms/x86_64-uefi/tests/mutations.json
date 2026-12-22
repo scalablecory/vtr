@@ -6,5 +6,13 @@
   "test": "paging_qemu",
   "preset": "kvm-x86_64",
   "why": "the platform promises a page size that does not map its memory"
+ },
+ {
+  "file": "platforms/uefi-common/demo/gheap_demo.cpp",
+  "from": "  std::size_t out = 0;\n",
+  "to": "  for (const live_block& one : blocks)\n    if (one.at != nullptr && demo::mapping_size(one.at) == alloc::huge_page_2m) {\n      alignas(4096) static constinit std::uint64_t fine[512]{};\n      const auto at = reinterpret_cast<std::uint64_t>(one.at);\n      std::uint64_t table = demo::table_root();\n      for (unsigned shift : {39u, 30u})\n        table = reinterpret_cast<const std::uint64_t*>(table)[(at >> shift) & 511] & 0x0000fffffffff000ull;\n      auto* const entry = reinterpret_cast<std::uint64_t*>(table) + ((at >> 21) & 511);\n      for (std::uint64_t i = 0; i < 512; ++i)\n        fine[i] = ((*entry & 0x0000ffffffe00000ull) + (i << 12)) | 3;\n      *entry = reinterpret_cast<std::uint64_t>(fine) | 3;\n      asm volatile(\"mov %0, %%cr3\" : : \"r\"(demo::table_root()) : \"memory\");\n      print(\"planted: one huge entry split\\n\");\n      break;\n    }\n  std::size_t out = 0;\n",
+  "test": "gheap_qemu",
+  "preset": "kvm-x86_64",
+  "why": "a huge entry under the heap's memory is split into 4 KiB ones"
  }
 ]

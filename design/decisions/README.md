@@ -150,6 +150,7 @@ record needs only its file; the record holds the full status.
 | [0201](0201-vmbus-guest.md) | The VMBus guest: who talks to the host, whose shared memory is, and how a device uses a channel | auto-accepted |
 | [0202](0202-netvsc-and-rndis.md) | NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed | proposed |
 | [0205](0205-general-heap.md) | The general heap | proposed |
+| [0206](0206-allocator-benchmark-peers.md) | The allocators the general heap is measured against | proposed |
 
-Proposed, waiting on the owner (4): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0205](0205-general-heap.md).
+Proposed, waiting on the owner (5): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md).
 <!-- end generated -->

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `gheap_qemu`: the general heap (`gheap`) under churn on the system pages, with the page
+  tables checked after it; also on `aarch64-uefi` and `aarch64-kernel`.
 - `hyperv_demo` and `hyperv_smp_demo`: `hal/hyperv` booted under QEMU/KVM's `hv-*`
   properties, with each property or CPU feature it needs missing in turn.
 - `mapped_page_sizes`: the page sizes that map `memory()` (4 KiB and 2 MiB), for

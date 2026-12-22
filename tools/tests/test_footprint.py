@@ -69,7 +69,8 @@ class NoLarger(unittest.TestCase):
         # GCC's two manglings of one constrained template function, demangled alike.
         twice = RAISE + [('void bare_raise<vtr::state_conflict>(vtr::errc)', 86)]
         grown = [(n, s + 1) if 'vtr::raise<vtr::state' in n else (n, s) for n, s in twice]
-        self.assertEqual(len(footprint.larger_violations(grown, [(r' vtr::raise<', r' bare_raise<')])),
+        self.assertEqual(len(footprint.larger_violations(grown,
+                                                         [(r' vtr::raise<', r' bare_raise<')])),
                          1)
 
     def test_either_side_matching_nothing_is_vacuous(self):
@@ -457,6 +458,21 @@ class BaseDiff(unittest.TestCase):
                     patch.object(footprint.subprocess, 'run', refuse), \
                     self.assertRaises(SystemExit):
                 footprint.main(argv)
+
+
+class AtomicInstructions(unittest.TestCase):
+    def test_each_architectures_atomics_are_found_in_their_functions(self):
+        import subprocess
+        from unittest.mock import patch
+        listing = ('00000000 <push>:\n       0:\tnop\n'
+                   '00000002 <.L3>:\n       2:\tlr.w\ta5, (a0)\n       6:\tsc.w.rl\ta4, a1, (a0)\n'
+                   '00000010 <take>:\n      10:\tamoswap.w.aq\ta0, zero, (a0)\n'
+                   '00000020 <plain>:\n      20:\tlrw\ta0\n'
+                   '      24:\tsc\tr1\n      28:\tlw\ta0, 0(a0)\n'
+                   '00000030 <x86>:\n      30:\tlock\n      34:\tldaddal\tw0, w1, [x2]\n')
+        with patch.object(footprint.subprocess, 'run',
+                          return_value=subprocess.CompletedProcess([], 0, listing, '')):
+            self.assertEqual(footprint.atomic_functions('x.o'), {'push': 2, 'take': 1, 'x86': 2})
 
 
 if __name__ == '__main__':

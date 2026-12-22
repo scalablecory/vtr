@@ -6,6 +6,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: `block_page<Sync, Hardening>` (decision 0205 items 3, 4 and 8), a page of
   equal blocks its owner allocates from and any heap frees to, with the single-core and
-  unhardened shapes held to hand-written size by `gheap_page_footprint`. There is no heap
-  around it yet.
-- Known hazards (README): Misuse is not detected; Remote frees wait for the owner.
+  unhardened shapes held to hand-written size by `gheap_page_footprint`.
+- `heap` over a `segment_store`: size classes to half a segment, large blocks in runs of
+  their own, `reallocate`, frees without a size, bounded `collect()`, a panic for each
+  misuse the hardened policy finds; held to hand-written size by `gheap_heap_footprint`.
+- `system_heap`: a heap a thread, taken over after its exit, or a heap a CPU.
+- Page keys are SipHash-2-4 under a 128-bit seed (`random::key`), and every way to give up a
+  block makes the same checks; a free with the size looks its page up once.
+- `give_back()`: all the memory that can go back, now. `system_heap::owns()`: whether any
+  address is the heap's own. `before_fork()` and `after_fork()`, for a program with threads.
+- A thread whose first call is called back by the C library, as behind `malloc`, keeps one
+  heap.
+- `gheap_fuzz`: any order of calls, against a model of the blocks that are out.
+- Known hazards (README): Not every misuse is found; A free block's bytes give its page's
+  key away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory
+  target breaks huge pages.

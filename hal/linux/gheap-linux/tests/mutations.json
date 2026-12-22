@@ -1,0 +1,20 @@
+[
+ {"file": "hal/linux/gheap-linux/include/vtr/gheap/linux.hpp", "why": "the clock does not move, so nothing cached goes back",
+  "from": "    return static_cast<std::uint64_t>(now.tv_sec) * 1000 +\n           static_cast<std::uint64_t>(now.tv_nsec) / 1'000'000;", "to": "    return static_cast<std::uint64_t>(now.tv_sec) * 0;",
+  "test": "gheap_linux_test", "filter": "waits a second"},
+ {"file": "hal/linux/gheap-linux/include/vtr/gheap/linux.hpp", "why": "memory goes back at once, with no clock in the policy",
+  "from": "heap_policy<thread_sync, hardened, huge_page_shape, coarse_clock>;", "to": "heap_policy<thread_sync, hardened, huge_page_shape>;",
+  "test": "gheap_linux_test", "filter": "waits a second"},
+ {"file": "hal/linux/gheap-linux/include/vtr/gheap/linux.hpp", "why": "segments too small for a huge page",
+  "from": "heap_policy<thread_sync, hardened, huge_page_shape, coarse_clock>;", "to": "heap_policy<thread_sync, hardened, small_shape, coarse_clock>;",
+  "test": "gheap_linux_test", "filter": "huge pages back its segments"},
+ {"file": "hal/linux/gheap-linux/include/vtr/gheap/linux.hpp", "why": "the keys are the same in every process",
+  "from": "    return drawn;", "to": "    return hardened::seed(0, 0);",
+  "test": "gheap_linux_test", "filter": "draws other keys"},
+ {"file": "libraries/core/gheap/include/vtr/gheap/detail/heap_impl.hpp", "why": "a sweep gives back pages of segments in use whatever is held",
+  "from": "  if (return_pages || store_->over_target())\n    return_free_pages(one);", "to": "  if (return_pages || true)\n    return_free_pages(one);",
+  "test": "gheap_linux_test", "filter": "huge pages back its segments"},
+ {"file": "hal/linux/gheap-linux/include/vtr/gheap/linux.hpp", "why": "no fork handlers are registered",
+  "from": "    if (::pthread_atfork(&Heap::before_fork, &Heap::after_fork, &Heap::after_fork) != 0)", "to": "    if (false)",
+  "test": "gheap_linux_test", "filter": "a child forked while other threads allocate"}
+]

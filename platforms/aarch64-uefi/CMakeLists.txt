@@ -45,6 +45,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   vtr_uefi_image(NAME a64_paging_demo
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/paging_demo.cpp DEPS aarch64-uefi)
   vtr_qemu_test(NAME a64_paging_qemu IMAGE a64_paging_demo TIMEOUT 60 EXPECT "paging demo ok")
+  # The general heap under churn, and the page tables after it.
+  vtr_uefi_image(NAME a64_gheap_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/gheap_demo.cpp DEPS aarch64-uefi gheap)
+  vtr_qemu_test(NAME a64_gheap_qemu IMAGE a64_gheap_demo TIMEOUT 60 EXPECT "gheap demo ok")
   # Several cores (decision 0037), the same demo as x86_64-uefi's: TCG runs one thread per
   # vCPU (qemu_run.py), so the cores race for real.
   set(smp_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/smp_demo.cpp)

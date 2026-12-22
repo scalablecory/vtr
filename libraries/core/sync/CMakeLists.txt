@@ -9,12 +9,13 @@ vtr_test(NAME sync_test SOURCES tests/sync_test.cpp DEPS sync simulation)
 # minute at load 16 (2026-12-13).
 vtr_test(NAME sync_rings_test SOURCES tests/rings_test.cpp DEPS sync TIMEOUT 60 SHARDS 3)
 if(TARGET sync_rings_test)
-  # The model checker (tests/model.hpp) replays over a hundred thousand schedules, each
-  # step a fiber switch: optimized in every preset, debug included (the code under test
-  # is header-only and compiled here too). 7 s on linux-gcc, 15 s on linux-asan
-  # (2026-12-12); with OS threads instead of fibers it took 126 to 1229 s, following the
-  # machine's load.
+  # The model checker (vtr/testing/model.hpp) replays over a hundred thousand
+  # schedules, each step a fiber switch: optimized in every preset, debug included (the
+  # code under test is header-only and compiled here too). 7 s on linux-gcc, 15 s on
+  # linux-asan.
   target_compile_options(sync_rings_test PRIVATE -O2)
 endif()
+# The model checker itself: that it finds what it is there to find.
+vtr_test(NAME sync_model_test SOURCES tests/sync_model_test.cpp DEPS sync)
 vtr_example(NAME sync_example SOURCES examples/sync_example.cpp DEPS sync RUN FOOTPRINT sync)
 vtr_benchmark(NAME sync_bench SOURCES benchmarks/sync_bench.cpp DEPS sync)

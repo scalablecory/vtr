@@ -32,8 +32,8 @@
 // Progress and reclamation: values live in the ring until drained; destroying a ring
 // destroys what it holds (on the consumer's core, after every producer has stopped).
 //
-// The atomics are a policy (`A`): std::atomic in use; tests/model.hpp substitutes atomics
-// that hand control to a scheduler between operations, to explore interleavings.
+// The atomics are a policy (`A`): std::atomic in use; testing/model.hpp substitutes
+// atomics that hand control to a scheduler between operations, to explore interleavings.
 #pragma once
 
 #include <algorithm>

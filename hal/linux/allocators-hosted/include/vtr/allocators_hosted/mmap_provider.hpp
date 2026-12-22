@@ -21,8 +21,8 @@ public:
   [[nodiscard]] std::size_t mapped_bytes() const noexcept { return mapped_; }
 
   // The base page, and the transparent huge page's size unless the system has them off
-  // (/sys/kernel/mm/transparent_hugepage/enabled is "never", or is not there). Reads /sys at
-  // each call, as allocate_huge does.
+  // (/sys/kernel/mm/transparent_hugepage/enabled is "never", or is not there). The first call
+  // of this or of allocate_huge reads /sys, and the provider keeps the answer.
   [[nodiscard]] page_size_set page_sizes() const noexcept;
   // A run the kernel is asked to back with transparent huge pages when `page` is at least
   // their size; it may still use base pages (/proc/self/smaps, AnonHugePages, shows which).
@@ -34,6 +34,11 @@ public:
 
 protected:
   std::size_t mapped_ = 0; // bytes mapped and not yet unmapped
+
+private:
+  [[nodiscard]] std::size_t transparent_page() const noexcept;
+  static constexpr std::size_t unread = 1;
+  mutable std::size_t transparent_ = unread; // the transparent huge page's size, 0 for none
 };
 
 // An mmap_provider whose huge requests take reserved huge pages (2 MiB or 1 GiB, set aside
@@ -42,7 +47,8 @@ protected:
 // whole or not at all: the kernel reserves its pages when it is mapped.
 class hugetlb_provider : public mmap_provider {
 public:
-  // mmap_provider's sizes, and each reserved size with a page to spare now.
+  // mmap_provider's sizes, and each reserved size with a page to spare now: reads the pools'
+  // counts in /sys at each call.
   [[nodiscard]] page_size_set page_sizes() const noexcept;
   std::expected<backed_run, alloc_error> allocate_huge(std::size_t bytes, std::size_t align,
                                                        std::size_t page) noexcept;

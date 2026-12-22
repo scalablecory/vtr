@@ -67,48 +67,71 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
   - [ ] The no-OS platforms promise 4 KiB and 2 MiB pages only. A 1 GiB mapping exists
         where a region covers a whole gibibyte, but nothing asks for one, and on x86-64 a
         device range mapped inside it breaks it up.
-- [ ] Footprint gate first: the single-core build carries no atomic, no remote list and
+- [x] Footprint gate first: the single-core build carries no atomic, no remote list and
       no owner check; the hardened policy adds no field to `none`.
   - [x] For the page, the component's first code (`libraries/core/gheap/`, `block_page`):
         `gheap_page_footprint` holds the single-core, unhardened page and its allocate and
         free to the size of the same written by hand, on both compilers and five no-OS
         presets; each cost, planted, fails it (`tests/mutations.json`).
-  - [ ] For the heap, when it exists: the segment header's owner field and the pointer
-        lookup of a free, the heap object, the size-class path, and an image of
-        kvm-x86_64-1core that uses the heap with no atomic instruction from it. The page
-        gate cannot show these.
-  - [ ] RV32: `footprint.py`'s atomic check does not know RISC-V's instructions (`amo*`,
-        `lr`, `sc`), so the gate is not registered on qemu-riscv32.
+  - [x] For the heap: `gheap_heap_footprint` (the segment header, the pointer lookup of a
+        free, the heap object and the size-class path against the same written by hand) and
+        `gheap_single_core_footprint` (a kvm-x86_64-1core image that uses the heap has no
+        atomic instruction from it).
+  - [x] RV32: `footprint.py`'s atomic check knows RISC-V's instructions (`amo*`, `lr`,
+        `sc`), and both gates run on qemu-riscv32.
   - [x] `gheap_bench`'s first numbers for the page are in the component's README: 1.5 ns for
         an allocate and a free on one core unhardened, 1.8 hardened, 4.0 freed by another
         heap (2026-12-22, a quiet machine).
-- [ ] The heap: 2 MiB segments aligned to the huge page (smaller, configurable, on
+- [x] The heap: 2 MiB segments aligned to the huge page (smaller, configurable, on
       Cortex-M and RV32), 64 KiB pages, the `allocators::buckets` small classes plus
       medium classes to 1 MiB, large blocks in their own segments with a small cache,
       per-core heaps natively and thread-local heaps hosted with adoption of a dead
-      thread's heap.
-  - [ ] Adoption changes a segment's owner while other threads compare it: `heap_id` in
-        the segment is atomic in the concurrent build and absent in the single-core one.
-  - [ ] A member that only ever holds null in the single-core build still costs its
+      thread's heap (`system_heap`, and `hal/linux/gheap-linux` for Linux's threads).
+  - [x] Adoption never changes a segment's owner: a heap is abandoned and adopted whole
+        (0205 item 16), so the owner field needs no atomic.
+  - [x] A member that only ever holds null in the single-core build still costs its
         store: the footprint gate's reference takes the same form as the code.
-- [ ] Remote frees (decision 3), with `sync`'s bounded model checker on the protocol and
-      TSan.
-  - [ ] `remote_list::push` takes one block; the sender's chain (0205 item 3) needs a
-        push of a first and a last link, the last encoded against the head.
-  - [ ] `used()` falls only when the owner takes the list, on an allocate with both own
-        lists empty: retiring pages needs a call that takes it at other times.
+  - [x] The heap's own numbers, from `gheap_linux_bench` on a quiet machine: 7.2 ns for 64
+        bytes and their free, 18.7 for 4 KiB, 78.0 for 100 KiB.
+  - [x] With `hardened`, a free with the size looks its run up once (`run_given`, 0205 item
+        17), and the look at the map is inline with one probe: an allocation and its free of
+        64 bytes take 175 instructions with the size and 172 without (`tools/perf/insn.py`,
+        linux-clang), not 314 and 201.
+  - [ ] 100 KiB takes 1,275 instructions, not 1,136, since a page's key is SipHash (0205
+        item 17): 12% more for a block that is a page run of its own.
+- [x] Remote frees (decision 3), with the bounded model checker on the protocol and
+      TSan. The checker (`vtr/testing/model.hpp`) tries every interleaving of up to 3
+      preemptions in `gheap_model_test`; it sees atomics only, so races on plain data are
+      TSan's to find.
+  - [x] `remote_list::push` takes a sender's chain, by its first and last link.
+  - [x] `take_remote()` takes the list outside an allocate; the sweep and a page's
+        retirement use it.
 - [ ] Huge pages (research 5.3a): hosted THP (`MADV_HUGEPAGE`) and opt-in `MAP_HUGETLB`
       (2 MiB and 1 GiB) with fallback; huge-page-preserving memory return; a hosted test
       reading `/proc/self/smaps`; a native test that the identity map's huge entries
       survive heap churn.
-  - [ ] `mmap_provider::page_sizes` and `allocate_huge` read `/sys` at each call: read
-        once.
+  - [x] Transparent huge pages: `gheap_linux_test` reads `/proc/self/smaps` after an
+        allocation and after a return; `gheap_qemu`, `a64_gheap_qemu` and
+        `kernel_gheap_*_qemu` walk the page tables after 50,000 blocks of churn.
+  - [x] `mmap_provider` reads the transparent-page setting once a provider;
+        `hugetlb_provider::page_sizes` still reads the pools' counts at each call, since
+        they change.
+  - [ ] `hugetlb_heap` over a pool that has pages: tested on an empty one only, where it
+        falls back. It needs `nr_hugepages` set (root), for 2 MiB and for 1 GiB.
+  - [ ] No churn test on `raspi4b`: QEMU models no entropy source there, and the heap
+        does not start without one.
 - [ ] Memory return: bounded purge from the slow path and `collect()` at the executor's
       idle point; no background thread.
-  - [ ] Natively `decommit` returns false: the purge does not count those bytes as
-        returned, nor tries them again on each pass. Under sanitizers the system pages
-        give whole runs only, and a request over ASan's limit aborts instead of failing.
-- [ ] API: the allocator-family concept plus unsized free, `usable_size`, `reallocate`;
+  - [x] The bounded purge, `collect()` and `collect_all()`, with a delay and a memory
+        target. A provider that refuses a `decommit`, as the native one does, is not asked
+        again, and its bytes are not counted as returned.
+  - [x] `give_back()`: all that can go back, now, whatever the delay and the target. It
+        reaches the caller's heap and those without a thread, not other threads' heaps.
+  - [ ] No executor calls `collect()` at its idle point yet: it comes with the wiring of
+        the heap into the hosts and images.
+  - [ ] Under sanitizers the system pages give whole runs only, and a request over ASan's
+        limit aborts instead of failing.
+- [x] API: the allocator-family concept plus unsized free, `usable_size`, `reallocate`;
       the `pmr` resource through `memory_resource_adapter`; `create<T>`.
 - [ ] Pools and arenas that grow (the owner, 2026-12-15: "pools shouldn't really grow up
       to any ceiling, they should be essentially unlimited until the system runs out of
@@ -122,15 +145,58 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       interrupt touches. Pay-for-use: a pool over fixed memory links none of the growth
       (a footprint gate). Then every fixed per-protocol cache sized to a guess moves onto
       them, HTTP/2's frame cache first (12g (c)).
-- [ ] Hardening policy (decision 4), with a named panic test for each check.
-- [ ] Differential fuzz target against a model of live ranges, with a seed corpus, and
-      every failure point of the fault-injecting provider.
-- [ ] Benchmarks: `gheap_bench` against glibc, mimalloc and tcmalloc on a quiet machine
+- [x] Hardening policy (decision 4), with a named panic test for each check
+      (`gheap_hardening_test`; 0205 item 17 lists what it finds).
+  - [ ] No canary after a block that is out: an overflow into a neighbour that is also out
+        is not found, only one into a free block.
+  - [ ] A page's key can be read out of a new block its caller never wrote, where the
+        memory held smaller blocks before (508 of 512 such links, in new 8 KiB blocks over
+        a retired page of 64-byte ones).
+  - [x] A leaked key is its own page's alone: keys are SipHash-2-4, from a 128-bit seed, of
+        the heap's number in its store and the key's in its heap.
+  - [x] Every way to give up a block makes the same checks, in one function; `usable_size`
+        answers for a free block (0205 item 17 has the table and why).
+- [x] Differential fuzz target (`gheap_fuzz`) against a model of live ranges, with a seed
+      corpus: every entry point of `heap`, large blocks included, three threads' heaps of one
+      store with exits and adoption, both sync and hardening policies, both shapes.
+      `gheap_fuzz_check_test` refuses each of the provider's requests in turn. 144,000 runs
+      in two minutes on eight workers found nothing (2026-12-22).
+  - [ ] `system_heap` itself is not fuzzed: its state is the program's and does not start
+        anew with each input. Its tests are `gheap_system_test`'s.
+- [x] Benchmarks: `gheap_bench` against glibc, mimalloc and tcmalloc on a quiet machine
       (local ns/op, Pareto sizes, producer-consumer, p99 and p99.9, memory after a burst,
       huge-page use and dTLB misses, frame churn against `default_pool`), numbers in the
       README.
+  - [x] The program (`gheap_compare`, `compare.py`, decision 0206): all of the above, and
+        frees across up to 16 threads that contend for the same pages.
+  - [x] Its numbers, on a quiet machine (2026-12-22), are in the README of `gheap-linux`,
+        the losses stated first.
+  - [ ] Re-basing `default_pool` on the heap's size classes (0205 item 1), as the heap
+        stands, would slow coroutine frames down: 13.1 ns a frame hardened, against 9.8. The
+        unhardened heap takes 6.7, so the checks are the cost. Decide it only once hardened
+        frames are at least as fast; the check of a free's size, below, is a part of it.
+  - [ ] 100 KiB takes 80 ns, tcmalloc 6.5: ours makes a page run of it each time.
+  - [ ] Frees of other threads' small blocks: tcmalloc, which keeps such a block in the
+        freeing thread's cache, is three to four times faster in `exchange` from 2 to 16
+        threads. A trade of 0205 item 3; work only if a program of ours frees that way.
+  - [ ] A free with a size the compiler does not know computes its class to compare it: some
+        32 instructions, 2.5 to 3 ns of a coroutine frame's round trip. A table of each
+        class's least size would do with two compares, for half a KiB of constants.
 - [ ] Linux `malloc` shim (`hal/linux/malloc-shim`, decision 2): fork-safe,
       initial-exec TLS; the hosted test suite and a mimalloc-bench subset run under it.
+  - [x] The shim: the C family with glibc's answers and `errno`, blocks from before it was
+        active, a thread whose first allocation comes from inside the C library
+        (`gheap_reentry_test`, `malloc_shim_test`), and `fork()` while other threads
+        allocate (`pthread_atfork` handlers in `gheap-linux`, 0205 item 21).
+  - [x] Real programs over it, each beside a run without it (`malloc_shim_programs`):
+        Python, `sort`, `xz`, `perl`, `git`, `g++`, and `coro_test`, `executor_test`,
+        `gheap_system_test`, `http_pipeline_test`, `http_test` and `json_fields_test`.
+  - [ ] The rest of the hosted test suite, and a mimalloc-bench subset, have not run under
+        it.
+  - [ ] `calloc` clears all of a large block, fresh from the kernel or not: a provider
+        would have to say which memory is known to be zero.
+  - [ ] A child forked while another thread makes the process's first call to the heap may
+        wait for ever: the handlers are registered in that call.
 - [ ] Native coalescing page-frame allocator (buddy or LLFree-style) replacing
       `page_heap`'s never-merging runs (decision 5); its own adversarial review.
 - [ ] Adversarial review of the phase.
