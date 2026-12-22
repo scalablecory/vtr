@@ -44,8 +44,9 @@ the default pool; the frame trailer),
 header's comments are the reference.
 
 - Async frames (decision 0107 items 1 to 3): every vtr promise derives first from
-  `async_frame` (a detached starter, which ends the chain, holds its task's frame in the
-  continuation's place instead), and a `task` or `when_all` is awaited only from a
+  `async_frame` (in the continuation's place a detached starter, which ends the chain,
+  holds its task's frame instead, and a `when_all` child a tagged link to the state
+  that names the parent), and a `task` or `when_all` is awaited only from a
   coroutine whose promise does (a compile error otherwise; an awaiter that wraps one and
   passes the handle on type-erased, as async-io's `legacy_op` does, is not checked), so
   the chain of coroutines awaiting any vtr frame can be walked from it. throw-trace walks
@@ -98,10 +99,11 @@ Headers and one out-of-line function (`vtr_coro_keep_exception`, which every pro
 `unhandled_exception` calls). Its own code has no global state and no atomics; the
 default pool it takes frames from has per-CPU state (`allocators`). The async frame
 header costs no word in a task's promise (its two members are what the promise held
-before); a `when_all` child's frame holds it too, two words more. A detached starter
-has no header: it ends the chain with the task's frame in the continuation's place
-(`async_frame.hpp`), so its frame and code are as they were without the chain. Example:
-`examples/coro_example.cpp`.
+before). A detached starter and a `when_all` child have none: in the continuation's place
+the starter holds its task's frame, which ends the chain, and the child a tagged link to
+the `when_all`'s state, through which the chain goes on to the parent
+(`async_frame.hpp`), so their frames and code are as they were without the chain.
+Example: `examples/coro_example.cpp`.
 
 ## Not supported
 
@@ -182,10 +184,10 @@ has no header: it ends the chain with the task's frame in the continuation's pla
   (decision 0107 item 3), checked in the image and named offline from the ELF.
   Mutations: `tests/mutations.json`.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
-  without throw-trace's capture pays for the async frame header: `coro_example`'s
-  detached starter's frame no larger than with no header (`tests/frames.json`), and no
-  checking `await_suspend<P>` of `task` or `when_all` out of line in
-  `coro_exception_test`.
+  without throw-trace's capture pays for the async frame header: `coro_example`'s detached
+  starter's and `when_all` child's frames no larger than with no header
+  (`tests/frames.json`), and no checking `await_suspend<P>` of `task` or `when_all` out of
+  line in `coro_exception_test`.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 
 ## Benchmarks

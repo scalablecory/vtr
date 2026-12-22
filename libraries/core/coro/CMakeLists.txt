@@ -12,8 +12,8 @@ vtr_benchmark(NAME coro_bench SOURCES benchmarks/coro_bench.cpp DEPS coro)
 vtr_example(NAME coro_example SOURCES examples/coro_example.cpp DEPS coro RUN FOOTPRINT coro)
 
 # What a program without throw-trace's capture pays for the async frame header, as
-# linux-gcc and linux-clang build it: coro_example's detached starter's frame against
-# tests/frames.json (no header, decision 0107 item 1), and no out-of-line checking
+# linux-gcc and linux-clang build it: coro_example's detached starter's and when_all child's
+# frames against tests/frames.json (no header, decision 0107 item 1), and no out-of-line checking
 # await_suspend<P> (always inline; GCC at -Og would otherwise keep one per caller type).
 set(coro_frames_key "")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)

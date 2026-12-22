@@ -20,19 +20,26 @@
 namespace vtr {
 
 namespace detail {
-// Shared by a when_all awaiter and its children.
-struct when_all_state {
-  std::size_t remaining;          // children not finished, plus one while starting them
-  std::coroutine_handle<> parent; // resumed by the child that brings remaining to zero
-  std::exception_ptr failure{};   // the first child's exception, rethrown by the awaiter
+// Shared by a when_all awaiter and its children: the join's front (the children left and
+// the parent), which a walk reaches through a child's link (async_frame.hpp), then the
+// first child's exception, rethrown by the awaiter.
+struct when_all_state : async_join {
+  std::exception_ptr failure{};
 };
 
+// The coroutine that runs one child task. Its promise has no async frame header: in the
+// header's continuation place it holds the link to the state (the state's address plus
+// async_join_tag), so a walk from inside the task goes on through the state to the
+// parent, and a program without throw-trace's capture pays nothing for the chain here
+// (decision 0107 item 1). The task's failure moves to the state without a rethrow, so the
+// body cannot throw and no handler stores an exception.
 struct when_all_child {
-  // Its header's continuation is the awaiting parent (set when the child starts), so a
-  // chain walked from inside a child goes on through the parent; its failure holds the
-  // child's exception only inside unhandled_exception (the first one goes to the state).
-  struct promise_type : async_frame, frame_allocation {
-    when_all_state* state = nullptr;
+  struct promise_type : frame_allocation {
+    // The state's address plus async_join_tag; set by the awaiter before the child starts.
+    unsigned char* join = nullptr;
+    when_all_state& state() const noexcept {
+      return *reinterpret_cast<when_all_state*>(join - async_join_tag);
+    }
     when_all_child get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
     }
@@ -40,31 +47,60 @@ struct when_all_child {
     struct final_awaiter {
       bool await_ready() noexcept { return false; }
       std::coroutine_handle<> await_suspend(std::coroutine_handle<promise_type> self) noexcept {
-        when_all_state* s = self.promise().state;
+        when_all_state& s = self.promise().state();
         self.destroy();
-        if (--s->remaining == 0)
-          return s->parent;
+        if (--s.remaining == 0)
+          return s.parent;
         return std::noop_coroutine();
       }
       void await_resume() noexcept {}
     };
     final_awaiter final_suspend() noexcept { return {}; }
     void return_void() noexcept {}
-    // Keeps the first child's exception in the state; a later one is released here. Taken
-    // through the header's own slot, as every boundary is (async_frame.hpp).
-    void unhandled_exception() noexcept {
-      vtr_coro_keep_exception(&failure);
-      if (!state->failure)
-        state->failure = std::exchange(failure, nullptr);
-      failure = nullptr;
+    // The body awaits through child_awaiter, which cannot throw.
+    [[noreturn]] void unhandled_exception() noexcept {
+      vtr::panic("exception escaped a when_all child");
     }
   };
   std::coroutine_handle<promise_type> h;
 };
+// The link is where the walk reads a header's continuation (async_frame.hpp).
+static_assert(offsetof(when_all_child::promise_type, join) == offsetof(async_frame, continuation));
+static_assert(sizeof(unsigned char*) == sizeof(std::coroutine_handle<>));
+static_assert(alignof(when_all_child::promise_type) <= 2 * sizeof(void*));
+static_assert(alignof(when_all_state) > async_join_tag);
+
+// Awaits a child's task like task::awaiter, but moves what its body let escape into the
+// state when the state holds none yet (a later one stays in the task's frame and is
+// released with it, when the child ends), instead of rethrowing it: the first child's
+// exception keeps the record it was given where it was thrown.
+template <class T>
+struct child_awaiter {
+  std::coroutine_handle<task_promise<T>> task_frame; // owned by the child's task parameter
+  bool await_ready() noexcept { return false; }
+  std::coroutine_handle<>
+  await_suspend(std::coroutine_handle<when_all_child::promise_type> child) noexcept {
+    task_frame.promise().continuation = child;
+    return task_frame;
+  }
+  // The child is the task's continuation, so the awaiter holds only the task's frame.
+  void await_resume() noexcept {
+    std::exception_ptr& failure = task_frame.promise().failure;
+    if (failure) [[unlikely]] {
+      when_all_state& s = std::coroutine_handle<when_all_child::promise_type>::from_address(
+                              task_frame.promise().continuation.address())
+                              .promise()
+                              .state();
+      if (!s.failure)
+        s.failure.swap(failure);
+    }
+  }
+};
 
 template <class T>
 when_all_child when_all_run(task<T> t) {
-  (void)co_await std::move(t);
+  VTR_ASSERT(t.valid() && !t.done());
+  co_await child_awaiter<T>{t.handle()};
 }
 
 template <std::size_t N>
@@ -72,7 +108,7 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
   std::array<when_all_child, N> children;
   // One extra count is held while starting children, so a child that finishes during
   // start-up can never resume the parent while this loop still touches the awaiter.
-  when_all_state state{N + 1, {}};
+  when_all_state state{{N + 1, {}}};
   bool started = false;
 
   when_all_awaiter(std::array<when_all_child, N> c) noexcept : children(c) {}
@@ -104,10 +140,8 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
   bool await_suspend(std::coroutine_handle<> parent) noexcept {
     started = true;
     state.parent = parent;
-    for (auto& c : children) {
-      c.h.promise().state = &state;
-      c.h.promise().continuation = parent;
-    }
+    for (auto& c : children)
+      c.h.promise().join = reinterpret_cast<unsigned char*>(&state) + async_join_tag;
     for (auto& c : children)
       c.h.resume();
     // All finished synchronously: continue without suspending. Otherwise the last child

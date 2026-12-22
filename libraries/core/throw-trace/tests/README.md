@@ -144,4 +144,7 @@ Total: 124 selected, 115 killed, 9 expected survivors, no invalid mutations. The
 default-path mutant 63 was rerun after formatting its new oracle and killed again.
 Expected survivors retain their reasons in each spec: four Linux lookup/interceptor/
 mapping cases; throw-trace's two defensive capture guards, two name-table cases and
-the redundant when_all child boundary. These are not claimed killed.
+the redundant when_all child boundary. These are not claimed killed. Superseded since:
+a `when_all` child has no boundary any more, and that survivor's entry is replaced by two
+entries on the walk's tagged join link (indices 40 and 41), whose results are in the
+spec's latest run, not in this table.
