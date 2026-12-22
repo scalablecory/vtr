@@ -165,9 +165,11 @@ public:
       carry_out(next);
     }
   }
-  // Drops a command held back, whatever became of it: a test completes it, or nobody does.
+  // Drops a command held back, whatever became of it: a test completes it, or nobody does. One
+  // that has not been read from the ring yet is dropped when it is.
   void drop(std::uint64_t id) {
-    std::erase_if(held_, [&](const command_type& each) { return each.id == id; });
+    if (std::erase_if(held_, [&](const command_type& each) { return each.id == id; }) == 0)
+      dropped_.insert(id);
   }
   void drop_all() { held_.clear(); }
   // A packet of the host's own.
@@ -205,6 +207,7 @@ private:
     version = 0;
     ready = false;
     held_.clear();
+    dropped_.clear();
     outbox_.clear();
   }
   void flush() {
@@ -255,6 +258,8 @@ private:
   }
 
   void take_command(const host_packet& packet) {
+    if (dropped_.erase(packet.transaction) != 0)
+      return;
     const std::byte* const body = &packet.payload[12];
     command_type next{.id = packet.transaction};
     const auto byte = [body](std::size_t at) { return std::to_integer<std::uint8_t>(body[at]); };
@@ -464,6 +469,7 @@ private:
 
   vmbus_host* host_;
   std::deque<command_type> held_;
+  std::set<std::uint64_t> dropped_; // before they were read
   std::deque<std::function<bool(host_channel&)>> outbox_;
 };
 
