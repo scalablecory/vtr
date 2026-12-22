@@ -1,6 +1,11 @@
-// The page's own cost, before any heap around it: an allocate and a free on one core, plain
-// and hardened, the same with a remote list compiled in, and a block freed by another heap
-// (one compare-and-swap) and taken back.
+// The page's own cost, before any heap around it, for one allocation and its free: on one
+// core, plain and hardened; the same with a remote list compiled in; and freed by another
+// heap (one compare-and-swap a block) and taken back.
+//
+// Blocks go out and come back in rounds, so 63 allocations of 64 pop the free list and one
+// takes the lists over. The descriptor, its key and the ids are kept in memory, where a heap
+// has them: the compiler would otherwise hold them in registers and drop the count.
+#include <algorithm>
 #include <vtr/bench/bench.hpp>
 #include <vtr/gheap/page.hpp>
 
@@ -8,15 +13,26 @@ using namespace vtr;
 
 namespace {
 
-constexpr std::uint32_t block_bytes = 64, capacity = 1024;
+constexpr std::uint32_t block_bytes = 64, capacity = 1024, round_blocks = 64;
 alignas(64) std::byte blocks[std::size_t{block_bytes} * capacity];
 
 template <class Page>
 void churn(std::uint64_t n, Page& page, typename Page::id owner, typename Page::id self) {
-  for (std::uint64_t i = 0; i < n; ++i) {
-    void* block = page.allocate(blocks);
-    bench::do_not_optimize(block);
-    page.deallocate(block, owner, self);
+  void* held[round_blocks];
+  bench::do_not_optimize(&page); // from here each do_not_optimize may have changed these
+  bench::do_not_optimize(&owner);
+  bench::do_not_optimize(&self);
+  for (std::uint64_t left = n; left > 0;) {
+    const std::uint64_t count = std::min<std::uint64_t>(left, round_blocks);
+    for (std::uint64_t i = 0; i < count; ++i) {
+      held[i] = page.allocate(blocks);
+      bench::do_not_optimize(held[i]);
+    }
+    for (std::uint64_t i = 0; i < count; ++i) {
+      page.deallocate(held[i], owner, self);
+      bench::clobber();
+    }
+    left -= count;
   }
 }
 

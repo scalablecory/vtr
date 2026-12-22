@@ -83,5 +83,6 @@ bits. No coroutines, no frames.
 
 ## Benchmarks
 
-`gheap_bench` (an allocate and a free, plain, hardened, with the remote list, and by another
-heap). No numbers are recorded yet.
+`gheap_bench`: one allocation and its free, blocks going out and back in rounds of 64, on a
+plain page, a hardened one, one with a remote list, and freed by another heap. No numbers
+are recorded yet.
