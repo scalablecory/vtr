@@ -144,9 +144,18 @@ the rest was read for facts, from which notes were written and from those the co
 - mu_msvm, Hyper-V's UEFI firmware (Microsoft, BSD-2-Clause-Patent), commit db3b05ba4095,
   of MsvmPkg/NetvscDxe: parts of NetvscDxe.c, nvspprotocol.h and rndis.h.
 
-For StorVSC and the disk image, to be read by the batches that build them: Linux
-`drivers/scsi/storvsc_drv.c`, FreeBSD `sys/dev/hyperv/storvsc`, OpenVMM's storvsp, and
-[MS-VHDX].
+For StorVSC, on 2026-12-22, at the same revisions, for facts, from which notes were
+written and from those the code. The SCSI commands and sense codes are T10's (SPC, SBC),
+whose documents are not public: they are taken from the drivers below.
+
+- mu_msvm, of MsvmPkg/StorvscDxe: VstorageProtocol.h, StorchannelDxe.c, and parts of
+  ExtScsiPassThru.c and StorvscDxe.h. It was read first.
+- Linux: drivers/scsi/storvsc_drv.c.
+- FreeBSD, of sys/dev/hyperv/storvsc: hv_storvsc_drv_freebsd.c and hv_vstorage.h.
+- OpenVMM: lib.rs and the protocol of its storvsp, its guide's page on storvsp's channels,
+  and lib.rs of its scsidisk.
+
+For the disk image, to be read by the batch that builds it: [MS-VHDX].
 
 ## Consequences
 

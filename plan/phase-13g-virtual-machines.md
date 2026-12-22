@@ -106,7 +106,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
         are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
         against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
-  - [ ] Its benchmarks (`hyperv_netvsc_bench`) wait for a quiet window.
+  - [x] Its benchmarks (`hyperv_netvsc_bench`) have their first numbers in
+        `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
       simulated host. Fuzzed likewise.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with

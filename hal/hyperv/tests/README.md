@@ -47,6 +47,22 @@ OpenVMM:
   lease run out; keepalives, link changes and HALT; and a host that lies about each
   offset, length, count, id and channel, or changes a message after sending it.
 
+StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
+every packet, reads and writes the guest's memory when it carries a command out, and
+records a violation if a command's data changed or was released before that:
+
+- `hyperv_storvsc_message_test`: the bytes of each packet and command; results, sense data
+  and disks' answers parsed from copies of their exact size; what each result means.
+- `hyperv_storvsc_test`: the block contract suite with blocks of 512 and 4096 bytes, with
+  and without forced writes, and on a disk that knows no caching page; each step of
+  starting refused, answered wrongly, never, or canceled; stopping; what a disk says it
+  is; several disks; a disk over 2 TiB.
+- `hyperv_storvsc_data_test`: writes never completed, completed late, short, with an
+  error, with sense data, twice, or under a wrong number; flushes refused, lost, or behind
+  a reset; forced writes with and without the disk's help; rescinds, corrupt rings, disks
+  that are taken away, replaced, resized or write-protected; the largest transfer from any
+  place in a page; every slot in use and a full ring; callers that go away.
+
 Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference page),
 `hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at
 any moment) and `hyperv_netvsc_fuzz` (the message parsers, and the driver on a port that

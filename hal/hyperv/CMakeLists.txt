@@ -6,7 +6,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # 0201), whose objects an image links only if it names them. x86-64 only.
 set(hyperv_deps core buffer time coro executor async-io x86_64)
 set(hyperv_vmbus src/vmbus.cpp src/vmbus_channel.cpp src/vmbus_message.cpp src/vmbus_poll.cpp
-  src/vmbus_ring.cpp src/netvsc.cpp src/netvsc_data.cpp src/netvsc_message.cpp)
+  src/vmbus_ring.cpp src/netvsc.cpp src/netvsc_data.cpp src/netvsc_message.cpp
+  src/storvsc.cpp src/storvsc_data.cpp src/storvsc_message.cpp)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_library(NAME hyperv KIND machine DEPS ${hyperv_deps}
     SOURCES src/synic.cpp src/timer.cpp ${hyperv_vmbus})
@@ -27,14 +28,22 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_netvsc_message_test SOURCES tests/hyperv_netvsc_message_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_netvsc_test SOURCES tests/hyperv_netvsc_test.cpp DEPS hyperv pools)
   vtr_test(NAME hyperv_netvsc_data_test SOURCES tests/hyperv_netvsc_data_test.cpp DEPS hyperv pools)
+  # The storage driver on the simulated storage controller (tests/storvsp_model.hpp).
+  vtr_test(NAME hyperv_storvsc_message_test SOURCES tests/hyperv_storvsc_message_test.cpp
+           DEPS hyperv)
+  vtr_test(NAME hyperv_storvsc_test SOURCES tests/hyperv_storvsc_test.cpp DEPS hyperv)
+  vtr_test(NAME hyperv_storvsc_data_test SOURCES tests/hyperv_storvsc_data_test.cpp DEPS hyperv)
   vtr_fuzz(NAME hyperv_host_fuzz SOURCES fuzz/host_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
   vtr_fuzz(NAME hyperv_vmbus_fuzz SOURCES fuzz/vmbus_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/vmbus_corpus)
   vtr_fuzz(NAME hyperv_netvsc_fuzz SOURCES fuzz/netvsc_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/netvsc_corpus)
-  vtr_benchmark(NAME hyperv_bench SOURCES benchmarks/hyperv_bench.cpp DEPS hyperv)
+  vtr_fuzz(NAME hyperv_storvsc_fuzz SOURCES fuzz/storvsc_fuzz.cpp DEPS hyperv
+           CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/storvsc_corpus)
+  vtr_benchmark(NAME hyperv_benchSOURCES benchmarks/hyperv_bench.cpp DEPS hyperv)
   vtr_benchmark(NAME hyperv_netvsc_bench SOURCES benchmarks/netvsc_bench.cpp DEPS hyperv pools)
+  vtr_benchmark(NAME hyperv_storvsc_bench SOURCES benchmarks/storvsc_bench.cpp DEPS hyperv)
   vtr_example(NAME hyperv_example SOURCES examples/hyperv_example.cpp DEPS hyperv RUN
               FOOTPRINT hyperv)
 endif()

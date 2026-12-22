@@ -1,16 +1,16 @@
 # hyperv
 
-Status: experimental (0.1.0). Decisions 0200, 0201 and 0202.
+Status: experimental (0.1.0). Decisions 0200 to 0203.
 
 Names: target `vtr::hyperv`, include `<vtr/hyperv/...>`, namespace `vtr::hyperv`.
 
 A guest's side of Hyper-V's own interface, on x86-64: finding it, hypercalls, reference
 time, the synthetic interrupt controller (SynIC), synthetic timers, VMBus, the bus of its
-paravirtual devices, and the network adapter on that bus (NetVSC). QEMU/KVM offers all but
-the adapter under its `hv-*` properties and `vmbus-bridge`, where they are tested. Written
-from Microsoft's Hypervisor Top-Level Functional Specification (TLFS) and [MS-RNDIS], and
-what those do not cover from notes on other implementations; decision 0200 lists what was
-read.
+paravirtual devices, and on that bus the network adapter (NetVSC) and the SCSI controller
+with its disks (StorVSC). QEMU/KVM offers all but those two devices under its `hv-*`
+properties and `vmbus-bridge`, where they are tested. Written from Microsoft's Hypervisor
+Top-Level Functional Specification (TLFS) and [MS-RNDIS], and what those do not cover from
+notes on other implementations; decision 0200 lists what was read.
 
 API:
 - `vtr/hyperv/features.hpp`: `discover()` finds the interface by its signature and gives
@@ -35,8 +35,12 @@ API:
 - `vtr/hyperv/netvsc.hpp`: `netvsc`, a network adapter as an `io::packet_device`: `start`,
   `stop`, `receive`, `try_transmit`, `poll`, `link_up`, `stats`; `netvsc_storage`, its
   slots.
+- `vtr/hyperv/storvsc.hpp`: `storvsc`, a SCSI controller: `start`, `stop`, `find_disks`,
+  `poll`, `stats`; `storvsc_disk`, a disk behind it as an `io::block_device`: `open`,
+  `read_blocks`, `write_blocks`, `flush`, `changed`, `last_failure`.
 - `vtr/hyperv/error.hpp`: `error`, the codes of what is thrown;
-  `vtr/hyperv/netvsc_error.hpp`: `netvsc_error`, those of the network adapter.
+  `vtr/hyperv/netvsc_error.hpp` and `vtr/hyperv/storvsc_error.hpp`: `netvsc_error` and
+  `storvsc_error`, those of the two devices.
 
 A core's set-up, in this order (`platforms/x86_64-uefi/demo/hyperv_smp_demo.cpp` has it
 for several cores):
@@ -74,7 +78,18 @@ co_await nic.start(*bus.find_offer(vtr::hyperv::network_class),
                    {.vp = vp, .out_ring_bytes = half});
 ```
 
-Untrusted input: the host's message slots and reference TSC page, fuzzed by `hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and RNDIS messages, by `hyperv_netvsc_fuzz`
+A SCSI controller is started the same way, and then each of its disks is opened
+(`find_disks` lists the units of a target; other guests look at targets 0 and 1):
+
+```cpp
+vtr::hyperv::storvsc controller(executor, bus, interrupts);
+vtr::hyperv::storvsc_disk disk(controller, {.lun = 0});
+co_await controller.start(*bus.find_offer(vtr::hyperv::scsi_class), std::move(rings),
+                          {.vp = vp, .out_ring_bytes = half});
+co_await disk.open(std::move(scratch)); // now an io::block_device
+```
+
+Untrusted input: the host's message slots and reference TSC page, fuzzed by `hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and RNDIS messages, by `hyperv_netvsc_fuzz`; its storage packets, SCSI results and disks' answers, by `hyperv_storvsc_fuzz`
 Footprint gate: `hyperv_footprint`
 
 Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
@@ -106,13 +121,21 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   own, so that an image without it does not link their texts.
 - `include/vtr/hyperv/netvsc.hpp`: the adapter; `src/netvsc.cpp`, its start and stop;
   `src/netvsc_data.cpp`, its channel: frames both ways and the host's control messages.
+- `include/vtr/hyperv/storvsc_message.hpp`, `src/storvsc_message.cpp`: the SCSI
+  controller's packets, the SCSI commands a disk needs, and what their results mean.
+- `include/vtr/hyperv/storvsc_error.hpp`: the controller's error codes, a domain too.
+- `include/vtr/hyperv/storvsc.hpp`: the controller and its disks; `src/storvsc.cpp`,
+  start, stop and the questions about a disk; `src/storvsc_data.cpp`, the channel:
+  requests out, results in, and what a failure does.
 - `tests/hypervisor_model.hpp`: the scripted hypervisor.
 - `tests/vmbus_host.hpp`: the simulated VMBus host; `tests/vmbus_fixture.hpp`, a guest on
   it.
 - `tests/netvsp_model.hpp`: a virtual switch port on that host;
   `tests/netvsc_fixture.hpp`, the adapter on it.
-- `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`: the
-  mutations the tests kill.
+- `tests/storvsp_model.hpp`: a SCSI controller with disks on that host;
+  `tests/storvsc_fixture.hpp`, the driver on it.
+- `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`,
+  `tests/storvsc_mutations.json`: the mutations the tests kill.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated but the coroutine frames of `vmbus`'s operations. Each object that
@@ -155,6 +178,16 @@ at most, never where they are read from. A pending `receive` can be canceled or 
 at any moment. It lives on one core, the channel's, and the loop polls it after the bus
 and the interrupts.
 
+**`storvsc`** owns a request's lease from the call until the host completes the request or
+has closed the channel. After a timeout, a rescind or a corrupt ring, the caller is told
+of the failure at once and the lease stays: it is released, not returned, when the
+completion comes or in `stop`. `stop` waits for requests in flight for `drain_timeout`,
+then closes the channel, and returns the rings. If the host does not close it, `stop`
+throws and the leases are dropped unreleased, as they are when a running `storvsc` is
+destroyed. A request can be canceled only before it is sent. Its awaiter can be destroyed
+at any moment, and the host may carry it out all the same. The controller outlives its
+disks and lives on one core, the channel's.
+
 ### Errors
 - Every constructor, `require`, `require_hyperv` and `vp_index`: `invalid_argument`
   (`unsupported`) with the `error` that names what the hypervisor lacks, before any
@@ -184,6 +217,16 @@ and the interrupts.
   frame longer than the lease. Its conversion boundaries are where it calls the channel
   from `poll` and `try_transmit`, which remember a throw for the next call, and the close
   in `stop`, which goes on to the next piece of memory.
+- `storvsc` and `storvsc_disk`: `start`, `stop`, `find_disks` and `open` throw what
+  `storvsc.hpp` says at each, a `storvsc_error` when the controller's side of the host is
+  at fault. A disk's requests throw as every `io::block_device`'s do: `io_failure` with
+  `io_failure`, `timed_out` or `not_connected`; `state_conflict` for `closed` and
+  `read_only`; `invalid_argument` for a bad request and, when the disk has shrunk,
+  `out_of_range`. A failed request leaves the disk usable unless the controller failed;
+  then every request throws the same until `stop` and `start`. Values: a cancellation, and
+  `no_buffer_space` for no slot, no room in the ring or a busy disk. The conversion
+  boundaries are where it calls the channel from `poll` and from a request, and the close
+  in `stop`. Answers that make no sense are counted (`storvsc_stats`).
 - Malformed frames and messages, frames beyond the slots and answers to nothing are
   dropped and counted in `netvsc_stats`; the device goes on.
 - Host messages about nothing the bus knows, offers beyond the slots, completions nobody
@@ -210,6 +253,14 @@ from at most 64 packets. 64 packets to a poll and 64 messages to a range. Each a
 10 s (`reply_timeout`), and each step of `stop` 1 s (`drain_timeout`). `start` and `stop`
 are coroutines over those of `vmbus`; `receive` and `try_transmit` have no frame and
 allocate nothing.
+
+StorVSC: 64 requests in flight for all disks of a controller, fewer if the ring is short
+(`geometry().queue_depth`); 256 KiB to a request, or the host's limit; blocks of 512 bytes
+up to that limit; data aligned to 4 bytes; units 0 to 255. A request has 180 s
+(`request_timeout`) and up to a quarter more, each answer while starting 10 s, and the
+requests in flight at a `stop` 30 s. A busy disk is asked again for 10 s by `open` and
+`find_disks`. Those, `start` and `stop` are coroutines; `find_disks` has 2 KiB in its
+frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate nothing.
 
 ## Known hazards
 - **An image that uses `idle_source` boots where others panic.** It defines `hal/x86_64`'s
@@ -240,12 +291,24 @@ allocate nothing.
   work page are dropped, not released, as the host may still read them.
 - **Frames nobody receives hold the host's buffers.** A device that is polled but not read
   keeps up to its slots, then drops what comes.
+- **A write that failed may have been carried out,** in whole, in part or not at all, and
+  so may one that timed out or was abandoned. Until the same blocks are written again,
+  they may hold either content.
+- **A flush that failed is not made good by the next.** The host may have dropped what it
+  could not write. Write again what was written since the last flush that succeeded. A
+  disk that reports a reset with writes in its cache fails the next flush for that reason.
+- **One request that times out fails every disk of its controller,** until `stop()`. The
+  host may still carry the late one out, and then on top of whatever came after it.
+- **A lease may stay with the controller after its request has failed.** After a timeout,
+  a rescind or a corrupt ring the host may still use the memory; `stop()` frees it. A pool
+  that is to go on needs that many leases more.
+- **A `storvsc` destroyed without `stop()` loses memory,** as a `netvsc` does.
 
 ## Not supported
 - Arm64 Hyper-V: discovery, hypercalls and register access differ (decision 0200, item 2).
 - A real Hyper-V host has not been tried; what is verified is QEMU/KVM's implementation,
-  and VMBus 5.0 and later and the network adapter against the simulated host only, as
-  QEMU's bus ends at 4.0 and has no such device.
+  and VMBus 5.0 and later, the network adapter and the SCSI controller against the
+  simulated host only, as QEMU's bus ends at 4.0 and has no such devices.
 - Of the network adapter: a send buffer (other guests always offer one), subchannels,
   checksum and segmentation offloads, accelerated networking (a second, passed-through
   adapter), and changing the MTU or address while running. An 802.1Q tag travels beside
@@ -253,6 +316,10 @@ allocate nothing.
   Four deviations from [MS-RNDIS] wait for the owner (decision 0202): RESET is never sent,
   no KEEPALIVE is sent (the host's are answered), a QUERY without input has the offset
   Hyper-V wants, and one bad message is dropped without a HALT or RESET.
+- Of the SCSI controller: hosts older than Windows 8's (protocol 5.1), subchannels, UNMAP,
+  resets, DVD drives, the IDE and Fibre Channel controllers, and telling a swapped disk
+  from the old one where the host does not say so (OpenVMM does not). That disks came or
+  went is only counted (`bus_changes()`): the caller asks `find_disks()` which.
 - Memory whose physical address is not its virtual one: what the host reads is listed by
   address, as in every image here.
 - Auto-EOI, polled sources, periodic and lazy timers, timers 1 to 3, the APIC's registers
@@ -271,12 +338,16 @@ What each test covers is in `tests/README.md`; in short:
   `hyperv_vmbus_channel_test` (20 cases).
 - NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (20 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases).
-- Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`, `hyperv_netvsc_fuzz`.
+- StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30
+  cases, the block contract suite among them), `hyperv_storvsc_data_test` (42 cases).
+- Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`, `hyperv_netvsc_fuzz`,
+  `hyperv_storvsc_fuzz`.
 - Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`): every part against QEMU's
   devices, with each CPU feature or property missing, and on several cores.
 - `hyperv_footprint_absent`: an image that does not select this links none of it.
 - Mutations: `tests/mutations.json`, `tests/vmbus_mutations.json`,
-  `tests/netvsc_mutations.json` (`tools/mutate.py --spec`).
+  `tests/netvsc_mutations.json`, `tests/storvsc_mutations.json`
+  (`tools/mutate.py --spec`).
 
 ## Benchmarks
 2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized
@@ -295,3 +366,20 @@ involved.
 | vmbus: receive 40 bytes, one at a time | 29.4 |
 | vmbus: receive 40 bytes, of 16 | 10.9 |
 | vmbus: receive 1000 bytes, of 8 | 23.9 |
+
+NetVSC: `hyperv_netvsc_bench` on the same machine and compiler, 2026-12-22, at 174d84cdd,
+load 0.98 to 0.99, fastest of 5 runs
+(`tools/bench/collect.py --preset linux-clang --runs 5 hyperv_netvsc_bench`). Each figure
+is the driver's whole work for a frame, its buffer's trip from and to a pool included, and
+the simulated host's as well, on the same core. That host is a minimum: it reads each
+packet's header, answers it, and never touches a frame. A real host's hypercalls (signals
+are masked here) and its mapping of pages are not in them.
+
+| Benchmark | ns/op |
+|---|---|
+| netvsc: send 60 bytes, one at a time | 108.7 |
+| netvsc: send 60 bytes, of 16 | 78.8 |
+| netvsc: send 1514 bytes, of 16 | 79.2 |
+| netvsc: receive 60 bytes, one at a time | 119.1 |
+| netvsc: receive 60 bytes, of 16 | 88.2 |
+| netvsc: receive 1514 bytes, of 16 | 105.0 |
