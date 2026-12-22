@@ -1966,14 +1966,28 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               GCC; main 64 and 80), symbols below the zero (Clang -44, GCC -103;
               main was +742 and +206 over it) and below pre-T1 on coro's names
               (Clang -16, GCC -103). Not byte-identical: a load through the tagged
-              link takes a displacement byte where pre-T1's offset was 0 (GCC
-              `final_awaiter::await_suspend` +2, Clang `run<>` `.resume` +3), inside
-              the reductions. Images against main: `hello_web` kvm-x86_64 -512 bytes
-              (1,436,160 to 1,435,648, README and showcase rewritten),
-              `web_app_kernel` qemu-aarch64-kernel symbols -484, `coro_exceptions`
-              kvm-x86_64 (with the capture) -351; `hello_minimal` and `web_app_uefi`
-              kvm-x86_64 +0 (no `when_all`). `throw_trace_awaited_test`'s `when_all`
-              case unchanged.
+              link takes a displacement byte where pre-T1's offset was 0 (the
+              sub-item below), inside the reductions. Images against main:
+              `hello_web` kvm-x86_64 -512 bytes (1,436,160 to 1,435,648, README and
+              showcase rewritten), `web_app_kernel` qemu-aarch64-kernel symbols -484,
+              `coro_exceptions` kvm-x86_64 (with the capture) -351; `hello_minimal`
+              and `web_app_uefi` kvm-x86_64 +0 (no `when_all`).
+              `throw_trace_awaited_test`'s `when_all` case unchanged; coro and
+              throw-trace tests on linux-gcc, linux-clang and linux-asan;
+              `coro_exceptions_qemu` on the five no-OS presets; coro's spec since
+              main 20 killed and 1 expected survivor (the child's unreachable
+              `unhandled_exception`), throw-trace's 11 `throw_trace_awaited_test`
+              entries killed (two new on the walk's tagged link).
+        - [ ] Two coro symbols are larger than pre-T1's by a few bytes in a program
+              without the capture, so "identical" in the Done-when holds for frames
+              and per program, not per symbol: on `coro_example` GCC
+              `when_all_child::promise_type::final_awaiter::await_suspend` +2 and
+              Clang `run<>` `.resume` +3 (both below the synthetic zero overall:
+              Clang -44, GCC -103). Cause: the child reaches the state through the
+              tagged link, so a member pre-T1 read at offset 0 takes a displacement
+              byte. Any link the walk can tell from a frame address costs that; the
+              alternatives (a sentinel word in the state, a second boundary) cost
+              more. Closing T1 with this residual is the owner's call.
   - [x] T2. Records live as long as their exception (0107 item 6): image records
         index primary exception slots per core, with dependent-to-primary identity;
         Linux shares sixteen synchronized entries, freed by a destructor trampoline
