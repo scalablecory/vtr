@@ -35,12 +35,8 @@ auto segment_store<Provider, Policy>::take(std::size_t bytes, std::size_t align,
                           ? found.bytes == bytes && found.align == align
                           : found.bytes >= bytes && found.bytes - bytes <= bytes / 4 &&
                                 reinterpret_cast<std::uintptr_t>(found.base) % align == 0;
-    if (!fits)
-      continue;
-    for (--cached_; i < cached_; ++i)
-      cache_[i] = cache_[i + 1];
-    stats_.cached -= found.bytes;
-    return found;
+    if (fits)
+      return uncache(i);
   }
   const std::size_t page = page_for(bytes);
   const std::size_t aligned = align > page ? align : page;
@@ -60,12 +56,17 @@ void segment_store<Provider, Policy>::release(run memory) noexcept {
 }
 
 template <alloc::paging_provider Provider, class Policy>
-void segment_store<Provider, Policy>::drop(std::size_t index) noexcept {
+auto segment_store<Provider, Policy>::uncache(std::size_t index) noexcept -> run {
   const run memory = cache_[index].memory;
   for (--cached_; index < cached_; ++index)
     cache_[index] = cache_[index + 1];
   stats_.cached -= memory.bytes;
-  release(memory);
+  return memory;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+void segment_store<Provider, Policy>::drop(std::size_t index) noexcept {
+  release(uncache(index));
 }
 
 template <alloc::paging_provider Provider, class Policy>

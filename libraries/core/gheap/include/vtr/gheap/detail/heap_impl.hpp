@@ -280,9 +280,7 @@ void heap<Store>::deallocate_unowned(Store& store, void* block) noexcept
 {
   if (segment_type::of(block) == block)
     return store.deallocate_large(block);
-  block_page<sync, hardening>& page = run_given(store, block, {}).page;
-  free_link* const alone = page.link_remote(block, nullptr);
-  page.push_remote(alone, alone);
+  run_given(store, block, {}).page.deallocate_remote(block);
 }
 template <class Store>
 void heap<Store>::deallocate_unowned(Store& store, void* block, std::size_t bytes,
@@ -291,10 +289,7 @@ void heap<Store>::deallocate_unowned(Store& store, void* block, std::size_t byte
 {
   if (!classes::serves(bytes, align))
     return store.deallocate_large(block);
-  block_page<sync, hardening>& page =
-      run_given(store, block, {}, classes::class_of(bytes, align)).page;
-  free_link* const alone = page.link_remote(block, nullptr);
-  page.push_remote(alone, alone);
+  run_given(store, block, {}, classes::class_of(bytes, align)).page.deallocate_remote(block);
 }
 
 template <class Store>
@@ -311,7 +306,7 @@ VTR_ALLOC_FORCE_INLINE inline void heap<Store>::free_into(slot& run, void* block
   if constexpr (concurrent)
     if (segment_type::of(block)->owner != heap_id<sync>::of(this)) [[unlikely]]
       return free_remote(run, block);
-  run.page.deallocate_own(block);
+  run.page.deallocate(block);
   if (run.full || run.page.used() == 0) [[unlikely]]
     after_free(run);
 }

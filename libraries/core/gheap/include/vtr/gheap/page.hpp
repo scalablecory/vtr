@@ -82,13 +82,12 @@ public:
   static constexpr free_link* take() noexcept { return nullptr; }
 };
 
-// The descriptor. deallocate, link_remote, push_remote, block_bytes and looks_free are any
-// heap's that holds a block of the page; the rest and the constructor are the owning heap's.
+// The descriptor. deallocate_remote, link_remote, push_remote, block_bytes, looks_free and holds
+// are any heap's that has a block of the page; the rest and the constructor are the owner's.
 // Neither copied nor moved: other cores hold its address.
 template <class Sync = build_sync, class Hardening = hardened>
 class block_page {
 public:
-  using id = heap_id<Sync>;
   using page_key = typename Hardening::page_key;
 
   // A page of `capacity` blocks of `block_bytes`, a multiple of a link's alignment that holds
@@ -110,25 +109,20 @@ public:
   // The same from the list of blocks at hand only: nullptr says to call allocate.
   [[nodiscard]] void* pop() noexcept { return free_ == nullptr ? nullptr : take_top(); }
 
-  // Takes back a block of this page. `owner` is the page's heap, `self` the caller's.
-  void deallocate(void* block, id owner, id self) noexcept {
-    if (owner != self) {
-      free_link* const link = ::new (block) free_link;
-      push_remote(link, link);
-      return;
-    }
-    deallocate_own(block);
-  }
-  // The same for the owner.
-  void deallocate_own(void* block) noexcept {
+  // The owner takes back a block of this page.
+  void deallocate(void* block) noexcept {
     free_link* const link = ::new (block) free_link;
     Hardening::link(key_, link, local_free_);
     local_free_ = link;
     --used_;
   }
-
-  // Another heap's free, in chains: link_remote puts a block before `next` (nullptr: the
-  // chain's last) and returns the chain's new first; push_remote hands a chain over.
+  // Any other heap, or a thread that has none, does.
+  void deallocate_remote(void* block) noexcept {
+    free_link* const link = ::new (block) free_link;
+    push_remote(link, link);
+  }
+  // The same in chains: link_remote puts a block before `next` (nullptr: the chain's last) and
+  // returns the chain's new first; push_remote hands a chain over.
   free_link* link_remote(void* block, free_link* next) noexcept {
     free_link* const link = ::new (block) free_link;
     Hardening::link(key_, link, next);

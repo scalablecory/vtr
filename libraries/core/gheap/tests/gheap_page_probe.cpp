@@ -73,25 +73,18 @@ extern const char size_shared_plain[sizeof(shared_page)] = {};
   return top;
 }
 
-[[gnu::noinline]] void probe_local_free(plain_page& page, void* block, plain_page::id owner,
-                                        plain_page::id self) {
-  page.deallocate(block, owner, self);
-}
+[[gnu::noinline]] void probe_local_free(plain_page& page, void* block) { page.deallocate(block); }
 [[gnu::noinline]] void* probe_local_allocate(plain_page& page, std::byte* blocks) {
   return page.allocate(blocks);
 }
-[[gnu::noinline]] void probe_keyed_free(keyed_page& page, void* block, keyed_page::id owner,
-                                        keyed_page::id self) {
-  page.deallocate(block, owner, self);
-}
+[[gnu::noinline]] void probe_keyed_free(keyed_page& page, void* block) { page.deallocate(block); }
 [[gnu::noinline]] void* probe_keyed_allocate(keyed_page& page, std::byte* blocks) {
   return page.allocate(blocks);
 }
 
 // The only ones allowed atomic instructions, and required to have them.
-[[gnu::noinline]] void probe_shared_free(shared_page& page, void* block, shared_page::id owner,
-                                         shared_page::id self) {
-  page.deallocate(block, owner, self);
+[[gnu::noinline]] void probe_shared_free(shared_page& page, void* block) {
+  page.deallocate_remote(block);
 }
 [[gnu::noinline]] void* probe_shared_allocate(shared_page& page, std::byte* blocks) {
   return page.allocate(blocks);
@@ -99,10 +92,7 @@ extern const char size_shared_plain[sizeof(shared_page)] = {};
 
 #if !__STDC_HOSTED__ && VTR_ALLOC_MAX_CPUS == 1
 // A single-core build's own page, as a program there gets it by default.
-[[gnu::noinline]] void probe_build_free(build_page& page, void* block, build_page::id owner,
-                                        build_page::id self) {
-  page.deallocate(block, owner, self);
-}
+[[gnu::noinline]] void probe_build_free(build_page& page, void* block) { page.deallocate(block); }
 [[gnu::noinline]] void* probe_build_allocate(build_page& page, std::byte* blocks) {
   return page.allocate(blocks);
 }

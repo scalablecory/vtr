@@ -268,8 +268,8 @@ TEST_CASE("gheap hardening: a block twice on a page's remote list panics when it
     for (std::uint32_t i = 0; i < out; ++i)
       blocks[i] = one.allocate(area);
     for (std::uint32_t i = 0; i < out - freed_twice; ++i)
-      one.deallocate(blocks[i], {1}, {2});
-    one.deallocate(blocks[0], {1}, {2});
+      one.deallocate_remote(blocks[i]);
+    one.deallocate_remote(blocks[0]);
     one.take_remote();
   };
   CHECK_EQ(panic_of([&] { run(3, 0); }), twice);

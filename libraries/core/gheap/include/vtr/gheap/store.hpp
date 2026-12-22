@@ -156,12 +156,8 @@ public:
 
   // For a new heap: what it draws its pages' keys with, from keys().
   [[nodiscard]] typename Policy::hardening::key_source key_source() noexcept {
-    if constexpr (Policy::hardening::checks) {
-      const guard hold(lock_);
-      return key_sources_.next();
-    } else {
-      return key_sources_.next();
-    }
+    const guard hold(lock_);
+    return key_sources_.next();
   }
   [[nodiscard]] const seed& keys() const noexcept { return keys_; }
 
@@ -214,7 +210,8 @@ private:
 
   // These hold the lock. From the cache or the provider; an empty run when both refuse.
   run take(std::size_t bytes, std::size_t align, fit how) noexcept;
-  void give(run memory) noexcept;        // to the cache or the provider
+  void give(run memory) noexcept; // to the cache or the provider
+  run uncache(std::size_t index) noexcept;
   void drop(std::size_t index) noexcept; // a cached run to the provider
   void release(run memory) noexcept;
 
