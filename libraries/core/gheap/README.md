@@ -69,7 +69,7 @@ Footprint gate: `gheap_heap_footprint`
 - `include/vtr/gheap/classes.hpp`: the segment shapes and size classes.
 - `include/vtr/gheap/hardening.hpp`: `hardened` and `no_hardening`.
 - `include/vtr/gheap/abandoned.hpp`: the heaps of threads that exited.
-- `include/vtr/gheap/spin_lock.hpp`: the store's and that list's lock; nothing on one core.
+- `include/vtr/gheap/spin_lock.hpp`: the store's and that list's locks; nothing on one core.
 - `tests/gheap_page_probe.cpp`, `tests/gheap_heap_probe.cpp`: the footprint gates' objects,
   each operation beside the same one written by hand.
 - `tests/recording_provider.hpp`, `tests/heap_fixture.hpp`: the tests' provider and clock,
@@ -81,9 +81,10 @@ Footprint gate: `gheap_heap_footprint`
 
 A block is the caller's from `allocate` to `deallocate`, whichever thread frees it. A heap is
 used by one thread or core at a time. The provider outlives the store and the store its
-heaps; a `system_heap` is never destroyed. Nothing waits but for a spin lock, which is held
-across a provider's call; nothing throws. An allocation that finds no memory answers null at
-once, leaves the heap as it was and is counted (`store_stats::refusals`). A free never fails.
+heaps; a `system_heap` is never destroyed. Nothing waits but for two spin locks: one held for
+a few steps, one across a provider's call, which only a call that needs the provider takes.
+Nothing throws. An allocation that finds no memory answers null at once, leaves the heap as
+it was and is counted (`store_stats::refusals`). A free never fails.
 
 With `hardened`, each of these panics: a double free, or a `reallocate` of a free block; a
 pointer the heap never gave out, or one into a block's middle; a block freed with a size
@@ -137,9 +138,10 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 
 ## Verification
 
-- `gheap_page_test` (8 cases), `gheap_heap_test` (9), `gheap_store_test` (13): every policy
+- `gheap_page_test` (8 cases), `gheap_heap_test` (9), `gheap_store_test` (15): every policy
   and shape, on both compilers, linux-asan and linux-tsan: blocks whole and apart under
-  random churn, refusals at every provider call, the cache, delay and memory target.
+  random churn, refusals at every provider call, the cache, delay and memory target, and who
+  waits for the provider.
 - `gheap_hardening_test` (19): a panic for each check, by name, from every way to give up a
   block; no link or mark left in a block handed out; and no key drawn twice.
 - `gheap_remote_test` (5) and `gheap_system_test` (14): threads freeing each other's blocks,

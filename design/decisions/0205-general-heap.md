@@ -223,14 +223,19 @@ Three records written after or beside that research bind the design:
   page: with every full page looked at in vain moving to the end, all are looked at before
   their number has grown by about an eighth. The cache holds 16 runs and 64 MiB, for one
   second where the policy has a clock.
-- **20. What heaps share is under one spin lock**, held across the provider's calls, since a
-  provider has none (item 13). A sync policy may have a `relax()`, called while waiting:
-  a hosted one yields the CPU, because the holder may be a thread that is not running.
-  With `alloc::local` there is no lock.
+- **20. What heaps share is under a spin lock, the provider under another**, since a
+  provider has none (item 13). Neither is held for the other's work, but that the map asks
+  for a larger table while its own is held. So a call that the cache can serve does not
+  wait while the system takes back another thread's memory, which for a block of 2 GiB is 6
+  ms; one that needs the provider then does. A provider that said several threads may call
+  it at once would not end that wait: on Linux 6.18 one thread's `mmap` and `munmap` of 2
+  MiB, with no heap about, take the same 6 ms while another unmaps 2 GiB. A sync policy
+  may have a `relax()`, called while waiting: a hosted one yields the CPU, because the
+  holder may be a thread that is not running. With `alloc::local` there is no lock.
 - **21. Behind `malloc`, the heap is called back and forked.** A thread's first call
   registers its exit hook, for which glibc allocates; that inner call finds the thread
   barred from a heap of its own and borrows one, as an exiting thread does. `fork()` runs
-  handlers (`pthread_atfork`, registered at the heap's first use) that hold the store's lock
+  handlers (`pthread_atfork`, registered at the heap's first use) that hold the store's locks
   and the list's, so no lock is taken in the child by a thread it does not have. The heaps
   of those threads stay as they were: what a thread was doing to its heap when the fork
   came is not known to be whole, so the child never adopts one.

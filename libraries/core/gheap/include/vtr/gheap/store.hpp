@@ -12,9 +12,10 @@
 // no thread for it. The cache is bounded in runs and bytes; past either the oldest goes back
 // at once.
 //
-// With alloc::concurrent every member is any thread's, under one spin lock that is held across
-// the provider's calls, as a provider has no lock of its own; with alloc::local there is none.
-// Never from an interrupt handler.
+// With alloc::concurrent every member is any thread's. A spin lock is held for the few steps a
+// call takes here, and another across the provider's calls, as a provider has none of its own:
+// what the cache serves or keeps does not wait for the system to take back another thread's
+// memory. With alloc::local there is neither. Never from an interrupt handler.
 #pragma once
 
 #include <atomic>
@@ -169,12 +170,21 @@ public:
   [[nodiscard]] const seed& keys() const noexcept { return keys_; }
 
   // Holds what heaps share still, for system_heap::before_fork only.
-  void lock() noexcept { lock_.lock(); }
-  void unlock() noexcept { lock_.unlock(); }
+  void lock() noexcept {
+    lock_.lock();
+    provider_lock_.lock();
+  }
+  void unlock() noexcept {
+    provider_lock_.unlock();
+    lock_.unlock();
+  }
 
 private:
   using lock_type = spin_lock<sync>;
-  using guard = lock_guard<lock_type>;
+  // Another type, so that on one core, where locks are empty, neither takes a byte.
+  struct other_lock : lock_type {};
+  template <class Lock>
+  using guard = lock_guard<Lock>;
 
   // A run from the provider: what deallocate needs again.
   struct run {
@@ -215,23 +225,47 @@ private:
   // as one, and records neither), or one up to a quarter larger.
   enum class fit : std::uint8_t { exact, roomy };
 
-  // These hold the lock. From the cache or the provider; an empty run when both refuse.
-  run take(std::size_t bytes, std::size_t align, fit how) noexcept;
-  void give(run memory) noexcept; // to the cache or the provider
+  // The provider, each call under its lock: for the map, which grows while lock_ is held.
+  struct locked_provider {
+    segment_store& store;
+    auto allocate(std::size_t bytes, std::size_t align) noexcept {
+      const guard hold(store.provider_lock_);
+      return store.provider_->allocate(bytes, align);
+    }
+    void deallocate(std::span<std::byte> memory, std::size_t align) noexcept {
+      const guard hold(store.provider_lock_);
+      store.provider_->deallocate(memory, align);
+    }
+    [[nodiscard]] std::size_t page_size() const noexcept { return store.provider_->page_size(); }
+  };
+
+  // Called with neither lock held, and out of line, as several members each call them. From the
+  // cache or the provider, an empty run when both refuse; to the cache or the provider.
+  [[gnu::noinline]] run take(std::size_t bytes, std::size_t align, fit how) noexcept;
+  [[gnu::noinline]] void give(run memory) noexcept;
+  run obtain(std::size_t bytes, std::size_t align) noexcept; // from the provider
+  [[gnu::noinline]] void release(run memory) noexcept;       // to the provider
+  // The oldest cached run to the provider if it is due, or `any` is. Whether one went.
+  bool drop_oldest(bool any) noexcept;
+  // Called with lock_ held. A cached run out of the cache; a run into the map, or false and
+  // the refusal counted.
   run uncache(std::size_t index) noexcept;
-  void drop(std::size_t index) noexcept; // a cached run to the provider
-  void release(run memory) noexcept;
+  bool record(run got, std::uintptr_t word) noexcept;
 
   Provider* provider_;
   store_options options_;
   [[no_unique_address]] seed keys_;
   [[no_unique_address]] typename Policy::hardening::key_sources key_sources_{};
+  // The provider's calls are under provider_lock_, all the rest under lock_. The second is held
+  // while the first is taken when the map grows, and never the other way round.
   [[no_unique_address]] mutable lock_type lock_{};
+  [[no_unique_address]] other_lock provider_lock_{};
   segment_map<sync, segment_bytes> map_; // hardened: all that is out; else the large blocks
   cached_run cache_[cache_runs]{};       // the first cached_, oldest first
   std::size_t cached_ = 0;
-  bool keeps_pages_ = false; // the provider refused a decommit
-  // But for held and returned, which are read without the lock. Its overhead lacks the map.
+  bool keeps_pages_ = false; // the provider refused a decommit; under provider_lock_
+  // But for held and returned, which are read and written without lock_. Its overhead lacks the
+  // map.
   store_stats stats_{};
   typename sync::template atomic<std::size_t> held_{0};
   typename sync::template atomic<std::size_t> returned_{0};

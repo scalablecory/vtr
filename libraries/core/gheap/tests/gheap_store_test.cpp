@@ -3,10 +3,14 @@
 #include "heap_fixture.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <random>
+#include <thread>
+#include <utility>
 #include <vector>
 #include <vtr/gheap/segment_map.hpp>
 #include <vtr/testing/testing.hpp>
@@ -20,6 +24,40 @@ constexpr std::size_t mib = std::size_t{1} << 20, segment = 2 * mib;
 using timed =
     gheap::heap_policy<alloc::concurrent, gheap::hardened, gheap::huge_page_shape, test_clock>;
 using untimed = gheap::heap_policy<alloc::concurrent, gheap::hardened>;
+
+// Sees two calls at once, and does what a test wants done during the next one.
+struct watched_provider : recording_provider {
+  std::function<void()> meanwhile;
+  std::atomic<bool> inside{false}, overlapped{false};
+  struct call {
+    watched_provider& in;
+    explicit call(watched_provider& provider) : in(provider) {
+      if (in.inside.exchange(true))
+        in.overlapped = true;
+      else if (in.meanwhile)
+        std::exchange(in.meanwhile, nullptr)();
+    }
+    ~call() { in.inside = false; }
+    call(const call&) = delete;
+    call& operator=(const call&) = delete;
+  };
+  auto allocate(std::size_t bytes, std::size_t align) noexcept {
+    const call now(*this);
+    return recording_provider::allocate(bytes, align);
+  }
+  auto allocate_huge(std::size_t bytes, std::size_t align, std::size_t page) noexcept {
+    const call now(*this);
+    return recording_provider::allocate_huge(bytes, align, page);
+  }
+  void deallocate(std::span<std::byte> run, std::size_t align) noexcept {
+    const call now(*this);
+    recording_provider::deallocate(run, align);
+  }
+  bool decommit(std::span<std::byte> pages) noexcept {
+    const call now(*this);
+    return recording_provider::decommit(pages);
+  }
+};
 
 // Counts the atomic loads of whatever is made with it.
 struct counting_sync {
@@ -266,6 +304,99 @@ TEST_CASE("gheap store: the cache is bounded in bytes and in runs, the oldest go
   for (void* block : blocks)
     one.heap.deallocate(block);
   CHECK_EQ(one.store.stats().cached, 16 * (mib + 4096));
+}
+
+// Whether another thread's call returned while the provider was in `slow_call`'s, and whether
+// the provider was ever in two.
+template <class SlowCall, class OtherCall>
+static std::pair<bool, bool> during(watched_provider& provider, SlowCall slow_call,
+                                    OtherCall other_call, std::chrono::milliseconds patience) {
+  std::atomic<bool> started{false}, done{false};
+  bool in_time = false;
+  std::thread other;
+  provider.meanwhile = [&] {
+    other = std::thread([&] {
+      started = true;
+      other_call();
+      done = true;
+    });
+    const auto end = std::chrono::steady_clock::now() + patience;
+    while (!started || (!done && std::chrono::steady_clock::now() < end))
+      std::this_thread::yield();
+    in_time = done;
+  };
+  slow_call();
+  REQUIRE(other.joinable());
+  other.join();
+  return {in_time, provider.overlapped};
+}
+
+TEST_CASE("gheap store: memory going back to the provider keeps nobody waiting who needs none") {
+  test_clock::now = 0;
+  watched_provider provider;
+  gheap::segment_store<watched_provider, timed> store(provider, test_seed<timed>());
+  gheap::heap heap(store);
+  void* const one = store.allocate_large(segment, 0);
+  store.deallocate_large(store.allocate_large(segment, 0));
+  store.deallocate_large(one);
+  CHECK_EQ(store.stats().cached, 2 * segment);
+  void* const big = store.allocate_large(65 * mib, 0); // more than the cache keeps
+  const auto [in_time, overlapped] = during(
+      provider, [&] { store.deallocate_large(big); },
+      [&] {
+        heap.deallocate(heap.allocate(100)); // a segment from the cache
+        store.deallocate_large(store.allocate_large(segment, 0));
+        CHECK_EQ(store.stats().large_blocks, 0u);
+      },
+      std::chrono::seconds(10));
+  CHECK(in_time);
+  CHECK(!overlapped);
+}
+
+TEST_CASE("gheap store: the provider gets one call at a time, whichever they are") {
+  watched_provider provider;
+  gheap::segment_store<watched_provider, untimed> store(provider, test_seed<untimed>());
+  const std::size_t uncached = 65 * mib;
+  const auto waits = [&](auto slow_call, auto other_call) {
+    const auto [in_time, overlapped] =
+        during(provider, slow_call, other_call, std::chrono::milliseconds(50));
+    return !in_time && !overlapped;
+  };
+  void* first = nullptr;
+  void* second = nullptr;
+  const auto take_first = [&] { first = store.allocate_large(uncached, 0); };
+  const auto give_first = [&] { store.deallocate_large(first); };
+  take_first();
+  CHECK(waits(give_first, [&] { second = store.allocate_large(uncached, 0); }));
+  CHECK(waits(take_first, [&] { store.deallocate_large(second); }));
+  second = store.allocate_large(uncached, 0);
+  CHECK(waits(give_first, [&] { store.return_pages({static_cast<std::byte*>(second), mib}); }));
+  store.reuse_pages(mib);
+  store.deallocate_large(second);
+  take_first();
+  CHECK(waits(give_first, [&] { // so that a fork finds the provider between calls
+    store.lock();
+    store.unlock();
+  }));
+
+  first = store.allocate_large(8 * mib, 0); // two runs for the cache
+  store.deallocate_large(store.allocate_large(8 * mib, 0));
+  give_first();
+  std::vector<void*> blocks; // with `first` as many as the map's first table takes
+  for (int i = 0; i < 7; ++i)
+    blocks.push_back(store.allocate_large(segment, 0));
+  recording_provider& all = provider;
+  const std::size_t tables = store.stats().overhead;
+  take_first();
+  const std::size_t requests = all.requests;
+  CHECK(waits(give_first, [&] {
+    for (int i = 0; i < 2; ++i)
+      blocks.push_back(store.allocate_large(8 * mib, 0));
+  }));
+  CHECK_EQ(all.requests, requests + 1); // the map's: the blocks were cached
+  CHECK(store.stats().overhead > tables);
+  for (void* const block : blocks)
+    store.deallocate_large(block);
 }
 
 TEST_CASE("gheap store: asked to, a heap gives back all it can, whatever the delay and target") {
