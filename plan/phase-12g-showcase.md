@@ -2665,5 +2665,5 @@ The dated session execution record is preserved there as non-normative history.
       - [ ] Run 50517300611's `hello_web_mdns_linux_conflict` failure began with the
         client's alert 50 (decode_error), which a stray shutdown does not explain; not
         reproduced (its EOF form was: 4 and 5 of 35 runs before the fix on 6.14).
-      - [ ] Confirm on GitHub runs after the merge: the fix is verified on the runners'
-        kernel family in QEMU, not on the runners themselves.
+      - [x] Confirmed on GitHub runs after the merge: the six main runs from 41625050 to
+        d2e3e619 passed every job, where the runs before it failed on these tests.

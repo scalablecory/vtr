@@ -176,7 +176,9 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   merge whose checks pass (the owner, 2026-12-15; `merge-worker` section 3); any other
   push (another branch, a force push) needs the user's go-ahead, and workers never push.
 - **The process** (the owner, 2026-12-14): the lead session plans, briefs, merges and
-  files; `vtr-worker` agents build, each in its own worktree. After each merge the worker
+  files; `vtr-worker` agents build, each in its own worktree. Work is batched (the owner,
+  2026-12-21): a worker takes a batch of related items and runs the full gates, repeat
+  counts and mutation runs once for the batch. After each batch's merge the worker
   writes a self-review, and the lead files its lessons into the rules, the worker brief,
   the skills or the plan's tool list in the same turn (the `merge-worker` skill). Remove
   a worktree only after its worker's self-review is merged: a removed worktree cannot be

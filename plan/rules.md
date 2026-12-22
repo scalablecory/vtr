@@ -161,6 +161,12 @@ Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repea
 last line waits for M5, Claude declares milestones, open findings go into the next phase,
 hardware is brought up one target per milestone (M10 to M17).
 
+- **Batch the work** (the owner, 2026-12-21): small items must not carry a test overhead
+  out of proportion to their change. A worker's brief is a batch of related items (one
+  area, or one feature slice), sized so the change outweighs the checking; the gates,
+  repeat counts, mutation runs, footprint diffs and the self-review run once per batch,
+  not per item. Inner tests may run per item while developing. Pick batches by feature
+  value: what moves the milestone forward, before polish and leftovers.
 - **M5 focus** (the owner, 2026-12-19): security-related diagnostics move to M6/12h
   for another agent. Deliver M5 features and ordinary functional regression coverage;
   preserve existing assertions and report carried failures accurately. Exception (the
