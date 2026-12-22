@@ -480,14 +480,16 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   SLAAC address and a default route; GET / to that address, and NTP over IPv6 through the
   router (resolv.conf naming an IPv6 server alone, pool.ntp.org an AAAA record on another
   prefix): the lookup, the source and the step in the event log, `/now` 200.
-- `hello_web_now_linux` (`tests/now_linux_test.py`, label netns, about 13 s): `/now` when
-  the NTP names get no answer. Two Linux processes at once, each in a mount namespace of
-  its own whose resolv.conf names a name server on lo: one answers NXDOMAIN, the other
-  never answers pool.ntp.org. `/now` is 503 with no Date: Retry-After 1 while the lookup
-  is in flight, the pool's next lookup (64) once `/ntp` shows it failed; `/` still
-  served; the server sees the questions one lookup asks (time.local and pool.ntp.org, AAAA
-  then A, twice each when unanswered) and no more; the event log's `W dns` lines;
-  SIGTERM's exit 0.
+- `hello_web_now_linux` (`tests/now_linux_test.py`, label netns, about 2 s): `/now` when
+  the NTP names get no answer, a failure or a late one. `--dns-timeout-ms` refuses values
+  out of 10 to 60000; then five Linux processes at once, with a 250 ms resolver timeout
+  (60000 for NXDOMAIN), each in a mount namespace of its own whose resolv.conf names a name
+  server on lo answering pool.ntp.org NXDOMAIN, SERVFAIL, REFUSED, never, or 1.5 timeouts
+  late (the retry's answer taken). `/now` is 503 with no Date: Retry-After 1 while the
+  lookup is in flight, the pool's next lookup (64) once `/ntp` shows it failed; the late
+  answer's source in `/ntp`; `/` still served; the server sees the questions one lookup
+  asks (time.local and pool.ntp.org, AAAA then A, twice each when failed or unanswered) and
+  no more; the event log's `dns` lines; SIGTERM's exit 0.
 - `hello_web_mdns_linux` (`tests/hello_mdns_linux_test.py`, label netns, about 5 s): the
   Linux process on a dummy eth0 with a default route, avahi-daemon on port 5353 first; the
   ready lines by the name, vtr.local's A and AAAA records (a tentative address and lo's

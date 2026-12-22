@@ -45,8 +45,7 @@ public:
   // `ring`, `ex` and the option among `options` must outlive this.
   template <class... Options>
   ntp_part(uring::ring& ring, exec::executor& ex, std::tuple<const Options&...> options)
-      : sockets_(source(ring)),
-        resolver_(sockets_, ex, resolver_pool_, dns::config{.seed = new_key()}),
+      : sockets_(source(ring)), resolver_(sockets_, ex, resolver_pool_, resolver_config()),
         reporter_(resolver_),
         service_(sockets_, ex, lookups(), std::get<const web::ntp&>(options), new_key()) {
     std::size_t count = 0;
@@ -97,6 +96,15 @@ private:
       return reporter_;
     else
       return resolver_;
+  }
+
+  // The resolver's config: a key from getrandom(2), and settings.dns_timeout_ms
+  // (--dns-timeout-ms) as its timeout when given.
+  static dns::config resolver_config() {
+    dns::config c{.seed = new_key()};
+    if (settings.dns_timeout_ms != 0)
+      c.timeout = time::milliseconds(settings.dns_timeout_ms);
+    return c;
   }
 
   static sockets_type source(uring::ring& ring) noexcept {

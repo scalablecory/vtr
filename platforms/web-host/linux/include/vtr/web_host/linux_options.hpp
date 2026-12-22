@@ -39,4 +39,21 @@ inline std::uint32_t parse_page_bytes(std::string_view option, std::string_view 
   return *value;
 }
 
+// A resolver timeout's value (`--dns-timeout-ms`, dns::config::timeout: the first round's
+// wait per name server, doubled each round): decimal digits alone, 10 to 60000 ms. Under 10
+// ms a loopback answer can lose to the timer; at a minute a question no server answers already
+// waits three minutes per server (dns::config::attempts' two rounds). Anything else exits the
+// process (status 2) with a message naming `option`.
+inline std::uint32_t parse_timeout_ms(std::string_view option, std::string_view text) {
+  constexpr std::uint32_t least = 10, most = 60'000;
+  const auto value = charconv::to_integer<std::uint32_t>(text);
+  if (text.size() > 5 || !value.has_value() || *value < least || *value > most) {
+    std::fprintf(stderr, "%.*s: not a timeout (10 to 60000 ms): %.*s\n",
+                 static_cast<int>(option.size()), option.data(), static_cast<int>(text.size()),
+                 text.data());
+    std::exit(2);
+  }
+  return *value;
+}
+
 } // namespace vtr::web::linux_host
