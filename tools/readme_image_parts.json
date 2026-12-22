@@ -17,6 +17,8 @@
   "match": "^vtr::crypto\\b"},
  {"part": "X.509", "libraries": "certificate parsing, and the writer of the certificate issued at boot",
   "match": "^vtr::x509\\b"},
+ {"part": "HTTP/3", "libraries": "QUIC transport, HTTP/3 server, QPACK",
+  "match": "^vtr::(quic|http3|qpack|field_coding)\\b"},
  {"part": "HTTP/2", "libraries": "HTTP/2 server, HPACK",
   "match": "^vtr::http2\\b"},
  {"part": "HTTP", "libraries": "HTTP/1.1 server, URI parsing",
