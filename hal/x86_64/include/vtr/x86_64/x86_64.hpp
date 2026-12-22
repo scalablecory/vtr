@@ -69,9 +69,12 @@ static_assert(time::clock<tsc_clock>);
 std::uint64_t tsc_hz() noexcept;
 void set_tsc_frequency(std::uint64_t hz) noexcept;
 std::uint64_t tsc_to_ns(std::uint64_t ticks) noexcept;
-// The TSC frequency the CPU (CPUID leaf 0x15) or KVM's paravirtual clock reports; 0 if
-// neither does.
+// The TSC frequency the CPU (CPUID leaf 0x15), KVM's paravirtual clock or Hyper-V's
+// frequency register reports, the first that does; 0 if none does.
 std::uint64_t reported_tsc_hz() noexcept;
+// KVM's feature bits (KVM_FEATURE_*: EAX of its second CPUID leaf), wherever its leaves are
+// (hypervisor.hpp); 0 when not under KVM.
+std::uint32_t kvm_features() noexcept;
 // The TSC frequency timed against `stall_us(10'000)` (a firmware delay of that many
 // microseconds, true if it waited), the shortest of three runs; a run whose stall failed
 // is not counted. 0 if none succeeded or the result is outside 1 MHz to 100 GHz (the

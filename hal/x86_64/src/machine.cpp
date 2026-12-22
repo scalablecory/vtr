@@ -3,6 +3,8 @@
 #include "core_setup.hpp"
 #include <algorithm>
 #include <atomic>
+#include <vtr/x86_64/hypervisor.hpp>
+#include <vtr/x86_64/local_apic.hpp>
 #include <vtr/x86_64/tsc_math.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
@@ -37,9 +39,7 @@ struct alignas(32) pvclock_time_info {
 pvclock_time_info pvclock; // identity-mapped (the firmware's map or setup_cpu's)
 
 std::uint64_t kvmclock_tsc_hz() noexcept {
-  const auto sig = cpu::cpuid(0x40000000);
-  const bool kvm = sig.ebx == 0x4b4d564b && sig.ecx == 0x564b4d56 && sig.edx == 0x4d; // KVMKVMKVM
-  if (!kvm || sig.eax < 0x40000001 || !(cpu::cpuid(0x40000001).eax & (1u << 3)))
+  if (!(kvm_features() & (1u << 3)))
     return 0; // no KVM_FEATURE_CLOCKSOURCE2
   constexpr std::uint32_t msr_kvm_system_time_new = 0x4b564d01;
   auto* p = static_cast<volatile pvclock_time_info*>(&pvclock);
@@ -63,6 +63,17 @@ std::uint64_t kvmclock_tsc_hz() noexcept {
   // 1e9 * 2^32 fits in 64 bits; no 128-bit division (none in this runtime).
   const std::uint64_t base = (std::uint64_t{1'000'000'000} << 32) / mul;
   return kvmclock_hz(base, shift);
+}
+
+// The TSC frequency Hyper-V publishes. 0 when not under it, or when this partition may not
+// read the register (the read would be a #GP).
+std::uint64_t hyperv_tsc_hz() noexcept {
+  constexpr std::uint32_t hypervisor_present = 1u << 31; // CPUID leaf 1, ECX
+  if (!(cpu::cpuid(1).ecx & hypervisor_present) ||
+      cpu::cpuid(hyperv_interface_leaf).eax != hyperv_interface ||
+      !(cpu::cpuid(hyperv_features_leaf).eax & hyperv_access_frequencies))
+    return 0;
+  return plausible_tsc_hz(cpu::rdmsr(hyperv_tsc_frequency_msr));
 }
 } // namespace
 
@@ -286,24 +297,26 @@ constexpr std::uint32_t ia32_apic_base = 0x1b, ia32_tsc_deadline = 0x6e0, x2apic
                         x2apic_tpr = 0x808, x2apic_svr = 0x80f, x2apic_lvt_timer = 0x832;
 } // namespace
 
-void setup_local_apic(core_block& b) noexcept {
-  auto f1 = cpu::cpuid(1);
-  if (!(f1.ecx & (1u << 21)))
-    panic("CPU lacks x2APIC");
-  if (!(f1.ecx & (1u << 24)))
-    panic("CPU lacks the TSC-deadline timer");
+void enable_x2apic(core_block& b, std::uint32_t lvt_timer) noexcept {
   cpu::wrmsr(ia32_apic_base, cpu::rdmsr(ia32_apic_base) | (1u << 11) | (1u << 10));
   b.apic_id = static_cast<std::uint32_t>(cpu::rdmsr(x2apic_id));
-  bool ext_dest = false; // KVM_FEATURE_MSI_EXT_DEST_ID
-  if (const auto sig = cpu::cpuid(0x40000000);
-      sig.ebx == 0x4b4d564b && sig.ecx == 0x564b4d56 && sig.edx == 0x4d && sig.eax >= 0x40000001)
-    ext_dest = (cpu::cpuid(0x40000001).eax & (1u << 15)) != 0;
+  const bool ext_dest = (kvm_features() & (1u << 15)) != 0; // KVM_FEATURE_MSI_EXT_DEST_ID
   b.msi_address = msi_address(b.apic_id, ext_dest);
   if (b.msi_address == 0)
     panic("APIC id above 255 cannot be named in an MSI (no extended destination ids)");
   cpu::wrmsr(x2apic_tpr, 0);
   cpu::wrmsr(x2apic_svr, 0x100 | 0xff);
-  cpu::wrmsr(x2apic_lvt_timer, timer_vector | (2u << 17)); // TSC-deadline mode
+  cpu::wrmsr(x2apic_lvt_timer, lvt_timer);
+}
+
+void setup_local_apic(core_block& b) noexcept {
+  const std::uint32_t features = cpu::cpuid(1).ecx;
+  constexpr std::uint32_t needed = cpuid1_x2apic | cpuid1_tsc_deadline;
+  if ((features & needed) != needed) {
+    vtr_local_apic_fallback(b, features);
+    return;
+  }
+  enable_x2apic(b, timer_vector | (2u << 17)); // TSC-deadline mode
 }
 
 [[noreturn]] void fatal_exception(const interrupt_frame& f, std::uint64_t cr2) noexcept {
@@ -352,6 +365,12 @@ void setup_local_apic(core_block& b) noexcept {
 } // namespace vtr::x86_64::detail
 
 namespace vtr::x86_64 {
+
+// The default (local_apic.hpp): this HAL's only timer is the TSC-deadline one.
+extern "C" [[gnu::weak]] void vtr_local_apic_fallback(detail::core_block&,
+                                                      std::uint32_t cpuid1_ecx) noexcept {
+  panic(cpuid1_ecx & cpuid1_x2apic ? "CPU lacks the TSC-deadline timer" : "CPU lacks x2APIC");
+}
 
 void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept {
   auto& b = detail::boot_core;
@@ -417,7 +436,15 @@ std::uint64_t reported_tsc_hz() noexcept {
   const auto l15 = cpu::cpuid(0, 0).eax >= 0x15 ? cpu::cpuid(0x15) : cpu::cpuid_result{};
   if (l15.eax && l15.ebx && l15.ecx)
     return static_cast<std::uint64_t>(l15.ecx) * l15.ebx / l15.eax;
-  return detail::kvmclock_tsc_hz();
+  if (const std::uint64_t hz = detail::kvmclock_tsc_hz())
+    return hz;
+  return detail::hyperv_tsc_hz();
+}
+
+std::uint32_t kvm_features() noexcept {
+  const auto leaves =
+      find_hypervisor_leaves([](std::uint32_t leaf) { return cpu::cpuid(leaf); }, kvm_signature);
+  return leaves ? cpu::cpuid(leaves + 1).eax : 0;
 }
 
 interrupt_counts interrupts_taken() noexcept {
@@ -437,11 +464,12 @@ msi_message msi_for_line(unsigned line) noexcept {
   return {dma_addr{detail::this_core_block()->msi_address}, msi_vector_base + line};
 }
 
-void self_interrupt(unsigned line) noexcept {
+// Weak, with interrupt_apic: src/xapic.cpp replaces both in an image that links it.
+[[gnu::weak]] void self_interrupt(unsigned line) noexcept {
   VTR_ASSERT(line < exec::interrupt_source::max_lines);
   cpu::wrmsr(0x83f, msi_vector_base + line); // x2APIC SELF IPI register
 }
-void interrupt_apic(std::uint32_t apic_id, unsigned line) noexcept {
+[[gnu::weak]] void interrupt_apic(std::uint32_t apic_id, unsigned line) noexcept {
   VTR_ASSERT(line < exec::interrupt_source::max_lines);
   // A write to the x2APIC ICR is not serializing: what the receiver is to find (a message
   // in a ring) must be visible before the interrupt can arrive.

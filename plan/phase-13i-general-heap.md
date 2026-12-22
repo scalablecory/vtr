@@ -87,14 +87,27 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       medium classes to 1 MiB, large blocks in their own segments with a small cache,
       per-core heaps natively and thread-local heaps hosted with adoption of a dead
       thread's heap.
+  - [ ] Adoption changes a segment's owner while other threads compare it: `heap_id` in
+        the segment is atomic in the concurrent build and absent in the single-core one.
+  - [ ] A member that only ever holds null in the single-core build still costs its
+        store: the footprint gate's reference takes the same form as the code.
 - [ ] Remote frees (decision 3), with `sync`'s bounded model checker on the protocol and
       TSan.
+  - [ ] `remote_list::push` takes one block; the sender's chain (0205 item 3) needs a
+        push of a first and a last link, the last encoded against the head.
+  - [ ] `used()` falls only when the owner takes the list, on an allocate with both own
+        lists empty: retiring pages needs a call that takes it at other times.
 - [ ] Huge pages (research 5.3a): hosted THP (`MADV_HUGEPAGE`) and opt-in `MAP_HUGETLB`
       (2 MiB and 1 GiB) with fallback; huge-page-preserving memory return; a hosted test
       reading `/proc/self/smaps`; a native test that the identity map's huge entries
       survive heap churn.
+  - [ ] `mmap_provider::page_sizes` and `allocate_huge` read `/sys` at each call: read
+        once.
 - [ ] Memory return: bounded purge from the slow path and `collect()` at the executor's
       idle point; no background thread.
+  - [ ] Natively `decommit` returns false: the purge does not count those bytes as
+        returned, nor tries them again on each pass. Under sanitizers the system pages
+        give whole runs only, and a request over ASan's limit aborts instead of failing.
 - [ ] API: the allocator-family concept plus unsized free, `usable_size`, `reallocate`;
       the `pmr` resource through `memory_resource_adapter`; `create<T>`.
 - [ ] Pools and arenas that grow (the owner, 2026-12-15: "pools shouldn't really grow up

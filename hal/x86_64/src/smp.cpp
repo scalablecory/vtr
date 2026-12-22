@@ -129,13 +129,6 @@ static_assert(sizeof(ap_state) <= 4096 && state_offset + 4096 == core_memory_byt
 
 constexpr std::uint32_t ia32_pat = 0x277, x2apic_icr = 0x830;
 
-void send_ipi(std::uint32_t apic_id, std::uint32_t command) noexcept {
-  // A write to the x2APIC ICR is not serializing: the trampoline and its parameters must
-  // be visible before the core can run.
-  asm volatile("mfence; lfence" ::: "memory");
-  cpu::wrmsr(x2apic_icr, (std::uint64_t{apic_id} << 32) | command);
-}
-
 void delay_us(std::uint64_t us) noexcept {
   const auto until = tsc_clock{}.now().ns + static_cast<std::int64_t>(us * 1000);
   while (tsc_clock{}.now().ns < until)
@@ -175,6 +168,13 @@ std::uint64_t read_cr(int n) noexcept {
 }
 
 } // namespace
+
+[[gnu::weak]] void send_ipi(std::uint32_t apic_id, std::uint32_t command) noexcept {
+  // A write to the x2APIC ICR is not serializing: the trampoline and its parameters must
+  // be visible before the core can run.
+  asm volatile("mfence; lfence" ::: "memory");
+  cpu::wrmsr(x2apic_icr, (std::uint64_t{apic_id} << 32) | command);
+}
 
 // The first C++ a started core runs, on its own stack, interrupts disabled.
 extern "C" [[noreturn]] void vtr_ap_main(ap_state* s) noexcept {
