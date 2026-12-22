@@ -163,7 +163,10 @@ TEST_CASE("http3 server: a Content-Length the DATA disagrees with is H3_MESSAGE_
                                 {":authority", "x"},
                                 {":path", "/up"},
                                 {"content-length", "11"}}));
-    fx.send(id, frame(h3::frame_type::data, text(sent)), true);
+    // DATA past the length is refused as it arrives, before the stream ends; short of it,
+    // at the end.
+    const bool longer = std::string_view(sent).size() > 11;
+    fx.send(id, frame(h3::frame_type::data, text(sent)), !longer);
     REQUIRE(fx.run([&] { return fx.reset_code.count(id) != 0; }));
     CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
     CHECK(fx.offered.empty());
@@ -175,8 +178,12 @@ TEST_CASE("http3 server: Cookie crumbs are joined for the handler (4.2.1)") {
   fixture fx;
   REQUIRE(fx.start());
   std::string cookie;
+  int cookie_fields = 0;
   fx.handler = [&](stream_id id) {
-    cookie = field(*fx.server->request_head(id), "cookie");
+    const auto& head = *fx.server->request_head(id);
+    cookie = field(head, "cookie");
+    for (std::uint32_t i = 0; i < head.field_count; ++i)
+      cookie_fields += head.fields[i].name == "cookie" ? 1 : 0;
     CHECK(fx.server->respond(id, 200, {}, {}));
   };
   const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
@@ -191,6 +198,7 @@ TEST_CASE("http3 server: Cookie crumbs are joined for the handler (4.2.1)") {
           true);
   REQUIRE(fx.run([&] { return fx.fin[id]; }));
   CHECK_EQ(cookie, std::string("a=1; b=2"));
+  CHECK_EQ(cookie_fields, 1); // one joined field, not the crumbs beside it
 }
 
 TEST_CASE("http3 server: requests that break 4.2 or 4.3.1 are reset with H3_MESSAGE_ERROR") {
@@ -492,6 +500,26 @@ TEST_CASE("http3 server: bad encoder or decoder stream instructions close the co
   }
 }
 
+TEST_CASE("http3 server: an insert no section references is acknowledged by Insert Count "
+          "Increment") {
+  fixture fx;
+  REQUIRE(fx.start());
+  // Set Dynamic Table Capacity 100, then Insert With Literal Name "abc: xyz" (RFC 9204
+  // 4.3.1, 4.3.3).
+  fx.send(fx.encoder_stream, cat({{std::byte{0x3f}, std::byte{0x45}, std::byte{0x43}},
+                                  text("abc"),
+                                  {std::byte{0x03}},
+                                  text("xyz")}));
+  REQUIRE(fx.run([&] {
+    const auto d = fx.server_stream(h3::stream_type::qpack_decoder);
+    return d && fx.received[*d].size() > 1;
+  }));
+  const auto& d = fx.received[*fx.server_stream(h3::stream_type::qpack_decoder)];
+  // The stream's type, then Insert Count Increment 1 (4.4.3).
+  CHECK(d == std::vector<std::byte>({std::byte{0x03}, std::byte{0x01}}));
+  CHECK_EQ(fx.server->qpack_decoder().insert_count(), 1u);
+}
+
 TEST_CASE("http3 server: a field section past its limit is answered 431") {
   fixture fx(h3::config{.max_field_section_size = 200});
   REQUIRE(fx.start());
@@ -508,18 +536,29 @@ TEST_CASE("http3 server: a field section past its limit is answered 431") {
   REQUIRE(fx.run([&] { return fx.fin[id]; }));
   CHECK_EQ(fx.read_response(id).status, std::string("431"));
   CHECK(fx.offered.empty());
-  // Past four times the limit it is not even gathered: the same answer.
-  const std::string huge(900, 'v');
+  // Past four times the limit it is not even gathered: the same answer, and its section,
+  // never decoded, is cancelled on the decoder stream (RFC 9204 4.4.2).
+  const std::string huge(1100, 'v');
   const stream_id id2 = fx.open(vtr::quic::stream_kind::bidi);
-  fx.send(id2,
-          fx.headers(id2, {{":method", "GET"},
-                           {":scheme", "https"},
-                           {":authority", "x"},
-                           {":path", "/"},
-                           {"x-big", huge}}),
-          true);
+  const auto big_frame = fx.headers(id2, {{":method", "GET"},
+                                          {":scheme", "https"},
+                                          {":authority", "x"},
+                                          {":path", "/"},
+                                          {"x-big", huge}});
+  REQUIRE(big_frame.size() > 4 * 200 + 3); // the payload passes four times the limit
+  fx.send(id2, big_frame, true);
   REQUIRE(fx.run([&] { return fx.fin[id2]; }));
   CHECK_EQ(fx.read_response(id2).status, std::string("431"));
+  REQUIRE(fx.run([&] {
+    const auto d = fx.server_stream(h3::stream_type::qpack_decoder);
+    return d && fx.received[*d].size() > 1;
+  }));
+  std::byte cancel[10];
+  const std::size_t cancel_size = qp::decoder::stream_cancellation(cancel, id2);
+  const auto& decoder_bytes = fx.received[*fx.server_stream(h3::stream_type::qpack_decoder)];
+  CHECK(std::vector<std::byte>(decoder_bytes.end() - static_cast<std::ptrdiff_t>(cancel_size),
+                               decoder_bytes.end()) ==
+        std::vector<std::byte>(cancel, cancel + cancel_size));
   CHECK_EQ(fx.server->statistics().answered_here, 2u);
   CHECK(!fx.server->closed());
 }

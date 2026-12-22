@@ -113,16 +113,18 @@ memory.
 - `http3_frame_test` (4 cases): frames found at every cut of the input, a cut header
   held, SETTINGS written and applied once each with HTTP/2's reserved identifiers
   refused, one-integer payloads.
-- `http3_connection_test` (26 cases, over quic's in-memory harness with a scripted
+- `http3_connection_test` (27 cases, over quic's in-memory harness with a scripted
   client): the streams and SETTINGS; GET, HEAD, 204 and POST bodies; Cookie crumbs;
   every 4.2 and 4.3.1 refusal; frame order on request and control streams; stream types;
   critical streams closed; QPACK both ways with a blocked section, its limit, bad
-  instructions and Stream Cancellation; 413, 431, GOAWAY and abandon; the heap refusing
+  instructions, Insert Count Increment and Stream Cancellation; 413, 431, GOAWAY and
+  abandon; the heap refusing
   each take in turn; ten requests over a lossy, reordering link at three seeds;
   `config::valid` and the constructor's panic.
 - `http3_frame_fuzz`: the frame reader, chunked reading equal to whole reading.
 - `http3_hello_runs`: the example.
-- Mutations: `tests/mutations.json`.
+- Mutations: `tests/mutations.json`. One entry survives by design: the 431 test of a
+  decoded list size the decoder already reports as overflow.
 
 ## Benchmarks
 
