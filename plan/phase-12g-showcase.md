@@ -1915,7 +1915,9 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
     with five killed mutants in `examples/hello-web/tests/mutations.json`.
 - From phase 13j, "Logical stack traces, T1 to T10" (the owner, 2026-12-14; T4, T5, T7,
   T8 and T10 stay in 13j, M8):
-  - [ ] T1. The async frame header and the boundary chain (0107 items 1 to 3):
+  - [x] T1. The async frame header and the boundary chain (0107 items 1 to 3; closed
+        2026-12-21 under the owner's delegation, its residual bytes in programs without
+        the capture moved to 12h "Code size"):
         `coro`'s `async_frame`, the first base of every promise (`task`'s,
         `when_all`'s children, the detached starters', the executor's spawn wrappers',
         `web::handler_task`'s), its first member the continuation; `static_assert`s
@@ -2008,16 +2010,6 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               main 20 killed and 1 expected survivor (the child's unreachable
               `unhandled_exception`), throw-trace's 11 `throw_trace_awaited_test`
               entries killed (two new on the walk's tagged link).
-        - [ ] Two coro symbols are larger than pre-T1's by a few bytes in a program
-              without the capture, so "identical" in the Done-when holds for frames
-              and per program, not per symbol: on `coro_example` GCC
-              `when_all_child::promise_type::final_awaiter::await_suspend` +2 and
-              Clang `run<>` `.resume` +3 (both below the synthetic zero overall:
-              Clang -44, GCC -103). Cause: the child reaches the state through the
-              tagged link, so a member pre-T1 read at offset 0 takes a displacement
-              byte. Any link the walk can tell from a frame address costs that; the
-              alternatives (a sentinel word in the state, a second boundary) cost
-              more. Closing T1 with this residual is the owner's call.
         - [x] `dns::detail::race_child` has no header (0107 items 1 and 2 amended,
               auto-accepted): its promise holds the group's address plus
               `async_end_tag` (2) where the continuation would be, the walk ends at
@@ -2046,22 +2038,6 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               plus a 72 (GCC) / 48 (Clang) byte frame and an allocation per child.
               Three mutations in dns's `tests/mutations.json`, killed on linux-gcc
               and linux-clang.
-        - [ ] The race children's residual in a program without the capture, so
-              pay-for-use is not met for them on Clang: Clang `connect` `.resume` +16
-              (`hello_web_events`) and +32 (`dns_connect_dual_test`) bytes against
-              the synthetic zero, from storing the group's address plus
-              `async_end_tag` at each `race_start` (register allocation around the
-              tagged address); GCC `race_child::promise_type::final_awaiter::
-              await_suspend` +2 (a displacement byte reading through the tag, as the
-              `when_all` residual above). `footprint.py diff --symbols` also lists
-              `vtr_coro_store_exception` at +91 (GCC) / +75 (Clang) bytes: an alias at
-              `vtr_coro_keep_exception`'s address, 0 bytes in `.text` (section deltas
-              above), but a symbol name in every program that links coro's boundary,
-              which symbol-summing tools count at its target's size (the showcase's
-              parts table: Runtime 45.6 to 45.8 KB). A program with the capture pays
-              the walk's end-link test: `hello_web` kvm-x86_64 `.text` +16 bytes
-              (`throw_trace::walk_from` 186 to 202), file size unchanged (1,435,648
-              bytes; the showcase rewritten).
   - [x] T2. Records live as long as their exception (0107 item 6): image records
         index primary exception slots per core, with dependent-to-primary identity;
         Linux shares sixteen synchronized entries, freed by a destructor trampoline

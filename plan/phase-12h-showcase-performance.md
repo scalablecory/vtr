@@ -924,6 +924,33 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     command less its three wrap options), not a target: a `throw_trace_bench`
     variant linked without `vtr_throw_trace_capture` would let `collect.py --ab`
     rerun it from the build.
+- From phase 12g, T1 (closed by the owner's delegation, 2026-12-21: residual bytes go to M6):
+  - [ ] Two coro symbols are larger than pre-T1's by a few bytes in a program
+        without the capture, so "identical" in the Done-when holds for frames
+        and per program, not per symbol: on `coro_example` GCC
+        `when_all_child::promise_type::final_awaiter::await_suspend` +2 and
+        Clang `run<>` `.resume` +3 (both below the synthetic zero overall:
+        Clang -44, GCC -103). Cause: the child reaches the state through the
+        tagged link, so a member pre-T1 read at offset 0 takes a displacement
+        byte. Any link the walk can tell from a frame address costs that; the
+        alternatives (a sentinel word in the state, a second boundary) cost
+        more. Closing T1 with this residual is the owner's call.
+  - [ ] The race children's residual in a program without the capture, so
+        pay-for-use is not met for them on Clang: Clang `connect` `.resume` +16
+        (`hello_web_events`) and +32 (`dns_connect_dual_test`) bytes against
+        the synthetic zero, from storing the group's address plus
+        `async_end_tag` at each `race_start` (register allocation around the
+        tagged address); GCC `race_child::promise_type::final_awaiter::
+        await_suspend` +2 (a displacement byte reading through the tag, as the
+        `when_all` residual above). `footprint.py diff --symbols` also lists
+        `vtr_coro_store_exception` at +91 (GCC) / +75 (Clang) bytes: an alias at
+        `vtr_coro_keep_exception`'s address, 0 bytes in `.text` (section deltas
+        above), but a symbol name in every program that links coro's boundary,
+        which symbol-summing tools count at its target's size (the showcase's
+        parts table: Runtime 45.6 to 45.8 KB). A program with the capture pays
+        the walk's end-link test: `hello_web` kvm-x86_64 `.text` +16 bytes
+        (`throw_trace::walk_from` 186 to 202), file size unchanged (1,435,648
+        bytes; the showcase rewritten).
 
 ## The I/O path
 
