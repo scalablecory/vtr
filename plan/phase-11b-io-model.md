@@ -279,7 +279,9 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
       grows (another buffer group, or a larger ring) instead of capping at its 64
       `entries`, and fails a receive with `no_buffer_space` only when the pool is out
       of memory. With it, the per-descriptor operation count above (close without a
-      table scan). Done when the Linux host serves more connections than the old 1024
+      table scan), and multishot accept (`IORING_ACCEPT_MULTISHOT`: one request reports
+      every connection, re-armed only when the kernel ends it), with the accept loop's
+      timed pause on op-slot exhaustion removed. Done when the Linux host serves more connections than the old 1024
       ops at once (a test past 1100 with the connection limit above it), a
       `multicore-http` example drops its `static_assert` on ring ops, and an operation
       that cannot get memory fails at once.
