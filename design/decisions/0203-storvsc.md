@@ -131,6 +131,24 @@ One clause of the block contract holds only in part:
 | A disk that was swapped | unit attention (Linux handles several) | nothing |
 | Requests in flight at a close | not known | waited for |
 
+### On a real host
+
+Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core, 2026-12-22, by
+`hyperv_devices_demo`:
+
+- Version 6.0, at most 262144 bytes to a request. The boot disk (a VHDX) and one added
+  later (64 MiB, fixed) have blocks of 512 bytes, a cache, and no forced writes of their
+  own.
+- A flush with nothing written succeeds. On the added disk a write, a forced write, a
+  flush and a read back succeed. Rules a and b refused nothing there.
+- The driver matches completions by our transaction id. The host repeats it for the
+  set-up's steps, for reads, writes and flushes, and for the questions asked of a disk.
+- A disk added and removed shows in the list of units. A command to the one removed fails
+  with host status 0xc0000001, adapter status 0x20 and disk status 0, and the disk is
+  then `not_connected`. The other disk is not affected.
+- Not seen: a swapped disk, a failing one, one without a cache, a migration, adapter
+  status 0x09 or 0x0b.
+
 ## Consequences
 
 - A caller that needs its data to survive writes, flushes, and on a failed flush writes
@@ -145,11 +163,11 @@ One clause of the block contract holds only in part:
 - A host that completes one request twice may cost another its completion: the channel
   takes as many as were asked for. That request times out, which is safe and slow.
 - An image pays only if it names the driver. Its error codes are a domain of their own.
-- The driver and the simulated host come from one reading of the sources. A real host
-  shows first whether rule a or b is too strict: `stats()` and `last_failure()` say what
-  it answered. A host that refuses the flush of a disk without a cache (item 7) would fail
-  every flush there.
-- Revisit when a real host has run it, or when several cores want subchannels.
+- The driver and the simulated host come from one reading of the sources. Where a real
+  host differs, `stats()` and `last_failure()` say what it answered. One that refuses the
+  flush of a disk without a cache (item 7) would fail every flush there.
+- Revisit when a real host shows what is listed above as not seen, or when several cores
+  want subchannels.
 
 ## Evidence
 

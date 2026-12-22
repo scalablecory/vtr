@@ -61,8 +61,9 @@ Example: `demo/tick_demo.cpp` (timers and an interrupt handoff on the executor, 
 
 ### On Hyper-V
 
-A Generation 2 virtual machine boots an image from a VHDX (decision 0204). No Hyper-V host
-has done so yet; `hyperv_vhdx_qemu` boots such a file on QEMU.
+A Generation 2 virtual machine boots an image from a VHDX (decision 0204).
+`tools/hyperv/hv_run.py` does it from WSL and prints the console; `hyperv_vhdx_qemu` boots
+such a file on QEMU. By hand:
 
 1. Make the disk from the ESP that the build leaves beside each image:
    `python3 tools/image-builder/mkvhdx.py IMAGE.img IMAGE.vhdx`. Copy it to a folder that

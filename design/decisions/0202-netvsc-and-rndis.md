@@ -168,9 +168,28 @@ closing the channel is the reset, and no peer sends RESET.
 - An answer can be counted on, as far as reading shows. The document says of the network's
   side: "The device MUST respond with a REMOTE_NDIS_KEEPALIVE_CMPLT message" (3.2.5.4).
   OpenVMM's netvsp does, with success, from receive buffers kept for control messages, so
-  frames that the guest holds do not delay it. Hyper-V's own switch is not public: no
-  guest we read asks it, so a real host has yet to show it. One that did not answer would
+  frames that the guest holds do not delay it. Hyper-V's own switch is not public, and no
+  guest we read asks it, but a real host answered each one (below). One that did not would
   lose every idle adapter after 10 to 12.5 s.
+
+### On a real host
+
+Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core on the Default
+Switch, 2026-12-22, by `hyperv_devices_demo`:
+
+- NVSP 6.1, an MTU of 1500, and `start` without a send buffer: the switch does not insist
+  on one. It completed 2.3 million broadcasts of 60 bytes from a probe in about 6 s.
+- An idle link for 65 s: 9 keepalives, each answered. The adapter also outlived 20 s of the
+  VM's suspension.
+- Nothing malformed, unexpected or falsely called invalid: the three checks that no other
+  guest makes refused nothing. One or two frames were received in a run, so for received
+  frames this says little.
+- The host repeats our transaction id in its completions of NVSP's set-up, of RNDIS
+  control messages and of frames, and our request id in the replies to INITIALIZE, QUERY
+  and KEEPALIVE. The driver relies on both. Dynamic Memory does not (decision 0201).
+- The switch disconnected and connected again: the link down, then up. The adapter removed:
+  the device ends with `closed`, and `stop` returns the receive buffer. One added again
+  starts, with another MAC address, and its link goes down and up once at the start.
 
 ## Consequences
 
@@ -185,12 +204,11 @@ closing the channel is the reset, and no peer sends RESET.
 - The memory of the receive buffer is the composition's to size: about 2 KiB for each
   frame that can be waiting.
 - The driver and the simulated host come from one reading of the sources, so a shared
-  mistake would pass every test. Only a real host can show it. The first suspects are the
-  keepalive, which no guest sends, the missing send buffer, and the three checks no guest
-  makes: `stats().receive_malformed` counts what the first two refuse, and the third ends
-  `start` with `netvsc_error::bad_reply`.
-- Revisit when the driver runs on a real host (the send buffer, offloads), or on several
-  cores (subchannels).
+  mistake would pass every test. Only a real host can show it. One has cleared the
+  keepalive and the missing send buffer. The checks no guest makes have met few received
+  frames there: `stats().receive_malformed` counts what they refuse.
+- Revisit when the driver has carried an application's traffic on a real host (the send
+  buffer, offloads), or on several cores (subchannels).
 
 ## Evidence
 

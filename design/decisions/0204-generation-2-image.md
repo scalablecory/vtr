@@ -67,8 +67,7 @@ For Secure Boot:
 - A FAT file system in a partition should say how many sectors precede it. Ours says 0, as
   `mkfs.fat` knows no partition. UEFI's FAT driver does not look; Windows may refuse to
   mount the disk.
-- Revisit when a real host has booted the file, or when the image has to run where Secure
-  Boot cannot be turned off.
+- Revisit when the image has to run where Secure Boot cannot be turned off.
 
 ## Evidence
 
@@ -84,4 +83,6 @@ For Secure Boot:
 - Read on 2026-12-22: [MS-VHDX] 8.0; Microsoft's pages "Hyper-V Generation 2 Virtual
   Machine Security Features", "Updated UEFI signing requirements" (version 9.0) and
   "Secure Boot UEFI keys" for Azure.
-- No Hyper-V host has booted it yet.
+- A Hyper-V host (Windows build 26300, 2026-12-22) boots the converted demo images in a
+  Generation 2 VM with Secure Boot off, and boots them again after a reset. The driver of
+  decision 0203 reads the partition table there.

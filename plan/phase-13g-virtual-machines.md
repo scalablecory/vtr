@@ -58,8 +58,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         leaves at 0x40000100 (2026-12-22, the Ryzen 9 5950X PC, KVM nested under Windows'
         hypervisor). A boot searches twice on the first core (the TSC frequency, unless
         CPUID leaf 0x15 gives it, and the x2APIC's MSI check) and once on each other core.
-        The cost on a real host, whose exits are not nested, is unknown: `hyperv_demo`
-        prints it ("one search for KVM's leaves took"). If it matters, search once a boot.
+        On the real host, whose exits are not nested, one search took 130 to 134 us
+        (`hyperv_demo`, three boots on the same PC). If it matters, search once a boot.
   - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
         as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
 - [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs,
@@ -71,16 +71,20 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] The rings' benchmarks (`hyperv_bench`, "vmbus: ...") have their first numbers in
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
         Their loops were read as machine code first, and nothing in them is folded away.
-  - [ ] Versions 5.0 to 6.0, rescinds, and hosts that are late or silent have run against
-        the simulated host only, which was written from the same notes as the driver. The
-        first run on the real host ("Hyper-V, on the owner's Windows machine", below)
-        checks them.
-  - [ ] On the real host, remove a device while its channel is open and look at two
-        things. Does the host answer a GPADL_TEARDOWN posted after the rescind (the driver
-        posts none, so this takes a probe)? Does it still write to the rings after the
-        rescind, and for how long (fill them with a pattern and watch it for more than the
-        1 s of `rescind_linger`)? Decision 0201, item 4, rests on Linux's and FreeBSD's
-        word for both.
+  - [x] On a real host (Windows build 26300, 2026-12-22): version 6.0, offers, 1 and 100
+        pages shared and taken back, answers held up, opens, closes, an unload and a
+        reconnect (`hyperv_vmbus_demo`), a rescind with a channel in use and another offer
+        after it (`hyperv_devices_demo`), a VM suspended for 20 s, and a reset. It refused a
+        message whose input crossed a page, which is fixed (`hyperv_test`).
+  - [ ] Versions 5.0 to 5.3 and 4.1, and hosts that are late or silent, have run against
+        the simulated host only, which was written from the same notes as the driver.
+  - [x] A device removed while its channel was busy, on the same host, by a probe that is
+        not kept, three times (decision 0201, item 4). The host answered each GPADL_TEARDOWN
+        posted after the rescind within 2 ms or so, and wrote nothing to the rings or the
+        receive buffer in the 12 s after it, though 60 frames were in flight.
+  - [ ] As that host does answer, the bus could post the teardown after a rescind too and
+        take the answer as proof, with `rescind_linger` left for a host that is silent.
+        Decision 0201, item 4, says why it does not today; its first ground has fallen.
   - [x] The channel carries a packet device (NetVSC, below) and a `block_device` (StorVSC,
         below). Both keep the buffers of packets in flight at a rescind until the channel
         is closed, as no completion for them may come.
@@ -99,17 +103,14 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] The driver's own KEEPALIVE ([MS-RNDIS] 3.1.2), after 5 s without a word from the
         host: one that is refused or not answered ends the device
         (`hyperv_netvsc_keepalive_test`).
-  - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
-        machine", below) answers three questions. First, does the host answer our
-        keepalive, on an idle link, for a minute? No guest we read sends one, and if it
-        does not, every idle adapter ends with `host_timeout` after 10 to 12.5 s;
-        OpenVMM's netvsp answers (decision 0202). Does the switch take a driver that
-        offers no send buffer? Linux, FreeBSD and Hyper-V's firmware always offer one; if it is
-        needed, two pages that are never used should do (decision 0202). And does the host
-        pass the three checks that [MS-RNDIS] asks for and no other guest makes: the
+  - [x] The first runs on a Hyper-V host (Windows build 26300, 2026-12-22; decision 0202,
+        "On a real host") answer three questions. The host answers our keepalive, on an idle
+        link, for a minute. The switch takes a driver that offers no send buffer. The host
+        passes the three checks that [MS-RNDIS] asks for and no other guest makes: the
         channel of a message (3.1.5), and the reserved words of a PACKET (2.2.14) and of
-        the INITIALIZE reply (2.2.9)? Refusals of the first two are in
-        `stats().receive_malformed`; the third ends `start` with `bad_reply`.
+        the INITIALIZE reply (2.2.9).
+  - [ ] Those runs received one or two frames each. Received traffic in quantity, tags, a
+        larger MTU and NVSP versions below 6.1 have not been seen on a real host.
   - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
         are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
         against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
@@ -126,15 +127,17 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [ ] A lease does not always come back with a failure, where the block contract says
         that it does (decision 0203, i). The lead raises it with the owner, as the
         contract is async-io's.
-  - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
-        machine", below) shows whether two rules are too strict: a result is good only if
-        the packet's own status is 0 too (`stats().contradictory` counts the others), and
-        an adapter status of 0 is a failure. It also shows whether a live migration
-        reports a reset, which would fail the next flush though nothing was lost. Three
-        more to look for: a host that refuses the flush of a disk without a cache, as
-        every flush would fail there; whether a command that the host itself reports as
-        timed out (adapter status 0x09, 0x0b) is over, as the driver assumes; and what a
-        disk says that was swapped, as only 28/00 and 3F/03 are taken for another disk.
+  - [x] On a Hyper-V host (Windows build 26300, 2026-12-22; decision 0203, "On a real
+        host"): the boot disk read, a disk added, written, flushed, read back and taken
+        away. Two rules were not too strict there, as no command that should succeed
+        failed: a result is good only if the packet's own status is 0 too, and an adapter
+        status of 0 is a failure.
+  - [ ] Not seen on a real host: whether a live migration reports a reset, which would fail
+        the next flush though nothing was lost; a host that refuses the flush of a disk
+        without a cache, as every flush would fail there (both disks seen report a
+        cache); whether a command that the host itself reports as timed out (adapter status
+        0x09, 0x0b) is over, as the driver assumes; and what a disk says that was swapped,
+        as only 28/00 and 3F/03 are taken for another disk.
   - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with
@@ -145,8 +148,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] The writer (`tools/image-builder/mkvhdx.py`, decision 0204), a boot from its file
         on a SCSI disk (`hyperv_vhdx_qemu`), and the steps on Hyper-V
         (`platforms/x86_64-uefi/README.md`).
-  - [ ] No Hyper-V host has booted the file. The first run ("Hyper-V, on the owner's
-        Windows machine", below) follows the README's steps and corrects them.
+  - [ ] A Hyper-V host has booted the file (Windows build 26300, 2026-12-22), in a VM that a
+        script made. The README's steps by hand have not been followed there.
   - [x] The image stays unsigned until it has to run where Secure Boot cannot be turned
         off (decision 0204, item 5): a signature needs an account, a key and, for
         Microsoft's, a yearly audit. The PC's lead's decision, delegated by the owner on

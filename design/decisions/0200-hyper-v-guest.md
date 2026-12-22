@@ -168,6 +168,8 @@ implementation. Decision 0204 has the pages read on Secure Boot.
 - The enlightenments' tests need `/dev/kvm`: QEMU's TCG has none of them.
 - The simulated VMBus host and the driver come from one reading of the same sources. Only
   QEMU, for part of VMBus, and the real host can contradict it.
+- KVM accepts hypercalls that Hyper-V refuses, so a test on QEMU does not show that one is
+  well formed. The models refuse what Hyper-V was seen to refuse.
 - Revisit item 5 if a real host's synthetic timers prove worse than its TSC-deadline
   timer, and item 1 if a part is wanted without the rest.
 
@@ -183,3 +185,7 @@ implementation. Decision 0204 has the pages read on Secure Boot.
 - The seam's cost to an image without Hyper-V, `hello_web` on kvm-x86_64 against main:
   115 bytes of symbols, of which 103 are the leaf search and the frequency register (item
   4), and none the timers, SynIC or memory-mapped APIC.
+- A real host (Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core,
+  2026-12-22) runs the hypercall page, the reference TSC page, the SynIC and the timers.
+  A probe posted messages from 14 places in two pages: status 4 unless the input was aligned
+  to 8 and all its 256 bytes were in one page, whatever the payload's size.
