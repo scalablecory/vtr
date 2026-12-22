@@ -315,11 +315,18 @@ private:
     const auto* self = static_cast<const option_services*>(set);
     web_host::fill_http(out, self->machine_->ex.now() - self->started_, self->stats_,
                         self->app_.router_stats());
-    web_host::fill_requests(out, self->counter_.counts());
-    if constexpr (secure)
-      web_host::fill_tls(
-          out,
-          std::get<part_type<typename context_type::https_type>>(self->parts_).server().stats());
+    if constexpr (secure) {
+      const auto& https =
+          std::get<part_type<typename context_type::https_type>>(self->parts_).server();
+      if constexpr (requires { https.versions().stats; })
+        web_host::fill_requests(out, self->counter_.counts(), self->stats_,
+                                &https.versions().stats);
+      else
+        web_host::fill_requests(out, self->counter_.counts(), self->stats_);
+      web_host::fill_tls(out, https.stats());
+    } else {
+      web_host::fill_requests(out, self->counter_.counts(), self->stats_);
+    }
     web_host::fill_stack(out, self->machine_->stack.stats());
     web_host::fill_dhcp(out, self->machine_->dhcp.stats());
     if constexpr (has<mdns>)

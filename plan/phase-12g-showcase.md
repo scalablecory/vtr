@@ -1342,11 +1342,11 @@ line), each part's absence still proven by a footprint gate.
         each point is now a circle too), and the server panel's table ran past the page's
         width (each object's counters now share one wrapping cell). `dashboard.html` is
         3,560 bytes of its 3,584.
-        - [ ] `web::log_stream` names an error line's event "error", which `EventSource`
-          also delivers to `onerror`, so any client that marks a stream down on `onerror`
-          misreads the first E line; `log.js` tells them apart by `readyState`. Another
-          name for the level's event (decision 0116 amendment A2) would spare every client
-          the trap.
+        - [x] An error line's event is `err` (decision 0116 amendment A4), syslog's
+          keyword, not "error", which `EventSource` also delivers to `onerror`; `log.js`
+          listens for `err` and marks the panel stale on every `onerror` (its readyState
+          test is gone). `hello_web_events_twin` checks the throw's event name and that no
+          "error" event is sent; the screenshots test streams an `err` line.
         - [ ] The screenshot's stability charts hold one averaging time (64 s), a lone
           point each: the first estimate needs three polls (the panels filled 190 s after
           the console traffic), and each further octave doubles that. The x axis then
@@ -1367,9 +1367,8 @@ line), each part's absence still proven by a footprint gate.
     - [ ] Server metrics panels: every counter the host collects (requests by version
       and status, TLS handshakes and failures, connections open and refused, the TCP
       and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page heap,
-      each pool's pages and leases, the request arenas), as one JSON route. The
-      pools gauge now in the separate `hello_web_report` image moves into this part,
-      opt-in, with its cost on the footprint gate.
+      each pool's pages and leases, the request arenas), as one JSON route, the
+      memory gauges opt-in with their cost on the footprint gate.
       - [x] `web::metrics{}` and `/metrics` (decision 0116 amendment A1) on the Linux,
         UEFI and simulated hosts through `web::host_view`: uptime, the HTTP server's
         counters (connections, active, refused, requests, bad requests, timeouts,
@@ -1390,9 +1389,16 @@ line), each part's absence still proven by a footprint gate.
         `sim/twin_https.cpp`: HTTP/1.1 and HTTP/2 rows over both schemes),
         `hello_web_qemu` (kvm-x86_64) and `hello_web_linux` check it; the server panel
         shows it as a row.
-        - [ ] What it cannot see: answers the server makes itself (a parse refusal, a
-          connection refused at the limit), which `http`'s `bad_requests` and `refused`
-          count; they are not split by version.
+        - [x] The answers the server makes itself, by version (decision 0116 amendment
+          A5): each row gains `bad_requests` (HTTP/1.1: the parser's refusals; HTTP/2:
+          431s and stream errors, with `web::h2`), and an `"unknown":{"refused":N}` row
+          holds the connections refused at the limit before a byte was read
+          (`fill_requests` on all three hosts). The twin: a field line without a colon
+          counted in HTTP/1.1's row; a refusal at a limit of 4 in the unknown row
+          (`sim/twin_limits.cpp`); the fill from both servers' counters.
+          - [ ] HTTP/2's `bad_requests` is shown only by the fill's unit case (counters
+            set by hand): no twin case sends an HTTP/2 field list over the limits or a
+            stream error and reads it back from `/metrics`.
       - [x] DHCP and mDNS events in `/metrics`: a `dhcp` object from the DHCPv4 client's
         counters on UEFI (the only host that runs one) and an `mdns` object from the
         responder's with `web::mdns` on all three hosts (`fill_dhcp`, `fill_mdns` in
@@ -1405,12 +1411,28 @@ line), each part's absence still proven by a footprint gate.
         their request-memory assertions unchanged; the coroutine-arena and arena
         release mutations are both killed. The outer tier's missing-state compile
         failure is repaired; the tier still needs its complete run.
-      - [ ] The memory gauges (page heap, each pool's pages and leases, the request
-        arenas): `hello_web_report`'s pools gauge is compiled only under
-        `VTR_WEB_HOST_MEMORY_REPORT` on UEFI (`memory_report.hpp`, a list the pools
-        enter at construction); moving it under `web::metrics` means the pool list
-        becomes the option's (a registry each pool joins only with the option), not
-        started.
+      - [x] The memory gauges (decision 0116 amendment A3): `/metrics`' last object,
+        `memory`, on the Linux, UEFI and simulated hosts: the system page heap's gauge
+        (absent where pages come from `::operator new`, the sanitizers), the default
+        pool's chunks, each of the host's buffer pools (buffers' size, held, leased, bytes
+        as strides, refusals) and the request arenas (pages, runs, spare, refusals,
+        peaks). `web_host::pool_registry` (`memory_gauges.hpp`) is a member of each
+        host's set only with `web::metrics` and lists the pools once the parts are built
+        (each part's `list_pools`); its entries take heap pages and double, a refused
+        join counted in `pools_unlisted`. The server panel shows the object and a row
+        per pool. `hello_web_report`, `VTR_WEB_HOST_MEMORY_REPORT` and `memory_report.hpp`
+        are removed; `hello_web_qemu --memory` reads the gauges at idle and prints each
+        pool. `hello_web_footprint_metrics` requires `pool_registry`,
+        `hello_minimal_footprint_no_ntp` forbids it and `list_pools`; kvm-x86_64
+        `footprint.py diff --symbols --base e20621fb1`: hello_minimal +0, hello_web
+        +4,230 B of symbols (.text +3,744). The twin (`sim/twin_metrics.cpp`: the
+        object's shape and pool order, five held connections seen as five more conn
+        buffers leased and none after, the registry past its first page, strides),
+        `hello_web_linux` (the run's pools; the page heap's presence by build) and
+        `hello_web_qemu` check it.
+        - [ ] A refused registry join (`pools_unlisted`) is not shown by a test: the
+          registry takes its entries from `alloc::pages`, whose refusal cannot be
+          injected into a host; its mutant stays `"expect": "survives"`.
     - [x] A live log view: the page shows the event log of part (d) as it happens,
       streamed by server-sent events (`text/event-stream`) through a `log::sink` that
       fans records out to the open streams, color-coded as on the console. It needs

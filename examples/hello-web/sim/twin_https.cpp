@@ -357,12 +357,13 @@ TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/
   CHECK_EQ(host.env.https_budget->peak[0], 1u);
   CHECK_EQ(host.env.https_budget->peak[1], 1u);
   // /metrics' requests by version and status class: the five HTTP/1.1 answers over either
-  // scheme (three 200s, two 404s) and the four HTTP/2 ones (two of each).
+  // scheme (three 200s, two 404s) and the four HTTP/2 ones (two of each); none the servers
+  // refused themselves.
   const auto doc = host.request("/metrics");
   CHECK_EQ(doc.code, 200);
-  CHECK(doc.body.find(R"("requests":{"http1":{"1xx":0,"2xx":3,"3xx":0,"4xx":2,"5xx":0},)"
-                      R"("http2":{"1xx":0,"2xx":2,"3xx":0,"4xx":2,"5xx":0}})") !=
-        std::string::npos);
+  CHECK(doc.body.find(R"("requests":{"http1":{"1xx":0,"2xx":3,"3xx":0,"4xx":2,"5xx":0,)"
+                      R"("bad_requests":0},"http2":{"1xx":0,"2xx":2,"3xx":0,"4xx":2,"5xx":0,)"
+                      R"("bad_requests":0},"unknown":{"refused":0}})") != std::string::npos);
 }
 
 TEST_CASE("hello-web https twin: an HTTP/2 POST body several times the connection buffer "

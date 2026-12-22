@@ -214,11 +214,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         - [ ] hello_web grew (`footprint.py diff --symbols` against main, 2026-12-17):
               .text +1,888 on kvm-x86_64 and +4,096 on qemu-aarch64 (symbols +1,708 and
               +2,364), the give-back's four functions 463 and 532 bytes of it.
-        - [ ] No image run shows a chunk given back: `hello_web_report_qemu`'s report at
-              idle (kvm-x86_64, 2026-12-17) reads "default pool: 1 chunks held, 0 given
-              back", the run's frames fitting the executor core's first chunk. A load past
-              two chunks (512 KiB of frames on one core) would show it: a burst case in
-              `hello_web_report_qemu` that reads the report before and after.
+        - [ ] No image run shows a chunk given back: the memory report at idle
+              (kvm-x86_64, 2026-12-17) read "default pool: 1 chunks held, 0 given back",
+              the run's frames fitting the executor core's first chunk. A load past two
+              chunks (512 KiB of frames on one core) would show it: a burst case in
+              `hello_web_qemu` that reads `/metrics`' `memory.default_pool` (decision 0116
+              amendment A3, which replaced the report) before and after.
         - [ ] Giving a chunk back walks all of the CPU's free lists; a per-chunk mask of
               the buckets it served would bound the walk to those. Not tried (2026-12-17):
               the mask costs a store on every carve, and no benchmark measures a give-back

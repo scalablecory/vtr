@@ -280,13 +280,14 @@ dashboard on top of them. Constraints from the tree:
 - **A5. The answers the server makes itself, by version (amends A1's requests,
   2026-12-22).** Each version's row of `requests` gains `bad_requests`, the requests the
   server refused itself before routing them: over HTTP/1.1 a parse refusal
-  (`http::server_stats:: bad_requests`, every connection without an HTTP/2 preface), over
+  (`http::server_stats::bad_requests`, every connection without an HTTP/2 preface), over
   HTTP/2 a field list over the limits answered 431 and a stream reset for the peer's
   stream error (`http2::server_stats::too_large` and `http2::stats::stream_errors`, with
-  `web::h2`). A connection refused at the connection limit, or whose task's frame the heap
-  refused, is turned away before any byte of a request is read, so its version is unknown:
-  a row `"unknown":{"refused":N,"no_frame":M}` (`rejected_connections`, `frame_refusals`)
-  says so rather than guessing.
+  `web::h2`; 0 without). A connection refused at the connection limit is turned away
+  before any byte of a request is read, so its version is unknown: a row
+  `"unknown":{"refused":N}` (`rejected_connections`) says so rather than guessing. A
+  connection whose task's frame the heap refused (`frame_refusals`) is a refusal of
+  memory, not of a request, and stays out of `requests`.
 
 ## Consequences
 

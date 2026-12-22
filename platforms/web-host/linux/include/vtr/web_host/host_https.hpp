@@ -138,6 +138,12 @@ public:
   // after open).
   [[nodiscard]] const http::server_stats& server_stats() const noexcept { return stats_; }
   [[nodiscard]] const web_host::https_stats& tls_stats() const noexcept { return server_->stats(); }
+  // With web::h2, HTTP/2's counters (web::metrics reads them; only after open).
+  [[nodiscard]] const auto& h2_stats() const noexcept
+    requires(!std::is_same_v<Versions, web_host::h1_only>)
+  {
+    return server_->versions().stats;
+  }
 
 private:
   // web::mdns's label among `options`, or nullptr when the set has none.

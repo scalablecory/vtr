@@ -340,7 +340,11 @@ struct metrics_source {
     const auto* self = static_cast<const metrics_source*>(ctx);
     web_host::fill_http(out, self->ex->now() - self->started, self->server->server_stats(),
                         self->app->stats());
-    web_host::fill_requests(out, self->requests->counts());
+    if constexpr (requires { self->server->h2_stats(); })
+      web_host::fill_requests(out, self->requests->counts(), self->server->server_stats(),
+                              &self->server->h2_stats());
+    else
+      web_host::fill_requests(out, self->requests->counts(), self->server->server_stats());
     if constexpr (requires { self->server->tls_stats(); })
       web_host::fill_tls(out, self->server->tls_stats());
     if constexpr (requires { self->names->stats(); })

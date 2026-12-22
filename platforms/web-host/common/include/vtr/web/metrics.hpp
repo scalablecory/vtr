@@ -9,7 +9,8 @@
 //            "timeouts":0,"handler_failures":2,"no_buffer":0,"arena_refusals":0},
 //    "routes":{"not_found":3,"method_not_allowed":0,"not_acceptable":1,"bad_request":0,
 //              "refused":0,"failures":2},
-//    "requests":{"http1":{"1xx":0,"2xx":80,"3xx":0,"4xx":4,"5xx":2},"http2":{...}},
+//    "requests":{"http1":{"1xx":0,"2xx":80,"3xx":0,"4xx":4,"5xx":2,"bad_requests":0},
+//                "http2":{...},"unknown":{"refused":0}},
 //    "tls":{"handshakes":12,"failures":1,"slot_refusals":0},
 //    "ip":{...},"tcp":{...},"dhcp":{...},"mdns":{...},
 //    "memory":{"page_heap":{"page_bytes":4096,"taken":1023,"held":700,"free":322},
@@ -22,14 +23,15 @@
 // `uptime_s` is the host's executor time since the server was built; `http` the HTTP server's
 // counters (http::server_stats; over HTTPS too, which shares them), `routes` the router's refusals
 // (web::router_stats); `requests` the handler's answers by HTTP version and status class
-// (web_host::request_counter: every host); `tls` the HTTPS part's (with web::https); `ip` and `tcp`
-// the native stack's (net::stack_stats: the UEFI host and the twin; the Linux host's kernel stack
-// gives none); `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host, the only one that
-// runs one); `mdns` the responder's (mdns::responder_stats, with web::mdns); `memory` the memory
-// gauges (web_host::fill_memory, amendment A3: every host): the page heap's pages, the default
-// pool's chunks, each of the host's buffer pools and the request arenas. An object is absent
-// when the host has no source for it, so a client reads the objects it knows. Without web::metrics
-// the handler answers 404. An application that does not include this has none of it.
+// (web_host::request_counter: every host), with the server's own refusals per version and those
+// made before a version was known (amendment A5); `tls` the HTTPS part's (with web::https); `ip`
+// and `tcp` the native stack's (net::stack_stats: the UEFI host and the twin; the Linux host's
+// kernel stack gives none); `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host, the only
+// one that runs one); `mdns` the responder's (mdns::responder_stats, with web::mdns); `memory` the
+// memory gauges (web_host::fill_memory, amendment A3: every host): the page heap's pages, the
+// default pool's chunks, each of the host's buffer pools and the request arenas. An object is
+// absent when the host has no source for it, so a client reads the objects it knows. Without
+// web::metrics the handler answers 404. An application that does not include this has none of it.
 #pragma once
 
 #include <cstdint>
@@ -72,20 +74,33 @@ struct route_metrics {
                         "refused", &route_metrics::refused, "failures", &route_metrics::failures);
 };
 
-// One HTTP version's answered requests by status class (web_host::request_counts).
+// One HTTP version's answered requests by status class (web_host::request_counts), and the
+// requests the server refused itself before routing them (`bad_requests`, amendment A5:
+// over HTTP/1.1 the parser's refusals, over HTTP/2 the 431s and the streams reset for a
+// stream error).
 struct status_classes {
-  std::uint64_t c1xx = 0, c2xx = 0, c3xx = 0, c4xx = 0, c5xx = 0;
-  static constexpr auto json = vtr::json::fields(
-      "1xx", &status_classes::c1xx, "2xx", &status_classes::c2xx, "3xx", &status_classes::c3xx,
-      "4xx", &status_classes::c4xx, "5xx", &status_classes::c5xx);
+  std::uint64_t c1xx = 0, c2xx = 0, c3xx = 0, c4xx = 0, c5xx = 0, bad_requests = 0;
+  static constexpr auto json =
+      vtr::json::fields("1xx", &status_classes::c1xx, "2xx", &status_classes::c2xx, "3xx",
+                        &status_classes::c3xx, "4xx", &status_classes::c4xx, "5xx",
+                        &status_classes::c5xx, "bad_requests", &status_classes::bad_requests);
+};
+
+// What the server turned away before a request's version was known (amendment A5): the
+// connections refused at the connection limit (http::server_stats' rejected_connections).
+struct unknown_version_metrics {
+  std::uint64_t refused = 0;
+  static constexpr auto json = vtr::json::fields("refused", &unknown_version_metrics::refused);
 };
 
 // The handler's answers by HTTP version (web_host::request_counter: what the router and its
-// routes answered, a throw as 5xx).
+// routes answered, a throw as 5xx), and the server's own refusals by version where known.
 struct request_metrics {
   status_classes http1, http2;
+  unknown_version_metrics unknown;
   static constexpr auto json =
-      vtr::json::fields("http1", &request_metrics::http1, "http2", &request_metrics::http2);
+      vtr::json::fields("http1", &request_metrics::http1, "http2", &request_metrics::http2,
+                        "unknown", &request_metrics::unknown);
 };
 
 // The HTTPS part's handshakes (web_host::https_stats).

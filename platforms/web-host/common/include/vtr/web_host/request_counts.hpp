@@ -8,9 +8,9 @@
 // nothing and leaves the handler as the event log has it, so none of this is compiled.
 //
 // What it cannot see: answers the server makes itself (a request the parser refuses, a
-// connection refused at the limit), which http::server_stats' `bad_requests` and
-// `rejected_connections` count, and answers the router makes before a route (404, 405,
-// 406), which web::router_stats counts and which do reach this as statuses.
+// connection refused at the limit), which fill_requests adds from the servers' counters
+// (amendment A5: per version where the version is known, else the "unknown" row). Answers
+// the router makes before a route (404, 405, 406) do reach this as statuses.
 #pragma once
 
 #include <array>
@@ -109,9 +109,14 @@ Pointer served_events(no_request_counter& /*counter*/, Pointer events) noexcept 
   return events;
 }
 
-// `requests` of /metrics from `counts` (Metrics: web::server_metrics).
-template <class Metrics>
-void fill_requests(Metrics& out, const request_counts& counts) noexcept {
+// `requests` of /metrics (Metrics: web::server_metrics) from `counts`, with the server's
+// own refusals (amendment A5): HTTP/1.1's are `server`'s parse refusals (every connection
+// without an HTTP/2 preface reaches the HTTP/1 parser), HTTP/2's `h2`'s 431s and stream
+// errors (H2: http2::server_stats, with web::h2; none without), and the connections
+// `server` refused at the limit before reading a byte, whose version is unknown.
+template <class Metrics, class H2 = void>
+void fill_requests(Metrics& out, const request_counts& counts, const http::server_stats& server,
+                   const H2* h2 = nullptr) noexcept {
   const auto row = [&](std::size_t version) {
     const auto& counted = counts.by_version[version];
     return decltype(out.requests->http1){.c1xx = counted[0],
@@ -122,7 +127,12 @@ void fill_requests(Metrics& out, const request_counts& counts) noexcept {
   };
   out.requests.emplace();
   out.requests->http1 = row(0);
+  out.requests->http1.bad_requests = server.bad_requests;
   out.requests->http2 = row(1);
+  if constexpr (!std::is_void_v<H2>)
+    if (h2 != nullptr)
+      out.requests->http2.bad_requests = h2->too_large + h2->protocol.stream_errors;
+  out.requests->unknown.refused = server.rejected_connections;
 }
 
 } // namespace vtr::web_host

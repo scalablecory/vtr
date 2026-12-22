@@ -289,6 +289,10 @@ def check_time():
             'not_found' not in counters.get('routes', {}) or
             not counters.get('requests', {}).get('http1', {}).get('2xx', 0) >= 2 or
             '5xx' not in counters.get('requests', {}).get('http2', {}) or
+            # The server's own refusals by version (amendment A5): none in this run.
+            counters['requests']['http1'].get('bad_requests') != 0 or
+            counters['requests']['http2'].get('bad_requests') != 0 or
+            counters['requests'].get('unknown') != {'refused': 0} or
             'handshakes' not in counters.get('tls', {}) or
             'probes' not in counters.get('mdns', {}) or
             'ip' in counters or 'tcp' in counters or 'dhcp' in counters):

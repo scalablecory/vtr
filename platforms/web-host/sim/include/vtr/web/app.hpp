@@ -85,6 +85,7 @@ class recording_sink; // <vtr/log/recording.hpp>
 
 namespace vtr::web {
 
+struct h2;         // <vtr/web/h2.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
 struct mdns;       // <vtr/web/mdns.hpp>
@@ -425,7 +426,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     const auto* built = static_cast<const bundle*>(self);
     const environment& env = *built->home;
     web_host::fill_http(out, env.ex->now() - built->started, built->stats, built->app.stats());
-    web_host::fill_requests(out, built->counter.counts());
+    if constexpr (context_type::template has<web::h2>)
+      web_host::fill_requests(out, built->counter.counts(), built->stats, env.h2);
+    else
+      web_host::fill_requests(out, built->counter.counts(), built->stats);
     if (env.https != nullptr)
       web_host::fill_tls(out, *env.https);
     web_host::fill_stack(out, env.stack->stats());

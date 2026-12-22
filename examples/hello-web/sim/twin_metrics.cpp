@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vtr/allocators/pages.hpp>
+#include <vtr/http2/server.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/json/bind.hpp>
@@ -58,8 +59,9 @@ TEST_CASE("hello-web twin: /metrics answers the server's, the router's, the TLS 
                       R"("handler_failures":0,"no_buffer":0,"arena_refusals":0\},)"
                       R"("routes":\{"not_found":1,"method_not_allowed":0,"not_acceptable":0,)"
                       R"("bad_request":0,"refused":0,"failures":0\},)"
-                      R"("requests":\{"http1":\{"1xx":0,"2xx":1,"3xx":0,"4xx":1,"5xx":0\},)"
-                      R"("http2":\{"1xx":0,"2xx":0,"3xx":0,"4xx":0,"5xx":0\}\},)"
+                      R"("requests":\{"http1":\{"1xx":0,"2xx":1,"3xx":0,"4xx":1,"5xx":0,)"
+                      R"("bad_requests":0\},"http2":\{"1xx":0,"2xx":0,"3xx":0,"4xx":0,)"
+                      R"("5xx":0,"bad_requests":0\},"unknown":\{"refused":0\}\},)"
                       R"("tls":\{"handshakes":0,"failures":0,"slot_refusals":0\},)"
                       R"("ip":\{"rx_frames":\d+,"tx_frames":\d+,"rx_dropped":\d+,)"
                       R"("tx_dropped":\d+,"bad_ip":0,"fragments_dropped":0,"icmp_echo":0\},)"
@@ -152,8 +154,8 @@ TEST_CASE("hello-web twin: /metrics counts a route that throws as a 5xx answer")
   CHECK_EQ(t.request("/fail/plain").code, 500);
   CHECK_EQ(t.request("/items/2").code, 200);
   const auto doc = t.request("/metrics");
-  CHECK(doc.body.find(R"("requests":{"http1":{"1xx":0,"2xx":1,"3xx":0,"4xx":0,"5xx":2},)") !=
-        std::string::npos);
+  CHECK(doc.body.find(R"("requests":{"http1":{"1xx":0,"2xx":1,"3xx":0,"4xx":0,"5xx":2,)"
+                      R"("bad_requests":0},)") != std::string::npos);
 }
 
 TEST_CASE("hello-web twin: the request counter files each version and status class in its "
@@ -179,7 +181,7 @@ TEST_CASE("hello-web twin: the request counter files each version and status cla
   head.version_major = 2;
   counter.request_failed(head, peer, {});
   vtr::web::server_metrics out;
-  vtr::web_host::fill_requests(out, counter.counts());
+  vtr::web_host::fill_requests(out, counter.counts(), vtr::http::server_stats{});
   REQUIRE(out.requests.has_value());
   const auto& one = out.requests->http1;
   const auto& two = out.requests->http2;
@@ -193,6 +195,32 @@ TEST_CASE("hello-web twin: the request counter files each version and status cla
   CHECK_EQ(two.c3xx, 1u);
   CHECK_EQ(two.c4xx, 1u);
   CHECK_EQ(two.c5xx, 1u);
+}
+
+TEST_CASE("hello-web twin: the requests the servers refused themselves are filed by version, "
+          "and those before a version as unknown") {
+  vtr::web_host::request_counter<void> counter(nullptr);
+  vtr::http::server_stats server{};
+  server.bad_requests = 7;
+  server.rejected_connections = 3;
+  server.frame_refusals = 11; // a refusal of memory, not of the request: in no row
+  vtr::http2::server_stats h2{};
+  h2.too_large = 2;
+  h2.protocol.stream_errors = 5;
+  h2.rejected_connections = 13; // the HTTP/2 server's own accept loop, which web-host never runs
+  vtr::web::server_metrics with_h2;
+  vtr::web_host::fill_requests(with_h2, counter.counts(), server, &h2);
+  REQUIRE(with_h2.requests.has_value());
+  CHECK_EQ(with_h2.requests->http1.bad_requests, 7u);
+  CHECK_EQ(with_h2.requests->http2.bad_requests, 7u); // 431s and stream errors
+  CHECK_EQ(with_h2.requests->unknown.refused, 3u);
+  // Without web::h2 (no HTTP/2 server), HTTP/2's row refuses nothing.
+  vtr::web::server_metrics without;
+  vtr::web_host::fill_requests(without, counter.counts(), server);
+  REQUIRE(without.requests.has_value());
+  CHECK_EQ(without.requests->http1.bad_requests, 7u);
+  CHECK_EQ(without.requests->http2.bad_requests, 0u);
+  CHECK_EQ(without.requests->unknown.refused, 3u);
 }
 
 TEST_CASE("hello-web twin: /metrics' uptime counts the host's time since the server started") {
@@ -281,7 +309,38 @@ vtr::task<void> held_get(vtr::net::stack& client, vtr::exec::executor& ex, vtr::
     *code = std::stoi(text.substr(9, 3));
 }
 
+// Sends `text` as is on a new connection from host 3 and reads the answer to its end.
+vtr::task<void> raw_exchange(vtr::net::stack& client, vtr::buffer_pool& pool, std::string_view text,
+                             std::string* reply) {
+  vtr::net::legacy::tcp_stream_source streams(vtr::net::tcp_stream_source{&client});
+  auto s = co_await streams.connect({vtr::net::testing::addr(2), 80}, {});
+  if (!s)
+    co_return;
+  vtr::lease out = pool.try_acquire();
+  std::memcpy(out.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
+  if (!(co_await vtr::io::write_all(*s, std::move(out), {}, vtr::io::write_option::flush)).status)
+    co_return;
+  co_await hello_twin::read_all(*s, pool, reply);
+}
+
 } // namespace
+
+TEST_CASE("hello-web twin: a request the parser refuses counts in HTTP/1.1's bad_requests") {
+  twin t;
+  REQUIRE(t.started == 0);
+  const std::string before = t.request("/metrics").body;
+  CHECK(has(before, R"("requests":\{"http1":\{[^{}]*"bad_requests":0\},)"));
+  std::string reply;
+  // A field line without a colon (RFC 9112 5): the parser's refusal, answered 400.
+  REQUIRE(t.sim.run(raw_exchange(t.sim.hosts[2]->net, t.client_pool,
+                                 "GET / HTTP/1.1\r\nHost: hello\r\nno colon here\r\n\r\n", &reply),
+                    seconds(10)));
+  CHECK(reply.starts_with("HTTP/1.1 400 "));
+  const std::string after = t.request("/metrics").body;
+  CHECK(has(after, R"("requests":\{"http1":\{[^{}]*"bad_requests":1\},"http2":\{[^{}]*)"
+                   R"("bad_requests":0\},"unknown":\{"refused":0\}\},)"));
+  CHECK_EQ(member(after, "bad_requests"), 1.0); // the http object's total, the same refusal
+}
 
 TEST_CASE("hello-web twin: /metrics' memory object gives the page heap, the default pool, "
           "each of the host's pools and the request arenas") {
