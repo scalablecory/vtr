@@ -3,9 +3,8 @@
 - Status: proposed
 - Date: 2026-12-22
 - Phase: 11
-- Governs: `libraries/net/http2/`, `libraries/net/quic/`, `design/decisions/0125-http3-qpack.md`,
-  libraries/net/field-coding/, libraries/net/qpack/, libraries/net/http3/,
-  tools/interop/fetch-qifs.sh
+- Governs: `design/decisions/0125-http3-qpack.md`, `libraries/net/field-coding/`,
+  `libraries/net/http2/`, `libraries/net/quic/`
 
 ## Context
 

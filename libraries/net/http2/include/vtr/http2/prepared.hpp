@@ -68,12 +68,14 @@ constexpr std::size_t put_field(std::byte* out, std::string_view name,
   std::byte tmp[16]{};
   std::byte* p = out ? out : tmp;
   if (m.full) {
-    return hpack::encode_integer(p, m.full, 7, 0x80);
+    return field_coding::encode_integer(p, m.full, 7, 0x80);
   }
-  std::size_t n = hpack::encode_integer(p, m.name, 4, 0x00);
+  std::size_t n = field_coding::encode_integer(p, m.name, 4, 0x00);
   if (m.name == 0)
-    n = out ? n + hpack::encode_string(out + n, name, true) : n + hpack::string_size(name, true);
-  return out ? n + hpack::encode_string(out + n, value) : n + hpack::string_size(value);
+    n = out ? n + field_coding::encode_string(out + n, name, true)
+            : n + field_coding::string_size(name, true);
+  return out ? n + field_coding::encode_string(out + n, value)
+             : n + field_coding::string_size(value);
 }
 
 constexpr std::expected<block_meta, http::prepare_error>

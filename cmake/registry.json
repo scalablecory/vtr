@@ -20,7 +20,7 @@
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
                  "throw-trace", "cxxabi", "allocators", "arena", "async-io", "executor", "sync", "log", "core-cache", "pci", "acpi",
-                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "uri", "http", "http2", "web", "web-json", "ntp",
+                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "uri", "field-coding", "http", "http2", "web", "web-json", "ntp",
                  "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "nmea", "hatproto", "serial-bus", "gpio", "spi", "i2c", "i2s", "pwm", "adc",

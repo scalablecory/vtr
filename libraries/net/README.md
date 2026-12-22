@@ -22,6 +22,7 @@ cites the decision records behind it.
 | [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client |
 | [`uri`](uri/README.md) | URI references (RFC 3986): parsing, decoding, normalization, resolution |
 | [`http`](http/README.md) | HTTP/1.1 client and server, usable alone on any byte stream |
+| [`field-coding`](field-coding/README.md) | HPACK's and QPACK's prefix integers, string literals and Huffman code |
 | [`http2`](http2/README.md) | HTTP/2 with HPACK, reusing `http`'s handler types |
 | [`web`](web/README.md) | Typed router over `http`'s handler: route tables as types, bindings, refusals |
 | [`web-json`](web-json/README.md) | JSON results and body parameters for `web`'s handlers, over `json` |
@@ -35,7 +36,7 @@ cites the decision records behind it.
 ip       <- udp, tcp, netstack
 ethernet, udp, tcp <- netstack
 dns      <- mdns
-http     <- http2
+http, field-coding <- http2
 ```
 
 `dhcp`, `dhcp6`, `dns`, `mdns`, `ntp` and `http` depend on no other library of this area:

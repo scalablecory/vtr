@@ -105,22 +105,6 @@
  },
  {
   "file": "libraries/net/http2/src/hpack.cpp",
-  "from": "if ((acc & mask) != mask)",
-  "to": "if ((acc & mask) != mask && false)",
-  "test": "http2_hpack_test",
-  "why": "Huffman padding all ones",
-  "filter": "Huffman"
- },
- {
-  "file": "libraries/net/http2/src/hpack.cpp",
-  "from": "if (s == 256)",
-  "to": "if (false)",
-  "test": "http2_hpack_test",
-  "why": "EOS in a string",
-  "filter": "Huffman"
- },
- {
-  "file": "libraries/net/http2/src/hpack.cpp",
   "from": "if (v->value > limit_)",
   "to": "if (false)",
   "test": "http2_hpack_test",

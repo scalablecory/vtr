@@ -1,0 +1,94 @@
+# field-coding
+
+Status: experimental (0.1.0). Decision 0125.
+
+Names: target `vtr::field-coding`, include `<vtr/field_coding/...>`, namespace
+`vtr::field_coding`.
+
+The primitives HPACK (`http2`) and QPACK (`qpack`) write field sections with: prefix
+integers, string literals, and the Huffman code RFC 7541 defines and RFC 9204 reuses. It
+depends only on `core`, allocates nothing and knows no table or field section: those are
+its callers'.
+
+- Prefix integers with a 1- to 8-bit prefix, at HPACK's width (32 bits, at most five
+  continuation octets) and QPACK's (62 bits, at most nine), refusing longer ones.
+- The Huffman code both ways: encoding constexpr (for field sections prepared at compile
+  time), decoding by canonical-code lookup with every padding and EOS error found.
+- String literals with the H bit above any prefix (7 in HPACK; 7, 5 or 3 in QPACK), coded
+  when Huffman is no longer, optionally lowercased on the way out.
+
+API: `vtr/field_coding/integer.hpp` (`encode_integer`, `decode_integer`, `integer_size`),
+`vtr/field_coding/huffman.hpp` (`huffman_encode`, `huffman_decode`, `encode_string`,
+`read_string`, `decode_string`).
+
+```cpp
+std::byte out[64];
+const std::size_t n = field_coding::encode_string(out, "www.example.com"); // Huffman
+const auto lit = field_coding::read_string({out, n}, 0); // error: truncated; lit->end
+char text[64];
+const auto len = field_coding::decode_string(*lit, text); // error: huffman
+```
+
+Example: `examples/field_coding_example.cpp` (a literal written and read back, an
+integer decoded).
+
+Standards: RFC 7541 5.1, 5.2 and Appendix B (May 2015); RFC 9204 4.1.1 and 4.1.2 (June
+2022).
+
+Untrusted input: integers, literals and Huffman strings in field sections from peers;
+fuzzed by `field_coding_huffman_fuzz`.
+Footprint gate: `field-coding_footprint`.
+
+## Files
+- `include/vtr/field_coding/integer.hpp`: `error`, `integer_width`, the integer
+  encoder, decoder and size.
+- `include/vtr/field_coding/huffman.hpp`: the Huffman table, `lower`, `equal_lower`, the
+  Huffman encoder, string literals (`string_size`, `encode_string`, `string_ref`,
+  `read_string`, `decode_string`).
+- `src/huffman.cpp`: the Huffman decoder.
+
+## Ownership, cancellation, allocation
+
+Every function works on the spans it is given: an encoder writes into the caller's
+`out` (sized by `integer_size` or `string_size`), a reader borrows from `in`. Nothing
+allocates or suspends.
+
+### Errors
+
+Nothing throws, and every function is `noexcept`. A malformed input is a value,
+`field_coding::error` (`truncated`, `integer_overflow`, `huffman`): it is input a peer
+sends as often as it likes (decision 0096 item 4.3), and its callers map it to their own
+protocol's error. There is no conversion boundary.
+
+## Limits and frames
+
+The integer widths' limits above; no other limit (a decoded string may be longer than
+`out`: the decoders return its whole length and write the prefix that fits). No
+coroutines.
+
+## Known hazards
+
+None known: every function's output size is given by its size function or by the
+returned length.
+
+## Not supported
+
+- Integers past 62 bits (RFC 9204 4.1.1 requires 62) or 32 bits at HPACK's width:
+  `integer_overflow`.
+
+## Verification
+
+- `field_coding_test` (4 cases): RFC 7541 C.1's integers and the 32-bit limits, the
+  64-bit width's 62 bits and nine continuation octets, every Huffman symbol both ways with
+  C.4.1 and each padding and EOS error, literals with the H bit above 7-, 5- and 3-bit
+  prefixes.
+- `field_coding_huffman_fuzz`: Huffman decoding re-encodes to the same octets, integers
+  at both widths re-encode to what they decode, the wider width reads what the narrower
+  does.
+- `http2_hpack_test` and the hpack-test-case corpus exercise them through HPACK.
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+First numbers, from `field_coding_bench` (see the CHANGELOG for the machine): pending
+the measurement window.

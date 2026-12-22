@@ -1,0 +1,66 @@
+[
+ {
+  "file": "libraries/net/field-coding/src/huffman.cpp",
+  "from": "if ((acc & mask) != mask)",
+  "to": "if ((acc & mask) != mask && false)",
+  "test": "field_coding_test",
+  "why": "Huffman padding all ones",
+  "filter": "Huffman"
+ },
+ {
+  "file": "libraries/net/field-coding/src/huffman.cpp",
+  "from": "if (s == 256)",
+  "to": "if (false)",
+  "test": "field_coding_test",
+  "why": "EOS in a string",
+  "filter": "Huffman"
+ },
+ {
+  "file": "libraries/net/field-coding/src/huffman.cpp",
+  "from": "      if (bits > 7)",
+  "to": "      if (bits > 8)",
+  "test": "field_coding_test",
+  "why": "padding of eight bits or more is refused",
+  "filter": "Huffman"
+ },
+ {
+  "file": "libraries/net/field-coding/include/vtr/field_coding/integer.hpp",
+  "from": "  static constexpr std::size_t continuation_octets = 9;",
+  "to": "  static constexpr std::size_t continuation_octets = 10;",
+  "test": "field_coding_test",
+  "why": "the 64-bit width refuses a tenth continuation octet",
+  "filter": "64-bit width"
+ },
+ {
+  "file": "libraries/net/field-coding/include/vtr/field_coding/integer.hpp",
+  "from": "  static constexpr std::uint64_t max = (std::uint64_t{1} << 62) - 1;",
+  "to": "  static constexpr std::uint64_t max = (std::uint64_t{1} << 63) - 1;",
+  "test": "field_coding_test",
+  "why": "the 64-bit width stops at 62 bits",
+  "filter": "64-bit width"
+ },
+ {
+  "file": "libraries/net/field-coding/include/vtr/field_coding/integer.hpp",
+  "from": "  static constexpr std::size_t continuation_octets = 5;",
+  "to": "  static constexpr std::size_t continuation_octets = 6;",
+  "test": "field_coding_test",
+  "why": "the 32-bit width refuses a sixth continuation octet",
+  "filter": "C.1 examples"
+ },
+ {
+  "file": "libraries/net/field-coding/include/vtr/field_coding/huffman.hpp",
+  "from": "  const bool h = (static_cast<std::uint8_t>(in[at]) & (1u << prefix)) != 0;",
+  "to": "  const bool h = (static_cast<std::uint8_t>(in[at]) & (0x80u)) != 0;",
+  "test": "field_coding_test",
+  "why": "the H bit is read above the prefix, wherever it is",
+  "filter": "H bit"
+ },
+ {
+  "file": "libraries/net/field-coding/include/vtr/field_coding/huffman.hpp",
+  "from": "                                         static_cast<std::uint8_t>(high | (1u << prefix)));",
+  "to": "                                         static_cast<std::uint8_t>(high | (0x80u)));",
+  "test": "field_coding_test",
+  "why": "the H bit is written above the prefix",
+  "filter": "H bit"
+ }
+]
