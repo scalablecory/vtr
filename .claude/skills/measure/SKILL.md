@@ -15,8 +15,9 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   dead holder's note reads as free); `status --watch N` prints a line every N seconds
   until the lock is free; `wait PID` blocks until a queued measurement you started (run
   in the background) exits, one line every `--every` seconds, instead of repeated calls.
-- Measure through `tools/perf/lock.py run -- CMD` (or a tool that takes the lock itself:
-  `bench/collect.py`, `perf/ab.py`). It waits for the 1-minute load below `--max-load`
+- Measure through `tools/perf/lock.py run -- CMD`, or run a tool that takes the lock
+  itself (`bench/collect.py`, `perf/ab.py`) directly: wrapped in `lock.py run`, it waits
+  on its own parent's lock until `--wait` runs out. It waits for the 1-minute load below `--max-load`
   (default 1.0) with no compiler or linker running, and exits 75 after `--wait` seconds
   if the machine does not get quiet. Exit 75 means "try later", not "measure anyway".
   This threshold checks admission, not continuous load. Record admission, sampled
