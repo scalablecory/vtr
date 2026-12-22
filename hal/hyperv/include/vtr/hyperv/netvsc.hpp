@@ -24,6 +24,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/hyperv/detail/condition_wait.hpp>
+#include <vtr/hyperv/netvsc_error.hpp>
 #include <vtr/hyperv/netvsc_message.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 #include <vtr/hyperv/vmbus_channel.hpp>
@@ -126,12 +127,15 @@ public:
   netvsc& operator=(const netvsc&) = delete;
 
   // Opens the adapter behind `offer` and sets it up, ready for frames. False if canceled.
-  // After anything but true, stop() returns the memory; if the channel could not even be
-  // opened, all of it is released instead and stop() has nothing to do.
+  // After anything but true, stop() returns the memory, except what the bus was given and has
+  // not handed over: it releases that itself, once the host has let go of it. So if sharing
+  // the receive buffer was canceled or failed, stop() returns an empty lease for it, and if
+  // the channel could not even be opened, stop() has nothing to do.
   // Throws: what vmbus::open and share throw; `invalid_argument` (`bad_shared_memory`) for
-  // memory of the wrong size or alignment; `io_failure`: `host_timeout`; `no_nic_version`;
-  // `device_refused`; or what broke the channel; `protocol_failure` (`bad_device_reply`);
-  // `state_conflict` (`channel_in_use`) unless the device is new or was stopped.
+  // memory of the wrong size or alignment; `io_failure`: `host_timeout`, what broke the
+  // channel, or netvsc_error's `no_version`, `refused` and `halted`; `protocol_failure`
+  // (`netvsc_error::bad_reply`); `state_conflict` (`channel_in_use`) unless the device is
+  // new or was stopped.
   task<bool> start(channel_offer offer, netvsc_memory memory, netvsc_config config,
                    io::cancel_token token = {});
 
@@ -190,6 +194,11 @@ private:
   // How stop() takes leave.
   enum class goodbye : std::uint8_t { drain, filter, halt, revoke, done };
   enum class sent : std::uint8_t { yes, full, failed };
+  // What ended the device: what broke the channel or, if that is empty, the host's HALT.
+  struct ending {
+    std::optional<error> channel;
+    [[noreturn]] void raise() const; // as `io_failure`
+  };
   // A message of the device's own that the host reads from work_, until it completes it.
   struct own_message {
     std::uint64_t transaction = 0; // 0: none is with the host
@@ -232,7 +241,8 @@ private:
                   std::span<const std::byte> front, std::span<const std::byte> rest,
                   bool control) noexcept;
   std::uint64_t next_transaction() noexcept;
-  void fail(error why) noexcept;
+  void end(ending why) noexcept;
+  void fail(error why) noexcept { end({.channel = why}); }
   void fail(const failure& why) noexcept;
 
   exec::executor* ex_;
@@ -244,8 +254,8 @@ private:
   receive_awaiter* waiter_ = nullptr;
 
   stage stage_ = stage::idle;
-  std::optional<error> failed_; // for good, until stop()
-  bool initialized_ = false;    // RNDIS is, so it is owed a HALT
+  std::optional<ending> failed_; // for good, until stop()
+  bool initialized_ = false;     // RNDIS is, so it is owed a HALT
   bool link_up_ = false;
   bool again_ = false; // room was made in the ring since a packet did not fit
   netvsc_config config_{};
@@ -309,7 +319,7 @@ private:
   io::cancel_token token_;
   cancel_type cancel_;
   std::coroutine_handle<> handle_;
-  std::optional<error> failed_;
+  std::optional<ending> failed_;
   bool canceled_ = false;
 };
 

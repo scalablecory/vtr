@@ -196,11 +196,10 @@ std::optional<rndis_control> parse_rndis_control(std::span<const std::byte> mess
   if (out.type == rndis_type::initialize_complete) {
     if (words_there < 13)
       return std::nullopt;
-    // The version, the medium, and the packets it takes at once. Not the flags: hosts send 1,
-    // for "connectionless", where 2.2.9 has 0x10. Nor the last two words, reserved there:
-    // refusing them is only a SHOULD, and would cost the whole device (decision 0202).
+    // The version, the medium, the packets it takes at once, and the two reserved words. Not
+    // the flags: hosts send 1, for "connectionless", where 2.2.9 has 0x10 (decision 0202).
     out.conforms = word(message, 4) == 1 && word(message, 5) == 0 && word(message, 7) == 0 &&
-                   word(message, 8) != 0;
+                   word(message, 8) != 0 && word(message, 11) == 0 && word(message, 12) == 0;
     out.max_transfer = word(message, 9);
     return out;
   }

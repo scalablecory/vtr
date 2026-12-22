@@ -110,7 +110,7 @@ task<bool> netvsc::start(channel_offer offer, netvsc_memory memory, netvsc_confi
     if (outcome == wait_outcome::canceled)
       co_return false;
     if (failed_)
-      raise<io_failure>(*failed_);
+      failed_->raise();
     if (outcome == wait_outcome::timed_out)
       raise<io_failure>(error::host_timeout);
     next = finish(next);
@@ -174,26 +174,26 @@ netvsc::step netvsc::finish(step what) {
   }
   // Offloads that stay on cost nothing but checksums the host might leave to the guest.
   if (request_.refused || (reply_.status != rndis_success && what != step::offloads))
-    raise<io_failure>(error::device_refused);
+    raise<io_failure>(netvsc_error::refused);
   switch (what) {
   case step::initialize:
     initialized_ = true;
     if (!reply_.conforms || reply_.max_transfer < 1500 + transfer_overhead)
-      raise<protocol_failure>(error::bad_device_reply);
+      raise<protocol_failure>(netvsc_error::bad_reply);
     mtu_ = static_cast<std::uint16_t>(
         std::min<std::uint32_t>(config_.mtu, reply_.max_transfer - transfer_overhead));
     break;
   case step::address:
     if (reply_.value.size() != sizeof mac_.bytes)
-      raise<protocol_failure>(error::bad_device_reply);
+      raise<protocol_failure>(netvsc_error::bad_reply);
     std::memcpy(&mac_.bytes, reply_.value.data(), sizeof mac_.bytes);
     if (mac_.is_multicast() || mac_ == io::mac_address{})
-      raise<protocol_failure>(error::bad_device_reply);
+      raise<protocol_failure>(netvsc_error::bad_reply);
     break;
   case step::frame_size: {
     const std::uint32_t most = reply_number();
     if (most < 1500)
-      raise<protocol_failure>(error::bad_device_reply);
+      raise<protocol_failure>(netvsc_error::bad_reply);
     mtu_ = static_cast<std::uint16_t>(std::min<std::uint32_t>(mtu_, most));
     break;
   }
@@ -209,13 +209,13 @@ netvsc::step netvsc::finish(step what) {
 // A host answers a version it does not know with a failure, or with no status at all.
 netvsc::step netvsc::finish_version() {
   if (nvsp_reply_.type() != nvsp_type::init_complete)
-    raise<protocol_failure>(error::bad_device_reply);
+    raise<protocol_failure>(netvsc_error::bad_reply);
   if (nvsp_reply_.words[3] == nvsp_success) {
     version_ = nvsp_versions[version_index_];
     return step::receive_buffer;
   }
   if (++version_index_ == nvsp_versions.size())
-    raise<io_failure>(error::no_nic_version);
+    raise<io_failure>(netvsc_error::no_version);
   return step::version;
 }
 
@@ -224,14 +224,14 @@ netvsc::step netvsc::finish_version() {
 void netvsc::finish_receive_buffer() {
   const auto& words = nvsp_reply_.words;
   if (nvsp_reply_.type() != nvsp_type::receive_buffer_complete)
-    raise<protocol_failure>(error::bad_device_reply);
+    raise<protocol_failure>(netvsc_error::bad_reply);
   if (words[1] != nvsp_success)
-    raise<io_failure>(error::device_refused);
+    raise<io_failure>(netvsc_error::refused);
   const std::uint32_t sections = words[2], offset = words[3], part = words[4], parts = words[5];
   if (sections != 1 || offset != 0 || parts == 0 ||
       part < config_.mtu + rndis_packet_bytes + io::ethernet_header_bytes ||
       std::uint64_t{part} * parts > receive_capacity_)
-    raise<protocol_failure>(error::bad_device_reply);
+    raise<protocol_failure>(netvsc_error::bad_reply);
   section_bytes_ = part;
   receive_bytes_ = part * parts;
 }
@@ -239,7 +239,7 @@ void netvsc::finish_receive_buffer() {
 std::uint32_t netvsc::reply_number() const {
   std::uint32_t value = 0;
   if (reply_.value.size() != sizeof value)
-    raise<protocol_failure>(error::bad_device_reply);
+    raise<protocol_failure>(netvsc_error::bad_reply);
   std::memcpy(&value, reply_.value.data(), sizeof value);
   return value;
 }

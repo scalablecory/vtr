@@ -14,6 +14,7 @@
 
 using namespace vtr;
 using hyperv::error;
+using hyperv::netvsc_error;
 using hyperv::nvsp_version;
 using model::netvsc_fixture;
 using model::said;
@@ -95,7 +96,7 @@ TEST_CASE("versions are proposed newest first until the host takes one") {
   }
   netvsc_fixture<> none;
   none.port.versions = {};
-  CHECK_EQ(none.start(), said(error::no_nic_version));
+  CHECK_EQ(none.start(), said(netvsc_error::no_version));
   CHECK_EQ(none.stop(), ok);
 }
 
@@ -126,7 +127,7 @@ TEST_CASE("a refusal or an impossible answer ends the start, and stop returns th
   struct refusal {
     const char* what;
     std::function<void(model::netvsp&)> make;
-    error expected;
+    netvsc_error expected;
   };
   const auto edited = [](std::uint32_t type, std::size_t word, std::uint32_t value) {
     return [=](model::netvsp& port) {
@@ -140,27 +141,28 @@ TEST_CASE("a refusal or an impossible answer ends the start, and stop returns th
     return [=](model::netvsp& port) { port.rndis_status[object] = 0xc0000001; };
   };
   const std::vector<refusal> refusals = {
-      {"a version answered with another message", edited(2, 0, 102), error::bad_device_reply},
-      {"the receive buffer refused", edited(102, 1, 2), error::device_refused},
+      {"a version answered with another message", edited(2, 0, 102), netvsc_error::bad_reply},
+      {"the receive buffer refused", edited(102, 1, 2), netvsc_error::refused},
       {"the receive buffer answered with another message", edited(102, 0, 2),
-       error::bad_device_reply},
-      {"no section", edited(102, 2, 0), error::bad_device_reply},
-      {"two sections", edited(102, 2, 2), error::bad_device_reply},
-      {"a section not at the start", edited(102, 3, 8), error::bad_device_reply},
-      {"parts too small for a frame", edited(102, 4, 1557), error::bad_device_reply},
-      {"no parts", edited(102, 5, 0), error::bad_device_reply},
-      {"more parts than fit", edited(102, 5, 37), error::bad_device_reply},
-      {"parts whose size overflows", edited(102, 5, 0x80000000), error::bad_device_reply},
-      {"INITIALIZE refused", status(2), error::device_refused},
-      {"not Ethernet", edited(0x80000002, 7, 1), error::bad_device_reply},
-      {"another RNDIS", edited(0x80000002, 4, 2), error::bad_device_reply},
-      {"transfers too short", edited(0x80000002, 9, 1573), error::bad_device_reply},
-      {"the address refused", status(0x01010101), error::device_refused},
+       netvsc_error::bad_reply},
+      {"no section", edited(102, 2, 0), netvsc_error::bad_reply},
+      {"two sections", edited(102, 2, 2), netvsc_error::bad_reply},
+      {"a section not at the start", edited(102, 3, 8), netvsc_error::bad_reply},
+      {"parts too small for a frame", edited(102, 4, 1557), netvsc_error::bad_reply},
+      {"no parts", edited(102, 5, 0), netvsc_error::bad_reply},
+      {"more parts than fit", edited(102, 5, 37), netvsc_error::bad_reply},
+      {"parts whose size overflows", edited(102, 5, 0x80000000), netvsc_error::bad_reply},
+      {"INITIALIZE refused", status(2), netvsc_error::refused},
+      {"not Ethernet", edited(0x80000002, 7, 1), netvsc_error::bad_reply},
+      {"another RNDIS", edited(0x80000002, 4, 2), netvsc_error::bad_reply},
+      {"transfers too short", edited(0x80000002, 9, 1573), netvsc_error::bad_reply},
+      {"a reserved word not 0", edited(0x80000002, 12, 1), netvsc_error::bad_reply},
+      {"the address refused", status(0x01010101), netvsc_error::refused},
       {"a multicast address", [](model::netvsp& port) { port.mac[0] = 1; },
-       error::bad_device_reply},
-      {"no address", [](model::netvsp& port) { port.mac = {}; }, error::bad_device_reply},
+       netvsc_error::bad_reply},
+      {"no address", [](model::netvsp& port) { port.mac = {}; }, netvsc_error::bad_reply},
       {"an MTU under Ethernet's", [](model::netvsp& port) { port.max_frame = 1499; },
-       error::bad_device_reply},
+       netvsc_error::bad_reply},
       {"a value of the wrong size",
        [](model::netvsp& port) {
          port.edit = [](words& answer) {
@@ -168,10 +170,10 @@ TEST_CASE("a refusal or an impossible answer ends the start, and stop returns th
              answer[4] = 5;
          };
        },
-       error::bad_device_reply},
-      {"the filter refused", status(0x0001010e), error::device_refused},
+       netvsc_error::bad_reply},
+      {"the filter refused", status(0x0001010e), netvsc_error::refused},
       {"what the guest sends dropped", [](model::netvsp& port) { port.send_status = 2; },
-       error::device_refused},
+       netvsc_error::refused},
   };
   for (const refusal& each : refusals) {
     netvsc_fixture<> f;
@@ -247,6 +249,45 @@ TEST_CASE("a start canceled at any moment leaves a device that stops and starts 
     f.pass(time::milliseconds(1));
     CHECK_EQ(f.memory.out, 0);
     f.port.mute_rndis = {};
+    CHECK_EQ(f.start(), ok);
+  }
+}
+
+TEST_CASE("memory whose sharing is refused or canceled is the bus's to release, not returned") {
+  // The rings are shared first, then the channel opened, then the receive buffer shared.
+  struct moment {
+    bool cancel;
+    int after_us; // from the start; the host takes 10 for each answer
+    std::size_t shares;
+    const char* outcome;
+  };
+  const std::string refused = said(error::share_refused);
+  for (const moment& each :
+       {moment{true, 5, 1, "canceled"}, moment{true, 25, 2, "canceled"},
+        moment{false, 0, 1, refused.c_str()}, moment{false, 15, 2, refused.c_str()}}) {
+    netvsc_fixture<> f;
+    (void)f.offered(hyperv::network_class);
+    io::cancel_source source;
+    const auto act = [&] {
+      if (each.cancel)
+        source.request_cancel();
+      else
+        f.host.refuse_gpadls = 1;
+    };
+    if (each.after_us == 0)
+      act();
+    else
+      f.loop.after(time::microseconds(each.after_us), act);
+    CHECK_EQ(f.start({}, source.token()), std::string(each.outcome));
+    CHECK_EQ(f.host.count(hyperv::channel_message_type::gpadl_header), each.shares);
+    CHECK_EQ(f.stop(), ok);
+    const bool opened = each.shares == 2;
+    CHECK_EQ(!f.back.rings.empty(), opened);
+    CHECK_EQ(!f.back.work.empty(), opened);
+    CHECK(f.back.receive_buffer.empty());
+    f.pass(time::milliseconds(1));
+    CHECK_EQ(f.memory.out, opened ? 2 : 0);
+    f.host.refuse_gpadls = 0;
     CHECK_EQ(f.start(), ok);
   }
 }

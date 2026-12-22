@@ -4,8 +4,13 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
+#include <vtr/hyperv/error.hpp>
+#include <vtr/hyperv/netvsc_error.hpp>
 #include <vtr/hyperv/netvsc_message.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -156,6 +161,28 @@ TEST_CASE("information must lie in what was copied of the message") {
   CHECK(!packet(long_message, 1000));
 }
 
+TEST_CASE("each of the adapter's errors has its errc and a text of its own") {
+  const std::pair<netvsc_error, vtr::errc> all[] = {
+      {netvsc_error::no_version, vtr::errc::unsupported},
+      {netvsc_error::refused, vtr::errc::io_failure},
+      {netvsc_error::bad_reply, vtr::errc::protocol_violation},
+      {netvsc_error::halted, vtr::errc::io_failure},
+  };
+  std::set<std::string> texts = {describe(netvsc_error{}), describe(netvsc_error{5})};
+  CHECK_EQ(texts.size(), 1u); // both unknown
+  for (const auto& [code, expected] : all) {
+    CHECK_EQ(to_errc(code), expected);
+    CHECK(texts.insert(netvsc_errors.describe(static_cast<std::uint16_t>(code))).second);
+    try {
+      vtr::raise<vtr::io_failure>(code);
+    } catch (const vtr::failure& failure) {
+      CHECK(failure.is(code));
+      CHECK(!failure.is(static_cast<error>(code))); // the bus's domain is another
+      CHECK_EQ(std::string(failure.what()), std::string(describe(code)));
+    }
+  }
+}
+
 TEST_CASE("control messages are parsed from their exact bytes") {
   const words started = {0x80000002, 52, 3, 0, 1, 0, 1, 0, 8, 0x4000, 3, 0, 0};
   const auto init = control(started, 52);
@@ -164,16 +191,14 @@ TEST_CASE("control messages are parsed from their exact bytes") {
   CHECK_EQ(init->max_transfer, 0x4000u);
   CHECK(!control(started, 51));
   CHECK(init->conforms);
-  for (const std::size_t field : {4u, 5u, 7u, 8u}) {
+  for (const std::size_t field : {4u, 5u, 7u, 8u, 11u, 12u}) {
     words odd = started;
     odd[field] = field == 8 ? 0 : odd[field] + 1;
     CHECK(!control(odd, 52)->conforms);
   }
-  for (const std::size_t ignored : {6u, 11u, 12u}) { // the flags, and what is reserved
-    words odd = started;
-    odd[ignored] = 0x10;
-    CHECK(control(odd, 52)->conforms);
-  }
+  words flags = started;
+  flags[6] = 0x10;
+  CHECK(control(flags, 52)->conforms);
 
   const words answer = {0x80000004, 28, 4, 0, 4, 16, 1500};
   const exact answer_copy(answer); // which `value` refers to

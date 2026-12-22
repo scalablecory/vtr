@@ -17,6 +17,8 @@
 
 namespace model {
 
+inline std::string said(hv::netvsc_error code) { return hv::describe(code); }
+
 // What a test may choose of the driver's side.
 struct netvsc_options {
   std::size_t ring_pages = 8, out_pages = 4, receive_pages = 16;

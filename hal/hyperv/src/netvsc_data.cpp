@@ -90,7 +90,7 @@ io::outcome<void> netvsc::try_transmit(lease frame) {
     fail(error::channel_ended);
   if (failed_) {
     frame.reset();
-    raise<io_failure>(*failed_);
+    failed_->raise();
   }
   const std::span<const std::byte> bytes = frame.bytes();
   if (!io::frame_fits(mtu_, bytes)) {
@@ -129,7 +129,7 @@ io::outcome<void> netvsc::try_transmit(lease frame) {
   slot.busy = true;
   ++sending_;
   if (outcome == sent::failed)
-    raise<io_failure>(*failed_);
+    failed_->raise();
   return {};
 }
 
@@ -185,7 +185,13 @@ void netvsc::ask_for_room() noexcept {
     again_ = true;
 }
 
-void netvsc::fail(error why) noexcept {
+void netvsc::ending::raise() const {
+  if (channel)
+    vtr::raise<io_failure>(*channel);
+  vtr::raise<io_failure>(netvsc_error::halted);
+}
+
+void netvsc::end(ending why) noexcept {
   if (!failed_)
     failed_ = why;
   link_up_ = false;
@@ -392,7 +398,7 @@ void netvsc::on_control(std::uint32_t offset, std::uint32_t bytes) noexcept {
     keepalive_due_ = true;
     return;
   case rndis_type::halt:
-    return fail(error::device_halted);
+    return end({.channel = std::nullopt});
   default:
     break;
   }
@@ -534,7 +540,7 @@ void netvsc::receive_awaiter::await_suspend(std::coroutine_handle<> handle) noex
 io::completion<std::size_t> netvsc::receive_awaiter::await_resume() {
   if (failed_) {
     result_.buffer.reset();
-    raise<io_failure>(*failed_);
+    failed_->raise();
   }
   return io::packet_received(std::move(result_));
 }

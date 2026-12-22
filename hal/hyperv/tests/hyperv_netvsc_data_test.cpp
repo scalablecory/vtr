@@ -197,8 +197,8 @@ TEST_CASE("a host that halts the device ends it") {
   running<> f;
   f.port.say_rndis({3, 12, 0});
   frame_bytes got;
-  CHECK_EQ(f.receive(got), said(error::device_halted));
-  CHECK_EQ(f.send(60), said(error::device_halted));
+  CHECK_EQ(f.receive(got), said(hyperv::netvsc_error::halted));
+  CHECK_EQ(f.send(60), said(hyperv::netvsc_error::halted));
   CHECK_EQ(f.stop(), ok);
   CHECK_EQ(f.start(), ok);
 }
