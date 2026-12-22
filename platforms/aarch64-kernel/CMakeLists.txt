@@ -63,6 +63,14 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     vtr_qemu_test(NAME kernel_paging_${m}_qemu IMAGE kernel_paging_demo TIMEOUT 60
       ARGS ${${m}} EXPECT "paging demo ok")
   endforeach()
+  # The general heap under churn, and the page tables after it. Not on raspi4b, where QEMU has
+  # no entropy source: the heap's keys are drawn from one or it panics.
+  vtr_kernel_image(NAME kernel_gheap_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/gheap_demo.cpp DEPS aarch64-kernel gheap)
+  foreach(m IN ITEMS raspi3b virt zcu102)
+    vtr_qemu_test(NAME kernel_gheap_${m}_qemu IMAGE kernel_gheap_demo TIMEOUT 60
+      ARGS ${${m}} EXPECT "gheap demo ok")
+  endforeach()
 
   # Every core (decision 0037): by the spin table on raspi3b and raspi4b (entered at EL2),
   # by PSCI on virt (HVC) and xlnx-zcu102 (SMC). The shared SMP demo (each core's executor,

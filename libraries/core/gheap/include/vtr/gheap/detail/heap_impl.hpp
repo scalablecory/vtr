@@ -200,7 +200,7 @@ void* heap<Store>::reallocate(void* block, std::size_t bytes, std::size_t align)
         reinterpret_cast<std::uintptr_t>(block) % alloc::resolve_alignment(bytes, align) == 0)
       return block;
   } else if (classes::serves(bytes, align) &&
-             classes::class_of(bytes, align) == run_of(block).size_class) {
+             classes::class_of(bytes, align) == run_of(*store_, block).size_class) {
     return block;
   }
   void* const moved = allocate(bytes, align);
@@ -214,10 +214,10 @@ void* heap<Store>::reallocate(void* block, std::size_t bytes, std::size_t align)
 // ---- free
 
 template <class Store>
-auto heap<Store>::run_of(const void* block) const noexcept -> slot& {
+auto heap<Store>::run_of(const Store& store, const void* block) noexcept -> slot& {
   segment_type* const in = segment_type::of(block);
   if constexpr (hardening::checks)
-    if (!store_->owns_segment(in)) [[unlikely]]
+    if (!store.owns_segment(in)) [[unlikely]]
       vtr::panic("gheap: not a block of this heap");
   const std::size_t first = in->first_page[in->page_index(block)];
   slot& run = in->slots[first];
@@ -233,7 +233,7 @@ auto heap<Store>::run_of(const void* block) const noexcept -> slot& {
 }
 
 template <class Store>
-void heap<Store>::check_live(const slot& run, const void* block) const noexcept {
+void heap<Store>::check_live(const slot& run, const void* block) noexcept {
   const void* next = nullptr;
   if (!run.page.looks_free(block, next)) [[likely]]
     return;
@@ -245,14 +245,38 @@ void heap<Store>::check_live(const slot& run, const void* block) const noexcept 
 }
 
 template <class Store>
-void heap<Store>::check_class(const void* block, std::size_t cls) const noexcept {
-  if (segment_type::of(block) == block || run_of(block).size_class != cls) [[unlikely]]
+void heap<Store>::check_class(const Store& store, const void* block, std::size_t cls) noexcept {
+  if (segment_type::of(block) == block || run_of(store, block).size_class != cls) [[unlikely]]
     vtr::panic("gheap: freed with another size than allocated");
 }
 
 template <class Store>
+void heap<Store>::deallocate_unowned(Store& store, void* block) noexcept
+  requires sync::is_concurrent
+{
+  if (segment_type::of(block) == block)
+    return store.deallocate_large(block);
+  slot& run = run_of(store, block);
+  if constexpr (hardening::checks)
+    check_live(run, block);
+  free_link* const alone = run.page.link_remote(block, nullptr);
+  run.page.push_remote(alone, alone);
+}
+template <class Store>
+void heap<Store>::deallocate_unowned(Store& store, void* block, std::size_t bytes,
+                                     std::size_t align) noexcept
+  requires sync::is_concurrent
+{
+  if (!classes::serves(bytes, align))
+    return store.deallocate_large(block);
+  if constexpr (hardening::checks)
+    check_class(store, block, classes::class_of(bytes, align));
+  deallocate_unowned(store, block);
+}
+
+template <class Store>
 void heap<Store>::free_block(void* block) noexcept {
-  slot& run = run_of(block);
+  slot& run = run_of(*store_, block);
   if constexpr (hardening::checks)
     check_live(run, block);
   if constexpr (concurrent)
@@ -385,10 +409,10 @@ heap<Store>::~heap() {
 // ---- inspection
 
 template <class Store>
-std::size_t heap<Store>::usable_size(const void* block) const noexcept {
+std::size_t heap<Store>::usable_size(const Store& store, const void* block) noexcept {
   if (segment_type::of(block) == block)
-    return store_->large_bytes(block);
-  return run_of(block).page.block_bytes();
+    return store.large_bytes(block);
+  return run_of(store, block).page.block_bytes();
 }
 
 template <class Store>

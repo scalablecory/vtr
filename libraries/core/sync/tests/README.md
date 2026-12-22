@@ -15,7 +15,7 @@ barging receiver, and queued senders failing on cancel and close.
 
 `tests/rings_test.cpp`, run as three shards (`sync_rings_test_1` to `_3`).
 
-- The real ring and wake-flag code under the model checker in `tests/model.hpp`, every
+- The real ring and wake-flag code under the model checker (`vtr/sync/testing/model.hpp`), every
   schedule with up to 3 preemptions: spsc three values into two cells, 1450 schedules;
   mpsc two producers racing for two cells, 29776; the wake flag with two producers and a
   consumer going to sleep, 85150, and under TSO with one producer, 1196. Each checks

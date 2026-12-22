@@ -6,7 +6,8 @@
 - Phase: 13i
 - Governs: `ARCHITECTURE.md`, `CLAUDE.md`, `plan/rules.md`, `.claude/rules/`,
   `libraries/core/allocators/`, `libraries/core/gheap/`, `hal/linux/allocators-hosted/`,
-  `libraries/io/simulation/`; and, once it exists, hal/linux/malloc-shim/
+  `libraries/io/simulation/`, `platforms/uefi-common/demo/`; and, once it exists,
+  hal/linux/malloc-shim/
 
 ## Context
 
@@ -151,6 +152,45 @@ Three records written after or beside that research bind the design:
 - **15. The API** is the family's `allocator` concept plus `deallocate(p)`,
   `usable_size(p)`, `reallocate`, `collect()` and `stats()`. The standard and `pmr`
   adapters and `create<T>` work over it unchanged.
+- **16. A heap is abandoned and adopted whole** (refines item 9). At a thread's exit its
+  heap object goes on a list, and the next thread that needs a heap takes it with its
+  segments, pages and remote lists. A segment's owner therefore never changes, so the
+  field needs no atomic and a free under way during a handover needs to know nothing of
+  it. mimalloc's way, adopting single segments, spreads a dead thread's memory over the
+  living ones sooner, at the price of an owner that changes under a concurrent free.
+  - Heap objects are never freed. Their number is bounded by the threads at a time, and
+    one more for each of them in `collect()`, not by the threads there ever were.
+  - The list is under a spin lock and first in, first out. It is touched at a thread's
+    start and exit and once a `collect()`, so a lock-free stack, with its reuse problem,
+    buys nothing; and in turn is how repeated `collect()` calls reach every heap on it.
+  - A thread whose exit hook has run, or for whose heap there is no memory, borrows a
+    listed heap for an allocation, and frees straight to the page's remote list with no
+    heap at all: a free never fails.
+- **17. What `hardened` writes and finds** (refines item 4). A free block holds its
+  encoded link and, after it, a mark made from the page's key and the block's address;
+  the mark goes when the block is handed out. So a free of a marked block whose link
+  leads into its own segment is a double free, and a block handed out without its mark
+  was written to since its free. That mark is item 4's canary. There is none after a live
+  block: an overflow into a live neighbour is not found, since a trailer would push every
+  power-of-two request into the next class. The keys come from SplitMix64 over the seed
+  and the heap's address; they find mistakes and are no cipher. `hardened` also records
+  every segment in the map, which is what refuses a foreign pointer before its header is
+  read; `no_hardening` records only large blocks.
+- **18. Large blocks have no header.** Only a large block starts a segment, so a free tells
+  it by its address, and the map holds its size and alignment. They belong to the store,
+  not to a heap: any thread frees one directly. The map is open addressing, read without
+  a lock and written under the store's. It doubles at half full and keeps its old tables
+  until the store goes, since a reader may be in one: together they are no larger than
+  the current one.
+- **19. The bounds of work.** A chain is at most 32 blocks or a page's worth of bytes. A
+  slow path looks at 8 full pages for blocks others freed, in turn, before it takes a new
+  page: with every full page looked at in vain moving to the end, all are looked at before
+  their number has grown by about an eighth. The cache holds 16 runs and 64 MiB, for one
+  second where the policy has a clock.
+- **20. What heaps share is under one spin lock**, held across the provider's calls, since a
+  provider has none (item 13). A sync policy may have a `relax()`, called while waiting:
+  a hosted one yields the CPU, because the holder may be a thread that is not running.
+  With `alloc::local` there is no lock.
 
 ## Consequences
 

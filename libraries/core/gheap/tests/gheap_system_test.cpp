@@ -1,0 +1,266 @@
+// The heap a program shares: a heap for each thread, given up at its exit and taken over, what
+// a thread that is exiting may still do, the refusals, and the family's adapters over it. Each
+// case has a system of its own, since nothing gives one back. TSan checks the threaded cases
+// (linux-tsan).
+#include "heap_fixture.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <memory_resource>
+#include <string>
+#include <thread>
+#include <vector>
+#include <vtr/allocators/std_adapter.hpp>
+#include <vtr/gheap/system_heap.hpp>
+#include <vtr/testing/panics.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace gheap_test;
+
+namespace {
+
+constexpr std::size_t mib = std::size_t{1} << 20;
+
+template <int Case>
+struct test_system {
+  using provider = recording_provider;
+  using policy = gheap::heap_policy<alloc::concurrent, gheap::hardened>;
+  // Never destroyed, as its heap never is.
+  static provider& memory() noexcept {
+    static provider* const one = new provider;
+    return *one;
+  }
+  static policy::hardening::seed keys() noexcept { return test_seed<policy>(); }
+};
+template <int Case>
+using shared_heap = gheap::system_heap<test_system<Case>>;
+
+} // namespace
+
+TEST_CASE("gheap system: nothing is taken from the system before the first allocation") {
+  using heap = shared_heap<0>;
+  CHECK(!heap::collect());
+  CHECK_EQ(heap::stats().heaps, 0u);
+  CHECK_EQ(heap::stats().store.held, 0u);
+  heap::deallocate(heap::allocate(100));
+  CHECK_EQ(heap::stats().heaps, 1u);
+}
+
+TEST_CASE("gheap system: a dead thread's heap is taken over, with its blocks and frees") {
+  using heap = shared_heap<1>;
+  std::vector<void*> blocks(100);
+  heap::deallocate(nullptr); // this thread's own heap, so that it takes over none
+  for (int round = 0; round < 50; ++round) {
+    std::thread([&] {
+      for (void*& block : blocks) {
+        if (block != nullptr)
+          REQUIRE(*static_cast<int*>(block) == round - 1);
+        heap::deallocate(block);
+        block = heap::allocate(3000);
+        std::memcpy(block, &round, sizeof round);
+      }
+    }).join();
+    CHECK_EQ(heap::stats().store.segments, 1u); // each round's thread frees into its own heap
+  }
+  CHECK_EQ(heap::stats().heaps, 2u);
+  for (void* block : blocks) // to a heap no thread has
+    heap::deallocate(block);
+  for (int i = 0; i < 4 && heap::stats().store.segments != 0; ++i)
+    heap::collect(); // this thread's chain, then the other heap's pages
+  CHECK_EQ(heap::stats().store.segments, 0u);
+}
+
+TEST_CASE("gheap system: heaps are bounded by the threads at a time, not all there were") {
+  using heap = shared_heap<2>;
+  constexpr int threads = 4;
+  std::vector<std::atomic<std::uint64_t*>> slots(32);
+  std::atomic<int> bad{0};
+  for (int round = 0; round < 60; ++round) {
+    std::vector<std::thread> running;
+    for (int i = 0; i < threads; ++i)
+      running.emplace_back([&, i] {
+        for (std::uint64_t step = 0; step < 300; ++step) {
+          auto* const block = static_cast<std::uint64_t*>(heap::allocate<256>());
+          block[0] = step;
+          block[31] = step;
+          std::uint64_t* const old =
+              slots[(step * 7 + static_cast<unsigned>(i)) % slots.size()].exchange(block);
+          if (old != nullptr) {
+            bad += old[0] != old[31];
+            heap::deallocate<256>(old);
+          }
+        }
+        heap::collect();
+      });
+    for (std::thread& one : running)
+      one.join();
+  }
+  CHECK_EQ(bad.load(), 0);
+  // A thread has its own, and in collect() one more that no other can take over meanwhile.
+  CHECK(heap::stats().heaps <= std::size_t{2 * threads});
+  for (auto& slot : slots)
+    heap::deallocate(slot.load());
+}
+
+TEST_CASE("gheap system: a thread that is exiting still allocates, reallocates and frees") {
+  using heap = shared_heap<3>;
+  static std::atomic<int> failures{0}, runs{0};
+  struct late {
+    void* kept = nullptr;
+    ~late() { // after the heap's own exit hook, which was registered later
+      ++runs;
+      char* block = static_cast<char*>(heap::allocate(100));
+      failures += block == nullptr;
+      std::strcpy(block, "still here");
+      block = static_cast<char*>(heap::reallocate(block, 5000));
+      failures += block == nullptr || std::strcmp(block, "still here") != 0;
+      failures += heap::usable_size(block) < 5000;
+      heap::deallocate(block);
+      heap::deallocate(heap::allocate<64>());
+      heap::deallocate(kept, 200, 0);
+      heap::deallocate(heap::allocate(3 * mib));
+    }
+  };
+  for (int i = 0; i < 3; ++i)
+    std::thread([] {
+      static thread_local late one;
+      one.kept = nullptr; // constructs it first, so it goes last
+      one.kept = heap::allocate(200);
+    }).join();
+  CHECK_EQ(runs.load(), 3);
+  CHECK_EQ(failures.load(), 0);
+  CHECK_EQ(heap::stats().heaps, 1u);
+  CHECK_EQ(heap::stats().store.large_blocks, 0u);
+  for (int i = 0; i < 4; ++i)
+    heap::collect();
+  CHECK_EQ(heap::stats().store.segments, 0u); // nothing was lost on the way
+}
+
+TEST_CASE("gheap system: what a thread has freed goes back to its owner at the exit, or after") {
+  using heap = shared_heap<6>;
+  struct late {
+    void** moved = nullptr;
+    ~late() { // on a heap borrowed for the call, since this thread's is gone
+      if (moved != nullptr)
+        *moved = heap::reallocate(*moved, 5000); // frees the old block
+    }
+  };
+  for (const bool after : {false, true}) {
+    void* mine = heap::allocate(3000);
+    void* const other = heap::allocate(100);
+    std::thread([&] {
+      static thread_local late one;
+      one.moved = after ? &mine : nullptr;
+      heap::deallocate(heap::allocate(16)); // a heap, whose exit hook runs before `one` goes
+      if (!after) {
+        heap::deallocate(mine); // waits in this thread's hand until it exits
+        mine = nullptr;
+      }
+    }).join();
+    CHECK(heap::collect()); // the block is there to be taken back at the first look
+    heap::deallocate(mine);
+    heap::deallocate(other);
+    for (int i = 0; i < 6; ++i)
+      heap::collect();
+    CHECK_EQ(heap::stats().store.segments, 0u);
+  }
+}
+
+TEST_CASE("gheap system: collect looks after every heap without a thread in turn") {
+  using heap = shared_heap<7>;
+  constexpr int threads = 3;
+  std::vector<void*> blocks(threads);
+  std::atomic<int> ready{0};
+  std::vector<std::thread> running;
+  for (void*& block : blocks)
+    running.emplace_back([&] {
+      block = heap::allocate(3000);
+      ++ready;
+      while (ready.load() != threads) // so that none takes over another's heap
+        std::this_thread::yield();
+    });
+  for (std::thread& one : running)
+    one.join();
+  CHECK_EQ(heap::stats().heaps, 3u);
+  for (void* block : blocks) {
+    heap::deallocate(block);
+    heap::deallocate(heap::allocate(100000)); // the slow path hands the block over
+  }
+  for (int i = 0; i < 4 * threads; ++i) // two looks at each, and one at this thread's own
+    heap::collect();
+  CHECK_EQ(heap::stats().store.segments, 0u);
+}
+
+TEST_CASE("gheap system: with no memory for a thread's heap it gets null, and its frees count") {
+  using heap = shared_heap<4>;
+  void* const small = heap::allocate(100);
+  void* const large = heap::allocate(3 * mib);
+  auto& provider = test_system<4>::memory();
+  provider.fail_after = 0;
+  std::thread([&] {
+    CHECK(heap::allocate(100) == nullptr);
+    CHECK(heap::reallocate(small, 1000) == nullptr);
+    CHECK_EQ(heap::usable_size(small), 128u);
+    heap::deallocate(small);
+    heap::deallocate(large, 3 * mib, 0);
+    heap::deallocate(nullptr);
+  }).join();
+  CHECK_EQ(heap::stats().heaps, 1u);
+  CHECK_EQ(heap::stats().store.large_blocks, 0u);
+  provider.fail_after = SIZE_MAX;
+  for (int i = 0; i < 4; ++i)
+    heap::collect();
+  CHECK_EQ(heap::stats().store.segments, 0u);
+}
+
+TEST_CASE("gheap system: misuse without a heap panics as with one") {
+  using store_type = gheap::segment_store<recording_provider, test_system<8>::policy>;
+  using heap_type = gheap::heap<store_type>;
+  using testing::panics;
+  one_heap<test_system<8>::policy> one;
+  void* const block = one.heap.allocate(100);
+  void* const freed = one.heap.allocate(100);
+  one.heap.deallocate(freed);
+  int elsewhere = 0;
+  CHECK(panics([&] { heap_type::deallocate_unowned(one.store, freed); }));
+  CHECK(panics([&] { heap_type::deallocate_unowned(one.store, &elsewhere); }));
+  CHECK(panics([&] { heap_type::deallocate_unowned(one.store, block, 1000, 0); }));
+  heap_type::deallocate_unowned(one.store, block, 100, 0);
+}
+
+TEST_CASE("gheap system: create, a standard container and a pmr one work over it") {
+  using heap = shared_heap<5>;
+  static_assert(alloc::allocator<heap>);
+  static_assert(alloc::has_static_allocate<heap, 64, 8>);
+  static_assert(std::is_empty_v<heap>);
+  heap all;
+  struct pair {
+    std::uint64_t first, second;
+  };
+  pair* const made = alloc::create<pair>(all, 3u, 4u);
+  REQUIRE(made != nullptr);
+  CHECK_EQ(made->second, 4u);
+  alloc::destroy(all, made);
+
+  {
+    std::vector<int, alloc::std_allocator<int, heap>> numbers;
+    for (int i = 0; i < 100000; ++i) // through every class and into large blocks
+      numbers.push_back(i);
+    CHECK_EQ(numbers[99999], 99999);
+  }
+  {
+    alloc::memory_resource_adapter<heap> resource;
+    std::pmr::map<int, std::pmr::string> names(&resource);
+    for (int i = 0; i < 1000; ++i)
+      names.emplace(i, std::string(static_cast<std::size_t>(i), 'x'));
+    CHECK_EQ(names.at(700).size(), 700u);
+    CHECK(heap::stats().store.segments >= 1);
+  }
+  for (int i = 0; i < 4; ++i)
+    heap::collect();
+  CHECK_EQ(heap::stats().store.segments, 0u);
+  CHECK_EQ(heap::stats().store.large_blocks, 0u);
+}

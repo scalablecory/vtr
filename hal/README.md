@@ -18,7 +18,7 @@ only here.
 
 | Backend | Components | Kind |
 |---|---|---|
-| `linux/` | `uring` (io_uring sockets, TAP), `random-linux` (getrandom), `allocators-hosted` (mmap), `topology-linux` (sysfs), `throw-trace-linux` (throw-trace's capture by interposition, dlsym; a program's appended name table, mmap), `log-linux` (the log console on stderr, isatty, NO_COLOR) | hosted |
+| `linux/` | `uring` (io_uring sockets, TAP), `random-linux` (getrandom), `allocators-hosted` (mmap), `topology-linux` (sysfs), `throw-trace-linux` (throw-trace's capture by interposition, dlsym; a program's appended name table, mmap), `log-linux` (the log console on stderr, isatty, NO_COLOR), `gheap-linux` (the general heap of a process) | hosted |
 | `barrier/` | CPU-device ordering for DMA rings: `dma_wmb`, `dma_rmb`, `dma_mb` (outer-shareable DMBs on AArch64), the one idiom every ring driver uses (decision 0095) | driver |
 | `virtio/` | the virtio driver: PCI transport, feature negotiation, net, blk | driver |
 | `nvme/` | NVMe: one namespace over a polled I/O queue pair, the PCI register window | driver |
@@ -78,7 +78,7 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | TI DAC8830 DAC, TMP117 temperature sensor | `hal/ti` | `dac8830.hpp`, `tmp117.hpp` |
 | ScioSense AS6500 time-to-digital converter | `hal/sciosense` | `as6500.hpp` |
 | Skyworks Si534x clock generator | `hal/skyworks` | `si534x.hpp` |
-| Linux io_uring sockets and TAP; `getrandom`; `mmap`; sysfs topology; the C++ runtime's throw by `dlsym`; the log console on stderr | `hal/linux/uring`; `random-linux`; `allocators-hosted`; `topology-linux`; `throw-trace-linux`; `log-linux` | |
+| Linux io_uring sockets and TAP; `getrandom`; `mmap`; sysfs topology; the C++ runtime's throw by `dlsym`; the log console on stderr; the general heap over `mmap` | `hal/linux/uring`; `random-linux`; `allocators-hosted`; `topology-linux`; `throw-trace-linux`; `log-linux`; `gheap-linux` | |
 
 ### Which SPI and I2C abstraction a driver uses
 

@@ -100,7 +100,7 @@ public:
     if (!classes::serves(bytes, align)) [[unlikely]]
       return store_->deallocate_large(block);
     if constexpr (hardening::checks)
-      check_class(block, classes::class_of(bytes, align));
+      check_class(*store_, block, classes::class_of(bytes, align));
     free_block(block);
   }
   template <std::size_t Size, std::size_t Align = alloc::natural>
@@ -109,7 +109,17 @@ public:
   }
 
   // The bytes of `block` the caller may use: at least what it asked for. Any thread.
-  [[nodiscard]] std::size_t usable_size(const void* block) const noexcept;
+  [[nodiscard]] std::size_t usable_size(const void* block) const noexcept {
+    return usable_size(*store_, block);
+  }
+
+  // For a thread that has no heap: a free of `store`'s block (not null), and its size.
+  static void deallocate_unowned(Store& store, void* block) noexcept
+    requires sync::is_concurrent;
+  static void deallocate_unowned(Store& store, void* block, std::size_t bytes,
+                                 std::size_t align) noexcept
+    requires sync::is_concurrent;
+  [[nodiscard]] static std::size_t usable_size(const Store& store, const void* block) noexcept;
 
   // A block of `bytes` with the first of `block`'s bytes in it, as many as fit: `block` itself
   // when its size still suits, else a new one, `block` freed. nullptr when there is no memory:
@@ -125,6 +135,8 @@ public:
   bool collect(std::size_t segments = 2) noexcept;
   // The same for every segment, and the pages kept for the next allocation too.
   void collect_all() noexcept;
+  // Only hands over the pending remote frees, for an owner about to stop for long.
+  void flush() noexcept;
 
   [[nodiscard]] heap_stats stats() const noexcept;
   // The first thing found wrong with the heap's lists and counts, or nullptr. Walks all of
@@ -169,16 +181,15 @@ private:
 
   // Both for a block that is not large.
   void free_block(void* block) noexcept;
-  void check_class(const void* block, std::size_t cls) const noexcept;
+  static void check_class(const Store& store, const void* block, std::size_t cls) noexcept;
   // The run a block is in. The hardened policy panics when there is none, or when the address
   // is not a block's first.
-  slot& run_of(const void* block) const noexcept;
-  void check_live(const slot& run, const void* block) const noexcept;
+  static slot& run_of(const Store& store, const void* block) noexcept;
+  static void check_live(const slot& run, const void* block) noexcept;
   [[gnu::noinline]] void free_remote(slot& run, void* block) noexcept;
   // After a free by the owner to a run that was full or is empty now.
   [[gnu::noinline]] void after_free(slot& run) noexcept;
 
-  void flush() noexcept; // hands the pending chain over
   slot* take_run(std::size_t cls) noexcept;
   segment_type* with_room(std::size_t pages) const noexcept;
   segment_type* add_segment() noexcept;

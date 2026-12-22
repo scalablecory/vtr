@@ -169,7 +169,21 @@ store_stats segment_store<Provider, Policy>::stats() const noexcept {
   store_stats now = stats_;
   now.held = held_.load(std::memory_order_relaxed);
   now.returned = returned_.load(std::memory_order_relaxed);
+  now.overhead += map_.table_bytes(*provider_);
   return now;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+std::byte* segment_store<Provider, Policy>::allocate_permanent(std::size_t bytes) noexcept {
+  const guard hold(lock_);
+  const std::size_t page = provider_->page_size();
+  const auto got = provider_->allocate(round_to(bytes, page), page);
+  if (!got) {
+    ++stats_.refusals;
+    return nullptr;
+  }
+  stats_.overhead += got->size();
+  return got->data();
 }
 
 } // namespace vtr::gheap

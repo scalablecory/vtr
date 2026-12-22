@@ -14,10 +14,19 @@ wakeup, one doorbell per sleep). The header states each linearization point, mem
 ordering and progress guarantee; the atomics are a policy so the model checker can run
 the real code.
 
+For tests of any such algorithm, `vtr/sync/testing/model.hpp`: the model checker, which runs
+a small scenario once for each order its threads' atomic operations can take (hosted).
+
 Example: `examples/sync_example.cpp` (a producer and a consumer over a bounded channel).
 
 Untrusted input: none
 Footprint gate: `sync_footprint`
+
+## Files
+- `include/vtr/sync/sync.hpp`: the single-core primitives.
+- `include/vtr/sync/rings.hpp`: the cross-core rings and the wake flag.
+- `include/vtr/sync/testing/model.hpp`: the model checker's atomics, and what it covers.
+- `include/vtr/sync/testing/model_scheduler.hpp`: its search over schedules, on fibers.
 
 ## Targets and profiles
 Header-only, portable; depends only on `executor`. Freestanding-clean.
@@ -83,8 +92,10 @@ Header-only; unused primitives cost nothing.
   a channel pipeline with timers, mutex exclusion across suspensions, cancellation of
   each wait, handoff against barging senders and receivers, close.
 - `sync_rings_test` (three shards): the real ring and wake-flag code under the model
-  checker in `tests/model.hpp` (every schedule with up to 3 preemptions, and the wake
-  flag under TSO), then real threads, and under TSan on linux-tsan.
+  checker (every schedule with up to 3 preemptions, and the wake flag under TSO), then
+  real threads, and under TSan on linux-tsan.
+- `sync_model_test` (6 cases): the checker itself finds a lost update and a deadlock, its
+  search ends when threads wait in a loop, and it refuses a scenario it cannot replay.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

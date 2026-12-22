@@ -1,0 +1,69 @@
+# gheap-linux
+
+Status: experimental (0.1.0). Decision 0205. Linux only.
+
+Names: target `vtr::gheap-linux`, include `<vtr/gheap/linux.hpp>`, namespace `vtr::gheap`: a
+backend of `gheap`.
+
+The general heap of a Linux process: `gheap`'s `system_heap` over the providers of
+`allocators-hosted`, with keys from `getrandom`. It replaces neither `malloc` nor the pools:
+a program names it where it wants it, and one that does not links nothing of it.
+
+- `general_heap`: a heap a thread, over mappings the kernel is asked to back with
+  transparent huge pages; hardened;
+- `hugetlb_heap`: the same from the kernel's reserved huge pages first, falling back;
+- memory given back waits a second for its next use, then goes to the kernel at a
+  `collect()` or a slow path;
+- `linux_heap_system<Provider>`: what both are made of, to derive from for other
+  `store_options`.
+
+```cpp
+using heap = vtr::gheap::general_heap;
+void* block = heap::allocate(5000);
+heap::deallocate(block);   // on any thread, the size optional
+heap::collect();           // at a thread's idle point
+```
+
+Example: `examples/gheap_linux_example.cpp`.
+
+Untrusted input: none
+Footprint gate: `gheap-linux_footprint`
+
+## Ownership, cancellation, allocation
+
+As `gheap`: a block belongs to whoever has it, a null pointer says there was no memory, and
+misuse panics. A thread's heap goes to the next thread that needs one when it exits; neither
+heap is ever destroyed. No entropy from the kernel at the first use panics. A thread that
+waits for the lock of what the heaps share yields the CPU.
+
+## Limits and frames
+
+The process's address space and `RLIMIT_AS`. No coroutines, no frames.
+
+## Known hazards
+
+- **Neither heap survives `fork()` with threads.** The child may find the heap's lock held
+  by a thread it does not have, and wait for ever. Fork before the threads start, or only
+  to `exec`.
+- **Idle threads keep memory.** Without `collect()` a thread that stops allocating keeps
+  what others freed to it, and the cache what it holds; nothing runs on its own.
+- **Huge pages are a request**, as `allocators-hosted` says: `/proc/self/smaps` shows what
+  the kernel did.
+
+## Not supported
+
+- Replacing `malloc` or `operator new`; NUMA placement; a heap for each CPU.
+
+## Verification
+
+- `gheap_linux_test` (7 cases): `/proc/self/smaps` shows huge pages behind segments and
+  large blocks, whole while blocks come and go and gone once they are; free pages returned
+  above a memory target; the one-second delay; threads that come and go; the reserved-pool
+  heap on whatever pool there is. **Not run: a pool with pages in it**, which needs
+  `nr_hugepages` set.
+- The heap itself is tested in `libraries/core/gheap`. Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+`gheap_linux_bench`: an allocation and its free through a thread's own heap, blocks going
+out and back in rounds of 64. Not measured yet: the numbers are taken on a quiet machine.

@@ -29,6 +29,7 @@
 #include <vtr/gheap/classes.hpp>
 #include <vtr/gheap/page.hpp>
 #include <vtr/gheap/segment_map.hpp>
+#include <vtr/gheap/spin_lock.hpp>
 
 namespace vtr::gheap {
 
@@ -63,7 +64,9 @@ struct store_options {
 
 // What a store holds, in bytes unless it says otherwise.
 struct store_stats {
-  std::size_t held = 0;          // from the provider and not given back, the cache included
+  // From the provider for segments, large blocks and the cache, and not given back.
+  std::size_t held = 0;
+  std::size_t overhead = 0;      // from the provider for the store itself: its map, heaps
   std::size_t returned = 0;      // of those, taken back by the system meanwhile (decommit)
   std::size_t cached = 0;        // of held, waiting in the cache
   std::size_t segments = 0;      // segments out, a count
@@ -115,6 +118,10 @@ public:
       return map_.find(reinterpret_cast<std::uintptr_t>(base)) == segment_word;
   }
 
+  // Memory for something as long-lived as the program, such as a heap: whole pages that never
+  // go back, not even with the store. nullptr when there is none.
+  [[nodiscard]] std::byte* allocate_permanent(std::size_t bytes) noexcept;
+
   // Gives back up to `runs` cached runs whose delay has passed. Whether the cache is empty.
   bool purge(std::size_t runs) noexcept;
 
@@ -135,27 +142,8 @@ public:
   [[nodiscard]] seed keys() const noexcept { return keys_; }
 
 private:
-  struct spin {
-    std::atomic<bool> held{false};
-    void lock() noexcept {
-      while (held.exchange(true, std::memory_order_acquire))
-        while (held.load(std::memory_order_relaxed)) {
-        }
-    }
-    void unlock() noexcept { held.store(false, std::memory_order_release); }
-  };
-  struct no_lock {
-    static void lock() noexcept {}
-    static void unlock() noexcept {}
-  };
-  using lock_type = std::conditional_t<sync::is_concurrent, spin, no_lock>;
-  struct guard {
-    explicit guard(lock_type& held) noexcept : lock(held) { lock.lock(); }
-    ~guard() { lock.unlock(); }
-    guard(const guard&) = delete;
-    guard& operator=(const guard&) = delete;
-    lock_type& lock;
-  };
+  using lock_type = spin_lock<sync>;
+  using guard = lock_guard<lock_type>;
 
   // A run from the provider: what deallocate needs again.
   struct run {
@@ -209,7 +197,8 @@ private:
   segment_map<sync, segment_bytes> map_; // hardened: all that is out; else the large blocks
   cached_run cache_[cache_runs]{};       // the first cached_, oldest first
   std::size_t cached_ = 0;
-  store_stats stats_{}; // but for held and returned, which are read without the lock
+  // But for held and returned, which are read without the lock. Its overhead lacks the map.
+  store_stats stats_{};
   typename sync::template atomic<std::size_t> held_{0};
   typename sync::template atomic<std::size_t> returned_{0};
 };

@@ -1,8 +1,6 @@
 // The cross-core rings and the wake flag: every interleaving of small scenarios under the
-// model checker (tests/model.hpp, sequential consistency), then real threads at volume
+// model checker (sequential consistency, and TSO for the flag), then real threads at volume
 // (run under TSan in the linux-tsan preset, which checks the memory orderings).
-#include "model.hpp"
-
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -11,9 +9,12 @@
 #include <thread>
 #include <vector>
 #include <vtr/sync/rings.hpp>
+#include <vtr/sync/testing/model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
+
+namespace model = vtr::sync::testing;
 
 namespace {
 constexpr std::uint64_t max_runs = 2'000'000;

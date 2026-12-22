@@ -7,6 +7,13 @@ vtr_test(NAME gheap_page_test SOURCES tests/gheap_page_test.cpp DEPS gheap)
 vtr_test(NAME gheap_heap_test SOURCES tests/gheap_heap_test.cpp DEPS gheap)
 vtr_test(NAME gheap_store_test SOURCES tests/gheap_store_test.cpp DEPS gheap)
 vtr_test(NAME gheap_hardening_test SOURCES tests/gheap_hardening_test.cpp DEPS gheap)
+vtr_test(NAME gheap_remote_test SOURCES tests/gheap_remote_test.cpp DEPS gheap)
+vtr_test(NAME gheap_system_test SOURCES tests/gheap_system_test.cpp DEPS gheap)
+# Every interleaving of small scenarios, each step a fiber switch: optimized in every preset.
+vtr_test(NAME gheap_model_test SOURCES tests/gheap_model_test.cpp DEPS gheap sync)
+if(TARGET gheap_model_test)
+  target_compile_options(gheap_model_test PRIVATE -O2)
+endif()
 vtr_example(NAME gheap_example SOURCES examples/gheap_example.cpp DEPS gheap RUN FOOTPRINT gheap)
 vtr_benchmark(NAME gheap_bench SOURCES benchmarks/gheap_bench.cpp DEPS gheap)
 

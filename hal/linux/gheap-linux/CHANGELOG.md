@@ -1,0 +1,10 @@
+# Changelog: gheap-linux
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- Experimental: `general_heap` and `hugetlb_heap` (decision 0205), the general heap of a
+  Linux process over `mmap_provider` and `hugetlb_provider`.
+- Known hazards (README): Neither heap survives `fork()` with threads; Idle threads keep
+  memory; Huge pages are a request.

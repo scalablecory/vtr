@@ -74,6 +74,15 @@ public:
   }
   [[nodiscard]] std::size_t size() const noexcept { return live_; }
 
+  // The bytes of the tables that came from the provider.
+  template <alloc::memory_provider Provider>
+  [[nodiscard]] std::size_t table_bytes(const Provider& provider) const noexcept {
+    std::size_t bytes = 0;
+    for (std::size_t i = 0; i < levels && tables_[i] != nullptr; ++i)
+      bytes += bytes_at(i, provider);
+    return bytes;
+  }
+
   // Gives every table's memory back. The map is empty, and nobody reads it any more.
   template <alloc::memory_provider Provider>
   void release(Provider& provider) noexcept {

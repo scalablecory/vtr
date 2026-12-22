@@ -92,6 +92,18 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_uefi_image(NAME paging_demo SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/paging_demo.cpp
     DEPS x86_64-uefi)
   vtr_qemu_test(NAME paging_qemu IMAGE paging_demo TIMEOUT 60 EXPECT "paging demo ok")
+  # The general heap under churn, and the page tables after it.
+  vtr_uefi_image(NAME gheap_demo SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/gheap_demo.cpp
+    DEPS x86_64-uefi gheap)
+  vtr_qemu_test(NAME gheap_qemu IMAGE gheap_demo TIMEOUT 60 EXPECT "gheap demo ok")
+  if(VTR_BUILD_TESTS AND VTR_MAX_CORES EQUAL 1)
+    # On one core the heap has no atomic instruction, inlined into its caller included.
+    add_test(NAME gheap_single_core_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:gheap_demo>
+      --require "vtr::gheap::" --atomics-only-in "^(?!.*(vtr::gheap::|app_main))")
+    set_tests_properties(gheap_single_core_footprint PROPERTIES
+      LABELS "footprint;build-target:gheap_demo")
+  endif()
   vtr_uefi_image(NAME mmio_demo SOURCES demo/mmio_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME mmio_qemu IMAGE mmio_demo TIMEOUT 60 EXPECT "mmio demo ok")
   # PCI configuration through the MCFG's ECAM window (q35), and through the ports alone

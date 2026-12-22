@@ -72,6 +72,7 @@ unavoidable.
 | `libraries/core/core-cache` | `vtr::core-cache` | `<vtr/core-cache/...>` | `vtr::core_cache` |
 | `libraries/core/time` | `vtr::time` | `<vtr/time/...>` | `vtr::time` (clocks and durations; not the `time/` area) |
 | `hal/linux/allocators-hosted` | `vtr::allocators-hosted` | `<vtr/allocators_hosted/...>` | `vtr::alloc` |
+| `hal/linux/gheap-linux` | `vtr::gheap-linux` | `<vtr/gheap/linux.hpp>` | `vtr::gheap` |
 | `hal/linux/log-linux` | `vtr::log-linux` | `<vtr/log/...>` | `vtr::log::linux_stderr` |
 | `hal/linux/random-linux` | `vtr::random-linux` | `<vtr/random/...>` | `vtr::random` |
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |

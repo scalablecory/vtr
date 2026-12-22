@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `gheap_qemu`: the general heap (`gheap`) under churn on the system pages, with the page
+  tables checked after it; also on `aarch64-uefi` and `aarch64-kernel`.
 - `mapped_page_sizes`: the page sizes that map `memory()` (4 KiB and 2 MiB), for
   `alloc::mapped_provider`; `paging_qemu` checks it against the page tables.
 - `rtc_seconds()`: the firmware's RTC through GetTime in the runtime services, which the
