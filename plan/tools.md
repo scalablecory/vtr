@@ -1919,7 +1919,16 @@ spaces). Ticked items stay as the record.
       - [ ] `tools/kernel_vm.py --kernel VMLINUZ [--cpus N] -- CMD` (and `--ci-kernel`):
             boot an installed kernel under QEMU/KVM with the host root read-only over
             9p plus a tmpfs overlay, and run host-built tests as uid 1000 (the worker's
-            scripts were scratch only).
+            scripts were scratch only). The L2 batch (2026-12-22) needed it again. What
+            it takes: a static `init.c`; the 9p, 9pnet, 9pnet_virtio, netfs and overlay
+            modules copied from `/lib/modules/<ver>`, decompressed, into the initramfs;
+            the QEMU/KVM line with the host `/` read-only; `setpriv` to uid 1000; the
+            guest command's exit status passed back (the scratch VM always exits 0); a
+            unit test of the initramfs assembly.
+      - [ ] From the L2 self-review: `footprint.py diff --base` caches its base build
+            per revision and preset (six runs rebuilt one base); `mutate.py
+            --append-to` takes several mutations sharing one baseline (nine baselines
+            ran for one spec).
       - [ ] `tools/repeat.py TEST -n N [--load K]`: a test's failure count over N runs
             under K busy loops, before/after binaries side by side (or `check.py test
             --repeat N`: a one-line pass count and min/median/max time; the /now worker

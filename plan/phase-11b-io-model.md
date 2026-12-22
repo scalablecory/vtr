@@ -338,7 +338,12 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         the backlog's connection is served once one ends, one error counted).
     - [ ] Admission stays in each loop (the 503 write, the HTTPS budget, the slots): the
           six differ there, so they are six loops sharing one failure path, not one
-          loop.
+          loop. One loop needs an admission policy concept first, with its footprint
+          measured; do it with multishot accept, its only caller, as a batch of its own.
+          Multishot keeps one operation slot alive across several completions, which
+          the op table and the per-descriptor lists (one final completion per slot) do
+          not yet allow, and the listener needs a queue, bounded by the connection
+          limit, for connections accepted before anyone asks for them.
     - [ ] The hosts' start-up service spawns are not converted to `spawn_started`.
     - [ ] The gate grows the images instead of winning back L3's growth (`footprint.py
           diff --symbols --base 7109ad4d5`, the whole batch): hello_minimal `.text`
@@ -346,7 +351,9 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
           of it the growing table); hello_web +1696, +2048, +2496. `accept_wait`'s
           constructor, `after` and `wake` are 534 bytes on kvm-x86_64; each loop grows
           100 to 450 bytes with the larger awaiter in its frame. An out-of-line wait (one
-          non-template body per executor type) is the likely saving.
+          non-template body per executor type) is the likely saving: an inline
+          retry-at-once fast path and an out-of-line sleeping path. Before M5's last
+          line: the growth is in every image.
     - [ ] A connection whose descriptor close is deferred (operations still in the
           kernel) wakes the loop before its descriptor is free; the loop then waits for
           the next end, which an idle connection's timeout bounds.

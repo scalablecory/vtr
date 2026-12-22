@@ -131,7 +131,10 @@ worker, or orders it first where it can stand alone. A "bytes gone" target names
 that has the shape it describes. A size target names `footprint.py diff --symbols` against
 the merge base: the footprint gates only forbid and require symbols. A "no larger" promise
 names the change it excludes or the bytes it accepts (a catch every spawning server needs
-adds code to each). A requested log or
+adds code to each). A batch holds one design item at most: a footprint win-back or a
+new mechanism (multishot accept) beside a large rewrite is its own batch. A brief names
+only tools that exist (`ls tools/`), and for a missing one the scratch recipe. A
+requested log or
 status line names the getter whose value fills it, and for a line with a width budget the
 worker reports its worst case in columns before the design. Plan items are anchored by
 their quoted first line (with its parent when it repeats), never a line number, and
