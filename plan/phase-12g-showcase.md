@@ -1658,9 +1658,12 @@ line), each part's absence still proven by a footprint gate.
     - [x] Causes under "caused by" (13j's T6): `/fail` wraps the raise in its own
       `order_failed`; the page shows it, then the raise under "caused by" with its trace
       and awaited frames (`hello_web_qemu`, `hello_web_twin`, `hello_web_linux`).
-      - [ ] A page cut by the 4 KB response buffer says so: with causes a page can
-            exceed it, and the pieces that do not fit are dropped with no marker (web's
-            `error_page.cpp`; `errors.hpp` documents the drop).
+      - [x] A page with causes past the 4 KB response buffer arrives whole (phase 11b's
+            L4: the response goes on into further buffers): `web_error_test`, "a page
+            with causes longer than the response buffer arrives whole"; with no buffer
+            left for a piece the page is replaced by its title and a line saying it was
+            left out, never sent cut ("a page with no buffer left for the rest says it
+            was left out").
       - [ ] `examples/hello-web/docs/error-page-fail.png` and its alt text show the
             page before causes: retake it in a quiet window.
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries

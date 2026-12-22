@@ -321,9 +321,10 @@ Every limit is a template argument or a config value; the defaults:
   back), a request's missing output buffer closing its connection, its body refused with
   REFUSED_STREAM, each within 100 ms of virtual time, and the next one served once buffers
   are back. `http2_streaming_test` has the pulled body's 503.
-- `http2_bodies_test` (6 cases): a 60 KiB body to a buffered handler (gathered past its
-  buffer), a 100 KiB buffered response and its HEAD, twenty added fields in one HEADERS,
-  a gathered body's memory refused (503), and a body over `max_body` (413).
+- `http2_bodies_test` (7 cases): a 60 KiB body to a buffered handler (gathered past its
+  buffer), a 100 KiB buffered response and its HEAD, twenty added fields in one HEADERS
+  and more than the server's own field table holds, a gathered body's memory refused
+  (503), and a body over `max_body` (413).
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each

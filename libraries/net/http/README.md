@@ -506,10 +506,10 @@ pooling or name resolution (the composition connects the stream).
   (decision 0124): a connection's task (the 503, the next connection served), a request's
   (closed, counted; Clang elides that frame into the connection's, so there it is served),
   and a lingering rejection's (the 503 written by the accept loop).
-- `tests/http_bodies_test.cpp` (`http_bodies_test`, 10 cases): bodies and responses past
+- `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
   one buffer: a 60 KiB Content-Length body (and a request pipelined after it) and a 60 KiB
-  chunked one with its trailer to a buffered handler, a 100 KiB buffered response and its
-  HEAD, twenty added fields, a write the further buffers refuse (failed whole), a long
+  chunked one with its trailer to a buffered handler, a 100 KiB buffered response, its
+  HEAD and its `Connection: close` form, twenty added fields, a write the further buffers refuse (failed whole), a long
   head with no buffer (503), a gathered body's memory refused (503), `detach()` refused
   for a gathered body and `take_arena` keeping it.
 - `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the

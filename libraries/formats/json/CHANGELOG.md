@@ -15,8 +15,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   char` stay integers.
 - `basic_writer::value` for an integer is `[[gnu::noinline]]`: one copy per integer type.
   Clang inlined its digit loop into every caller once the sink's write grew a call
-  (`web-json`'s response sink, decision 0124 item 1: hello_web's metrics lambdas 472 to 3248
-  bytes each).
+  (`web-json`'s response sink, decision 0124 item 1: hello_web's metrics lambdas 472 to
+  3248 bytes each).
 - `token::none`: the reader's `current()` before the first `next()`, with `failure()`
   empty and `offset()` 0 (it said `token::error` and `unexpected_end`, and `offset()`
   subtracted from a null pointer).

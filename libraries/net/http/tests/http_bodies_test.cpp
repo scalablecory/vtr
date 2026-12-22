@@ -30,6 +30,10 @@ const char* const field_names[20] = {"X-F00", "X-F01", "X-F02", "X-F03", "X-F04"
                                      "X-F07", "X-F08", "X-F09", "X-F10", "X-F11", "X-F12", "X-F13",
                                      "X-F14", "X-F15", "X-F16", "X-F17", "X-F18", "X-F19"};
 
+// /fields's value for field `i`: 40 bytes or more, so the twenty make a head longer than
+// the response buffer's headroom.
+std::string field_value(std::size_t i) { return "v" + std::to_string(i) + std::string(40, '-'); }
+
 // /sum answers the body's size, whether it is the pattern, and its x-sum trailer; /big a
 // pattern of big_response bytes in 1000-byte writes; /fields twenty added fields; /detach
 // whether request::detach kept the body; /take takes the request's arena into `keep`;
@@ -43,6 +47,7 @@ struct bodies_h {
   std::span<const std::byte> kept_body{}; // the body /take saw, in `keep` after it
   bool big_written = false, refused_write = true;
   std::uint64_t size_after_refusal = 0;
+  std::string values[20]; // /fields's values, alive until the response is sent
 
   void operator()(const http::request& rq, http::response& rs) {
     const std::string_view path = rq.path();
@@ -63,11 +68,11 @@ struct bodies_h {
       for (std::size_t at = 0; at < all.size(); at += 1000)
         big_written = rs.write(std::string_view(all).substr(at, 1000)) && big_written;
     } else if (path == "/fields") {
-      static const std::string values[20] = {"v0",  "v1",  "v2",  "v3",  "v4",  "v5",  "v6",
-                                             "v7",  "v8",  "v9",  "v10", "v11", "v12", "v13",
-                                             "v14", "v15", "v16", "v17", "v18", "v19"};
-      for (std::size_t i = 0; i < 20; ++i)
+      // The values live in the handler's own storage: add_field keeps views.
+      for (std::size_t i = 0; i < 20; ++i) {
+        values[i] = field_value(i);
         CHECK(rs.add_field(field_names[i], values[i]));
+      }
       rs.write("ok");
     } else if (path == "/detach") {
       const http::retained kept = rq.detach(budget);
@@ -188,6 +193,12 @@ TEST_CASE("http bodies: a 100 KiB buffered response goes out whole, its length d
       exchange_over(f, f.growing, memory, "HEAD /big HTTP/1.1\r\nHost: a\r\n\r\n", &head, 1000)));
   CHECK(head.find("Content-Length: 102400\r\n") != std::string::npos);
   CHECK(head.ends_with("\r\n\r\n"));
+  // Connection: close shuts the write down with the last piece only, not before it.
+  std::string closed;
+  REQUIRE(f.run(exchange_over(f, f.growing, memory,
+                              "GET /big HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", &closed,
+                              1000)));
+  CHECK(body_of(closed) == pattern(big_response));
   // Every further buffer went back once sent.
   CHECK_EQ(f.growing.stats().live_bytes, 0u);
 }
@@ -200,7 +211,8 @@ TEST_CASE("http bodies: twenty added fields go out in order, the head past the h
                               &reply, 1000)));
   std::string expected;
   for (std::size_t i = 0; i < 20; ++i)
-    expected += std::string(field_names[i]) + ": v" + std::to_string(i) + "\r\n";
+    expected += std::string(field_names[i]) + ": " + field_value(i) + "\r\n";
+  REQUIRE(expected.size() > 512); // past the response buffer's headroom
   CHECK(reply.find(expected) != std::string::npos);
   CHECK_EQ(count(reply, "\r\nX-F"), 20u); // each once
   CHECK_EQ(body_of(reply), "ok");

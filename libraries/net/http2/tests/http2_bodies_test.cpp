@@ -29,10 +29,16 @@ const char* const field_values[20] = {"v0",  "v1",  "v2",  "v3",  "v4",  "v5",  
                                       "v7",  "v8",  "v9",  "v10", "v11", "v12", "v13",
                                       "v14", "v15", "v16", "v17", "v18", "v19"};
 
+// More fields than the server's own table for one HEADERS holds (64 entries with the
+// pseudo-header and its own fields).
+constexpr std::size_t many_fields = 80;
+std::string many_name(std::size_t i) { return "x-m" + std::to_string(i); }
+
 // POST answers the body's size and whether it is the pattern; /big a pattern of big_response
-// bytes in 1000-byte writes; /fields twenty added fields.
+// bytes in 1000-byte writes; /fields twenty added fields; /many many_fields of them.
 struct bodies_h {
   bool big_written = false;
+  std::string names[many_fields]; // /many's names, alive until the response is sent
   void operator()(const http::request& rq, http::response& rs) {
     const std::string_view path = rq.path();
     if (path == "/big") {
@@ -43,6 +49,12 @@ struct bodies_h {
     } else if (path == "/fields") {
       for (std::size_t i = 0; i < 20; ++i)
         CHECK(rs.add_field(field_names[i], field_values[i]));
+      rs.write("ok");
+    } else if (path == "/many") {
+      for (std::size_t i = 0; i < many_fields; ++i) {
+        names[i] = many_name(i);
+        CHECK(rs.add_field(names[i], "v"));
+      }
       rs.write("ok");
     } else {
       bool same = true;
@@ -161,6 +173,25 @@ TEST_CASE("h2 bodies: twenty added fields go out in order in one HEADERS") {
   std::string expected;
   for (std::size_t i = 0; i < 20; ++i)
     expected += std::string(field_names[i]) + ": " + field_values[i] + "\n";
+  CHECK(head(sl.r).find(expected) != std::string::npos);
+  CHECK_EQ(f.sstats.oversized_heads, 0u);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 bodies: more added fields than the server's own table go out in one HEADERS") {
+  bodies_fixture f;
+  alloc::arena_memory memory{};
+  auto s = f.serve_over(memory);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  slot sl;
+  bool done = false;
+  f.ex.spawn(send(c, {.authority = "h", .path = "/many"}, sl, &done));
+  REQUIRE(f.run_until([&] { return done; }, seconds(5)));
+  CHECK_EQ(sl.r.status, 200);
+  CHECK_EQ(sl.text(), "ok");
+  std::string expected;
+  for (std::size_t i = 0; i < many_fields; ++i)
+    expected += many_name(i) + ": v\n";
   CHECK(head(sl.r).find(expected) != std::string::npos);
   CHECK_EQ(f.sstats.oversized_heads, 0u);
   REQUIRE(f.run(close(c)));
