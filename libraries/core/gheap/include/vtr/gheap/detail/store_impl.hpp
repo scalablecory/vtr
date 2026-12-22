@@ -157,8 +157,10 @@ bool segment_store<Provider, Policy>::purge(std::size_t runs) noexcept {
 template <alloc::paging_provider Provider, class Policy>
 bool segment_store<Provider, Policy>::return_pages(std::span<std::byte> pages) noexcept {
   const guard hold(lock_);
-  if (!provider_->decommit(pages))
+  if (keeps_pages_ || !provider_->decommit(pages)) {
+    keeps_pages_ = true;
     return false;
+  }
   returned_.fetch_add(pages.size(), std::memory_order_relaxed);
   return true;
 }

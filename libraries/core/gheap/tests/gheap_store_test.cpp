@@ -226,6 +226,7 @@ TEST_CASE("gheap store: above the memory target free pages of a segment in use g
 
   auto [keeps, stay] = run(mib, false);
   CHECK_EQ(keeps->store.stats().returned, 0u);
+  CHECK_EQ(keeps->provider.offers, 1u); // over two segments and four sweeps
   keeps->heap.deallocate(stay.front());
   keeps->heap.deallocate(stay.back());
 

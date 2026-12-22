@@ -8,7 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `allocate_huge` (transparent huge pages, `MADV_HUGEPAGE`) and `decommit`
   (`MADV_DONTNEED`). New `hugetlb_provider`, which asks the reserved pool first
   (`MAP_HUGETLB`) and falls back. Both in `src/mmap_huge.cpp`, an object of its own, so a
-  program that only maps links none of it.
+  program that only maps links none of it. A provider reads the transparent-page setting
+  once, at its first huge request or `page_sizes`.
 - Known hazards (README): A transparent huge page is a request;
   The reserved pool can kill a forked child.
 - The hosted system page source (decision 0113 item 5): `take_system_chunks` and

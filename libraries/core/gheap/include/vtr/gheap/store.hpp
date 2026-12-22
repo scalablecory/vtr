@@ -131,7 +131,8 @@ public:
            held_.load(std::memory_order_relaxed) - returned_.load(std::memory_order_relaxed) >
                options_.memory_target;
   }
-  // Offers the system free pages of a segment that is out; false when they stay.
+  // Offers the system free pages of a segment that is out; false when they stay. A provider
+  // that has kept some, as one without an operating system does, is not asked again.
   bool return_pages(std::span<std::byte> pages) noexcept;
   // Pages offered and taken are in use again.
   void reuse_pages(std::size_t bytes) noexcept {
@@ -197,6 +198,7 @@ private:
   segment_map<sync, segment_bytes> map_; // hardened: all that is out; else the large blocks
   cached_run cache_[cache_runs]{};       // the first cached_, oldest first
   std::size_t cached_ = 0;
+  bool keeps_pages_ = false; // the provider refused a decommit
   // But for held and returned, which are read without the lock. Its overhead lacks the map.
   store_stats stats_{};
   typename sync::template atomic<std::size_t> held_{0};

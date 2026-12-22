@@ -43,7 +43,7 @@ struct sys_file {
 };
 
 // The transparent huge page's size, or 0 when the system has none.
-std::size_t transparent_page() noexcept {
+std::size_t read_transparent_page() noexcept {
   const sys_file enabled("/sys/kernel/mm/transparent_hugepage/enabled");
   if (enabled.size == 0 || enabled.view().contains("[never]"))
     return 0;
@@ -87,6 +87,12 @@ std::byte* map_reserved(std::size_t bytes, std::size_t align, std::size_t page) 
 }
 
 } // namespace
+
+std::size_t mmap_provider::transparent_page() const noexcept {
+  if (transparent_ == unread)
+    transparent_ = read_transparent_page();
+  return transparent_;
+}
 
 page_size_set mmap_provider::page_sizes() const noexcept {
   page_size_set sizes{page_size()};

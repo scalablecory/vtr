@@ -24,7 +24,7 @@ public:
   std::size_t fail_after = SIZE_MAX; // runs granted before every later request fails
   bool refuse_huge = false;          // huge requests are granted in base pages
   bool take_pages = true;            // decommit's answer
-  std::size_t granted = 0, decommitted = 0, requests = 0;
+  std::size_t granted = 0, decommitted = 0, requests = 0, offers = 0;
 
   recording_provider() = default;
   recording_provider(const recording_provider&) = delete;
@@ -69,6 +69,7 @@ public:
   }
   bool decommit(std::span<std::byte> pages) noexcept {
     VTR_ASSERT(alloc::whole_pages(pages, base_page));
+    ++offers;
     if (take_pages) {
       std::memset(pages.data(), 0, pages.size());
       decommitted += pages.size();
