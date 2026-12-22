@@ -7,8 +7,14 @@ paths:
 # Development tools
 
 Tools may use third-party dependencies (`tools/README.md`); a new external program needs
-a decision record (`CLAUDE.md`, "From scratch"). Mutation in general is
-`.claude/rules/tests.md`.
+a decision record (`CLAUDE.md`, "From scratch"); a stock utility of the base system that
+the tool only runs (`cpio`, `setpriv`, `gcc`) does not, but prefer what the kernel or the
+standard library already does. Mutation in general is `.claude/rules/tests.md`.
+
+- **A decision cited in a tool** needs the tool in that record's Governs line: run
+  `tools/decisions.py check` (under a second) before the commit, not only `ci.sh deps`.
+- **A C file under `tools/`** is not formatted by `check.py lint`: run `clang-format-20
+  -i` on it before its first real run (a hash of its text keys caches).
 
 - **Reuse the full tool suite in deps.** Use focused tests during development;
   `ci.sh deps` already runs complete tool discovery. Stage new files before tracked

@@ -103,47 +103,45 @@ refused frame panics). After a merge that changes the dashboard's page, its scri
 measured input is named by its benchmark. A brief offering a fallback asks the worker to
 size every part before starting the first. A sweep brief leaves out items whose plan text
 gives a cost over the tier. A flaky-test brief asks for the failed run's console (from a
-transcript or saved log) and a deterministic reproduction, not a pass count.
-Before repeated reproduction runs, check that failures retain the client operation
-stage and relevant server output in retrievable logs. Diagnostic stderr stays
-separate from response stdout so it cannot satisfy a response assertion.
-For a resource-readiness observer, name the resource the observation consumes
-and the event that makes it usable by the following operation; the probe can
-otherwise recreate the exhaustion it observed. A CI
-bootstrap brief identifies the restored cache, state produced in this checkout,
-installed prerequisites of its full builds, and available failed cloud diagnostics;
-a warm local pass does not establish cold-job readiness. Record installation/version
-evidence, profile configuration and actual analysis separately; a documentation-only
-selection does not prove native AST execution. Trace the selected test's
-complete import path before provisioning only the first missing dependency, and
-verify imports using the interpreter actually selected for that test. Distinguish installed
-package versions and runner inventories from the executable actually selected
-by PATH; record its path and full version in a reproduction. Use the verified
-inventory to choose an explicitly versioned external probe, without changing
-production installer policy just to make a fixture pass. For an external peer's
-startup failure, record effective UID and writable state paths with its executable
-and package identity, matching the failing environment's privileges. A diagnostics carrier
-must have an available retrieval interface for the complete payload; distinguish
-that API contract from an observed upload and download on a real run. A footprint
-check of a program without a feature names one that links the code it changes (`nm`
-first). A brief whose goal step sits behind library changes puts the goal in its own
+transcript or saved log) and a deterministic reproduction, not a pass count. Before
+repeated reproduction runs, check that failures retain the client operation stage and
+relevant server output in retrievable logs. Diagnostic stderr stays separate from response
+stdout so it cannot satisfy a response assertion. For a resource-readiness observer, name
+the resource the observation consumes and the event that makes it usable by the following
+operation; the probe can otherwise recreate the exhaustion it observed. A CI bootstrap
+brief identifies the restored cache, state produced in this checkout, installed
+prerequisites of its full builds, and available failed cloud diagnostics; a warm local
+pass does not establish cold-job readiness. Record installation/version evidence, profile
+configuration and actual analysis separately; a documentation-only selection does not
+prove native AST execution. Trace the selected test's complete import path before
+provisioning only the first missing dependency, and verify imports using the interpreter
+actually selected for that test. Distinguish installed package versions and runner
+inventories from the executable actually selected by PATH; record its path and full
+version in a reproduction. Use the verified inventory to choose an explicitly versioned
+external probe, without changing production installer policy just to make a fixture pass.
+For an external peer's startup failure, record effective UID and writable state paths with
+its executable and package identity, matching the failing environment's privileges. A
+diagnostics carrier must have an available retrieval interface for the complete payload;
+distinguish that API contract from an observed upload and download on a real run. A
+footprint check of a program without a feature names one that links the code it changes
+(`nm` first). A brief whose goal step sits behind library changes puts the goal in its own
 worker, or orders it first where it can stand alone. A "bytes gone" target names an image
 that has the shape it describes. A size target names `footprint.py diff --symbols` against
 the merge base: the footprint gates only forbid and require symbols. A "no larger" promise
 names the change it excludes or the bytes it accepts (a catch every spawning server needs
-adds code to each). A batch holds one design item at most: a footprint win-back or a
-new mechanism (multishot accept) beside a large rewrite is its own batch. A brief names
-only tools that exist (`ls tools/`), and for a missing one the scratch recipe. A
-requested log or
-status line names the getter whose value fills it, and for a line with a width budget the
-worker reports its worst case in columns before the design. Plan items are anchored by
-their quoted first line (with its parent when it repeats), never a line number, and
-destinations by the receiving phase's section heading; a brief that cites plan line
-numbers tells the worker to merge main first. A brief that deletes a public API asks for
-its caller count and a stop point before the deletion, and the lead `git grep`s the users
-before writing it, so the scope it states is the real one (`frame_pool_set` held every
-web-app frame, not only mDNS's). A brief resting on an owner decision made on numbers asks
-for them retaken against the current base.
+adds code to each). A batch holds one design item at most: a footprint win-back or a new
+mechanism (multishot accept) beside a large rewrite is its own batch. A brief names only
+tools that exist (`ls tools/`), and for a missing one the scratch recipe. It states what
+the result must do, not the method a scratch script used ("modules the guest can load",
+not "decompressed"). A requested log or status line names the getter whose value fills it,
+and for a line with a width budget the worker reports its worst case in columns before the
+design. Plan items are anchored by their quoted first line (with its parent when it
+repeats), never a line number, and destinations by the receiving phase's section heading;
+a brief that cites plan line numbers tells the worker to merge main first. A brief that
+deletes a public API asks for its caller count and a stop point before the deletion, and
+the lead `git grep`s the users before writing it, so the scope it states is the real one
+(`frame_pool_set` held every web-app frame, not only mDNS's). A brief resting on an owner
+decision made on numbers asks for them retaken against the current base.
 
 A model-based regression names the publicly permitted state and distinguishes its
 generic contract claim from an observed concrete backend event order. Its fixture

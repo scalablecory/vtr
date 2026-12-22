@@ -11,6 +11,10 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] From the kernel_vm.py self-review (2026-12-22): `check.py lint` on a `.c` file
+  under `tools/` prints "no changed C++ sources" and passes; it formats such a file or
+  says it skipped it.
+
 - [ ] From the L1/L3 batch self-review (2026-12-22): `check.py gate` runs lint first and
   stops on its failure (a lint-only failure came after 34 minutes of tests);
   `mutate.py` compile-checks every selected spec's mutants before any oracle runs (an
