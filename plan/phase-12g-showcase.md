@@ -1811,17 +1811,23 @@ line), each part's absence still proven by a footprint gate.
   network namespace, SIGTERM's exit; HTTPS is its `--https`, no test of its own) landed
   with the TLS item, and drives `/now` through the host's resolver (dnsmasq naming
   pool.ntp.org, chronyd behind it: 503, then the time). `/now` when the resolver gets no
-  answer: `hello_web_now_linux` (`tests/now_linux_test.py`), two processes, each with a
+  answer: `hello_web_now_linux` (`tests/now_linux_test.py`), processes each with a
   resolv.conf of its own naming a server that answers NXDOMAIN or never answers
   pool.ntp.org: 503 with no Date, Retry-After 1 during the lookup and the pool's next
   lookup (64) after it, as the twin's "/now stays 503 while the pool's name does not
   resolve"; the questions one lookup asks and no more; the event log's warnings.
-  - [ ] It waits out the shipped resolver timeouts (2 s + 4 s per question, 12 of its
-        13 s): the Linux host takes no resolver timeout. A `--dns-timeout-ms N` option
-        beside `--arena-page` (`linux_options.hpp`, range-checked, exit 2), passed to
-        `dns::config` in `host_ntp.hpp`, takes it to about 1.5 s; then add a refused
-        out-of-range value, its mutation entry, and the SERVFAIL/REFUSED and
-        late-answer peers.
+  - [x] Short resolver timeouts: the Linux host's `--dns-timeout-ms MS` (beside
+        `--arena-page`: `linux_options.hpp`'s `parse_timeout_ms`, 10 to 60000, else exit
+        2) sets web::ntp's resolver's `dns::config::timeout` (`host_ntp.hpp`), and
+        `hello_web_now_linux` passes 250 ms: 13 s to 2.2 s. It also checks the refused
+        values (9, 60001, 100000, abc, empty) and the upper bound accepted, and three
+        more peers: SERVFAIL and REFUSED (asked again next round, the lookup failed,
+        "server failure" logged) and one answering 1.5 timeouts late (the retry's
+        answer taken, the source added). Its mutation entries are in
+        `examples/hello-web/tests/mutations.json`.
+    - [ ] The fetcher's resolver (`app.hpp`'s `fetch_parts`) keeps `dns::config`'s
+          default timeout: the option reaches web::ntp's alone. Applying it there needs
+          a fetch case with a silent server (`hello_web_events_linux`).
 - [x] A footprint gate for hello-web: no resolver, connector or client in an
   application whose table takes no fetcher. `hello_minimal_footprint_no_fetch` (no
   `basic_fetcher`, HTTP client, `dns::` code or UEFI lease resolver) on every host.
