@@ -14,8 +14,9 @@ int main() {
   const std::size_t n = fc::encode_string(out, value);
   std::printf("\"%.*s\": %zu octets as a literal (%zu raw)\n", static_cast<int>(value.size()),
               value.data(), n, value.size() + 1);
-  const auto lit = fc::read_string({out, n}, 0);
-  if (!lit || !lit->huffman)
+  std::size_t at = 0;
+  const auto lit = fc::read_string({out, n}, at);
+  if (!lit || !lit->huffman || at != n)
     return 1;
   char text[64];
   const auto len = fc::decode_string(*lit, text);

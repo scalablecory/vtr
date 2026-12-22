@@ -14,8 +14,9 @@ its callers'.
   continuation octets) and QPACK's (62 bits, at most nine), refusing longer ones.
 - The Huffman code both ways: encoding constexpr (for field sections prepared at compile
   time), decoding by canonical-code lookup with every padding and EOS error found.
-- String literals with the H bit above any prefix (7 in HPACK; 7, 5 or 3 in QPACK), coded
-  when Huffman is no longer, optionally lowercased on the way out.
+- String literals with the H bit above a prefix fixed at compile time (7 in HPACK; 7, 5
+  or 3 in QPACK), coded when Huffman is no longer, optionally lowercased on the way out;
+  the bits above H are the caller's, ORed in after.
 
 API: `vtr/field_coding/integer.hpp` (`encode_integer`, `decode_integer`, `integer_size`),
 `vtr/field_coding/huffman.hpp` (`huffman_encode`, `huffman_decode`, `encode_string`,
@@ -24,7 +25,9 @@ API: `vtr/field_coding/integer.hpp` (`encode_integer`, `decode_integer`, `intege
 ```cpp
 std::byte out[64];
 const std::size_t n = field_coding::encode_string(out, "www.example.com"); // Huffman
-const auto lit = field_coding::read_string({out, n}, 0); // error: truncated; lit->end
+std::size_t at = 0;
+const auto lit = field_coding::read_string({out, n}, at); // error: truncated; at moves on
+const std::size_t m = field_coding::encode_string<3>(out, "custom-key"); // QPACK's 3-bit
 char text[64];
 const auto len = field_coding::decode_string(*lit, text); // error: huffman
 ```

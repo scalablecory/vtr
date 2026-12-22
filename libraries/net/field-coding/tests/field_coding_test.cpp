@@ -131,24 +131,27 @@ TEST_CASE("field-coding Huffman: every symbol both ways, and the padding and EOS
 TEST_CASE("field-coding literals: the H bit sits above each prefix, and reading finds the octets") {
   // QPACK's 3-bit name prefix (a literal field line with a literal name, 0x20 and N above).
   std::byte b[64];
-  const std::size_t n = fc::encode_string(b, "custom-key", false, true, 3, 0x20);
-  CHECK_EQ(n, fc::string_size("custom-key", false, true, 3));
-  CHECK_EQ(static_cast<unsigned>(b[0]) & 0xf8u, 0x28u); // 001 N=0 H=1
-  auto s = fc::read_string({b, n}, 0, 3);
+  const std::size_t n = fc::encode_string<3>(b, "custom-key", false, true);
+  CHECK_EQ(n, fc::string_size<3>("custom-key", false, true));
+  CHECK_EQ(static_cast<unsigned>(b[0]) & 0xf8u, 0x08u); // bits above H zero, H=1
+  std::size_t at = 0;
+  auto s = fc::read_string<3>({b, n}, at);
   REQUIRE(s.has_value());
   CHECK(s->huffman);
-  CHECK_EQ(s->end, n);
+  CHECK_EQ(at, n);
   char o[32];
   auto len = fc::decode_string(*s, o);
   REQUIRE(len.has_value());
   CHECK_EQ(std::string_view(o, *len), std::string_view("custom-key"));
   // Raw (Huffman off, or longer coded): no H bit, the octets as given, lowercased if asked.
-  const std::size_t m = fc::encode_string(b, "X-Raw", true, false, 5, 0x40);
-  CHECK_EQ(static_cast<unsigned>(b[0]), 0x45u); // 01 H=0 length 5
-  s = fc::read_string({b, m}, 0, 5);
+  const std::size_t m = fc::encode_string<5>(b, "X-Raw", true, false);
+  CHECK_EQ(static_cast<unsigned>(b[0]), 0x05u); // H=0 length 5
+  b[0] |= std::byte{0x40};                      // a representation's bits above H
+  at = 0;
+  s = fc::read_string<5>({b, m}, at);
   REQUIRE(s.has_value());
   CHECK(!s->huffman);
-  CHECK_EQ(s->end, m);
+  CHECK_EQ(at, m);
   len = fc::decode_string(*s, o);
   REQUIRE(len.has_value());
   CHECK_EQ(std::string_view(o, *len), std::string_view("x-raw"));
@@ -156,11 +159,15 @@ TEST_CASE("field-coding literals: the H bit sits above each prefix, and reading 
   std::byte two[64];
   const std::size_t first = fc::encode_string(two, "ab", false, false);
   const std::size_t second = fc::encode_string(two + first, "cde", false, false);
-  s = fc::read_string({two, first + second}, first);
+  at = first;
+  s = fc::read_string({two, first + second}, at);
   REQUIRE(s.has_value());
   CHECK_EQ(s->raw.size(), 3u);
-  CHECK_EQ(s->end, first + second);
+  CHECK(s->raw.data() == two + first + 1);
+  CHECK_EQ(at, first + second);
   // A length past the input is truncated.
-  CHECK(fc::read_string({b, m - 1}, 0, 5).error() == fc::error::truncated);
-  CHECK(fc::read_string({b, m}, m, 5).error() == fc::error::truncated);
+  at = 0;
+  CHECK(fc::read_string<5>({b, m - 1}, at).error() == fc::error::truncated);
+  at = m;
+  CHECK(fc::read_string<5>({b, m}, at).error() == fc::error::truncated);
 }

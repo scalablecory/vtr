@@ -130,56 +130,63 @@ std::expected<std::size_t, error> huffman_decode(std::span<const std::byte> in,
 
 // --- string literals (RFC 7541 5.2, RFC 9204 4.1.2) ---------------------------------------
 //
-// `prefix` is the length's prefix (7 in HPACK; 7, 5 or 3 in QPACK); the bit above it is
-// H, and `high` holds the representation's bits above H.
+// `Prefix` is the length's prefix (7 in HPACK; 7, 5 or 3 in QPACK), fixed by each
+// representation, so a template parameter; the bit above it is H. The bits above H are
+// left zero: a representation ORs its own into the first octet after encode_string.
 
 // Octets of the literal: Huffman when it is no longer than the raw string (and `huffman`
 // allows it), as in RFC 7541's Appendix C.
+template <int Prefix = 7>
 constexpr std::size_t string_size(std::string_view text, bool lowercase = false,
-                                  bool huffman = true, int prefix = 7) noexcept {
+                                  bool huffman = true) noexcept {
   const std::size_t h = huffman_size(text, lowercase);
   const std::size_t len = huffman && h <= text.size() ? h : text.size();
-  return integer_size(static_cast<std::uint32_t>(len), prefix) + len;
+  return integer_size(static_cast<std::uint32_t>(len), Prefix) + len;
 }
 
-// Writes the literal; `out` must hold string_size(text, lowercase, huffman, prefix) octets.
+// Writes the literal; `out` must hold string_size<Prefix>(text, lowercase, huffman) octets.
+template <int Prefix = 7>
 constexpr std::size_t encode_string(std::byte* out, std::string_view text, bool lowercase = false,
-                                    bool huffman = true, int prefix = 7,
-                                    std::uint8_t high = 0) noexcept {
+                                    bool huffman = true) noexcept {
+  static_assert(Prefix >= 1 && Prefix <= 7);
   const std::size_t h = huffman_size(text, lowercase);
   if (huffman && h <= text.size()) {
-    const std::size_t n = encode_integer(out, static_cast<std::uint32_t>(h), prefix,
-                                         static_cast<std::uint8_t>(high | (1u << prefix)));
+    const std::size_t n = encode_integer(out, static_cast<std::uint32_t>(h), Prefix,
+                                         static_cast<std::uint8_t>(1u << Prefix));
     return n + huffman_encode(text, out + n, lowercase);
   }
-  std::size_t n = encode_integer(out, static_cast<std::uint32_t>(text.size()), prefix, high);
+  std::size_t n = encode_integer(out, static_cast<std::uint32_t>(text.size()), Prefix, 0);
   for (char c : text)
     out[n++] = static_cast<std::byte>(lowercase ? lower(c) : c);
   return n;
 }
 
-// A literal as received: its octets, whether they are Huffman-coded, and where the input
-// goes on after it.
+// A literal as received: its octets (a view into the input) and whether they are
+// Huffman-coded.
 struct string_ref {
   std::span<const std::byte> raw; // the octets as sent
   bool huffman;
-  std::size_t end; // offset in the input just past the octets
 };
 
-// Reads the literal whose header starts at `in[at]` and finds its octets. `truncated` when
-// they run past `in`.
+// Reads the literal whose header starts at `in[out_at]`, finds its octets and moves
+// `out_at` past them (a position read and advanced, as a decoder walks a section).
+// `truncated` when they run past `in`; `out_at` is then unspecified.
+template <int Prefix = 7>
 constexpr std::expected<string_ref, error> read_string(std::span<const std::byte> in,
-                                                       std::size_t at, int prefix = 7) noexcept {
-  if (at >= in.size())
+                                                       std::size_t& out_at) noexcept {
+  static_assert(Prefix >= 1 && Prefix <= 7);
+  if (out_at >= in.size())
     return std::unexpected(error::truncated);
-  const bool h = (static_cast<std::uint8_t>(in[at]) & (1u << prefix)) != 0;
-  auto len = decode_integer(in.subspan(at), prefix);
+  const bool h = (static_cast<std::uint8_t>(in[out_at]) & (1u << Prefix)) != 0;
+  auto len = decode_integer(in.subspan(out_at), Prefix);
   if (!len)
     return std::unexpected(len.error());
-  at += len->used;
-  if (len->value > in.size() - at)
+  out_at += len->used;
+  if (len->value > in.size() - out_at)
     return std::unexpected(error::truncated);
-  return string_ref{in.subspan(at, len->value), h, at + len->value};
+  string_ref r{in.subspan(out_at, len->value), h};
+  out_at += len->value;
+  return r;
 }
 
 // Decodes a literal into `out` (at most out.size() octets written); returns its length,

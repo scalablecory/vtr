@@ -24,11 +24,13 @@
 
 namespace vtr::http2::hpack {
 
+// The first three are field_coding::error's, in its order (src/hpack.cpp converts by
+// value).
 enum class error : std::uint8_t {
   truncated,        // the block ends inside a representation
   integer_overflow, // an integer that does not fit 32 bits (or uses more than 5 octets)
-  bad_index,        // index 0, or past the static and dynamic tables
   huffman,          // EOS inside a string, padding over 7 bits or not EOS's leading ones
+  bad_index,        // index 0, or past the static and dynamic tables
   size_update,      // a table size update after a field, above the limit, or one missing
 };
 

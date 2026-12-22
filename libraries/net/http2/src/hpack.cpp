@@ -11,18 +11,11 @@ using field_coding::lower;
 
 namespace {
 
-// HPACK's error for a primitive's.
-constexpr error from_coding(field_coding::error e) noexcept {
-  switch (e) {
-  case field_coding::error::truncated:
-    return error::truncated;
-  case field_coding::error::integer_overflow:
-    return error::integer_overflow;
-  case field_coding::error::huffman:
-    break;
-  }
-  return error::huffman;
-}
+// HPACK's error for a primitive's: the same values (hpack.hpp orders them so).
+constexpr error from_coding(field_coding::error e) noexcept { return static_cast<error>(e); }
+static_assert(from_coding(field_coding::error::truncated) == error::truncated);
+static_assert(from_coding(field_coding::error::integer_overflow) == error::integer_overflow);
+static_assert(from_coding(field_coding::error::huffman) == error::huffman);
 
 } // namespace
 
@@ -111,35 +104,9 @@ void decoder::set_settings_max(std::uint32_t m) noexcept {
   limit_ = m;
 }
 
-namespace {
-
-// field_coding's readers with HPACK's error.
-std::expected<field_coding::integer<>, error> decode_integer(std::span<const std::byte> in,
-                                                             int prefix) noexcept {
-  const auto v = field_coding::decode_integer(in, prefix);
-  if (!v)
-    return std::unexpected(from_coding(v.error()));
-  return *v;
-}
-
-std::expected<field_coding::string_ref, error> read_literal(std::span<const std::byte> in,
-                                                            std::size_t& at) noexcept {
-  const auto r = field_coding::read_string(in, at);
-  if (!r)
-    return std::unexpected(from_coding(r.error()));
-  at = r->end;
-  return *r;
-}
-
-std::expected<std::size_t, error> decode_literal(const field_coding::string_ref& s,
-                                                 std::span<char> out) noexcept {
-  const auto n = field_coding::decode_string(s, out);
-  if (!n)
-    return std::unexpected(from_coding(n.error()));
-  return *n;
-}
-
-} // namespace
+using field_coding::decode_integer;
+using field_coding::decode_string;
+using field_coding::read_string;
 
 std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
                                               const decode_output& out) noexcept {
@@ -182,7 +149,7 @@ std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
         return std::unexpected(error::size_update);
       auto v = decode_integer(block.subspan(at), 5);
       if (!v)
-        return std::unexpected(v.error());
+        return std::unexpected(from_coding(v.error()));
       if (v->value > limit_)
         return std::unexpected(error::size_update);
       at += v->used;
@@ -198,7 +165,7 @@ std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
     if (b & 0x80) { // indexed field (6.1)
       auto v = decode_integer(block.subspan(at), 7);
       if (!v)
-        return std::unexpected(v.error());
+        return std::unexpected(from_coding(v.error()));
       at += v->used;
       http::field f;
       bool st = false;
@@ -229,7 +196,7 @@ std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
     const bool index = (b & 0xc0) == 0x40;
     auto ni = decode_integer(block.subspan(at), index ? 6 : 4);
     if (!ni)
-      return std::unexpected(ni.error());
+      return std::unexpected(from_coding(ni.error()));
     at += ni->used;
     // Name, then value, decoded into out.bytes at pos (scratch until kept).
     std::span<char> scratch = out.bytes.subspan(pos);
@@ -252,12 +219,12 @@ std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
         lost = true;
       }
     } else {
-      auto s = read_literal(block, at);
+      auto s = read_string(block, at);
       if (!s)
-        return std::unexpected(s.error());
-      auto len = decode_literal(*s, scratch);
+        return std::unexpected(from_coding(s.error()));
+      auto len = decode_string(*s, scratch);
       if (!len)
-        return std::unexpected(len.error());
+        return std::unexpected(from_coding(len.error()));
       name_len = *len;
       if (name_len <= scratch.size()) {
         name = {scratch.data(), name_len};
@@ -266,13 +233,13 @@ std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
         lost = true;
       }
     }
-    auto vs = read_literal(block, at);
+    auto vs = read_string(block, at);
     if (!vs)
-      return std::unexpected(vs.error());
+      return std::unexpected(from_coding(vs.error()));
     std::span<char> vspace = lost ? std::span<char>{} : scratch.subspan(in_buf);
-    auto vlen = decode_literal(*vs, vspace);
+    auto vlen = decode_string(*vs, vspace);
     if (!vlen)
-      return std::unexpected(vlen.error());
+      return std::unexpected(from_coding(vlen.error()));
     if (*vlen > vspace.size())
       lost = true;
     const std::string_view value =

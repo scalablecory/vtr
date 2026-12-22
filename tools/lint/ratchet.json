@@ -425,7 +425,7 @@
   "libraries/net/http2/include/vtr/http2/client.hpp": ["client", "client_config", "client_request", "client_response", "client_stats", "outcome"],
   "libraries/net/http2/include/vtr/http2/connection.hpp": ["config", "connection", "connection_storage", "data_written", "event", "event_kind", "receive_result", "role", "send_error", "stats", "stream_state"],
   "libraries/net/http2/include/vtr/http2/frame.hpp": ["frame_header", "frame_type", "setting"],
-  "libraries/net/http2/include/vtr/http2/hpack.hpp": ["decoded", "decoder", "dynamic_table::slot", "error", "static_entry"],
+  "libraries/net/http2/include/vtr/http2/hpack.hpp": ["decoded", "decoder", "dynamic_table::slot", "static_entry"],
   "libraries/net/http2/include/vtr/http2/priority.hpp": ["priority"],
   "libraries/net/http2/include/vtr/http2/server.hpp": ["server_config", "server_stats"],
   "libraries/net/ip/include/vtr/ip/icmp6.hpp": ["neighbor_advertisement", "neighbor_solicitation", "prefix_info", "query", "redirect_message", "router_advertisement"],

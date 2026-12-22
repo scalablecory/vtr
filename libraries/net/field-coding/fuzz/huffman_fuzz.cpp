@@ -55,10 +55,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (v32 && (!v64 || v64->value != v32->value))
     __builtin_trap(); // the wider width reads all the narrower one does
 
-  // A string literal at the same prefix.
-  const auto lit = fc::read_string(rest, 0, prefix < 8 ? prefix : 7);
+  // A string literal at each prefix QPACK and HPACK use.
+  std::size_t at = 0;
+  const auto lit = prefix == 3   ? fc::read_string<3>(rest, at)
+                   : prefix == 5 ? fc::read_string<5>(rest, at)
+                                 : fc::read_string<7>(rest, at);
   if (lit) {
-    if (lit->end > rest.size() || lit->raw.data() + lit->raw.size() != rest.data() + lit->end)
+    // The octets end where the position moved to, inside the input.
+    if (at > rest.size() || lit->raw.data() + lit->raw.size() != rest.data() + at)
       __builtin_trap();
     std::vector<char> text(lit->raw.size() * 8 / 5 + 1);
     (void)fc::decode_string(*lit, text);

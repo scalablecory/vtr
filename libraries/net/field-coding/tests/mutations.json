@@ -49,16 +49,16 @@
  },
  {
   "file": "libraries/net/field-coding/include/vtr/field_coding/huffman.hpp",
-  "from": "  const bool h = (static_cast<std::uint8_t>(in[at]) & (1u << prefix)) != 0;",
-  "to": "  const bool h = (static_cast<std::uint8_t>(in[at]) & (0x80u)) != 0;",
+  "from": "  const bool h = (static_cast<std::uint8_t>(in[out_at]) & (1u << Prefix)) != 0;",
+  "to": "  const bool h = (static_cast<std::uint8_t>(in[out_at]) & (0x80u)) != 0;",
   "test": "field_coding_test",
   "why": "the H bit is read above the prefix, wherever it is",
   "filter": "H bit"
  },
  {
   "file": "libraries/net/field-coding/include/vtr/field_coding/huffman.hpp",
-  "from": "                                         static_cast<std::uint8_t>(high | (1u << prefix)));",
-  "to": "                                         static_cast<std::uint8_t>(high | (0x80u)));",
+  "from": "                                         static_cast<std::uint8_t>(1u << Prefix));",
+  "to": "                                         static_cast<std::uint8_t>(0x80u));",
   "test": "field_coding_test",
   "why": "the H bit is written above the prefix",
   "filter": "H bit"
