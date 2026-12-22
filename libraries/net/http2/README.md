@@ -7,14 +7,13 @@ Names: target `vtr::http2`, include `<vtr/http2/...>`, namespace `vtr::http2`.
 HTTP/2 (RFC 9113) with HPACK (RFC 7541) and extensible priorities (RFC 9218), server and
 client, cleartext with prior knowledge (RFC 9113 3.3, "h2c"). HTTP/2 over TLS waits for
 ALPN from the TLS library. Like `http`, it depends only on `http` (for its field type,
-handler types and prepared-set rules), `core`, `coro`, `time`, `buffer`, `pools`,
-`charconv` and the
-`async-io` concepts: no executor, TCP, `uring`, TLS or platform code. An application that
-serves only HTTP/1.1 links none of it, and one that serves only HTTP/2 links no HTTP/1.1
-parser (the footprint gates below).
+handler types and prepared-set rules), `field-coding` (HPACK's integers, string literals
+and Huffman code, which QPACK shares: decision 0125), `core`, `coro`, `time`, `buffer`,
+`pools`, `charconv` and the `async-io` concepts: no executor, TCP, `uring`, TLS or
+platform code. An application that serves only HTTP/1.1 links none of it, and one that
+serves only HTTP/2 links no HTTP/1.1 parser (the footprint gates below).
 
-- `vtr/http2/hpack.hpp` (`src/hpack.cpp`): integers, canonical Huffman both ways, the
-  static table, a dynamic table in caller storage (a FIFO byte region compacted in place,
+- `vtr/http2/hpack.hpp` (`src/hpack.cpp`): the static table, a dynamic table in caller storage (a FIFO byte region compacted in place,
   entries addressed through a ring of slots), the decoder and the encoder. The decoder
   never allocates and does bounded work per octet; a list over its limit is decoded (the
   table must stay in step) but not stored, and reported. The encoder lowercases names,
@@ -95,8 +94,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 
 - `include/vtr/http2/frame.hpp`: frame header, types, flags, error codes and settings, and
   writers for the control frames a connection sends.
-- `include/vtr/http2/hpack.hpp`: HPACK: integers, string literals, the Huffman code
-  (generated from RFC 7541), the static and dynamic tables, `decoder` and `encoder`.
+- `include/vtr/http2/hpack.hpp`: HPACK: the static and dynamic tables, `decoder` and
+  `encoder` (integers, literals and Huffman are `field-coding`'s).
 - `include/vtr/http2/priority.hpp`: `priority` and `parse_priority` (RFC 9218 urgency
   and incremental, a Structured Fields Dictionary).
 - `include/vtr/http2/prepared.hpp`: `prepare`, `prepare_request_fields` and
@@ -271,7 +270,7 @@ Every limit is a template argument or a config value; the defaults:
 
 ## Verification
 - `http2_hpack_test`: RFC 7541 Appendix C.1 to C.6, each example decoded and encoded byte
-  for byte; every Huffman symbol both ways; padding and EOS errors; table eviction,
+  for byte (the integers and Huffman alone are `field_coding_test`'s); table eviction,
   compaction and the self-evicting name of 4.4; size update rules; an HPACK bomb counted,
   not stored; the hpack-test-case corpus (decision 0048: stories 00 to 03 of each encoder
   vendored in `tests/hpack-test-case`, MIT; the whole corpus when installed in
@@ -342,8 +341,8 @@ Every limit is a template argument or a config value; the defaults:
   the connection and stream window overflow checks, the stream receive window, the
   SETTINGS flood bound, DATA padding at its boundary, the SETTINGS_MAX_FRAME_SIZE range,
   streams above our GOAWAY, a later GOAWAY's last stream, the RFC 9218 alternation,
-  STREAM_CLOSED after a reset, whitespace in values we send, Huffman padding and EOS, size
-  updates over the setting, eviction, `max_request_buffers`, and 413.
+  STREAM_CLOSED after a reset, whitespace in values we send, size updates over the
+  setting, eviction, `max_request_buffers`, and 413.
 - Compliance: `research/protocols/compliance/rfc9113.md`, `rfc7541.md`.
 
 ## Benchmarks

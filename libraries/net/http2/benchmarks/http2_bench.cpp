@@ -92,8 +92,8 @@ BENCHMARK("http2: Huffman encode and decode a 72-octet user agent", n) {
   std::byte enc[128];
   char dec[128];
   for (std::uint64_t i = 0; i < n; ++i) {
-    const std::size_t m = hpack::huffman_encode(ua, enc);
-    bench::do_not_optimize(hpack::huffman_decode({enc, m}, dec));
+    const std::size_t m = field_coding::huffman_encode(ua, enc);
+    bench::do_not_optimize(field_coding::huffman_decode({enc, m}, dec));
   }
 }
 

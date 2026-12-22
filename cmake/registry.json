@@ -20,11 +20,11 @@
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
                  "throw-trace", "cxxabi", "allocators", "arena", "async-io", "executor", "sync", "log", "core-cache", "gheap", "pci", "acpi",
-                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "uri", "http", "http2", "web", "web-json", "ntp",
+                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "uri", "field-coding", "qpack", "http", "http2", "web", "web-json", "ntp",
                  "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "nmea", "hatproto", "serial-bus", "gpio", "spi", "i2c", "i2s", "pwm", "adc",
-                 "color", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "block",
+                 "color", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "http3", "block",
                  "partition", "fat", "exfat", "usb", "sd", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "gain-curve", "audio-dynamics",

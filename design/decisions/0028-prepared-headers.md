@@ -4,7 +4,8 @@
 - Date: 2026-12-08
 - Phase: 7
 - Governs: `examples/hosted-http-client/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `libraries/net/web/`, `showcases/hello-web.md`
+  `libraries/net/web/`, `libraries/net/qpack/`, `libraries/net/http3/`,
+  `showcases/hello-web.md`
 
 ## Context
 Phase 7 asks for prepared header sets (fields validated and serialized once into a byte

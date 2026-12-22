@@ -136,7 +136,7 @@ std::expected<std::size_t, send_error> connection::encode_block(std::uint32_t st
     char lower_name[24] = {};
     if (f.name.size() < sizeof lower_name) {
       for (std::size_t i = 0; i < f.name.size(); ++i)
-        lower_name[i] = hpack::lower(f.name[i]);
+        lower_name[i] = field_coding::lower(f.name[i]);
       const std::string_view n(lower_name, f.name.size());
       if (connection_specific(n) || (n == "te" && f.value != "trailers"))
         return std::unexpected(send_error::invalid_field);

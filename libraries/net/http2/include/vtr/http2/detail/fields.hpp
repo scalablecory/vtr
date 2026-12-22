@@ -1,6 +1,8 @@
 // Internal to http2 (not part of its interface): the field checks (RFC 9113 8.2) the
 // connection applies both to the field sections it receives (src/connection_headers.cpp)
-// and to those it sends (src/connection_send.cpp).
+// and to those it sends (src/connection_send.cpp). Mirrored in
+// `libraries/net/http3/include/vtr/http3/detail/fields.hpp` (RFC 9114 4.2 has the same
+// rules): change both.
 #pragma once
 
 #include <string_view>

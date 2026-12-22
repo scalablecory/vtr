@@ -96,6 +96,32 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
 - [ ] HTTP/3 with QPACK. It and the pool (phase 11e since 2026-12-17) start after
       [phase 11b](phase-11b-io-model.md)'s prototype has its verdict (the owner,
       2026-12-13), so that they are written once, on the stream contract that stands.
+      Decision 0125.
+  - [x] `field-coding`: HPACK's prefix integers, string literals and Huffman code moved
+        out of `http2` for QPACK to share (decision 0125 item 1). hello_web on
+        kvm-x86_64: .text +48, .rodata +8, `hpack::decoder::decode` +33; the moved
+        symbols are the same size.
+  - [x] `qpack` (RFC 9204): static and dynamic tables, decoder and encoder with every
+        instruction, blocked sections and error codes, sans-I/O over caller storage;
+        `qpack_fuzz`; RFC 9204's Appendix B examples; matrix `rfc9204.md`; the qifs
+        corpus (`qpack_qifs_test`); `qpack_bench` with first numbers.
+  - [x] `http3` (RFC 9114), the server: the frame codec (DATA, HEADERS, SETTINGS,
+        GOAWAY, MAX_PUSH_ID; CANCEL_PUSH refused), the control stream and the SETTINGS
+        exchange, the QPACK streams, request streams decoded into `http::request_head`
+        and responses encoded, every connection and stream error with its code, 413, 431
+        and 503; `http3_frame_fuzz`; matrix `rfc9114.md`. Tested over quic's in-memory
+        harness with a scripted client (`http3_connection_test`).
+    - [x] `http3_bench` first numbers in the README: 1437.9 ns for 64 DATA frames of
+          1 KiB, 43590.9 ns for a GET over the in-memory QUIC link.
+    - [ ] Request trailers are decoded and dropped, not given to the handler; responses
+          carry none.
+  - [ ] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8), the
+        awaited, streaming and pulling handler kinds, and the hello-web twin over it.
+  - [ ] Alt-Svc advertisement from the HTTP/1.1 and HTTP/2 servers.
+  - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12).
+  - [ ] QPACK images with HTTP/3 (the prepared-header item above).
+  - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
+        until then `partial: adversarial review not run`.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
       library:
   - the QUIC interop runner and h3spec;
