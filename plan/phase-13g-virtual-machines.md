@@ -109,9 +109,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
       simulated host. Fuzzed likewise.
-  - [ ] The driver (decision 0203, `hal/hyperv`'s `storvsc.hpp`): several disks on one
+  - [x] The driver (decision 0203, `hal/hyperv`'s `storvsc.hpp`): several disks on one
         controller, blocks of 512 and 4096 bytes, flushes and forced writes; the contract
-        suite on four kinds of simulated disk, the fuzz target. Its gate is still to run.
+        suite on four kinds of simulated disk, the fuzz target. An image that does not name
+        it pays nothing: `hyperv_vmbus_demo` on kvm-x86_64 against 174d84cdd, +0.
   - [ ] Nine rules that no guest we read has wait for a review (decision 0203, a to i).
   - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
         machine", below) shows whether two rules are too strict: a result is good only if
@@ -125,9 +126,9 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
       tooling, checked by `qemu-img check` and by booting the converted image on QEMU.
       Secure Boot (the Gen2 default) refuses the unsigned image. The bring-up procedure
       turns it off, and a decision on signing is recorded.
-  - [ ] The writer (`tools/image-builder/mkvhdx.py`, decision 0204), a boot from its file
+  - [x] The writer (`tools/image-builder/mkvhdx.py`, decision 0204), a boot from its file
         on a SCSI disk (`hyperv_vhdx_qemu`), and the steps on Hyper-V
-        (`platforms/x86_64-uefi/README.md`). The gates are still to run.
+        (`platforms/x86_64-uefi/README.md`).
   - [ ] No Hyper-V host has booted the file. The first run ("Hyper-V, on the owner's
         Windows machine", below) follows the README's steps and corrects them.
   - [ ] Whether to sign the image is the owner's decision: it needs an account, a key and,
