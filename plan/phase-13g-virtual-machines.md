@@ -81,10 +81,9 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         rescind, and for how long (fill them with a pattern and watch it for more than the
         1 s of `rescind_linger`)? Decision 0201, item 4, rests on Linux's and FreeBSD's
         word for both.
-  - [ ] The channel carries a packet device (NetVSC, below). Its fit for a `block_device`
-        was checked by reading the contract, and StorVSC shows whether it holds. That too
-        has to keep the buffers of packets in flight at a rescind for `rescind_linger`: no
-        completion for them may come.
+  - [x] The channel carries a packet device (NetVSC, below) and a `block_device` (StorVSC,
+        below). Both keep the buffers of packets in flight at a rescind until the channel
+        is closed, as no completion for them may come.
 - [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
       against the simulated host (link faults included). The host's packets are fuzzed.
   - [x] The driver (decision 0202, `hal/hyperv`'s `netvsc.hpp`): NVSP 6.1 to 4.0, the
@@ -110,6 +109,17 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
       simulated host. Fuzzed likewise.
+  - [ ] The driver (decision 0203, `hal/hyperv`'s `storvsc.hpp`): several disks on one
+        controller, blocks of 512 and 4096 bytes, flushes and forced writes; the contract
+        suite on four kinds of simulated disk, the fuzz target. Its gate is still to run.
+  - [ ] Nine rules that no guest we read has wait for a review (decision 0203, a to i).
+  - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
+        machine", below) shows whether two rules are too strict: a result is good only if
+        the packet's own status is 0 too (`stats().contradictory` counts the others), and
+        an adapter status of 0 is a failure. It also shows whether a live migration
+        reports a reset, which would fail the next flush though nothing was lost.
+  - [ ] Its benchmarks (`hyperv_storvsc_bench`) have no numbers yet: they need a quiet
+        machine.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with
       the ESP wrapped in a GPT, from a VHDX disk. A VHDX writer goes in the image
       tooling, checked by `qemu-img check` and by booting the converted image on QEMU.

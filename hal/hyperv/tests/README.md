@@ -65,9 +65,9 @@ records a violation if a command's data changed or was released before that:
 
 Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference page),
 `hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at
-any moment) and `hyperv_netvsc_fuzz` (the message parsers, and the driver on a port that
-says anything at any time). On 2026-12-22, two minutes each: 16.5 million, 34.2 million
-and 199 thousand runs, no finding.
+any moment), `hyperv_netvsc_fuzz` and `hyperv_storvsc_fuzz` (the message parsers, and the
+driver on a port that says anything at any time). On 2026-12-22, two minutes each: 16.5
+million, 34.2 million, 199 thousand and 571 thousand runs, no finding.
 
 Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
@@ -85,4 +85,4 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
 What only the simulated host shows: versions 5.0 and later, rescinds, refusals, late,
 double and missing answers, a host short of buffers, a host that waits for space, and all
-of NetVSC.
+of NetVSC and StorVSC.

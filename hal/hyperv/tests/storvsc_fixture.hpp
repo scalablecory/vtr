@@ -71,14 +71,14 @@ struct storvsc_fixture : bus_fixture<> {
   storvsp port{host};
   scsi_disk medium;
   data_memory data{host, port};
-  std::optional<hv::storvsc> controller;
+  std::unique_ptr<hv::storvsc> controller; // on the heap, where ASan sees a use after its end
   std::optional<hv::storvsc_disk> disk;
   std::size_t lost = 0; // leases a test expects never to come back
 
   explicit storvsc_fixture(scsi_disk first = scsi_disk{}) : medium(std::move(first)) {
     host.add(port.device);
     port.attach(medium, 0);
-    controller.emplace(ex, *bus, interrupts);
+    controller = std::make_unique<hv::storvsc>(ex, *bus, interrupts);
     disk.emplace(*controller, hv::scsi_address{});
   }
   // Whatever a test did, a stop gets everything back.

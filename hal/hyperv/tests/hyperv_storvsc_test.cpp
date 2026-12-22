@@ -141,7 +141,7 @@ TEST_CASE("an answer that comes again is not the next step's") {
 }
 TEST_CASE("the most a request moves is whole pages of what the host takes") {
   fixture f;
-  f.port.max_transfer = 0x2000 + 100;
+  f.port.max_transfer = 0x2e00; // 23 blocks, of which 16 are whole pages
   CHECK_EQ(f.ready(), ok);
   CHECK_EQ(f.disk->geometry().max_transfer_blocks, 16u);
   fixture generous;

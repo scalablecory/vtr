@@ -562,6 +562,8 @@ TEST_CASE("a flush that finds no room after its write is sent when there is some
   f->pass(moment);
   CHECK(f->loop.sleeps - sleeps < 10); // it waits, and does not spin
   CHECK_EQ(forced.how, under_way);
+  // The host is asked to say when there is room (the ring's field 3): nothing else may wake it.
+  CHECK(f->host.index(*f->port.channel(), false, 3) != 0);
   f->port.hold = false;
   f->host.resume(*f->port.channel());
   f->pass(moment);
