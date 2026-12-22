@@ -62,7 +62,9 @@ another anchor.
   read before the brief, not from its name. A check that code is "as before" a feature
   names the revision before the feature's first commit, not the brief's base. A brief
   that lists a defect's known causes quotes the item's whole "Done when" beside them, so
-  the worker sees what else it covers.
+  the worker sees what else it covers. A pay-for-use brief names both programs to
+  measure: one that uses the changed code without the optional feature, and one that
+  links the feature without using the changed code.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not

@@ -1908,6 +1908,13 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --summary`: the section deltas and the ten largest symbol
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
+- [ ] From the 12g T1 race-child self-review (2026-12-21):
+      - [ ] `footprint.py` and `readme_image.py` count symbols that share an address and
+            size once (an alias added +91 bytes on paper, 0 of `.text`).
+      - [ ] `mutate.py --match` searches an entry's `to` text, or its help says which
+            fields it searches.
+      - [ ] `footprint.py snapshot NAME` / `compare NAME`: keep a build's sizes and diff
+            a later one against them (the worker wrote its own scripts).
 - [ ] From the 12g T1 boundary-chain self-review (2026-12-21):
       - [ ] `footprint.py diff --base REV --head REV TARGET`: build both revisions in
             scratch worktrees and diff them (a feature's cost from before its first
