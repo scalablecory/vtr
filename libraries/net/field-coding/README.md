@@ -41,6 +41,7 @@ Standards: RFC 7541 5.1, 5.2 and Appendix B (May 2015); RFC 9204 4.1.1 and 4.1.2
 Untrusted input: integers, literals and Huffman strings in field sections from peers;
 fuzzed by `field_coding_huffman_fuzz`.
 Footprint gate: `field-coding_footprint`.
+Compliance matrices (`research/protocols/compliance/`): `rfc7541.md`, `rfc9204.md`.
 
 ## Files
 - `include/vtr/field_coding/integer.hpp`: `error`, `integer_width`, the integer
