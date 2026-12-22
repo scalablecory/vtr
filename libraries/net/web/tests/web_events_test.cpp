@@ -2,13 +2,15 @@
 // streams with a virtual clock: the event stream's head and framing, chunked; the table's other
 // routes and refusals as before; a HEAD; back-pressure (each send sent before its await ends); the
 // writer's stop at the client's half-close and reset; a send after the client went; a field that
-// would start a line refused, alone or in a batch. The run loop and exchanges are mirrored in
+// would start a line refused, alone or in a batch; a route's failure, always after the head (a
+// reset, not the table's error handler). The run loop and exchanges are mirrored in
 // libraries/net/http/tests/http_fixture.hpp: change both.
 #include <cstddef>
 #include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sim/devices.hpp>
@@ -97,13 +99,32 @@ vtr::task<void> bad_batch(web::event_writer& events, feed& f) {
   co_return;
 }
 
-using api = web::routes<web::get<"/", hello>, web::events<"/numbers", numbers>,
-                        web::events<"/idle", idle>, web::events<"/flood", flood>,
-                        web::events<"/bad", bad>, web::events<"/bad_batch", bad_batch>>;
-using router_t = web::router<api, feed>;
+// Sends one event, then fails: after the event stream's head.
+vtr::task<void> fails(web::event_writer& events, feed& f) {
+  ++f.calls;
+  (void)co_await events.send({.data = "one"});
+  vtr::raise<vtr::io_failure>(vtr::errc::io_failure);
+}
+
+// The table's error handler (errors.hpp): counts what it answers.
+struct page_errors {
+  int answered = 0;
+  void answer_failure(const http::request_head&, const std::exception*,
+                      http::response& rs) noexcept {
+    ++answered;
+    (void)rs.write("error page\n");
+  }
+};
+static_assert(web::error_handler<page_errors>);
+
+using api =
+    web::routes<web::get<"/", hello>, web::events<"/numbers", numbers>, web::events<"/idle", idle>,
+                web::events<"/flood", flood>, web::events<"/bad", bad>,
+                web::events<"/bad_batch", bad_batch>, web::events<"/fails", fails>>;
+using router_t = web::router<api, feed, page_errors>;
 
 struct fixture {
-  fixture() : backend(world), clock(world), ex(clock_ref(clock)), app(state) {
+  fixture() : backend(world), clock(world), ex(clock_ref(clock)), app(state, errors) {
     state.ex = &ex;
     state.responses = &resp_pool;
   }
@@ -153,6 +174,7 @@ struct fixture {
   http::server_stats stats;
   vtr::io::cancel_source stop;
   feed state;
+  page_errors errors;
   router_t app;
 };
 
@@ -294,6 +316,25 @@ TEST_CASE("web events: a batch with an event whose id would start a line is refu
   REQUIRE(f.run(exchange(f, "GET /bad_batch HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
   CHECK(f.state.refused);
   CHECK_EQ(dechunk(reply), ""sv);
+}
+
+// An events route's handler runs after the event stream's head went out (router::stream
+// flushes it first), so its failure is always one after the head: the error handler never
+// sees it.
+TEST_CASE("web events: a route that fails after its first event resets the stream, its error "
+          "handler not called") {
+  fixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(
+      f, "GET /fails HTTP/1.1\r\nHost: a\r\n\r\nGET / HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(reply.find("data:one\n\n") != std::string::npos);
+  CHECK(reply.find("error page") == std::string::npos);
+  CHECK(reply.find("\r\n0\r\n\r\n") == std::string::npos); // no last chunk
+  CHECK(reply.find("hello") == std::string::npos);         // the next request never served
+  CHECK_EQ(f.errors.answered, 0);
+  CHECK_EQ(f.stats.handler_failures, 1u);
+  CHECK_EQ(f.app.stats().failures, 1u);
 }
 
 TEST_CASE("web events: only a table with an events route is a mixed handler") {

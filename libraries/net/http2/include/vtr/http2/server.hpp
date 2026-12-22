@@ -52,8 +52,12 @@
 // called if it has one; then its `failure_response(head, what, response&) noexcept`, if it
 // has one, writes the answer into the emptied response, else the answer is a bare 500.
 // A buffered or awaited response is held until the handler has ended, so its failure
-// always comes before the stream's HEADERS; a streaming handler's failure after its head
-// resets the stream (INTERNAL_ERROR), as http's "after the head" row.
+// always comes before the stream's HEADERS. A streaming handler's failure before its head
+// is answered the same way, failure_response writing into a response buffer (taken after
+// what the handler had written and not handed on went back) sent in place of the
+// stream's, with a content-length; with no buffer, a forwarded body or an abort()ed
+// response it is the bare 500. Its failure after its head resets the stream
+// (INTERNAL_ERROR), as http's "after the head" row.
 //
 // One coroutine per connection reads frames, calls handlers and writes; it reads only
 // when nothing can be written (decision 0048), each write under a deadline, and each read
@@ -286,6 +290,11 @@ private:
   static constexpr bool streamed = streaming || mixed;
   // Each stream's handler runs as a task of its own.
   static constexpr bool tasked = awaited || streaming;
+  // The handler answers its own failures (failure_response, decision 0105).
+  static constexpr bool answers_failures =
+      requires(Handler& h, const http::request_head& hd, const std::exception* e, response& rs) {
+        h.failure_response(hd, e, rs);
+      };
   // An awaited handler's task, while it runs and until the connection answers for it. The
   // pointers are into the task's frame, valid until `task` is destroyed.
   struct running {
@@ -429,9 +438,14 @@ private:
     static constexpr http::request_head taken{};
     return c.taken ? taken : *c.head;
   }
-  // The same for a streaming handler: counted, on_failure called (it answers a bare 500
-  // before its head, a reset after: run_streaming).
+  // Counted, and on_failure called.
   void handler_failed(const http::request_head& head, const std::exception* what) noexcept;
+  // The same for a streaming handler that answers_failures (detail/server_stream.hpp): when its
+  // head has not gone out, `out` becomes failure_response's answer (finished by run_streaming) and
+  // true is returned; false leaves run_streaming's bare 500 before the head (no buffer, a forwarded
+  // body, an abort()ed response), its reset after.
+  bool stream_failed(const http::request_head& head, const std::exception* what,
+                     response_stream& out) noexcept;
 
   // False when a pulled body's DATA could not all be stored: the rest is parked.
   bool on_event(const event& ev) noexcept;

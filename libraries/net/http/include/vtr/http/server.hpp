@@ -45,25 +45,25 @@
 // 9110 6.6.1); without one, Date is omitted, as the RFC requires of a server without a
 // clock.
 //
-// A handler may throw anything (decision 0096 item 19, the server's conversion boundary).
-// The server catches it where it calls or awaits the handler, counts it
+// A handler may throw anything (decision 0096 item 19, the server's conversion boundary). The
+// server catches it where it calls or awaits the handler, counts it
 // (server_stats::handler_failures), calls the handler's
-// `void on_failure(const request_head&, const std::exception*) noexcept` if it has one
-// (nullptr for a type not derived from std::exception; an empty head when the handler took
-// the request's arena, whose bytes the head's views name), and after the catch: before the
-// response head went out, discards the response and answers `500` with an empty body
-// (what() never reaches the client), the connection kept by the usual rules; after it,
-// aborts the stream (io::abortable_stream; closed otherwise), so the client never takes
-// the truncated body for a whole one. A buffered or awaited handler may answer its own
-// failures instead of the bare 500 (decision 0105): a member
-// `void failure_response(const request_head&, const std::exception*, response&) noexcept`
-// is called inside the catch, after on_failure, with the response emptied to a 500, and
-// what it writes and sets goes out as any response does (web's error handlers). It must
-// not throw or suspend, and is called for a failure only before the head went out; a
-// streaming handler's failures keep the bare 500. The request's arena is given back only after the
-// catch (item 21). A request the parser refuses is a value, not a throw (item 4.3: a
-// client sends one per request, so a throw would let it choose how often the server pays
-// for one).
+// `void on_failure(const request_head&, const std::exception*) noexcept` if it has one (nullptr for
+// a type not derived from std::exception; an empty head when the handler took the request's arena,
+// whose bytes the head's views name), and after the catch: before the response head went out,
+// discards the response and answers `500` with an empty body (what() never reaches the client), the
+// connection kept by the usual rules; after it, aborts the stream (io::abortable_stream; closed
+// otherwise), so the client never takes the truncated body for a whole one. A handler of any kind
+// may answer its own failures instead of the bare 500 (decision 0105): a member
+// `void failure_response(const request_head&, const std::exception*, response&) noexcept` is called
+// inside the catch, after on_failure, with the response emptied to a 500, and what it writes and
+// sets goes out as any response does (web's error handlers). It must not throw or suspend, and is
+// called for a failure only before the head went out. A streaming handler's answer is written into
+// a buffered response (a response buffer taken after what the handler buffered went back) and sent
+// with a Content-Length in place of the stream's; with no buffer to be had, or a body it forwards
+// (response::forward), the answer is the bare 500. The request's arena is given back only after the
+// catch (item 21). A request the parser refuses is a value, not a throw (item 4.3: a client sends
+// one per request, so a throw would let it choose how often the server pays for one).
 //
 // What a handler is given (request, response, body_stream, retained) and the concepts of the kinds
 // are in handler.hpp, included here. The connection's parts are defined in detail headers included
@@ -206,6 +206,11 @@ private:
       };
   // An awaited handler that pulls the body (pulling_handler): called once the head is in.
   static constexpr bool pulling = awaited && pulling_handler<Handler>;
+  // The handler answers its own failures (failure_response, decision 0105).
+  static constexpr bool answers_failures =
+      requires(Handler& h, const request_head& hd, const std::exception* e, response& rs) {
+        h.failure_response(hd, e, rs);
+      };
 
   read_phase phase(time::instant at, io::cancel_token stop) noexcept { return {*t_, at, stop}; }
 
@@ -379,6 +384,11 @@ private:
                       vtr::lease& out) noexcept;
   // What a handler that threw left in `rs` and `out`, discarded: 500, no body, no fields.
   static void discard_failed(response& rs, vtr::lease& out) noexcept;
+  // The same for the streaming kind of a handler that answers_failures, whose head may have gone
+  // out: then `out` stays as it is (stream_request resets the stream); else it becomes
+  // failure_response's answer, or the bare 500 (the header comment).
+  void stream_failed(const request_head& head, const std::exception* what,
+                     response_stream& out) noexcept;
 
   // The response (detail/server_response.hpp).
   bool write_head(vtr::lease& out, const response_fields& rs, body_kind kind, std::uint64_t length,

@@ -564,10 +564,16 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
     co_await h_->stream(head, body, out);
   } catch (const std::exception& e) {
     threw = true;
-    handler_failed(head, &e);
+    if constexpr (answers_failures)
+      stream_failed(head, &e, out);
+    else
+      handler_failed(head, &e);
   } catch (...) {
     threw = true;
-    handler_failed(head, nullptr);
+    if constexpr (answers_failures)
+      stream_failed(head, nullptr, out);
+    else
+      handler_failed(head, nullptr);
   }
   if constexpr (mixed) {
     if (watch_.task.valid()) {
@@ -590,7 +596,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       abort_ = true;
       co_return false;
     }
-    out.replace_with_error(); // then drained and kept by the usual rules, as below
+    // Then drained and kept by the usual rules, as below; a handler's failure_response
+    // already made `out` its answer (stream_failed).
+    if constexpr (!answers_failures)
+      out.replace_with_error();
   }
   failure error{};
   bool keep = !out.failed_;
@@ -691,6 +700,30 @@ void connection<Stream, Timers, Handler, Frames>::discard_failed(response& rs,
   rs.status = 500;
   rs.forwarded_ = {};
   out.clear(out.headroom());
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+void connection<Stream, Timers, Handler, Frames>::stream_failed(const request_head& head,
+                                                                const std::exception* what,
+                                                                response_stream& out) noexcept {
+  // Mirrored in libraries/net/http2/include/vtr/http2/detail/server_stream.hpp's
+  // stream_failed: change both.
+  handler_failed(head, what);
+  if (out.head_sent_)
+    return;
+  // What the handler buffered goes back first, so its buffer can take the answer.
+  out.replace_with_error(); // the bare 500, unless failure_response answers
+  vtr::lease buf = resp_pool_->try_acquire(response::header_room);
+  if (buf.empty())
+    return;
+  response rs(buf);
+  rs.status = 500;
+  static_assert(noexcept(h_->failure_response(head, what, rs)),
+                "a handler's failure_response is noexcept (decision 0105)");
+  h_->failure_response(failed_head(head), what, rs);
+  if (rs.forwarded_) // not a stream's to send: the bare 500 stands
+    return;
+  out.answer_with(rs, std::move(buf));
 }
 
 } // namespace vtr::http

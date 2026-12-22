@@ -6,6 +6,8 @@
   item 5's hosted half and the "+225 KB" consequence are superseded. Images keep the wrap.
   Decision 0107 item 6 also supersedes item 5's ring lifetime bound: traces follow
   primary pool slots in images and destructor-managed bounded entries on Linux.
+- Amended (2026-12-21, phase 12g (b)): item 1 reaches the streaming kind's failures before
+  its head too; they had kept the bare 500.
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `libraries/core/throw-trace/`, `libraries/core/core/`, `libraries/net/http/`,
@@ -63,11 +65,13 @@ an image) are open in the plan and add their items here.
   application passes it among its state, and a router without one has no member).
 
 ## Decision
-- **1. The boundary's hook**: http's buffered and awaited kinds call a handler's
+- **1. The boundary's hook**: http's and http2's handlers of every kind call a handler's
   `void failure_response(const request_head&, const std::exception*, response&) noexcept`,
   when it has one, inside the catch and after `on_failure`, with the response emptied to a
-  500; what it writes and sets is the response. A streaming handler's failures and any
-  failure after the head keep item 19's behaviour.
+  500; what it writes and sets is the response. A streaming handler's answer is written
+  into a response buffer and sent with a Content-Length in place of its stream (the bare
+  500 when no buffer is free or the answer forwards a body). Any failure after the head
+  keeps item 19's behaviour (a reset).
 - **2. The error handler concept**: `web::error_handler<H>` is
   `answer_failure(head, thrown, rs) noexcept`. The router's state objects are searched for
   the first that satisfies it; only then does the router have `failure_response`, which

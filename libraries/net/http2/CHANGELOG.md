@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a streaming handler's throw before its head is answered by the handler's
+  `failure_response` too (decision 0105 item 1), with a content-length; the bare 500 stays
+  when no response buffer is free (counted in `no_response_buffer`), the answer forwards
+  a body, or the handler had called `abort()`. A throw after the head still resets the
+  stream.
 - Added: http's mixed handler kind (`http::mixed_handler`, decision 0117 item 1), chosen
   per request at its HEADERS; `response_stream::stop()`. A handler without `streams`
   compiles as before.

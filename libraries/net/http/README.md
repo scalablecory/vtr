@@ -344,12 +344,16 @@ alive:
 | By a buffered or awaited handler, or a streaming one before its head went out | what it wrote and set is discarded: `500 Internal Server Error`, `Content-Length: 0`, the server's own fields; `what()` never reaches the client | kept by the usual rules: a streamed body is drained first, and a client still waiting for `100 Continue` gets `Connection: close` |
 | By a streaming handler after its head went out | none: no last chunk | reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator), closed otherwise; pipelined requests behind it are not served |
 
-A buffered or awaited handler may answer its failures itself (decision 0105): a member
+A handler of any kind may answer its failures before the head itself (decision 0105): a
+member
 `void failure_response(const request_head&, const std::exception*, response&) noexcept` is
-called inside the catch, after `on_failure`, with the response already emptied to the
-500 above; what it writes and sets goes out instead (web's error handlers and error page).
-It must not throw or suspend. A handler without one pays nothing; a streaming handler's
-failures keep the table's answers (`http_failure_test`).
+called inside the catch, after `on_failure`, with the response already emptied to the 500
+above; what it writes and sets goes out instead (web's error handlers and error page). It
+must not throw or suspend. A streaming handler's answer is written into a response buffer,
+taken after what the handler buffered went back, and sent with a `Content-Length` in place
+of the stream; with no response buffer free, or an answer that forwards a body
+(`response::forward`), the bare 500 stands. A failure after the head keeps the second row.
+A handler without one pays nothing (`http_failure_test`).
 
 The request's arena goes back after the catch has ended (item 21): `on_failure` may read
 what the request allocated, and an exception pointing into it is destroyed first. An
@@ -499,21 +503,23 @@ pooling or name resolution (the composition connects the stream).
   a connection refuses.
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
   their entries, and the arenas: pages taken and given back per request, taken past the
-  connection, given back early (a HEAD's method read before the handler; on_failure given
-  an empty head after a take, also when the handler allocated from the request's arena
-  again, by a streaming take at once or at the body's end, and only for the request that
-  took), the memory refusing at each allocation site (503; the client and pipelined client
-  fail their receive), a pipelined head refused behind a held response with the response
-  pool empty (the held response, then the 503 in the connection buffer), a memory that
-  refuses everything (503), a head over `max_head`
+  connection, given back early (a HEAD's method read before the handler; on_failure, and a
+  streaming handler's failure_response, given an empty head after a take, also when the
+  handler allocated from the request's arena again, by a streaming take at once or at the
+  body's end, and only for the request that took), the memory refusing at each allocation
+  site (503; the client and pipelined client fail their receive), a pipelined head refused
+  behind a held response with the response pool empty (the held response, then the 503 in
+  the connection buffer), a memory that refuses everything (503), a head over `max_head`
   still 431, given back only after a handler's catch, a streaming handler's take at the
   body's end (none when the body fails or the handler leaves first); reads to the buffer's
   end and a chunked body that fills it.
 - `tests/http_failure_test.cpp` (`http_failure_test`): the handler-failure table above
-  over simulated streams, with and without `abort()`; the native stack and io_uring in
-  `tests/integration/http_failure_test.cpp`, the in-tree runtime on QEMU (five
-  connections failing at once within the four-slot exception pool) in
-  `tests/freestanding/http_exceptions.cpp`.
+  over simulated streams, with and without `abort()`, and a streaming handler's
+  `failure_response` (before the head and not after; a HEAD; after a failed body; the
+  buffer its unsent response held, none free, and a forwarded answer: the bare 500
+  stands); the native stack and io_uring in `tests/integration/http_failure_test.cpp`, the
+  in-tree runtime on QEMU (five connections failing at once within the four-slot exception
+  pool) in `tests/freestanding/http_exceptions.cpp`.
 - `tests/http_sources_test.cpp`, `tests/http_sources_stream_test.cpp`,
   `tests/http_sources_held_test.cpp` and `tests/http_sources_kinds_test.cpp`
   (`http_sources_test`, 65 cases): a connection waiting for its buffers over simulated

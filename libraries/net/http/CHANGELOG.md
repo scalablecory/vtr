@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a streaming handler's throw before its head is answered by the handler's
+  `failure_response` too (decision 0105 item 1), written into a response buffer and sent
+  with a Content-Length; the bare 500 stays when no response buffer is free or the answer
+  forwards a body. A throw after the head still resets the stream.
 - Added: a server that waits for its buffers instead of refusing (decision 0122):
   `serve_sources`, `serve_connection_sources`, `source_listener` and `source_stream`
   (`vtr/http/source_stream.hpp`) over the capability `http_sources`

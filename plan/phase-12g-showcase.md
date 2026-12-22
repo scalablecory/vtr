@@ -1691,8 +1691,18 @@ line), each part's absence still proven by a footprint gate.
       data only, so about 50 KB of the 1,175,552 bytes goes unexplained. Done
       2026-12-15: a "Function names (stack traces)" row from the .efi's `.vtrn`, and
       rows for the rest of the file, which add up to its size.
-  - [ ] the streaming kind keeps the bare 500 (no `failure_response`); HTTP/2's
-    per-stream boundary calls it (`http2_awaited_test`).
+  - [x] A streaming handler's throw before its head is answered by its `failure_response`
+    (decision 0105 item 1, amended), as the buffered and awaited kinds' are, on HTTP/1.1
+    (`http_failure_test`, `http_entries_test`) and at HTTP/2's per-stream boundary
+    (`http2_streaming_test`; `http2_awaited_test` already covered the awaited kind): written
+    into a response buffer taken after what the handler buffered went back, sent with a
+    Content-Length. A throw after the head still resets the stream; web's events routes
+    run only after their head went out, so theirs always do (`web_events_test`).
+    - [ ] With no response buffer free, or an answer that forwards a body, the bare 500
+      stands (HTTP/2 also after `abort()`); on HTTP/1.1 with no buffer free at all the
+      bare 500 finds none either and the connection closes unanswered. HTTP/1.1 answers
+      `abort()` followed by a throw (head unsent) with the 500 or the page, HTTP/2 resets:
+      the two protocols differ there, as before this change.
   - [x] Prove TCP continuity in `hello_qemu_test.check_fail`: socket identity is now
     checked after fully draining both responses, with automatic reopening disabled.
     `tools/tests/test_hello_qemu_keepalive.py` reproduces the old false positive using

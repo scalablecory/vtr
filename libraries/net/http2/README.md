@@ -199,13 +199,17 @@ connection ends only after every task has ended, so no task outlives what it bor
 The handler boundary (decision 0096 item 19) is the server's one catch: a buffered
 handler's call and an awaited handler's `co_await`. A throw there counts in
 `handler_failures`, calls the handler's `on_failure(head, what)` if it has one, discards
-the response's status, fields and body, and answers 500, or what `failure_response(head,
-what, response)` sets; the connection and its other streams go on. A buffered or awaited
-response is always unsent when its handler throws, so no stream needs RST_STREAM for it;
-a streaming handler that throws before its head is answered a bare 500, and after it its
-stream is reset with INTERNAL_ERROR (as `response_stream::abort()` does), so the client
-never takes a cut body for a whole one. Frame and field errors from the peer stay values
-(connection and stream errors of RFC 9113 5.4): a peer sends them at line rate.
+the response's status, fields and body, and answers 500, or what
+`failure_response(head, what, response)` sets; the connection and its other streams go on.
+A buffered or awaited response is always unsent when its handler throws, so no stream
+needs RST_STREAM for it; a streaming handler that throws before its head is answered the
+same way (what `failure_response` writes goes into a response buffer, taken after what the
+handler wrote and did not hand on went back, and is sent with a content-length; a bare 500
+when no buffer is free, the answer forwards a body or the handler had called `abort()`),
+and after it its stream is reset with INTERNAL_ERROR (as `response_stream::abort()` does),
+so the client never takes a cut body for a whole one. Frame and field errors from the peer
+stay values (connection and stream errors of RFC 9113 5.4): a peer sends them at line
+rate.
 
 ## Limits and frames
 Every limit is a template argument or a config value; the defaults:
@@ -293,9 +297,11 @@ Every limit is a template argument or a config value; the defaults:
   connection complete (their completion order pinned), 413 mid-body, a reset and a close
   mid-body, 408, DATA parked before our SETTINGS were acknowledged (stored once the reader
   takes room, or its stream reset), a response longer than a response buffer, a throw
-  before and after the head, and a handler that took the arena into a local and freed it
-  (a HEAD's writes dropped; a throw, after a take at once or at the body's end, giving
-  `on_failure` an empty head).
+  before and after the head, `failure_response` answering a throw before the head (its
+  HPACK set, a HEAD's length, after a failed body, the buffer of the unsent piece, none
+  free: a bare 500; not after the head or an `abort()`), and a handler that took the arena
+  into a local and freed it (a HEAD's writes dropped; a throw, after a take at once or at
+  the body's end, giving `on_failure` an empty head).
 - `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
   taken in pieces with a whole frame's checks.
 - `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy

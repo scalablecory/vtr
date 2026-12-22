@@ -5,6 +5,7 @@
 // back while the connection's other streams go on. Over simulated streams with a virtual
 // clock, the client driven by hand (raw_peer) so its windows and frames are observable.
 #include "adapter_fixture.hpp"
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -33,11 +34,13 @@ struct seen {
   io::error error{};
 };
 
-// A streaming handler. Every path reads the whole body, checking it against pattern(), then
-// answers "read N" (a failed read ends the call, unanswered). /hold first waits until
-// `released`; /slow sleeps 2 ms per piece; /fast reads nothing (a GET); /big answers
-// 200000 bytes in 1000-byte writes; /throw throws before writing, /throw-late after a
-// flush; /abort aborts after a flush. `done` records the paths in the order they ended.
+// A streaming handler. Every path reads the whole body, checking it against pattern(), then answers
+// "read N" (a failed read ends the call, unanswered). /hold first waits until `released`; /slow
+// sleeps 2 ms per piece; /fast reads nothing (a GET); /big answers 200000 bytes in 1000-byte
+// writes; /throw throws before writing, /throw-written after a write it did not flush, /throw-late
+// after a flush; /abort aborts after a flush, /abort-throw aborts and throws before writing;
+// /read-throw reads until its body ends or fails, then throws. `done` records the paths in the
+// order they ended.
 struct streaming_h {
   exec::executor* ex = nullptr;
   bool released = false;
@@ -55,6 +58,24 @@ struct streaming_h {
     }
     if (path == "/throw")
       throw std::runtime_error("early");
+    if (path == "/throw-written") { // throws with what it wrote still in its response buffer
+      out.status = 201;
+      (void)out.add_field("x-leak", "1");
+      (void)co_await out.write(std::string_view("secret"));
+      throw std::runtime_error("written");
+    }
+    if (path == "/abort-throw") {
+      out.abort();
+      throw std::runtime_error("aborted");
+    }
+    if (path == "/read-throw") { // reads until the body ends or fails, then throws
+      for (;;) {
+        auto piece = co_await body.read();
+        if (!piece || piece->empty())
+          break;
+      }
+      throw std::runtime_error("read");
+    }
     if (path == "/take-early" || path == "/take-throw" || path == "/take-late-throw") {
       // A take into a local released when the block ends or the throw unwinds it, the head
       // (in that arena) with it: at once for a request without a body, else at the body's
@@ -127,6 +148,26 @@ struct streaming_h {
   }
 };
 
+constexpr auto retry_after =
+    http2::prepare([] { return std::array{http::field{"Retry-After", "5"}}; });
+
+// streaming_h answering its own failures (decision 0105), as http2_awaited_test's
+// answering_h: 503 "sorry" with a field naming the target, and a prepared HPACK set
+// (retry_after) through the http2::response it is given.
+struct answering_streaming_h : streaming_h {
+  int answered = 0;
+  bool emptied = false; // whether failure_response was given an emptied 500
+  void failure_response(const http::request_head& head, const std::exception*,
+                        http2::response& rs) noexcept {
+    ++answered;
+    emptied = rs.status == 500 && rs.body_size() == 0;
+    rs.status = 503;
+    (void)rs.use(retry_after.view());
+    (void)rs.add_field("x-failed", head.target);
+    (void)rs.write("sorry");
+  }
+};
+
 // A pulling awaited handler (http::pulling_handler): reads request::streamed_body() whole
 // and answers "read N", or a failed read's error number.
 struct pulling_h {
@@ -167,6 +208,7 @@ struct peer_stream {
   bool ended = false, reset = false;
   int order = 0;      // when it ended, counted from 1 over the connection's streams
   std::string length; // the response's content-length, when it had one
+  std::string fields; // the response's other fields, each "name: value\n"
 };
 
 // The raw client's side: its streams, and the cancel that makes it write what the test
@@ -236,6 +278,17 @@ void write_some(pump_state& st) {
   }
 }
 
+// Records a response's HEADERS in `s`.
+void note_head(peer_stream& s, const http2::event& ev) {
+  s.status = ev.status;
+  for (const http::field& field : ev.fields) {
+    if (field.name == "content-length")
+      s.length = std::string(field.value);
+    else
+      s.fields += std::string(field.name) + ": " + std::string(field.value) + "\n";
+  }
+}
+
 void take_events(pump_state& st) {
   raw_peer& p = *st.peer;
   for (;;) {
@@ -247,12 +300,8 @@ void take_events(pump_state& st) {
     for (auto& s : st.streams) {
       if (s.id != r.ev.stream || s.ended)
         continue;
-      if (r.ev.kind == http2::event_kind::headers) {
-        s.status = r.ev.status;
-        for (const http::field& field : r.ev.fields)
-          if (field.name == "content-length")
-            s.length = std::string(field.value);
-      }
+      if (r.ev.kind == http2::event_kind::headers)
+        note_head(s, r.ev);
       if (r.ev.kind == http2::event_kind::data) {
         s.got.append(reinterpret_cast<const char*>(r.ev.data.data()), r.ev.data.size());
         p.c.consume(s.id, r.ev.data.size());
@@ -548,6 +597,102 @@ TEST_CASE("h2 streaming: a handler that throws before its head is answered 500; 
   CHECK(aborted.code == http2::error_code::internal_error);
   CHECK_EQ(f.h.failures, 2);
   CHECK_EQ(f.sstats.handler_failures, 2u);
+}
+
+TEST_CASE("h2 streaming: a handler's failure_response answers its throw before its head, with "
+          "a content-length and none of what it wrote; after its head the stream is reset") {
+  stream_fixture<answering_streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& early = open(st, "GET", "/throw", 0);
+  peer_stream& written = open(st, "GET", "/throw-written", 0);
+  peer_stream& late = open(st, "GET", "/throw-late", 0);
+  peer_stream& aborted = open(st, "GET", "/abort-throw", 0);
+  REQUIRE(f.until([&] { return early.ended && written.ended && late.ended && aborted.ended; }));
+  for (const peer_stream* s : {&early, &written}) {
+    CHECK_EQ(s->status, 503);
+    CHECK_EQ(s->got, "sorry");
+    CHECK_EQ(s->length, "5");
+    CHECK(!s->reset);
+    CHECK(s->fields.find("retry-after: 5\n") != std::string::npos);
+    CHECK(s->fields.find("x-leak") == std::string::npos);
+  }
+  CHECK(early.fields.find("x-failed: /throw\n") != std::string::npos);
+  CHECK(written.fields.find("x-failed: /throw-written\n") != std::string::npos);
+  CHECK_EQ(written.got.find("secret"), std::string::npos);
+  CHECK(late.reset);
+  CHECK(late.code == http2::error_code::internal_error);
+  CHECK_EQ(late.got.find("sorry"), std::string::npos);
+  CHECK(aborted.reset); // abort() then a throw: reset, failure_response not asked
+  CHECK(aborted.code == http2::error_code::internal_error);
+  CHECK_EQ(f.h.answered, 2);
+  CHECK(f.h.emptied);
+  CHECK_EQ(f.h.failures, 4);
+  CHECK_EQ(f.sstats.handler_failures, 4u);
+  // The connection goes on.
+  peer_stream& next = open(st, "GET", "/fast", 0);
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "read 0");
+}
+
+TEST_CASE("h2 streaming: a handler that throws after its body failed is answered by its "
+          "failure_response, not the body's status") {
+  stream_fixture<answering_streaming_h> f;
+  f.scfg.limits.max_body = 100000;
+  f.start();
+  peer_stream& post = open(f.st, "POST", "/read-throw", 300000); // no content-length
+  REQUIRE(f.until([&] { return post.ended; }));
+  CHECK_EQ(post.status, 503);
+  CHECK_EQ(post.got, "sorry");
+  CHECK_EQ(f.sstats.body_too_large, 1u);
+  CHECK_EQ(f.h.answered, 1);
+}
+
+TEST_CASE("h2 streaming: a HEAD whose handler throws gets failure_response's head, its "
+          "content-length that of the body, and no body") {
+  stream_fixture<answering_streaming_h> f;
+  f.start();
+  peer_stream& head = open(f.st, "HEAD", "/throw", 0);
+  REQUIRE(f.until([&] { return head.ended; }));
+  CHECK_EQ(head.status, 503);
+  CHECK_EQ(head.length, "5");
+  CHECK_EQ(head.got, "");
+  CHECK(!head.reset);
+  CHECK_EQ(f.h.answered, 1);
+}
+
+TEST_CASE("h2 streaming: a failure answer takes the buffer the handler's unsent response held "
+          "when every other response buffer is in use") {
+  stream_fixture<answering_streaming_h> f;
+  std::vector<lease> held;
+  for (int i = 0; i < 5; ++i)
+    held.push_back(f.resp_pool.try_acquire());
+  REQUIRE(!held.back().empty());
+  f.start();
+  peer_stream& written = open(f.st, "GET", "/throw-written", 0);
+  REQUIRE(f.until([&] { return written.ended; }));
+  CHECK_EQ(written.status, 503);
+  CHECK_EQ(written.got, "sorry");
+  CHECK_EQ(f.h.answered, 1);
+  CHECK_EQ(f.sstats.no_response_buffer, 0u);
+}
+
+TEST_CASE("h2 streaming: with no response buffer, a throw before the head is not handed to "
+          "failure_response but answered 500, and counted") {
+  stream_fixture<answering_streaming_h> f;
+  std::vector<lease> held;
+  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire()) {
+    REQUIRE(held.size() < 6u);
+    held.push_back(std::move(l));
+  }
+  f.start();
+  peer_stream& early = open(f.st, "GET", "/throw", 0);
+  REQUIRE(f.until([&] { return early.ended; }));
+  CHECK_EQ(early.status, 500);
+  CHECK_EQ(early.got, "");
+  CHECK_EQ(f.h.answered, 0);
+  CHECK_EQ(f.h.failures, 1);
+  CHECK_EQ(f.sstats.no_response_buffer, 1u);
 }
 
 TEST_CASE("h2 streaming: a HEAD request whose handler took the arena into a local and freed "
