@@ -2,7 +2,6 @@
 // the fixture of the packet_device contract suite.
 #pragma once
 
-#include "netvsp_model.hpp"
 #include "vmbus_fixture.hpp"
 #include <cstdint>
 #include <memory>
@@ -12,6 +11,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/hyperv/netvsc.hpp>
+#include <vtr/hyperv/testing/netvsp_model.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 

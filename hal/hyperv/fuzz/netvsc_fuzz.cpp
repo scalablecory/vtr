@@ -1,13 +1,13 @@
 // A hostile virtual switch port. The first byte picks what the rest is:
 //   'p'  4 bytes for a message's length, then the start of a PACKET message;
 //   'c'  a control message;
-//   'd'  the whole driver on the simulated host (tests/netvsp_model.hpp): 6 bytes for a word
-//        of an answer to change while it starts, then steps, each an operation and its operands;
+//   'd'  the whole driver on the simulated host (testing/netvsp_model.hpp): 6 bytes for a
+//        word of an answer to change while it starts, then steps, each an operation and its
+//        operands;
 //   'x'  the rest is hexadecimal text (blanks and line ends ignored) for one of the above, as
 //        the seeds are.
 // Whatever the host does, every lease comes back exactly once: a frame when the host completes
 // it or is gone, the shared memory when the driver has stopped.
-#include "../tests/netvsp_model.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -20,6 +20,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/hyperv/netvsc.hpp>
+#include <vtr/hyperv/testing/netvsp_model.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 
 namespace hv = vtr::hyperv;

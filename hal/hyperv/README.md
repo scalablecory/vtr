@@ -127,13 +127,14 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/storvsc.hpp`: the controller and its disks; `src/storvsc.cpp`,
   start, stop and the questions about a disk; `src/storvsc_data.cpp`, the channel:
   requests out, results in, and what a failure does.
-- `tests/hypervisor_model.hpp`: the scripted hypervisor.
-- `tests/vmbus_host.hpp`: the simulated VMBus host; `tests/vmbus_fixture.hpp`, a guest on
-  it.
-- `tests/netvsp_model.hpp`: a virtual switch port on that host;
+- `include/vtr/hyperv/testing/hypervisor_model.hpp`: the scripted hypervisor, for hosted
+  tests, as are the next three.
+- `include/vtr/hyperv/testing/vmbus_host.hpp`: the simulated VMBus host;
+  `tests/vmbus_fixture.hpp`, a guest on it.
+- `include/vtr/hyperv/testing/netvsp_model.hpp`: a virtual switch port on that host;
   `tests/netvsc_fixture.hpp`, the adapter on it.
-- `tests/storvsp_model.hpp`: a SCSI controller with disks on that host;
-  `tests/storvsc_fixture.hpp`, the driver on it.
+- `include/vtr/hyperv/testing/storvsp_model.hpp`: a SCSI controller with disks on that
+  host; `tests/storvsc_fixture.hpp`, the driver on it.
 - `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`,
   `tests/storvsc_mutations.json`: the mutations the tests kill.
 

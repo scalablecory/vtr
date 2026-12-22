@@ -3,7 +3,6 @@
 // text: "ok", "canceled", or what the failure says.
 #pragma once
 
-#include "vmbus_host.hpp"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -12,6 +11,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/hyperv/testing/vmbus_host.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 #include <vtr/testing/testing.hpp>
 

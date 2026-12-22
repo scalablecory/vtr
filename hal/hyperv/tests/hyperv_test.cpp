@@ -1,6 +1,5 @@
 // Discovery, hypercalls and reference time against scripted CPUID leaves and the model of
 // hypervisor_model.hpp.
-#include "hypervisor_model.hpp"
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -9,6 +8,7 @@
 #include <vtr/hyperv/features.hpp>
 #include <vtr/hyperv/hypercall.hpp>
 #include <vtr/hyperv/reference_time.hpp>
+#include <vtr/hyperv/testing/hypervisor_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;

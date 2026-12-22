@@ -2,7 +2,6 @@
 // is opened on the simulated storage controller of the tests; then that stands still and this
 // file is the host: it reads each packet's header from the guest's ring and answers it, on the
 // same core, and never touches the data. The guest's signals, which are hypercalls, are masked.
-#include "../tests/storvsp_model.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -15,6 +14,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/hyperv/storvsc.hpp>
+#include <vtr/hyperv/testing/storvsp_model.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 
 namespace hv = vtr::hyperv;

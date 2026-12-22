@@ -1,8 +1,8 @@
 // A hostile storage controller, and hostile disks. The first byte picks what the rest is:
 //   'a'  an answer to a command, or to a set-up step;
 //   'q'  a byte for the question, then the disk's answer to it;
-//   'd'  the whole driver on the simulated host (tests/storvsp_model.hpp): 3 bytes to change
-//        one byte of one answer while it starts, 3 to change one of a disk's answers, then
+//   'd'  the whole driver on the simulated host (testing/storvsp_model.hpp): 3 bytes to
+//        change one byte of one answer while it starts, 3 to change one of a disk's answers, then
 //        steps, each an operation and its operands;
 //   'x'  the rest is hexadecimal text (blanks and line ends ignored) for one of the above, as
 //        the seeds are.
@@ -10,7 +10,6 @@
 // use it, and a write is a success only if the host was heard to say so, for all of it. While
 // the host has not lied, no flush is a success for a write made to another disk, or through a
 // channel since closed.
-#include "../tests/storvsp_model.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -23,6 +22,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/hyperv/storvsc.hpp>
+#include <vtr/hyperv/testing/storvsp_model.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 
 namespace hv = vtr::hyperv;

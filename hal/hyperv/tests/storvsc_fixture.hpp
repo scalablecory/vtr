@@ -3,7 +3,6 @@
 // run the loop until they end and say how, as text: "ok", the value's name, or the failure.
 #pragma once
 
-#include "storvsp_model.hpp"
 #include "vmbus_fixture.hpp"
 #include <cstdint>
 #include <memory>
@@ -14,6 +13,7 @@
 #include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/hyperv/storvsc.hpp>
+#include <vtr/hyperv/testing/storvsp_model.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 
 namespace model {

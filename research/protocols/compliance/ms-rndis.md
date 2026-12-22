@@ -10,7 +10,7 @@ told the PC's lead to decide; accepted by the lead. b's extension to the keepali
 
 Tests are cases of `hyperv_netvsc_test`, `hyperv_netvsc_data_test`,
 `hyperv_netvsc_keepalive_test` and `hyperv_netvsc_message_test`. The simulated switch port
-(`tests/netvsp_model.hpp`) checks rows 1 to 5, 7, 8 and 12 on every message, and every
+(`vtr/hyperv/testing/netvsp_model.hpp`) checks rows 1 to 5, 7, 8 and 12 on every message, and every
 fixture fails if one was broken. 2026-12-22.
 
 | # | Section | Level | Requirement | Status | Code | Test |

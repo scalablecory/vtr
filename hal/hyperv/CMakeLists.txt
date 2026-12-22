@@ -14,23 +14,23 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   # Booted tests need a composition root: platforms/x86_64-uefi has them (hyperv_*_qemu).
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   # On an x86-64 host: everything but the idle wait, on a scripted hypervisor
-  # (tests/hypervisor_model.hpp).
+  # (testing/hypervisor_model.hpp).
   vtr_library(NAME hyperv KIND machine DEPS ${hyperv_deps}
     SOURCES src/synic.cpp ${hyperv_vmbus})
   vtr_test(NAME hyperv_test SOURCES tests/hyperv_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_synic_test SOURCES tests/hyperv_synic_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_vmbus_message_test SOURCES tests/hyperv_vmbus_message_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_vmbus_ring_test SOURCES tests/hyperv_vmbus_ring_test.cpp DEPS hyperv)
-  # The bus and its channels on the simulated host (tests/vmbus_host.hpp).
+  # The bus and its channels on the simulated host (testing/vmbus_host.hpp).
   vtr_test(NAME hyperv_vmbus_test SOURCES tests/hyperv_vmbus_test.cpp DEPS hyperv random)
   vtr_test(NAME hyperv_vmbus_channel_test SOURCES tests/hyperv_vmbus_channel_test.cpp DEPS hyperv)
-  # The network driver on the simulated switch port (tests/netvsp_model.hpp).
+  # The network driver on the simulated switch port (testing/netvsp_model.hpp).
   vtr_test(NAME hyperv_netvsc_message_test SOURCES tests/hyperv_netvsc_message_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_netvsc_test SOURCES tests/hyperv_netvsc_test.cpp DEPS hyperv pools)
   vtr_test(NAME hyperv_netvsc_data_test SOURCES tests/hyperv_netvsc_data_test.cpp DEPS hyperv pools)
   vtr_test(NAME hyperv_netvsc_keepalive_test SOURCES tests/hyperv_netvsc_keepalive_test.cpp
            DEPS hyperv pools)
-  # The storage driver on the simulated storage controller (tests/storvsp_model.hpp).
+  # The storage driver on the simulated storage controller (testing/storvsp_model.hpp).
   vtr_test(NAME hyperv_storvsc_message_test SOURCES tests/hyperv_storvsc_message_test.cpp
            DEPS hyperv)
   vtr_test(NAME hyperv_storvsc_test SOURCES tests/hyperv_storvsc_test.cpp DEPS hyperv)
