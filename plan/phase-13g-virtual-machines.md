@@ -100,8 +100,11 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         host: one that is refused or not answered ends the device
         (`hyperv_netvsc_keepalive_test`).
   - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
-        machine", below) answers two questions. Does the switch take a driver that offers
-        no send buffer? Linux, FreeBSD and Hyper-V's firmware always offer one; if it is
+        machine", below) answers three questions. First, does the host answer our
+        keepalive, on an idle link, for a minute? No guest we read sends one, and if it
+        does not, every idle adapter ends with `host_timeout` after 10 to 12.5 s;
+        OpenVMM's netvsp answers (decision 0202). Does the switch take a driver that
+        offers no send buffer? Linux, FreeBSD and Hyper-V's firmware always offer one; if it is
         needed, two pages that are never used should do (decision 0202). And does the host
         pass the three checks that [MS-RNDIS] asks for and no other guest makes: the
         channel of a message (3.1.5), and the reserved words of a PACKET (2.2.14) and of

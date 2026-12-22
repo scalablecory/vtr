@@ -165,6 +165,12 @@ closing the channel is the reset, and no peer sends RESET.
   no timer is armed for it. A silence is therefore noticed up to a quarter late.
 - The timer runs from the end of `start`, not from INITIALIZE's answer: until then a
   request is always outstanding, and each has a bound of its own.
+- An answer can be counted on, as far as reading shows. The document says of the network's
+  side: "The device MUST respond with a REMOTE_NDIS_KEEPALIVE_CMPLT message" (3.2.5.4).
+  OpenVMM's netvsp does, with success, from receive buffers kept for control messages, so
+  frames that the guest holds do not delay it. Hyper-V's own switch is not public: no
+  guest we read asks it, so a real host has yet to show it. One that did not answer would
+  lose every idle adapter after 10 to 12.5 s.
 
 ## Consequences
 
@@ -180,9 +186,9 @@ closing the channel is the reset, and no peer sends RESET.
   frame that can be waiting.
 - The driver and the simulated host come from one reading of the sources, so a shared
   mistake would pass every test. Only a real host can show it. The first suspects are the
-  missing send buffer and the three checks no guest makes: `stats().receive_malformed`
-  counts what the first two refuse, and the third ends `start` with
-  `netvsc_error::bad_reply`.
+  keepalive, which no guest sends, the missing send buffer, and the three checks no guest
+  makes: `stats().receive_malformed` counts what the first two refuse, and the third ends
+  `start` with `netvsc_error::bad_reply`.
 - Revisit when the driver runs on a real host (the send buffer, offloads), or on several
   cores (subchannels).
 
