@@ -399,6 +399,11 @@ void server_connection::request_end(stream_record& s) noexcept {
 
 void server_connection::offer(stream_record& s) noexcept {
   s.at = stream_record::phase::offered;
+  list_ready(s);
+}
+
+// Puts `s` at the back of the list poll() reads.
+void server_connection::list_ready(stream_record& s) noexcept {
   s.ready = nullptr;
   if (ready_tail_ != nullptr)
     ready_tail_->ready = &s;

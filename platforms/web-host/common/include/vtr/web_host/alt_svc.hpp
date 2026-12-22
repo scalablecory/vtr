@@ -1,0 +1,144 @@
+// The hosts' Alt-Svc announcements (decision 0108 item 17; RFC 7838 3): the field sets a
+// host with web::h3 puts on its responses, and the handler wrapper that gives a server one
+// (http::fielded_handler). On TCP at the HTTPS port: `h3=":PORT"; ma=86400`. On the plain
+// port: every TLS alternative the host serves, `h3=":PORT"; ma=86400`, then with web::h2
+// `h2=":PORT"; ma=86400`. Over HTTP/3: none. PORT is the HTTPS port the host listens on,
+// so a host never announces a version it does not serve. Included by
+// <vtr/web_host/https_h3.hpp> only: a host without web::h3 compiles none of it.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <string_view>
+#include <utility>
+#include <vtr/core/panic.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/http/handler.hpp>
+#include <vtr/http/prepared.hpp>
+
+namespace vtr::web_host {
+
+// The two prepared sets (the header comment), built once at start into storage of their
+// own; neither copied nor moved (the views point into it).
+class alt_svc {
+public:
+  // "Alt-Svc: " and two alternatives of `h3=":65535"; ma=86400` with ", " between, CR LF.
+  static constexpr std::size_t image_bytes = 96;
+
+  // The sets for an HTTPS port `port`, with HTTP/2 among the alternatives when `h2`.
+  // Panics if a set does not prepare (it cannot: the values are fixed but for the port).
+  alt_svc(std::uint16_t port, bool h2) noexcept {
+    value_text one{}, both{};
+    const std::string_view h3_value = alternative(one, "h3", port, {});
+    tls_ = prepared(tls_image_, h3_value);
+    plain_ = prepared(plain_image_, h2 ? alternative(both, "h2", port, h3_value) : h3_value);
+  }
+  alt_svc(const alt_svc&) = delete;
+  alt_svc& operator=(const alt_svc&) = delete;
+
+  // On TCP at the HTTPS port: HTTP/3 alone.
+  [[nodiscard]] const http::prepared_view& tls() const noexcept { return tls_; }
+  // On the plain port: every TLS alternative.
+  [[nodiscard]] const http::prepared_view& plain() const noexcept { return plain_; }
+
+private:
+  // A field value: two alternatives of at most `h3=":65535"; ma=86400` (21 octets) and
+  // ", " between them.
+  using value_text = std::array<char, 2 * 21 + 2>;
+
+  // `before`, then (after ", " when `before` is not empty) `id=":port"; ma=86400`, in `out`
+  // (which `before` is not in).
+  static std::string_view alternative(value_text& out, std::string_view id, std::uint16_t port,
+                                      std::string_view before) noexcept {
+    std::size_t at = 0;
+    auto put = [&](std::string_view part) {
+      VTR_ASSERT(at + part.size() <= out.size());
+      for (char c : part)
+        out[at++] = c;
+    };
+    put(before);
+    if (!before.empty())
+      put(", ");
+    put(id);
+    put("=\":");
+    char digits[5];
+    std::size_t count = 0;
+    for (unsigned v = port; count == 0 || v != 0; v /= 10)
+      digits[count++] = static_cast<char>('0' + v % 10);
+    while (count != 0) {
+      const char digit = digits[--count];
+      put({&digit, 1});
+    }
+    put("\"; ma=86400");
+    return {out.data(), at};
+  }
+  template <std::size_t N>
+  static http::prepared_view prepared(std::array<char, N>& image, std::string_view value) noexcept {
+    const http::field field[] = {{"Alt-Svc", value}};
+    const auto set = http::prepare_into(field, image);
+    if (!set)
+      vtr::panic("web host: the Alt-Svc set does not prepare");
+    return *set;
+  }
+
+  std::array<char, image_bytes> tls_image_{}, plain_image_{};
+  http::prepared_view tls_, plain_;
+};
+
+// `Handler` with `fields` on every response (http::fielded_handler); it answers, streams,
+// pulls and fails as `Handler` does. Both must outlive it. `Handler` puts none of its own.
+template <class Handler>
+class announced_handler {
+  static_assert(!http::fielded_handler<Handler>, "the host's fields replace none of the handler's");
+
+public:
+  announced_handler(Handler& handler, const http::prepared_view& fields) noexcept
+      : handler_(&handler), fields_(&fields) {}
+
+  static constexpr bool pulls_body = http::pulling_handler<Handler>;
+  using prepared_heads = http::heads_of_t<Handler>;
+
+  // Answers as `Handler` does, in each form it has (with the peer, http::peer_handler).
+  template <class... Args>
+    requires requires(Handler& h, Args&&... args) { h(std::forward<Args>(args)...); }
+  decltype(auto) operator()(Args&&... args) {
+    return (*handler_)(std::forward<Args>(args)...);
+  }
+  bool streams(const http::request_head& head) const noexcept
+    requires(http::mixed_handler<Handler>)
+  {
+    return handler_->streams(head);
+  }
+  template <class Body, class Out>
+    requires requires(Handler& h, const http::request_head& head, Body& body, Out& out) {
+      h.stream(head, body, out);
+    }
+  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out) {
+    return handler_->stream(head, body, out);
+  }
+  void on_failure(const http::request_head& head, const std::exception* thrown) noexcept
+    requires requires(Handler& h) { h.on_failure(head, thrown); }
+  {
+    handler_->on_failure(head, thrown);
+  }
+  void failure_response(const http::request_head& head, const std::exception* thrown,
+                        http::response& rs) noexcept
+    requires requires(Handler& h) { h.failure_response(head, thrown, rs); }
+  {
+    handler_->failure_response(head, thrown, rs);
+  }
+  [[nodiscard]] auto unix_time() const noexcept
+    requires requires(const Handler& h) { h.unix_time(); }
+  {
+    return handler_->unix_time();
+  }
+  [[nodiscard]] http::prepared_view always_fields() const noexcept { return *fields_; }
+
+private:
+  Handler* handler_;
+  const http::prepared_view* fields_;
+};
+
+} // namespace vtr::web_host

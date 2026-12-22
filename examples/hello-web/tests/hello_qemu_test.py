@@ -82,7 +82,14 @@ line read back and matched to STATUS_LINE (the clock's offset under a second sho
 synchronized"). --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed
 twice beside it.
 
-usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https] [--mdns NAME] [--ipv6]
+With --h3 too (hello_web_qemu: hello.cpp passes web::h3{}), after the certificate's checks:
+aioquic (h3_fetch.py, h3_client.py; curl here has no HTTP/3, so no --http3-only) GETs /,
+/items/1, /items/9, /metrics and the dashboard over HTTP/3 on UDP 443 on one connection,
+pinning the printed key; port 80 announces `h3=":443"; ma=86400, h2=":443"; ma=86400` by
+Alt-Svc and TCP 443 `h3=":443"; ma=86400`; and a client follows Alt-Svc from curl's
+HTTP/2 answer to HTTP/3 for the same body.
+
+usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns NAME] [--ipv6]
                           [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
                           [--error-page] [--image-https (image selects TLS, independent of probes)]
                           [--display DEVICE] [--save-screen PNG]
@@ -108,6 +115,7 @@ import mdns_rival  # noqa: E402
 import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
 import self_signed_check  # noqa: E402
+import h3_fetch  # noqa: E402
 
 HOST_ADDR = '192.168.100.1'
 HOST_ADDR6 = 'fd00:76:74::1'  # a unique local prefix (RFC 4193) for the lab's /64
@@ -846,8 +854,8 @@ def check_screen(out, tmp, image, display, save, wanted):
 def check_self_signed(addr, out, tmp, checks):
     """The certificate the image made (self_signed_check.py): the one whose fingerprint the
     console printed last (reissued for the lease), naming ADDR, and CHECKS through curl over
-    HTTP/1.1 and HTTP/2 pinning the printed key, and /cert. The ssl context trusting it, or
-    a RuntimeError."""
+    HTTP/1.1 and HTTP/2 pinning the printed key, and /cert. The ssl context trusting it, the
+    certificate's PEM file and the key's pin, or a RuntimeError."""
     deadline = time.monotonic() + 10
     while True:
         seen = self_signed_check.identity(output(out))
@@ -873,13 +881,14 @@ def check_self_signed(addr, out, tmp, checks):
                                                lambda path: get(addr, path, None))
     if problem:
         raise RuntimeError(problem)
-    return tls
+    return tls, pem, pin
 
 
 # The pools the UEFI host lists for /metrics' memory gauges (decision 0116 amendment A3;
-# uefi_services.hpp's list_pools and the parts'). hello.cpp's table fetches nothing.
-MEMORY_POOLS = ['conn', 'resp', 'rx', 'tx', 'reasm', 'dhcp', 'tcp rx', 'tcp tx', 'ntp dns',
-                'ntp', 'mdns', 'dhcp6']
+# uefi_services.hpp's list_pools and the parts': the HTTPS part's with web::h3 its
+# datagrams'). hello.cpp's table fetches nothing.
+MEMORY_POOLS = ['conn', 'resp', 'rx', 'tx', 'reasm', 'dhcp', 'tcp rx', 'tcp tx',
+                'h3 datagrams', 'ntp dns', 'ntp', 'mdns', 'dhcp6']
 
 
 def check_memory(addr):
@@ -926,6 +935,7 @@ def main():
     arch = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv else 'x86_64'
     tls = None
     secure = '--https' in sys.argv
+    h3 = secure and '--h3' in sys.argv
     mdns = sys.argv[sys.argv.index('--mdns') + 1] if '--mdns' in sys.argv else None
     display = sys.argv[sys.argv.index('--display') + 1] if '--display' in sys.argv else None
     save = sys.argv[sys.argv.index('--save-screen') + 1] if '--save-screen' in sys.argv else None
@@ -1016,7 +1026,14 @@ def main():
         if secure:
             if ipv6:
                 wait_reissued(out)
-            tls = check_self_signed(addr, out, tmp, checks)
+            tls, pem, pin = check_self_signed(addr, out, tmp, checks)
+            if h3:
+                announced = (get(addr, '/', None, ('Alt-Svc',))[2]['Alt-Svc'],
+                             get(addr, '/', tls, ('Alt-Svc',))[2]['Alt-Svc'])
+                h3_problem = h3_fetch.check_host([addr], 443, checks, pem, pin, announced,
+                                                 lambda s: print('hello_qemu: ' + s))
+                if h3_problem:
+                    raise RuntimeError(h3_problem)
         schemes = [None] if tls is None else [None, tls]
         for scheme in schemes:
             name = 'https' if scheme else 'http'

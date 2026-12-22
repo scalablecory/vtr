@@ -365,7 +365,10 @@ line), each part's absence still proven by a footprint gate.
       (`https_h2.hpp`'s `h1_h2`: ALPN `h2` then `http/1.1`, `http2`'s server on the
       same handler, its frame pool inside the server); `hello_web_footprint_no_h2`
       proves its absence.
-      - [ ] `web::h3{}`: waits for phase 11's HTTP/3.
+      - [x] `web::h3{}` (QUIC on UDP at the HTTPS port, ALPN `h3`) on the Linux, UEFI
+        and simulated hosts, requiring `web::https` (a static assertion on each);
+        `hello_web_footprint_h3` and `hello_minimal_footprint_no_h3` hold its presence
+        and absence. Its gaps are phase 11's `web::h3{}` sub-items.
     - [x] Self-signed certificate (0108 items 18 and 19): `web::https{}` without
       credentials makes a P-256 key from the host's entropy and a v3 leaf
       (`web_host::self_signed`): commonName the mDNS label or `vtr`, dNSName
@@ -431,8 +434,13 @@ line), each part's absence still proven by a footprint gate.
       link faults), `hello_web_https_qemu` and `hello_web_https_linux` with curl
       `--http1.1` and `--http2` each `--pinnedpubkey`, the printed fingerprint checked
       against the served certificate.
-      - [ ] HTTP/3 in the twin and `--http3-only` in `hello_web_qemu`; a client that
-        follows `Alt-Svc` from h2 to h3.
+      - [x] HTTP/3 in the twin (`hello_web_h3_twin`, 6 cases: pages, Alt-Svc, the
+        awaited and streaming routes, link faults at three seeds, refusals answered at
+        once) and in `hello_web_qemu --h3` (kvm-x86_64 and qemu-aarch64) and
+        `hello_web_linux --h3`; a client that follows `Alt-Svc` from h2 to h3
+        (`tests/h3_fetch.py`: curl's HTTP/2 answer, then aioquic at the announced port).
+        - [ ] curl `--http3-only` (and curl's `--alt-svc` cache) instead of aioquic: the
+          lab's curl 8.5.0 has no HTTP/3.
     - [x] `http2`'s server gains `http`'s awaited handler kind (decision 0102): each
       stream's handler a child task of the connection, at most
       `SETTINGS_MAX_CONCURRENT_STREAMS` at once, with 13j's per-stream failure table
@@ -442,9 +450,11 @@ line), each part's absence still proven by a footprint gate.
       `server_settings` is `server_config` in both): a prepared field set appended to
       every response, error answers included, which carries the host's `Alt-Svc` (0108
       item 17; no Alt-Svc parser).
-      - [ ] A host sets it: no host announces anything yet. 443's `h3` waits for
-        `web::h3{}`; port 80's announcement of 443 comes with it, so a client is never
-        sent to a version the host does not serve.
+      - [x] A host sets it with `web::h3{}` (`web_host::announced_handler`): 443's
+        `h3=":443"; ma=86400`, port 80's every TLS alternative, none when HTTP/3 is not
+        served (its slots refused), so a client is never sent to a version the host does
+        not serve.
+        - [ ] A host with `web::h2` alone announces nothing on port 80.
       - [x] Pay-for-use: `always_fields` is a run-time check in `http`, so hello_web
         (which sets none) grew 173 bytes on kvm-x86_64 (`connection::format_head` +64,
         `serve_with` +47, `connection::run` +35, `option_services` +27). Make it a

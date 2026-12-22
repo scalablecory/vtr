@@ -192,13 +192,13 @@ and `hello_web_qemu` prints them after its requests and 3 s idle; on kvm-x86_64,
 
 | Pool | Stride | Held | Leased |
 |---|---|---|---|
-| page heap (all chunks) | 4,096 | 512 pages taken (2,048 KiB): 307 held, 204 free | |
+| page heap (all chunks) | 4,096 | 512 pages taken (2,048 KiB): 309 held, 202 free | |
 | `rx` (the NIC's receive buffers, posted) | 2,048 | 260 buffers, 532,480 bytes | 257 |
 | `tcp rx` | 131,072 | 1 buffer, 131,072 bytes | 1 |
 | `tcp tx` | 16,384 | 1 buffer, 16,384 bytes | 1 |
 | `conn` | 16,384 | 1 buffer, 16,384 bytes | 1 |
 | `resp` | 4,096 | 4 buffers, 16,384 bytes | 1 |
-| `dhcp`, `tx`, `ntp dns`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | `mdns` 1, the rest 0 |
+| `dhcp`, `tx`, `h3 datagrams`, `ntp dns`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | `mdns` and `h3 datagrams` (QUIC's receive) 1, the rest 0 |
 | `ntp` | 128 | 32 buffers, 4,096 bytes | 1 |
 | `reasm` | 9,216 | none | 0 |
 
@@ -271,6 +271,15 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 6 cases): hello.cpp over HTTP/3 on the simulated
+  UDP with `http3::testing::client` pinning the key: the greeting, an item, a 404 and
+  `/metrics`, no Alt-Svc over HTTP/3 and the service's counts; Alt-Svc on port 80 (every
+  TLS alternative) and on TCP 443 (h3 alone); a POST answered 201 and read back, `/fail` a
+  500 counted as a handler failure, `/log` streaming until the client cancels; three seeds
+  of link loss, jitter and duplication; a connection whose state the heap refuses closed
+  at once (`refused_connections`), the next one served; HTTP/3's slots refused at start,
+  so neither TCP port announces it and no QUIC connection is served. Mutations in
+  `tests/mutations.json`.
 - `hello_web_twin` (`sim/twin_ntp4.cpp`, 1 case): an IPv4-only NTP composition waits
   for its lease without polling, synchronizes through its DNS server, and follows
   lease loss and a replacement DNS server. The mutation spec is
@@ -420,7 +429,11 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   reissued for the SLAAC address, verifying for the leased one; the routes through curl
   pinning the key over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as
   JSON over each version (201, read back), a bad item (400 and its problem) and a text
-  body (415), then over Python's TLS; each handshake's log line with its ALPN; it prints
+  body (415), then over Python's TLS; with `--h3`, aioquic (`tests/h3_client.py`,
+  `tests/h3_fetch.py`) GETs `/`, `/items/1`, `/items/9`, `/metrics` and the dashboard
+  over HTTP/3 on one connection pinning the key, both Alt-Svc values checked and a client
+  following Alt-Svc from curl's HTTP/2 answer to HTTP/3 (kvm-x86_64 20.3 s, qemu-aarch64
+  24.8 s for the whole test); each handshake's log line with its ALPN; it prints
   the ready time since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it
   OVMF and the link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the
   event log's lines are on the console and the QMP screendump equals, pixel for pixel, the
@@ -462,7 +475,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   and its memory gauges (the run's pools, the page heap's but under the sanitizers);
   the routes, each with a Date field, over HTTP and over HTTPS from the same table, the
   certificate the printed one, naming 127.0.0.1, curl pinning its key over HTTP/1.1 and
-  HTTP/2 (`tests/self_signed_check.py`), `/cert`, and the same POSTs as on QEMU; `/fail`'s
+  HTTP/2 (`tests/self_signed_check.py`), `/cert`, and the same POSTs as on QEMU; with
+  `--h3`, QEMU's HTTP/3 checks from 127.0.0.1 and ::1 on UDP 8443; `/fail`'s
   and `/fail/plain`'s pages with their traces by function name, each then `/` again;
   SIGTERM's exit 0; `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup,
   the source added and the step among the lines, and mDNS's no-default-route notice),

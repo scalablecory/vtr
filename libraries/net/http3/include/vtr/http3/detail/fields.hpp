@@ -55,6 +55,23 @@ inline bool connection_specific(std::string_view n) noexcept {
          n == "transfer-encoding" || n == "upgrade";
 }
 
+// `n` is `lower` (lowercase) in any case.
+inline bool equal_any_case(std::string_view n, std::string_view lower) noexcept {
+  if (n.size() != lower.size())
+    return false;
+  for (std::size_t i = 0; i < n.size(); ++i)
+    if ((upper(n[i]) ? static_cast<char>(n[i] - 'A' + 'a') : n[i]) != lower[i])
+      return false;
+  return true;
+}
+
+// connection_specific in any case (a response's names, which may be HTTP/1.1's).
+inline bool connection_specific_any_case(std::string_view n) noexcept {
+  return equal_any_case(n, "connection") || equal_any_case(n, "proxy-connection") ||
+         equal_any_case(n, "keep-alive") || equal_any_case(n, "transfer-encoding") ||
+         equal_any_case(n, "upgrade");
+}
+
 // A Content-Length value: digits only, at most 19 of them (every such text fits 64 bits).
 inline bool parse_length(std::string_view v, std::uint64_t& out) noexcept {
   if (v.empty() || v.size() > 19)

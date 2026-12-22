@@ -61,6 +61,10 @@ namespace vtr::http2 {
 struct server_stats; // <vtr/http2/server.hpp>, with web::h2
 } // namespace vtr::http2
 
+namespace vtr::http3 {
+struct server_stats; // <vtr/http3/server.hpp>, with web::h3
+} // namespace vtr::http3
+
 namespace vtr::web_host {
 struct https_stats;       // <vtr/web_host/https.hpp>
 struct connection_budget; // likewise
@@ -86,6 +90,7 @@ class recording_sink; // <vtr/log/recording.hpp>
 namespace vtr::web {
 
 struct h2;         // <vtr/web/h2.hpp>
+struct h3;         // <vtr/web/h3.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
 struct mdns;       // <vtr/web/mdns.hpp>
@@ -125,6 +130,9 @@ struct environment {
   // Set by run: the request arenas' memory, its counters (pages and runs taken, refusals)
   // and its spare; a test may swap its heap hooks (a page source that refuses).
   alloc::arena_memory* arenas = nullptr;
+  // Called by run once `arenas` is set, before anything serves (null: nothing): a test may
+  // swap the heap hooks for what the parts take as they start (HTTP/3's slots).
+  void (*on_arenas)(alloc::arena_memory&) = nullptr;
   // The simulated firmware's real-time clock, as the UEFI hosts read theirs: what the NTP
   // part's clock is seeded from when it starts (UTC seconds since 1970, or why it gives
   // nothing). Empty: no RTC, an unseeded clock and nothing logged (the Linux host's case).
@@ -138,6 +146,9 @@ struct environment {
   // Set by run when the application asks for web::h2: HTTP/2's counters (buffers_peak: the
   // most connection buffers one HTTP/2 connection held at once).
   const http2::server_stats* h2 = nullptr;
+  // Set by run when the application asks for web::h3: HTTP/3's counters (its service on
+  // UDP at the HTTPS port).
+  const http3::server_stats* h3 = nullptr;
   // Set by run when the application asks for HTTPS without credentials: the self-signed
   // identity the host made (its certificate, fingerprint and pin).
   const web_host::self_signed* identity = nullptr;
@@ -503,6 +514,8 @@ int start(Bundle& built, environment& env) {
   env.server = &built.stats;
   env.router = &built.app.stats();
   env.arenas = &built.pages.memory();
+  if (env.on_arenas != nullptr)
+    env.on_arenas(*env.arenas);
   if constexpr (Bundle::application_type::fetches)
     env.fetches = &built.parts.fetch.stats();
   auto listener = Bundle::context_type::listen(*env.stack, env.port);

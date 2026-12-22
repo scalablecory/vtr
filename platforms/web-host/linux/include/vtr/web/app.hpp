@@ -59,6 +59,7 @@ int app_main() noexcept;
 namespace vtr::web {
 
 struct h2;         // <vtr/web/h2.hpp>
+struct h3;         // <vtr/web/h3.hpp>
 struct mdns;       // <vtr/web/mdns.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
@@ -587,14 +588,14 @@ int run_with(Server& server, const Options& options, State&&... state) {
 
 // The server for the host options: plain_server unless they ask for HTTPS (`Https`, the
 // web::https option's type, void without one), whose server <vtr/web_host/host_https.hpp>
-// gives, with HTTP/2 when they ask for it too (`H2`), reporting its handshakes to `Reports`,
-// its listener dual-stack with web::ipv6 (`V6`). The event log and NTP are the run's, not a
-// server's.
-template <class Https, bool H2, class Reports, bool V6>
+// gives, with HTTP/2 when they ask for it too (`H2`) and HTTP/3 (`H3`), reporting its
+// handshakes to `Reports`, its listener dual-stack with web::ipv6 (`V6`). The event log and
+// NTP are the run's, not a server's.
+template <class Https, bool H2, class Reports, bool V6, bool H3>
 struct server_for;
-// Plain HTTP (web::h2 without web::https is refused by run).
-template <bool H2, class Reports, bool V6>
-struct server_for<void, H2, Reports, V6> {
+// Plain HTTP (web::h2 or web::h3 without web::https is refused by run).
+template <bool H2, class Reports, bool V6, bool H3>
+struct server_for<void, H2, Reports, V6, H3> {
   using type = plain_server;
 };
 
@@ -616,13 +617,14 @@ int run(Args&&... args) {
                                            State&&... state) {
         static_assert(
             ((web_host::https_option<Options> || std::is_same_v<Options, h2> ||
-              std::is_same_v<Options, ntp> || std::is_same_v<Options, mdns> ||
-              std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
-              std::is_same_v<Options, test_services> || std::is_same_v<Options, connection_limit> ||
-              std::is_same_v<Options, stability> || std::is_same_v<Options, metrics> ||
-              std::is_same_v<Options, live_log> || web_host::event_log_option<Options>) &&
+              std::is_same_v<Options, h3> || std::is_same_v<Options, ntp> ||
+              std::is_same_v<Options, mdns> || std::is_same_v<Options, ipv6> ||
+              std::is_same_v<Options, link_local> || std::is_same_v<Options, test_services> ||
+              std::is_same_v<Options, connection_limit> || std::is_same_v<Options, stability> ||
+              std::is_same_v<Options, metrics> || std::is_same_v<Options, live_log> ||
+              web_host::event_log_option<Options>) &&
              ...),
-            "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
+            "web::run on Linux: of the host options, web::https, web::h2, web::h3, web::ntp, "
             "web::stability, web::metrics, web::mdns, web::ipv6, web::test_services, "
             "web::connection_limit, web::event_log and web::live_log are served here, "
             "web::link_local "
@@ -630,10 +632,13 @@ int run(Args&&... args) {
         using https_type = web_host::https_of<Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
         constexpr bool v6 = web_host::has_option<ipv6, Options...>;
+        constexpr bool h3_too = web_host::has_option<h3, Options...>;
         static_assert(!std::is_void_v<https_type> || !h2_too,
                       "web::h2 needs web::https in the same set");
-        typename linux_host::server_for<https_type, h2_too, linux_host::reports_of<Options...>,
-                                        v6>::type server(options);
+        static_assert(!std::is_void_v<https_type> || !h3_too,
+                      "web::h3 needs web::https in the same set");
+        typename linux_host::server_for<https_type, h2_too, linux_host::reports_of<Options...>, v6,
+                                        h3_too>::type server(options);
         return linux_host::run_with<Api, web_host::clock_for<Options...>,
                                     web_host::event_log_of<Options...>, v6,
                                     web_host::has_option<mdns, Options...>,

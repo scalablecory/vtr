@@ -69,7 +69,10 @@ that land under a running worker's plan section go to a new worker, under anothe
   quotes the item's whole "Done when" beside them, so the worker sees what else it covers.
   A pay-for-use brief names both programs to measure: one that uses the changed code
   without the optional feature, and one that links the feature without using the changed
-  code.
+  code. Where the brief departs from a plan sub-item's text, it says which wins. It
+  quotes a decision's failure-path consequences (what is announced or refused when a
+  resource is refused at start), and names where out-of-tree test tools are installed
+  (`~/.local/opt/<tool>-<version>`).
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not

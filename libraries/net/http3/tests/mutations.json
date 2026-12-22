@@ -338,16 +338,16 @@
  },
  {
   "file": "libraries/net/http3/src/response.cpp",
-  "from": "    return !detail::connection_specific(f.name) && f.name != \"content-length\" && !f.name.empty() &&",
-  "to": "    return f.name != \"content-length\" && !f.name.empty() &&",
+  "from": "    return !f.name.empty() && f.name[0] != ':' && !detail::connection_specific_any_case(f.name) &&",
+  "to": "    return !f.name.empty() && f.name[0] != ':' &&",
   "test": "http3_connection_test",
   "why": "connection-specific fields are never sent (4.2)",
   "filter": "a GET is decoded"
  },
  {
   "file": "libraries/net/http3/src/response.cpp",
-  "from": "  const bool no_content = status < 200 || status == 204 || status == 304;",
-  "to": "  const bool no_content = status < 200 || status == 304;",
+  "from": "  const bool no_content = status < 200 || status == 204 || status == 304;\n  const bool with_length",
+  "to": "  const bool no_content = status < 200 || status == 304;\n  const bool with_length",
   "test": "http3_connection_test",
   "why": "a 204 carries no Content-Length and no DATA",
   "filter": "HEAD response and a 204"
@@ -375,5 +375,117 @@
   "test": "http3_connection_test",
   "why": "a refused response buffer fails that stream, not the connection",
   "filter": "heap refusing at each take"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "           !detail::equal_any_case(f.name, \"content-length\") && detail::valid_value(f.value);",
+  "to": "           detail::valid_value(f.value);",
+  "test": "http3_steps_test",
+  "why": "a caller's content-length is never sent: the framing is ours",
+  "filter": "Content-Length is never sent"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "  if (rb.empty()) {\n    ++stats_->no_response_buffer;\n    return refuse(s, id, 503);\n  }\n  response rs(rb, responses_, arena.memory());",
+  "to": "  if (rb.empty()) {\n    ++stats_->no_response_buffer;\n  }\n  response rs(rb, responses_, arena.memory());",
+  "test": "http3_server_test",
+  "why": "no response buffer for a buffered handler is a 503 at once (decision 0124)",
+  "filter": "503 at once, buffered"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "  if (with_length)\n    line(\"content-length\", length_text);",
+  "to": "  if (with_length && false)\n    line(\"content-length\", length_text);",
+  "test": "http3_steps_test",
+  "why": "a declared length is sent as content-length",
+  "filter": "declared length goes"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "  s->no_content = s->head_request || status < 200 || status == 204 || status == 304;",
+  "to": "  s->no_content = status < 200 || status == 204 || status == 304;",
+  "test": "http3_steps_test",
+  "why": "a HEAD's response has no DATA: its head ends the stream",
+  "filter": "HEAD's head ends"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "  if (s == nullptr || s->at != stream_record::phase::responding || s->gone || closed_)",
+  "to": "  if (s == nullptr || s->gone || closed_)",
+  "test": "http3_steps_test",
+  "why": "DATA before the head (or after the end) is refused",
+  "filter": "out of order"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "    if (s->out.reserve(header_size + body.size()) == nullptr) {\n      ++stats_.memory_refusals;\n      return false;\n    }\n    (void)s->out.append({header, header_size});",
+  "to": "    if (s->out.reserve(header_size + body.size()) == nullptr) {\n      ++stats_.memory_refusals;\n    }\n    (void)s->out.append({header, header_size});",
+  "test": "http3_steps_test",
+  "why": "a DATA piece the heap refuses is refused whole, not half-framed",
+  "filter": "heap refuses changes nothing"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "  return s != nullptr ? s->out.size() : 0;",
+  "to": "  return s != nullptr ? 0 : 0;",
+  "test": "http3_steps_test",
+  "why": "pending_output reports what QUIC has not taken",
+  "filter": "pending_output holds"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "  if (s->at != stream_record::phase::answered) {\n    stream_error(*s, error_code::request_cancelled);",
+  "to": "  if (s->at != stream_record::phase::answered && false) {\n    stream_error(*s, error_code::request_cancelled);",
+  "test": "http3_steps_test",
+  "why": "release before the response's end resets the stream, so no client waits on it",
+  "filter": "release before the response"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "  if (s->claimed) { // listed again by drop_claimed\n    out = {event_kind::reset, s->id};",
+  "to": "  if (s->claimed && false) { // listed again by drop_claimed\n    out = {event_kind::reset, s->id};",
+  "test": "http3_steps_test",
+  "why": "a claimed request's reset is reported, not offered as a second request",
+  "filter": "claimed request the peer resets"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "      if (r->waiting != nullptr && s.h3.pending_output(r->stream) <= cfg_->write_window)",
+  "to": "      if (r->waiting != nullptr && s.h3.pending_output(r->stream) <= cfg_->write_window && false)",
+  "test": "http3_server_test",
+  "why": "a write waiting on the window is woken when QUIC takes the queue",
+  "filter": "waits for QUIC to take it"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp",
+  "from": "    while (s.h3.pending_output(r_->stream) > self_->cfg_->write_window) {",
+  "to": "    while (s.h3.pending_output(r_->stream) > self_->cfg_->write_window && false) {",
+  "test": "http3_server_test",
+  "why": "a write past the window waits, and one QUIC does not take in time resets the stream",
+  "filter": "does not take in time"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "        ++stats_->no_response_buffer;\n        return refuse(s, id, 503);\n      }\n      task = run_awaited",
+  "to": "        ++stats_->no_response_buffer;\n      }\n      task = run_awaited",
+  "test": "http3_server_test",
+  "why": "no response buffer is a 503 at once (decision 0124)",
+  "filter": "503 at once, awaited"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "  ++stats_->peer_resets;\n  for (run* r = s.runs; r != nullptr; r = r->next)\n    if (r->stream == id) {\n      r->gone = true;\n      if (r->stop != nullptr)\n        r->stop->request_cancel();",
+  "to": "  ++stats_->peer_resets;\n  for (run* r = s.runs; r != nullptr; r = r->next)\n    if (r->stream == id) {\n      r->gone = true;\n      if (r->stop != nullptr && false)\n        r->stop->request_cancel();",
+  "test": "http3_server_test",
+  "why": "the peer's reset of a running request stops its handler",
+  "filter": "peer's reset of a running request"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "  if (!(has & http::has_server) && !cfg_->server_name.empty())",
+  "to": "  if (!(has & http::has_server) && !cfg_->server_name.empty() && false)",
+  "test": "http3_server_test",
+  "why": "the configured server name goes as the server field",
+  "filter": "a buffered handler's answer"
  }
 ]

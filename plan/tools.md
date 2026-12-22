@@ -26,6 +26,15 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the web::h3 batch self-review (2026-12-22):
+  - [ ] `footprint.py diff --by-template`: groups a diff's symbols by template, so a
+    doubled instance (QUIC's second `tls::server`) shows as one line; `footprint.py
+    witnesses OPTION` names programs with and without an option.
+  - [ ] `mutate.py --check-spec` warns about an entry whose reason names a sanitizer but
+    pins no preset (an ASan-only kill ran on linux-gcc and survived).
+  - [ ] `readme_image.py measure` warns when the "other" row grows.
+  - [ ] `hello_linux_test.py --keep`, to rerun one fetch against a running host.
+
 - [ ] From the Windows PC's NetVSC, VMBus, heap and shim self-reviews (2026-12-22):
   - [ ] `check.py test` takes several presets, and names the signal that killed a test
     binary.

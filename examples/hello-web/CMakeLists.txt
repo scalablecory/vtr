@@ -74,7 +74,7 @@ static_assert(dashboard_js.size() <= 3584, \"dashboard.js: at most 3,584 bytes (
 # when DHCP gives none, on UEFI and in the twin.
 # stability: hello.cpp passes web::stability (decision 0116 item 6), the clock's ADEV, MDEV
 # and TDEV at /stability.
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 http3 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults;
@@ -98,6 +98,14 @@ if(TARGET hello_web_sim)
     # and the exported symbols for what the table does not hold.
     set_target_properties(hello_web_twin PROPERTIES ENABLE_EXPORTS ON)
     vtr_trace_names(TARGET hello_web_twin APP_SOURCES hello.cpp)
+  endif()
+  # The twin over HTTP/3 (twin_h3.cpp): pages over QUIC with link faults, Alt-Svc on both
+  # TCP ports, the awaited, pulling and streaming routes, a refused connection state.
+  vtr_test(NAME hello_web_h3_twin SOURCES sim/twin_h3.cpp LABELS "sim"
+    DEPS web dns netstack simulation executor pools tls tls-stream crypto x509 random http3
+      quic)
+  if(TARGET hello_web_h3_twin)
+    target_link_libraries(hello_web_h3_twin PRIVATE hello_web_sim)
   endif()
   # The twin under a refusing page source (decision 0113 item 11): SYNs dropped or answered
   # with cookies, no receive buffer posted, a refused arena answered 503, then recovery.
@@ -181,11 +189,12 @@ if(VTR_BUILD_TESTS AND TARGET hello_web_events)
   endif()
   # web::https given credentials (web::https<web::tls_credentials>): the TLS server, and
   # nothing of the self-signed identity or x509's writer, which hello_web_footprint_https
-  # requires of web::https{}.
+  # requires of web::https{}; without web::h3, none of HTTP/3, QPACK, QUIC or Alt-Svc.
   add_test(NAME hello_web_footprint_given_credentials COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_events>
     --require "web_host::https_server<" --forbid "web_host::self_signed"
-    --forbid "vtr::x509::der::writer")
+    --forbid "vtr::x509::der::writer" --forbid "vtr::http3::" --forbid "vtr::qpack::"
+    --forbid "vtr::quic::" --forbid "alt_svc")
   set_tests_properties(hello_web_footprint_given_credentials PROPERTIES
     LABELS "footprint;build-target:hello_web_events" TIMEOUT 60)
 endif()
@@ -254,7 +263,7 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   endif()
   add_test(NAME hello_web_linux COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:hello_web>
-    --https --error-page --event-log --ipv6 ${hello_sanitized})
+    --https --h3 --error-page --event-log --ipv6 ${hello_sanitized})
   set_tests_properties(hello_web_linux PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
   # /now when the NTP names get no answer, a failure or a late one: --dns-timeout-ms refusing
@@ -307,6 +316,16 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     --require "vtr::http2::head_pairs<"
     --require "tls_identity_page" --forbid "vtr::tls::client<")
   set_tests_properties(hello_web_footprint_https PROPERTIES
+    LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  # web::h3{} (decision 0125 item 8): HTTP/3's connection, QPACK, QUIC's driver, the host's
+  # HTTP/3 service and the Alt-Svc sets (hello_minimal_footprint_no_h3 and
+  # hello_web_footprint_given_credentials hold programs without it to none of them).
+  add_test(NAME hello_web_footprint_h3 COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+    --require "vtr::http3::server_connection::" --require "vtr::qpack::encoder"
+    --require "vtr::quic::driver<" --require "web_host::h3_service<"
+    --require "web_host::alt_svc::")
+  set_tests_properties(hello_web_footprint_h3 PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::event_log (decision 0108 item 23): the logger, its console and, on UEFI, the
   # display's sink.
@@ -453,7 +472,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   add_test(NAME hello_web_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --display ${hello_display}
-    --error-page --image-https --https --mdns vtr --ipv6 --memory)
+    --error-page --image-https --https --h3 --mdns vtr --ipv6 --memory)
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
   # web::link_local on the image (tests/link_local_qemu_test.py): no DHCP server, so a

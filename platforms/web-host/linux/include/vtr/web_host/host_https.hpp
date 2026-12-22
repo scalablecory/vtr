@@ -33,23 +33,42 @@ inline web_host::self_signed& self_signed_identity(const char* label) noexcept {
   return identity;
 }
 
+// The secure server's HTTP/3 side without web::h3: nothing.
+struct no_h3_side {};
+// The secure server's HTTP/3 side: no_h3_side, unless the set has web::h3 (`H3`), whose
+// header (<vtr/web_host/host_h3.hpp>) specializes this.
+template <bool V6, bool H3>
+struct h3_side_of {
+  using type = no_h3_side;
+};
+
 // HTTP and HTTPS: the second listener (dual-stack with web::ipv6: `V6`), then both accept
 // loops with the signal watcher; the handshakes reported to `Reports`. `Versions` are the
 // HTTP versions over TLS (web_host::tls_versions). `Https` is the option's type: given
 // credentials (https<tls_credentials>) nothing of the self-signed identity is compiled.
-template <class Https, class Reports, class Versions, bool V6>
+// With web::h3 (`H3`) HTTP/3 on UDP at the HTTPS port too.
+template <class Https, class Reports, class Versions, bool V6, bool H3 = false>
 class secure_server {
 public:
   static constexpr bool self_signed = Https::self_signed;
   using server_type =
       web_host::https_server<listener_type<V6>, alloc::default_pool, Reports, Versions>;
+  using h3_type = typename h3_side_of<V6, H3>::type;
 
   // The https option (its credentials) and the mdns one, if any, must outlive the server;
   // the others are the run's.
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
+    requires(!H3)
       : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)),
         connections_(web_host::connection_limit_of(options)) {}
+  // With web::h3: its side built from the options too (constructed apart, so a program
+  // without it builds nothing of it, at -Og included).
+  template <class... Options>
+  explicit secure_server(std::tuple<const Options&...> options) noexcept
+    requires(H3)
+      : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)),
+        connections_(web_host::connection_limit_of(options)), h3_(options) {}
 
   // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails, the
   // key is not the leaf's, or with web::mdns given credentials whose leaf does not cover
@@ -74,11 +93,17 @@ public:
     static server_type tls(credentials(), random::entropy_ref(entropy), tls::clock_ref(wall));
     tls.limit_connections(connections_);
     server_ = &tls;
+    if constexpr (H3)
+      return h3_.open(ring, port, credentials());
     return true;
   }
-  // Closes the HTTPS listener open took from the ring; run_with calls it before the ring
-  // ends, whether or not open ran or succeeded.
-  void close() noexcept { listener_.reset(); }
+  // Closes the HTTPS listener (and with web::h3 the UDP socket) open took from the ring;
+  // run_with calls it before the ring ends, whether or not open ran or succeeded.
+  void close() noexcept {
+    listener_.reset();
+    if constexpr (H3)
+      h3_.close();
+  }
   // Where the handshakes are reported (run_with, after open, with web::event_log).
   void report_to(const Reports& reports) noexcept {
     if constexpr (web_host::reports_anything<Reports>)
@@ -86,6 +111,8 @@ public:
   }
   void announce() const {
     print_serving<V6>("https", listener_->local_endpoint().port());
+    if constexpr (H3)
+      h3_.announce();
     if constexpr (self_signed)
       print_identity();
   }
@@ -119,8 +146,12 @@ public:
                         Router& router, alloc::arena_memory& memory, io::cancel_source& stop) {
     const http::server_config cfg = web_host::server_config();
     ex.spawn(watch_signals(ring, stop));
-    co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg, stats_,
-                            stop.token(), vtr::default_frames, memory);
+    if constexpr (H3)
+      co_await h3_.side().serve(*server_, listener, *listener_, ex, ex, conn_pool, resp_pool,
+                                router, cfg, stats_, stop.token(), vtr::default_frames, memory);
+    else
+      co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg,
+                              stats_, stop.token(), vtr::default_frames, memory);
     // With HTTP/2, the connections it served, the most connection buffers one of them
     // held at once, and the most the shared pool had leased at once (it grows as used: no
     // total to give).
@@ -143,6 +174,12 @@ public:
     requires(!std::is_same_v<Versions, web_host::h1_only>)
   {
     return server_->versions().stats;
+  }
+  // With web::h3, its side (the service's counters; only after open).
+  [[nodiscard]] const auto& h3_side() const noexcept
+    requires H3
+  {
+    return h3_.side();
   }
 
 private:
@@ -199,13 +236,15 @@ private:
       identity_{};
   server_type* server_ = nullptr;
   http::server_stats stats_{}; // both ports' requests, while serve runs
+  // With web::h3: the HTTP/3 side (its socket and service, from open).
+  [[no_unique_address]] h3_type h3_;
 };
 
-// web::https: the secure server, with HTTP/2 when the set has web::h2.
-template <class Https, bool H2, class Reports, bool V6>
+// web::https: the secure server, with HTTP/2 when the set has web::h2, HTTP/3 with web::h3.
+template <class Https, bool H2, class Reports, bool V6, bool H3>
   requires web_host::https_option<Https>
-struct server_for<Https, H2, Reports, V6> {
-  using type = secure_server<Https, Reports, typename web_host::tls_versions<H2>::type, V6>;
+struct server_for<Https, H2, Reports, V6, H3> {
+  using type = secure_server<Https, Reports, typename web_host::tls_versions<H2>::type, V6, H3>;
 };
 
 } // namespace linux_host

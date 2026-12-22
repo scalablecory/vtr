@@ -14,8 +14,10 @@ struct server_connection::stream_record {
   // peer's critical streams, a request, or a stream read no further.
   enum class role : std::uint8_t { uni_untyped, control, encoder, decoder, request, ignored };
   // Where a request stream is (RFC 9114 4.1): before its HEADERS, in its body, after its
-  // trailers; `answered` once a response is queued (input is then discarded).
-  enum class phase : std::uint8_t { headers, body, trailers_done, offered, answered };
+  // trailers; `responding` once a response's head is queued and its end is not;
+  // `answered` once a whole response is queued (input is then discarded), or can no longer
+  // go.
+  enum class phase : std::uint8_t { headers, body, trailers_done, offered, responding, answered };
 
   stream_record(quic::stream_id stream, alloc::arena_memory& memory) noexcept
       : id(stream), arena(memory), section(memory), held(memory), out(memory) {}
@@ -43,6 +45,13 @@ struct server_connection::stream_record {
   bool section_skipped = false; // too large: read and dropped (431)
   bool section_unread = false;  // a section with dynamic references was not acknowledged
   bool head_request = false;    // :method HEAD
+  // poll() offered the request and the caller has not released it: the record (its head
+  // and arena) stays, whatever the peer does, until release(), respond() or abandon().
+  bool claimed = false;
+  // The peer reset the stream or stopped our sending while claimed: its response is dropped
+  // (our side reset), and poll() reports it (event_kind::reset) once.
+  bool gone = false;
+  bool no_content = false; // respond_head's response carries no content (DATA dropped)
   bool has_content_length = false;
   std::uint64_t content_length = 0;
   http::request_head head{};
