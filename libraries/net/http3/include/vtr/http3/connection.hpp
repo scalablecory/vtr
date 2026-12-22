@@ -50,6 +50,7 @@
 // stream alone.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -60,6 +61,7 @@
 #include <vtr/qpack/decoder.hpp>
 #include <vtr/qpack/encoder.hpp>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/varint.hpp>
 
 namespace vtr::http3 {
 
@@ -79,6 +81,18 @@ struct config {
   std::size_t encoder_sections = 32;
   // A request body gathered for the handler, in octets: past it the answer is 413.
   std::uint64_t max_body = 1u << 20;
+
+  // False for a value no SETTINGS frame can carry (past QUIC's 62-bit integers), a field
+  // section limit of 0 or one whose four-fold gathering bound overflows, or a table whose
+  // heap block's size overflows std::size_t. server_connection's constructor requires it.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    const std::uint64_t table_limit =
+        std::min<std::uint64_t>(quic::max_varint, ~std::size_t{0} / 8);
+    return max_field_section_size != 0 && max_field_section_size <= quic::max_varint / 4 &&
+           qpack_max_table_capacity <= table_limit && encoder_table_capacity <= table_limit &&
+           qpack_blocked_streams <= quic::max_varint &&
+           encoder_sections <= ~std::size_t{0} / sizeof(qpack::section_record) / 8;
+  }
 };
 
 // What on_quic_event and poll report.
@@ -111,7 +125,8 @@ struct stats {
 class server_connection {
 public:
   // `quic` is the server side of one QUIC connection (it must outlive this, as must
-  // `memory`). Call before its handshake completes, or at once after.
+  // `memory`). Call before its handshake completes, or at once after. Panics unless
+  // `cfg.valid()`.
   server_connection(quic::connection& quic, alloc::arena_memory& memory,
                     const config& cfg = {}) noexcept;
   server_connection(const server_connection&) = delete;

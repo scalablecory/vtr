@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <vtr/core/panic.hpp>
 #include <vtr/http3/detail/stream_record.hpp>
 #include <vtr/quic/varint.hpp>
 
@@ -18,7 +19,9 @@ constexpr std::size_t read_chunk = 2048;
 server_connection::server_connection(quic::connection& quic, alloc::arena_memory& memory,
                                      const config& cfg) noexcept
     : quic_(&quic), memory_(&memory), cfg_(cfg), control_out_(memory), encoder_out_(memory),
-      decoder_out_(memory), encoder_in_(memory), decoder_in_(memory) {}
+      decoder_out_(memory), encoder_in_(memory), decoder_in_(memory) {
+  VTR_ASSERT(cfg.valid()); // a contract: the composition's configuration
+}
 
 server_connection::~server_connection() {
   while (streams_ != nullptr)

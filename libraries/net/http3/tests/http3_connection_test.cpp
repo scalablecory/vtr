@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include <vtr/testing/panics.hpp>
+
 #include "http3_fixture.hpp"
 
 using namespace http3_fixture;
@@ -706,4 +708,22 @@ TEST_CASE("http3 server: ten requests over a lossy, reordering link, fixed seeds
     CHECK(!fx.server->closed());
     CHECK(!fx.net.stalled);
   }
+}
+
+TEST_CASE("http3 config: valid refuses what SETTINGS cannot carry, and the constructor panics") {
+  const std::uint64_t past = vtr::quic::max_varint + 1;
+  CHECK(h3::config{}.valid());
+  CHECK(h3::config{.max_field_section_size = vtr::quic::max_varint / 4}.valid());
+  CHECK(!h3::config{.max_field_section_size = 0}.valid());
+  CHECK(!h3::config{.max_field_section_size = vtr::quic::max_varint / 4 + 1}.valid());
+  CHECK(!h3::config{.qpack_max_table_capacity = past}.valid());
+  CHECK(!h3::config{.qpack_blocked_streams = past}.valid());
+  CHECK(h3::config{.qpack_blocked_streams = vtr::quic::max_varint}.valid());
+  CHECK(!h3::config{.encoder_table_capacity = past}.valid());
+  CHECK(!h3::config{.encoder_sections = ~std::size_t{0}}.valid());
+  qt::harness net;
+  vtr::alloc::arena_memory memory;
+  CHECK(vtr::testing::panics([&] {
+    h3::server_connection bad(net.server, memory, h3::config{.max_field_section_size = 0});
+  }));
 }
