@@ -12,6 +12,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/io/accept_gate.hpp>
+#include <vtr/io/accept_loop.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
@@ -116,6 +117,52 @@ vtr::task<void> chargen_session(std::allocator_arg_t, Frames& frames, Stream str
 // `accept_backoff` (memory): never spun on (io::accept_gate).
 inline constexpr time::duration accept_backoff = time::milliseconds(100);
 
+// serve_bulk's admission (io::accept_policy): `max_sessions` at once, each in a task; the
+// rest closed at once and counted (rejected), and one whose session's frame was refused
+// (frame_refusals). Every reference must outlive the loop and its sessions.
+template <io::byte_stream Stream, io::timer_service Timers, class Spawner, class Frames>
+struct bulk_policy {
+  Timers& timers;
+  Spawner& sp;
+  buffer_pool& pool;
+  bulk_stats& st;
+  bool generate; // chargen, else discard
+  unsigned max_sessions;
+  Frames& frames;
+
+  io::accept_gate& gate() noexcept { return st.accept_gate; }
+  std::uint64_t& accept_errors() noexcept { return st.accept_errors; }
+  std::uint64_t active() const noexcept { return st.active; }
+  time::duration backoff() const noexcept { return accept_backoff; }
+
+  bool admit(Stream& accepted, io::cancel_token stop) {
+    if (st.active >= max_sessions) {
+      ++st.rejected;
+      return false;
+    }
+    ++st.active;
+    ++st.sessions;
+    // A refused frame closes the stream: it was moved into the session's parameter.
+    bool started = false;
+    try {
+      if (generate)
+        started =
+            http::spawn_started(sp, chargen_session(std::allocator_arg, frames, std::move(accepted),
+                                                    timers, pool, st, stop));
+      else
+        started =
+            http::spawn_started(sp, discard_session(std::allocator_arg, frames, std::move(accepted),
+                                                    timers, pool, st, stop));
+    } catch (const vtr::out_of_space&) {
+    }
+    if (started)
+      return true;
+    --st.active;
+    ++st.frame_refusals;
+    return false;
+  }
+};
+
 // Serves discard (`generate` false) or chargen on `listener` until `stop`, `max_sessions`
 // at once; a connection past them is closed at once and counted (rejected), and one whose
 // session's frame was refused (out of memory, decision 0124) closed and counted
@@ -125,39 +172,9 @@ template <io::stream_listener Listener, io::timer_service Timers, class Spawner,
 vtr::task<void> serve_bulk(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& pool,
                            bulk_stats& st, bool generate, unsigned max_sessions,
                            io::cancel_token stop, Frames& frames = vtr::default_frames) {
-  while (!stop.requested()) {
-    auto accepted = co_await listener.accept(stop);
-    if (!accepted) {
-      if (!co_await st.accept_gate.after(accepted.error(), timers, accept_backoff, st.active,
-                                         st.accept_errors, stop))
-        co_return;
-      continue;
-    }
-    if (st.active >= max_sessions) {
-      ++st.rejected;
-      accepted->close();
-      continue;
-    }
-    ++st.active;
-    ++st.sessions;
-    // A refused frame closes the stream: it was moved into the session's parameter.
-    bool started = false;
-    try {
-      if (generate)
-        started =
-            http::spawn_started(sp, chargen_session(std::allocator_arg, frames,
-                                                    std::move(*accepted), timers, pool, st, stop));
-      else
-        started =
-            http::spawn_started(sp, discard_session(std::allocator_arg, frames,
-                                                    std::move(*accepted), timers, pool, st, stop));
-    } catch (const vtr::out_of_space&) {
-    }
-    if (!started) {
-      --st.active;
-      ++st.frame_refusals;
-    }
-  }
+  using policy = bulk_policy<typename Listener::stream_type, Timers, Spawner, Frames>;
+  return io::accept_loop(listener, timers,
+                         policy{timers, sp, pool, st, generate, max_sessions, frames}, stop);
 }
 
 } // namespace vtr::web_host

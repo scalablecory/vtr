@@ -702,50 +702,70 @@ vtr::task<void> serve_accepted(std::allocator_arg_t, Frames&, Stream&& in, Timer
   stats.accept_gate.connection_ended();
 }
 
+// serve()'s admission (io::accept_policy): up to max_connections served, each in a task;
+// the rest closed at once and counted (rejected_connections), and one whose task's frame
+// was refused too (frame_refusals): no frame, no preface, no GOAWAY. Every reference must
+// outlive the loop and its tasks.
+template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler,
+          http::spawner Spawner, class Memory, class Frames>
+struct serve_policy {
+  Timers& timers;
+  Spawner& sp;
+  buffer_pool& conn_pool;
+  buffer_pool& resp_pool;
+  Handler& handler;
+  const server_config& cfg;
+  server_stats& stats;
+  unsigned max_connections;
+  [[no_unique_address]] Memory memory; // alloc::arena_memory*, or own_memory
+  Frames& frames;
+
+  // Nothing accepted when false: every connection would be closed at once.
+  bool valid() const noexcept { return cfg.valid(); }
+  io::accept_gate& gate() noexcept { return stats.accept_gate; }
+  std::uint64_t& accept_errors() noexcept { return stats.accept_errors; }
+  std::uint64_t active() const noexcept { return stats.active; }
+  time::duration backoff() const noexcept { return cfg.accept_backoff; }
+
+  bool admit(Stream& s, io::cancel_token stop) {
+    if (stats.active >= max_connections) {
+      ++stats.rejected_connections;
+      return false;
+    }
+    io::no_delay(s);
+    ++stats.active;
+    alloc::arena_memory* shared = nullptr;
+    if constexpr (!std::is_same_v<Memory, own_memory>)
+      shared = memory;
+    // A refused frame (the task's, which throws, or its starter's, which spawn reports)
+    // leaves the stream here, for the loop to close.
+    bool started = false;
+    try {
+      started = http::spawn_started(
+          sp, serve_accepted<Storage>(std::allocator_arg, frames, std::move(s), timers, conn_pool,
+                                      resp_pool, handler, cfg, stats, stop, shared));
+    } catch (const vtr::out_of_space&) {
+    }
+    if (started)
+      return true;
+    --stats.active;
+    ++stats.frame_refusals;
+    return false;
+  }
+};
+
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
           http::spawner Spawner, class Memory, class Frames>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
                            Memory memory, Frames& frames) {
-  if (!cfg.valid()) // nothing accepted: every connection would be closed at once
-    co_return;
-  while (!stop.requested()) {
-    auto accepted = co_await listener.accept(stop);
-    if (!accepted) {
-      if (!co_await stats.accept_gate.after(accepted.error(), timers, cfg.accept_backoff,
-                                            stats.active, stats.accept_errors, stop))
-        co_return;
-      continue;
-    }
-    if (stats.active >= max_connections) {
-      ++stats.rejected_connections;
-      accepted->close();
-      continue;
-    }
-    if constexpr (requires { accepted->set_nodelay(true); })
-      accepted->set_nodelay(true);
-    ++stats.active;
-    alloc::arena_memory* shared = nullptr;
-    if constexpr (std::is_same_v<Memory, own_memory>)
-      (void)memory;
-    else
-      shared = memory;
-    // A refused frame (the task's, which throws, or its starter's, which spawn reports)
-    // leaves the stream here, closed at once and counted: no frame, no preface, no GOAWAY.
-    bool started = false;
-    try {
-      started = http::spawn_started(
-          sp, serve_accepted<Storage>(std::allocator_arg, frames, std::move(*accepted), timers,
-                                      conn_pool, resp_pool, handler, cfg, stats, stop, shared));
-    } catch (const vtr::out_of_space&) {
-    }
-    if (started)
-      continue;
-    --stats.active;
-    ++stats.frame_refusals;
-    accepted->close();
-  }
+  using policy = serve_policy<Storage, typename Listener::stream_type, Timers, Handler, Spawner,
+                              Memory, Frames>;
+  return io::accept_loop(listener, timers,
+                         policy{timers, sp, conn_pool, resp_pool, handler, cfg, stats,
+                                max_connections, memory, frames},
+                         stop);
 }
 
 } // namespace detail

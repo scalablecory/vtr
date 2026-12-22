@@ -48,6 +48,7 @@
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/io/accept_loop.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -414,6 +415,13 @@ private:
     --slots_in_use_;
   }
 
+  // The admissions of the two accept loops (io::accept_policy): plain_policy's by the
+  // budget's plain share, the busy 503 as http::serve's; tls_policy's by its secure share and
+  // a TLS slot, closed at once past them.
+  template <class Stream, class Timers, class Spawner, class Handler>
+  struct plain_policy;
+  template <class Timers, class Spawner, class Handler>
+  struct tls_policy;
   template <io::stream_listener Plain, class Timers, class Spawner, class Handler>
   vtr::task<void> accept_plain(Plain& listener, Timers& t, Spawner& sp, buffer_pool& cp,
                                buffer_pool& rp, Handler& h, const http::server_config& cfg,
