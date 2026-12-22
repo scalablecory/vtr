@@ -366,21 +366,6 @@ line), each part's absence still proven by a footprint gate.
       same handler, its frame pool inside the server); `hello_web_footprint_no_h2`
       proves its absence.
       - [ ] `web::h3{}`: waits for phase 11's HTTP/3.
-      - [ ] `examples/https` still keeps its own copy of the TLS slots for HTTP/2; retire
-        it onto `https_server` with `h1_h2` (the item below).
-        - [ ] It cannot retire today (the owner to decide): it is the libraries composed
-          by hand (`http`, `http2`, `tls`, `tls-stream`, `uring`; no `web` or `web-host`)
-          and the server tlsfuzzer, testssl.sh and h2spec run against, and it needs what
-          `https_server` lacks: session tickets (`--tickets`, tlsfuzzer's resumption
-          scripts), a slot count of its own (`--connections N`, the HTTP/2 build's 16
-          slots for h2spec), TLS without the plain listener, and the TLS client
-          (`https get`, the self test, the twin's client). It could retire once
-          `https_server` takes ticket keys and a slot count and can serve TLS alone, and
-          the client moves to an example of its own; or once the suites run against
-          `hello_web_https` and the example is reduced to the client. Its HTTP/2 now
-          shares its connection pool (the `h2_request_buffers` item under "No fixed cache
-          of frame buffers"); the README's "Why this is not `web_host::https_server`" says
-          the same.
     - [x] Self-signed certificate (0108 items 18 and 19): `web::https{}` without
       credentials makes a P-256 key from the host's entropy and a v3 leaf
       (`web_host::self_signed`): commonName the mDNS label or `vtr`, dNSName
@@ -427,9 +412,6 @@ line), each part's absence still proven by a footprint gate.
           conflict tests) and every serving state (`hello_web_mdns_linux`; on UEFI
           `m1_uefi`, in `examples/web-app/tests/mutations.json`: in `hello_web_qemu` the
           addresses all come before the first serving state, so nothing serves twice).
-          - [ ] The web-app's fresh ready line after a rename (`rpi_app.hpp`,
-            `kernel.cpp`) has no test: no test of those images holds their name with a
-            rival, and the web-app twin has no `on_mdns_state`.
           - [x] The UEFI ready line comes before any IPv4 address. Decided (the lead,
                 2026-12-16): it stays at the first serving state, since a client on the
                 link reaches the name at its IPv6 link-local address then; the fix above
@@ -690,38 +672,23 @@ line), each part's absence still proven by a footprint gate.
                     implausible). `uefi_rtc_test`, `uefi_rtc_fuzz`, `arm_pl031_test`,
                     `web_wall_clock_test`, `hello_web_twin` (slow, right, failing and
                     implausible RTCs), `hello_web_qemu` (the seed line, a step under 3 s).
-                    - [ ] The Linux host still starts its clock at the leap table's last
-                          change (a first step of years): it could seed from
-                          CLOCK_REALTIME the same way.
         - [x] mDNS events: `native_mdns` reports each responder state change ("vtr.local
               probing", "announcing", "serving"; a warning when a conflict renamed it).
               - [x] Tested: hello.cpp passes both `web::mdns` and `web::event_log`;
                     `hello_web_twin` (`twin_ipv6.cpp`) checks the lines in order (probing,
                     announcing, again for the SLAAC address, serving) and
                     `hello_web_qemu` finds each on the console and the screen.
-        - [ ] The Linux host logs no address (it has no DHCP); the level is chosen at
-              compile time only (`event_log_at<level>`).
         - [x] TLS handshake lines tested end to end: `hello_web_events_twin` (a
               handshake, a refused name's alert) and `hello_web_events_linux` (the line
               on stderr), on the `hello_web_events` test program.
               - [x] On QEMU since (f): `hello_web_qemu` requires the `handshake, ALPN h2`
                     and `ALPN http/1.1` lines.
-              - [ ] The line names no server name: the hosts' TLS servers configure no
-                    names (they accept any), and `tls::server` keeps only a configured
-                    one, so the name the client sent is not available after its
-                    ClientHello.
-              - [ ] `sim/events_twin_test.cpp` copies the HTTPS twin's client helpers
-                    (marked "mirrored in"): move them to a shared test header.
         - [x] The DNS and TLS hooks are static: `reports.hpp`'s program-wide globals are
               gone; `hello_web_mdns` is 57 bytes and `hello_web_https` 239 bytes smaller
               on kvm-x86_64 than with the hooks (`footprint.py diff --symbols --base
               main`), and with the one report call left deleted by hand both are equal
               symbol for symbol (zero cost without the log); `hello_web_https_footprint`
               and `hello_web_mdns_footprint` forbid `events_reports`.
-              - [ ] The fetcher's resolver keeps a run-time `dns_hook` (handlers name
-                    `web::fetcher`'s type, so it cannot depend on the options): a
-                    program that fetches without the log pays a null check per lookup.
-                    Neither hello-web image fetches.
       - [x] The adversarial review of `log` and `log-linux` (new-library skill):
         `plan/reviews/2026-12-15-log.md`, repros in its `.patch`.
         - [x] LOG-1: the Linux web host does not ignore SIGPIPE, so `hello_web 2>&1 |
@@ -752,15 +719,6 @@ line), each part's absence still proven by a footprint gate.
               Cost to hello_web: kvm-x86_64 .text +3,488, .rodata +640; qemu-aarch64
               .text +4,676, .rodata +592 (the lead, against the merge's first parent);
               hello_minimal +16 and +12 bytes.
-              - [ ] On AArch64 the paced console's wait on a stalled UART is shown by the
-                    PL011 model only (`arm_test`'s `put_some` case): QEMU's PL011 blocks
-                    the CPU's thread in its write (hw/char/pl011.c), so no QEMU run can
-                    show it; phase 15's hardware can.
-              - [ ] No image test prints while a paced line is half out: the HAL's
-                    newline before a print (`write` and `vprint` ending the open line) is
-                    shown by the log's UART model alone.
-              - [ ] The pacing assumes 115,200 baud: COM1 is set to it, but on AArch64
-                    the firmware chose the PL011's rate, which nothing reads back.
         - [x] LOG-4: `fd_out` drops the rest of a piece, not of the line, so a line can
               lose its middle and its SGR reset. Landed: the rest of the line is
               dropped, and a line cut after some of it went out still ends (a colour
@@ -1038,25 +996,8 @@ line), each part's absence still proven by a footprint gate.
               against main on linux-clang, `dns_connect_test` (the IPv4 connector) is +0
               and `hello_web_events6` (the dual one, in its fetcher) +4,880 bytes of
               .text, within the 4 to 6 KB estimate.
-          - [ ] RFC 6724 6's rules 1 to 5, 7 and 9 (RFC 8305 4's MUST sorts by all ten)
-                compare the source address each destination would use; no stream source
-                gives it, so they are not applied (matrix row 8, partial). Each source
-                would need a "source address for this destination" query (Linux: a
-                connected UDP socket's getsockname; the native stack: its route and
-                source selection).
-          - [ ] Section 5's SHOULD that the resolver go on processing answers for 1 s
-                after the connection, for its cache, is not done: a canceled lookup's
-                socket closes at once (matrix row 14). It needs a lookup that outlives
-                its caller, with the name copied.
-          - [ ] Section 3.1: the resolver asks its servers in the order set, not IPv6
-                first, and keeps at most three whatever their families (matrix rows 6
-                and 7).
-          - [ ] Section 7 (NAT64 and DNS64: detection, synthesis for IPv4 literals and
-                broken AAAA records) is not done (matrix rows 19 to 21).
           - [x] `platforms/web-host/README.md`'s Linux fetcher paragraph says the connector
                 races the addresses (RFC 8305).
-      - [ ] The stable secret is drawn per boot on UEFI (no storage), so the SLAAC
-            address changes at each boot (RFC 7217 wants it stable per network).
       - [ ] The fetcher's resolver on the UEFI and simulated hosts (`web::fetcher`'s type
             does not depend on the options) asks A records over IPv4 alone; hello.cpp does
             not fetch. The Linux host's is dual-stack (above).
@@ -1099,7 +1040,6 @@ line), each part's absence still proven by a footprint gate.
       `test_services` and `fetch` replace `hello_web_footprint_no_tls`, `_no_h2`,
       `_no_test_services`, `_no_trace`, and on Linux `_no_mdns` and `_no_ipv6` (there
       `hello_web_footprint_mdns_ipv6` forbids both: the Linux host serves neither).
-      - [ ] `h3` and `json` gates: with (d)'s HTTP/3 and (a)'s JSON, which add them.
       - [x] `hello_minimal_footprint_no_fetch` passes unchanged on GCC and Clang
         (2026-12-19): unselected concrete fetchers become an empty marker before
         forming the application type and constructor pointer. The former GCC
@@ -1151,10 +1091,6 @@ line), each part's absence still proven by a footprint gate.
         counted in a shortened change ("A and 1 more added", when the RA's address came in
         the same look as another) as well as named. A failed run's log holds the whole
         console.
-        - [ ] The mDNS and screendump failures did not recur in 40 kvm-x86_64 runs and 10
-          qemu-aarch64 runs, so their causes (the ULA added in the same change as another
-          address; a line printed but not yet painted, or the offset change above) are
-          read from the code, not a kept log. qemu-aarch64 passed 10 runs in 10.
         - [ ] `display_out::set_utc_offset`'s forwarding of the change's instant
           (platforms/web-host/uefi/.../host_log.hpp) has no deterministic test: only a
           QEMU run where a line waits through NTP's adjustment shows it.
@@ -1347,11 +1283,6 @@ line), each part's absence still proven by a footprint gate.
           misreads the first E line; `log.js` tells them apart by `readyState`. Another
           name for the level's event (decision 0116 amendment A2) would spare every client
           the trap.
-        - [ ] The screenshot's stability charts hold one averaging time (64 s), a lone
-          point each: the first estimate needs three polls (the panels filled 190 s after
-          the console traffic), and each further octave doubles that. The x axis then
-          reads "tau 64 s … 65 s". A chart worth showing needs a run of about ten
-          minutes, or a lab NTP poll below the image's 64 s minimum.
     - [x] Time panels: the clock and the NTP state from `/ntp`'s JSON (servers, state,
       reach, stratum, offset, delay, jitter, the clock's quality, frequency and poll),
       and the clock's stability: `web::stability{}` keeps each slew's offset as a phase
@@ -1439,28 +1370,6 @@ line), each part's absence still proven by a footprint gate.
           stream holds "at most one response buffer"; that holds per send, not per
           stream. The twin's stalled case therefore drives `log_stream` over a scripted
           writer that stalls, not over TCP.
-        - [ ] The option costs `hello_web` +83,760 B of symbols on kvm-x86_64
-          (`footprint.py diff --symbols --base main`; .text +84,560), about 57,750 B once
-          the second console formatter is gone (the sub-item below; 83,760 less its
-          26,005, not measured as one diff). Most of what is left is `http`'s and
-          `http2`'s streaming paths, which any events route pulls in.
-          - [x] One console formatter: with `web::live_log` the UEFI host's
-            `paced_console` and `log_feed_sink` both format through `log::text_target`
-            (an output chosen at run time), so `console_sink` and the message formatter
-            are instantiated once. `footprint.py diff --symbols --base main hello_web`:
-            kvm-x86_64 −25,766 B (with the paced restart's +239: −26,005 for this
-            change), qemu-aarch64 −21,012 B (+144: −21,156); `hello_web.efi` 1,451,008
-            → 1,424,896 bytes (`readme_image.py measure`). An image without the
-            live log keeps the window output it had: no image links the paced console
-            without `web::live_log` today, so the zero cost holds by type identity, not
-            by a diff. The serial path pays an indirect call per `console_chunk`
-            bytes: `insn.py` on linux-clang's `log_bench`, a console line into an
-            out-of-line output (the paced window's shape) 3,548.5 instructions, through a
-            `text_target` 3,550.5. An inlined output takes 3,024.4, but no host's console
-            is one.
-          - [ ] The Linux host's stderr console and the feed's sink are still two
-            instantiations (`console_sink<fd_out>` and `console_sink<text_target>`):
-            Linux processes are not size-bound, so the change stopped at the images.
         - [ ] A streamed request is logged with the unspecified peer: the servers do not
           pass a streaming handler its peer.
           - [ ] Larger than a sweep fix: the streaming kind's `stream(head, body, out)` has
@@ -1494,12 +1403,6 @@ line), each part's absence still proven by a footprint gate.
           of 10 passed after the fix. Before it, 13 of 13 passed here, so the runs do not
           show the failure rate. The cause is the console of a failed run in the live-log
           worker's session.
-          - [ ] `hello_web_qemu` on qemu-aarch64 timed out at its 120 s limit twice in a
-            row through `check.py test` with both changes in, printing nothing (ctest
-            keeps a timed-out test's output). The next six runs passed in 20 to 22 s:
-            one run directly, one under `ctest -V`, four through `check.py test`. Main's
-            last run passed in 21.8 s. Cause not found. The next timeout needs its
-            console; the test prints it only when it fails itself, not when ctest kills it.
     - [x] Tests: the page and each JSON route on the QEMU test and the twin; an SSE
       client in the twin reads log records in order, with a reader that stalls; the
       README and `showcases/hello-web.md` gain a screenshot of the dashboard (part
@@ -1584,19 +1487,6 @@ line), each part's absence still proven by a footprint gate.
           offset against dladdr's. `throw_trace_linux_appended_test` covers a cut or
           wrong footer and a size past the file. hello_minimal and `web_example` (Linux,
           GCC): +0 bytes, no symbol changed.
-        - [ ] Measure what dropping `-rdynamic` (ENABLE_EXPORTS) from the TRACES Linux
-          process and the twin saves (the dynamic symbol table's size), and whether the
-          dladdr fallback is still needed for anything but the shared libraries' frames
-          (libstdc++'s, libc's) and a stripped executable.
-        - [ ] The Linux and sim `app.hpp` include `hosted_symbols.hpp` (and so
-          throw-trace-linux's header) in every build: include it only in TRACES builds,
-          so a program without the error page does not compile it (from the hosted
-          frame-names self-review, 2026-12-16).
-        - [ ] GCC 14 builds name `vtr::web::run<...>` on the Linux page as
-          `int vtr::web::run<...>(store&&, vtr::web::tls_identity&&, ...` cut at 255
-          bytes: `trace_names.py`'s short name keeps the return type and the parameters
-          for that symbol (seen in hello_web's trace on linux-gcc; Clang's builds and
-          the images are not affected).
       - [x] The error pages retaken with the awaited frames: the retake sub-item under
         (g), taken by the lead on a quiet machine.
       - [x] The page tells the application's frames from the platform's. The owner,
@@ -1701,11 +1591,6 @@ line), each part's absence still proven by a footprint gate.
     into a response buffer taken after what the handler buffered went back, sent with a
     Content-Length. A throw after the head still resets the stream; web's events routes
     run only after their head went out, so theirs always do (`web_events_test`).
-    - [ ] With no response buffer free, or an answer that forwards a body, the bare 500
-      stands (HTTP/2 also after `abort()`); on HTTP/1.1 with no buffer free at all the
-      bare 500 finds none either and the connection closes unanswered. HTTP/1.1 answers
-      `abort()` followed by a throw (head unsent) with the 500 or the page, HTTP/2 resets:
-      the two protocols differ there, as before this change.
   - [x] Prove TCP continuity in `hello_qemu_test.check_fail`: socket identity is now
     checked after fully draining both responses, with automatic reopening disabled.
     `tools/tests/test_hello_qemu_keepalive.py` reproduces the old false positive using
@@ -1766,14 +1651,6 @@ line), each part's absence still proven by a footprint gate.
       IPv6 multicast leaving by the chosen interface (`IPV6_MULTICAST_IF`) and unicast
       responses' TTL 255 (both `"expect": "survives"` entries: one interface besides lo,
       no TTL read from dig).
-    - [ ] An IPv6-only Linux host finds no interface without `--interface` (only
-      /proc/net/route, IPv4, is read for the default route).
-    - [ ] With `web::ipv6` the socket is dual-stack, and while avahi runs the kernel gives
-      an IPv4 unicast datagram to avahi's IPv4 socket: a unicast query to the host's IPv4
-      address (RFC 6762 5.5) goes unanswered (web-host README, Known hazards).
-    - [ ] The test-services refusal takes its reason from `errno` after uring's throw
-      (the failure carries no errno): a uring listen that reports its errno would make
-      it exact.
     - [x] One `path_txt` in `mdns_reports.hpp` serves the common `native_mdns.hpp` and the
       Linux `host_mdns.hpp` (the two mirrored copies removed). `hello_web_twin` and
       `hello_web_mdns_linux` on linux-gcc and linux-clang, `hello_web_qemu` on kvm-x86_64.
@@ -1879,27 +1756,6 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
       RST_STREAM. `web_events_test` (9 cases), a case in `web_h2_test`;
       `web_footprint_unused` forbids `event_writer`, `start_events`, `event_index` and
       `start_watch`; nine mutation entries in `web`'s spec, all killed.
-      - [ ] An events route's path is literal (no captures, no predicates); an escaped
-        spelling of it is answered 404 by its stand-in handler rather than streamed.
-      - [ ] Handlers that `co_yield` events (the owner, 2026-12-17), beside
-        `event_writer::send()`: an events handler's task type whose `yield_value` sends
-        the event (it calls `send()` behind the scenes and suspends until the send
-        completes, so back-pressure holds), and which also allows `co_await` in the same
-        handler (a timer, a fetch, a queue between events). An amendment to 0117 first,
-        settling:
-        - the task type (a `web::event_task`, or `handler_task` grown to yield) and
-          what a yield takes: a string as `data`, or an `event` with name, id and
-          retry, or the handler's own type formatted through its JSON mapping;
-        - how the client's leaving ends it: the next yield or await returns at once and
-          the coroutine is destroyed at its next suspension, its frame from the
-          request's arena as `handler_task`'s;
-        - errors: a throw between yields ends the stream (no status line to change
-          after the head) and is counted; `stop()` stays for a handler that polls;
-        - the cost: a table without a yielding handler carries none of it (a footprint
-          gate), and the frame is measured against the `send()` form.
-        Tests: a handler that awaits a timer between yields, a client that leaves
-        mid-stream, a throw after the first event, on HTTP/1.1 and HTTP/2; mutation
-        entries. The dashboard's `/log` handler is written this way if it reads better.
     - [x] Decision 0117 (auto-accepted): a handler that picks its kind per request
       (`streams(head)`) in `http` and `http2`, so the router runs `web::events` routes on
       the existing streaming path and every other route as today; `text/event-stream`,
@@ -2109,14 +1965,6 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         (linux-gcc, linux-clang) and `throw_causes_qemu` (two wraps, three traces
         printed, on the five no-OS presets); hello-web's `/fail` wraps its failure,
         its page checked in `hello_web_qemu` and the twin.
-    - [ ] The panic prints no exception's trace, so it walks no causes: an exception
-          escaping a detached task panics with its type alone (`escaped_detached`
-          in `vtr/coro/detached.hpp`), and the platform's panic walks only its own
-          stack. Suggested fix: make `escaped_detached` an out-of-line function in
-          coro's library that throw-trace's capture wraps (as it wraps
-          `vtr_coro_keep_exception`), printing the trace and each cause; a program
-          without the capture keeps its call as it is, and `hello_minimal` must stay
-          +0 (`footprint.py diff --symbols`).
   - [ ] T9. Names in images (0107 item 10): a build id in every image; an offline
         symbolizer in `tools/` (function and line from the image's ELF, from a
         page, a serial log or a panic); an embedded front-coded function table for
@@ -2209,8 +2057,6 @@ The dated session execution record is preserved there as non-normative history.
   (ctest times through `check.py test`).
   Two DHCP mutants (no INIT-REBOOT on a link's return, no renewal at T1) are killed by
   the ASan size (`examples/web-app/tests/mutations.json`).
-  - [ ] Not measured at the gate's load (the 2026-12-19 96.63 s was at a component gate's
-    load); the next gate of `web-app` on linux-asan records it.
 - [x] Provisioned the cold GitHub GCC prerequisites; remaining failure diagnostics
   moved to M6 at the owner's direction. Historical evidence
   (2026-12-19): [run at b44a48f9](https://github.com/scalablecory/vtr/actions/runs/50481903949)
@@ -2585,9 +2431,6 @@ The dated session execution record is preserved there as non-normative history.
       [the investigation record](adhoc/scratch-m5-host-https-failures.md).
       No spontaneous failure, cause or runtime correction is claimed; all three
       original scenarios remain open.
-      - [ ] Selected Linux M1 diagnostic byte cost remains open: GCC text +3904,
-        rodata +192, bss +32 bytes; Clang text +1936, rodata +272, data +208,
-        bss +48 bytes. Existing footprint budgets were not raised.
     - [x] Retain connection tuples and bounded TCP controls for the three Linux HTTPS
       scenarios (2026-12-19). The Python harness confirms collector readiness, SLL2
       and separate IPv4/IPv6 snapshots, preserving primary-flow control events and
@@ -2641,8 +2484,5 @@ The dated session execution record is preserved there as non-normative history.
       entries in `hal/linux/uring/tests/mutations.json`, 10 killed, one defensive
       survivor; the spec's `--since main` selection killed 78 of 82, four expected
       survivors. `check.py gate uring` passes.
-      - [ ] Run 50517300611's `hello_web_mdns_linux_conflict` failure began with the
-        client's alert 50 (decode_error), which a stray shutdown does not explain; not
-        reproduced (its EOF form was: 4 and 5 of 35 runs before the fix on 6.14).
       - [x] Confirmed on GitHub runs after the merge: the six main runs from 41625050 to
         d2e3e619 passed every job, where the runs before it failed on these tests.
