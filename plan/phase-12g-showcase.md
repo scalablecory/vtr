@@ -1988,6 +1988,16 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               byte. Any link the walk can tell from a frame address costs that; the
               alternatives (a sentinel word in the state, a second boundary) cost
               more. Closing T1 with this residual is the owner's call.
+        - [ ] `dns::detail::race_child`
+              (`libraries/net/dns/include/vtr/dns/detail/race.hpp`) still carries the
+              header a program without the capture pays for: two words per child frame (a
+              continuation nothing sets, a failure slot), and an `unhandled_exception`
+              that stores into the header and then moves the exception into the group,
+              where it stored straight into the group before T1. Its body throws directly,
+              so it needs a boundary (unlike a `when_all` child); a header-less shape
+              needs a boundary that a program without the capture calls on the group's
+              slot, or a tagged link like `when_all`'s. Not measured: no gated program
+              here races a connect.
   - [x] T2. Records live as long as their exception (0107 item 6): image records
         index primary exception slots per core, with dependent-to-primary identity;
         Linux shares sixteen synchronized entries, freed by a destructor trampoline
