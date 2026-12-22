@@ -16,7 +16,7 @@ namespace vtr::gheap {
 // keeps it. The heap's alone but for the page's own remote side.
 template <class Sync, class Hardening>
 struct page_slot {
-  block_page<Sync, Hardening> page;
+  [[no_unique_address]] block_page<Sync, Hardening> page; // the rest goes in its padding
   page_slot* next = nullptr; // neighbours in the list of its class the run is on
   page_slot* previous = nullptr;
   std::uint8_t size_class;

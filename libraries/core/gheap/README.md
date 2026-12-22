@@ -137,7 +137,7 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 
 ## Verification
 
-- `gheap_page_test` (7 cases), `gheap_heap_test` (9), `gheap_store_test` (13): every policy
+- `gheap_page_test` (8 cases), `gheap_heap_test` (9), `gheap_store_test` (13): every policy
   and shape, on both compilers, linux-asan and linux-tsan: blocks whole and apart under
   random churn, refusals at every provider call, the cache, delay and memory target.
 - `gheap_hardening_test` (19): a panic for each check, by name, from every way to give up a

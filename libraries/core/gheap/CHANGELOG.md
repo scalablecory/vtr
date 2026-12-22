@@ -21,6 +21,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   fast for foreign addresses however many segments came and went.
 - A request of up to 2 KiB finds its class in a table, and a free calls nothing unless the
   segment map has to search: a pair of calls takes a third fewer instructions.
+- With more cores than one, what other heaps' frees read of a page is on a cache line that its
+  owner does not write at every call.
 - `gheap_fuzz`: any order of calls, against a model of the blocks that are out.
 - Known hazards (README): Not every misuse is found; A free block's bytes give its page's
   key away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory

@@ -103,7 +103,12 @@ Three records written after or beside that research bind the design:
   list. When that is empty it takes the list local frees went to, then the remote list,
   then carves a block never used. A page descriptor's fields for the unselected remote
   list and the unselected link key do not exist; neither does the owner check in a
-  single-core build (`alloc::local`), where every free is local.
+  single-core build (`alloc::local`), where every free is local. With more cores a
+  descriptor is two cache lines: what the owner writes at every call, and what another
+  heap's free reads and its list, so that the owner's calls do not take the second away.
+  The room is in the header's page, which had it to spare. It costs a block freed where it
+  was allocated up to 0.3 ns, for the second line, and saves one freed elsewhere a tenth
+  to a seventh.
 - **9. The remote protocol.** The block's segment names its owner. A push publishes with
   release; the owner takes the whole list with one acquire exchange, so there is no ABA.
   A hosted thread's heap is abandoned at its exit and adopted, remote lists included, by

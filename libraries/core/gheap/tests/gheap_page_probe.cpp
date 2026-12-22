@@ -45,7 +45,12 @@ struct reference_page {
 struct reference_keyed_page : reference_page {
   std::uintptr_t key;
 };
-struct reference_shared_page : reference_page {
+// What others read is on a cache line that the owner's writes do not touch.
+struct reference_shared_page {
+  reference_link *free, *local_free;
+  std::uint32_t used, carved;
+  alignas(shared_page::cache_line) std::uint32_t capacity;
+  std::uint32_t block_bytes;
   void* remote;
 };
 

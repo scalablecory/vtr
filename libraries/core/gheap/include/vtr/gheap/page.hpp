@@ -89,6 +89,7 @@ template <class Sync = build_sync, class Hardening = hardened>
 class block_page {
 public:
   using page_key = typename Hardening::page_key;
+  static constexpr std::size_t cache_line = 64;
 
   // A page of `capacity` blocks of `block_bytes`, a multiple of a link's alignment that holds
   // what the policy writes in a free block. Touches no block.
@@ -231,11 +232,16 @@ private:
     return free_ != nullptr;
   }
 
+  // The owner's alone, written at every call.
   free_link* free_ = nullptr;
   free_link* local_free_ = nullptr;
   std::uint32_t used_ = 0;         // blocks out
   std::uint32_t carved_bytes_ = 0; // of the blocks ever handed out, the first ones
-  std::uint32_t bytes_;            // of all its blocks
+  // What a free by another core reads, and its list: with more cores than one on a cache line
+  // of their own, which the owner's calls do not take away.
+  static constexpr std::size_t others_align =
+      Sync::is_concurrent ? cache_line : alignof(std::uint32_t);
+  alignas(others_align) std::uint32_t bytes_; // of all its blocks
   std::uint32_t block_bytes_;
   [[no_unique_address]] page_key key_;
   [[no_unique_address]] remote_list<Sync> remote_;
