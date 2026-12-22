@@ -525,24 +525,34 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
   body_reader reader(self, c, handler_stop.token());
   response_stream out(self, c, handler_stop.token());
   c.body.out = &out;
-  bool threw = false, answered = false; // answered: by failure_response (stream_failed)
+  // threw: and not answered by failure_response (stream_failed), which goes on as a response
+  // the handler returned unfinished.
+  bool threw = false;
   try {
     co_await self.h_->stream(*c.head, reader, out);
   } catch (const std::exception& e) {
-    threw = true;
-    answered = self.stream_failed(failed_head(c), &e, out);
+    if constexpr (answers_failures)
+      threw = !self.stream_failed(failed_head(c), &e, out);
+    else {
+      threw = true;
+      self.handler_failed(failed_head(c), &e);
+    }
   } catch (...) {
-    threw = true;
-    answered = self.stream_failed(failed_head(c), nullptr, out);
+    if constexpr (answers_failures)
+      threw = !self.stream_failed(failed_head(c), nullptr, out);
+    else {
+      threw = true;
+      self.handler_failed(failed_head(c), nullptr);
+    }
   }
   reader.take_into_ = nullptr;
   pulled_state& q = c.body;
-  if (threw && !answered) {
+  if (threw) {
     if (q.head_sent)
       q.reset = true;
     else
       q.answer = 500;
-  } else if (!threw && q.failed && q.status != 0 && !q.head_sent) {
+  } else if (q.failed && q.status != 0 && !q.head_sent) {
     q.answer = q.status;
   } else if (!out.finished_) {
     (void)co_await out.finish();
@@ -557,30 +567,27 @@ bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
   // Mirrored in libraries/net/http/include/vtr/http/detail/server_head.hpp's stream_failed:
   // change both.
   handler_failed(head, what);
-  if constexpr (requires(response& rs) { h_->failure_response(head, what, rs); }) {
-    if (out.c_->body.head_sent || out.c_->body.reset)
-      return false; // reset: after the head, or abort()ed
-    // What the handler wrote and did not hand on goes back first, so its buffer can take
-    // the answer.
-    out.pending_.reset();
-    vtr::lease rb = resp_pool_->try_acquire();
-    if (rb.empty()) {
-      ++stats_->no_response_buffer;
-      return false;
-    }
-    response rs(rb);
-    rs.discard(rb);
-    static_assert(noexcept(h_->failure_response(head, what, rs)),
-                  "a handler's failure_response is noexcept (decision 0105)");
-    h_->failure_response(head, what, rs);
-    if (rs.take_forwarded()) // not a stream's to send: the bare 500 stands
-      return false;
-    out.answer_with(rs, std::move(rb));
-    return true;
-  } else {
-    (void)out;
+  pulled_state& q = out.c_->body;
+  if (q.head_sent || q.reset)
+    return false; // reset: after the head, or abort()ed
+  // What the handler wrote and did not hand on goes back first, so its buffer can take
+  // the answer.
+  out.pending_.reset();
+  vtr::lease rb = resp_pool_->try_acquire();
+  if (rb.empty()) {
+    ++stats_->no_response_buffer;
     return false;
   }
+  response rs(rb);
+  rs.discard(rb);
+  static_assert(noexcept(h_->failure_response(head, what, rs)),
+                "a handler's failure_response is noexcept (decision 0105)");
+  h_->failure_response(head, what, rs);
+  if (rs.take_forwarded()) // not a stream's to send: the bare 500 stands
+    return false;
+  out.answer_with(rs, std::move(rb));
+  q.status = 0; // the answer stands over a failed body's status (run_streaming)
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

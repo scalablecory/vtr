@@ -290,6 +290,11 @@ private:
   static constexpr bool streamed = streaming || mixed;
   // Each stream's handler runs as a task of its own.
   static constexpr bool tasked = awaited || streaming;
+  // The handler answers its own failures (failure_response, decision 0105).
+  static constexpr bool answers_failures =
+      requires(Handler& h, const http::request_head& hd, const std::exception* e, response& rs) {
+        h.failure_response(hd, e, rs);
+      };
   // An awaited handler's task, while it runs and until the connection answers for it. The
   // pointers are into the task's frame, valid until `task` is destroyed.
   struct running {
@@ -435,10 +440,10 @@ private:
   }
   // Counted, and on_failure called.
   void handler_failed(const http::request_head& head, const std::exception* what) noexcept;
-  // The same for a streaming handler (detail/server_stream.hpp): when its head has not gone
-  // out and it has a failure_response, `out` becomes that answer (finished by run_streaming)
-  // and true is returned; false leaves run_streaming's bare 500 before the head (no buffer,
-  // a forwarded body, an abort()ed response), its reset after.
+  // The same for a streaming handler that answers_failures (detail/server_stream.hpp): when its
+  // head has not gone out, `out` becomes failure_response's answer (finished by run_streaming) and
+  // true is returned; false leaves run_streaming's bare 500 before the head (no buffer, a forwarded
+  // body, an abort()ed response), its reset after.
   bool stream_failed(const http::request_head& head, const std::exception* what,
                      response_stream& out) noexcept;
 

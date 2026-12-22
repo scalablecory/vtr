@@ -206,6 +206,11 @@ private:
       };
   // An awaited handler that pulls the body (pulling_handler): called once the head is in.
   static constexpr bool pulling = awaited && pulling_handler<Handler>;
+  // The handler answers its own failures (failure_response, decision 0105).
+  static constexpr bool answers_failures =
+      requires(Handler& h, const request_head& hd, const std::exception* e, response& rs) {
+        h.failure_response(hd, e, rs);
+      };
 
   read_phase phase(time::instant at, io::cancel_token stop) noexcept { return {*t_, at, stop}; }
 
@@ -379,9 +384,9 @@ private:
                       vtr::lease& out) noexcept;
   // What a handler that threw left in `rs` and `out`, discarded: 500, no body, no fields.
   static void discard_failed(response& rs, vtr::lease& out) noexcept;
-  // The same for the streaming kind, whose head may have gone out: then `out` stays as it is
-  // (stream_request resets the stream); else it becomes the failure's answer, failure_response's
-  // when the handler has one (the header comment).
+  // The same for the streaming kind of a handler that answers_failures, whose head may have gone
+  // out: then `out` stays as it is (stream_request resets the stream); else it becomes
+  // failure_response's answer, or the bare 500 (the header comment).
   void stream_failed(const request_head& head, const std::exception* what,
                      response_stream& out) noexcept;
 

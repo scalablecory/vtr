@@ -145,24 +145,24 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "  if (threw && out.head_sent_) {",
-  "to": "  if (threw && false) {",
+  "from": "    if (out.head_sent_) { // its status cannot change: reset the stream (finish())",
+  "to": "    if (false) { // its status cannot change: reset the stream (finish())",
   "test": "http_failure_test",
   "filter": "http boundary: a streaming handler's throw after its head",
-  "why": "a throw after the head finishes the response as if the handler had returned: a last chunk makes the cut body look whole"
+  "why": "a throw after the head is treated as one before it"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    abort_ = true;\n    co_return false;",
-  "to": "    co_return false;",
+  "from": "      abort_ = true;\n      co_return false;",
+  "to": "      co_return false;",
   "test": "http_failure_test",
   "filter": "http boundary: a streaming handler's throw after its head",
   "why": "a throw after the head ends in a graceful close (end of stream), not a reset"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "  out.replace_with_error(); // the bare 500, unless failure_response answers",
-  "to": "  (void)0;",
+  "from": "      out.replace_with_error();",
+  "to": "      (void)0;",
   "test": "http_failure_test",
   "filter": "http boundary: a streaming handler's throw before its head is a 500",
   "why": "a streaming handler's throw before its head sends what it buffered"
@@ -659,11 +659,12 @@
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "if (!out.head_sent_ && !out.finished_ && !out.valid_status())", "to": "if (!out.finished_ && !out.valid_status())", "test": "http_mixed_test", "filter": "after its head went out", "why": "a status changed after the head went out must not add a 500 behind the sent response"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "co_await send_error(error.status, error.why, &in); // one call site (see `failure`)", "to": "co_await send_error(error.status, error.why, nullptr); // one call site (see `failure`)", "test": "http_mixed_test", "filter": "connection buffer", "why": "a streamed request's 500 goes in the closing connection buffer when the response pool is empty"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  if (out.head_sent_)\n    return;", "to": "  if (false)\n    return;", "test": "http_failure_test", "filter": "failure_response is not called for a throw after its head", "why": "failure_response is asked to answer a streaming throw after the head, whose status cannot change"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (buf.empty())\n      return;\n    response rs(buf);", "to": "    if (false)\n      return;\n    response rs(buf);", "test": "http_failure_test", "filter": "with no response buffer, a streaming handler's throw before its head", "why": "failure_response is handed a response with no buffer behind it"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    h_->failure_response(failed_head(head), what, rs);\n    if (rs.forwarded_)", "to": "    if (rs.forwarded_)", "test": "http_failure_test", "filter": "a streaming handler's failure_response answers its throw before its", "why": "a streaming handler's throw before its head is not answered by its failure_response"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    h_->failure_response(failed_head(head), what, rs);\n    if (rs.forwarded_)", "to": "    h_->failure_response(head, what, rs);\n    if (rs.forwarded_)", "test": "http_entries_test", "filter": "a streaming handler that took the arena into a local and threw gives failure_response", "why": "a streaming handler's failure_response reads the head its take and unwinding freed"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (rs.forwarded_) // not a stream's to send: the bare 500 stands", "to": "    if (false) // not a stream's to send: the bare 500 stands", "test": "http_failure_test", "filter": "a streamed failure answer that forwards a body", "why": "a streamed failure answer that forwards a body goes out with its fields and no body"},
- {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    out.answer_with(rs, std::move(buf));", "to": "    (void)0;", "test": "http_failure_test", "filter": "a streaming handler's failure_response answers its throw before its", "why": "what failure_response wrote never replaces the streamed response"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  if (buf.empty())\n    return;\n  response rs(buf);", "to": "  if (false)\n    return;\n  response rs(buf);", "test": "http_failure_test", "filter": "with no response buffer, a streaming handler's throw before its head", "why": "failure_response is handed a response with no buffer behind it"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  out.replace_with_error(); // the bare 500, unless failure_response answers", "to": "  (void)0;", "test": "http_failure_test", "filter": "a streaming handler's failure answer takes the buffer its unsent", "why": "what the handler buffered keeps its buffer while the answer looks for one: with the pool otherwise empty, the handler's own response goes out"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  h_->failure_response(failed_head(head), what, rs);\n  if (rs.forwarded_)", "to": "  if (rs.forwarded_)", "test": "http_failure_test", "filter": "a streaming handler's failure_response answers its throw before its", "why": "a streaming handler's throw before its head is not answered by its failure_response"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  h_->failure_response(failed_head(head), what, rs);\n  if (rs.forwarded_)", "to": "  h_->failure_response(head, what, rs);\n  if (rs.forwarded_)", "test": "http_entries_test", "filter": "a streaming handler that took the arena into a local and threw gives failure_response", "why": "a streaming handler's failure_response reads the head its take and unwinding freed"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  if (rs.forwarded_) // not a stream's to send: the bare 500 stands", "to": "  if (false) // not a stream's to send: the bare 500 stands", "test": "http_failure_test", "filter": "a streamed failure answer that forwards a body", "why": "a streamed failure answer that forwards a body goes out with its fields and no body"},
+ {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  out.answer_with(rs, std::move(buf));", "to": "  (void)0;", "test": "http_failure_test", "filter": "a streaming handler's failure_response answers its throw before its", "why": "what failure_response wrote never replaces the streamed response"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "    content_length = buf.size();", "to": "    content_length = 0;", "test": "http_failure_test", "filter": "a streaming handler's failure_response answers its throw before its", "why": "the failure answer goes out with a Content-Length that is not its body's"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_response.hpp", "from": "    static_cast<response_fields&>(*this) = rs;", "to": "    (void)rs;", "test": "http_failure_test", "filter": "a streaming handler's failure_response answers its throw before its", "why": "the failure answer goes out without the fields failure_response set"}
 ]
