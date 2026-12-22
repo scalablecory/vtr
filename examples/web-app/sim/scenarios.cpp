@@ -354,7 +354,7 @@ struct refusals {
   std::uint64_t rx = 0;          // receives the device or the loop found no buffer for
   std::size_t tcp_slabs = 0;     // the TCP receive pool's slabs refused
   std::uint64_t no_buffer = 0;   // connections refused for an empty connection or response pool
-  std::uint64_t timeouts = 0;    // connections closed at a deadline, waits for a buffer included
+  std::uint64_t timeouts = 0;    // connections closed at a deadline
   static refusals of(sim_world& w) {
     app_host& a = *w.app;
     const net::stack_stats& ns = a.st->stats();

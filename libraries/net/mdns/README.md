@@ -99,17 +99,21 @@ Footprint gate: `mdns_footprint`
 
 ## Ownership, cancellation, allocation
 
-The responder borrows its socket, timer service and a `buffer_pool`; each receive or send
-takes one lease from the pool, which the socket operation owns until it completes, and a
-query is answered from the received lease before it goes back. When the pool is empty
-the responder sleeps until its next action (at most a second) and tries again, and an
+The responder borrows its socket, timer service and a `buffer_pool`. `run()` takes one
+lease for its receives when it starts and holds it until it ends, reusing it after each
+message (a query is answered from it, into a send lease of its own), so the receive loop
+never finds the pool dry; with no lease to be had at start `run()` returns at once,
+counted in `responder_stats::no_buffer` (decision 0124: exhaustion is answered, never
+waited out). A receive failure the socket throws gives the lease back as it unwinds: after
+the failure's pause the next receive takes one again, and with none `run()` ends the same
+way. Each send takes one lease, which the socket operation owns until it completes; an
 answer it cannot get a buffer for is not sent (mDNS tolerates loss). A probe or
 announcement that does not go out (no buffer, or the send fails) is not counted: it is
 sent again at the next interval, so the name is never claimed without its probes having
-been sent. `responder_stats::send_failures` counts the messages that did not go out. `run(stop)` returns
-when `stop` is canceled, after sending goodbyes; every wait inside it is canceled with it
-(a linked source). The codec reads and writes spans; names are fixed 255-byte buffers.
-Nothing allocates.
+been sent. `responder_stats::send_failures` counts the messages that did not go out.
+`run(stop)` returns when `stop` is canceled, after sending goodbyes; every wait inside it
+is canceled with it (a linked source). The codec reads and writes spans; names are fixed
+255-byte buffers. Nothing allocates.
 
 ## Not supported
 

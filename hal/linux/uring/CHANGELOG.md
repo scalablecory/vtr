@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0124): a `tcp_exchange_stream` read whose receive finds the buffer
+  ring empty, with the ring unable to grow (every slot holds a buffer, or the pool gives
+  none), ends `no_buffer_space` at once instead of waiting for a buffer to come back; the
+  data stays in the socket for the next read. `buffer_ring::refill(seen)` replaces
+  `wait_for_buffer`; `exchange_stats::no_buffer` replaces `buffer_waits`, and
+  `buffer_ring_stats::refusals` replaces `waits`.
+- Removed (decision 0124): `buffer_waiter`, `buffer_ring::wait_for_buffer`,
+  `wait_for_release` and `stop_waiting`, the selected-source exchange stream
+  (`selected_exchange.hpp`, `source_tcp_exchange_stream`, `selected_buffer_ring`) with
+  its capacity recovery (`recover_source`, `recover_capacity`,
+  `retry_selected_capacity`), and their tests. The known hazard "a read canceled while it
+  waits for a buffer" goes with them.
 - Fix: closing a socket with operations in flight no longer releases its descriptor
   number before they end. `ring::cancel_fd` (then `::close` by the caller) is replaced by
   `ring::close_fd`, which closes the descriptor at once when nothing names it, else at the

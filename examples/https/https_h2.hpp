@@ -24,7 +24,8 @@ inline constexpr std::string_view client_alpn_h2[] = {"h2"};
 // output buffer while it has something to send, and one per request body it buffers (at
 // most cfg.max_request_buffers; more streams with a body are refused, retryable); a
 // response buffer per response until it is sent. A frame longer than a buffer is taken in
-// pieces. A dry pool is back-pressure: the connection or stream waits for a buffer.
+// pieces. A dry pool is answered at once (decision 0124): the connection closes or the
+// stream is refused.
 struct h2_server {
   vtr::http2::server_config cfg{};
   vtr::http2::server_stats stats{};

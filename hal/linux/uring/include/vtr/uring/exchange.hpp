@@ -7,8 +7,9 @@
 // holds none. The filled buffer becomes the reader's lease; dropping it puts it back into
 // the buffer ring. A receive that completes after its read was canceled is queued for the
 // next read (one buffer at most: the stream receives only for a read). A receive that
-// finds the buffer ring empty waits for a buffer to come back (buffer_ring's waiters),
-// then is submitted again: a read waits for a buffer, it does not fail.
+// finds the buffer ring empty is submitted again when the ring can take a buffer from its
+// pool; else its read ends with no_buffer_space at once (decision 0124: nothing waits for
+// a buffer), counted in no_buffer, and the data stays in the socket for the next read.
 //
 // Writing: the writer's bytes are sent from where they are, with no copy on our side, one
 // IORING_OP_SEND at a time (MSG_WAITALL, MSG_NOSIGNAL) in the order the writes were issued:
@@ -18,8 +19,8 @@
 // Large writes use signed-length chunks; partial completions advance within the write.
 // A zero-byte send completion fails the write and queued followers with io_failure.
 //
-// Operations that end outside a completion of their own (a read canceled while it waits
-// for a buffer, a queued write canceled, operations pending at close()) are ended from
+// Operations that end outside a completion of their own (a queued write canceled,
+// operations pending at close()) are ended from
 // the completion of an IORING_OP_NOP the stream submits (a "kick"), so no coroutine is
 // resumed inside the call that issued or canceled them.
 //
@@ -47,7 +48,7 @@ namespace vtr::uring {
 struct exchange_stats {
   std::uint64_t recvs = 0;        // receives submitted
   std::uint64_t sends = 0;        // sends submitted (a write cut short takes more than one)
-  std::uint64_t buffer_waits = 0; // receives that found the buffer ring empty and waited
+  std::uint64_t no_buffer = 0;    // reads ended no_buffer_space: the buffer ring empty
   std::uint64_t kicks = 0;        // NOPs submitted to end an operation from an event
 };
 

@@ -274,18 +274,18 @@ there).
 With `web::h2{}` (decision 0108 item 14; `https_h2.hpp`, `h1_h2`) the server offers ALPN
 `h2` then `http/1.1`, serves a connection that chose `h2` with `http2`'s server (the same
 handler: one table for both versions, coroutine routes included) and any other with
-`http`'s; a client offering only other protocols gets `no_application_protocol`. An
-HTTP/2 connection takes its buffers from the host's connection pool, as HTTP/1.1's do:
-its input (a frame longer than the buffer comes in pieces), its output while it has
-something to send, and its request bodies: a router with a body route pulls each body as
-its DATA arrives (`http::pulling_handler`), each stream holding at most
-`http2::server::body_buffers` plus one, its window reopened only as the router reads;
-any other handler's body is one buffer, at most `max_request_buffers` at once. Its
-limits (streams, windows, `max_body`), not a pool of its own, bound what it holds. A dry
-pool is back-pressure (`h2.buffer_waits`). The most one connection held is
-`h2.buffers_peak`. Its connection storage (`h2_streams` streams) comes from the default
-pool with the connection's frame. Neither host announces another version in `Alt-Svc` yet: that waits
-for HTTP/3.
+`http`'s; a client offering only other protocols gets `no_application_protocol`. An HTTP/2
+connection takes its buffers from the host's connection pool, as HTTP/1.1's do: its input
+(a frame longer than the buffer comes in pieces), its output while it has something to
+send, and its request bodies: a router with a body route pulls each body as its DATA
+arrives (`http::pulling_handler`), each stream holding at most
+`http2::server::body_buffers` plus one, its window reopened only as the router reads; any
+other handler's body is one buffer, at most `max_request_buffers` at once. Its limits
+(streams, windows, `max_body`), not a pool of its own, bound what it holds. A dry pool is
+answered at once (decision 0124): the connection closes (`h2.no_buffer`) or the stream is
+refused. The most one connection held is `h2.buffers_peak`. Its connection storage
+(`h2_streams` streams) comes from the default pool with the connection's frame. Neither
+host announces another version in `Alt-Svc` yet: that waits for HTTP/3.
 
 ### The event log
 

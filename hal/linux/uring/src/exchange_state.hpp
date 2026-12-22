@@ -6,7 +6,7 @@
 namespace vtr::uring::detail {
 
 // Owned until the handle and every kernel operation have released it.
-struct exchange_state : buffer_waiter {
+struct exchange_state {
   ring* owner = nullptr;            // the ring its operations go through
   buffer_ring* bufs = nullptr;      // where its receives take buffers
   int fd = -1;                      // the socket; -1 once closed

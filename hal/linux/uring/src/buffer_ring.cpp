@@ -47,7 +47,6 @@ buffer_ring::buffer_ring(ring& owner, vtr::buffer_pool& source, buffer_ring_conf
 buffer_ring::~buffer_ring() {
   if (stats_.out != 0)
     vtr::panic("uring::buffer_ring: destroyed while a reader holds one of its buffers");
-  VTR_ASSERT(waiters_.empty());
   unwind();
 }
 
@@ -141,7 +140,7 @@ void buffer_ring::recycle(void* ctx, std::byte*) noexcept {
   auto* e = static_cast<entry*>(ctx);
   buffer_ring& self = *e->owner;
   --self.stats_.out;
-  if (self.stats_.ready >= 2 * self.cfg_.spare && self.waiters_.empty()) {
+  if (self.stats_.ready >= 2 * self.cfg_.spare) {
     vtr::lease back(e->storage, e->capacity, e->release, e->ctx); // returns it to the pool
     e->storage = nullptr;
     e->next_free = self.free_ids_;
@@ -151,18 +150,15 @@ void buffer_ring::recycle(void* ctx, std::byte*) noexcept {
   }
   ++self.stats_.recycled;
   self.publish(e->id);
-  if (buffer_waiter* w = self.waiters_.pop_front())
-    w->retry(w);
 }
 
-bool buffer_ring::wait_for_buffer(buffer_waiter& waiter, std::uint64_t seen) noexcept {
+bool buffer_ring::refill(std::uint64_t seen) noexcept {
   if (stats_.published != seen)
-    return false; // one came back after the kernel found the ring empty: retry now
+    return true; // one came back after the kernel found the ring empty: retry now
   if (grow())
-    return false; // the pool gave one
-  ++stats_.waits;
-  wait_for_release(waiter);
-  return true;
+    return true; // the pool gave one
+  ++stats_.refusals;
+  return false;
 }
 
 } // namespace vtr::uring

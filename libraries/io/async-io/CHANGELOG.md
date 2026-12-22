@@ -4,12 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Expose concrete provider and queued release-epoch observation on selected source
-  views; add a shared actual exchange-native fixed/paged source lifecycle suite.
-
-- Add optional source-bound READ with queued release/recovery acquisition, injected
-  owner-core queue, local cancellation and selected adapter lifetime ownership.
-  Existing adapters, general leases and borrowed WRITE behavior remain available.
+- Removed (decision 0124: exhaustion is answered at once, never waited out):
+  `waitable_buffer_source`, `buffer_release_signal`, `source_bound_stream` and the
+  contract suites `testing/source_bound_contract.hpp` and
+  `testing/exchange_source_contract.hpp`, with `async_io_acquire_test`. The contract
+  comments (`concepts.hpp`, `error.hpp`) now say `no_buffer_space` is answered at once.
+  `after_failed_accept` still backs off on `no_buffer_space`: an accept has no peer to
+  answer, so the loop pauses rather than spin (decision 0124 item 3).
 
 - Verify successful completed unawaited read discard returns its storage and permits
   another read on the same stream, including a one-buffer exhausted source.

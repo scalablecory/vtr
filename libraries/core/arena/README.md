@@ -92,9 +92,9 @@ position in the current page past where the page is keeps the page where it is.
 ### Errors
 Nothing throws. A refusal (the pool and the heap both said no, or a size or alignment
 over `alloc::max_request`) is `nullptr` from `allocate` and `make`, an empty span from
-`make_array`, `std::nullopt` from `copy`, counted in `arena_stats::refusals`: exhaustion
-the caller can wait out, since memory comes back as other requests end (decision 0096
-item 4). A refusal changes nothing in the arena. An alignment that is not a power of two,
+`make_array`, `std::nullopt` from `copy`, counted in `arena_stats::refusals`: exhaustion,
+which the caller answers at once (a 503), never waits out (decision 0096 item 4, as
+decision 0124 amends it). A refusal changes nothing in the arena. An alignment that is not a power of two,
 a rewind to a position already rewound past, and an `adopt` into an arena that holds a
 block or draws from other memory are contract violations: they panic.
 
