@@ -11,6 +11,7 @@
     "http": ["executor", "uring", "tcp", "netstack", "tls", "http2", "quic"],
     "http2": ["executor", "uring", "tcp", "netstack", "tls", "quic"],
     "field-coding": ["http", "http2", "coro", "async-io", "executor", "buffer", "pools"],
+    "qpack": ["http", "http2", "coro", "async-io", "executor", "buffer", "pools"],
     "quic": ["executor", "uring", "tcp", "udp", "netstack", "http", "http2"],
     "uri": ["executor", "uring", "tcp", "netstack", "tls", "coro", "async-io", "http"],
     "uring": ["executor"],
