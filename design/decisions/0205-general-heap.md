@@ -103,14 +103,18 @@ Three records written after or beside that research bind the design:
   list. When that is empty it takes the list local frees went to, then the remote list,
   then carves a block never used. So a freed block waits until the list before it is used
   up, which also gives the hardened heap longer to find a second free of it or a write to
-  it; handing the last one freed out first would shorten that. A page descriptor's fields for the unselected remote
-  list and the unselected link key do not exist; neither does the owner check in a
-  single-core build (`alloc::local`), where every free is local. With more cores a
-  descriptor is two cache lines: what the owner writes at every call, and what another
-  heap's free reads and its list, so that the owner's calls do not take the second away.
-  The room is in the header's page, which had it to spare. It costs a block freed where it
-  was allocated up to 0.3 ns, for the second line, and saves one freed elsewhere a tenth
-  to a seventh.
+  it; handing the last one freed out first would shorten that. A page descriptor's fields
+  for the unselected remote list and the unselected link key do not exist; neither does the
+  owner check in a single-core build (`alloc::local`), where every free is local.
+  - A descriptor split over two cache lines with more cores than one, what the owner writes
+    at every call and what another heap's free reads, was tried and is not in. On a quiet
+    machine, three builds in turn for 9 rounds (2026-12-22, a Ryzen 9 5950X), it made
+    blocks freed by another thread 10 to 17% faster: `handoff` to 1, 4 and 8 threads 44.0
+    to 39.7, 51.5 to 46.5 and 70.0 to 61.5 ns; `exchange` on 2, 4, 8 and 16 threads 46.3 to
+    40.9, 66.4 to 55.9, 77.3 to 64.1 and 176 to 154 ns. But blocks freed where they were
+    allocated paid for the second line: 5.67 to 6.09 ns at 64 bytes and 5.70 to 6.24 at
+    256. The most that was to cost, set before the run, was 0.4 ns. Look at it again, with
+    item 3, if a program of ours frees across threads in a hot path.
 - **9. The remote protocol.** The block's segment names its owner. A push publishes with
   release; the owner takes the whole list with one acquire exchange, so there is no ABA.
   A hosted thread's heap is abandoned at its exit and adopted, remote lists included, by
@@ -127,7 +131,7 @@ Three records written after or beside that research bind the design:
   other threads are using.
   - A page run whose last block comes back goes to its segment at once, unless no other of
     its class has a block to give. Keeping up to eight empty pages a heap was tried: a 4 KiB
-    pair takes 195 instructions, not 292. But the pages kept hold their segments, 33 MiB
+    pair takes a third fewer instructions, 195. But the pages kept hold their segments, 33 MiB
     after `gheap_compare`'s `burst` where 9 stay now, and refusing to keep a segment's last
     page did not change that; another class cannot use them, so the heap grows sooner; and
     the heap on one core got 72 bytes of code over its bound. A form that keeps pages in one

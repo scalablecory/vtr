@@ -101,8 +101,9 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         a table of 258 bytes, a free calls nothing on its usual way and so saves no
         registers, and a page keeps its counts in bytes. 64 bytes take 118 instructions, 138
         with the size; 4 KiB 292, 100 KiB 1,255.
-  - [x] What other heaps' frees read of a page is on a cache line of its own (0205 item 8),
-        with more cores than one.
+  - [x] A page's descriptor split over two cache lines, the owner's and the others', was
+        tried and taken out again: frees across threads 10 to 17% faster, local ones of 64
+        and 256 bytes 0.4 and 0.5 ns slower (0205 item 8 has the numbers).
   - [x] The provider's calls have a lock of their own (0205 item 20): another thread's
         `munmap` of 2 GiB kept every thread that took a segment or a large block waiting 6
         ms, and now only one that needs the provider too.

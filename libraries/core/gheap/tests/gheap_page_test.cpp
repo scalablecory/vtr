@@ -1,7 +1,6 @@
 // block_page: blocks handed out once, taken back from the owner and from other heaps, in
 // every build shape. That the unselected parts cost nothing is gheap_page_footprint's.
 #include <vtr/gheap/page.hpp>
-#include <vtr/gheap/segment.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -80,16 +79,6 @@ TEST_CASE("gheap page: on one core whose a page is takes no memory and is not lo
   CHECK(one::of(&a) == one::of(&b));
   using many = gheap::heap_id<alloc::concurrent>;
   CHECK(many::of(&a) != many::of(&b));
-}
-
-TEST_CASE(
-    "gheap page: with more cores a run's descriptor is two cache lines, on one it is packed") {
-  using many = gheap::page_slot<alloc::concurrent, hardened>;
-  CHECK_EQ(alignof(many), shared_page::cache_line);
-  CHECK_EQ(sizeof(many), 2 * shared_page::cache_line);
-  using one = gheap::page_slot<alloc::local, hardened>;
-  CHECK_EQ(alignof(one), alignof(void*));
-  CHECK(sizeof(one) <= 6 * sizeof(void*) + 4 * sizeof(std::uint32_t));
 }
 
 TEST_CASE("gheap page: every block is served once a round, freed by its owner or another heap") {
