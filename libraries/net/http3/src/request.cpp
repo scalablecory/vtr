@@ -161,8 +161,8 @@ bool server_connection::decode_section(stream_record& s) noexcept {
   const std::span<const std::byte> section = s.section.bytes();
   // A line takes at least one octet and its decoded size at least 32; a literal grows at
   // most 8/5 when Huffman decoded (5-bit codes are the shortest).
-  const std::size_t lines =
-      std::min<std::size_t>(section.size(), cfg_.max_field_section_size / 32 + 1);
+  const auto lines = static_cast<std::size_t>(
+      std::min<std::uint64_t>(section.size(), cfg_.max_field_section_size / 32 + 1));
   decode_scratch scratch(*memory_, section.size() * 2 + 16, lines);
   if (!scratch.ok()) {
     ++stats_.memory_refusals;
@@ -364,7 +364,7 @@ bool server_connection::data_payload(stream_record& s,
     std::size_t want = std::max<std::size_t>(s.body_capacity * 2, 256);
     while (want - s.body_size < payload.size())
       want *= 2;
-    want = std::min<std::size_t>(want, cfg_.max_body);
+    want = static_cast<std::size_t>(std::min<std::uint64_t>(want, cfg_.max_body));
     auto* grown = static_cast<std::byte*>(s.arena.allocate(want, 1));
     if (grown == nullptr) {
       ++stats_.memory_refusals;

@@ -14,7 +14,7 @@ dynamic_table::dynamic_table(std::span<char> bytes, std::span<slot> slots) noexc
 
 const dynamic_table::slot& dynamic_table::slot_of(std::uint64_t absolute) const noexcept {
   const std::uint64_t from_oldest = absolute - first();
-  return slots_[(oldest_ + from_oldest) % slots_.size()];
+  return slots_[static_cast<std::size_t>((oldest_ + from_oldest) % slots_.size())];
 }
 
 field_line dynamic_table::get(std::uint64_t absolute) const noexcept {
@@ -71,7 +71,7 @@ bool dynamic_table::insert(std::string_view name, std::string_view value, bool l
     if (live)
       std::memmove(bytes_.data(), bytes_.data() + begin_, live);
     for (std::uint64_t k = 0; k < count_; ++k)
-      slots_[(oldest_ + k) % slots_.size()].offset -= begin_;
+      slots_[static_cast<std::size_t>((oldest_ + k) % slots_.size())].offset -= begin_;
     begin_ = 0;
     end_ = live;
   }
@@ -84,7 +84,7 @@ bool dynamic_table::insert(std::string_view name, std::string_view value, bool l
   }
   if (v)
     std::memcpy(p + n, value.data(), v);
-  slots_[(oldest_ + count_) % slots_.size()] = {end_, n, v};
+  slots_[static_cast<std::size_t>((oldest_ + count_) % slots_.size())] = {end_, n, v};
   ++count_;
   ++inserted_;
   end_ += n + v;

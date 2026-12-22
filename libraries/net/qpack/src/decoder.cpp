@@ -92,7 +92,8 @@ std::expected<std::size_t, error> decoder::instruction(std::span<const std::byte
   }
   if (!table_)
     return std::unexpected(error::encoder_stream_error); // no entry fits a capacity of 0
-  const u64 capacity = table_->capacity();
+  // At most the table's bytes, a span's size: it fits std::size_t on every target.
+  const auto capacity = static_cast<std::size_t>(table_->capacity());
   const u64 held = table_->insert_count() - table_->first();
   if ((first & 0xe0) == 0) { // Duplicate (4.3.4): 000, a 5-bit relative index
     const auto v = instruction_integer(in, 5);

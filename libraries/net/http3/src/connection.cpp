@@ -37,9 +37,10 @@ void server_connection::start() noexcept {
     return;
   started_ = true;
   using slot = qpack::dynamic_table::slot;
-  const std::size_t dec_bytes = cfg_.qpack_max_table_capacity;
+  // config::valid bounds both capacities to an eighth of std::size_t.
+  const auto dec_bytes = static_cast<std::size_t>(cfg_.qpack_max_table_capacity);
   const std::size_t dec_slots = dec_bytes / qpack::entry_overhead;
-  const std::size_t enc_bytes = cfg_.encoder_table_capacity;
+  const auto enc_bytes = static_cast<std::size_t>(cfg_.encoder_table_capacity);
   const std::size_t enc_slots = enc_bytes / qpack::entry_overhead;
   const std::size_t records = cfg_.encoder_sections;
   auto round = [](std::size_t n) { return (n + 15) & ~std::size_t{15}; };

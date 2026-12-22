@@ -69,7 +69,9 @@ std::uint64_t settings_payload_size(const settings& s) noexcept {
 
 std::size_t settings_frame_size(const settings& values) noexcept {
   const std::uint64_t payload = settings_payload_size(values);
-  return quic::varint_size(frame_type::settings) + quic::varint_size(payload) + payload;
+  // Three settings of two integers each: at most 48 octets of payload.
+  return quic::varint_size(frame_type::settings) + quic::varint_size(payload) +
+         static_cast<std::size_t>(payload);
 }
 
 std::size_t write_settings(std::byte* out, const settings& values) noexcept {
