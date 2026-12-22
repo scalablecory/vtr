@@ -13,6 +13,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `system_heap`: a heap a thread, taken over after its exit, or a heap a CPU.
 - Page keys are SipHash-2-4 under a 128-bit seed (`random::key`), and every way to give up a
   block makes the same checks; a free with the size looks its page up once.
+- `gheap_fuzz`: any order of calls, against a model of the blocks that are out.
 - Known hazards (README): Not every misuse is found; A free block's bytes give its page's
   key away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory
   target breaks huge pages.

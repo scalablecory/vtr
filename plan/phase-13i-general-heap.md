@@ -151,8 +151,13 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         the heap's number in its store and the key's in its heap.
   - [x] Every way to give up a block makes the same checks, in one function; `usable_size`
         answers for a free block (0205 item 17 has the table and why).
-- [ ] Differential fuzz target against a model of live ranges, with a seed corpus, and
-      every failure point of the fault-injecting provider.
+- [x] Differential fuzz target (`gheap_fuzz`) against a model of live ranges, with a seed
+      corpus: every entry point of `heap`, large blocks included, three threads' heaps of one
+      store with exits and adoption, both sync and hardening policies, both shapes.
+      `gheap_fuzz_check_test` refuses each of the provider's requests in turn. 144,000 runs
+      in two minutes on eight workers found nothing (2026-12-22).
+  - [ ] `system_heap` itself is not fuzzed: its state is the program's and does not start
+        anew with each input. Its tests are `gheap_system_test`'s.
 - [ ] Benchmarks: `gheap_bench` against glibc, mimalloc and tcmalloc on a quiet machine
       (local ns/op, Pareto sizes, producer-consumer, p99 and p99.9, memory after a burst,
       huge-page use and dTLB misses, frame churn against `default_pool`), numbers in the

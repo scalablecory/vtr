@@ -9,6 +9,9 @@ vtr_test(NAME gheap_store_test SOURCES tests/gheap_store_test.cpp DEPS gheap)
 vtr_test(NAME gheap_hardening_test SOURCES tests/gheap_hardening_test.cpp DEPS gheap)
 vtr_test(NAME gheap_remote_test SOURCES tests/gheap_remote_test.cpp DEPS gheap)
 vtr_test(NAME gheap_system_test SOURCES tests/gheap_system_test.cpp DEPS gheap)
+vtr_test(NAME gheap_fuzz_check_test SOURCES tests/gheap_fuzz_check_test.cpp DEPS gheap)
+vtr_fuzz(NAME gheap_fuzz SOURCES fuzz/gheap_fuzz.cpp DEPS gheap
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 # Every interleaving of small scenarios, each step a fiber switch: optimized in every preset.
 vtr_test(NAME gheap_model_test SOURCES tests/gheap_model_test.cpp DEPS gheap)
 if(TARGET gheap_model_test)

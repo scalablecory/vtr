@@ -70,7 +70,10 @@ Footprint gate: `gheap_heap_footprint`
 - `include/vtr/gheap/spin_lock.hpp`: the store's and that list's lock; nothing on one core.
 - `tests/gheap_page_probe.cpp`, `tests/gheap_heap_probe.cpp`: the footprint gates' objects,
   each operation beside the same one written by hand.
-- `tests/heap_fixture.hpp`: the tests' recording provider, clock and policies.
+- `tests/recording_provider.hpp`, `tests/heap_fixture.hpp`: the tests' provider and clock,
+  shared with the fuzz target; a heap over them, and the policies.
+- `fuzz/live_ranges.hpp`: the model `gheap_fuzz` compares the heap with, and the format of
+  its inputs, which `fuzz/seeds.py` writes.
 
 ## Ownership, cancellation, allocation
 
@@ -137,10 +140,10 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
   exits, takeover, exiting threads and refusals, under linux-tsan for the memory orders.
 - `gheap_model_test` (6): every interleaving with up to 3 preemptions of a push against a
   take, a page going back, abandonment and adoption against a free, and the store's lock.
-- `gheap_page_footprint`, `gheap_heap_footprint`: -O2 on both compilers and six no-OS
-  presets, RV32 included: single-core and unhardened no larger than the same by hand, no
-  atomic instruction on one core.
-- `gheap_footprint`: the example links no other library's code.
+- `gheap_fuzz`, `gheap_fuzz_check_test` (2): any order of calls on three threads' heaps
+  against a model of the live blocks (`fuzz/live_ranges.hpp`), and a refusal at each request.
+- `gheap_page_footprint`, `gheap_heap_footprint`: both compilers, six no-OS presets: on one
+  core or unhardened no larger than by hand, and no atomic instruction on one core.
 - Mutations: `tests/mutations.json`, each killed.
 
 ## Benchmarks
