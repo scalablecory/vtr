@@ -249,6 +249,12 @@ machine. The steps are file 08's, "The I/O prototype".
       it appeared beside an unrelated failing assertion (reproduced by making line 747's
       check fail). The child's stderr now goes to a pipe the parent reads, and the case
       checks the message.
+- [ ] A ring destroyed while an `fd_handle` or exchange stream still refers to it is a
+      contract violation that only ASan finds, and only when the ring's frame fits
+      ASan's fake stack (the Linux host's HTTPS listener outlived `run_with`'s ring
+      until 7f0721efb; the old 1024-slot inline table hid it). `~ring` panics while any
+      remain (a count of live handles and streams), so the defect fails on every
+      compiler; that changes uring's contract, so decide it with its cost.
 
 ## Resources grow; exhaustion fails at once (decision 0124)
 

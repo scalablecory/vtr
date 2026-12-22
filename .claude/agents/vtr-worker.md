@@ -180,6 +180,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   file at its first build, before you write mutation entries. After a component's first
   code commit, run `tools/check.py gate NAME --only lint`: a gate's tests run before its
   lint, so a lint failure found at the end costs the whole gate again.
+- A brief's preset list applies to every test it names: a host test (`hello_web_linux`)
+  runs on linux-asan too, not only on the two compilers; ASan finds teardown-order
+  defects (an object outliving the ring it closes through) that pass elsewhere.
 - Before removing names (a revert, a deleted header or type), grep every reference to
   each name across the tree first and fix them in one pass, not one build error at a
   time; then run `tools/check-deps/docs_check.py` for stale paths in documents, before
