@@ -631,7 +631,8 @@ task<void> scope_takes(exec::executor& ex, std::string* seen, bool* taken) {
   exec::task_scope scope(ex);
   std::string given = "scoped";
   const bool started = scope.spawn(takes_then_yields(ex, std::move(given), seen));
-  *taken = started && given.empty() && *seen == "scoped";
+  // Reading `given` after the move is the check: the child must have taken it already.
+  *taken = started && given.empty() && *seen == "scoped"; // NOLINT(bugprone-use-after-move)
   co_await scope.join();
 }
 } // namespace
@@ -646,7 +647,7 @@ TEST_CASE("executor: spawn and task_scope::spawn run the task to its first suspe
     std::string given = "spawned";
     CHECK(e.ex.spawn(takes_then_yields(e.ex, std::move(given), &seen)));
     CHECK_EQ(seen, std::string("spawned"));
-    CHECK(given.empty());
+    CHECK(given.empty()); // NOLINT(bugprone-use-after-move): the check that it was taken
   }
   CHECK_EQ(e.ex.stats().live_tasks, 1u);
   exec::drain(e.ex, e.w);

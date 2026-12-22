@@ -828,14 +828,15 @@ vtr::task<void> serve_counted_own(Stream stream, Timers& timers, buffer_pool& co
 
 // serve_counted for serve_with: the accept loop's stream by reference, moved into the frame
 // before the first suspension (http::spawner), so a refused frame leaves it with the loop.
-// `memory` is the connection's own when null. Mirrors serve_counted: change both.
+// `memory` is the connection's own when null. Mirrors serve_counted: change both. `in` is
+// always an rvalue (the loop moves its stream in), so the forward below is a move.
 template <class Storage, class Frames, io::byte_stream Stream, io::timer_service Timers,
           class Handler>
 vtr::task<void> serve_accepted(std::allocator_arg_t, Frames&, Stream&& in, Timers& timers,
                                buffer_pool& conn_pool, buffer_pool& resp_pool, Handler& handler,
                                const server_config& cfg, server_stats& stats, io::cancel_token stop,
                                alloc::arena_memory* memory) {
-  Stream stream = std::move(in);
+  Stream stream = std::forward<Stream>(in);
   bool refused = false;
   {
     alloc::arena_memory own{};

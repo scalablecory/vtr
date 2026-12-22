@@ -612,7 +612,9 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
       }
       io::cancel_source src;
       typename Timers::deadline dl(timers, src, timers.now() + cfg.reject_timeout);
-      (void)co_await s->write(std::move(reply), src.token());
+      // A refused lingering spawn threw before its frame existed, so `reply` (passed by
+      // reference) is still the loop's.
+      (void)co_await s->write(std::move(reply), src.token()); // NOLINT(bugprone-use-after-move)
     }
     // Not always orderly: if the request has already arrived, closing with it unread
     // resets the connection (RFC 9293 3.10.4) right after the 503, and a client that

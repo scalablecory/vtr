@@ -46,10 +46,10 @@ namespace vtr::uring {
 
 // What one stream counted; only the stream writes them.
 struct exchange_stats {
-  std::uint64_t recvs = 0;        // receives submitted
-  std::uint64_t sends = 0;        // sends submitted (a write cut short takes more than one)
-  std::uint64_t no_buffer = 0;    // reads ended no_buffer_space: the buffer ring empty
-  std::uint64_t kicks = 0;        // NOPs submitted to end an operation from an event
+  std::uint64_t recvs = 0;     // receives submitted
+  std::uint64_t sends = 0;     // sends submitted (a write cut short takes more than one)
+  std::uint64_t no_buffer = 0; // reads ended no_buffer_space: the buffer ring empty
+  std::uint64_t kicks = 0;     // NOPs submitted to end an operation from an event
 };
 
 namespace detail {

@@ -60,13 +60,13 @@ https_app::slot client_slot;
 // Every pool takes slabs from the system pages as it is used and gives them back with one
 // spare (decision 0113 item 7): the TLS slots and HTTP/2's stream limit bound them.
 paged_buffer_pool<> client_pool{16384};
-// The connections' pools, which HTTP/1.1 and HTTP/2 share. A buffer holds a request's
-// head and body (http's rule: 64 KiB bodies). HTTP/1.1 takes one per connection; an HTTP/2
-// connection takes one for input, one for output while it writes, and one per request body
-// it buffers (https_h2.hpp); when the pages refuse one its connection closes or its stream
-// is refused at once (decision 0124, as on the web hosts). A response holds one 4096-octet buffer while it
-// is written, so up to 100 streams of one HTTP/2 connection (SETTINGS_MAX_CONCURRENT_STREAMS)
-// are open at once instead of answered 503.
+// The connections' pools, which HTTP/1.1 and HTTP/2 share. A buffer holds a request's head and body
+// (http's rule: 64 KiB bodies). HTTP/1.1 takes one per connection; an HTTP/2 connection takes one
+// for input, one for output while it writes, and one per request body it buffers (https_h2.hpp);
+// when the pages refuse one its connection closes or its stream is refused at once (decision 0124,
+// as on the web hosts). A response holds one 4096-octet buffer while it is written, so up to 100
+// streams of one HTTP/2 connection (SETTINGS_MAX_CONCURRENT_STREAMS) are open at once instead of
+// answered 503.
 paged_buffer_pool<> conn_pool{65536 + 4096};
 paged_buffer_pool<> resp_pool{4096};
 
