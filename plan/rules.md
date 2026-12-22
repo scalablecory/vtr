@@ -161,6 +161,9 @@ Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repea
 last line waits for M5, Claude declares milestones, open findings go into the next phase,
 hardware is brought up one target per milestone (M10 to M17).
 
+- **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
+  overload the 8-core machine. A documents-only or light tools worker (no tree builds)
+  may run beside it.
 - **Batch the work** (the owner, 2026-12-21): small items must not carry a test overhead
   out of proportion to their change. A worker's brief is a batch of related items (one
   area, or one feature slice), sized so the change outweighs the checking; the gates,

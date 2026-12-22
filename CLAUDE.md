@@ -154,8 +154,8 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   dependent steps in sequence (an Edit, then the `git rebase --continue` that needs it).
 - **Keep output out of the context:** grep or Read a range; never print whole documents,
   captures or logs. Long jobs run in the background; act on the completion notice.
-- **Share the machine:** 8 cores, at most two build-heavy agents; measure performance
-  only on a quiet machine, with the load recorded.
+- **Share the machine:** 8 cores, one build-heavy agent at a time (the owner, 2026-12-22);
+  measure performance only on a quiet machine, with the load recorded.
 - **Done means gated, and gates are not enough:** `check.py gate` before a library's item
   is ticked; a feature is done when `ci.sh status outer` passes, a milestone when `status
   last-line` does (until M5, items are done on the outer tier). "Implemented", "met" and

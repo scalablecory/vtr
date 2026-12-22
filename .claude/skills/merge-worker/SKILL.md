@@ -15,9 +15,9 @@ The lead plans, briefs, merges and files; workers build. Each worker's self-revi
 the next worker's brief, rules and tools better, so the process improves between workers
 instead of only at reviews.
 
-- **Slots.** Two build-heavy workers at once (8 cores), each told the machine is shared
-  and given `nice`. Light workers (text, research, decision drafts, Python-only tools,
-  probes without a tree build) run beside them. The lead builds only small things itself
+- **Slots.** One build-heavy worker at a time (the owner, 2026-12-22: two overload the 8
+  cores), given `nice`. Light workers (text, research, decision drafts, Python-only tools,
+  probes without a tree build) run beside it. The lead builds only small things itself
   (one image, one test), never a tree.
 - **Keep the slots full.** When a worker reports, merge it, then refill its slot in the
   same turn: the next item in the plan's order or, when that collides with a running
@@ -42,14 +42,13 @@ instead of only at reviews.
 
 ## 1. The brief
 
-Start each worker with the `vtr-worker` agent and worktree isolation; at most two
-build-heavy workers at once (documents-only workers don't count). The prompt is the task
-and what the repository does not hold. A brief is a batch (`plan/rules.md`, "Batch the
-work"): several related items in one area or feature slice, ordered by feature value, with
-one gate, repeat-count, mutation and footprint pass and one self-review for the whole
-batch; never brief a single small item alone. A brief's scope is fixed when the worker
-starts: findings that land under a running worker's plan section go to a new worker, under
-another anchor.
+Start each worker with the `vtr-worker` agent and worktree isolation; one build-heavy
+worker at a time (documents-only workers don't count). The prompt is the task and what the
+repository does not hold. A brief is a batch (`plan/rules.md`, "Batch the work"): several
+related items in one area or feature slice, ordered by feature value, with one gate,
+repeat-count, mutation and footprint pass and one self-review for the whole batch; never
+brief a single small item alone. A brief's scope is fixed when the worker starts: findings
+that land under a running worker's plan section go to a new worker, under another anchor.
 
 **The task.**
 - The plan item (phase file and id), the goal, what was ruled out, and the owner's
