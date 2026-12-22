@@ -4,15 +4,16 @@
     tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] [--mem MIB] [--root]
                        [--timeout S] -- CMD [ARGS...]
 
-For a failure only one kernel shows (io_uring timing differs between 6.14, the GitHub
-runners' kernel, and 7.0): boots VMLINUZ with an initramfs holding tools/kernel_vm/init.c
-(compiled static at run time into ~/.cache/vtr/kernel_vm/, keyed by its text) and the
-9p, 9pnet, 9pnet_virtio, netfs and overlay modules of that kernel (`/lib/modules/<ver>`,
-<ver> taken from the vmlinuz name, decompressed; modules built in are skipped). The guest's
-root is the host's `/`, read-only over 9p under a tmpfs overlay, so host-built binaries run
-at their host paths; writes land in the overlay and vanish with the machine. CMD runs in the
-current directory as the calling user (setpriv, with that user's groups, HOME and USER)
-unless --root: root over 9p gets EACCES where the host's user does not. Its stdin is
+For a failure only one kernel shows (io_uring timing differs between 6.14, the GitHub runners'
+kernel, and 7.0): boots VMLINUZ with an initramfs holding tools/kernel_vm/init.c (compiled static at
+run time into ~/.cache/vtr/kernel_vm/, keyed by its text) and the 9p, 9pnet, 9pnet_virtio, netfs and
+overlay modules of that kernel (`/lib/modules/<ver>`, <ver> taken from the vmlinuz name; modules
+built in are skipped). The modules go in as they are when the kernel loads compressed ones itself
+(CONFIG_MODULE_DECOMPRESS in /boot/config-<ver>); otherwise .gz and .xz are decompressed here and
+.zst is refused. The guest's root is the host's `/`, read-only over 9p under a tmpfs overlay, so
+host-built binaries run at their host paths; writes land in the overlay and vanish with the machine.
+CMD runs in the current directory as the calling user (setpriv, with that user's groups, HOME and
+USER) unless --root: root over 9p gets EACCES where the host's user does not. Its stdin is
 /dev/null; its output, and the console's non-kernel lines, are printed as they come.
 
 --ci-kernel picks the newest installed /boot/vmlinuz-6.14.*. The exit status is CMD's (128
@@ -29,7 +30,6 @@ import lzma
 import os
 import pwd
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -110,21 +110,34 @@ def module_files(moddir, names=MODULES):
     return [where[n] for n in order]
 
 
-def decompress(path):
-    """A module's bytes: .ko as is, .ko.gz and .ko.xz through the standard library, .ko.zst
-    through the zstd program (Python before 3.14 has no zstd)."""
+def kernel_decompresses(release, boot='/boot'):
+    """Whether the kernel loads compressed modules itself (CONFIG_MODULE_DECOMPRESS in
+    /boot/config-<release>); False when that file is missing."""
+    try:
+        with open(os.path.join(boot, 'config-' + release)) as f:
+            return any(line.strip() == 'CONFIG_MODULE_DECOMPRESS=y' for line in f)
+    except FileNotFoundError:
+        return False
+
+
+def module_payload(path, decompresses):
+    """A module as the initramfs holds it: (file name, bytes). A kernel that decompresses
+    modules gets the file as it is (init.c loads a name not ending in .ko with
+    MODULE_INIT_COMPRESSED_FILE); otherwise .ko.gz and .ko.xz are decompressed here, and
+    .ko.zst is refused (Python before 3.14 has no zstd)."""
     with open(path, 'rb') as f:
         data = f.read()
-    if path.endswith('.gz'):
-        return gzip.decompress(data)
-    if path.endswith('.xz'):
-        return lzma.decompress(data)
-    if path.endswith('.zst'):
-        if not shutil.which('zstd'):
-            sys.exit('kernel_vm: %s needs the zstd program to decompress' % path)
-        return subprocess.run(['zstd', '-dcq'], input=data, check=True,
-                              capture_output=True).stdout
-    return data
+    name = _module_name(path)
+    ext = os.path.basename(path)[os.path.basename(path).index('.ko'):]
+    if ext == '.ko' or decompresses:
+        return name + ext, data
+    if ext == '.ko.gz':
+        return name + '.ko', gzip.decompress(data)
+    if ext == '.ko.xz':
+        return name + '.ko', lzma.decompress(data)
+    sys.exit('kernel_vm: %s is compressed as %s, which this kernel does not load itself '
+             '(no CONFIG_MODULE_DECOMPRESS=y in its /boot/config-*) and Python cannot '
+             'decompress' % (path, ext))
 
 
 def cpio_newc(entries):
@@ -174,13 +187,14 @@ def guest_command(argv, user):
 
 
 def initramfs(init, modules, spec_bytes):
-    """The gzipped initramfs: /init, /spec, /dev/console and /mods/NN-<name>.ko (NN keeps
-    `modules`' order, which init.c loads by name). `modules` are (name, bytes)."""
+    """The gzipped initramfs: /init, /spec, /dev/console and /mods/NN-<file name> (NN keeps
+    `modules`' order, which init.c loads by name). `modules` are module_payload()'s
+    (file name, bytes)."""
     entries = [('dev', 0o040755, None), ('dev/console', 0o020600, (5, 1)),
                ('mods', 0o040755, None), ('init', 0o100755, init),
                ('spec', 0o100644, spec_bytes)]
-    for i, (name, data) in enumerate(modules):
-        entries.append(('mods/%02d-%s.ko' % (i, name), 0o100644, data))
+    for i, (file_name, data) in enumerate(modules):
+        entries.append(('mods/%02d-%s' % (i, file_name), 0o100644, data))
     return gzip.compress(cpio_newc(entries), compresslevel=1)
 
 
@@ -190,7 +204,9 @@ def cache_dir():
 
 
 def build_init(source=INIT_SOURCE, cache=None, cc='/usr/bin/gcc'):
-    """init.c compiled static, cached by the hash of its text and the compiler's path."""
+    """init.c compiled static, cached by the hash of its text and the compiler's path. A
+    new build deletes the cache's other init-<hash> files (not another run's
+    init-<hash>.<pid> still being written)."""
     with open(source, 'rb') as f:
         text = f.read()
     key = hashlib.sha256(text + cc.encode()).hexdigest()[:16]
@@ -204,6 +220,9 @@ def build_init(source=INIT_SOURCE, cache=None, cc='/usr/bin/gcc'):
         if p.returncode != 0:
             sys.exit('kernel_vm: compiling %s failed:\n%s' % (source, p.stderr))
         os.replace(tmp, exe)
+        for old in os.listdir(cache):
+            if old.startswith('init-') and '.' not in old and old != 'init-' + key:
+                os.remove(os.path.join(cache, old))
     with open(exe, 'rb') as f:
         return f.read()
 
@@ -297,8 +316,10 @@ def main(argv=None):
     if not os.access('/dev/kvm', os.R_OK | os.W_OK):
         sys.exit('kernel_vm: /dev/kvm is not usable by this user')
     kernel = a.ci_kernel and ci_kernel() or a.kernel
-    moddir = os.path.join(a.modules, kernel_version(kernel))
-    modules = [(_module_name(f), decompress(f)) for f in module_files(moddir)]
+    release = kernel_version(kernel)
+    decompresses = kernel_decompresses(release, os.path.dirname(os.path.realpath(kernel)))
+    modules = [module_payload(f, decompresses)
+               for f in module_files(os.path.join(a.modules, release))]
     user = None if a.root or os.getuid() == 0 else pwd.getpwuid(os.getuid())
     argv_guest, env = guest_command(a.command, user)
     image_bytes = initramfs(build_init(), modules, spec(os.getcwd(), env, argv_guest))

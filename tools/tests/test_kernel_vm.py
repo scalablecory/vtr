@@ -1,6 +1,7 @@
-"""tools/kernel_vm.py without QEMU: the kernel choice, the module closure from a fixture
-modules tree, the initramfs (unpacked again from its cpio bytes), the guest command, the
-QEMU line and the exit status read back from the status port's text."""
+"""tools/kernel_vm.py without QEMU: the kernel choice, the module closure and payloads from
+a fixture modules tree, init.c's cache, the initramfs (unpacked again from its cpio bytes),
+the guest command, the QEMU line and the exit status read back from the status port's
+text."""
 import gzip
 import importlib.util
 import io
@@ -8,7 +9,6 @@ import lzma
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 import types
 import unittest
@@ -115,34 +115,93 @@ class Modules(unittest.TestCase):
         with self.assertRaises(SystemExit):
             kvm.module_files(self.d, ('9p', 'virtiofs'))
 
-    def test_decompression_by_extension(self):
-        body = b'\x7fELF module' * 50
-        cases = {'m.ko': body, 'm.ko.gz': gzip.compress(body), 'm.ko.xz': lzma.compress(body)}
-        if shutil.which('zstd'):
-            cases['m.ko.zst'] = subprocess.run(['zstd', '-q', '-c'], input=body,
-                                               capture_output=True, check=True).stdout
-        for name, data in cases.items():
-            write(os.path.join(self.d, name), data)
-            self.assertEqual(kvm.decompress(os.path.join(self.d, name)), body, name)
+    BODY = b'\x7fELF module' * 50
+    # Not real zstd: a kernel that decompresses gets the file's bytes unread.
+    FILES = {'m-x.ko': BODY, 'm-x.ko.gz': gzip.compress(BODY), 'm-x.ko.xz': lzma.compress(BODY),
+             'm-x.ko.zst': b'(\xb5/\xfd zstd frame'}
+
+    def payload(self, name, decompresses):
+        write(os.path.join(self.d, name), self.FILES[name])
+        return kvm.module_payload(os.path.join(self.d, name), decompresses)
+
+    def test_a_kernel_that_decompresses_gets_the_files_as_they_are(self):
+        for name, data in self.FILES.items():
+            self.assertEqual(self.payload(name, True),
+                             ('m_x' + name[len('m-x'):], data), name)
+
+    def test_otherwise_gz_and_xz_are_decompressed_here(self):
+        for name in ('m-x.ko', 'm-x.ko.gz', 'm-x.ko.xz'):
+            self.assertEqual(self.payload(name, False), ('m_x.ko', self.BODY), name)
+
+    def test_otherwise_zst_is_refused(self):
+        with mock.patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit) as e:
+            self.payload('m-x.ko.zst', False)
+        self.assertIn('CONFIG_MODULE_DECOMPRESS', str(e.exception))
+
+    def test_the_kernel_config_says_whether_it_decompresses(self):
+        write(os.path.join(self.d, 'config-6.14.0-1'),
+              b'# CONFIG_MODULE_DECOMPRESS is not set\nCONFIG_MODULE_COMPRESS_ZSTD=y\n')
+        write(os.path.join(self.d, 'config-6.14.0-2'),
+              b'CONFIG_MODULE_COMPRESS=y\nCONFIG_MODULE_DECOMPRESS=y\n')
+        self.assertFalse(kvm.kernel_decompresses('6.14.0-1', self.d))
+        self.assertTrue(kvm.kernel_decompresses('6.14.0-2', self.d))
+        self.assertFalse(kvm.kernel_decompresses('6.14.0-3', self.d))
+
+
+class InitCache(unittest.TestCase):
+    """build_init with a stand-in compiler that writes its source's text as the binary."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.cc = os.path.join(self.d, 'cc')
+        self.log = os.path.join(self.d, 'cc.log')
+        write(self.cc, ('#!/bin/sh\necho run >> %s\nwhile [ "$1" != -o ]; do shift; done\n'
+                        'cp "$3" "$2"\n' % self.log).encode())
+        os.chmod(self.cc, 0o755)
+        self.src = os.path.join(self.d, 'init.c')
+        self.cache = os.path.join(self.d, 'cache')
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def runs(self):
+        with open(self.log) as f:
+            return len(f.read().split())
+
+    def test_a_build_is_reused_until_the_text_changes_then_the_old_one_goes(self):
+        write(self.src, b'one')
+        self.assertEqual(kvm.build_init(self.src, self.cache, self.cc), b'one')
+        self.assertEqual(kvm.build_init(self.src, self.cache, self.cc), b'one')
+        self.assertEqual(self.runs(), 1)
+        write(os.path.join(self.cache, 'init-0123456789abcdef.999'), b'another run')
+        write(os.path.join(self.cache, 'other'), b'kept')
+        write(self.src, b'two')
+        self.assertEqual(kvm.build_init(self.src, self.cache, self.cc), b'two')
+        self.assertEqual(self.runs(), 2)
+        left = sorted(os.listdir(self.cache))
+        self.assertEqual([n for n in left if not n.startswith('init-')], ['other'])
+        self.assertIn('init-0123456789abcdef.999', left)
+        self.assertEqual(len([n for n in left if n.startswith('init-') and '.' not in n]), 1)
 
 
 class Initramfs(unittest.TestCase):
     def test_members_modes_and_contents(self):
-        image = kvm.initramfs(b'INIT', [('netfs', b'N' * 5), ('9pnet', b'P' * 6)], b'S\0')
+        image = kvm.initramfs(b'INIT', [('netfs.ko.zst', b'N' * 5), ('9pnet.ko', b'P' * 6)],
+                              b'S\0')
         members = unpack_cpio(gzip.decompress(image))
         self.assertEqual([(n, oct(m)) for n, m, _, _ in members], [
             ('dev', '0o40755'), ('dev/console', '0o20600'), ('mods', '0o40755'),
-            ('init', '0o100755'), ('spec', '0o100644'), ('mods/00-netfs.ko', '0o100644'),
+            ('init', '0o100755'), ('spec', '0o100644'), ('mods/00-netfs.ko.zst', '0o100644'),
             ('mods/01-9pnet.ko', '0o100644')])
         by_name = {n: (body, rdev) for n, _, body, rdev in members}
         self.assertEqual(by_name['dev/console'], (b'', (5, 1)))
         self.assertEqual(by_name['init'][0], b'INIT')
         self.assertEqual(by_name['spec'][0], b'S\0')
-        self.assertEqual(by_name['mods/00-netfs.ko'][0], b'N' * 5)
+        self.assertEqual(by_name['mods/00-netfs.ko.zst'][0], b'N' * 5)
         self.assertEqual(by_name['mods/01-9pnet.ko'][0], b'P' * 6)
 
     def test_module_names_sort_in_load_order_past_ten(self):
-        image = kvm.initramfs(b'', [('m%d' % i, b'') for i in range(12)], b'')
+        image = kvm.initramfs(b'', [('m%d.ko' % i, b'') for i in range(12)], b'')
         mods = [n for n, _, _, _ in unpack_cpio(gzip.decompress(image))
                 if n.startswith('mods/')]
         self.assertEqual(sorted(mods), mods)

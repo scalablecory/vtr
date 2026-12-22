@@ -40,10 +40,18 @@ static int mount_at(const char* source, const char* target, const char* type, un
   return -1;
 }
 
-static int only_modules(const struct dirent* e) {
-  size_t n = strlen(e->d_name);
-  return n > 3 && strcmp(e->d_name + n - 3, ".ko") == 0;
+#ifndef MODULE_INIT_COMPRESSED_FILE
+#define MODULE_INIT_COMPRESSED_FILE 4 // <linux/module.h>, Linux 5.17
+#endif
+
+static int ends_with(const char* name, const char* suffix) {
+  size_t n = strlen(name), k = strlen(suffix);
+  return n > k && strcmp(name + n - k, suffix) == 0;
 }
+
+// A module file: name.ko, or name.ko.<compression> for a kernel that decompresses modules
+// itself (kernel_vm.py puts a compressed one here only then).
+static int only_modules(const struct dirent* e) { return strstr(e->d_name, ".ko") != NULL; }
 
 static int load_modules(void) {
   struct dirent** names;
@@ -55,7 +63,8 @@ static int load_modules(void) {
     char path[300];
     snprintf(path, sizeof path, "/mods/%s", names[i]->d_name);
     int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0 || (syscall(SYS_finit_module, fd, "", 0) < 0 && errno != EEXIST)) {
+    int flags = ends_with(names[i]->d_name, ".ko") ? 0 : MODULE_INIT_COMPRESSED_FILE;
+    if (fd < 0 || (syscall(SYS_finit_module, fd, "", flags) < 0 && errno != EEXIST)) {
       complain("load", path);
       failed = 1;
     }

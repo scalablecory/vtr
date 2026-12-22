@@ -1916,16 +1916,18 @@ spaces). Ticked items stay as the record.
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
 - [ ] From the 12g host HTTPS handshake self-review (2026-12-21):
-      - [x] `tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] -- CMD`
-            boots an installed kernel under QEMU/KVM (about a second) with the host
-            root read-only over 9p under a tmpfs overlay and runs CMD as the calling
-            user (`setpriv`; `--root` stays root): `tools/kernel_vm/init.c`, compiled
-            static into a cache directory; the 9p and overlay modules and their
-            dependencies from `/lib/modules/<release>`'s `modules.dep`, decompressed;
-            CMD's exit status passed back through a second serial port (124 on
-            `--timeout`, 125 when none came). Tests: `tools/tests/test_kernel_vm.py`
-            (the initramfs unpacked again, no QEMU); mutations:
-            `tools/tests/kernel_vm_mutations.json`.
+      - [x] `tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] -- CMD` boots
+            an installed kernel under QEMU/KVM (about a second) with the host root
+            read-only over 9p under a tmpfs overlay and runs CMD as the calling user
+            (`setpriv`; `--root` stays root): `tools/kernel_vm/init.c`, compiled static
+            into a cache directory that keeps only the current build; the 9p and overlay
+            modules and their dependencies from `/lib/modules/<release>`'s `modules.dep`,
+            loaded compressed when the kernel decompresses modules itself
+            (`CONFIG_MODULE_DECOMPRESS`), else `.gz` and `.xz` decompressed first and
+            `.zst` refused; CMD's exit status passed back through a second serial port
+            (124 on `--timeout`, 125 when none came). Tests:
+            `tools/tests/test_kernel_vm.py` (the initramfs unpacked again, no QEMU);
+            mutations: `tools/tests/kernel_vm_mutations.json`.
       - [ ] From the L2 self-review: `footprint.py diff --base` caches its base build
             per revision and preset (six runs rebuilt one base); `mutate.py
             --append-to` takes several mutations sharing one baseline (nine baselines
