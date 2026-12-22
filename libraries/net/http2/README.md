@@ -108,7 +108,11 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `include/vtr/http2/server.hpp`: `serve`, `serve_connection` and `server_connection`,
   the server over a byte stream with http's buffered, awaited and streaming handler kinds.
 - `include/vtr/http2/detail/server_impl.hpp`: the server's template bodies: the
-  connection loop, the stream events and the response head.
+  connection loop and the stream events (a body past its buffer gathered into the
+  stream's arena).
+- `include/vtr/http2/detail/server_answer.hpp`: the answer: the response head (its
+  fields, a list past the stack's table in the response's own memory), the body queued
+  and written as DATA with the buffers past the response buffer, and the stream's end.
 - `include/vtr/http2/detail/server_tasks.hpp`: the handler kinds that run as tasks: their
   end, the loop's wake, and the answer for an ended one.
 - `include/vtr/http2/detail/server_stream.hpp`: pulled bodies: `body_reader`,
@@ -241,9 +245,10 @@ Every limit is a template argument or a config value; the defaults:
 
 ## Known hazards
 - **Buffered and awaited handlers get whole bodies.** Their request body is gathered
-  into one `conn_pool` buffer (up to `limits.max_body`) before the handler runs, and
-  their response into one `resp_pool` buffer or a forwarded buffer; a handler that wants
-  more streams or pulls (above).
+  into one `conn_pool` buffer, and past it into the stream's arena (up to
+  `limits.max_body`), before the handler runs, and their response into `resp_pool`
+  buffers or a forwarded buffer before any of it goes; a handler that wants less held
+  streams or pulls (above).
 - **Parked DATA stalls the connection.** While a pulled body's DATA over its stream's
   buffers is parked (a peer over our window before it acknowledged our SETTINGS), the
   connection reads nothing more, so its other streams wait too, up to `read_timeout`. A
@@ -316,6 +321,9 @@ Every limit is a template argument or a config value; the defaults:
   back), a request's missing output buffer closing its connection, its body refused with
   REFUSED_STREAM, each within 100 ms of virtual time, and the next one served once buffers
   are back. `http2_streaming_test` has the pulled body's 503.
+- `http2_bodies_test` (6 cases): a 60 KiB body to a buffered handler (gathered past its
+  buffer), a 100 KiB buffered response and its HEAD, twenty added fields in one HEADERS,
+  a gathered body's memory refused (503), and a body over `max_body` (413).
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each

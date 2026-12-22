@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/async_frame.hpp>
@@ -83,6 +84,8 @@ std::string_view plain() { return "plain\n"; }
 
 struct sleeper {
   vtr::exec::executor* ex = nullptr;
+  vtr::buffer_pool* starve = nullptr; // /starved takes every buffer of it, into `held`
+  std::vector<vtr::lease> held;
 };
 web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
   (void)arena;
@@ -204,6 +207,16 @@ std::string_view many_route() {
   wrap_levels_fn(5);
   return {};
 }
+// /many with every response buffer taken first (into s.held), so the page finds none past
+// its first.
+std::string_view starved_route(sleeper& s) {
+  for (vtr::lease l = s.starve->try_acquire(); !l.empty(); l = s.starve->try_acquire()) {
+    s.held.push_back(std::move(l));
+    REQUIRE(s.held.size() < 64u);
+  }
+  wrap_levels_fn(5);
+  return {};
+}
 // A coroutine handler that wraps the failure of a coroutine it awaits: both exceptions
 // left coroutines, so both records have awaited parts, sharing the server's outer ones.
 web::handler_task<std::string_view> awaited_nest_route(sleeper& s, web::arena& arena) {
@@ -217,14 +230,15 @@ web::handler_task<std::string_view> awaited_nest_route(sleeper& s, web::arena& a
 }
 
 struct api
-    : web::routes<
-          web::get<"/raise", raise_route>, web::get<"/std", std_route>, web::get<"/int", int_route>,
-          web::get<"/made", made_route>, web::get<"/plain", plain>, web::get<"/coro", coro_route>,
-          web::get<"/long", long_route>, web::get<"/deep", deep_route>,
-          web::get<"/awaits", awaits_route>, web::get<"/nested", nested_route>,
-          web::get<"/twice", twice_route>, web::get<"/nested_int", nested_int_route>,
-          web::get<"/many", many_route>, web::get<"/awaited_nest", awaited_nest_route>,
-          web::get<"/made_nest", made_nest_route>, web::get<"/recursion", recursion_route>> {};
+    : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_route>,
+                  web::get<"/int", int_route>, web::get<"/made", made_route>,
+                  web::get<"/plain", plain>, web::get<"/coro", coro_route>,
+                  web::get<"/long", long_route>, web::get<"/deep", deep_route>,
+                  web::get<"/awaits", awaits_route>, web::get<"/nested", nested_route>,
+                  web::get<"/twice", twice_route>, web::get<"/nested_int", nested_int_route>,
+                  web::get<"/many", many_route>, web::get<"/awaited_nest", awaited_nest_route>,
+                  web::get<"/made_nest", made_nest_route>, web::get<"/recursion", recursion_route>,
+                  web::get<"/starved", starved_route>> {};
 struct plain_api : web::routes<web::get<"/raise", raise_route>, web::get<"/plain", plain>> {};
 
 // Names the frames of raise_route and std_route: a symbol_source for the page. The two
@@ -365,6 +379,20 @@ struct imaged_symbols : test_symbols {
 };
 static_assert(web::symbol_source<imaged_symbols>);
 using imaged_page_t = web::basic_error_page<imaged_symbols>;
+
+// Names every frame with a name of 150 characters, so a page of four traces runs past the
+// response buffer.
+struct long_symbols : test_symbols {
+  static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
+                                      std::uintptr_t& out_offset) noexcept {
+    (void)pc;
+    (void)out;
+    static const std::string name(150, 'n');
+    out_offset = 0;
+    return name;
+  }
+};
+using long_page_t = web::basic_error_page<long_symbols>;
 
 // Names /awaits' coroutines by the functions they saw, one with the clone suffix GCC's
 // demangler gives a destroy function (which the page strips); a pc that is none of them
@@ -770,6 +798,40 @@ TEST_CASE("web errors: a nest deeper than the page names says the rest were left
   CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 4u);
   CHECK(has(reply, "(more causes not shown)\n"));
   CHECK(!has(reply, "vtr::out_of_space"));
+}
+
+TEST_CASE("web errors: a page with causes longer than the response buffer arrives whole") {
+  fixture f;
+  long_page_t page;
+  web::router<api, sleeper, long_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/many"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  const std::size_t head_end = reply.find("\r\n\r\n");
+  REQUIRE(head_end != std::string::npos);
+  const std::string body = reply.substr(head_end + 4);
+  CHECK(body.size() > f.resp_pool.buffer_size()); // past the response buffer
+  CHECK(has(reply, "Content-Length: " + std::to_string(body.size()) + "\r\n"));
+  CHECK(body.starts_with("<!DOCTYPE html>\n"));
+  CHECK(body.ends_with("</pre></body></html>\n"));
+  CHECK_EQ(count_of(body, "caused by: "), 3u);
+  CHECK_EQ(count_of(body, "trace (the throw first):\n"), 4u);
+  CHECK(has(body, "(more causes not shown)\n"));
+}
+
+TEST_CASE("web errors: a page with no buffer left for the rest says it was left out") {
+  fixture f;
+  f.sleep.starve = &f.resp_pool;
+  long_page_t page;
+  web::router<api, sleeper, long_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/starved"), &reply)));
+  f.sleep.held.clear();
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "Content-Type: text/plain; charset=utf-8\r\n"));
+  CHECK(reply.ends_with("\r\n\r\n500 Internal Server Error\n\n"
+                        "(the page was left out: no memory for it)\n"));
+  CHECK(!has(reply, "caused by: "));
 }
 
 TEST_CASE("web errors: a wrapped coroutine failure shows the cause's awaited frames, those it "

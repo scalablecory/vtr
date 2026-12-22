@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A result longer than the response buffer goes on into further buffers (http's
+  `response::write`, decision 0124 item 1): 500 only when none is left.
 - Its tests, fuzz target, benchmark and example hand the router requests over an
   `alloc::arena` (decision 0114).
 - The status's `system` says `synchronized`, `stratum` and `leap` as the text page does,

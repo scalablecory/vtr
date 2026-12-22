@@ -37,7 +37,7 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_handler(
     server_connection& self, stream_ctx& c, std::span<const std::byte> body, vtr::lease rb,
     io::cancel_token stop) {
-  response rs(rb);
+  response rs(rb, self.resp_pool_, c.arena.memory());
   // The handler's stop: the server's, or a reset of its stream (on_event).
   io::linked_cancel_source handler_stop(stop);
   c.run.stop = &handler_stop.source();

@@ -3,7 +3,7 @@ project(vtr-http VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME http KIND portable DEPS core allocators arena coro time async-io pools buffer charconv
-  parse SOURCES src/parser.cpp src/request_parser.cpp)
+  parse SOURCES src/parser.cpp src/request_parser.cpp src/response.cpp src/response_more.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
 # Each server coroutine's frame against its budget (tests/frames.json), read from
 # http_test's DWARF, for the compiler and build type of linux-gcc and linux-clang only:
@@ -39,6 +39,7 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND http_frames_key)
 endif()
 vtr_test(NAME http_entries_test SOURCES tests/http_entries_test.cpp DEPS http executor simulation sync)
 vtr_test(NAME http_failure_test SOURCES tests/http_failure_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_bodies_test SOURCES tests/http_bodies_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
 vtr_test(NAME http_date_test SOURCES tests/http_date_test.cpp DEPS http)
 vtr_test(NAME http_scan_test SOURCES tests/http_scan_test.cpp DEPS http)

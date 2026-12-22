@@ -4,7 +4,7 @@
  "exclude": "^\\(anonymous namespace\\)::",
  "budgets": {
   "GNU-Debug": {
-   "vtr::http::connection<>::respond_awaited": 1280,
+   "vtr::http::connection<>::respond_awaited": 1408,
    "vtr::http::connection<>::watch_peer": 384,
    "vtr::http::connection<>::buffered_request": 704,
    "vtr::http::connection<>::read_body": 576,

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The default error page goes on past the response buffer (http's further buffers): a page
+  with causes arrives whole; with no buffer left for a piece it is replaced by its title
+  and a line saying it was left out, never sent with pieces missing.
 - `vtr/web/event_format.hpp` (decision 0117 item 4): the event stream's framing for
   server-sent events, `format_event` (`event:`, `id:`, a `data:` line per line of the
   data, the dispatching blank line), `format_comment` and `format_retry`; a name or id

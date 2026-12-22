@@ -93,7 +93,9 @@ TEST_CASE("h2 pool: with connection buffers smaller than a frame, long DATA and 
   CHECK_EQ(s1.text(), "ok 0 long");
   CHECK_EQ(s2.r.status, 200);
   CHECK_EQ(s2.text(), "ok 3000");
-  CHECK_EQ(s3.r.status, 413); // over the body's buffer; its frames still read to the end
+  // Over the body's buffer, its frames in pieces: gathered into the stream's arena.
+  CHECK_EQ(s3.r.status, 200);
+  CHECK_EQ(s3.text(), "ok 10000");
   CHECK_EQ(s4.r.status, 200);
   CHECK_EQ(f.sstats.no_buffer, 0u);
   CHECK(!c.protocol().failed());

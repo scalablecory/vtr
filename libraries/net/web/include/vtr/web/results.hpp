@@ -14,7 +14,8 @@
 //     field when `location` is not empty (500 when it holds a byte no URI-reference does, or the
 //     response has no room for the field).
 //
-// A body that does not fit the response buffer is a 500 with no body. Statuses outside 200
+// A body with no buffer left for it (http's response::write goes on past the response
+// buffer until the pool refuses) is a 500 with no body. Statuses outside 200
 // to 599 are the server's to refuse (it answers 500).
 #pragma once
 
@@ -89,7 +90,7 @@ created(T value, std::string_view location = {}) noexcept(std::is_nothrow_move_c
 // specializes it), with `enabled` true and
 //   static void write(http::response& rs, const R& value) noexcept;
 // which writes the body and its content type, or answers 500 with no body when it cannot
-// (the body does not fit the response buffer). A program that includes no adapter has
+// (no buffer left for the body). A program that includes no adapter has
 // none of this code.
 template <class R>
 struct body_writer {

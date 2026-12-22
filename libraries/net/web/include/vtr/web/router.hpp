@@ -25,10 +25,10 @@
 // matched with other methods (HEAD with every GET), else 404. A target that is not a request-target
 // is 400. Each rejection has a short text body.
 //
-// A response chosen by the Accept field carries `Vary: Accept` (RFC 9110 12.5.5): every
-// response of a route with an accepts predicate (before its handler runs, which may add
-// up to http::response_fields::max_extra less one fields of its own), and the 406 when
-// no route's type is acceptable. A table without an accepts predicate has none of it.
+// A response chosen by the Accept field carries `Vary: Accept` (RFC 9110 12.5.5): every response of
+// a route with an accepts predicate (before its handler runs, which may add fields of its own after
+// it), and the 406 when no route's type is acceptable. A table without an accepts predicate has
+// none of it.
 //
 // Before routing: a method no route names and no standard defines (RFC 9110 9.3's eight and
 // RFC 5789's PATCH) is 501 (RFC 9110 15.6.2), whatever its target; a route naming one

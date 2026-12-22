@@ -12,9 +12,10 @@
 //
 // Results: a described `T`, or a `std::span<const T>` (a JSON array), answers 200 with
 // `Content-Type: application/json`, written by `json::write` straight into the response's
-// buffer with no copy of the document; inside `web::result` and `web::created` as any
-// result is. A body that does not fit the response buffer, or holds a NaN, an infinity or
-// a string that is not UTF-8, is a 500 with no body (the application's to fix).
+// buffer with no copy of the document, and on into further buffers past it
+// (http::response::write); inside `web::result` and `web::created` as any result is. A body
+// for which no further buffer is left (out of memory), or that holds a NaN, an infinity or
+// a string that is not UTF-8, is a 500 with no body (the last the application's to fix).
 //
 // Parameters: a described `T` (by value or `const T&`; at most one, on POST, PUT or PATCH:
 // bind.hpp) is read from the request body by `json::read` (bind.hpp says what it accepts),
@@ -44,7 +45,7 @@
 
 namespace vtr::web {
 
-// The response body as a JSON writer's sink: each write appends to the response buffer
+// The response body as a JSON writer's sink: each write appends to the response's body
 // (`rs`, which must outlive the sink), all or nothing.
 struct response_sink {
   http::response* rs;
@@ -68,15 +69,15 @@ namespace json_detail {
 void write_coded(http::response& rs) noexcept;
 
 // Answers a body json::read refused with `failure` as the 400 problem (the header
-// comment); a plain 400 when the problem does not fit the response buffer.
+// comment); a plain 400 when no buffer is left for the problem.
 void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept;
 
 // Answers 413 with its reason phrase (written here: the router's own table has none, so a
 // program without this adapter carries no such phrase).
 void write_too_large(http::response& rs) noexcept;
 
-// Answers 500 with no body: the JSON result did not fit, or held a NaN, an infinity or a
-// string that is not UTF-8 (the writer's refusals).
+// Answers 500 with no body: no buffer was left for the JSON result, or it held a NaN, an
+// infinity or a string that is not UTF-8 (the writer's refusals).
 void write_failed(http::response& rs) noexcept;
 
 // The writer of every result up to the default writer's 64 levels: one type, so a program

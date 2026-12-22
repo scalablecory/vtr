@@ -74,8 +74,8 @@ struct time_reading {
 [[nodiscard]] time_reading reading(const wall_time& time) noexcept;
 
 namespace json_detail {
-// Writes `status` as the response's JSON body (the header comment), or the 500 when it does
-// not fit the response buffer.
+// Writes `status` as the response's JSON body (the header comment), or the 500 when no
+// buffer is left for it.
 void write_time_status(http::response& rs, const time_status& status) noexcept;
 } // namespace json_detail
 

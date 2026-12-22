@@ -50,12 +50,11 @@ struct plain_api : web::routes<web::get<"/text", get_text>> {};
 // A body route chosen by Accept: matched twice (before the body and after), answered once.
 struct negotiated_api : web::routes<web::post<"/text", post_text, web::accepts<"text/plain">>> {};
 
-// The Vary fields a response holds: response_fields keeps its added fields for the
-// connection, so they are read through a member pointer named from a derived class.
-struct peek : http::response {
+// The Vary fields a response holds.
+struct peek {
   static std::size_t varies(const http::response& r) {
     std::size_t n = 0;
-    for (const http::field& f : std::span(r.*(&peek::extra_), r.*(&peek::extra_count_)))
+    for (const http::field& f : r.added())
       n += f.name == "Vary" ? 1 : 0;
     return n;
   }

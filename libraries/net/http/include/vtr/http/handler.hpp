@@ -17,6 +17,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
+#include <vtr/http/response_more.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -148,12 +149,14 @@ struct detach_state {
   std::size_t body_from, body_size, consumed;
   bool detached = false;
   body_stream* stream = nullptr;
+  bool gathered = false; // the body is in the request's arena, not in `in`: not detached
 };
 } // namespace detail
 
 // The request as a buffered handler sees it: the head (its bytes and field entries in the
-// request's arena) and the complete body (borrowed from the connection buffer), for the
-// duration of the handler call. To keep them longer, take_arena() and detach().
+// request's arena) and the complete body (borrowed from the connection buffer, or in the
+// request's arena when it was too long for that buffer), for the duration of the handler
+// call. To keep them longer, take_arena() and detach().
 class request {
 public:
   // `arena` is the request's arena (decision 0114 item 4: the connection's, or an HTTP/2
@@ -191,8 +194,9 @@ public:
   // throws after one gives on_failure and failure_response an empty head. An exception
   // must not point into `into` when the unwinding releases it (a local's does, before the
   // catch). `into` holds no block and draws from the request's memory (`*arena().memory()`;
-  // both asserted). The body stays in the connection buffer (detach() keeps it). The
-  // request's arena is left empty, and what is allocated from it afterwards goes back when
+  // both asserted). A body in the connection buffer stays there (detach() keeps it); one
+  // gathered into the request's arena goes into `into` with the head. The request's arena
+  // is left empty, and what is allocated from it afterwards goes back when
   // the request ends. A handler gives the request's blocks away only this way, never by
   // releasing or adopting arena() itself.
   void take_arena(alloc::arena& into) const noexcept {
@@ -216,12 +220,13 @@ public:
   // Takes the connection buffer so the body outlives the call without a copy. The head
   // stays in the request's arena (take_arena controls its separate lifetime). Charged to
   // `budget`; the connection takes a fresh buffer. Empty (and `budget.refused`
-  // counted) when the budget or the pool cannot cover it, when already detached, or while
+  // counted) when the budget or the pool cannot cover it, when already detached, while
   // the connection reads its buffer to watch for the peer's drop (an awaited handler's
-  // request without a body).
+  // request without a body), or when the body was too long for the connection buffer and
+  // was gathered into the request's arena (take_arena keeps that body, with the head).
   [[nodiscard]] retained detach(retention_budget& budget) const noexcept {
     retained r;
-    if (!d_ || d_->detached || d_->in->empty()) {
+    if (!d_ || d_->detached || d_->gathered || d_->in->empty()) {
       ++budget.refused;
       return r;
     }
@@ -260,10 +265,13 @@ private:
   io::cancel_token stop_;
 };
 
-// Status, content type and extra fields of a response, shared by both handler kinds.
+// Status, content type and extra fields of a response, shared by both handler kinds. Moved,
+// not copied: what it holds past its inline fields (response_more) has one owner.
 class response_fields {
 public:
-  static constexpr unsigned max_extra = 8;
+  // Added fields held in the object itself: a fast-path size, not a limit. Past it, every
+  // added field is in the response's response_more (decision 0124 item 1).
+  static constexpr unsigned inline_fields = 8;
   std::uint16_t status = 200;
   // 1xx, 204 and 304 responses have no content, and no Content-Length or Transfer-Encoding
   // (RFC 9110 6.4.1, 8.6; RFC 9112 6.1): whatever the handler writes is dropped.
@@ -285,17 +293,33 @@ public:
   // must not contain CR, LF or NUL (fields failing that are refused). The fields the
   // connection writes itself (Content-Length, Transfer-Encoding, Connection, Date) are
   // refused, as prepared sets refuse them: a second framing field would let a downstream
-  // recipient read the body differently (response splitting).
+  // recipient read the body differently (response splitting). There is no count limit: past
+  // inline_fields the list moves to the response's memory, and false then also means that
+  // memory refused (a response made without any refuses there).
   bool add_field(std::string_view name, std::string_view value) noexcept {
-    if (extra_count_ == max_extra || !valid_field(name, value) ||
-        detail::owned_by_connection(name, prepared_for::response, 0))
+    if (!valid_field(name, value) || detail::owned_by_connection(name, prepared_for::response, 0))
       return false;
-    extra_[extra_count_++] = {name, value};
-    return true;
+    if (extra_count_ < inline_fields) [[likely]] {
+      extra_[extra_count_++] = {name, value};
+      return true;
+    }
+    return add_more({name, value});
   }
   // Drops the fields add_field added (for a handler that gives up on a response before
   // its head went out, and answers with an error instead).
-  void clear_fields() noexcept { extra_count_ = 0; }
+  void clear_fields() noexcept {
+    extra_count_ = 0;
+    more_.clear(response_more::list::fields);
+  }
+  // The fields add_field added, in order: valid until the next add_field or clear_fields.
+  [[nodiscard]] std::span<const field> added() const noexcept {
+    if (extra_count_ <= inline_fields) [[likely]]
+      return {extra_, extra_count_};
+    return more_.fields(response_more::list::fields);
+  }
+  // What the response holds past its buffer and inline fields. For the servers, which
+  // send it.
+  [[nodiscard]] response_more& more() noexcept { return more_; }
 
   // Uses a prepared set (prepared.hpp, decision 0028): its lines go into the head as they
   // are, without being checked again; add_field's fields follow them. A prepared response
@@ -313,6 +337,22 @@ public:
   }
 
 protected:
+  response_fields() noexcept = default;
+  // A response that grows into `buffers` and `memory` (response_more's), which must outlive it.
+  response_fields(vtr::buffer_pool* buffers, alloc::arena_memory* memory) noexcept
+      : more_(buffers, memory) {}
+  // Back to a new response's status, type and fields; what more_ held goes back (its pool and
+  // memory stay).
+  void reset_fields() noexcept {
+    status = 200;
+    content_type = default_content_type();
+    close = false;
+    extra_count_ = 0;
+    prepared_ = {};
+    more_.reset();
+  }
+  // add_field past inline_fields (src/response.cpp).
+  bool add_more(field f) noexcept;
   static bool valid_field(std::string_view name, std::string_view value) noexcept {
     if (name.empty())
       return false;
@@ -326,23 +366,33 @@ protected:
   }
   template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
-  field extra_[max_extra]{};
-  unsigned extra_count_ = 0;
+  field extra_[inline_fields]{};  // the first fields added, while there are at most inline_fields
+  std::uint32_t extra_count_ = 0; // fields added; past inline_fields all are in more_
   prepared_view prepared_{};
+  response_more more_; // the fields past inline_fields, a buffered body's further buffers
 };
 
-// A buffered response: a body written into the response buffer, or forwarded.
+// A buffered response: a body written into the response buffer and, past it, further
+// buffers (response_more), or forwarded.
 class response : public response_fields {
 public:
+  // The room a response buffer keeps in front of the body for the head: a fast-path size,
+  // not a limit (a longer head goes out in buffers of its own, before the body).
   static constexpr std::uint32_t header_room = 512;
 
-  explicit response(vtr::lease& buf) noexcept : buf_(&buf) {}
+  // `buf` is the response buffer (header_room in front); `more_buffers` and `memory`, when
+  // given, are where the body past `buf` and the fields past inline_fields go (they must
+  // outlive the response). Without them the body is bounded by `buf` and the fields by
+  // inline_fields, as a response a test or a fuzz target builds alone.
+  explicit response(vtr::lease& buf, vtr::buffer_pool* more_buffers = nullptr,
+                    alloc::arena_memory* memory = nullptr) noexcept
+      : response_fields(more_buffers, memory), buf_(&buf) {}
 
-  // Appends body bytes; false (and nothing appended) when the buffer is full or the body
-  // was forwarded.
+  // Appends body bytes, into the response buffer and then into further buffers; false (and
+  // nothing appended) when the body was forwarded or no further buffer was to be had.
   bool write(std::string_view s) noexcept {
-    if (forwarded_ || s.size() > buf_->tailroom())
-      return false;
+    if (forwarded_ || s.size() > buf_->tailroom()) [[unlikely]]
+      return write_more(s);
     std::memcpy(buf_->append(static_cast<std::uint32_t>(s.size())).data(), s.data(), s.size());
     return true;
   }
@@ -354,17 +404,20 @@ public:
   // Drops the body written so far (a writer that could not finish its body answers
   // something else instead). A forwarded body stays.
   void clear_body() noexcept {
-    if (!forwarded_)
+    if (!forwarded_) {
       buf_->clear(buf_->headroom());
+      more_.clear(response_more::part::body);
+    }
   }
   // Sends a retained buffer as the whole body, without copying it (anything written
   // before is discarded). The budget is refunded once it has been sent.
   void forward(retained r) noexcept {
     buf_->clear(buf_->headroom());
+    more_.clear(response_more::part::body);
     forwarded_ = std::move(r);
   }
-  [[nodiscard]] std::size_t body_size() const noexcept {
-    return forwarded_ ? forwarded_.size() : buf_->size();
+  [[nodiscard]] std::uint64_t body_size() const noexcept {
+    return forwarded_ ? forwarded_.size() : buf_->size() + more_.size(response_more::part::body);
   }
   // For another protocol's connection (HTTP/2): the forwarded body, taken out to be sent
   // after the handler returns (empty when the body was written into the buffer).
@@ -373,6 +426,8 @@ public:
 private:
   template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
+  // write() past the response buffer, or after a forward (src/response.cpp).
+  bool write_more(std::string_view s) noexcept;
   vtr::lease* buf_;
   retained forwarded_;
 };

@@ -10,10 +10,15 @@
 // input briefly, then close, so the response is not lost to a reset.
 //
 // Three kinds of handler, chosen at compile time (only the chosen path is instantiated):
-//   - buffered: `void operator()(const request&, response&)`. The whole body is in the
-//     connection buffer (its capacity bounds head plus body) and the response is built in
-//     one response buffer. The handler may detach the request buffer against a retention
-//     budget and forward it as the response body without a copy.
+//   - buffered: `void operator()(const request&, response&)`. The whole body, up to
+//     limits.max_body, is in the connection buffer behind the head, or, when it does not fit
+//     there, gathered into the request's arena (decision 0124 item 1; refused memory is
+//     503). The response is built in a response buffer and, past it, in further response
+//     buffers (response_more, the response's own: not the request's arena, which the handler
+//     may take), sent in order after it; so are a head longer than the buffer's headroom and
+//     the fields past inline_fields. The handler may detach the request buffer against a
+//     retention budget and forward it as the response body without a copy (not a gathered
+//     body, which take_arena keeps instead).
 //   - buffered and awaited (decision 0102): `operator()(const request&, response&)`
 //     returns an awaitable (awaited_result below), which the connection awaits from one
 //     call site before it sends anything: the request as the buffered kind has it, the response
@@ -220,6 +225,9 @@ private:
     bool ok = false;
     failure error{};
     std::size_t body_size = 0, consumed = 0; // consumed: bytes of `in` this request used
+    // The body when it was gathered into the request's arena (longer than `in` holds behind
+    // the head: gather_length, spill_chunks); null when it is in `in` behind the head.
+    std::byte* gathered = nullptr;
     [[no_unique_address]] std::conditional_t<pulling, pulled_body, not_pulled> pulled{};
   };
   // Whether `b` is a pulling handler's request with a body, which `in` holds the rest of.
@@ -229,20 +237,44 @@ private:
     else
       return false;
   }
-  // What a buffered handler's response sends: `first`, then `second` when not empty;
-  // neither when the response is held (decision 0052). `refund` holds a forwarded body's
-  // budget charge until the sends are done.
+  // What a buffered handler's response sends (next() in turn): the head's own buffers when it
+  // did not fit in front of the body, `first`, the body's further buffers, then `second` when
+  // not empty; none when the response is held (decision 0052). `more` holds the buffers (the
+  // response's); `refund` holds a forwarded body's budget charge until the sends are done.
   struct reply {
     failure error{};
     vtr::lease first, second;
     retained refund;
+    response_more more;
     bool keep = false, detached = false;
+    // The next piece to send, now the caller's; empty when all went.
+    vtr::lease next() noexcept {
+      if (!more.holds()) [[likely]]
+        return !first.empty() ? std::move(first) : std::move(second);
+      return detail::next_piece(first, second, more);
+    }
+    // Whether the next piece is the last (computed before next(), so the send loop holds
+    // no piece of its own across the await).
+    [[nodiscard]] bool last() const noexcept {
+      if (!more.holds()) [[likely]]
+        return first.empty() || second.empty();
+      return detail::last_piece(first, second, more);
+    }
+    // Whether nothing is left to send.
+    [[nodiscard]] bool sent() const noexcept {
+      return first.empty() && second.empty() && more.size(response_more::part::head) == 0 &&
+             more.size(response_more::part::body) == 0;
+    }
   };
   // The chunked body's decoding state, across reads.
   struct chunk_state {
     chunked_decoder dec;
     std::size_t raw = 0;     // next undecoded byte of `in`
     std::size_t trailer = 0; // trailer bytes kept after the decoded body
+    // The decoded body moved into the request's arena when `in` filled (spill_chunks):
+    // `spilled` bytes at `body`, which has room for `room`; the rest follows in `in`.
+    std::byte* body = nullptr;
+    std::size_t spilled = 0, room = 0;
   };
   enum class chunk_step : std::uint8_t { more, done, failed };
   // Reads more input into `in` (appending, up to its capacity).
@@ -268,6 +300,31 @@ private:
                                  io::cancel_token stop);
   static chunk_step decode_chunks(vtr::lease& in, std::size_t head_size, std::size_t& body_size,
                                   chunk_state& ck, const limits& lim) noexcept;
+  // A Content-Length body longer than `in` holds behind the head (decision 0124 item 1):
+  // gathered into `length` bytes of the request's arena (b.gathered), what `in` holds of it
+  // moved there and dropped from `in` with the head (gather_from). The failure to answer: 503
+  // when the arena's memory refused.
+  failure start_gather(vtr::lease& in, std::size_t head_size, std::uint64_t length,
+                       body_read& b) noexcept;
+  // Moves what `in` holds from `from` of a gathered body into it (b.body_size bytes so far),
+  // keeping only the bytes after the body in `in`; whether the body is whole.
+  static bool gather_from(vtr::lease& in, std::size_t from, std::size_t length,
+                          body_read& b) noexcept;
+  // A chunked body that filled `in`: its decoded bytes so far move into the request's arena
+  // (ck.body, grown by doubling), freeing `in` for the rest. The failure to answer: 413 when
+  // nothing was decoded to move (a chunk line or the trailers alone fill `in`), 503 when the
+  // arena's memory refused.
+  failure spill_chunks(vtr::lease& in, std::size_t head_size, std::size_t& body_size,
+                       chunk_state& ck) noexcept;
+  // Room for `need` decoded bytes at ck.body; false when the arena's memory refused.
+  bool spill_room(chunk_state& ck, std::size_t need) noexcept;
+  // The body a buffered handler sees: in `in` behind the head, or gathered.
+  static std::span<const std::byte> body_of(const vtr::lease& in, std::size_t head_size,
+                                            const body_read& b) noexcept {
+    return b.gathered != nullptr
+               ? std::span<const std::byte>(b.gathered, b.body_size)
+               : std::span<const std::byte>(in.bytes().subspan(head_size, b.body_size));
+  }
   reply respond(vtr::lease& in, std::size_t head_size, const request_head& head, const body_read& b,
                 io::cancel_token stop) noexcept;
   // As respond, for the awaited kind: the one place its handler is awaited. A pulling
@@ -338,8 +395,13 @@ private:
   // The response (detail/server_response.hpp).
   bool write_head(vtr::lease& out, const response_fields& rs, body_kind kind, std::uint64_t length,
                   bool keep) const noexcept;
-  std::size_t format_head_into(char (&h)[response::header_room], const response_fields& rs,
-                               body_kind kind, std::uint64_t length, bool keep) const noexcept;
+  // A head longer than the response buffer's headroom: formatted into rs.more()'s scratch,
+  // then into buffers of its own sent before the body (response_more::part::head). False
+  // when the memory or the pool refused.
+  bool write_long_head(response_fields& rs, body_kind kind, std::uint64_t length,
+                       bool keep) const noexcept;
+  std::size_t format_head_into(std::span<char> h, const response_fields& rs, body_kind kind,
+                               std::uint64_t length, bool keep) const noexcept;
   template <class Put>
   static void put_prepared_fields(Put& put, std::string_view lines, bool no_content) noexcept;
   template <class Put>

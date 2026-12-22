@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0124 item 1): a buffered or awaited handler's body longer than the
+  connection buffer is gathered into the request's arena up to `limits.max_body` (was
+  413); memory refused is 503 (`arena_refusals`). `request::detach` refuses such a body
+  (counted in `retention_budget::refused`); `take_arena` keeps it.
+- Changed (decision 0124 item 1): `response::write` goes on past the response buffer into
+  further `resp_pool` buffers, failing whole when none is left; a buffered response's head
+  longer than `header_room` is sent as its own pieces (no buffer: 503, counted in the new
+  `server_stats::response_refusals`). Added `vtr/http/response_more.hpp`
+  (`response_more`), `response_fields::added()`, `more()` and `reset_fields()`, and the
+  `response` constructor's further-buffer pool and memory.
+- Changed: added fields and trailers have no count limit: `max_extra` and `max_trailers`
+  became `inline_fields` and `inline_trailers`, the inline fast path, with the rest in
+  the response's memory. Field and trailer counts (`request_head`, `response_head`) are
+  `std::uint32_t` (were 16-bit).
 - Changed (decision 0124): `serve()`'s accept loop takes its failure path from
   `io::accept_gate` (`server_stats::accept_gate`): with no descriptor free
   (`no_descriptors`) and connections open it waits for one to end, with no timer; memory

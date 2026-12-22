@@ -207,7 +207,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   head.target = rq.target;
   head.host = "a.example";
   head.fields = rq.fields.data();
-  head.field_count = static_cast<std::uint16_t>(rq.fields.size());
+  head.field_count = static_cast<std::uint32_t>(rq.fields.size());
   vtr::alloc::arena arena(source);
   vtr::http::request hrq(head, {}, nullptr, arena);
   vtr::lease out = pool.try_acquire(vtr::http::response::header_room);

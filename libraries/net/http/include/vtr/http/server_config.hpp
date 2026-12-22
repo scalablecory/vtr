@@ -58,10 +58,13 @@ struct server_config {
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, bad_requests = 0, timeouts = 0,
                 rejected_connections = 0, pipelined = 0, streamed = 0,
-                oversized_heads = 0, // responses whose head did not fit: answered with 500
+                oversized_heads = 0, // streamed responses whose head did not fit: 500
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
-      arena_refusals = 0,            // requests whose arena's memory refused: 503, closed
-      accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
+      // Buffered responses whose head, longer than the response buffer's headroom, found no
+      // buffer or memory for its own buffers (decision 0124 item 3): answered with 503.
+      response_refusals = 0,
+                arena_refusals = 0, // requests whose arena's memory refused: 503, closed
+      accept_errors = 0,            // accepts that failed (not by stop or a peer's abort)
       invalid_status = 0, // handler statuses outside 200 to 599: answered with 500, closed
       batched = 0;        // responses held to leave with the next one (decision 0052)
   std::uint64_t invalid_config = 0; // connections closed at once: server_config::valid() false
