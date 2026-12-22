@@ -87,7 +87,7 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         completion for them may come.
 - [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
       against the simulated host (link faults included). The host's packets are fuzzed.
-  - [ ] The driver (decision 0202, `hal/hyperv`'s `netvsc.hpp`): NVSP 6.1 to 4.0, the
+  - [x] The driver (decision 0202, `hal/hyperv`'s `netvsc.hpp`): NVSP 6.1 to 4.0, the
         RNDIS it needs, 802.1Q tags, an MTU of up to 9000; the contract suite on three
         kinds of simulated host, the fuzz target, and
         `research/protocols/compliance/ms-rndis.md`.
