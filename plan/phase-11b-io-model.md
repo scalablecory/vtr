@@ -106,7 +106,7 @@ machine. The steps are file 08's, "The I/O prototype".
   - [x] Independent functional review of `parse` and `request_parser` at the final
         off-main checkpoint: [report](reviews/2026-12-20-m5-prototype.md) and its
         full-read inventory. No parser finding; measured acceptance gaps remain open.
-- [ ] `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
+- [x] `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
       it: through the adapter first, then natively, with each refill policy. Measure the
       cost per request, the system calls, and the memory per idle connection.
   - [x] `uring::tcp_exchange_stream` on the contract over a provided-buffer ring
