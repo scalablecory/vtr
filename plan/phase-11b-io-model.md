@@ -252,7 +252,7 @@ until the system is out of memory, and exhaustion is answered at once. Approved 
 these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
 "Resources grow at run time"). Order: L1 first, then L2 with L3, then L4.
 
-- [ ] L1. Remove buffer waiting (decisions 0120, 0122, 0123 and 0121's waits, superseded
+- [x] L1. Buffer waiting removed (decisions 0120, 0122, 0123 and 0121's waits, superseded
       by 0124): `web::buffer_waits` and its host headers (`buffer_waits_option.hpp`,
       `waiting_buffers.hpp`, `waiting_config.hpp`, `host_buffer_waits.hpp`, the
       `hello_web_waits_*` and `m1_sim_waits` tests); http's `sources.hpp` path
@@ -270,7 +270,25 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
       no wait on exhaustion remains (grep the removed names and `pause_until` callers on
       `no_buffer_space`), the twin and the server unit tests prove 503 at once (the Linux
       and UEFI hosts share that code; their pools cannot run dry short of real OOM), and
-      the footprint of hello_web and hello_minimal is no larger on any host.
+      the footprint of hello_web and hello_minimal is no larger on any host. Landed: the
+      names above are gone (`hello_exchange.cpp` stays, restored to the plain server); a
+      dry pool is answered at once in uring (`no_buffer_space`, `exchange_stats::no_buffer`,
+      `buffer_ring_stats::refusals`), http2 (close, REFUSED_STREAM or 503), the mDNS
+      responder (one receive lease held for its run; none at start ends `run()`,
+      counted) and the twin (`twin_limits`: 503 at once, counted in `no_buffer`). The
+      Linux host raises RLIMIT_NOFILE to its hard limit and refuses (exit 2) a
+      connection limit the descriptors cannot cover. Against the merge base fc653aa4
+      (`footprint.py diff --symbols`), L1 alone: hello_web `.text` -2176 (kvm-x86_64),
+      -2048 (qemu-aarch64), -3328 (linux-gcc); hello_minimal +0, +0, +320.
+  - [ ] hello_minimal on linux-gcc grows by `reserve_descriptors` (241 bytes; `.text`
+        +320 with its call), the descriptor check the lead directed; no other host
+        grows.
+  - [ ] `after_failed_accept` keeps its counted back-off for `no_buffer_space` (kernel
+        ENOBUFS/ENOMEM and op-slot exhaustion reach accept with no event to wait on;
+        decision 0124 item 3); it goes with L2's shared accept loop and growing table.
+  - [ ] The mDNS responder pauses before re-taking its receive lease after a thrown
+        receive failure (the lease went back in the unwinding); with none, `run()` ends,
+        counted. `examples/https/https_app.hpp`'s `accept_errors` count has no test.
 - [ ] L2. uring and the simulation backend grow their operation tables: `io::op_table`
       gets a growing mode (chunks from the page provider, stable slot addresses,
       generation-guarded ids, as netstack's `slot_chunks`), `sized_ring<MaxOps>` goes,
@@ -320,6 +338,10 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         test), `run_tls`'s catch of a refusal after the handshake, and a refusal of
         `quiesce`'s frame after it (which still escapes). `frame_refusals` is not in
         `/stats`.
+  - [ ] L3 costs hello_minimal the accept loop's catches (L1 and L3 together against
+        fc653aa4, `footprint.py diff --symbols`): `.text` +160 on kvm-x86_64, +0 on
+        qemu-aarch64, +960 on linux-gcc (of which L1's +320); hello_web stays smaller
+        (`.text` -3520, +0, -2112).
 - [ ] L4. HTTP bodies and responses beyond one buffer: a buffered or awaited request body
       is gathered into the request's arena up to `max_body` (today head plus body must
       fit the 16 KiB connection buffer, else 413, so `max_body`'s 64 KiB never takes
