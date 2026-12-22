@@ -115,7 +115,7 @@ struct options {
   const char* interface = nullptr; // web::mdns's interface; nullptr: the default route's
   // The request arenas' page size (web_host::arena_pages; --arena-page).
   std::uint32_t arena_page_bytes = web_host::default_arena_page_bytes;
-  // The NTP part's resolver timeout (dns::config::timeout; --dns-timeout-ms); 0: its default.
+  // The resolvers' timeout (dns::config::timeout; --dns-timeout-ms); 0: its default.
   std::uint32_t dns_timeout_ms = 0;
 };
 inline options settings;
@@ -128,6 +128,14 @@ void install_signals();
 vtr::task<void> watch_signals(uring::ring& ring, io::cancel_source& stop);
 // A key from getrandom(2); exits the process when it fails.
 random::key new_key();
+// A resolver's config on this host (web::ntp's and the fetcher's): a key from new_key, and
+// settings.dns_timeout_ms (--dns-timeout-ms) as its timeout when given.
+inline dns::config resolver_config() {
+  dns::config c{.seed = new_key()};
+  if (settings.dns_timeout_ms != 0)
+    c.timeout = time::milliseconds(settings.dns_timeout_ms);
+  return c;
+}
 // The IPv4 name servers of /etc/resolv.conf, in order, into `out`: how many (0 when the
 // file cannot be read).
 std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept;
@@ -177,7 +185,7 @@ namespace linux_host {
 struct fetch_parts {
   fetch_parts(uring::ring& ring, exec::executor& ex, bool v6)
       : sockets(uring::udp6_socket_source{&ring}), streams(uring::tcp6_stream_source{&ring}),
-        resolver(sockets, ex, resolver_pool, dns::config{.seed = new_key()}), lookups(resolver),
+        resolver(sockets, ex, resolver_pool, resolver_config()), lookups(resolver),
         connector(lookups, streams, ex), fetch(connector, ex, client_pool) {
     lookups.ask_aaaa(v6);
     io::ipv6_endpoint servers[3];

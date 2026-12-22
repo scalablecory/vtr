@@ -1825,9 +1825,11 @@ line), each part's absence still proven by a footprint gate.
         "server failure" logged) and one answering 1.5 timeouts late (the retry's
         answer taken, the source added). Its mutation entries are in
         `examples/hello-web/tests/mutations.json`.
-    - [ ] The fetcher's resolver (`app.hpp`'s `fetch_parts`) keeps `dns::config`'s
-          default timeout: the option reaches web::ntp's alone. Applying it there needs
-          a fetch case with a silent server (`hello_web_events_linux`).
+    - [x] The fetcher's resolver takes the option too: `app.hpp`'s `resolver_config()`
+          builds both resolvers' `dns::config` (`fetch_parts` and `host_ntp.hpp`).
+          `hello_web_fetch_timeout_linux` (`tests/fetch_timeout_linux_test.py`, under a
+          second): `hello_web_events` with `--dns-timeout-ms 100` against a server that
+          never answers, `/fetch` 502 within 2 s, the two questions 100 ms apart.
 - [x] A footprint gate for hello-web: no resolver, connector or client in an
   application whose table takes no fetcher. `hello_minimal_footprint_no_fetch` (no
   `basic_fetcher`, HTTP client, `dns::` code or UEFI lease resolver) on every host.
