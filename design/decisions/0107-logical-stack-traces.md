@@ -2,7 +2,8 @@
 
 - Status: accepted (the owner, 2026-12-14: hello_web embeds its table; no compiler
   patches or proposals; the rest decided by Claude under the owner's delegation); item
-  1's detached starter without a header is auto-accepted (2026-12-21)
+  1's detached starter and `when_all` child without a header, and item 2's tagged join
+  link, are auto-accepted (2026-12-21)
 - Date: 2026-12-14
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`,
@@ -80,20 +81,28 @@ per-frame record must survive elision. The research is
   function only).
 
 ## Decision
-- **1. One async frame header**: every promise type in vtr (`task`'s, `when_all`'s
-  children, `web::handler_task`'s, the executor's spawn wrappers') derives first from
+- **1. One async frame header**: every promise type in vtr (`task`'s,
+  `web::handler_task`'s, the executor's spawn wrappers') derives first from
   `vtr::async_frame`, whose members are the continuation and the stored exception, the two
   words `task`'s promise holds today. A detached starter, which nothing awaits and which
   holds no failure, has no header (auto-accepted amendment, 2026-12-21: the header cost
   every program two words and their stores in each starter frame): its promise's only
   member, in the continuation's place, is the frame of the task it runs, and the walk
-  (item 2) ends at a continuation leading back to the frame it came from. A promise's
+  (item 2) ends at a continuation leading back to the frame it came from. A `when_all`
+  child has none either (auto-accepted amendment, 2026-12-21: the header cost every
+  program two words per child frame, a store per child at the await and a release at
+  destroy): its promise's only member, in the continuation's place, is the address of the
+  `when_all`'s shared state with its low bit set, the state's first members are the
+  children left and the parent, and the child moves its task's exception into the state
+  without a rethrow, so it calls no boundary. A promise's
   alignment is at most 16 (asserted), so on GCC and Clang the header sits 16 bytes into
   the frame, after the resume and destroy pointers, and a frame address and its header
   convert both ways with no table. A vtr task may be awaited only from a coroutine whose
   promise derives from `async_frame` (asserted at compile time).
 - **2. The link is the continuation**: the walk from a frame follows its continuation
-  until the no-op coroutine, null, or a link back to the frame it came from (a starter's).
+  until the no-op coroutine, null, or a link back to the frame it came from (a starter's);
+  a link with its low bit set (a `when_all` child's; a frame address is pointer-aligned)
+  names a join's state, and the walk goes on from the parent the state holds.
   A frame is named by its destroy pointer (the second word; the resume word is null once
   GCC enters `unhandled_exception`, and Clang's elided frames carry their `.cleanup`
   there): symbolized to the coroutine's function. Elided frames keep their own header, so

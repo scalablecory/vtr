@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A `when_all` child no longer carries the async frame header (decision 0107 items 1 and
+  2): its promise holds only the link to the `when_all`'s state, the state's address plus
+  `async_join_tag`, where the header's continuation would be, and the walk takes the
+  parent from a tagged link's state (`async_join`). The child awaits its task through
+  `child_awaiter`, which moves the task's exception into the state instead of rethrowing
+  it, so the child's body cannot throw (its `unhandled_exception` panics). A program
+  without throw-trace's capture gets the child's frame back to its size before the
+  header, with less code than then. `coro_example` gains a `when_all`, and `coro_frames`
+  budgets the child's frame.
 - A detached starter no longer carries the async frame header (decision 0107 item 1):
   its promise holds the task's frame where the header's continuation would be, the walk
   stops at a continuation leading back to the frame it came from, and `make_detached`

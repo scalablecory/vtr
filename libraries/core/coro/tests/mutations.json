@@ -1,5 +1,7 @@
 [
- {"file": "libraries/core/coro/include/vtr/coro/when_all.hpp", "from": "        state->failure = std::exchange(failure, nullptr);", "to": "        (void)0;", "test": "coro_exception_test", "filter": "when_all waits for every child", "why": "a child's exception never reaches the state, so when_all rethrows nothing"},
+ {"file": "libraries/core/coro/include/vtr/coro/when_all.hpp", "from": "        s.failure.swap(failure);", "to": "        (void)0;", "test": "coro_exception_test", "filter": "when_all waits for every child", "why": "a child's exception never reaches the state, so when_all rethrows nothing"},
+ {"file": "libraries/core/coro/include/vtr/coro/when_all.hpp", "from": "    task_frame.promise().continuation = child;", "to": "    task_frame.promise().continuation = std::noop_coroutine(); (void)child;", "test": "coro_test", "filter": "when_all resumes parent after the last child", "why": "a child's task does not resume the child when it ends, so the parent is never resumed"},
+ {"file": "libraries/core/coro/include/vtr/coro/when_all.hpp", "from": "      vtr::panic(\"exception escaped a when_all child\");", "to": "      for (;;) {}", "test": "coro_exception_test", "expect": "survives", "why": "a when_all child's unhandled_exception: survives, unreachable, since the child's body awaits only through child_awaiter, whose functions are noexcept, and its frame comes from a panicking allocation"},
  {
   "file": "libraries/core/coro/include/vtr/coro/task.hpp",
   "from": "void unhandled_exception() noexcept { vtr_coro_keep_exception(&failure); }",
@@ -16,7 +18,7 @@
  },
  {
   "file": "libraries/core/coro/include/vtr/coro/when_all.hpp",
-  "from": "      if (!state->failure)",
+  "from": "      if (!s.failure)",
   "to": "      if (true)",
   "test": "coro_exception_test",
   "why": "when_all keeps the first child's exception, not the last"

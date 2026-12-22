@@ -2,17 +2,18 @@
 // promise, so the chain of coroutines awaiting a frame can be walked from it with nothing
 // added at a throw or an await.
 //
-// Every promise type in vtr (`task`'s, `when_all`'s children, `web::handler_task`'s, `http2`'s
-// stream runs') derives first from `async_frame`, which holds the continuation (the awaiting
-// coroutine, or the no-op coroutine) and the stored exception. A vtr task may be awaited only from
-// such a coroutine (`task`'s awaiter asserts it at compile time), so the continuation of every
-// frame in a chain is itself an async frame, but for the one exception: a detached starter
-// (detached.hpp), which ends the chain with no header. In the header's continuation place its
-// promise holds the frame of the task it runs, so a walk that reads a continuation leading back to
-// where it came from stops there, and a program pays nothing for the chain in its starters. GCC and
-// Clang lay a frame out as its resume and destroy function pointers, then the promise at the next
-// multiple of its alignment. A promise aligned to at most two pointers (asserted,
-// `is_async_frame_promise`) therefore sits right after them, where
+// Every promise type in vtr (`task`'s, `web::handler_task`'s, `http2`'s stream runs') derives first
+// from `async_frame`, which holds the continuation (the awaiting coroutine, or the no-op coroutine)
+// and the stored exception. A vtr task may be awaited only from such a coroutine (`task`'s awaiter
+// asserts it at compile time), so the continuation of every frame in a chain is itself an async
+// frame, but for two promises with no header, which hold another word in the header's continuation
+// place, so a program pays nothing for the chain in them. A detached starter (detached.hpp) holds
+// the frame of the task it runs: a walk that reads a continuation leading back to where it came
+// from stops there, ending the chain. A `when_all` child (when_all.hpp) holds its join's address
+// plus `async_join_tag`: a walk that reads a tagged word takes the parent from the join
+// (`async_join`) and goes on through it. GCC and Clang lay a frame out as its resume and destroy
+// function pointers, then the promise at the next multiple of its alignment. A promise aligned to
+// at most two pointers (asserted, `is_async_frame_promise`) therefore sits right after them, where
 // `std::coroutine_handle<async_frame>` expects its header: a frame address and its header convert
 // both ways. The header is the promise's first non-empty base, at its offset 0 (the Itanium C++
 // ABI's layout).
@@ -49,6 +50,20 @@ struct async_frame {
   std::exception_ptr failure;
 };
 
+// The front of a join's shared state (`when_all`'s), which its children's promises link
+// to instead of carrying a header (the header comment).
+struct async_join {
+  std::size_t remaining;          // children not finished, plus one while starting them
+  std::coroutine_handle<> parent; // the coroutine awaiting the join, resumed by the last child
+};
+
+// Added to a join's address in the link a join child's promise holds where a header's
+// continuation would be: a frame address is at least pointer-aligned, so a set low bit
+// tells the walk that the link names a join, whose parent comes next in the chain.
+inline constexpr std::uintptr_t async_join_tag = 1;
+static_assert(sizeof(std::coroutine_handle<>) == sizeof(std::uintptr_t),
+              "the walk reads a continuation as the one word a frame address is");
+
 // Whether promise type `P` can sit in a chain: an async frame, aligned to at most two
 // pointers (so its frame puts it where the header's handle expects it).
 template <class P>
@@ -75,10 +90,11 @@ inline std::uintptr_t frame_function(const void* address) noexcept {
   return words[1];
 }
 
-// Calls `visit(frame_function)` for `from` and each coroutine awaiting it, outward,
-// until the no-op coroutine, a null continuation, a continuation leading back to the
-// frame the walk came from (a detached starter's: detached.hpp) or `limit` frames; returns
-// how many it visited, and sets `out_more` when the chain went on past `limit`.
+// Calls `visit(frame_function)` for `from` and each coroutine awaiting it, outward (from a
+// `when_all` child to the join's parent), until the no-op coroutine, a null continuation, a
+// continuation leading back to the frame the walk came from (a detached starter's: detached.hpp) or
+// `limit` frames; returns how many it visited, and sets `out_more` when the chain went on past
+// `limit`.
 template <class Visit>
 std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
                           bool& out_more) noexcept {
@@ -95,7 +111,15 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
     void* const here = frame_address(*at);
     visit(frame_function(here));
     ++count;
-    void* const next = at->continuation.address();
+    // The continuation's word, read as a word: a join child's promise holds a tagged link
+    // to its join there instead (async_join_tag).
+    std::uintptr_t link = 0;
+    std::memcpy(&link, static_cast<const void*>(at), sizeof link);
+    if ((link & async_join_tag) != 0) {
+      const auto* const join = reinterpret_cast<const async_join*>(link - async_join_tag);
+      link = reinterpret_cast<std::uintptr_t>(join->parent.address());
+    }
+    void* const next = reinterpret_cast<void*>(link);
     if (next == nullptr || next == end || next == came_from)
       break;
     came_from = here;
