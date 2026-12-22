@@ -33,6 +33,18 @@ to 4). This file is how tests are written here.
 
 ## Cases
 
+- A case with a hostile input breaks one rule only; run the mutant of the check it aims
+  at when the case is written.
+- A case in which a peer's fault costs a resource repeats the fault more often than
+  there are slots, and checks slots, ids and memory after each round; what comes back
+  after a cancellation is checked lease by lease, not only by count.
+- A predicate over addresses or ranges is tested at the last value inside and the first
+  outside, both placed by the test.
+- For checks that guard an interface, write the table of entry points against checks
+  before the mutants: an empty cell is a missing check or a stated reason. A compound
+  effect (several words cleared) gets a mutant per part, not one for the whole call.
+- A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void.
+- A shared model that needs an OS API lives in `tools/testing`.
 - Sequence fixture calls that change counters or protocol state before combining
   their results. For example, store `first = fixture.sealed("first")` and then
   `second = fixture.sealed("second")` before concatenating `first + second`.

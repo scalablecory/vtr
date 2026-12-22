@@ -1,0 +1,174 @@
+# 0202: NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed
+
+- Status: proposed (four deviations from [MS-RNDIS] wait for the owner, below)
+- Date: 2026-12-22
+- Phase: 13g
+- Governs: `hal/hyperv/`
+
+## Context
+
+A Hyper-V guest's network adapter is a VMBus channel (decision 0201). On it, NVSP messages
+set up shared memory and carry RNDIS messages, which hold the frames and the adapter's
+control requests. [MS-RNDIS] specifies RNDIS; nothing specifies NVSP. The driver has to be
+an `io::packet_device`: one that is polled, owns the buffers it is given until it is done
+with them, and answers exhaustion at once. The host is untrusted, and no Hyper-V host is
+at hand, so where the sources differ the driver must work with each.
+
+## Alternatives
+
+- **A send buffer**, as Linux and FreeBSD have beside direct sends: small frames are
+  copied to memory shared once, and several travel in one packet. That saves the host
+  mapping the guest's pages for each frame. It costs a copy, megabytes of memory, and a
+  second path to test. What it gains shows only on a real host.
+- **Frames received in place**: hand out leases that point into the receive buffer. That
+  saves a copy, but the host can write to that buffer at any time, so a frame could change
+  after its checksum was verified. It also holds back the host's buffer for as long as the
+  application likes.
+- **Several channels** (subchannels, with a hash of the flow choosing one). A single core
+  has no use for them.
+- **Offloads** (checksums, segmentation, coalescing). `packet_capabilities` can express
+  some. They are left for when the driver has run on a real host and there is something to
+  measure.
+- **An untagged device only.** Tagged frames would then have to be refused, which the
+  packet contract does not allow.
+
+## Decision
+
+- **1. One core, one reader.** `netvsc::poll()` alone reads the channel, after the bus and
+  the channel interrupts in the event loop. One `receive` waits at a time.
+- **2. Sends are direct and copy nothing.** A packet lists the guest memory of the RNDIS
+  header, in a 64-byte slot that never crosses a page, and of the frame. The lease stays
+  with the device until the host completes the packet. Hyper-V wants all of the RNDIS
+  header in one range and drops the frame otherwise (Linux commits 41a6328b2c55 and
+  4f98616b855c). No send buffer is offered ("Without a send buffer", below).
+- **3. Received frames are copied once, to the caller's lease,** from a receive buffer of
+  at most 15 MiB, which older hosts require. A message's header is copied out first and
+  checked as a private copy, so the host cannot change what was checked.
+- **4. What the host names is checked against the device's own state:** a range against
+  the receive buffer and the size of its parts; an offset and length against their
+  message; the buffer id, the number of ranges and the RNDIS channel against the packet. A
+  frame's transaction id holds its slot and a 31-bit count of the slot's uses. The
+  device's own requests have bit 63 set and a counter.
+- **5. One packet slot always stays free.** Frames that nobody takes hold their packets,
+  up to the slots there are. The free slot is what lets completions and control messages
+  behind them be served. Frames beyond the slots are dropped, completed and counted.
+- **6. 802.1Q tags travel beside the frame,** as per-packet information, and are put back
+  on arrival. Linux moves tags there on sending, and OpenVMM takes a frame's header to be
+  14 bytes. A tag of another kind (0x88a8) stays in the frame.
+- **7. Start and stop.** `start` asks one thing at a time: a version, newest first, each
+  by itself; the MTU and NDIS version; the receive buffer; INITIALIZE; the address, the
+  largest frame, the link; every offload off; and the packet filter last. `stop` waits for
+  the frames being sent, clears the filter, says HALT, takes the receive buffer back, and
+  closes the channel. Every step has a bound. OpenVMM accepts only this order.
+- **8. A failure ends the device.** `poll()` has no caller to throw to, so the failure is
+  remembered and the next call throws it. Nothing the host may still use is released:
+  `stop()` gets it back by closing the channel. If the host does not close it, the leases
+  are dropped unreleased, and the device cannot be used again.
+
+### Where hosts differ
+
+The simulated host of the tests can do each of these both ways.
+
+| What | Hyper-V, as the guests report it | OpenVMM |
+|---|---|---|
+| Answer to an unknown version | status 2 | status 0 |
+| The length of a received range | the message's, or more | the whole part of the buffer |
+| Where a frame starts in its message | any offset | 256 |
+| An RNDIS header over two ranges | dropped with status 2 | accepted |
+| Transaction ids of received packets | any | the first part's number, 0 included |
+| An indication's buffer | outside MessageLength on some older switches (Linux 3946688edbc5) | inside |
+| A QUERY without input whose offset is 0 | refused (FreeBSD) | accepted |
+
+A message longer than its range is refused. FreeBSD drops such a frame too, so if Hyper-V
+sent them, FreeBSD would lose them. Linux does not compare the two lengths; it only wants
+the frame itself to lie within the range.
+
+### Without a send buffer
+
+Linux, FreeBSD and Hyper-V's own UEFI firmware (mu_msvm) always offer one: 1 MiB, 15 MiB
+and about 190 KiB. If the host refuses it, all three give the adapter up. FreeBSD alone
+goes on without one, when the host accepts the buffer and then names a useless section
+size. So nobody is known to have run on Hyper-V's switch without offering one.
+
+What speaks for it: a section index of 0xffffffff means that the send buffer is not used,
+and Linux and FreeBSD send that way whenever a frame does not fit a section or none is
+free, so the direct path itself is in daily use. OpenVMM's code provides for guests that
+offer none.
+
+We offer none until a real host is seen to want it. The buffer would be memory the host
+never reads. If one is needed, a buffer of one section would do: 6144 bytes on OpenVMM,
+which is the size Linux asks for too, so two pages, a second GPADL, and one more step each
+in `start` and `stop`. A switch that insists would show it by not answering INITIALIZE
+(`host_timeout`) or by withdrawing the channel.
+
+### [MS-RNDIS]: what is followed
+
+`research/protocols/compliance/ms-rndis.md` has every requirement. A received message is
+refused only where the document says so, or where a bound depends on the field. Of the
+checks that no guest we read makes, three stay because the text asks for them:
+
+- a PACKET on the control channel, or a control message off it, is an error: "Ensure that
+  the message was received on the correct channel" (3.1.5);
+- a PACKET whose reserved words are not 0 is an error: "The host and the device MUST treat
+  it as an error otherwise" (2.2.14);
+- an INITIALIZE reply whose reserved words are not 0 is an error (2.2.9, a SHOULD), and
+  ends the start. Microsoft's header calls them AFListOffset and AFListSize. No host is
+  known to set them; one that does would be the named peer that a relaxed rule needs.
+
+These input rules are relaxed:
+
+- a frame may start at an offset that is not a multiple of 4 (2.2.14): Hyper-V sends such
+  frames, by FreeBSD's account;
+- DeviceFlags in an INITIALIZE reply is not checked (2.2.9): OpenVMM sends 1, NDIS's
+  "connectionless", where the document has 0x10;
+- the channel that NVSP names for a frame may be any number but 1, the control channel's:
+  Hyper-V's firmware sends its frames on 2. The document knows no numbers for channels.
+
+**Not accepted: four deviations wait for the owner.** Until they are answered, the plan
+item stays open.
+
+- **a. A QUERY without input has InformationBufferOffset 20, not 0** (2.2.4). Linux,
+  FreeBSD and Hyper-V's firmware send 20, and FreeBSD notes that Hyper-V refuses 0.
+- **b. RESET is never sent** (3.1.5, 3.1.6). If an answer to `start` breaks the protocol
+  or does not come, `start` throws, and `stop()` says HALT and closes the channel. Opening
+  it again starts afresh.
+- **c. There is no KeepAliveTimer** (3.1.2): the driver sends no KEEPALIVE of its own. It
+  answers the host's. A keepalive would be one more request in the device's own message
+  slot, sent from `poll()` after a time without traffic.
+- **d. One bad received message does not end the device.** Once a device is initialized,
+  3.1.5 wants HALT after a message of an impossible size, and RESET after one with an
+  invalid field, in the wrong state or on the wrong channel. The driver drops that message
+  alone, counts it (`stats().receive_malformed`), and goes on. Otherwise one bad frame
+  would end the link.
+
+For b and c: Linux, FreeBSD and Hyper-V's firmware send neither RESET nor KEEPALIVE. For
+d: Linux and FreeBSD drop a bad message and go on; the firmware treats one as fatal.
+
+## Consequences
+
+- An image pays for the driver's code only if it names it. It shares `vtr_hyperv` with the
+  bus, whose users link none of that. Its error codes are a domain of their own
+  (`netvsc_error`), because a domain's texts are linked whole: in the bus's domain they
+  cost every image with VMBus 224 bytes. The next device on a channel does the same.
+- A frame sent costs the host a mapping of the guest's pages. If a real host shows that
+  this matters, a send buffer is added to item 2, and the measurement decides from what
+  size.
+- One copy per received frame is paid for safety.
+- The memory of the receive buffer is the composition's to size: about 2 KiB for each
+  frame that can be waiting.
+- The driver and the simulated host come from one reading of the sources, so a shared
+  mistake would pass every test. Only a real host can show it. The first suspects are the
+  missing send buffer and the three checks no guest makes: `stats().receive_malformed`
+  counts what the first two refuse, and the third ends `start` with
+  `netvsc_error::bad_reply`.
+- Revisit when the driver runs on a real host (the send buffer, offloads), or on several
+  cores (subchannels).
+
+## Evidence
+
+- The packet-device contract suite passes on three kinds of simulated host
+  (`hyperv_netvsc_test`), which between them take each side of the table above.
+- `hyperv_netvsc_fuzz` runs the parsers, and the whole driver, against a port that says
+  anything at any time: every lease comes back once. Two minutes, 199,099 runs, no
+  finding.
+- The sources read, with their revisions, are in decision 0200's list.

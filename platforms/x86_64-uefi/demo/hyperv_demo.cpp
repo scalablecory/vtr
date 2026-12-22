@@ -276,6 +276,10 @@ void guest() {
     while (clock.now() < until);
   }
   check(x86_64::interrupts_taken().timer - taken >= expiries, "a timer expired without interrupt");
+  // A deadline already past expires as the timer is armed, so its interrupt comes before the
+  // wait could sleep. Nothing else would wake the core: a wait that misses it hangs here.
+  for (std::uint64_t i = 0; i < expiries; ++i)
+    idle.wait(clock.now() - time::milliseconds(1));
 
   exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);

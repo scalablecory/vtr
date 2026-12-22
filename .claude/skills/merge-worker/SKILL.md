@@ -123,17 +123,20 @@ its executable and package identity, matching the failing environment's privileg
 diagnostics carrier must have an available retrieval interface for the complete payload;
 distinguish that API contract from an observed upload and download on a real run. A
 footprint check of a program without a feature names one that links the code it changes
-(`nm` first). A brief whose goal step sits behind library changes puts the goal in its own
-worker, or orders it first where it can stand alone. A "bytes gone" target names an image
-that has the shape it describes. A size target names `footprint.py diff --symbols` against
-the merge base: the footprint gates only forbid and require symbols. A size expectation
-states its basis, or asks only for the bytes and the largest symbols (code that run-time
-paths reach links into every server, cold or not). A "no larger" promise names the change
-it excludes or the bytes it accepts (a catch every spawning server needs adds code to
-each). A batch holds one design item at most: a footprint win-back or a new mechanism
-(multishot accept) beside a large rewrite is its own batch. A brief names only tools that
-exist (`ls tools/`), and for a missing one the scratch recipe. It states what the result
-must do, not the method a scratch script used ("modules the guest can load", not
+(`nm` first). A brief for a protocol driver lists the deviations it expects one by one,
+for the worker to report each as an item of its own, and asks what each expired bound
+leaves behind. A brief asks for a closing run's mutation specs by command, not by name. A
+brief whose goal step sits behind library changes puts the goal in its own worker, or
+orders it first where it can stand alone. A "bytes gone" target names an image that has
+the shape it describes. A size target names `footprint.py diff --symbols` against the
+merge base: the footprint gates only forbid and require symbols. A size expectation states
+its basis, or asks only for the bytes and the largest symbols (code that run-time paths
+reach links into every server, cold or not). A "no larger" promise names the change it
+excludes or the bytes it accepts (a catch every spawning server needs adds code to each).
+A batch holds one design item at most: a footprint win-back or a new mechanism (multishot
+accept) beside a large rewrite is its own batch. A brief names only tools that exist
+(`ls tools/`), and for a missing one the scratch recipe. It states what the result must
+do, not the method a scratch script used ("modules the guest can load", not
 "decompressed"). A requested log or status line names the getter whose value fills it, and
 for a line with a width budget the worker reports its worst case in columns before the
 design. Plan items are anchored by their quoted first line (with its parent when it

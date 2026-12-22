@@ -313,7 +313,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `tools/fuzz/campaign.py --seconds 120 --jobs 1 TARGET`. Its first run in a worktree
   builds the whole linux-fuzz tree (about 30 minutes), and its merge drops hand-written
   seeds: check that they are still in the corpus. Run `ci.sh deps` alone: a concurrent run
-  overwrites `build/ci-logs/deps.log`, and a failure's only record with it.
+  overwrites `build/ci-logs/deps.log`, and a failure's only record with it. A script that
+  runs gates exits with their status. A new component's item list includes its linux-asan
+  test.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
   a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
   public header runs that library's gate before its item is ticked. In a sweep, gate only

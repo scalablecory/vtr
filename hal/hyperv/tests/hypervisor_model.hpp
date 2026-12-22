@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <span>
 #include <vector>
 #include <vtr/hyperv/access.hpp>
 #include <vtr/hyperv/hypercall.hpp>
@@ -118,6 +119,15 @@ struct hypervisor {
     const std::uint64_t origin = 77;
     std::memcpy(m.data() + 8, &origin, 8);
     std::memset(m.data() + 16, std::to_integer<int>(fill), 240);
+    deliver(s, std::move(m));
+  }
+  // The same with a payload, of at most 240 bytes.
+  void post(unsigned s, std::uint32_t type, std::span<const std::byte> payload) {
+    std::vector<std::byte> m(256);
+    std::memcpy(m.data(), &type, 4);
+    m[4] = static_cast<std::byte>(payload.size());
+    if (!payload.empty())
+      std::memcpy(m.data() + 16, payload.data(), payload.size());
     deliver(s, std::move(m));
   }
   void set_event(unsigned s, unsigned flag) {
