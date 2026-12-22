@@ -90,10 +90,13 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         RNDIS it needs, 802.1Q tags, an MTU of up to 9000; the contract suite on three
         kinds of simulated host, the fuzz target, and
         `research/protocols/compliance/ms-rndis.md`.
-  - [ ] Four deviations from [MS-RNDIS] wait for the owner (decision 0202, a to d): a
-        QUERY's offset of 20, which Hyper-V wants, where the document has 0; no RESET; no
-        KEEPALIVE of our own; and one bad received message is dropped and the device goes
-        on, where the document wants HALT or RESET.
+  - [x] Three deviations from [MS-RNDIS] are accepted (decision 0202, a, b and d): a
+        QUERY's offset of 20, which Hyper-V wants, where the document has 0; no RESET; and
+        one bad received message is dropped and the device goes on, where the document
+        wants HALT or RESET. The PC's lead's decisions, delegated by the owner on
+        2026-12-22.
+  - [ ] No KEEPALIVE of our own is sent, which [MS-RNDIS] 3.1.2 asks for. It is to be
+        built, by the same decisions.
   - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
         machine", below) answers two questions. Does the switch take a driver that offers
         no send buffer? Linux, FreeBSD and Hyper-V's firmware always offer one; if it is
@@ -139,9 +142,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         (`platforms/x86_64-uefi/README.md`).
   - [ ] No Hyper-V host has booted the file. The first run ("Hyper-V, on the owner's
         Windows machine", below) follows the README's steps and corrects them.
-  - [ ] Whether to sign the image is the owner's decision: it needs an account, a key and,
-        for Microsoft's signature, a yearly audit. Decision 0204 recommends staying
-        unsigned until the image has to run where Secure Boot cannot be turned off.
+  - [x] The image stays unsigned until it has to run where Secure Boot cannot be turned
+        off (decision 0204, item 5): a signature needs an account, a key and, for
+        Microsoft's, a yearly audit. The PC's lead's decision, delegated by the owner on
+        2026-12-22.
 - [ ] A `hyperv-x86_64` composition of the M1 application:
   - on QEMU/KVM with the enlightenments and VMBus, as far as QEMU models them (its
     network on virtio-net until a real host exists);

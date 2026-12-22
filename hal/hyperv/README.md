@@ -315,9 +315,9 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   checksum and segmentation offloads, accelerated networking (a second, passed-through
   adapter), and changing the MTU or address while running. An 802.1Q tag travels beside
   the frame; a tag of type 0x88a8 stays in it, and what a host makes of that is not known.
-  Four deviations from [MS-RNDIS] wait for the owner (decision 0202): RESET is never sent,
-  no KEEPALIVE is sent (the host's are answered), a QUERY without input has the offset
-  Hyper-V wants, and one bad message is dropped without a HALT or RESET.
+  [MS-RNDIS] is not followed in three things (decision 0202): RESET is never sent, a QUERY
+  without input has the offset Hyper-V wants, and one bad message is dropped without a
+  HALT or RESET.
 - Of the SCSI controller: hosts older than Windows 8's (protocol 5.1), subchannels, UNMAP,
   resets, DVD drives, the IDE and Fibre Channel controllers, and telling a swapped disk
   from the old one where the host does not say so (OpenVMM does not). That disks came or

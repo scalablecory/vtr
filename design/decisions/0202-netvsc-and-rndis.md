@@ -1,6 +1,7 @@
 # 0202: NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed
 
-- Status: proposed (four deviations from [MS-RNDIS] wait for the owner, below)
+- Status: proposed (its deviations from [MS-RNDIS], a, b and d below, are accepted: the
+  decisions of the PC's lead, delegated by the owner on 2026-12-22)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `hal/hyperv/`
@@ -124,25 +125,22 @@ These input rules are relaxed:
 - the channel that NVSP names for a frame may be any number but 1, the control channel's:
   Hyper-V's firmware sends its frames on 2. The document knows no numbers for channels.
 
-**Not accepted: four deviations wait for the owner.** Until they are answered, the plan
-item stays open.
+**Three deviations are accepted,** a, b and d. These are the PC's lead's decisions,
+delegated by the owner on 2026-12-22, not the owner's own choice of each.
 
-- **a. A QUERY without input has InformationBufferOffset 20, not 0** (2.2.4). Linux,
-  FreeBSD and Hyper-V's firmware send 20, and FreeBSD notes that Hyper-V refuses 0.
+- **a. A QUERY without input has InformationBufferOffset 20, not 0** (2.2.4). Its peers:
+  Linux, FreeBSD and Hyper-V's firmware send 20, and FreeBSD notes that Hyper-V refuses 0.
 - **b. RESET is never sent** (3.1.5, 3.1.6). If an answer to `start` breaks the protocol
   or does not come, `start` throws, and `stop()` says HALT and closes the channel. Opening
-  it again starts afresh.
-- **c. There is no KeepAliveTimer** (3.1.2): the driver sends no KEEPALIVE of its own. It
-  answers the host's. A keepalive would be one more request in the device's own message
-  slot, sent from `poll()` after a time without traffic.
+  it again starts afresh. Its peers: Linux, FreeBSD and Hyper-V's firmware send no RESET.
 - **d. One bad received message does not end the device.** Once a device is initialized,
   3.1.5 wants HALT after a message of an impossible size, and RESET after one with an
   invalid field, in the wrong state or on the wrong channel. The driver drops that message
   alone, counts it (`stats().receive_malformed`), and goes on. Otherwise one bad frame
-  would end the link.
+  would end the link. Its peers: Linux and FreeBSD drop a bad message and go on.
+  Microsoft's own firmware (mu_msvm) does not: it treats one as fatal.
 
-For b and c: Linux, FreeBSD and Hyper-V's firmware send neither RESET nor KEEPALIVE. For
-d: Linux and FreeBSD drop a bad message and go on; the firmware treats one as fatal.
+**The KeepAliveTimer (3.1.2) is no deviation:** by the same decisions it is to be built.
 
 ## Consequences
 

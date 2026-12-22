@@ -1,6 +1,7 @@
 # 0204: The Generation 2 image: a fixed VHDX of our own making, and Secure Boot off
 
-- Status: proposed (whether to sign the image is the owner's decision)
+- Status: proposed (item 5, that the image stays unsigned, is accepted: the decision of
+  the PC's lead, delegated by the owner on 2026-12-22)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `tools/image-builder/`, `tools/test-runner/`, `platforms/x86_64-uefi/`
@@ -53,10 +54,10 @@ For Secure Boot:
   copies of a file do. A VM must not have both.
 - **4. The bring-up turns Secure Boot off**
   (`platforms/x86_64-uefi/README.md`, "On Hyper-V").
-- **5. Signing is not decided here.** It needs an account, a key and money, which are the
-  owner's. The recommendation is to stay unsigned until someone has to run the image where
-  Secure Boot cannot be turned off. On Azure our own key would then do, without
-  Microsoft's signature.
+- **5. The image stays unsigned** until it has to run where Secure Boot cannot be turned
+  off. A signature needs an account, a key and money, and until then nothing asks for it.
+  On Azure our own key would do, without Microsoft's signature. This is the PC's lead's
+  decision, delegated by the owner on 2026-12-22, not the owner's own choice.
 
 ## Consequences
 
@@ -66,7 +67,8 @@ For Secure Boot:
 - A FAT file system in a partition should say how many sectors precede it. Ours says 0, as
   `mkfs.fat` knows no partition. UEFI's FAT driver does not look; Windows may refuse to
   mount the disk.
-- Revisit when a real host has booted the file, or when the owner wants a signed image.
+- Revisit when a real host has booted the file, or when the image has to run where Secure
+  Boot cannot be turned off.
 
 ## Evidence
 
