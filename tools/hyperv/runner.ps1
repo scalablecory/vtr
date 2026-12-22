@@ -1,0 +1,217 @@
+# Runs one test image in one Hyper-V VM, then deletes the VM. Started elevated by the
+# scheduled task \vtr\hyperv-runner, which an unelevated process of the same user may start.
+#
+# It takes no command line. The request is INBOX\request.json; whatever is not listed in
+# read_request is refused. It touches only a VM named vtr-test that carries this script's
+# mark, and only files under its own folder, which needs administrator rights to change.
+param([switch]$CheckOnly) # reads and checks the request, and does nothing else
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+# Modules from the system's folder only: the user's own could be changed without elevation.
+# The folder by the system's call, not by a variable that the user's settings can replace.
+$env:PSModulePath = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\Modules'
+
+$vm_name = 'vtr-test'
+$mark = 'made by vtr hyperv-runner; deleted after each run'
+$root = $PSScriptRoot
+$work = Join-Path $root 'work'
+$out_root = Join-Path $root 'out'
+$image_bytes_max = 1GB
+$console_bytes_max = 16MB
+$actions = 'remove-adapter', 'add-adapter', 'disconnect-adapter', 'connect-adapter',
+           'add-disk', 'remove-disk', 'suspend', 'resume', 'reset'
+
+function whole_number($value, $name, $least, $most) {
+  if ($value -isnot [int] -and $value -isnot [long]) { throw "$name is not a whole number" }
+  if ($value -lt $least -or $value -gt $most) { throw "$name is not in $least..$most" }
+  return [int]$value
+}
+
+function read_request($path) {
+  $file = Get-Item -LiteralPath $path
+  if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'the request is a link' }
+  if ($file.Length -gt 64KB) { throw 'the request is too long' }
+  $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+  $request = @{ id = ''; image = ''; seconds = 30; memory_mb = 512; cores = 1; network = $false
+                until = @(); events = @() }
+  foreach ($property in $raw.PSObject.Properties) {
+    $value = $property.Value
+    switch -CaseSensitive ($property.Name) {
+      'id' {
+        if ($value -isnot [string] -or $value -cnotmatch '\A[a-z0-9][a-z0-9-]{0,39}\z') { throw 'bad id' }
+        $request.id = $value
+      }
+      'image' {
+        if ($value -isnot [string] -or $value -cnotmatch '\A[A-Za-z0-9_-]{1,60}\.vhdx\z') { throw 'bad image name' }
+        $request.image = $value
+      }
+      'seconds' { $request.seconds = whole_number $value 'seconds' 1 3600 }
+      'memory_mb' {
+        $request.memory_mb = whole_number $value 'memory_mb' 64 4096
+        if ($value % 2) { throw 'memory_mb is odd' }
+      }
+      'cores' { $request.cores = whole_number $value 'cores' 1 8 }
+      'network' {
+        if ($value -isnot [bool]) { throw 'network is not true or false' }
+        $request.network = $value
+      }
+      'until' {
+        $request.until = @($value | ForEach-Object {
+          if ($_ -isnot [string] -or $_.Length -lt 1 -or $_.Length -gt 200) { throw 'bad until' }
+          $_
+        })
+      }
+      'events' {
+        if (@($value).Count -gt 50) { throw 'too many events' }
+        $request.events = @($value | ForEach-Object {
+          if ($actions -cnotcontains $_.do) { throw 'unknown event' }
+          @{ at = (whole_number $_.at 'at' 0 3600); do = [string]$_.do }
+        } | Sort-Object { $_.at })
+      }
+      default { throw 'unknown field in the request' }
+    }
+  }
+  if (-not $request.id -or -not $request.image) { throw 'id and image are needed' }
+  return $request
+}
+
+# A copy that nobody but an administrator can change: checked, then used.
+function copy_image($from, $to) {
+  if ((Get-Item -LiteralPath $from).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'the image is a link' }
+  $source = [IO.File]::Open($from, 'Open', 'Read', 'Read')
+  try {
+    if ($source.Length -gt $image_bytes_max) { throw 'the image is too large' }
+    $magic = New-Object byte[] 8
+    if ($source.Read($magic, 0, 8) -ne 8 -or [Text.Encoding]::ASCII.GetString($magic) -cne 'vhdxfile') { throw 'the image is not a VHDX' }
+    $source.Position = 0
+    $target = [IO.File]::Open($to, 'CreateNew', 'Write', 'None')
+    try { $source.CopyTo($target) } finally { $target.Dispose() }
+  } finally { $source.Dispose() }
+  # A differencing disk would name another file for the VM to read.
+  $disk = Hyper-V\Get-VHD -Path $to
+  if ($disk.VhdType -ne 'Fixed' -or $disk.ParentPath) { throw 'the image is not a fixed disk' }
+}
+
+function remove_ours {
+  foreach ($vm in @(Hyper-V\Get-VM | Where-Object { $_.Name -eq $vm_name })) {
+    if ($vm.Notes -cne $mark) { throw "there is a VM named $vm_name that is not this script's" }
+    if ($vm.State -ne 'Off') { Hyper-V\Stop-VM -VM $vm -TurnOff -Force }
+    Hyper-V\Remove-VM -VM $vm -Force
+  }
+  Get-ChildItem -LiteralPath $work -Force | Remove-Item -Recurse -Force
+}
+
+function do_event($vm, $what) {
+  $extra = Join-Path $work 'extra.vhdx'
+  switch ($what) {
+    'remove-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Remove-VMNetworkAdapter }
+    'add-adapter' { Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' }
+    'disconnect-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Disconnect-VMNetworkAdapter }
+    'connect-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Connect-VMNetworkAdapter -SwitchName 'Default Switch' }
+    'add-disk' {
+      if (-not (Test-Path -LiteralPath $extra)) { [void](Hyper-V\New-VHD -Path $extra -SizeBytes 64MB -Fixed) }
+      Hyper-V\Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 5 -Path $extra
+    }
+    'remove-disk' { Hyper-V\Remove-VMHardDiskDrive -VMName $vm_name -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 5 }
+    'suspend' { Hyper-V\Suspend-VM -VM $vm }
+    'resume' { Hyper-V\Resume-VM -VM $vm }
+    'reset' { Hyper-V\Restart-VM -VM $vm -Force }
+  }
+}
+
+$config = Get-Content -LiteralPath (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
+$inbox = $config.inbox
+if ($CheckOnly) { read_request (Join-Path $inbox 'request.json') | ConvertTo-Json -Depth 4; exit 0 }
+
+$result = [ordered]@{ ok = $false; ended = ''; error = ''; seconds = 0; events = @() }
+$out = $null
+$pipe = $null
+$log = $null
+$began = Get-Date
+try {
+  $request = read_request (Join-Path $inbox 'request.json')
+  $out = Join-Path $out_root $request.id
+  if (Test-Path -LiteralPath $out) { $out = $null; throw 'this id was used before' }
+  Get-ChildItem -LiteralPath $out_root -Directory | Sort-Object LastWriteTime -Descending |
+    Select-Object -Skip 99 | Remove-Item -Recurse -Force
+  [void](New-Item -ItemType Directory -Path $out)
+  remove_ours
+
+  $disk = Join-Path $work 'boot.vhdx'
+  copy_image (Join-Path $inbox $request.image) $disk
+  $vm = Hyper-V\New-VM -Name $vm_name -Generation 2 -MemoryStartupBytes ($request.memory_mb * 1MB) -NoVHD -Path $work
+  # The mark first: whatever fails after it is still ours to delete.
+  Hyper-V\Set-VM -VM $vm -Notes $mark -StaticMemory -ProcessorCount $request.cores -CheckpointType Disabled `
+    -AutomaticStartAction Nothing -AutomaticStopAction TurnOff
+  Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Remove-VMNetworkAdapter
+  if ($request.network) { Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' }
+  Hyper-V\Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -Path $disk
+  Hyper-V\Set-VMFirmware -VM $vm -EnableSecureBoot Off -FirstBootDevice (Hyper-V\Get-VMHardDiskDrive -VM $vm)
+  Hyper-V\Set-VMComPort -VM $vm -Number 1 -Path "\\.\pipe\$vm_name"
+
+  $log = [IO.File]::Open((Join-Path $out 'console.txt'), 'CreateNew', 'Write', 'Read')
+  Hyper-V\Start-VM -VM $vm
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', $vm_name, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+  $pipe.Connect(10000)
+
+  $buffer = New-Object byte[] 4096
+  $text = New-Object Text.StringBuilder
+  $read = $pipe.ReadAsync($buffer, 0, $buffer.Length)
+  $next = 0
+  $written = 0
+  $state_due = 0
+  while (-not $result.ended) {
+    $came = $false
+    # The pipe breaks when the VM turns off, which is an end and no failure.
+    if ($read) { try { $came = $read.Wait(50) } catch { $read = $null } }
+    if ($came) {
+      $count = $read.Result
+      if ($count -eq 0) { $read = $null } else {
+        if ($written -lt $console_bytes_max) { $log.Write($buffer, 0, $count); $log.Flush(); $written += $count }
+        [void]$text.Append([Text.Encoding]::ASCII.GetString($buffer, 0, $count))
+        $so_far = $text.ToString()
+        foreach ($stop in $request.until) { if ($so_far.Contains($stop)) { $result.ended = "console said: $stop" } }
+        if ($text.Length -gt 8192) { [void]$text.Remove(0, $text.Length - 4096) }
+        try { $read = $pipe.ReadAsync($buffer, 0, $buffer.Length) } catch { $read = $null }
+      }
+    } elseif (-not $read) { Start-Sleep -Milliseconds 50 }
+    while ($next -lt $request.events.Count -and $clock.Elapsed.TotalSeconds -ge $request.events[$next].at) {
+      $what = $request.events[$next].do
+      $said = 'done'
+      try { do_event $vm $what } catch { $said = $_.Exception.Message }
+      $result.events += [ordered]@{ do = $what; at = [math]::Round($clock.Elapsed.TotalSeconds, 2); said = $said }
+      ++$next
+    }
+    if ($clock.ElapsedMilliseconds -ge $state_due) {
+      $state_due = $clock.ElapsedMilliseconds + 500
+      if ((Hyper-V\Get-VM -Id $vm.Id).State -eq 'Off') { $result.ended = 'the VM turned off' }
+    }
+    if ($clock.Elapsed.TotalSeconds -ge $request.seconds) { $result.ended = 'time was up' }
+  }
+  $result.seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+  $result.ok = $true
+} catch {
+  $result.error = "$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+} finally {
+  if ($pipe) { $pipe.Dispose() }
+  if ($log) { $log.Dispose() }
+  try { remove_ours } catch { $result.ok = $false; $result.error += " clean-up: $($_.Exception.Message)" }
+  if ($out) {
+    # What Hyper-V itself logged about this VM: a triple fault, a refused boot.
+    foreach ($name in 'Microsoft-Windows-Hyper-V-Worker-Admin', 'Microsoft-Windows-Hyper-V-VMMS-Admin') {
+      Get-WinEvent -FilterHashtable @{ LogName = $name; StartTime = $began } -ErrorAction SilentlyContinue |
+        Where-Object { $_.Message -like "*$vm_name*" } | Sort-Object TimeCreated |
+        ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($_.Message)" } |
+        Add-Content -LiteralPath (Join-Path $out 'hyperv-log.txt') -Encoding UTF8
+    }
+  } else {
+    # No folder of its own: a refused request is reported beside them.
+    $out = $out_root
+  }
+  # Written last and moved into place: its presence says that the run is over.
+  $part = Join-Path $out 'result.part'
+  $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $part -Encoding UTF8
+  Move-Item -LiteralPath $part -Destination (Join-Path $out 'result.json') -Force
+}

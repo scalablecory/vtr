@@ -137,6 +137,9 @@ Components:
 - `lint/`: the source checks (`source_lint.py`, above), their C++ declaration scanner
   (`cxx.py`) and their ratchet (`ratchet.json`); `rewrap.py`, which rewraps comments,
   docstrings and Markdown to the line limit.
+- `hyperv/`: `hv_run.py IMAGE.vhdx`, an image booted on the real Hyper-V of WSL's Windows
+  host, and the elevated runner it needs (`tools/hyperv/README.md`; tests
+  `tools/tests/test_hv_run.py`).
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `mkvhdx.py ESP.img
   DISK.vhdx [--raw DISK.raw]`, the ESP in a GPT disk as a fixed VHDX for Hyper-V (decision
   0204; tests `tools/tests/test_mkvhdx.py`, mutations
