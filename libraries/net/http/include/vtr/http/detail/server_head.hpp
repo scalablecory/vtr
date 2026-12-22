@@ -41,8 +41,6 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   // Wait for the first byte under the idle timeout, the rest of the head under the head
   // timeout.
   read_phase head_phase = phase(t_->now() + cfg_->idle_timeout, stop);
-  if constexpr (sourced) // the first request's wait began with the wait for `in`
-    head_phase.restart(s_->http_source_state().idle_deadline(t_->now() + cfg_->idle_timeout));
   bool waiting = in.size() == 0; // for the first byte, under the idle timeout
   if (waiting) {
     in.clear();
@@ -99,8 +97,6 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
     keep = co_await buffered_request(in, parser.head_size(), head, stop);
   arena_.release(); // the request ended: its arena goes back (unless the handler took it)
   arena_taken_ = false;
-  if constexpr (sourced)
-    s_->http_source_state().end_response();
   co_return keep;
 }
 
@@ -255,14 +251,8 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
       reply answer;
       if constexpr (awaited)
         answer = co_await respond_awaited(in, head_size, head, body, stop);
-      else {
-        if constexpr (sourced) {
-          begin_response();
-          if (co_await wait_response(response::header_room) == detail::storage_wait::ended)
-            co_return false;
-        }
+      else
         answer = respond(in, head_size, head, body, stop);
-      }
       error = answer.error;
       if (!error.status) {
         // One send call site for both pieces (see `failure`).
@@ -302,7 +292,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::s
                                                           const request_head& head,
                                                           const body_read& b,
                                                           io::cancel_token stop) noexcept -> reply {
-  vtr::lease out = response_storage(response::header_room);
+  vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty()) {
     reply r;
     r.error = {503, "no response buffer"};
@@ -331,16 +321,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
                                                                   body_read& b,
                                                                   io::cancel_token stop)
     -> vtr::task<reply> {
-  if constexpr (sourced)
-    begin_response();
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
-  if constexpr (sourced) {
-    if (out.empty()) {
-      if (co_await wait_response(response::header_room) == detail::storage_wait::ended)
-        co_return reply{}; // nothing to send, and the connection closes
-      out = response_storage(response::header_room);
-    }
-  }
   if (out.empty()) {
     reply r;
     r.error = {503, "no response buffer"};
@@ -358,9 +339,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   // without a body is watched (watch_peer reads into `in` meanwhile, so the handler holds
   // no view of it: its head is in the arena); one with a body is not, since a failed read
   // gives `in`, and the body the handler sees there, back to the pool.
-  handler_stop_source handler_stop(stop);
-  if constexpr (sourced)
-    handler_stop.bound(*t_, send_deadline());
+  io::linked_cancel_source handler_stop(stop);
   io::cancel_source quit; // ends the watch when the handler is done
   vtr::task<void> watch;
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
@@ -511,13 +490,6 @@ auto connection<Stream, Timers, Handler, Frames>::finish_reply(
     ++(bad_status ? stats_->invalid_status : stats_->oversized_heads);
     r.error = {500, bad_status ? "invalid response status" : "response head too large"};
     return r;
-  }
-  if constexpr (sourced) {
-    if (s_->http_source_state().expired(t_->now())) {
-      r.first = std::move(out); // for send() to drop, never held: the next one's deadline
-      r.refund = std::move(rs.forwarded_); // would let it out late
-      return r;
-    }
   }
   if (rs.forwarded_ && !no_body && rs.forwarded_.size()) {
     // One send when the head fits in front of the forwarded body (its buffer's room

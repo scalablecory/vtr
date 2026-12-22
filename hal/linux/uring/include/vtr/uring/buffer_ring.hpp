@@ -13,12 +13,12 @@
 // - When a take leaves fewer than `spare` in the kernel's ring, it takes one more from the
 //   pool, so the next receive finds one.
 // - A receive that finds the ring empty anyway (ENOBUFS, a burst) takes one more from the
-//   pool and is submitted again; only when the pool gives none, or every slot holds a
-//   buffer, does its stream wait here (buffer_waiter), to be told when a buffer comes back.
-// - A lease's release puts its buffer back into the kernel's ring, under the same id, while
-//   the ring holds fewer than twice `spare` or a stream waits; otherwise it goes back to the
-//   pool. So an idle ring holds at most twice `spare` buffers, whatever it held at its peak,
-//   and a steady load takes nothing from the pool per receive.
+//   pool and is submitted again; when the pool gives none, or every slot holds a buffer,
+//   its read ends with no_buffer_space at once (decision 0124: nothing waits for a buffer).
+// - A lease's release puts its buffer back into the kernel's ring, under the same id, while the
+//   ring holds fewer than twice `spare`; otherwise it goes back to the pool. So an idle ring holds
+//   at most twice `spare` buffers, whatever it held at its peak, and a steady load takes nothing
+//   from the pool per receive.
 //
 // Single-threaded, as the ring. The ring must outlive the buffer ring, and the buffer ring
 // every lease it handed out and every operation that selects from it: destroy it after
@@ -29,7 +29,6 @@
 
 #include <cstdint>
 #include <vtr/buffer/lease.hpp>
-#include <vtr/core/intrusive.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/uring/ring.hpp>
 
@@ -66,18 +65,12 @@ struct buffer_ring_config {
 struct buffer_ring_stats {
   std::uint64_t taken = 0;     // buffers the kernel filled, handed to readers
   std::uint64_t recycled = 0;  // buffers a reader released, put back into the kernel's ring
-  std::uint64_t waits = 0;     // receives that found the ring empty and the pool dry, and waited
+  std::uint64_t refusals = 0;  // receives that found the ring empty and it could not grow
   std::uint64_t acquired = 0;  // buffers taken from the pool (made, topped up, grown)
   std::uint64_t returned = 0;  // buffers a reader released, given back to the pool
   std::uint64_t published = 0; // buffers put into the kernel's ring (acquired or recycled)
   std::uint32_t out = 0;       // buffers readers hold now
   std::uint32_t ready = 0;     // buffers in the kernel's ring now (no receive took them yet)
-};
-
-// A stream waiting for a buffer (its receive found the ring empty). `retry` runs when a
-// buffer comes back, from the lease's release (so it may not resume a coroutine).
-struct buffer_waiter : list_hook {
-  void (*retry)(buffer_waiter* self) noexcept = nullptr;
 };
 
 // The provided-buffer ring (the header comment).
@@ -109,33 +102,11 @@ public:
   // flags and result), as a lease whose release puts it back into the ring or the pool.
   // Tops the kernel's ring up to spare from the pool.
   vtr::lease take(std::uint16_t id, std::uint32_t size) noexcept;
-  // For the streams: a receive of `waiter` completed with ENOBUFS. `seen` is
-  // stats().published when it was submitted. False when the ring may hold a buffer now (one
-  // was put in since, or the pool gave one here): submit it again. True when it waits: its
-  // retry runs once, when a buffer comes back. Unlink it with stop_waiting.
-  [[nodiscard]] bool wait_for_buffer(buffer_waiter& waiter, std::uint64_t seen) noexcept;
-  // For the streams: `waiter`'s retry runs once, at the next buffer a reader releases (an
-  // event to end an operation from when none other can be had).
-  void wait_for_release(buffer_waiter& waiter) noexcept {
-    if (!waiter.linked())
-      waiters_.push_back(waiter);
-  }
-  static void stop_waiting(buffer_waiter& waiter) noexcept {
-    if (waiter.linked())
-      intrusive_list<buffer_waiter>::erase(waiter);
-  }
-
-  // For selected_buffer_ring only, after construction with spare=0. Sets the
-  // validated requested refill target; exhaustion leaves an empty/partial ring.
-  void configure_selected_spare(std::uint32_t spare) noexcept;
-  // For selected_buffer_ring's queued source publication observer only. Attempts
-  // refill and retries a bounded snapshot, including terminal slot-starved waits.
-  // Retry callbacks submit native events and never resume coroutines inline.
-  void recover_source() noexcept;
-  // For selected_buffer_ring's event source only. Inspect a bounded waiter snapshot
-  // when a native operation slot and SQE are usable. The callback relinks a waiter
-  // that cannot proceed, and returns true only after submitting native work.
-  bool recover_capacity(bool (*retry)(buffer_ring&, buffer_waiter*) noexcept) noexcept;
+  // For the streams: a receive completed with ENOBUFS; `seen` is stats().published when it
+  // was submitted. True when the ring may hold a buffer now (one was put in since, or the
+  // pool gave one here): submit it again. False when it cannot grow (counted in refusals):
+  // the read ends with no_buffer_space.
+  [[nodiscard]] bool refill(std::uint64_t seen) noexcept;
 
 private:
   // One buffer id: its storage as the pool lent it (null while the id holds no buffer).
@@ -173,7 +144,6 @@ private:
   std::uint16_t free_ids_ = no_id; // minted ids holding no buffer, linked by next_free
   std::uint16_t tail_ = 0;         // the next ring index to fill (wraps at entries)
   bool registered_ = false;
-  intrusive_list<buffer_waiter> waiters_; // streams whose receive found the ring empty
   buffer_ring_stats stats_{};
 };
 

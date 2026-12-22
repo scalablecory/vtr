@@ -14,7 +14,6 @@
 //   web::ntp("pool.ntp.org")        <vtr/web/ntp.hpp>            the time from NTP
 //   web::ipv6{}                     <vtr/web/ipv6.hpp>           dual stack: SLAAC, DHCPv6
 //   web::connection_limit{N}        here                         N connections at once
-//   web::buffer_waits{}             <vtr/web/buffer_waits.hpp>   wait when memory is out
 //
 // An application includes an option's header only when it passes the option, and each
 // header brings in its host's part for it (<vtr/web_host/host_*.hpp>, one per host), so an
@@ -158,40 +157,6 @@ template <class Https>
 inline constexpr bool makes_identity = false;
 template <https_option Https>
 inline constexpr bool makes_identity<Https> = Https::self_signed;
-
-// Whether `O` is the option to wait for HTTP buffers (web::buffer_waits<Pages>,
-// <vtr/web_host/buffer_waits_option.hpp>), found by its `waits_for_buffers` flag so a host
-// names no buffer source before an application asks for one.
-template <class O>
-concept buffer_waits_option = requires { requires std::remove_cvref_t<O>::waits_for_buffers; };
-
-namespace detail {
-template <class... Options>
-struct first_buffer_waits {
-  using type = void;
-};
-template <class O, class... Rest>
-struct first_buffer_waits<O, Rest...> {
-  using type = std::conditional_t<buffer_waits_option<O>, std::remove_cvref_t<O>,
-                                  typename first_buffer_waits<Rest...>::type>;
-};
-// `Listener` with the option's sources, or itself for void.
-template <class Waits, class Listener>
-struct carried_listener {
-  using type = typename Waits::buffers_type::template listener_type<Listener>;
-};
-template <class Listener>
-struct carried_listener<void, Listener> {
-  using type = Listener;
-};
-} // namespace detail
-
-// The web::buffer_waits among `Options`, or void when there is none; and the listener
-// type a server is over with it (`Listener` itself for void).
-template <class... Options>
-using buffer_waits_of = typename detail::first_buffer_waits<Options...>::type;
-template <class Waits, class Listener>
-using carried_listener = typename detail::carried_listener<Waits, Listener>::type;
 
 // The options' needs, summed.
 template <class... Options>

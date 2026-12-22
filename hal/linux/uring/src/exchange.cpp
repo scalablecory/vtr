@@ -62,7 +62,7 @@ bool kick(exchange_state& st) noexcept {
 
 void maybe_free(exchange_state* st) noexcept {
   if (st->handle_gone && st->in_event == 0 && st->recv_slot == nullptr &&
-      st->send_slot == nullptr && st->kick_slot == nullptr && !st->linked()) {
+      st->send_slot == nullptr && st->kick_slot == nullptr) {
     VTR_ASSERT(st->reader == nullptr && st->writes.empty());
     delete st;
   }
@@ -86,7 +86,7 @@ std::coroutine_handle<> serve_reader(exchange_state& st) noexcept {
   } else if (st.eof) {
     waiter = op->deliver({});
   } else {
-    if (st.recv_slot != nullptr || st.linked() || post_recv(st))
+    if (st.recv_slot != nullptr || post_recv(st))
       return {};
     waiter = op->end(io::error::no_buffer_space);
   }
@@ -199,11 +199,15 @@ void on_recv(void* ctx, std::int64_t res) noexcept {
     if (res == 0) {
       st.eof = true;
     } else if (res == -ENOBUFS) {
-      if (!st.closed && st.reader != nullptr && !st.read_canceled) {
-        if (st.bufs->wait_for_buffer(st, st.published_seen)) {
-          ++st.stats.buffer_waits;
-          return;
-        }
+      // The ring was empty: submitted again when it may hold a buffer now, else the read
+      // ends with no_buffer_space at once (decision 0124), and the next read tries again.
+      if (!st.closed && st.reader != nullptr && !st.read_canceled &&
+          !st.bufs->refill(st.published_seen)) {
+        ++st.stats.no_buffer;
+        io::lease_read* op = std::exchange(st.reader, nullptr);
+        if (const std::coroutine_handle<> h = op->end(io::error::no_buffer_space))
+          h.resume();
+        return;
       }
     } else if (res < 0 && res != -ECANCELED) {
       st.read_failure = from_errno(static_cast<int>(-res));
@@ -228,24 +232,9 @@ void on_kick(void* ctx, std::int64_t) noexcept {
   });
 }
 
-// buffer_waiter::retry: a buffer came back to the ring (from a lease's release: nothing
-// may be resumed here).
-void retry_recv(buffer_waiter* w) noexcept {
-  auto& st = static_cast<exchange_state&>(*w);
-  if (st.reader != nullptr && !st.read_canceled && !st.closed && post_recv(st))
-    return;
-  if (!kick(st)) // try again at the next buffer
-    st.bufs->wait_for_release(st);
-}
-
-// Has what waits on `st` end from an event: a kick, or, with no slot free for one, the
-// next buffer that comes back to the ring (retry_recv kicks then).
-void end_from_event(exchange_state& st) noexcept {
-  if (kick(st))
-    buffer_ring::stop_waiting(st);
-  else
-    st.bufs->wait_for_release(st);
-}
+// Has what waits on `st` end from an event: a kick. Without a slot for one it ends at the
+// stream's next completion, as every pending operation has its own in flight.
+void end_from_event(exchange_state& st) noexcept { (void)kick(st); }
 
 } // namespace
 
@@ -265,7 +254,6 @@ exchange_state* open_exchange(buffer_ring& buffers) {
   auto* st = new exchange_state;
   st->owner = &buffers.owner();
   st->bufs = &buffers;
-  st->retry = &retry_recv;
   return st;
 }
 
@@ -284,8 +272,6 @@ void close_exchange(exchange_state* st, bool reset) noexcept {
                      (!st->writes.empty() && st->send_slot == nullptr);
   if (waits)
     end_from_event(*st);
-  else
-    buffer_ring::stop_waiting(*st);
 }
 
 void release_exchange(exchange_state* st) noexcept {
@@ -380,22 +366,3 @@ tcp_exchange_stream::tcp_exchange_stream(tcp_stream&& from, buffer_ring& buffers
 }
 
 } // namespace vtr::uring
-
-namespace vtr::uring::detail {
-
-bool retry_selected_capacity(buffer_ring& buffers, buffer_waiter* waiter) noexcept {
-  if (waiter->retry != &retry_recv) {
-    buffers.wait_for_release(*waiter);
-    return false; // native() also permits waiters owned by other stream engines
-  }
-  auto& st = static_cast<exchange_state&>(*waiter);
-  if (st.reader != nullptr && !st.read_canceled && !st.closed && st.bufs->stats().ready == 0) {
-    st.bufs->wait_for_release(st);
-    return false; // unrelated native completions cannot recover an empty source
-  }
-  const auto submitted = st.owner->stats().sqes;
-  retry_recv(waiter);
-  return st.owner->stats().sqes != submitted;
-}
-
-} // namespace vtr::uring::detail

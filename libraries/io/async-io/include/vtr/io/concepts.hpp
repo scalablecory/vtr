@@ -18,8 +18,9 @@
 // kinds are vtr/core/failure.hpp's). Each concept's comment below lists its operations'
 // values and throws. Common to every operation:
 // - `canceled` is a value (4.5): the awaiter must see it to reclaim the buffer.
-// - `no_buffer_space` is a value (4.4): a slot, ring or queue was full; the caller waits
-//   (io::pause_until) and retries.
+// - `no_buffer_space` is a value (4.4, as decision 0124 amends it): out of memory for
+//   this operation; the caller answers it at once (a refusal, a 503, a dropped datagram)
+//   and never waits for a buffer to come back.
 // - A failure is thrown from the awaiter's await_resume, after the operation's lease went
 //   back to its pool; error.hpp's raise_failure gives each code its kind, and
 //   completion.hpp's raise_failures is the step.

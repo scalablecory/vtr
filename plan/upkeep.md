@@ -120,8 +120,9 @@ From the selected exchange-source self-review (2026-12-21):
 
 From the selected source-wait self-review (2026-12-21):
 
-- [ ] Keep the checked fixed-storage setup/release in
-  `libraries/core/pools/include/vtr/pools/notifying_buffer_pool.hpp`
+- [x] Superseded: phase 11b's L1 (decision 0124) removed `notifying_buffer_pool` and
+  its header, so no pairing remains. The item was: keep the checked fixed-storage
+  setup/release in notifying_buffer_pool.hpp
   (`notifying_buffer_pool` constructor and `released`) paired with
   `libraries/core/pools/include/vtr/pools/buffer_pool.hpp`
   (`buffer_pool` caller-storage constructor and `release_thunk`). Extract shared

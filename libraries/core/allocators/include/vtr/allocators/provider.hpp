@@ -22,8 +22,8 @@ enum class alloc_error : std::uint8_t {
 };
 
 // A backing-memory provider. Errors (decision 0096 item 4): nothing throws. allocate()
-// returns alloc_error: out_of_memory is exhaustion, a value (4.4: the caller waits or sheds
-// load); bad_size and bad_alignment, the caller's arguments refused, are values too.
+// returns alloc_error: out_of_memory is exhaustion, a value (4.4: the caller answers it at
+// once, decision 0124); bad_size and bad_alignment, the caller's arguments refused, are values too.
 // deallocate() has no failure and is noexcept, which this concept requires (item 15:
 // memory goes back from destructors and during unwinding); giving back memory the provider
 // did not hand out is a contract violation and panics.

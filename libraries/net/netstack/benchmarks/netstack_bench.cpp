@@ -99,7 +99,8 @@ struct fixture {
     feed(arp);
     listener.emplace(st->tcp_listen(80));
     accepted.reserve(n);
-    make_detached(accept_all(*listener, accepted, stop.token())).resume();
+    const bool started = start_detached(accept_all(*listener, accepted, stop.token()));
+    VTR_ASSERT(started);
     for (unsigned i = 0; i < n; ++i) {
       tcp::segment syn;
       syn.source_port = static_cast<std::uint16_t>(40000 + i);

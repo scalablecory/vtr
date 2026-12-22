@@ -60,6 +60,17 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Observer, 
 vtr::task<void>
 responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token stop) {
   time::instant next = timers_->now();
+  // The one receive buffer, held for the whole run and reused after each message (handle()
+  // only reads it), so the receive loop never takes from the pool and never finds it dry
+  // (decision 0124). None to be had at start: out of memory, run() returns at once
+  // (counted in no_buffer).
+  vtr::lease rx = label_[0] != '\0' ? pool_->try_acquire() : vtr::lease{};
+  if (rx.empty()) {
+    if (label_[0] != '\0')
+      ++stats_.no_buffer;
+    co_return;
+  }
+  const std::uint32_t rx_headroom = rx.headroom();
   // One block for every received message's handle() frame (decision 0040).
   handle_frames frames(frames_.get());
   if constexpr (with_services)
@@ -116,14 +127,11 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     std::optional<typename Timers::deadline> dl;
     if (until != time::instant::max())
       dl.emplace(*timers_, src.source(), until);
-    vtr::lease l = pool_->try_acquire();
-    if (l.empty()) {
-      co_await io::pause_until(*timers_, std::min(until, now + time::seconds(1)), stop);
-      continue;
-    }
+    rx.clear(rx_headroom);
     wake_ = &src.source();
-    auto c = co_await sock_->receive_from(std::move(l), src.token());
+    auto c = co_await sock_->receive_from(std::move(rx), src.token());
     wake_ = nullptr;
+    rx = std::move(c.buffer);
     if (!c.status) {
       // The deadline or stop cancels the receive; any other failure is not a timeout and
       // waits out the same time, so a broken socket cannot spin the loop.
@@ -131,12 +139,23 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
         ++stats_.receive_errors;
         co_await io::pause_until(*timers_, until, stop);
       }
+      // A failure the socket threw gave the lease back to the pool as it unwound
+      // (completion.hpp): the next receive takes one again, and with none the run ends
+      // as it does at start.
+      if (rx.empty() && !stop.requested()) {
+        rx = pool_->try_acquire();
+        if (rx.empty()) {
+          ++stats_.no_buffer;
+          break;
+        }
+      }
       continue;
     }
+    VTR_ASSERT(!rx.empty()); // a completed receive gives its lease back (completion.hpp)
     ++stats_.received;
     if (from_self(c.status->source))
       continue; // our own multicast looped back (a local querier uses another port)
-    switch (co_await handle(std::allocator_arg, frames, c.buffer.bytes(), c.status->source,
+    switch (co_await handle(std::allocator_arg, frames, rx.bytes(), c.status->source,
                             c.status->destination)) {
     case verdict::none:
       break;
@@ -179,6 +198,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
       break;
     }
   }
+  rx.reset(); // back to the pool before the goodbyes take theirs
   if (announced_)
     co_await goodbye(records_of(announced_set_), announced_services_);
   if constexpr (with_services)

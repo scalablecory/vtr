@@ -33,7 +33,7 @@
 // buffers per stream: the stream window advertised is at most that many input buffers'
 // worth, the connection window is given back as DATA arrives and the stream's only as the
 // handler reads, so a slow reader holds its own sender back and no other stream. DATA that
-// does not fit (the pool dry, or a peer over our window before acknowledging our
+// does not fit the stream's body_buffers (a peer over our window before acknowledging our
 // SETTINGS) is parked in the input buffer, nothing more read, until it fits, or
 // read_timeout passes and its stream is reset (CANCEL; parked, parked_resets).
 // The others are called with the head rebuilt as an http::request_head (pseudo fields as
@@ -79,10 +79,10 @@
 // A conn_pool buffer needs connection::min_full_input octets for input and
 // response_room + 64 for output, not a whole frame: a frame longer than the input buffer
 // is taken in pieces (connection.hpp, "Input"), and frames are written to fit the output
-// buffer. A pool that runs dry is back-pressure: the connection waits for a buffer (every
-// accept_backoff, counted in buffer_waits): for its first two up to idle_timeout, for its
-// output again or a body's up to read_timeout. Then it closes (no_buffer), or refuses the
-// stream (refused_no_buffer, REFUSED_STREAM: retryable).
+// buffer. A pool that runs dry is out of memory, answered at once (decision 0124): with no
+// buffer for its input or output the connection closes (no_buffer); a request with no
+// buffer for its body is refused (refused_no_buffer, REFUSED_STREAM: retryable), and a
+// pulled body that finds none fails (503 before the response's head, else RST_STREAM).
 #pragma once
 
 #include <algorithm>
@@ -99,6 +99,7 @@
 #include <vtr/allocators/pool.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>
@@ -143,8 +144,7 @@ struct server_config {
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, responses = 0,
                 no_buffer = 0, // connections closed for want of their input or output buffer
-      buffer_waits = 0,        // pauses of a connection waiting for a conn_pool buffer
-      refused_no_buffer = 0,   // streams refused: max_request_buffers, or no body buffer in time
+      refused_no_buffer = 0,   // streams refused or failed: max_request_buffers, or no body buffer
       buffers_peak = 0,        // the most conn_pool buffers one connection held at once
       too_large = 0,           // answered 431: fields over the limits
       arena_refusals = 0,      // answered 503: the request arena's memory refused
@@ -158,13 +158,15 @@ struct server_stats {
   std::uint64_t handler_failures = 0;
   // Awaited handlers not started for want of their task's frame: answered 503.
   std::uint64_t no_frame = 0;
+  // Connections serve() accepted whose task's frame, or a frame the task needed, was
+  // refused (out of memory, decision 0124): closed, counted.
+  std::uint64_t frame_refusals = 0;
   // Streams refused (REFUSED_STREAM) because every slot held a stream, some of them reset
   // while their awaited handlers were still running.
   std::uint64_t refused_no_slot = 0;
   // Pulled bodies (streaming and pulling handlers): DATA that did not fit its stream's
-  // buffers (no conn_pool buffer, or a peer over the window before it acknowledged our
-  // SETTINGS) parked, and the streams reset (CANCEL) when it still did not fit after
-  // read_timeout.
+  // body_buffers (a peer over the window before it acknowledged our SETTINGS) parked, and
+  // the streams reset (CANCEL) when it still did not fit after read_timeout.
   std::uint64_t parked = 0, parked_resets = 0;
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
@@ -454,7 +456,7 @@ private:
 
   // The pulled kinds (detail/server_stream.hpp). A pulled body's DATA, stored for its
   // reader (the connection window reopened at once, the stream's as the reader takes it);
-  // what does not fit (no buffer from conn_pool, or body_buffers held) is parked.
+  // what does not fit body_buffers is parked; with no buffer from conn_pool the body fails.
   bool store_data(std::uint32_t id, std::span<const std::byte> data, bool end) noexcept;
   // The stream's body failed (`error`, answered by `status` if nonzero): no more is stored,
   // and the reader is woken to see it.
@@ -518,15 +520,8 @@ private:
   static bool needs_room(const event& ev) noexcept;
   // Counts the conn_pool buffers held now into stats.buffers_peak (after each acquire).
   void note_buffers() noexcept;
-  // The output buffer again after a read, waiting for one while the pool is dry (the
-  // header comment, "Memory"); false (counted in no_buffer) after read_timeout or `stop`.
-  vtr::task<bool> take_output(io::cancel_token stop);
-  // body_wanted_'s buffer, waiting while the pool is dry; past read_timeout or on `stop`
-  // its stream is refused (REFUSED_STREAM). False only when flushing the output failed.
-  vtr::task<bool> take_body_buffer(io::cancel_token stop);
-  // A wait for a buffer: counts it in buffer_waits and returns when to try again, after
-  // accept_backoff but not past `give_up`.
-  time::instant next_try(time::instant give_up) noexcept;
+  // The output buffer again after a read; false (counted in no_buffer) when the pool is dry.
+  bool take_output() noexcept;
   vtr::task<bool> flush();
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway);
@@ -541,8 +536,7 @@ private:
   config pcfg_;
   Storage storage_{};
   connection* c_ = nullptr;
-  vtr::lease in_, out_;           // out_ is empty while a read waits
-  std::uint32_t body_wanted_ = 0; // a request whose body found conn_pool dry (on_request)
+  vtr::lease in_, out_; // out_ is empty while a read waits
   slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.
@@ -583,11 +577,11 @@ struct own_memory {};
 // serve(), every connection's request arenas over `*memory` (alloc::arena_memory*), or over
 // its own (own_memory).
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner, class Memory>
+          http::spawner Spawner, class Memory, class Frames>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           Memory memory);
+                           Memory memory, Frames& frames);
 } // namespace detail
 
 // Serves one accepted stream to completion, each request's arena over `memory` (which must
@@ -606,7 +600,8 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                                  server_stats& stats, io::cancel_token stop);
 
 // Accept loop (as http::serve): at most `max_connections` at once, a further one closed at
-// once (counted); a failed accept is retried, backed off or ends the loop, never spun. Each
+// once (counted); one whose task's frame is refused, closed at once (frame_refusals); a
+// failed accept is retried, backed off or ends the loop, never spun. Each
 // request's arena draws from `memory`, which must outlive every connection, or from an
 // arena_memory of its connection's own (pages from the default pool) when not given.
 template <class Storage = connection_storage<>, io::stream_listener Listener,
@@ -620,6 +615,15 @@ template <class Storage = connection_storage<>, io::stream_listener Listener,
 vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop);
+// serve() with each connection's task frame from `frames` (coro/frame.hpp; a stateful one
+// outlives every connection), over an arena_memory of the connection's own.
+template <class Storage = connection_storage<>, io::stream_listener Listener,
+          io::timer_service Timers, class Handler, http::spawner Spawner,
+          vtr::frame_allocator_source Frames>
+vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
+                      buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
+                      server_stats& stats, unsigned max_connections, io::cancel_token stop,
+                      Frames& frames);
 
 } // namespace vtr::http2
 

@@ -379,8 +379,8 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "  handler_stop_source handler_stop(stop);",
-  "to": "  handler_stop_source handler_stop({});",
+  "from": "  io::linked_cancel_source handler_stop(stop);",
+  "to": "  io::linked_cancel_source handler_stop({});",
   "test": "web_serve_test",
   "filter": "a server stop reaches",
   "why": "the awaited kind's request carries no server stop (the peer's drop only)"

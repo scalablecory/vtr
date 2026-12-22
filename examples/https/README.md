@@ -72,8 +72,8 @@ pool, as the web hosts' servers do (`platforms/web-host`). `https.cpp` sizes the
 connection pool from its slot count, so every slot that takes a connection has its
 buffer, plus spare buffers in the HTTP/2 build: an HTTP/2 connection takes one for input,
 one for output while it writes, and one per request body it holds (at most http2's
-`max_request_buffers`); when none is free, its connection or stream waits for one
-(back-pressure). Its response pool has two buffers per slot for HTTP/1.1, and as many as
+`max_request_buffers`); when none is free, its connection closes or its stream is
+refused at once (decision 0124). Its response pool has two buffers per slot for HTTP/1.1, and as many as
 one HTTP/2 connection's streams in the HTTP/2 build. An uploading connection that holds
 all the bodies it may still leaves a new one its buffers (`https_h2_sim` "a connection
 holding request bodies leaves a new connection its buffers"). The mutations that prove

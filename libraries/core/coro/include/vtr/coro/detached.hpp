@@ -70,6 +70,12 @@ struct detached_starter {
     detached_starter get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
     }
+    // The starter's frame never throws: a refusal is an empty starter, which make_detached
+    // turns into a spawn that says no (decision 0124: out of memory fails the spawn).
+    VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n) noexcept {
+      return frame_try_allocate(n, alloc::default_pool{});
+    }
+    static detached_starter get_return_object_on_allocation_failure() noexcept { return {}; }
     std::suspend_always initial_suspend() noexcept { return {}; }
     std::suspend_never final_suspend() noexcept { return {}; }
     void return_void() noexcept {}
@@ -117,19 +123,27 @@ inline detached_starter run_detached(detached_hook* hook, const char* name) {
 // Returns the starter's handle without running it; resume it (or post it to an executor)
 // to start the task. The starter frees itself when the task completes. `name` (a string
 // that outlives the task, or null) names the task in the panic for an exception nothing
-// takes (the header comment).
+// takes (the header comment). A null handle when the starter's frame was refused (out of
+// memory): `t` is destroyed unstarted, and nothing calls `hook`.
 inline std::coroutine_handle<> make_detached(task<void> t, detached_hook* hook = nullptr,
                                              const char* name = nullptr) noexcept {
   VTR_ASSERT(t.valid() && !t.done());
   const auto starter = detail::run_detached(hook, name).h;
+  if (!starter) [[unlikely]]
+    return {};
   starter.promise().task_frame = t.release();
   return starter;
 }
 
-// Starts the task now; it runs until its first suspension.
-inline void start_detached(task<void> t, detached_hook* hook = nullptr,
+// Starts the task now; it runs until its first suspension. False when its starter's frame
+// was refused: the task is destroyed unstarted (make_detached).
+inline bool start_detached(task<void> t, detached_hook* hook = nullptr,
                            const char* name = nullptr) noexcept {
-  make_detached(std::move(t), hook, name).resume();
+  const std::coroutine_handle<> h = make_detached(std::move(t), hook, name);
+  if (!h) [[unlikely]]
+    return false;
+  h.resume();
+  return true;
 }
 
 } // namespace vtr

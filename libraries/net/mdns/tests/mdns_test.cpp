@@ -2,8 +2,8 @@
 //
 // Sections, in order (each opens with a "// --- " banner): probing, announcing and
 // answering; conflicts, goodbyes and truncated queries; resource failures and link return;
-// the DNS codec; RFC 6762 rows; claims around probing. `tools/check.py list "mdns: <words>"`
-// finds a case by name.
+// RFC 6762 rows; claims around probing. The DNS codec's cases are in mdns_codec_test.cpp,
+// built into the same binary. `tools/check.py list "mdns: <words>"` finds a case by name.
 #include <vtr/net/testing/sim_network.hpp>
 
 #include <cstring>
@@ -929,36 +929,62 @@ TEST_CASE("mdns: a failing socket is waited out, not spun on") {
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
-TEST_CASE("mdns: with its buffer pool empty the responder waits, then serves once it refills") {
-  // Every lease taken before the responder starts: it can neither receive nor send. It
-  // must wait (at most a wakeup a second), not spin; in a forked child bounded by an alarm.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    ::alarm(20);
-    sim_network n(1);
-    auto& st = n.add_host(2).net;
-    responder_host rh(n, st, "vtr");
-    std::vector<vtr::lease> held;
-    for (auto l = rh.pool.try_acquire(); !l.empty(); l = rh.pool.try_acquire())
-      held.push_back(std::move(l));
-    io::cancel_source stop;
-    n.ex.spawn(run_responder(*rh.r, stop.token()));
-    const auto resumed = n.ex.stats().resumed;
-    (void)n.run_until([&] { return n.ex.now() >= instant{seconds(10).ns}; });
-    const auto wakeups = n.ex.stats().resumed - resumed;
-    const bool waited = wakeups <= 40 && rh.r->current() != mdns::state::serving;
-    held.clear();
-    const bool served =
-        n.run_until([&] { return rh.r->current() == mdns::state::serving; }, seconds(10));
-    stop.request_cancel();
-    (void)n.run_until([&] { return n.ex.stats().live_tasks == 0; }, seconds(5));
-    vtr::testing::exit_child(waited && served ? 0 : 1);
+TEST_CASE("mdns: with no buffer for its receive at start the responder does not start, "
+          "counted, and holds nothing") {
+  sim_network n(1);
+  auto& st = n.add_host(2).net;
+  responder_host rh(n, st, "vtr");
+  std::vector<vtr::lease> held;
+  for (auto l = rh.pool.try_acquire(); !l.empty(); l = rh.pool.try_acquire()) {
+    REQUIRE(held.size() < 16); // the pool's size: it does not grow
+    held.push_back(std::move(l));
   }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!WIFSIGNALED(status)); // SIGALRM: the responder spun
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  io::cancel_source stop;
+  const auto live = n.ex.stats().live_tasks;
+  n.ex.spawn(run_responder(*rh.r, stop.token()));
+  (void)n.run_until([] { return false; }, milliseconds(10));
+  CHECK_EQ(n.ex.stats().live_tasks, live); // returned at once: no task left, nothing waits
+  CHECK_EQ(rh.r->stats().no_buffer, 1u);
+  CHECK(rh.r->current() != mdns::state::serving);
+  CHECK_EQ(rh.r->stats().probes, 0u);
+  held.clear();
+  CHECK_EQ(rh.pool.available(), 16u);
+}
+
+namespace {
+// A serving responder whose pool is then emptied: its receive keeps its own buffer, so a
+// query is still received (its answer, with no buffer to send in, is not sent); once
+// memory is back the next query is answered.
+task<void> dry_pool(net3& t, bool* ok, std::uint64_t* received_dry) {
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
+  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
+  auto legacy = net::legacy::udp_bind(t.n.hosts[1]->net, 0);
+  co_await t.n.ex.sleep_for(seconds(6));
+  const bool serving = a.r->current() == mdns::state::serving;
+  std::vector<vtr::lease> held;
+  for (auto l = a.pool.try_acquire(); !l.empty() && held.size() < 16; l = a.pool.try_acquire())
+    held.push_back(std::move(l));
+  const io::ipv4_endpoint g{mdns::group, mdns::port};
+  const auto before = a.r->stats().received;
+  answer dry, back;
+  co_await query(t.n, *legacy, "vtr.local", g, 1, dns::class_in, &dry);
+  *received_dry = a.r->stats().received - before;
+  held.clear();
+  co_await query(t.n, *legacy, "vtr.local", g, 2, dns::class_in, &back);
+  *ok = serving && !dry.got && back.got && back.id == 2;
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(10));
+}
+} // namespace
+
+TEST_CASE("mdns: with the pool dry a serving responder still receives on its own buffer, "
+          "and answers once memory is back") {
+  net3 t;
+  bool ok = false;
+  std::uint64_t received_dry = 0;
+  REQUIRE(t.n.run(dry_pool(t, &ok, &received_dry), seconds(30)));
+  CHECK(ok);
+  CHECK_EQ(received_dry, 1u);
 }
 
 TEST_CASE("mdns: link return probes and announces the name again") {
@@ -968,162 +994,7 @@ TEST_CASE("mdns: link return probes and announces the name again") {
   CHECK(ok);
 }
 
-// --- the DNS codec (RFC 1035) ------------------------------------------------------------
-
-TEST_CASE("mdns: DNS codec handles compression and rejects pointer loops") {
-  // "a.local" at 12, then a name "x" + pointer to 12.
-  std::byte msg[64]{};
-  dns::writer w(msg);
-  w.write_header({0, 0, 2, 0, 0, 0});
-  dns::name a;
-  a.assign("a.local");
-  w.write_question(a, 1, 1);
-  const std::uint8_t tail[] = {1, 'x', 0xc0, 12, 0, 1, 0, 1};
-  w.bytes(std::as_bytes(std::span(tail)));
-  dns::reader r(std::span(msg, w.size()));
-  r.read_header();
-  dns::reader::question q1, q2;
-  REQUIRE(r.read_question(q1));
-  REQUIRE(r.read_question(q2));
-  dns::name want;
-  want.assign("x.a.local");
-  CHECK(equal(q2.qname, want));
-  // Self-referencing pointer.
-  std::byte bad[20]{};
-  store_be16(bad + 4, 1);
-  bad[12] = std::byte{0xc0};
-  bad[13] = std::byte{12};
-  dns::reader rb(bad);
-  rb.read_header();
-  dns::reader::question q3;
-  CHECK(!rb.read_question(q3));
-}
-
-namespace {
-// A dotted name of `labels` labels of `len` octets each, then "x" to land on a length.
-std::string dotted(int labels, std::size_t len, std::size_t last) {
-  std::string s;
-  for (int i = 0; i < labels; ++i)
-    s += std::string(len, 'a') + ".";
-  return s + std::string(last, 'x');
-}
-// A question message whose name is `n` in wire form (no compression).
-std::size_t question_with(std::span<std::byte> msg, std::span<const std::uint8_t> n) {
-  dns::writer w(msg);
-  w.write_header({0, 0, 1, 0, 0, 0});
-  w.bytes(std::as_bytes(n));
-  w.u16(1);
-  w.u16(1);
-  return w.size();
-}
-} // namespace
-
-TEST_CASE("mdns: DNS labels over 63 octets are refused, when read and when assigned (RFC 1035)") {
-  dns::name n;
-  CHECK(n.assign(dotted(0, 0, 63).c_str()));
-  CHECK(!n.assign(dotted(0, 0, 64).c_str()));
-  std::byte msg[128]{};
-  for (std::uint8_t len : {std::uint8_t{63}, std::uint8_t{64}, std::uint8_t{0x80}}) {
-    std::vector<std::uint8_t> wire(1 + 63 + 1, 'a');
-    wire[0] = len; // 64 is label type 01, 0x80 type 10: both reserved
-    wire.back() = 0;
-    if (len != 63)
-      wire.resize(1 + 64 + 1, 'a'), wire.back() = 0;
-    dns::reader r(std::span(msg, question_with(msg, wire)));
-    r.read_header();
-    dns::reader::question q;
-    CHECK_EQ(r.read_question(q), len == 63);
-  }
-}
-
-TEST_CASE("mdns: DNS names over 255 octets are refused, when read and when assigned (RFC 1035)") {
-  // Four 62-octet labels take 252 octets; a last label of 1 makes 255 with the root, 2 makes 256.
-  dns::name n;
-  REQUIRE(n.assign(dotted(4, 62, 1).c_str()));
-  CHECK_EQ(n.size, 255u);
-  CHECK(!n.assign(dotted(4, 62, 2).c_str()));
-  std::byte msg[300]{};
-  for (std::size_t last : {std::size_t{1}, std::size_t{2}}) {
-    std::vector<std::uint8_t> wire;
-    for (int i = 0; i < 4; ++i) {
-      wire.push_back(62);
-      wire.insert(wire.end(), 62, 'a');
-    }
-    wire.push_back(static_cast<std::uint8_t>(last));
-    wire.insert(wire.end(), last, 'x');
-    wire.push_back(0);
-    dns::reader r(std::span(msg, question_with(msg, wire)));
-    r.read_header();
-    dns::reader::question q;
-    CHECK_EQ(r.read_question(q), last == 1);
-  }
-}
-
-TEST_CASE(
-    "mdns: a DNS header round-trips its ID, every flag bit and four counts (RFC 1035 4.1.1)") {
-  std::byte msg[12]{};
-  dns::writer w(msg);
-  const dns::header h{0xbeef, 0xffff, 1, 2, 3, 4}; // QR, OPCODE 15, AA, TC, RD, RA, Z, RCODE 15
-  w.write_header(h);
-  REQUIRE(w.ok());
-  dns::reader r(msg);
-  auto g = r.read_header();
-  REQUIRE(g.has_value());
-  CHECK_EQ(g->id, 0xbeef);
-  CHECK_EQ(g->flags, 0xffff);
-  CHECK(g->is_response());
-  CHECK_EQ(g->opcode(), 15u);
-  CHECK_EQ(g->qdcount, 1u);
-  CHECK_EQ(g->ancount, 2u);
-  CHECK_EQ(g->nscount, 3u);
-  CHECK_EQ(g->arcount, 4u);
-  dns::reader shortr(std::span(msg, 11));
-  CHECK(!shortr.read_header().has_value());
-}
-
-TEST_CASE("mdns: a DNS question round-trips its name, type and class (RFC 1035 4.1.2)") {
-  std::byte msg[64]{};
-  dns::writer w(msg);
-  w.write_header({0, 0, 1, 0, 0, 0});
-  dns::name a;
-  REQUIRE(a.assign("vtr.local"));
-  w.write_question(a, 28, 0x8001);
-  dns::reader r(std::span(msg, w.size()));
-  r.read_header();
-  dns::reader::question q;
-  REQUIRE(r.read_question(q));
-  CHECK(equal(q.qname, a));
-  CHECK_EQ(q.type, 28u);
-  CHECK_EQ(q.qclass, 0x8001u);
-  dns::reader cut(std::span(msg, w.size() - 1)); // QCLASS cut short
-  cut.read_header();
-  CHECK(!cut.read_question(q));
-}
-
-TEST_CASE(
-    "mdns: a DNS record round-trips; RDATA past the message fails the read (RFC 1035 4.1.3)") {
-  std::byte msg[64]{};
-  dns::writer w(msg);
-  w.write_header({0, 0x8400, 0, 1, 0, 0});
-  dns::name a;
-  REQUIRE(a.assign("vtr.local"));
-  const std::uint8_t ip[4] = {10, 0, 0, 2};
-  w.write_record(a, 1, 0x8001, 120, std::as_bytes(std::span(ip)));
-  dns::reader r(std::span(msg, w.size()));
-  r.read_header();
-  dns::reader::record rec;
-  REQUIRE(r.read_record(rec));
-  CHECK(equal(rec.rname, a));
-  CHECK_EQ(rec.type, 1u);
-  CHECK_EQ(rec.rclass, 0x8001u);
-  CHECK_EQ(rec.ttl, 120u);
-  REQUIRE(rec.rdata.size() == 4u);
-  CHECK(std::memcmp(rec.rdata.data(), ip, 4) == 0);
-  dns::reader cut(std::span(msg, w.size() - 1)); // RDLENGTH 4, three octets left
-  cut.read_header();
-  CHECK(!cut.read_record(rec));
-  CHECK(!cut.ok());
-}
+// The DNS codec's cases (RFC 1035) are in mdns_codec_test.cpp, this binary's second source.
 
 // The generator seed has no default: forgetting it does not compile.
 static_assert(!std::is_default_constructible_v<vtr::mdns::config>);

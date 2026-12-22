@@ -77,7 +77,7 @@ added to their `run` call for the measurement alone:
   linux-asan.
   Two minutes with the request pool empty: 96 timeouts, `no_buffer` unchanged; with the
   response pool empty, 32 and unchanged. The ordinary twin refuses 1,141 in the first case.
-- `examples/hello-web/tests/waits_mutations.json`: 10 of 10 killed.
+- examples/hello-web/tests/waits_mutations.json (removed by 11b's L1): 10 of 10 killed.
 
 A response's wait that runs out is tested in the twins alone: waiting is FIFO and a client
 holds a response buffer for 30 s at most, so real clients cannot starve one for the 60 s

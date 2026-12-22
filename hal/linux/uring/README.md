@@ -59,9 +59,6 @@ selects it (the M1 TAP image keeps `tap_device`).
   refilled as readers release them, and its config and counts.
 - `include/vtr/uring/exchange.hpp`: `tcp_exchange_stream`, a TCP socket under the
   `io::stream` contract, and its operation policies.
-- `include/vtr/uring/selected_exchange.hpp`: `selected_buffer_ring<Source>` and
-  `source_tcp_exchange_stream<Source>`, retaining the actual receive source capability
-  and observing queued source release/recovery without polling (decision 0121).
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -79,7 +76,7 @@ selects it (the M1 TAP image keeps `tap_device`).
 - `src/doorbell.cpp`: opening and ringing the doorbell.
 - `src/buffer_ring.cpp`: registering the buffer ring, taking buffers from the pool and
   giving the surplus back, handing a filled buffer out as a lease, putting it back on
-  release, and the streams waiting for one.
+  release, and refilling the ring after a receive found it empty.
 - `src/exchange.cpp`: the exchange stream's state, its receive, send and NOP
   completions, close and abort.
 - `src/exchange_state.hpp`: private exchange state, bounded SEND length and terminal
@@ -171,17 +168,18 @@ with the same guarantees; a dual-stack `listen` or `bind` to the unspecified add
 throws `state_conflict` (`address_in_use`) when the port is taken in IPv4 alone.
 
 `tcp_exchange_stream` throws and keeps as values what `vtr/io/stream.hpp` says: reads and
-writes throw `connection_failure` (`connection_reset` from the peer's reset or a send to
-a peer gone; `connection_aborted` for a write behind one cut partway), `state_conflict`
+writes throw `connection_failure` (`connection_reset` from the peer's reset or a send to a
+peer gone; `connection_aborted` for a write behind one cut partway), `state_conflict`
 (`closed`) for an operation pending at `close()` or issued after it, or a write after the
 shutdown write, and `io_failure` for another errno; `canceled`, `no_buffer_space` (no slot
-or SQE: nothing sent) and the end of the stream (an empty lease) stay values. A read
-waits for a buffer rather than failing. A write that threw may have sent part of its
-bytes. Making one throws `std::bad_alloc` (the `tcp_stream` keeps its socket) or
-`state_conflict` (`closed`) for a closed `tcp_stream`. `buffer_ring`'s constructor throws
-`invalid_argument` (a bad config, `unsupported` on a kernel without buffer rings),
-`out_of_space` (the pool cannot give `spare` buffers), `state_conflict` (`exists`, the group id taken) or
-`io_failure`, everything it took given back first.
+or SQE: nothing sent; for a read, no buffer: the buffer ring empty and unable to grow) and
+the end of the stream (an empty lease) stay values. A read never waits for a buffer
+(decision 0124). A write that threw may have sent part of its bytes. Making one throws
+`std::bad_alloc` (the `tcp_stream` keeps its socket) or `state_conflict` (`closed`) for a
+closed `tcp_stream`. `buffer_ring`'s constructor throws `invalid_argument` (a bad config,
+`unsupported` on a kernel without buffer rings), `out_of_space` (the pool cannot give
+`spare` buffers), `state_conflict` (`exists`, the group id taken) or `io_failure`,
+everything it took given back first.
 
 The TAP devices are converted (`io::packet_device`'s comment, `vtr/io/packet.hpp`). A
 receive throws from its awaiter's `await_resume`, the lease back in its pool first:
@@ -214,12 +212,13 @@ family.
 A `buffer_ring` takes buffers from its pool on demand: `spare` when made, one more
 whenever a receive leaves fewer than `spare` in the kernel's ring or finds it empty, up to
 `entries`. A released buffer goes back into the kernel's ring while it holds fewer than
-twice `spare` (or a stream waits), else back to the pool, so an idle ring holds at most
-twice `spare` and a steady load takes nothing from the pool per receive. Its fixed costs
-are an mmapped ring of 16 bytes per slot (`entries`, registered with the kernel), a table
-of one pointer per 64 slots, and a block of 64 small records (`new[]`) for each 64 buffer
-ids it has used. A receive waits for a buffer only when the pool gives none or every slot
-holds one. A
+twice `spare`, else back to the pool, so an idle ring holds at most twice `spare` and a
+steady load takes nothing from the pool per receive. Its fixed costs are an mmapped ring
+of 16 bytes per slot (`entries`, registered with the kernel), a table of one pointer per
+64 slots, and a block of 64 small records (`new[]`) for each 64 buffer ids it has used.
+When the pool gives none or every slot holds one, a receive that finds the ring empty ends
+its read `no_buffer_space` at once (counted in `exchange_stats::no_buffer` and
+`buffer_ring_stats::refusals`); the data stays in the socket for the next read. A
 `tcp_exchange_stream` allocates its state (`new`) when made; it holds no buffer while no
 data waits for its reader, and a receive or send uses one ring slot while in flight.
 
@@ -260,33 +259,15 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
   failed zero-copy send the lease comes back empty (details under "Not supported").
 
 - **An exchange stream's operation that must end from an event waits for a ring slot.**
-  A read canceled while it waits for a buffer, a queued write canceled, and operations
-  pending at close end from the completion of a NOP the stream submits. With every slot
-  of the ring taken, none is submitted: the read then ends when a buffer comes back to
-  the buffer ring, the write when the send ahead of it completes.
+  A queued write canceled, and operations pending at close, end from the completion of a
+  NOP the stream submits. With every slot of the ring taken, none is submitted: the write
+  then ends when the send ahead of it completes.
 - **An exchange stream's write cut partway breaks its output**: a write canceled after
   part of it was sent ends `canceled`, and the writes after it throw
   `connection_failure` (`connection_aborted`); close the stream.
 
 ## Pay-for-use
 Separate library; nothing else depends on it except Linux composition roots.
-
-The selected exchange binding adds a source pointer and one owned observer task to an
-ordinary ring; its typed stream adds a source pointer to the ordinary native handle.
-The observer uses one default-pool coroutine frame. Ordinary ring/stream fields and
-operation paths are unchanged. Source, signal and queue outlive the binding, streams,
-native operations and delivered leases on their owner core. Valid source exhaustion
-leaves a selected registration empty/partial; releases or explicit allocator recovery
-queue refill. An unused kernel-ready buffer remains held until registration teardown.
-Production HTTP/application source-root binding is not supplied by this optional API.
-Pass the selected binding as the executor loop's blocking source. Its poll/wait forward
-to the native ring and inspect a bounded waiter snapshot against usable operation slots
-and SQEs. Active reads also require a published buffer; terminal NOPs require none.
-Capacity inspection acquires no source buffers, and unrelated completions cannot retry
-an empty-source read. Custom native waiters retain their original release callbacks.
-Initial read admission failure still returns no_buffer_space; this recovery covers
-previously issued buffer-starved operations. Explicit allocator recovery publication
-is still required when an allocator becomes usable without returning any storage.
 
 ## Not supported
 
@@ -343,18 +324,7 @@ is still required when an allocator becomes usable without returning any storage
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
-`uring_selected_exchange_test` (11 cases): selected constructor exhaustion, queued
-observer destruction, actual fixed/paged TCP alias release, the shared exchange-native
-cancel/close/completed-data drop/reuse and multiple-waiter suite, zero-live paged
-allocator recovery, and bounded active/cancel/close waiter retries while genuine NOPs
-occupy native slots or an enter hook refuses SQE submission. Both capacity/source
-orderings, empty-source idle counts under unrelated CQEs, custom native waiters and
-two capacity-starved terminal waiters through the actual executor and idle entry are
-covered; reader recycling
-distinct from original provider release. Full source storage returns after binding teardown.
-
-`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment,
-shared optional source-bound READ release/cancel/close/data-discard lifecycle),
+`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment),
 `uring_descriptor_test` (5 cases: a stream closed with operations in flight keeps its
 descriptor until their terminal completions, the next socket never shut down by a stale
 linked shutdown; at once with none; at the ring's destruction), `uring_ipv6_test` (the
@@ -368,19 +338,19 @@ writes at the right offset; a file shrunk under it giving a short read, and `RLI
 half-way through a write giving a short write, both thrown `io_failure` with the lease
 back; refusals, each with its kind: a file under one block, block sizes that are not a
 power of two or under 512, a transfer limit of 0, a character device, a missing file, the
-partial last block, writes when read-only), `uring_exchange_test` (27 cases: decision
+partial last block, writes when read-only), `uring_exchange_test` (26 cases: decision
 0054's stream contract and its panics over loopback through `tcp_exchange_stream`; an idle
-read holding no buffer; a read waiting while the buffer ring is full and empty and served
-when a buffer comes back; a read canceled while it waits; close ending a receive in the
+read holding no buffer; a read ending `no_buffer_space` at once while the buffer ring is
+full and empty, the next served once a buffer comes back; close ending a receive in the
 kernel, its descriptor kept until then; the buffer ring's growth from its pool, what it
-gives back, a receive with no spare taking one, a read waiting on a dry pool, ids past one
-block; its refusals and its panic when destroyed with a lease out; bounded SEND length and
-scripted zero, negative and canceled completions on real ring/socket state). Mutations:
-`tests/mutations.json`, each killed but four whose `why` says why they survive (a cancel
-the kernel cuts short only under load; set_ttl's closed check, equivalent because the
-closed handle's EBADF maps to `closed`; a buffer returned between an empty ring and its
-ENOBUFS completion; `prep` clearing `close_after`, which every terminal completion has
-cleared already).
+gives back, a receive with no spare taking one, a read ending `no_buffer_space` on a dry
+pool, ids past one block; its refusals and its panic when destroyed with a lease out;
+bounded SEND length and scripted zero, negative and canceled completions on real
+ring/socket state). Mutations: `tests/mutations.json`, each killed but four whose `why`
+says why they survive (a cancel the kernel cuts short only under load; set_ttl's closed
+check, equivalent because the closed handle's EBADF maps to `closed`; a buffer returned
+between an empty ring and its ENOBUFS completion; `prep` clearing `close_after`, which
+every terminal completion has cleared already).
 
 ## Benchmarks
 

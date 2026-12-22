@@ -128,7 +128,7 @@ struct outcome {
   std::uint64_t retransmissions = 0, out_of_order = 0;
   bool slots_free = false;
   std::string alpn; // what the client's handshake selected (HTTPS_H2)
-  std::uint64_t uploads_refused = 0, no_buffer = 0, buffer_waits = 0;
+  std::uint64_t uploads_refused = 0, no_buffer = 0;
 };
 
 // `upload_streams` (HTTPS_H2): first another connection opens that many POST streams whose
@@ -216,7 +216,6 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
 #ifdef HTTPS_H2
   out.connections = h2.stats.connections;
   out.no_buffer = h2.stats.no_buffer;
-  out.buffer_waits = h2.stats.buffer_waits;
 #else
   out.connections = ctx.stats.connections;
 #endif
@@ -286,7 +285,6 @@ TEST_CASE("https-sim: a connection holding request bodies leaves a new connectio
   CHECK_EQ(o.handshakes, 2u);
   CHECK_EQ(o.connections, 2u);
   CHECK_EQ(o.no_buffer, 0u);
-  CHECK_EQ(o.buffer_waits, 0u);
   CHECK_EQ(o.uploads_refused, 2u); // past max_request_buffers: REFUSED_STREAM, retryable
   CHECK(o.slots_free);
 }

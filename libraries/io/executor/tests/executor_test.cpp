@@ -617,3 +617,42 @@ TEST_CASE("executor: polling an interrupt source with nothing raised does not ex
   CHECK(!irq.pending());
   CHECK(!irq.poll());
 }
+
+namespace {
+// Moves `from` into its frame as its first statement, as http::serve's connection tasks
+// take the accept loop's stream, then suspends.
+task<void> takes_then_yields(exec::executor& ex, std::string&& from, std::string* seen) {
+  std::string mine = std::move(from);
+  *seen = mine;
+  co_await ex.yield();
+}
+// task_scope::spawn's half: whether the child had taken `given` when spawn returned.
+task<void> scope_takes(exec::executor& ex, std::string* seen, bool* taken) {
+  exec::task_scope scope(ex);
+  std::string given = "scoped";
+  const bool started = scope.spawn(takes_then_yields(ex, std::move(given), seen));
+  // Reading `given` after the move is the check: the child must have taken it already.
+  *taken = started && given.empty() && *seen == "scoped"; // NOLINT(bugprone-use-after-move)
+  co_await scope.join();
+}
+} // namespace
+
+TEST_CASE("executor: spawn and task_scope::spawn run the task to its first suspension before "
+          "they return") {
+  // http::spawner relies on it: a task handed a reference has moved what it refers to
+  // before the spawn returns, so the caller's object can go.
+  env e;
+  std::string seen;
+  {
+    std::string given = "spawned";
+    CHECK(e.ex.spawn(takes_then_yields(e.ex, std::move(given), &seen)));
+    CHECK_EQ(seen, std::string("spawned"));
+    CHECK(given.empty()); // NOLINT(bugprone-use-after-move): the check that it was taken
+  }
+  CHECK_EQ(e.ex.stats().live_tasks, 1u);
+  exec::drain(e.ex, e.w);
+  CHECK_EQ(e.ex.stats().live_tasks, 0u);
+  bool taken = false;
+  exec::run(e.ex, scope_takes(e.ex, &seen, &taken), e.w);
+  CHECK(taken);
+}

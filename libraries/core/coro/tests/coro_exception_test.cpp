@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -133,7 +134,43 @@ std::pair<bool, std::string> dies_with(F f) {
   return {!(WIFEXITED(status) && WEXITSTATUS(status) == 0), text};
 }
 
+// A coroutine with its frame from `frames`; `*ran` set when its body runs.
+vtr::task<int> framed(std::allocator_arg_t, vtr::testing::counting_frames&, bool* ran) {
+  *ran = true;
+  co_return 5;
+}
+vtr::task<int> make_framed(vtr::testing::counting_frames& frames, bool* ran) {
+  return framed(std::allocator_arg, frames, ran);
+}
+// Called through a volatile pointer, so the compiler keeps the throwing call and its catch.
+vtr::task<int> (*volatile make_framed_ptr)(vtr::testing::counting_frames&, bool*) = &make_framed;
+
+vtr::task<void> awaits_int(vtr::task<int> t, int* out) { *out = co_await std::move(t); }
+
 } // namespace
+
+TEST_CASE("coro: a frame its allocator refuses throws out_of_space from the call, before the "
+          "body runs, and the next call is served") {
+  vtr::testing::counting_frames frames;
+  frames.refusals = 1;
+  bool ran = false;
+  bool thrown = false;
+  try {
+    (void)make_framed_ptr(frames, &ran);
+  } catch (const vtr::out_of_space& e) {
+    thrown = e.is(vtr::errc::no_space);
+  }
+  CHECK(thrown);
+  CHECK(!ran);
+  CHECK_EQ(frames.refused, 1u);
+  CHECK_EQ(frames.in_use(), 0u);
+  int out = 0;
+  vtr::start_detached(awaits_int(make_framed_ptr(frames, &ran), &out));
+  CHECK_EQ(out, 5);
+  CHECK(ran);
+  CHECK_EQ(frames.allocations, 1u);
+  CHECK_EQ(frames.in_use(), 0u);
+}
 
 TEST_CASE("coro: an exception crosses a chain of eight awaits to the caller's catch") {
   int code = 0;

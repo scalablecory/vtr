@@ -79,19 +79,10 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
     s_->close();
     co_return;
   }
-  // Its two buffers. A dry pool is back-pressure, not a failure: the connection waits, the
-  // client's preface left in the transport, trying again every accept_backoff until
-  // idle_timeout or `stop`, then closes (counted in no_buffer). It holds both or neither
-  // while it waits, so waiting connections cannot split the last buffers between them.
-  const time::instant give_up = t_->now() + cfg_->idle_timeout;
-  for (;;) {
-    in_ = conn_pool_->try_acquire();
-    out_ = conn_pool_->try_acquire();
-    if (!out_.empty() || stop.requested() || t_->now() >= give_up)
-      break;
-    in_.reset();
-    co_await io::pause_until(*t_, next_try(give_up), stop);
-  }
+  // Its two buffers. A dry pool is out of memory, answered at once (decision 0124): the
+  // connection closes (counted in no_buffer) without waiting for a buffer to come back.
+  in_ = conn_pool_->try_acquire();
+  out_ = conn_pool_->try_acquire();
   if (in_.empty() || out_.empty() || in_.capacity() < connection::min_full_input ||
       out_.capacity() < response_room + 64) {
     ++stats_->no_buffer;
@@ -131,11 +122,6 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       in_.trim_front(static_cast<std::uint32_t>(r.consumed));
       if (c.failed())
         break;
-      // A request whose body found the pool dry: nothing more is read until it has a buffer.
-      if (body_wanted_ != 0 && !co_await take_body_buffer(stop)) {
-        broken = true;
-        break;
-      }
     }
     if (broken)
       break;
@@ -179,7 +165,7 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
     out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits
     const read_result rr = co_await read_more(stop, stopping);
     if (rr == read_result::data) {
-      if (co_await take_output(stop))
+      if (take_output())
         continue;
       goaway = false; // nothing to write it with
       break;
@@ -295,10 +281,13 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
       return;
     }
     entry->req = conn_pool_->try_acquire();
-    if (entry->req.empty())
-      body_wanted_ = ev.stream; // the loop waits for one before reading on (back-pressure)
-    else
-      note_buffers();
+    if (entry->req.empty()) { // out of memory: refused at once (decision 0124)
+      ++stats_->refused_no_buffer;
+      release(ev.stream);
+      c_->reset(ev.stream, error_code::refused_stream); // the client may retry it
+      return;
+    }
+    note_buffers();
   }
 }
 
@@ -314,54 +303,14 @@ void server_connection<Stream, Timers, Handler, Storage>::note_buffers() noexcep
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool>
-server_connection<Stream, Timers, Handler, Storage>::take_output(io::cancel_token stop) {
-  const time::instant give_up = t_->now() + cfg_->read_timeout;
-  for (;;) {
-    out_ = conn_pool_->try_acquire();
-    if (!out_.empty()) {
-      note_buffers();
-      co_return true;
-    }
-    if (stop.requested() || t_->now() >= give_up) {
-      ++stats_->no_buffer;
-      co_return false;
-    }
-    co_await io::pause_until(*t_, next_try(give_up), stop);
+bool server_connection<Stream, Timers, Handler, Storage>::take_output() noexcept {
+  out_ = conn_pool_->try_acquire();
+  if (out_.empty()) {
+    ++stats_->no_buffer;
+    return false;
   }
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-time::instant
-server_connection<Stream, Timers, Handler, Storage>::next_try(time::instant give_up) noexcept {
-  ++stats_->buffer_waits;
-  return std::min(t_->now() + cfg_->accept_backoff, give_up);
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool>
-server_connection<Stream, Timers, Handler, Storage>::take_body_buffer(io::cancel_token stop) {
-  if (out_.size() > 0 && !co_await flush()) // the peer gets what is owed while this waits
-    co_return false;
-  // No event runs while this waits, so the stream keeps its slot.
-  stream_ctx* c = ctx(body_wanted_);
-  const time::instant give_up = t_->now() + cfg_->read_timeout;
-  for (;;) {
-    c->req = conn_pool_->try_acquire();
-    if (!c->req.empty()) {
-      body_wanted_ = 0;
-      note_buffers();
-      co_return true;
-    }
-    if (stop.requested() || t_->now() >= give_up) {
-      ++stats_->refused_no_buffer;
-      const std::uint32_t id = std::exchange(body_wanted_, 0);
-      release(id);
-      c_->reset(id, error_code::refused_stream); // the client may retry it
-      co_return true;
-    }
-    co_await io::pause_until(*t_, next_try(give_up), stop);
-  }
+  note_buffers();
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -877,18 +826,47 @@ vtr::task<void> serve_counted_own(Stream stream, Timers& timers, buffer_pool& co
                                   stats, stop, memory);
 }
 
+// serve_counted for serve_with: the accept loop's stream by reference, moved into the frame
+// before the first suspension (http::spawner), so a refused frame leaves it with the loop.
+// `memory` is the connection's own when null. Mirrors serve_counted: change both. `in` is
+// always an rvalue (the loop moves its stream in), so the forward below is a move.
+template <class Storage, class Frames, io::byte_stream Stream, io::timer_service Timers,
+          class Handler>
+vtr::task<void> serve_accepted(std::allocator_arg_t, Frames&, Stream&& in, Timers& timers,
+                               buffer_pool& conn_pool, buffer_pool& resp_pool, Handler& handler,
+                               const server_config& cfg, server_stats& stats, io::cancel_token stop,
+                               alloc::arena_memory* memory) {
+  Stream stream = std::forward<Stream>(in);
+  bool refused = false;
+  {
+    alloc::arena_memory own{};
+    server_connection<Stream, Timers, Handler, Storage> c(
+        stream, timers, conn_pool, resp_pool, handler, cfg, stats, memory ? *memory : own);
+    try {
+      co_await c.run(stop);
+    } catch (const vtr::out_of_space&) { // a frame the connection needed was refused
+      refused = true;
+    }
+  }
+  if (refused) [[unlikely]] {
+    ++stats.frame_refusals;
+    stream.close();
+  }
+  --stats.active;
+}
+
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
-          http::spawner Spawner, class Memory>
+          http::spawner Spawner, class Memory, class Frames>
 vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           Memory memory) {
+                           Memory memory, Frames& frames) {
   if (!cfg.valid()) // nothing accepted: every connection would be closed at once
     co_return;
   while (!stop.requested()) {
-    auto s = co_await listener.accept(stop);
-    if (!s) {
-      const auto action = io::after_failed_accept(s.error());
+    auto accepted = co_await listener.accept(stop);
+    if (!accepted) {
+      const auto action = io::after_failed_accept(accepted.error());
       if (action == io::accept_action::stop)
         co_return;
       ++stats.accept_errors;
@@ -898,20 +876,31 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
     }
     if (stats.active >= max_connections) {
       ++stats.rejected_connections;
-      s->close();
+      accepted->close();
       continue;
     }
-    if constexpr (requires { s->set_nodelay(true); })
-      s->set_nodelay(true);
+    if constexpr (requires { accepted->set_nodelay(true); })
+      accepted->set_nodelay(true);
     ++stats.active;
-    if constexpr (std::is_same_v<Memory, own_memory>) {
+    alloc::arena_memory* shared = nullptr;
+    if constexpr (std::is_same_v<Memory, own_memory>)
       (void)memory;
-      sp.spawn(serve_counted_own<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
-                                          stats, stop));
-    } else {
-      sp.spawn(serve_counted<Storage>(std::move(*s), timers, conn_pool, resp_pool, handler, cfg,
-                                      stats, stop, *memory));
+    else
+      shared = memory;
+    // A refused frame (the task's, which throws, or its starter's, which spawn reports)
+    // leaves the stream here, closed at once and counted: no frame, no preface, no GOAWAY.
+    bool started = false;
+    try {
+      started = http::spawn_started(
+          sp, serve_accepted<Storage>(std::allocator_arg, frames, std::move(*accepted), timers,
+                                      conn_pool, resp_pool, handler, cfg, stats, stop, shared));
+    } catch (const vtr::out_of_space&) {
     }
+    if (started)
+      continue;
+    --stats.active;
+    ++stats.frame_refusals;
+    accepted->close();
   }
 }
 
@@ -947,7 +936,7 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       alloc::arena_memory& memory) {
   return detail::serve_with<Storage>(listener, timers, sp, conn_pool, resp_pool, handler, cfg,
-                                     stats, max_connections, stop, &memory);
+                                     stats, max_connections, stop, &memory, vtr::default_frames);
 }
 
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
@@ -956,7 +945,18 @@ vtr::task<void> serve(Listener& listener, Timers& t, Spawner& sp, buffer_pool& c
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop) {
   return detail::serve_with<Storage>(listener, t, sp, conn_pool, resp_pool, h, cfg, stats,
-                                     max_connections, stop, detail::own_memory{});
+                                     max_connections, stop, detail::own_memory{},
+                                     vtr::default_frames);
+}
+
+template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
+          http::spawner Spawner, vtr::frame_allocator_source Frames>
+vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
+                      buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
+                      server_stats& stats, unsigned max_connections, io::cancel_token stop,
+                      Frames& frames) {
+  return detail::serve_with<Storage>(listener, timers, sp, conn_pool, resp_pool, handler, cfg,
+                                     stats, max_connections, stop, detail::own_memory{}, frames);
 }
 
 } // namespace vtr::http2

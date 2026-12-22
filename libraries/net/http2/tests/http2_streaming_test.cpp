@@ -528,6 +528,36 @@ TEST_CASE("h2 streaming: a body that stops arriving is answered 408 after read_t
   CHECK(f.h.seen_[0].error == io::error::timed_out);
 }
 
+TEST_CASE("h2 streaming: a body that finds the pool dry is answered 503 at once, and the "
+          "connection goes on") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  pump_state& st = f.st;
+  REQUIRE(f.until([&] { return f.conn_pool.stats().live_bytes != 0; })); // in_ taken
+  // Every buffer but one, which the loop takes for its output after the next read: the
+  // body's first DATA then finds none.
+  std::vector<lease> held;
+  for (lease l = f.conn_pool.try_acquire(); !l.empty(); l = f.conn_pool.try_acquire())
+    held.push_back(std::move(l));
+  REQUIRE(held.size() >= 1u);
+  REQUIRE(held.size() < 64u);
+  held.pop_back();
+  const instant start = f.w.now();
+  peer_stream& post = open(st, "POST", "/count", 20000);
+  REQUIRE(f.until([&] { return post.ended; }));
+  CHECK(f.w.now() - start < milliseconds(100)); // no wait for a buffer to come back
+  CHECK_EQ(post.status, 503);
+  CHECK_EQ(f.sstats.refused_no_buffer, 1u);
+  CHECK_EQ(f.sstats.parked, 0u);
+  REQUIRE(f.h.seen_.size() == 1u);
+  CHECK(f.h.seen_[0].failed);
+  CHECK(f.h.seen_[0].error == io::error::no_buffer_space);
+  held.clear();
+  peer_stream& next = open(st, "POST", "/count", 1000);
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "read 1000");
+}
+
 TEST_CASE("h2 streaming: DATA past the stream's buffers before our SETTINGS are acknowledged "
           "is parked until the reader takes room") {
   // 8 KB buffers: the window advertised is 32 KB and five buffers hold 40 KB, but the peer

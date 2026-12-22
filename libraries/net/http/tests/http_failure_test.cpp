@@ -5,7 +5,9 @@
 // Both are counted and reach the handler's on_failure; a handler of any kind with a
 // failure_response answers a failure before its head itself. A request the parser refuses
 // stays a value. Over simulated streams; the native stack and io_uring run it in
-// tests/integration/http_failure_test.cpp, an image in tests/freestanding/.
+// tests/integration/http_failure_test.cpp, an image in tests/freestanding/. Last, a
+// coroutine frame refused (out of memory, decision 0124): serve() answers or closes that
+// connection, counted, and serves the next.
 #include "http_fixture.hpp"
 #include <coroutine>
 #include <exception>
@@ -499,4 +501,100 @@ TEST_CASE("http boundary: a request the parser refuses is answered by value, not
   CHECK_EQ(count(seen.bytes, "HTTP/1.1 400 "), 1u);
   CHECK_EQ(f.stats.handler_failures, 0u);
   CHECK_EQ(f.h.log.failures, 0);
+}
+
+// --- frames refused (decision 0124): the connection fails, not the server --------------
+
+namespace {
+// A queue_listener that, when `refuse_last` is set, has `frames` refuse the next frame as
+// it hands out its last connection.
+struct arming_listener : queue_listener {
+  frame_set* frames = nullptr;
+  bool refuse_last = false;
+  auto accept(io::cancel_token stop = {}) {
+    if (refuse_last && queued.size() == 1)
+      frames->refusals = 1;
+    return queue_listener::accept(stop);
+  }
+};
+static_assert(io::stream_listener<arming_listener>);
+
+// serve() over two queued connections, `limit` at once, with its frames from `frames` (the
+// second's first frame refused when `refuse_second`), then a GET on each: what each client
+// read until EOF.
+task<void> two_connections(fixture& f, frame_set& frames, std::string* first, std::string* second,
+                           unsigned limit = 4, bool refuse_second = false) {
+  auto [c1, s1] = sim::legacy::make_stream_pair(f.b);
+  auto [c2, s2] = sim::legacy::make_stream_pair(f.b);
+  arming_listener listener;
+  listener.frames = &frames;
+  listener.refuse_last = refuse_second;
+  listener.queued.push_back(std::move(s1));
+  listener.queued.push_back(std::move(s2));
+  co_await http::serve(listener, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg, f.stats, limit,
+                       f.stop.token(), frames);
+  co_await send_text(c1, f.client_pool.try_acquire(), "GET /a HTTP/1.1\r\nHost: a\r\n\r\n");
+  (void)c1.shutdown_write();
+  co_await read_all(f, c1, first, seconds(5));
+  co_await send_text(c2, f.client_pool.try_acquire(), "GET /b HTTP/1.1\r\nHost: a\r\n\r\n");
+  (void)c2.shutdown_write();
+  co_await read_all(f, c2, second, seconds(5));
+}
+} // namespace
+
+TEST_CASE("http: a connection whose task's frame is refused gets the busy 503 and is closed, "
+          "counted, and the next connection is served") {
+  fixture f;
+  frame_set frames;
+  frames.refusals = 1; // the first connection's frame
+  std::string first, second;
+  REQUIRE(f.run(two_connections(f, frames, &first, &second), seconds(30)));
+  CHECK_EQ(frames.refused, 1u);
+  CHECK_EQ(f.stats.frame_refusals, 1u);
+  CHECK_EQ(f.stats.rejected_connections, 0u);
+  CHECK(first.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK(first.find("\r\nRetry-After: 1\r\n") != std::string::npos);
+  CHECK(second.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK_EQ(f.stats.active, 0u);
+  CHECK_EQ(frames.in_use(), 0u);
+}
+
+TEST_CASE("http: a connection whose request frame is refused is closed and counted, and the "
+          "next connection is served") {
+  fixture f;
+  frame_set frames;
+  frames.refuse_after = 2; // both connections' frames; then the first one's request block
+  frames.refusals = 1;
+  std::string first, second;
+  REQUIRE(f.run(two_connections(f, frames, &first, &second), seconds(30)));
+  if constexpr (vtr::testing::elides_awaited_frames) {
+    // The connection's frame holds every frame its requests take: none to refuse.
+    CHECK_EQ(frames.allocations, 2u);
+    CHECK_EQ(frames.refused, 0u);
+    CHECK_EQ(f.stats.frame_refusals, 0u);
+    CHECK(first.starts_with("HTTP/1.1 200 OK\r\n"));
+  } else {
+    CHECK_EQ(frames.refused, 1u);
+    CHECK_EQ(f.stats.frame_refusals, 1u);
+    CHECK(first.empty());
+  }
+  CHECK(second.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK_EQ(f.stats.active, 0u);
+  CHECK_EQ(frames.in_use(), 0u);
+}
+
+TEST_CASE("http: a rejection whose lingering task's frame is refused still gets its 503, "
+          "written by the accept loop") {
+  fixture f;
+  f.cfg.lingering_rejections = 2;
+  frame_set frames;
+  std::string first, second; // the second is over the limit; its rejection's frame refused
+  REQUIRE(f.run(two_connections(f, frames, &first, &second, 1, true), seconds(30)));
+  CHECK_EQ(frames.refused, 1u);
+  CHECK_EQ(f.stats.frame_refusals, 1u);
+  CHECK_EQ(f.stats.rejected_connections, 1u);
+  CHECK_EQ(f.stats.rejecting, 0u);
+  CHECK(first.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(second.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK_EQ(frames.in_use(), 0u);
 }

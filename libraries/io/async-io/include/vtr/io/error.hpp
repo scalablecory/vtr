@@ -29,7 +29,8 @@ template <class T>
 using result = std::expected<T, error>;
 
 // Whether `code` stays a value in every operation's outcome: cancellation (item 4.5) and
-// exhaustion the caller can wait out (item 4.4: a slot, queue or ring was full).
+// exhaustion (item 4.4 as decision 0124 amends it: out of memory, answered at once by the
+// caller, never waited out).
 constexpr bool is_outcome(error code) noexcept {
   return code == error::canceled || code == error::no_buffer_space;
 }
@@ -51,18 +52,17 @@ constexpr bool is_accept_outcome(error code) noexcept {
          code == error::connection_reset;
 }
 
-// Throws the kind decision 0096 item 10 gives `code`, for an implementation that holds a code
-// (from the kernel, a device or its own state) and found it is not a value for the
-// operation. Out of line and cold, as `vtr::raise` is.
-// Throws: `connection_failure` for connection_reset, connection_refused,
-// connection_aborted, timed_out, network_unreachable and host_unreachable;
-// `state_conflict` for closed, not_connected, already_connected, address_in_use, exists,
-// not_empty, read_only, not_found and canceled (a coroutine that must produce a result
-// and was canceled by someone else: item 16); `invalid_argument` for invalid_argument,
-// unsupported, message_too_long, address_unavailable and out_of_range; `out_of_space` for
-// no_space and no_buffer_space (exhaustion the caller cannot wait out); `malformed_data`
-// for malformed; `protocol_failure` for protocol_violation; `authentication_failure` for
-// authentication; `io_failure` for io_failure and any value outside the enum.
+// Throws the kind decision 0096 item 10 gives `code`, for an implementation that holds a code (from
+// the kernel, a device or its own state) and found it is not a value for the operation. Out of line
+// and cold, as `vtr::raise` is. Throws: `connection_failure` for connection_reset,
+// connection_refused, connection_aborted, timed_out, network_unreachable and host_unreachable;
+// `state_conflict` for closed, not_connected, already_connected, address_in_use, exists, not_empty,
+// read_only, not_found and canceled (a coroutine that must produce a result and was canceled by
+// someone else: item 16); `invalid_argument` for invalid_argument, unsupported, message_too_long,
+// address_unavailable and out_of_range; `out_of_space` for no_space and no_buffer_space (exhaustion
+// where the operation keeps no value for it); `malformed_data` for malformed; `protocol_failure`
+// for protocol_violation; `authentication_failure` for authentication; `io_failure` for io_failure
+// and any value outside the enum.
 [[noreturn, gnu::cold, gnu::noinline]] inline void raise_failure(error code) {
   switch (code) {
   case error::connection_reset:
@@ -104,9 +104,13 @@ constexpr bool is_accept_outcome(error code) noexcept {
 }
 
 // What an accept loop does after an accept that returned no stream. A failure is not a
-// timeout: retrying a resource failure at once spins a single core, so it backs off. For a
-// converted listener the codes are its values (is_accept_outcome); a thrown failure backs
-// off, as `back_off` here does.
+// timeout: retrying a resource failure at once spins a single core, so it backs off. That
+// includes no_buffer_space: no request waits for a buffer (decision 0124 item 3), but an
+// accept has no peer to answer yet, so the loop pauses rather than spin. What reaches it
+// is a kernel's ENOMEM or ENOBUFS, a full submission queue that could not be drained, and
+// (until io_uring's operation table grows) a table with no free slot; EMFILE and ENFILE
+// back off as well. For a converted listener the codes are its values
+// (is_accept_outcome); a thrown failure backs off, as `back_off` here does.
 enum class accept_action : std::uint8_t {
   stop,      // stopping, or the listener is closed: every later accept fails too
   retry_now, // a peer aborted before its connection was taken; the next one may be fine

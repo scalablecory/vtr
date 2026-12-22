@@ -4,11 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Add selected typed exchange ends with queued release/recovery instead of source
-  retry timers, guarded endpoint registration and explicit asynchronous failure terminals.
-
-- Verify the optional source-bound byte-stream adapter over sim::stream with shared
-  release, cancellation, close and completed-data discard cases.
+- Removed (decision 0124): the selected typed exchange ends (`selected_exchange.hpp`,
+  `detail/selected_exchange_impl.hpp`) and their tests, and the source-bound adapter
+  cases over `sim::stream`.
 
 - `sim::exchange_stream` (`exchange_stream.hpp`, `make_exchange_pair`): the simulator's
   stream under decision 0054's contract (phase 11b's prototype), its receive queue bound

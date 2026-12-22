@@ -1,6 +1,6 @@
-// The Linux web host's main and its OS pieces (include/vtr/web/app.hpp): the options,
-// the signals, getrandom(2), the realtime clock and /etc/resolv.conf. The signal handling is
-// mirrored in examples/web-app/linux_common.hpp (watch_signals): change both.
+// The Linux web host's main and its OS pieces (include/vtr/web/app.hpp): the options, the
+// descriptor limit, the signals, getrandom(2), the realtime clock and /etc/resolv.conf. The signal
+// handling is mirrored in examples/web-app/linux_common.hpp (watch_signals): change both.
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <net/if.h>
 #include <string_view>
+#include <sys/resource.h>
 #include <sys/signalfd.h>
 #include <unistd.h>
 #include <vtr/dns/resolv_conf.hpp>
@@ -34,6 +35,29 @@ int signal_fd = -1;
 paged_buffer_pool<> signal_pool{sizeof(::signalfd_siginfo)};
 
 } // namespace
+
+void reserve_descriptors(unsigned connections) noexcept {
+  ::rlimit limit{};
+  if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+    std::perror("getrlimit(RLIMIT_NOFILE)");
+    std::exit(2);
+  }
+  if (limit.rlim_cur != limit.rlim_max) {
+    ::rlimit raised = limit;
+    raised.rlim_cur = limit.rlim_max;
+    if (::setrlimit(RLIMIT_NOFILE, &raised) == 0) // the hard limit may be over nr_open
+      limit = raised;
+  }
+  const unsigned long long needed = 2ull + descriptor_reserve + connections;
+  if (limit.rlim_cur != RLIM_INFINITY && limit.rlim_cur < needed) {
+    std::fprintf(stderr,
+                 "web::connection_limit: %u connections need %llu descriptors (two listeners "
+                 "and %u more), and RLIMIT_NOFILE allows %llu\n",
+                 connections, needed, descriptor_reserve,
+                 static_cast<unsigned long long>(limit.rlim_cur));
+    std::exit(2);
+  }
+}
 
 void install_signals() {
   // A reader of stdout or stderr that goes (`hello_web 2>&1 | head`) makes a write fail

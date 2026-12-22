@@ -17,28 +17,24 @@ namespace tls_files = vtr::web::linux_host;
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/uring/legacy.hpp>
-#include <vtr/web_host/waiting_buffers.hpp>
 
 using namespace vtr;
 namespace lh = web_app::linux_host;
 
 namespace {
-// The HTTP and HTTPS connections' buffers, which they wait for when memory is out
-// (decision 0123), and a listener whose streams carry them.
-using http_buffers = web_host::waiting_buffers<>;
-using http_listener_type = http_buffers::listener_type<uring::legacy::tcp_listener>;
 #ifdef VTR_WEB_APP_TLS
-using hosted_tls_server =
-    web_host::https_server<http_listener_type, web_app::frame_source, web_app::host_https_reports>;
+using hosted_tls_server = web_host::https_server<uring::legacy::tcp_listener, web_app::frame_source,
+                                                 web_app::host_https_reports>;
 #endif
 // Slabs from the system pages as they are used, given back with one spare (decision 0113
-// item 7), as http_buffers' are; the server's limits bound them.
+// item 7); the server's limits bound them.
+paged_buffer_pool<> conn_pool{16384};
+paged_buffer_pool<> resp_pool{4096};
 paged_buffer_pool<> mdns_pool{2048};
 
 struct env {
   exec::executor& ex;
-  http_buffers& buffers;
-  http_listener_type& listener;
+  uring::legacy::tcp_listener& listener;
   uring::legacy::udp_socket& mdns;
   io::ipv4_address addr;
   const char* host;
@@ -47,22 +43,21 @@ struct env {
   const uring::ring& ring;
 #ifdef VTR_WEB_APP_TLS
   hosted_tls_server& tls;
-  http_listener_type& secure;
+  uring::legacy::tcp_listener& secure;
   hosted_tls_server& https() { return tls; }
-  http_listener_type& https_listener() { return secure; }
+  uring::legacy::tcp_listener& https_listener() { return secure; }
 #endif
 
   static constexpr bool stats_route = true;
-  static constexpr bool waits_for_buffers = true;
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
-  http_listener_type& http_listener() { return listener; }
+  uring::legacy::tcp_listener& http_listener() { return listener; }
   uring::legacy::tcp_listener& discard_listener() { return discard; }
   uring::legacy::tcp_listener& chargen_listener() { return chargen; }
   uring::legacy::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return addr; }
-  buffer_pool& conn_pool() { return buffers.conn_pool(); }
-  buffer_pool& resp_pool() { return buffers.resp_pool(); }
+  buffer_pool& conn_pool() { return ::conn_pool; }
+  buffer_pool& resp_pool() { return ::resp_pool; }
   buffer_pool& mdns_pool() { return ::mdns_pool; }
   const char* name() const { return "linux-sockets"; }
   std::int64_t unix_time() const { return web_app::linux_host::unix_time(); }
@@ -73,8 +68,8 @@ struct env {
   void report_counters(Emit&& emit) const {
     lh::report_ring(emit, ring);
     web_app::report::executor(emit, ex);
-    web_app::report::pool(emit, "pool.conn", buffers.conn_pool());
-    web_app::report::pool(emit, "pool.resp", buffers.resp_pool());
+    web_app::report::pool(emit, "pool.conn", ::conn_pool);
+    web_app::report::pool(emit, "pool.resp", ::resp_pool);
     web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
   }
 };
@@ -106,9 +101,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no IPv4 address on %s\n", opt.interface);
     return 1;
   }
-  // Static: outlives the ring, whose operations can hold leases until it is destroyed.
-  static http_buffers buffers(ex, 16384, 4096);
-  auto plain = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.port});
+  auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.port});
   uring::udp_options uo;
   uo.reuse_address = true;
   uo.multicast_group = mdns::group;
@@ -116,28 +109,26 @@ int main(int argc, char** argv) {
   auto sock = uring::legacy::bind(ring, {io::ipv4_address::any(), mdns::port}, uo);
   auto discard = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.discard_port});
   auto chargen = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.chargen_port});
-  if (!plain || !sock || !discard || !chargen) {
+  if (!listener || !sock || !discard || !chargen) {
     std::fprintf(stderr, "cannot open sockets\n");
     return 1;
   }
-  http_listener_type listener = buffers.carry(std::move(*plain));
 #ifdef VTR_WEB_APP_TLS
-  auto& tls = tls_files::https_server_for<http_listener_type, web_app::frame_source,
+  auto& tls = tls_files::https_server_for<uring::legacy::tcp_listener, web_app::frame_source,
                                           web_app::host_https_reports>(material);
-  auto plain_secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port});
-  if (!plain_secure) {
+  auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port});
+  if (!secure) {
     std::fprintf(stderr, "cannot open the HTTPS socket\n");
     return 1;
   }
-  http_listener_type secure = buffers.carry(std::move(*plain_secure));
-  env e{ex, buffers, listener, *sock, *addr, opt.hostname, *discard, *chargen, ring, tls, secure};
+  env e{ex, *listener, *sock, *addr, opt.hostname, *discard, *chargen, ring, tls, *secure};
 #else
-  env e{ex, buffers, listener, *sock, *addr, opt.hostname, *discard, *chargen, ring};
+  env e{ex, *listener, *sock, *addr, opt.hostname, *discard, *chargen, ring};
 #endif
   web_app::app<env> a(e);
   char text[16];
   text[io::format(*addr, text)] = 0;
-  lh::say("ready %s port %u\n", text, static_cast<unsigned>(listener.local_endpoint().port()));
+  lh::say("ready %s port %u\n", text, static_cast<unsigned>(listener->local_endpoint().port()));
   io::cancel_source stop;
   exec::run(ex, main_task(ex, ring, a, stop), ring);
   // Spawned tasks (connections, the signal watcher) end on the stop; the ring must not

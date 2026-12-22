@@ -252,25 +252,43 @@ until the system is out of memory, and exhaustion is answered at once. Approved 
 these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
 "Resources grow at run time"). Order: L1 first, then L2 with L3, then L4.
 
-- [ ] L1. Remove buffer waiting (decisions 0120, 0122, 0123 and 0121's waits, superseded
+- [x] L1. Buffer waiting removed (decisions 0120, 0122, 0123 and 0121's waits, superseded
       by 0124): `web::buffer_waits` and its host headers (`buffer_waits_option.hpp`,
       `waiting_buffers.hpp`, `waiting_config.hpp`, `host_buffer_waits.hpp`, the
       `hello_web_waits_*` and `m1_sim_waits` tests); http's `sources.hpp` path
       (`detail/server_sources.hpp`, `source_stream.hpp`; the plain path's "no connection
       buffer: 503" stays); http2's source waits and DATA parked on a dry pool (refuse at
       once: RST_STREAM, or 503 before HEADERS are answered; parking on a stream's own
-      `body_buffers` window stays); `io::waitable_buffer_source`,
-      `buffer_release_signal` and the `notifying_*buffer_pool` family; uring's
-      `buffer_waiter`, `wait_for_buffer`, `wait_for_release`, `recover_source`,
-      `recover_capacity` and `retry_selected_capacity`; the buffer-wait examples
-      (`hello_exchange.cpp`, `source_exchange_listener.hpp`); the mDNS responder's
-      sleep-and-retry on an empty receive pool; `after_failed_accept`'s back-off on
-      `no_buffer_space` (kept for EMFILE/ENFILE). Reword the contract
-      (`io/concepts.hpp`, `io/error.hpp`, `arena.hpp`, decision 0096 item 4.4's
-      citations) to "exhaustion is answered at once". Done when no wait on exhaustion
-      remains (grep the removed names and `pause_until` callers on `no_buffer_space`),
-      every host still refuses with 503 at once (a test per host), and the footprint of
-      hello_web and hello_minimal is no larger on any host.
+      `body_buffers` window stays); `io::waitable_buffer_source`, `buffer_release_signal`
+      and the `notifying_*buffer_pool` family; uring's `buffer_waiter`, `wait_for_buffer`,
+      `wait_for_release`, `recover_source`, `recover_capacity` and
+      `retry_selected_capacity`; the buffer-wait examples (`hello_exchange.cpp`,
+      `source_exchange_listener.hpp`); the mDNS responder's sleep-and-retry on an empty
+      receive pool; `after_failed_accept`'s back-off on `no_buffer_space` (kept for
+      EMFILE/ENFILE). Reword the contract (`io/concepts.hpp`, `io/error.hpp`, `arena.hpp`,
+      decision 0096 item 4.4's citations) to "exhaustion is answered at once". Done when
+      no wait on exhaustion remains (grep the removed names and `pause_until` callers on
+      `no_buffer_space`), the twin and the server unit tests prove 503 at once (the Linux
+      and UEFI hosts share that code; their pools cannot run dry short of real OOM), and
+      the footprint of hello_web and hello_minimal is no larger on any host. Landed: the
+      names above are gone (`hello_exchange.cpp` stays, restored to the plain server); a
+      dry pool is answered at once in uring (`no_buffer_space`, `exchange_stats::no_buffer`,
+      `buffer_ring_stats::refusals`), http2 (close, REFUSED_STREAM or 503), the mDNS
+      responder (one receive lease held for its run; none at start ends `run()`,
+      counted) and the twin (`twin_limits`: 503 at once, counted in `no_buffer`). The
+      Linux host raises RLIMIT_NOFILE to its hard limit and refuses (exit 2) a
+      connection limit the descriptors cannot cover. Against the merge base fc653aa4
+      (`footprint.py diff --symbols`), L1 alone: hello_web `.text` -2176 (kvm-x86_64),
+      -2048 (qemu-aarch64), -3328 (linux-gcc); hello_minimal +0, +0, +320.
+  - [ ] hello_minimal on linux-gcc grows by `reserve_descriptors` (241 bytes; `.text`
+        +320 with its call), the descriptor check the lead directed; no other host
+        grows.
+  - [ ] `after_failed_accept` keeps its counted back-off for `no_buffer_space` (kernel
+        ENOBUFS/ENOMEM and op-slot exhaustion reach accept with no event to wait on;
+        decision 0124 item 3); it goes with L2's shared accept loop and growing table.
+  - [ ] The mDNS responder pauses before re-taking its receive lease after a thrown
+        receive failure (the lease went back in the unwinding); with none, `run()` ends,
+        counted. `examples/https/https_app.hpp`'s `accept_errors` count has no test.
 - [ ] L2. uring and the simulation backend grow their operation tables: `io::op_table`
       gets a growing mode (chunks from the page provider, stable slot addresses,
       generation-guarded ids, as netstack's `slot_chunks`), `sized_ring<MaxOps>` goes,
@@ -285,13 +303,47 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
       ops at once (a test past 1100 with the connection limit above it), a
       `multicore-http` example drops its `static_assert` on ring ops, and an operation
       that cannot get memory fails at once.
-- [ ] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
-      `frame_allocate` panics today ("coroutine frame allocation failed"), so an
-      accepted connection's task brings the server down on out of memory. The task
-      promise gives an empty task (`get_return_object_on_allocation_failure`) or throws
-      `out_of_space`; the HTTP accept loop answers 503 and closes, and every other
-      spawn on the request path is checked. Done when a test with a refusing frame
-      allocator gets a 503 on HTTP/1.1 and HTTP/2, and the server keeps serving.
+  - [ ] One shared accept loop instead of six hand-written ones (http's `serve_with`,
+        http2's server, web-host `bulk.hpp`, `detail/https_server.hpp` twice, the UEFI
+        host, `examples/https/https_app.hpp`), with multishot accept. On EMFILE or
+        ENFILE it waits for the server's own "connection ended" event (a connection
+        ending frees a descriptor) and re-arms then, with no timer; that needs a code
+        of its own (uring's `from_errno` maps both to `io_failure` today, the same as a
+        device failure). EMFILE with no connection active has no event source and keeps
+        the counted pause, as kernel ENOMEM/ENOBUFS do (decision 0124 item 3). Op-slot
+        and SQE exhaustion stop reaching accept once the table grows; until then they
+        keep `after_failed_accept`'s counted back-off.
+- [x] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
+      `frame_allocate` throws `out_of_space` (`no_space`) from the coroutine's call; the
+      detached starter's frame is taken without a throw, and `executor::spawn`,
+      `task_scope::spawn` and `start_detached` return false on its refusal. The
+      connection tasks of `http::serve`, `http2::serve` and web_host's `https_server`
+      take the accepted stream by reference and move it in before their first
+      suspension (spawn is eager: `executor_test`'s "spawn and task_scope::spawn run the
+      task to its first suspension before they return" pins it), so a refused frame
+      leaves the stream with the accept loop: HTTP/1.1 answers the busy 503 (plain
+      web_host too), HTTP/2 and TLS close, all counted in `frame_refusals`; a connection
+      a later refusal ends is closed and counted. Tests with `counting_frames`' refusals:
+      `http_failure_test` (503, the next served; a request frame; a lingering
+      rejection's), `http2_adapter_test`, `host_https_reason_test` (plain and TLS),
+      `coro_exception_test`.
+  - [ ] HTTP/2 answers a refused connection frame with a close, not a 503: no stream
+        exists before the connection's frame does (a 503 needs SETTINGS and a HEADERS
+        stream). An awaited handler's refused frame is a 503 (`no_frame`, which predates
+        L3), untested: `stream_run` takes its frame from the default pool only.
+  - [ ] Spawns not converted, where a refused frame still throws through the spawning
+        coroutine into the detached starter's panic: web_host `bulk.hpp`'s sessions
+        (test services), `examples/https/https_app.hpp`'s `serve_one`, the hosts'
+        service spawns at start (mDNS, NTP, DHCP, the log drain: once, not per request).
+  - [ ] Untested: a starter's refusal (`executor::spawn`'s and `task_scope::spawn`'s
+        false, `make_detached`'s null; the default pool cannot be made to refuse in a
+        test), `run_tls`'s catch of a refusal after the handshake, and a refusal of
+        `quiesce`'s frame after it (which still escapes). `frame_refusals` is not in
+        `/stats`.
+  - [ ] L3 costs hello_minimal the accept loop's catches (L1 and L3 together against
+        fc653aa4, `footprint.py diff --symbols`): `.text` +160 on kvm-x86_64, +0 on
+        qemu-aarch64, +960 on linux-gcc (of which L1's +320); hello_web stays smaller
+        (`.text` -3520, +0, -2112).
 - [ ] L4. HTTP bodies and responses beyond one buffer: a buffered or awaited request body
       is gathered into the request's arena up to `max_body` (today head plus body must
       fit the 16 KiB connection buffer, else 413, so `max_body`'s 64 KiB never takes
@@ -389,12 +441,13 @@ stands (the owner, 2026-12-17).
           `wait_response`'s three awaits and the waiting server's throughput: superseded,
           `web::buffer_waits`, its tests and the waiting server are removed by L1
           (decision 0124).
-        - [ ] `hello_minimal` on qemu-aarch64: `option_services::config_of` became 4 bytes
-          smaller without the option (`settings_for<void>` copies). L1's removal restores
-          the path; confirm +0 against the revision before 0123 with `footprint.py diff
-          --symbols --same`.
+        - [x] `hello_minimal` on qemu-aarch64: `option_services::config_of` back to its
+          size before 0123 after L1 (`footprint.py diff --symbols --base 49d4d854a^`:
+          `.text` +0, `config_of` and `option_services` absent from the 43 names that
+          differ, which other merges since changed; so `--same` exits 1 on those, not
+          on this path). Against L1's merge base the `option_services` constructor is +4.
       - [x] A frame budget for the waiting connection: `http_frames_sources` over
-        `http_sources_test` (`tests/frames_sources.json`), beside `http_frames` and
+        `http_sources_test` (tests/frames_sources.json, removed with it by L1), beside `http_frames` and
         `http_frames_awaited`, on linux-gcc and linux-clang. The test's own handlers and
         sources are left out of its numbers, so a program that selects sources still
         checks its whole connection frame.

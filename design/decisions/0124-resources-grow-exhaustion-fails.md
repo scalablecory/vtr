@@ -4,8 +4,11 @@
 - Date: 2026-12-21
 - Phase: 11b
 - Governs: `libraries/io/async-io/`, `libraries/core/pools/`, `libraries/core/coro/`,
-  `hal/linux/uring/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `platforms/web-host/`, `plan/rules.md`
+  `libraries/core/core/`, `libraries/core/allocators/`, `libraries/core/arena/`,
+  `libraries/io/executor/`, `libraries/io/simulation/`, `hal/linux/uring/`,
+  `libraries/net/http/`, `libraries/net/http2/`, `libraries/net/mdns/`,
+  `platforms/web-host/`, `examples/hello-web/`, `examples/https/`, `examples/web-app/`,
+  `plan/rules.md`
 
 ## Context
 

@@ -36,8 +36,8 @@ that one test program, no code.
 
 ## The selected server
 
-`tests/freestanding/http_sources_probe.cpp` (object only, sizes from `nm -S`; the two
-64-bit columns agree, and so do the two 32-bit ones):
+tests/freestanding/http_sources_probe.cpp (removed by 11b's L1; object only, sizes from
+`nm -S`; the two 64-bit columns agree, and so do the two 32-bit ones):
 
 | Type | linux-gcc, linux-clang | qemu-riscv32, qemu-cortex-m |
 | --- | --- | --- |

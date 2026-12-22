@@ -4,10 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Add selected notifying fixed and paged providers without changing ordinary pool
-  types or fields. Selected callbacks publish after storage return, including leases
-  acquired through the ordinary base reference. Awaitable acquisition integration
-  remains separate from these publication primitives.
+- Removed (decision 0124: nothing waits for a free buffer): the notifying fixed and paged
+  providers (`notifying_buffer_pool.hpp`, `pools_notifying_test`) and
+  `paged_buffer_pool`'s protected constructor and `release_owner` hook they used.
 
 - `paged_buffer_pool`'s slab lists are doubly linked (each slab holds the link that points
   to it), so a slab leaves its list without a walk and `give_slab` unlinks it; `release`

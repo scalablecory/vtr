@@ -1,5 +1,6 @@
 // Drive the actual host accept/handshake/cleanup path with immediate transport outcomes.
 // Its stderr is also checked through the M1 failure-output carrier by the Python oracle.
+// The same path with a connection task's frame refused (decision 0124) is checked last.
 #include "../test_credentials.hpp"
 
 // Adapt the provider above only after it has declared the fixture credentials.
@@ -7,8 +8,10 @@
 #include "../host_https_reports.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <string>
 #include <utility>
 #include <vtr/coro/detached.hpp>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/testing/testing.hpp>
@@ -60,6 +63,7 @@ struct transport {
   io::cancel_source* stop;
   bool* closed;
   bool supplied = false;
+  std::string* sent = nullptr; // what write was given, when set
   auto read(lease buffer, io::cancel_token token) {
     if ((mode == failure_mode::peer_alert || mode == failure_mode::local_alert) &&
         !std::exchange(supplied, true)) {
@@ -89,6 +93,8 @@ struct transport {
   }
   auto write(lease buffer, io::cancel_token = {}, io::write_option = {}) {
     const auto size = buffer.size();
+    if (sent)
+      sent->append(reinterpret_cast<const char*>(buffer.bytes().data()), size);
     return immediate<io::completion<std::size_t>>{{size, std::move(buffer)}};
   }
   void shutdown_write() noexcept {}
@@ -172,7 +178,58 @@ void exercise(const char* label, failure_mode mode, unsigned attempts = 1) {
   CHECK_EQ(server.stats().handshakes, 0u);
   std::fprintf(stderr, "fixture %s end\n", label);
 }
+
+// One connection on the plain or the TLS listener, its task's frame refused (decision
+// 0124): what the client was sent, after checking that nothing stays held.
+std::string refused(bool secure_side) {
+  const auto chain = web_app::compiled_chain();
+  random::seeded_source entropy{12};
+  fixed_clock clock;
+  vtr::testing::counting_frames frames;
+  web_host::https_server<listener, vtr::testing::counting_frames, selected_reports> server(
+      web::tls_credentials(chain, web_app::compiled_key()), random::entropy_ref(entropy),
+      tls::clock_ref(clock));
+  fixed_buffer_pool<16384, 2> cp;
+  fixed_buffer_pool<4096, 2> rp;
+  alloc::arena_memory memory;
+  http::server_stats stats;
+  const http::server_config config;
+  timers timeouts{false};
+  spawner tasks;
+  handler routes;
+  io::cancel_source stop;
+  bool closed = false;
+  std::string sent;
+  listener secure{{failure_mode::eof, &stop, &closed}, secure_side};
+  listener plain{{failure_mode::eof, &stop, &closed}, !secure_side};
+  secure.stream.sent = plain.stream.sent = &sent;
+  frames.refusals = 1;
+  auto work = server.serve(plain, secure, timeouts, tasks, cp, rp, routes, config, stats,
+                           stop.token(), frames, memory);
+  work.handle().resume();
+  REQUIRE(work.handle().done());
+  work.handle().promise().rethrow_failure();
+  CHECK(closed);
+  CHECK_EQ(frames.refused, 1u);
+  CHECK_EQ(frames.in_use(), 0u);
+  CHECK_EQ(stats.frame_refusals, 1u);
+  CHECK_EQ(stats.active, 0u);
+  CHECK_EQ(server.slots_in_use(), 0u);
+  CHECK_EQ(server.budget().active[0], 0u);
+  CHECK_EQ(server.budget().active[1], 0u);
+  CHECK_EQ(rp.available(), 2u);
+  return sent;
+}
 } // namespace
+
+TEST_CASE("host HTTPS: a plain connection whose task's frame is refused gets the busy 503 and "
+          "is closed, holding nothing") {
+  CHECK(refused(false).starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+}
+TEST_CASE("host HTTPS: a TLS connection whose task's frame is refused is closed at once, its "
+          "slot and budget given back") {
+  CHECK(refused(true).empty());
+}
 
 TEST_CASE("host HTTPS reasons: transport EOF before the first flight") {
   exercise("eof", failure_mode::eof);

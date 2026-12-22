@@ -67,10 +67,18 @@
  },
  {
   "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
-  "from": "start_detached(std::move(t), &spawn_hook_, name);",
-  "to": "(void)name; start_detached(std::move(t), &spawn_hook_, nullptr);",
+  "from": "if (start_detached(std::move(t), &spawn_hook_, name)) [[likely]]",
+  "to": "(void)name; if (start_detached(std::move(t), &spawn_hook_, nullptr)) [[likely]]",
   "test": "executor_exception_test",
   "why": "the panic for a spawned task names it"
+ },
+ {
+  "file": "libraries/io/executor/tests/executor_test.cpp",
+  "from": "  std::string mine = std::move(from);",
+  "to": "  co_await ex.yield();\n  std::string mine = std::move(from);",
+  "test": "executor_test",
+  "filter": "spawn and task_scope::spawn run the task to its first suspension",
+  "why": "the eager-start test sees a task that suspends before it takes its argument"
  },
  {
   "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
@@ -112,5 +120,21 @@
   "filter": "awaited at once take no frames",
   "preset": "linux-clang",
   "why": "when_any passes its entries' elision on (Clang)"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "    --stats_.live_tasks;\n    return false;",
+  "to": "    return false;",
+  "test": "executor_test",
+  "expect": "survives",
+  "why": "defensive: only the default pool refusing the starter's frame reaches it, which no hosted test can make happen"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/scope.hpp",
+  "from": "    child_done(&hook_);\n    return false;",
+  "to": "    return false;",
+  "test": "executor_test",
+  "expect": "survives",
+  "why": "defensive: only the default pool refusing the starter's frame reaches it, which no hosted test can make happen"
  }
 ]

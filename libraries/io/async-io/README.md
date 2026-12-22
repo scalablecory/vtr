@@ -56,14 +56,6 @@ Every header is in `include/vtr/io/`; the library is header-only.
   outstanding writes.
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
   `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
-- `waitable_buffer_source.hpp`: optional `buffer_release_signal<Queue>` and
-  `waitable_buffer_source<Pool, Queue>`; queued owner-core release/recovery acquisition.
-- `source_bound_stream.hpp`: optional `source_bound_stream<B, P>`, selected acquire
-  before B-to-stream receive; borrowed WRITE uses the existing adapter unchanged.
-- `testing/source_bound_contract.hpp`: shared selected receive lifecycle proof over
-  real kernel TCP, native TCP and simulated byte streams, including foreign WRITE leases.
-- `testing/exchange_source_contract.hpp`: shared typed exchange-native fixed/paged
-  source exhaustion, release/recovery, cancel/close, multiple waits and data-drop proof.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
 - `testing/report.hpp`: result reporting for the contract suites and
   `VTR_CONTRACT_THROWS`.
@@ -174,28 +166,6 @@ a pooled one empty. `converted()` gives the converted device, for the contract.
 A `cancel_token` request makes the operation finish early with `error::canceled`; callbacks
 only ask the backend to stop, they never resume coroutines. Cancellation is not reclamation.
 
-Optional source-bound reads (decision 0120) bind a release-publishing provider and injected intrusive
-queue at composition. Sources, signal and queue outlive streams, acquisitions and
-delivered leases. Every provider acquisition path must publish release, including aliases.
-`acquire(headroom, token)` waits without timer, spin or exhaustion refusal; readable
-headroom at or beyond buffer size throws `invalid_argument`. An allocator's external
-recovery calls `notify_recovery()`, including when no leases are live. Notifications
-queue observation on the source owner core; cross-core publication/release requires
-explicit composition marshalling. `source_bound_stream` closes its own acquisition and
-native stream, preserving the shared source. Native noncancel terminal outcomes retain
-precedence; its local close maps cancellation to `closed`. Observing a read detaches
-both stream and parent token registration. Completed unawaited success releases storage.
-Pending and completed-but-unresumed destruction remain guarded.
-
-The selected read driver uses default frame storage: three allocations on GCC14 and
-two on Clang20 for a pending exhausted-source read (driver, detached starter, and an
-acquire frame that Clang elides). The selected source's public acquire takes one task
-frame when used independently. Ordinary adapter types and fields are unchanged.
-
-Selected native receive engines (decision 0121) use the source view's `provider()` to
-bind the actual concrete provider and `release_epoch()`/`released(epoch, token)` for
-queued publication observation. These forwarding operations add no source-view state.
-
 ## Concurrency
 Single core; no atomics.
 
@@ -291,16 +261,6 @@ the table records is what the loop does next.
 
 ## Verification
 
-- `tests/async_io_acquire_test.cpp` (16 cases): actual executor queued acquire and
-  cancel races, multiple waiters, fixed forever exhaustion, paged allocator refusal
-  and explicit recovery, invalid geometry, queued task destruction, selected READ
-  data-drop/reuse, EOF/errors, close ownership, parent/source lifetime and frame counts.
-  `testing/source_bound_contract.hpp` runs the same selected lifecycle cases in
-  `uring_test`, `netstack_test` and `simulation_exchange_test` on their real byte-stream
-  backends. The native path is B-to-stream receive copying, not native zero-copy receive.
-  The separate `testing/exchange_source_contract.hpp` suite runs over selected actual
-  provided-buffer TCP and simulated exchange endpoints in their component tests.
-
 - `tests/async_io_test.cpp`: cancel callbacks run once and in order; stale completions
   rejected by generation; an abandoned slot keeps its buffer until terminal completion;
   the slot awaiter inline, deferred, canceled and abandoned; addresses; `pause_until`
@@ -325,8 +285,7 @@ the table records is what the loop does next.
 - The `stream` prototype: `tests/async_io_stream_test.cpp` (over the
   test-driven `tests/queue_stream.hpp`) covers `stream_ops.hpp` (a write placed at the
   call, failure kinds against values, a token canceled before the call, local read
-  cancel, close, the abandon panics pending and ended-unresumed, successful unawaited
-  read data discard with storage return and reader reuse), `send_ring` (wrap,
+  cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
   `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
   at `max`, `need()`, `take()`, append storage retention, prefilled windows, held
   remainders and cancellation). `tests/async_io_adapters_test.cpp` (27 cases) covers

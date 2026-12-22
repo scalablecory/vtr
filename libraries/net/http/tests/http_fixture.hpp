@@ -1,14 +1,16 @@
 // The server over simulated byte streams with a virtual clock, for the server's tests
 // (http_test.cpp, http_entries_test.cpp): an echoing handler, a counting frame allocator,
-// the fixture that runs a test's coroutine to completion, and the
-// exchanges a test makes over one connection.
+// the fixture that runs a test's coroutine to completion, the exchanges a test makes over
+// one connection, and a listener handing out queued connections.
 #pragma once
 
 #include <cstring>
 #include <string>
+#include <vector>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 
@@ -157,6 +159,22 @@ task<void> exchange(F& f, std::string text, std::string* reply, std::size_t chun
     (void)client.shutdown_write();
   co_await read_all(f, client, reply);
 }
+
+// Hands out queued server ends, then reports the listener closed (which ends serve()).
+struct queue_listener {
+  using stream_type = sim::legacy::stream;
+  using endpoint_type = io::ipv4_endpoint;
+  std::vector<sim::legacy::stream> queued;
+  io::testing::ready<io::result<sim::legacy::stream>> accept(io::cancel_token = {}) {
+    if (queued.empty())
+      return {std::unexpected(io::error::closed)};
+    sim::legacy::stream s = std::move(queued.front());
+    queued.erase(queued.begin());
+    return {std::move(s)};
+  }
+  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
+};
+static_assert(io::stream_listener<queue_listener>);
 
 std::size_t count(const std::string& s, std::string_view what) {
   std::size_t n = 0;

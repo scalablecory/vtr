@@ -36,16 +36,6 @@ if(TARGET m1_sim)
   m1_sim_props(m1_sim_idle "m1;sim" 60)
   m1_sim_port_failure(m1_sim)
 endif()
-# The app whose connections wait for their buffers (decision 0123), as web_app_linux's do:
-# the clean fault row, and each buffer pool kept empty past the waits' deadlines.
-vtr_test(NAME m1_sim_waits SOURCES ${m1_sim_sources} ARGS "m1-sim fault matrix: clean link"
-  LABELS "m1;sim" DEPS ${web_app_deps} dhcp netstack virtio simulation random TIMEOUT 120)
-if(TARGET m1_sim_waits)
-  target_include_directories(m1_sim_waits PRIVATE ${VTR_ROOT}/hal/virtio/tests)
-  target_compile_definitions(m1_sim_waits PRIVATE VTR_WEB_APP_SIM_WAITS)
-  m1_sim_fault_rows(m1_sim_waits m1-sim 120 "every fault")
-  m1_sim_shortages(m1_sim_waits m1_sim_waits 120 "connection buffer" "response buffer")
-endif()
 # The TLS build's twin (here, beside m1_sim, as both use the virtio model): the same app
 # serving HTTP on 80 and HTTPS on 443 under one budget, 40 HTTPS clients beside the 1,000
 # plain ones through the link fault matrix (one test per row); then a flood on each port in

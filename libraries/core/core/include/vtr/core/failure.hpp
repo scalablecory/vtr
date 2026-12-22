@@ -12,10 +12,10 @@
 // and throws `vtr::raise<vtr::state_conflict>(error::exists)`. A handler matches with
 // `catch (const vtr::state_conflict& e) { if (e.is(fat::error::exists)) ... }`.
 //
-// Which failures throw and which stay values is decision 0096 item 4: outcomes, input a peer
-// sends at line rate, exhaustion the caller can wait out and cancellation stay values, so
-// `errc` also names codes that are never thrown (`canceled`, `no_buffer_space`). The rules
-// for using these are in .claude/rules/errors.md.
+// Which failures throw and which stay values is decision 0096 item 4: outcomes, input a peer sends
+// at line rate, exhaustion (answered at once, decision 0124) and cancellation stay values, so
+// `errc` also names codes that are never thrown (`canceled`, `no_buffer_space`). The rules for
+// using these are in .claude/rules/errors.md.
 #pragma once
 
 #include <concepts>
@@ -219,8 +219,10 @@ public:
                             std::uint16_t detail = 0) noexcept
       : failure(code, domain, detail) {}
 };
-// A bound the caller cannot wait out (a full volume, a table that must hold what was
-// loaded). Exhaustion the caller can wait out is a value, not this.
+// A bound that holds for the object's life (a full volume, a table that must hold what was
+// loaded), and a coroutine frame its allocator refused (`no_space`, coro/frame.hpp: the
+// call cannot return a value, so the spawn or connection it belongs to fails, decision
+// 0124). Running out of memory for one operation otherwise is a value, not this.
 class out_of_space final : public failure {
 public:
   explicit out_of_space(errc code, const error_domain* domain = nullptr,

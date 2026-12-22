@@ -70,10 +70,6 @@
 // at the end: the request head and the buffered and streamed requests (detail/server_head.hpp), the
 // streaming request body (detail/server_body.hpp), and the response, its sends and the graceful
 // close (detail/server_response.hpp).
-//
-// A stream that carries the sources of its buffers (sources.hpp's http_sources) has its
-// connection wait for a buffer that has run out, under the deadlines sources.hpp gives
-// (detail/server_sources.hpp); any other is refused one at once, as above.
 #pragma once
 
 #include <concepts>
@@ -87,13 +83,13 @@
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/handler.hpp> // IWYU pragma: export
 #include <vtr/http/parser.hpp>
 #include <vtr/http/peer.hpp>
 #include <vtr/http/prepared.hpp>
 #include <vtr/http/server_config.hpp>
-#include <vtr/http/sources.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
@@ -114,11 +110,6 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler,
           class Frames = vtr::alloc::default_pool>
 class connection {
   static_assert(vtr::frame_allocator_source<Frames>);
-  static_assert(http_sources<Stream> || !detail::names_http_sources<Stream>,
-                "http: the stream has only part of the http_sources capability");
-  // The stream carries the sources of its buffers (sources.hpp): the connection waits for
-  // them. Every use is behind `if constexpr`; without it nothing of this is compiled.
-  static constexpr bool sourced = http_sources<Stream>;
   // How a response body is delimited.
   enum class body_kind : std::uint8_t { length, chunked, until_close };
 
@@ -131,10 +122,7 @@ public:
              Handler& handler, const server_config& cfg, server_stats& stats, Frames& frames,
              alloc::arena_memory& memory) noexcept
       : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
-        cfg_(&cfg), stats_(&stats), frames_(frames), arena_(memory) {
-    if constexpr (sourced)
-      detail::check_providers(stream, conn_pool, resp_pool);
-  }
+        cfg_(&cfg), stats_(&stats), frames_(frames), arena_(memory) {}
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
 
@@ -149,13 +137,7 @@ public:
       s_->close();
       co_return;
     }
-    if constexpr (sourced) {
-      if (co_await wait_request() == detail::storage_wait::ended) {
-        s_->close();
-        co_return;
-      }
-    }
-    vtr::lease in = request_storage();
+    vtr::lease in = conn_pool_->try_acquire();
     if (in.empty()) {
       // No connection buffer: say so (503, from a response buffer) and close gracefully,
       // rather than close at once with the request unread (a reset, at the client a read
@@ -213,43 +195,6 @@ private:
       };
 
   read_phase phase(time::instant at, io::cancel_token stop) noexcept { return {*t_, at, stop}; }
-
-  // The waits of a connection whose stream carries its sources (detail/server_sources.hpp).
-  // wait_request: the connection's buffer, under the initial idle deadline. wait_response:
-  // a response buffer with `headroom`, under the deadline begin_response or begin_write set.
-  void begin_response() noexcept;
-  void begin_write() noexcept;
-  auto wait_request() -> vtr::task<detail::storage_wait>;
-  auto wait_response(std::uint32_t headroom) -> vtr::task<detail::storage_wait>;
-  template <class Source>
-  auto wait_storage(Source& source, std::uint32_t headroom, time::instant until)
-      -> vtr::task<detail::storage_wait>;
-  class bounded_stop; // an awaited handler's stop, with the response's deadline
-  using handler_stop_source =
-      std::conditional_t<http_sources<Stream>, bounded_stop, io::linked_cancel_source>;
-  // The connection's buffer, and a response buffer: what the wait before got, or without
-  // sources one try of the pool. Empty when there is none.
-  [[gnu::always_inline]] vtr::lease request_storage() noexcept {
-    if constexpr (sourced)
-      return std::move(s_->http_source_state().storage);
-    else
-      return conn_pool_->try_acquire();
-  }
-  [[gnu::always_inline]] vtr::lease response_storage(std::uint32_t headroom) noexcept {
-    if constexpr (sourced)
-      return std::move(s_->http_source_state().storage);
-    else
-      return resp_pool_->try_acquire(headroom);
-  }
-  // When a send that starts now is due.
-  [[gnu::always_inline]] time::instant send_deadline() const noexcept {
-    if constexpr (sourced)
-      return s_->http_source_state().send_deadline(t_->now() + cfg_->write_timeout);
-    else
-      return t_->now() + cfg_->write_timeout;
-  }
-  // Whether a response may leave in one send with the held one (else that one goes alone).
-  [[gnu::always_inline]] bool may_join_held() noexcept;
 
   static std::span<const char> chars(const vtr::lease& l) noexcept {
     return {reinterpret_cast<const char*>(l.bytes().data()), l.size()};
@@ -445,7 +390,6 @@ private:
 #include <vtr/http/detail/server_body.hpp>     // IWYU pragma: export
 #include <vtr/http/detail/server_head.hpp>     // IWYU pragma: export
 #include <vtr/http/detail/server_response.hpp> // IWYU pragma: export
-#include <vtr/http/detail/server_sources.hpp>  // IWYU pragma: export
 
 namespace vtr::http {
 
@@ -481,11 +425,43 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                           vtr::default_frames);
 }
 
-// Starts a task without awaiting it (exec::task_scope, the executor).
+// Starts a task without awaiting it (exec::task_scope, the executor). spawn must run the
+// task now, to its first suspension: serve() hands each connection's task its stream by
+// reference, which the task moves into its own frame before it first suspends, so a task
+// whose frame was refused leaves the stream with the accept loop. A spawn that returns
+// bool says false when it could not start the task (out of memory, decision 0124).
 template <class Spawner>
 concept spawner = requires(Spawner& s, vtr::task<void> t) { s.spawn(std::move(t)); };
 
+// Spawns `work` through `sp`: whether it started (a spawn returning void always does). For
+// accept loops (serve(), web_host's).
+template <spawner Spawner>
+bool spawn_started(Spawner& sp, vtr::task<void> work) {
+  if constexpr (std::is_same_v<decltype(sp.spawn(std::move(work))), bool>)
+    return sp.spawn(std::move(work));
+  else {
+    sp.spawn(std::move(work));
+    return true;
+  }
+}
+
+// The busy 503 (RFC 9110 15.6.4) an accept loop answers a connection it cannot serve
+// with, in a buffer from `pool`; empty when the pool has none it fits in.
+inline vtr::lease busy_reply(buffer_pool& pool) noexcept {
+  static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\n"
+                                           "Content-Length: 0\r\n"
+                                           "Retry-After: 1\r\n"
+                                           "Connection: close\r\n\r\n";
+  vtr::lease reply = pool.try_acquire(0);
+  if (reply.capacity() < busy.size())
+    return {};
+  std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
+              busy.size());
+  return reply;
+}
+
 namespace detail {
+
 // serve_with's `memory` when serve() is given none: each connection has an arena_memory of
 // its own, in its frame. One in serve()'s frame would go when serve() returns (the listener
 // closed), while the connections it spawned still run.
@@ -499,38 +475,61 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
                            buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                            server_stats& stats, unsigned max_connections, io::cancel_token stop,
                            Frames& frames, Memory memory) {
+  using stream_t = typename Listener::stream_type;
   struct counted {
-    // The connection lives in this frame, which comes from `frames` like the rest.
-    static vtr::task<void> run(std::allocator_arg_t, Frames& f, typename Listener::stream_type s,
-                               Timers& t, buffer_pool& cp, buffer_pool& rp, Handler& h,
+    // The connection lives in this frame, which comes from `frames` like the rest. `in` is
+    // the accept loop's stream, moved into the frame before the first suspension (spawner).
+    static vtr::task<void> run(std::allocator_arg_t, Frames& f, stream_t&& in, Timers& t,
+                               buffer_pool& cp, buffer_pool& rp, Handler& h,
                                const server_config& cfg, server_stats& st, alloc::arena_memory& m,
                                io::cancel_token stop) {
+      stream_t s = std::move(in);
+      bool refused = false;
       {
-        connection<typename Listener::stream_type, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg,
-                                                                              st, f, m);
-        co_await c.run(stop);
+        connection<stream_t, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg, st, f, m);
+        try {
+          co_await c.run(stop);
+        } catch (const vtr::out_of_space&) { // a frame the connection needed was refused
+          refused = true;
+        }
+      }
+      ended(s, st, refused);
+    }
+    // The end of run() and run_own(): a connection that ended on a refused frame is
+    // counted and closed (decision 0124: it fails, not the server).
+    static void ended(stream_t& s, server_stats& st, bool refused) noexcept {
+      if (refused) [[unlikely]] {
+        ++st.frame_refusals;
+        s.close();
       }
       --st.active;
     }
     // run(), over an arena_memory of the connection's own (pages from the default pool).
-    static vtr::task<void> run_own(std::allocator_arg_t, Frames& f,
-                                   typename Listener::stream_type s, Timers& t, buffer_pool& cp,
-                                   buffer_pool& rp, Handler& h, const server_config& cfg,
-                                   server_stats& st, io::cancel_token stop) {
+    static vtr::task<void> run_own(std::allocator_arg_t, Frames& f, stream_t&& in, Timers& t,
+                                   buffer_pool& cp, buffer_pool& rp, Handler& h,
+                                   const server_config& cfg, server_stats& st,
+                                   io::cancel_token stop) {
+      stream_t s = std::move(in);
+      bool refused = false;
       {
         alloc::arena_memory m{};
-        connection<typename Listener::stream_type, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg,
-                                                                              st, f, m);
-        co_await c.run(stop);
+        connection<stream_t, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg, st, f, m);
+        try {
+          co_await c.run(stop);
+        } catch (const vtr::out_of_space&) { // as run()'s
+          refused = true;
+        }
       }
-      --st.active;
+      ended(s, st, refused);
     }
     // A rejected connection's graceful close (server_config::lingering_rejections): the
     // 503, FIN, then input discarded into the reply's own buffer until the client's FIN,
-    // an error or the deadline.
-    static vtr::task<void> reject(std::allocator_arg_t, Frames&, typename Listener::stream_type s,
-                                  Timers& t, vtr::lease reply, const server_config& cfg,
-                                  server_stats& st, io::cancel_token stop) {
+    // an error or the deadline. `in` and `reply_in` are moved in as run()'s stream is.
+    static vtr::task<void> reject(std::allocator_arg_t, Frames&, stream_t&& in, Timers& t,
+                                  vtr::lease&& reply_in, const server_config& cfg, server_stats& st,
+                                  io::cancel_token stop) {
+      stream_t s = std::move(in);
+      vtr::lease reply = std::move(reply_in);
       {
         io::linked_cancel_source src(stop);
         typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
@@ -563,57 +562,76 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
         co_await io::pause_until(timers, timers.now() + cfg.accept_backoff, stop);
       continue;
     }
-    if (stats.active >= max_connections) {
-      // Tell the client why rather than closing without a word (RFC 9110 15.6.4). No
-      // frame is needed: the write is awaited here, under a short deadline.
-      ++stats.rejected_connections;
-      static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\n"
-                                               "Content-Length: 0\r\n"
-                                               "Retry-After: 1\r\n"
-                                               "Connection: close\r\n\r\n";
-      vtr::lease reply = resp_pool.try_acquire(0);
-      if (reply.capacity() >= busy.size()) {
-        std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
-                    busy.size());
-        if (stats.rejecting < cfg.lingering_rejections) {
-          ++stats.rejecting;
-          sp.spawn(counted::reject(std::allocator_arg, frames, std::move(*s), timers,
-                                   std::move(reply), cfg, stats, stop));
-          continue;
+    // Admitted but here past the spawn: its frame was refused, so no lingering close.
+    const bool admitted = stats.active < max_connections;
+    if (admitted) {
+      // Responses are written whole, so Nagle only delays them (decision 0022); streams
+      // that expose the option get it turned off.
+      if constexpr (requires { s->set_nodelay(true); })
+        s->set_nodelay(true);
+      ++stats.active;
+      // A refused frame (the task's, which throws, or its starter's, which spawn reports)
+      // leaves *s here: answered as busy below, without lingering, which needs a frame too.
+      bool started = false;
+      try {
+        if constexpr (std::is_same_v<Memory, own_memory>) {
+          (void)memory;
+          started =
+              spawn_started(sp, counted::run_own(std::allocator_arg, frames, std::move(*s), timers,
+                                                 conn_pool, resp_pool, handler, cfg, stats, stop));
+        } else {
+          started = spawn_started(sp, counted::run(std::allocator_arg, frames, std::move(*s),
+                                                   timers, conn_pool, resp_pool, handler, cfg,
+                                                   stats, *memory, stop));
         }
-        io::cancel_source src;
-        typename Timers::deadline dl(timers, src, timers.now() + cfg.reject_timeout);
-        (void)co_await s->write(std::move(reply), src.token());
+      } catch (const vtr::out_of_space&) {
       }
-      // Not always orderly: if the request has already arrived, closing with it unread
-      // resets the connection (RFC 9293 3.10.4) right after the 503, and a client that
-      // processes the reset first may see ECONNRESET instead. Lingering here would stall
-      // the accept loop, which runs this inline: server_config::lingering_rejections
-      // moves the close into a task of its own.
-      s->close();
-      continue;
-    }
-    // Responses are written whole, so Nagle only delays them (decision 0022); streams
-    // that expose the option get it turned off.
-    if constexpr (requires { s->set_nodelay(true); })
-      s->set_nodelay(true);
-    ++stats.active;
-    if constexpr (std::is_same_v<Memory, own_memory>) {
-      (void)memory;
-      sp.spawn(counted::run_own(std::allocator_arg, frames, std::move(*s), timers, conn_pool,
-                                resp_pool, handler, cfg, stats, stop));
+      if (started)
+        continue;
+      --stats.active;
+      ++stats.frame_refusals;
     } else {
-      sp.spawn(counted::run(std::allocator_arg, frames, std::move(*s), timers, conn_pool, resp_pool,
-                            handler, cfg, stats, *memory, stop));
+      ++stats.rejected_connections;
     }
+    // Tell the client why rather than closing without a word (RFC 9110 15.6.4). No frame
+    // is needed: the write is awaited here, under a short deadline.
+    vtr::lease reply = busy_reply(resp_pool);
+    if (!reply.empty()) {
+      if (!admitted && stats.rejecting < cfg.lingering_rejections) {
+        ++stats.rejecting;
+        bool started = false;
+        try {
+          started = spawn_started(sp, counted::reject(std::allocator_arg, frames, std::move(*s),
+                                                      timers, std::move(reply), cfg, stats, stop));
+        } catch (const vtr::out_of_space&) {
+        }
+        if (started)
+          continue;
+        --stats.rejecting;
+        ++stats.frame_refusals;
+      }
+      io::cancel_source src;
+      typename Timers::deadline dl(timers, src, timers.now() + cfg.reject_timeout);
+      // A refused lingering spawn threw before its frame existed, so `reply` (passed by
+      // reference) is still the loop's.
+      (void)co_await s->write(std::move(reply), src.token()); // NOLINT(bugprone-use-after-move)
+    }
+    // Not always orderly: if the request has already arrived, closing with it unread
+    // resets the connection (RFC 9293 3.10.4) right after the 503, and a client that
+    // processes the reset first may see ECONNRESET instead. Lingering here would stall
+    // the accept loop, which runs this inline: server_config::lingering_rejections moves
+    // the close into a task of its own.
+    s->close();
   }
 }
 } // namespace detail
 
 // Accept loop; each accepted connection runs as a task `sp` spawns. At most
 // `max_connections` are served at once; a further connection gets a 503 (with
-// Retry-After: 1) and is closed. `stats` must outlive every connection task (it counts
-// them).
+// Retry-After: 1) and is closed. So does a connection whose task's frame `frames` refuses
+// (out of memory, decision 0124; server_stats::frame_refusals); one that a later frame
+// refusal ends is closed and counted the same, and the server goes on serving.
+// `stats` must outlive every connection task (it counts them).
 // Every connection's frames (and the frame holding it) come from `frames`: any allocator of
 // the family, the default pool if not given. A stateful one must outlive every connection.
 // Every request's arena draws from `memory` (alloc::arena_memory: the composition's, one

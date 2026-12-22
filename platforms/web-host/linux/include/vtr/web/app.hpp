@@ -23,8 +23,6 @@
 // run returns 1). web::link_local is accepted and needs nothing here (the OS owns the addresses,
 // link-local ones included). web::connection_limit sets the connections served at once over
 // every port (web_host::default_connection_limit without it); the kernel owns the TCP tables.
-// web::buffer_waits (<vtr/web/buffer_waits.hpp>) has its HTTP/1.1 connections wait for
-// buffers when memory is out.
 #pragma once
 
 #include <cstdint>
@@ -123,6 +121,15 @@ inline options settings;
 // SIGINT and SIGTERM blocked and read from a signalfd on the ring (src/main.cpp). Exits
 // the process when the signals cannot be blocked.
 void install_signals();
+// The descriptors the host keeps besides its connections and its two listeners: the ring,
+// the standard streams, the signalfd, the mDNS, NTP and resolver sockets and the event
+// log's output, with room to spare.
+inline constexpr unsigned descriptor_reserve = 64;
+// Makes EMFILE unreachable by configuration (decision 0124): raises RLIMIT_NOFILE's soft
+// limit to its hard limit, then exits the process (status 2, with a message naming
+// web::connection_limit) when the limit cannot hold `connections`, two listeners and
+// descriptor_reserve, so the connection limit's 503 answers before accept could fail.
+void reserve_descriptors(unsigned connections) noexcept;
 // Cancels `stop` when SIGINT or SIGTERM arrives; when the read fails the signals are
 // unblocked, so they end the process the default way.
 vtr::task<void> watch_signals(uring::ring& ring, io::cancel_source& stop);
@@ -254,17 +261,16 @@ struct plain_server {
   template <class Listener, class Router>
   vtr::task<void> serve(uring::ring& ring, exec::executor& ex, Listener& listener, Router& router,
                         alloc::arena_memory& memory, io::cancel_source& stop) {
+    const http::server_config cfg = web_host::server_config();
     ex.spawn(watch_signals(ring, stop));
-    co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg_, stats_, connections_,
+    co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats_, connections_,
                          stop.token(), vtr::default_frames, memory);
   }
   // The server's counters (web::metrics reads them).
   [[nodiscard]] const http::server_stats& server_stats() const noexcept { return stats_; }
 
 private:
-  unsigned connections_; // served at once (web::connection_limit, or the default)
-  // Read by connections that outlive serve (run_with drains them after it).
-  const http::server_config cfg_ = web_host::server_config();
+  unsigned connections_;       // served at once (web::connection_limit, or the default)
   http::server_stats stats_{}; // the server's, while serve runs
 };
 
@@ -450,6 +456,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   using served_type = web_host::served_handler<
       typename application_type::router_type,
       web_host::served_events_for<metered_in<Options>, typename log_type::events_type>>;
+  reserve_descriptors(web_host::connection_limit_of(options));
   install_signals();
   uring::sized_ring<> ring;
   if (!ring.init()) {
@@ -536,13 +543,12 @@ int run_with(Server& server, const Options& options, State&&... state) {
 // web::https option's type, void without one), whose server <vtr/web_host/host_https.hpp>
 // gives, with HTTP/2 when they ask for it too (`H2`), reporting its handshakes to `Reports`,
 // its listener dual-stack with web::ipv6 (`V6`). The event log and NTP are the run's, not a
-// server's. With web::buffer_waits (`Waits`, its type, void without it) either one waits for
-// its buffers (<vtr/web_host/host_buffer_waits.hpp>).
-template <class Https, bool H2, class Reports, bool V6, class Waits>
+// server's.
+template <class Https, bool H2, class Reports, bool V6>
 struct server_for;
 // Plain HTTP (web::h2 without web::https is refused by run).
 template <bool H2, class Reports, bool V6>
-struct server_for<void, H2, Reports, V6, void> {
+struct server_for<void, H2, Reports, V6> {
   using type = plain_server;
 };
 
@@ -568,13 +574,11 @@ int run(Args&&... args) {
               std::is_same_v<Options, ipv6> || std::is_same_v<Options, link_local> ||
               std::is_same_v<Options, test_services> || std::is_same_v<Options, connection_limit> ||
               std::is_same_v<Options, stability> || std::is_same_v<Options, metrics> ||
-              std::is_same_v<Options, live_log> || web_host::event_log_option<Options> ||
-              web_host::buffer_waits_option<Options>) &&
+              std::is_same_v<Options, live_log> || web_host::event_log_option<Options>) &&
              ...),
             "web::run on Linux: of the host options, web::https, web::h2, web::ntp, "
             "web::stability, web::metrics, web::mdns, web::ipv6, web::test_services, "
-            "web::connection_limit, web::buffer_waits, web::event_log and web::live_log are "
-            "served here, "
+            "web::connection_limit, web::event_log and web::live_log are served here, "
             "web::link_local "
             "accepted");
         using https_type = web_host::https_of<Options...>;
@@ -582,9 +586,8 @@ int run(Args&&... args) {
         constexpr bool v6 = web_host::has_option<ipv6, Options...>;
         static_assert(!std::is_void_v<https_type> || !h2_too,
                       "web::h2 needs web::https in the same set");
-        typename linux_host::server_for<https_type, h2_too, linux_host::reports_of<Options...>, v6,
-                                        web_host::buffer_waits_of<Options...>>::type
-            server(options);
+        typename linux_host::server_for<https_type, h2_too, linux_host::reports_of<Options...>,
+                                        v6>::type server(options);
         return linux_host::run_with<Api, web_host::clock_for<Options...>,
                                     web_host::event_log_of<Options...>, v6,
                                     web_host::has_option<mdns, Options...>,

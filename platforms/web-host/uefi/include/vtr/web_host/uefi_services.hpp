@@ -18,9 +18,7 @@
 //                                    connections, the parts') comes from one of these, which
 //                                    the set owns; the platform default otherwise
 //   http::server_config server_config() const   the server's settings
-//                                    (web_host::server_config() otherwise); with
-//                                    web::buffer_waits its write_timeout must be longer
-//                                    than its body_timeout (a panic otherwise)
+//                                    (web_host::server_config() otherwise)
 //   vtr::task<void> run(io::cancel_token)   spawned beside the server (a counter dump)
 // A part may have:
 //   vtr::task<void> run(io::cancel_token)   spawned beside the server
@@ -51,7 +49,6 @@
 #include <vtr/web_host/request_counts.hpp>
 #include <vtr/web_host/request_log.hpp>
 #include <vtr/web_host/uefi.hpp>
-#include <vtr/web_host/waiting_config.hpp>
 
 namespace vtr::web {
 struct mdns;       // <vtr/web/mdns.hpp>
@@ -81,9 +78,7 @@ struct part_context {
   static constexpr bool dual = has<ipv6>;
   using listener_type =
       std::conditional_t<dual, net::legacy::tcp6_listener, net::legacy::tcp_listener>;
-  using log_option = web_host::event_log_of<Options...>;    // void: no event log
-  using waits_type = web_host::buffer_waits_of<Options...>; // void: a refused buffer is a 503
-  static constexpr bool waits = !std::is_void_v<waits_type>;
+  using log_option = web_host::event_log_of<Options...>; // void: no event log
   // web::link_local: the DHCP client asks for broadcast replies while it holds no lease, and
   // shares the stack's probe series with the link-local agent.
   using dhcp_host = std::conditional_t<has<link_local>, link_local_dhcp_host, console_dhcp_host>;
@@ -308,8 +303,6 @@ public:
 
 private:
   static constexpr bool owns_frames = !std::is_same_v<frames_type, alloc::default_pool>;
-  using waits_type = typename context_type::waits_type;
-  using config_type = web_host::server_config_for<waits_type>;
   struct no_frames {};
   struct not_metered {};
 
@@ -335,17 +328,11 @@ private:
   context_type context_of(machine_type& running, std::tuple<const Options&...> options) noexcept {
     return context_type{running, frames(), options, connections_};
   }
-  // An application's own settings are not changed: with web::buffer_waits a write_timeout
-  // too short for it panics (waiting_config).
-  static config_type config_of(const App& app) noexcept {
-    if constexpr (requires { app.server_config(); }) {
-      if constexpr (context_type::waits)
-        return web_host::waiting_config::checked(app.server_config());
-      else
-        return app.server_config();
-    } else {
-      return web_host::settings_for<waits_type>(web_host::server_config());
-    }
+  static http::server_config config_of(const App& app) noexcept {
+    if constexpr (requires { app.server_config(); })
+      return app.server_config();
+    else
+      return web_host::server_config();
   }
   template <class Part>
   static void tell_address(Part& part) noexcept {
@@ -388,15 +375,7 @@ private:
       machine_->ex.spawn(app_.run(stop));
   }
   vtr::task<void> serve(io::cancel_token stop) {
-    if constexpr (secure && context_type::waits)
-      return std::get<part_type<typename context_type::https_type>>(parts_).serve_waiting(
-          std::move(listener_), std::get<part_type<waits_type>>(parts_).buffers(), served_.get(),
-          cfg_, stats_, stop);
-    else if constexpr (context_type::waits)
-      return std::get<part_type<waits_type>>(parts_).buffers().serve(
-          std::move(listener_), served_.get(), cfg_, stats_, connections_, stop, frames(),
-          arena_memory());
-    else if constexpr (secure)
+    if constexpr (secure)
       return std::get<part_type<typename context_type::https_type>>(parts_).serve(
           listener_, served_.get(), cfg_, stats_, stop);
     else
@@ -411,7 +390,7 @@ private:
   http::server_stats stats_{};
   std::tuple<part_type<Options>...> parts_; // before the application, which reads them
   App app_;
-  config_type cfg_;
+  http::server_config cfg_;
   // With web::metrics, the requests by version and status class; else empty.
   [[no_unique_address]] web_host::request_counter_for<metered, events_type> counter_;
   // The application's handler, or with web::metrics or web::event_log that handler with each

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `run()` holds one receive lease for its whole run, reused after each message, so its
+  receive loop never takes from the pool (decision 0124). With none to be had at start it
+  returns at once, counted in the new `responder_stats::no_buffer`. Removed: the sleep
+  (at most a second) and retry when the pool was empty before a receive.
 - An observer with `addresses_changed(change, hostname)` is told, after each change of
   the records' addresses and before the state change it causes, the whole set they hold
   (`address_change::now`, A first, then AAAA in record order) and the addresses gained and

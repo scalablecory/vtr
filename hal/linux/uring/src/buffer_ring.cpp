@@ -47,7 +47,6 @@ buffer_ring::buffer_ring(ring& owner, vtr::buffer_pool& source, buffer_ring_conf
 buffer_ring::~buffer_ring() {
   if (stats_.out != 0)
     vtr::panic("uring::buffer_ring: destroyed while a reader holds one of its buffers");
-  VTR_ASSERT(waiters_.empty());
   unwind();
 }
 
@@ -141,7 +140,7 @@ void buffer_ring::recycle(void* ctx, std::byte*) noexcept {
   auto* e = static_cast<entry*>(ctx);
   buffer_ring& self = *e->owner;
   --self.stats_.out;
-  if (self.stats_.ready >= 2 * self.cfg_.spare && self.waiters_.empty()) {
+  if (self.stats_.ready >= 2 * self.cfg_.spare) {
     vtr::lease back(e->storage, e->capacity, e->release, e->ctx); // returns it to the pool
     e->storage = nullptr;
     e->next_free = self.free_ids_;
@@ -151,55 +150,15 @@ void buffer_ring::recycle(void* ctx, std::byte*) noexcept {
   }
   ++self.stats_.recycled;
   self.publish(e->id);
-  if (buffer_waiter* w = self.waiters_.pop_front())
-    w->retry(w);
 }
 
-bool buffer_ring::wait_for_buffer(buffer_waiter& waiter, std::uint64_t seen) noexcept {
+bool buffer_ring::refill(std::uint64_t seen) noexcept {
   if (stats_.published != seen)
-    return false; // one came back after the kernel found the ring empty: retry now
+    return true; // one came back after the kernel found the ring empty: retry now
   if (grow())
-    return false; // the pool gave one
-  ++stats_.waits;
-  wait_for_release(waiter);
-  return true;
-}
-
-void buffer_ring::configure_selected_spare(std::uint32_t spare) noexcept {
-  VTR_ASSERT(spare <= cfg_.entries);
-  cfg_.spare = spare;
-}
-
-void buffer_ring::recover_source() noexcept {
-  while (stats_.ready < cfg_.spare) {
-    if (!grow())
-      break;
-  }
-  // Callbacks may re-register themselves when native slots remain exhausted.
-  // Each waiter present at entry is observed at most once per publication.
-  const auto waiting = waiters_.size();
-  for (std::size_t index = 0; index < waiting; ++index) {
-    auto* waiter = waiters_.pop_front();
-    if (waiter == nullptr)
-      break;
-    if (stats_.ready == 0)
-      (void)grow();
-    waiter->retry(waiter);
-  }
-}
-
-bool buffer_ring::recover_capacity(bool (*retry)(buffer_ring&, buffer_waiter*) noexcept) noexcept {
-  bool progress = false;
-  auto remaining = waiters_.size();
-  while (remaining-- != 0) {
-    if (ring_->table().in_use() == ring_->table().capacity() || !ring_->reserve_sqes(1))
-      break;
-    auto* waiter = waiters_.pop_front();
-    if (waiter == nullptr)
-      break;
-    progress |= retry(*this, waiter);
-  }
-  return progress;
+    return true; // the pool gave one
+  ++stats_.refusals;
+  return false;
 }
 
 } // namespace vtr::uring

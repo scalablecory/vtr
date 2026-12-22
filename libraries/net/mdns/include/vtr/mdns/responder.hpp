@@ -35,6 +35,7 @@
 #include <type_traits>
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/io/address.hpp>
@@ -136,6 +137,7 @@ struct responder_stats {
                 conflicts = 0, malformed = 0, tiebreaks_lost = 0, reprobes = 0, goodbyes = 0,
                 nsec_answers = 0, ignored = 0, deferred = 0, refreshed = 0;
   std::uint64_t receive_errors = 0;  // receives that failed (not by deadline or stop)
+  std::uint64_t no_buffer = 0;       // run() ended: no receive buffer (at start, or after a throw)
   std::uint64_t send_failures = 0;   // messages not sent: no free buffer, or the socket failed
   std::uint64_t service_renames = 0; // a service instance renamed after a conflict
 };

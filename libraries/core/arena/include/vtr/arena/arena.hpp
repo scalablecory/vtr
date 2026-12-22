@@ -7,7 +7,8 @@
 // `arena_memory::pages` (no pool: a heap run of `page_bytes`); a larger one, or one the pool
 // refuses, takes a run of its own from the heap (`take`, default_pool by default). The arena
 // has no ceiling: a refusal means the memory is short, and is a value (nullptr, counted in
-// arena_stats::refusals): exhaustion the caller can wait out (decision 0096 item 4).
+// arena_stats::refusals): exhaustion, answered at once by the caller (decision 0096 item 4,
+// as decision 0124 amends it).
 //
 // Ownership: single owner, one core; neither copied nor moved. release() (and the
 // destructor) gives every block back. Pointers the arena handed out stay valid until a

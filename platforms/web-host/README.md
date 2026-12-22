@@ -18,7 +18,7 @@ Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hel
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
-| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); `--dns-timeout-ms MS` (the resolvers' first-round wait, web::ntp's and the fetcher's, 10 to 60000; default dns::config's 2 s); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
+| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); `--dns-timeout-ms MS` (the resolvers' first-round wait, web::ntp's and the fetcher's, 10 to 60000; default dns::config's 2 s); SIGINT and SIGTERM stop it; RLIMIT_NOFILE raised to its hard limit, and exit 2 when that cannot hold the connection limit, two listeners and 64 more; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
 | uefi | `uefi/include`, `uefi/src/host.cpp`, `uefi/src/virtio_nic.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), the NIC on PCI with MSI-X (virtio-net for `run`; a service set may name an Intel NIC), the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server. An image with more services than a route table runs them on the same machine (`run_services`, below) |
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
@@ -79,7 +79,6 @@ options from the state.
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
-| `web::buffer_waits{}` | `<vtr/web/buffer_waits.hpp>` | an HTTP/1.1 connection, over HTTP or HTTPS, waits for its buffers when memory is out instead of a 503 or a close at once (decision 0123, below) | all |
 
 ```cpp
 return web::run<api>(store{}, web::mdns("vtr"));
@@ -212,29 +211,6 @@ Where it is set:
   and see the next answered 503.
 - The twin: `environment::connections` replaces the application's.
 
-### Waiting for buffers
-
-`web::buffer_waits{}` (decision 0123) gives the host's request and response pools a
-release signal and the server their sources (http's `sources.hpp`), so an HTTP/1.1
-connection whose pool has no page left waits for a buffer. It is off by default: it costs
-an image code and each connection a larger frame, and a client waits where it would have
-been refused at once.
-
-- The wait for a request buffer shares `idle_timeout` with the first byte; a response's
-  shares `write_timeout` with its handler and its sends. A wait that runs out closes the
-  connection without a response and counts in `timeouts`, not `no_buffer`; a kernel's
-  client can see a reset, as its request was never read. The connection holds its place
-  under the connection limit meanwhile.
-- `write_timeout` is `body_timeout` plus the one the host would have, so a stalled upload
-  still gets its 408. An application's own is kept, and panics at start when it is not
-  longer than `body_timeout`.
-- A request or response buffer given back wakes the waiting connections in turn. Pages
-  given back by anything else do not (Known hazards).
-- An HTTP/2 connection keeps its own behaviour and timeouts, trying again every
-  `accept_backoff`. `web::test_services` keeps the host's ordinary pool.
-- `web::buffer_waits{pages, pages}` takes the two pools' slabs from other page sources
-  than the system's: a budget for each.
-
 ### HTTPS
 
 ```cpp
@@ -253,7 +229,9 @@ budget (the connection limit over both ports, `reserve_for(limit)` guaranteed to
 `listener_reserve`, or a quarter of a smaller limit; `limit_connections`), a TLS
 slot per connection taken from the request arenas' heap when it is admitted and given back
 when it ends (a refused one closes the connection, counted in `slot_refusals`; decision
-0113), the handshake deadline, HTTP/1.1 without `web::h2` (no ALPN offered). An
+0113), the handshake deadline, a connection whose coroutine frame is refused failing alone
+(a plain one answered with the busy 503, a TLS one closed, a served one ended; counted in
+`http::server_stats::frame_refusals`, decision 0124), HTTP/1.1 without `web::h2` (no ALPN offered). An
 application that does not include `<vtr/web/https.hpp>` has no TLS code. A composition
 that serves more than a route table uses the server through the UEFI host's set (below) or
 itself (`examples/web-app`'s other compositions), and on Linux the file credentials of
@@ -298,18 +276,18 @@ there).
 With `web::h2{}` (decision 0108 item 14; `https_h2.hpp`, `h1_h2`) the server offers ALPN
 `h2` then `http/1.1`, serves a connection that chose `h2` with `http2`'s server (the same
 handler: one table for both versions, coroutine routes included) and any other with
-`http`'s; a client offering only other protocols gets `no_application_protocol`. An
-HTTP/2 connection takes its buffers from the host's connection pool, as HTTP/1.1's do:
-its input (a frame longer than the buffer comes in pieces), its output while it has
-something to send, and its request bodies: a router with a body route pulls each body as
-its DATA arrives (`http::pulling_handler`), each stream holding at most
-`http2::server::body_buffers` plus one, its window reopened only as the router reads;
-any other handler's body is one buffer, at most `max_request_buffers` at once. Its
-limits (streams, windows, `max_body`), not a pool of its own, bound what it holds. A dry
-pool is back-pressure (`h2.buffer_waits`). The most one connection held is
-`h2.buffers_peak`. Its connection storage (`h2_streams` streams) comes from the default
-pool with the connection's frame. Neither host announces another version in `Alt-Svc` yet: that waits
-for HTTP/3.
+`http`'s; a client offering only other protocols gets `no_application_protocol`. An HTTP/2
+connection takes its buffers from the host's connection pool, as HTTP/1.1's do: its input
+(a frame longer than the buffer comes in pieces), its output while it has something to
+send, and its request bodies: a router with a body route pulls each body as its DATA
+arrives (`http::pulling_handler`), each stream holding at most
+`http2::server::body_buffers` plus one, its window reopened only as the router reads; any
+other handler's body is one buffer, at most `max_request_buffers` at once. Its limits
+(streams, windows, `max_body`), not a pool of its own, bound what it holds. A dry pool is
+answered at once (decision 0124): the connection closes (`h2.no_buffer`) or the stream is
+refused. The most one connection held is `h2.buffers_peak`. Its connection storage
+(`h2_streams` streams) comes from the default pool with the connection's frame. Neither
+host announces another version in `Alt-Svc` yet: that waits for HTTP/3.
 
 ### The event log
 
@@ -469,15 +447,6 @@ an image on this host for a file that calls `run_services` itself.
   with `web::live_log`.
 - `{linux,sim,uefi}/include/vtr/web_host/host_live_log.hpp`: each host's part for
   `web::live_log` (none on Linux; an empty part on the twin and UEFI).
-- `common/include/vtr/web/buffer_waits.hpp`: what an application includes for
-  `web::buffer_waits`.
-- `common/include/vtr/web_host/buffer_waits_option.hpp`: `web::buffer_waits`.
-- `common/include/vtr/web_host/waiting_buffers.hpp`: `waiting_buffers`, the two pools,
-  their release signal and sources, and how a listener carries them.
-- `common/include/vtr/web_host/waiting_config.hpp`: `waiting_config`, the server's
-  settings with waiting and HTTP/2's without; `server_config_for`, `settings_for`.
-- `{linux,sim,uefi}/include/vtr/web_host/host_buffer_waits.hpp`: each host's part for
-  `web::buffer_waits`.
 - `common/include/vtr/web_host/hook_signal.hpp`: `hook_signal`, a part's wait that a host
   hook ends, with no timer firing.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,
@@ -516,7 +485,10 @@ an image on this host for a file that calls `run_services` itself.
 - `linux/include/vtr/web_host/host_log.hpp`, `uefi/include/vtr/web_host/host_log.hpp`,
   `sim/include/vtr/web_host/host_log.hpp`: each host's event-log part and its sinks.
 - `linux/src/main.cpp`: `main` (`--port`, `--https-port`, `--interface`, `--arena-page`,
-  `--dns-timeout-ms`), the signals, getrandom(2), the realtime clock, `/etc/resolv.conf`.
+  `--dns-timeout-ms`), the descriptor limit (`reserve_descriptors`: RLIMIT_NOFILE's soft
+  limit raised to its hard one, and a connection limit it cannot hold refused, exit 2, so
+  EMFILE never reaches accept), the signals, getrandom(2), the realtime clock,
+  `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
   primary `option_part`.
@@ -571,10 +543,6 @@ the image's life.
 
 ## Known hazards
 
-- With `web::buffer_waits`, pages that TCP buffers, request arenas, coroutine frames, TLS
-  slots or the platform give back wake no waiting connection: with no request or response
-  buffer outstanding it can wait to its deadline although memory is there, and is then
-  closed (decision 0123 item 5).
 - The UEFI host's NICs are virtio-net, the 82574L and the 82576; `web::run` builds on
   virtio-net only (a route-table application cannot name an Intel NIC yet), and the GEM
   kernel image is not on a host.
@@ -634,9 +602,11 @@ the image's life.
 
 ## Verification
 
-- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, eight
+- `host_https_reason_test` (`examples/web-app/tests/host_https_reason_test.cpp`, ten
   cases): actual accept/handshake/cleanup transitions for transport EOF and failure,
-  deadline and shutdown cancellation, public peer/local alerts and bounded reports.
+  deadline and shutdown cancellation, public peer/local alerts and bounded reports; a
+  plain connection whose task's frame is refused gets the busy 503, a TLS one is closed,
+  each with its budget, slot and response buffer given back (decision 0124).
   `host_https_reason_carrier` checks reason and alert metadata before transport close
   through M1's failure-output carrier. `host_https_reason_throwing_refused` rejects a
   throwing reporter. `host_https_reason_success` checks the actual Linux M1's successful
@@ -649,11 +619,6 @@ the image's life.
   of 4 (`sim/twin_limits.cpp`) a fourth plain connection answered 503 and the held ones
   served, the limit's arithmetic and the boot report's. `hello_web_qemu` checks the
   image's limits line (the default limit, its worst case the sum of its parts).
-- `web::buffer_waits`: `hello_web_waits_twin`, `_linux` and `_qemu` and their
-  `hello_web_waits_plain` forms without HTTPS (`examples/hello-web/README.md`): recovery
-  and expiry on each host, the stalled upload's 408, HTTPS and HTTP/2 beside it.
-  `hello_web_footprint_waits_unused` and `hello_minimal_footprint_no_buffer_waits` forbid
-  its code in a program without it.
 - `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP, DNS, RAs and
   stateless DHCPv6) and chronyd named pool.ntp.org on both families, the routes, `/now`
   and `/ntp` (the source over IPv6), the holdover, the boot time, vtr.local's A and AAAA

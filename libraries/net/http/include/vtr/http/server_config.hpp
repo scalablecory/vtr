@@ -57,7 +57,6 @@ struct server_stats {
                 rejected_connections = 0, pipelined = 0, streamed = 0,
                 oversized_heads = 0, // responses whose head did not fit: answered with 500
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
-                                     // (with sources: buffers a failing source refused)
       arena_refusals = 0,            // requests whose arena's memory refused: 503, closed
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
       invalid_status = 0, // handler statuses outside 200 to 599: answered with 500, closed
@@ -65,6 +64,9 @@ struct server_stats {
   std::uint64_t invalid_config = 0; // connections closed at once: server_config::valid() false
   // Handlers that threw: answered 500 when no head had gone out, else the stream aborted.
   std::uint64_t handler_failures = 0;
+  // Accepted connections whose task's frame was refused (out of memory, decision 0124):
+  // answered with the busy 503 when a response buffer is free, else closed.
+  std::uint64_t frame_refusals = 0;
   std::uint64_t active = 0;    // connections being served now
   std::uint64_t rejecting = 0; // rejected connections closing gracefully now
 };

@@ -1,10 +1,10 @@
 // The HTTP/2 server's connection buffers (server.hpp, "Memory"): what a connection holds
-// idle and busy, buffers smaller than a frame, and a pool that runs dry: back-pressure,
-// not a failure. A connection that finds no pair of buffers waits for one, holding none
-// meanwhile, and is served once buffers come back; one that waits past idle_timeout is
-// closed, counted in no_buffer. A request waits for its output buffer and its body's up
-// to read_timeout; then the connection closes, or the stream is refused. Over simulated
-// streams with a virtual clock.
+// idle and busy, buffers smaller than a frame, and a pool that runs dry, which is out of
+// memory answered at once (decision 0124): a connection that finds no pair of buffers is
+// closed, counted in no_buffer; a request that finds no output buffer closes its
+// connection; one that finds no buffer for its body is refused (REFUSED_STREAM). None waits
+// for a buffer to come back, and the next connection or request is served once buffers are
+// back. Over simulated streams with a virtual clock.
 #include "adapter_fixture.hpp"
 #include <string>
 #include <vector>
@@ -35,11 +35,14 @@ constexpr std::size_t small_buffer =
 using small_fixture = fixture_t<sized_h, small_buffer>;
 using sized_fixture = fixture_t<sized_h>;
 
-// Takes every buffer `pool` has.
+// Takes every buffer `pool` has (a fixed pool: the bound keeps a growing one from running
+// until memory is gone).
 std::vector<lease> drain(buffer_pool& pool) {
   std::vector<lease> held;
-  for (lease l = pool.try_acquire(); !l.empty(); l = pool.try_acquire())
+  for (lease l = pool.try_acquire(); !l.empty(); l = pool.try_acquire()) {
     held.push_back(std::move(l));
+    REQUIRE(held.size() < 1024u);
+  }
   return held;
 }
 
@@ -119,37 +122,9 @@ TEST_CASE("h2 pool: an idle connection holds its input buffer alone, a busy one 
   REQUIRE(f.run(close(c)));
 }
 
-TEST_CASE("h2 pool: a request that finds the pool dry waits for its output buffer, then for "
-          "its body's, then is served") {
+TEST_CASE("h2 pool: a body that finds the pool dry is refused at once, retryable, and the "
+          "next is served") {
   sized_fixture f;
-  auto s = f.serve();
-  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
-  slot s1, s2;
-  bool d1 = false, d2 = false;
-  f.ex.spawn(get(c, s1, &d1));
-  REQUIRE(f.run_until([&] { return d1; }, seconds(5)));
-  idle(f, milliseconds(200));
-  std::vector<lease> held = drain(f.conn_pool);
-  const std::string body(100, 'b');
-  f.ex.spawn(send(c, {.method = "POST", .authority = "h", .body = as_bytes(body)}, s2, &d2));
-  CHECK(!f.run_until([&] { return d2; }, seconds(2)));
-  const std::uint64_t waited = f.sstats.buffer_waits;
-  CHECK(waited > 0u);
-  held.pop_back(); // its output
-  CHECK(!f.run_until([&] { return d2; }, seconds(2)));
-  CHECK(f.sstats.buffer_waits > waited); // then its body's
-  held.pop_back();
-  REQUIRE(f.run_until([&] { return d2; }, seconds(2)));
-  CHECK_EQ(s2.r.status, 200);
-  CHECK_EQ(s2.text(), "ok 100");
-  CHECK_EQ(f.sstats.refused_no_buffer, 0u);
-  CHECK_EQ(f.sstats.no_buffer, 0u);
-  REQUIRE(f.run(close(c)));
-}
-
-TEST_CASE("h2 pool: a body that finds no buffer until read_timeout is refused, retryable") {
-  sized_fixture f;
-  f.scfg.read_timeout = seconds(3);
   auto s = f.serve();
   client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   slot s1, s2, s3;
@@ -163,13 +138,11 @@ TEST_CASE("h2 pool: a body that finds no buffer until read_timeout is refused, r
   const instant start = f.w.now();
   f.ex.spawn(send(c, {.method = "POST", .authority = "h", .body = as_bytes(body)}, s2, &d2));
   REQUIRE(f.run_until([&] { return d2; }, seconds(10)));
-  CHECK(f.w.now() - start >= seconds(3));
-  CHECK(f.w.now() - start < seconds(4));
+  CHECK(f.w.now() - start < milliseconds(100)); // no wait for a buffer to come back
   CHECK(s2.r.result == http2::outcome::refused);
   CHECK(s2.r.code == http2::error_code::refused_stream);
   CHECK_EQ(f.sstats.refused_no_buffer, 1u);
-  const auto tries = static_cast<std::uint64_t>(3000 / f.scfg.accept_backoff.count_ms());
-  CHECK(f.sstats.buffer_waits <= tries + 1); // paused between tries, not a spin
+  CHECK_EQ(f.sstats.no_buffer, 0u);
   held.clear();
   f.ex.spawn(send(c, {.method = "POST", .authority = "h", .body = as_bytes(body)}, s3, &d3));
   REQUIRE(f.run_until([&] { return d3; }, seconds(5)));
@@ -177,10 +150,9 @@ TEST_CASE("h2 pool: a body that finds no buffer until read_timeout is refused, r
   REQUIRE(f.run(close(c)));
 }
 
-TEST_CASE("h2 pool: a request that finds no output buffer until read_timeout closes the "
-          "connection, counted in no_buffer") {
+TEST_CASE("h2 pool: a request that finds no output buffer closes the connection at once, "
+          "counted in no_buffer") {
   sized_fixture f;
-  f.scfg.read_timeout = seconds(3);
   auto s = f.serve();
   client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   slot s1, s2;
@@ -192,73 +164,32 @@ TEST_CASE("h2 pool: a request that finds no output buffer until read_timeout clo
   const instant start = f.w.now();
   f.ex.spawn(get(c, s2, &d2));
   REQUIRE(f.run_until([&] { return f.sstats.no_buffer == 1; }, seconds(10)));
-  CHECK(f.w.now() - start >= seconds(3));
-  CHECK(f.w.now() - start < seconds(4));
+  CHECK(f.w.now() - start < milliseconds(100));
   REQUIRE(f.run_until([&] { return d2; }, seconds(5)));
   CHECK(s2.r.result != http2::outcome::complete);
   CHECK_EQ(f.sstats.requests, 1u);
 }
 
-TEST_CASE("h2 pool: a connection that finds the pool dry waits for its buffers, then is "
-          "served") {
+TEST_CASE("h2 pool: a connection that finds the pool dry is closed at once, counted in "
+          "no_buffer, and the next one is served once buffers are back") {
   fixture f;
   std::vector<lease> held = drain(f.conn_pool);
-  auto s = f.serve();
-  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  held.pop_back(); // one buffer free: half a pair, which the connection gives back
+  const instant start = f.w.now();
+  auto s1 = f.serve();
+  REQUIRE(f.run_until([&] { return f.sstats.no_buffer == 1; }, seconds(10)));
+  CHECK(f.w.now() - start < milliseconds(100)); // no wait for a buffer to come back
+  CHECK_EQ(f.sstats.requests, 0u);
+  CHECK_EQ(f.conn_pool.stats().live_bytes, held.size() * f.conn_pool.buffer_size());
+  held.clear();
+  auto s2 = f.serve();
+  client_t c(s2, f.ex, f.client_pool, f.ccfg, f.cstats);
   slot sl;
   bool done = false;
   f.ex.spawn(get(c, sl, &done));
-  CHECK(!f.run_until([&] { return done; }, seconds(2)));
-  CHECK(f.sstats.buffer_waits > 0u);
-  CHECK_EQ(f.sstats.no_buffer, 0u);
-  CHECK_EQ(f.sstats.requests, 0u);
-  held.clear();
   REQUIRE(f.run_until([&] { return done; }, seconds(5)));
   CHECK_EQ(sl.r.status, 200);
   CHECK_EQ(sl.text(), "ok");
-  CHECK_EQ(f.sstats.no_buffer, 0u);
+  CHECK_EQ(f.sstats.no_buffer, 1u);
   REQUIRE(f.run(close(c)));
-}
-
-TEST_CASE("h2 pool: waiting connections hold no buffer, so one buffer pair coming back serves "
-          "one of them") {
-  fixture f;
-  std::vector<lease> held = drain(f.conn_pool);
-  held.pop_back(); // one buffer free: half a pair
-  auto s1 = f.serve();
-  auto s2 = f.serve();
-  client_t c1(s1, f.ex, f.client_pool, f.ccfg, f.cstats);
-  fixed_buffer_pool<32768, 2> second_client_pool; // a client takes two buffers
-  client_t c2(s2, f.ex, second_client_pool, f.ccfg, f.cstats);
-  slot sl1, sl2;
-  bool done1 = false, done2 = false;
-  f.ex.spawn(get(c1, sl1, &done1));
-  f.ex.spawn(get(c2, sl2, &done2));
-  CHECK(!f.run_until([&] { return done1 || done2; }, seconds(2)));
-  held.pop_back(); // a second buffer: one pair
-  REQUIRE(f.run_until([&] { return done1 || done2; }, seconds(2)));
-  CHECK_EQ(f.sstats.no_buffer, 0u);
-  held.clear();
-  REQUIRE(f.run_until([&] { return done1 && done2; }, seconds(5)));
-  CHECK_EQ(sl1.r.status, 200);
-  CHECK_EQ(sl2.r.status, 200);
-  REQUIRE(f.run(close(c1)));
-  REQUIRE(f.run(close(c2)));
-}
-
-TEST_CASE("h2 pool: a connection that finds no buffers until idle_timeout is closed, counted in "
-          "no_buffer") {
-  fixture f;
-  f.scfg.idle_timeout = seconds(5);
-  const std::vector<lease> held = drain(f.conn_pool);
-  const instant start = f.w.now();
-  auto s = f.serve();
-  REQUIRE(f.run_until([&] { return f.sstats.no_buffer == 1; }, seconds(30)));
-  CHECK(f.w.now() - start >= seconds(5));
-  CHECK(f.w.now() - start < seconds(6));
-  CHECK_EQ(f.sstats.requests, 0u);
-  // Paused between tries, not spinning: one try per accept_backoff.
-  CHECK(f.sstats.buffer_waits > 0u);
-  const auto tries = static_cast<std::uint64_t>(5000 / f.scfg.accept_backoff.count_ms());
-  CHECK(f.sstats.buffer_waits <= tries + 1);
 }
