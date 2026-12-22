@@ -1,7 +1,8 @@
 // A client and a server connection (behind an endpoint) joined by an in-memory link with
 // latency, loss, duplication, reordering and corruption from a fixed seed, on a virtual
 // clock. Each step sends what both sides have, delivers what is due, fires timers, and
-// otherwise jumps to the next event. Tests can watch or rewrite every datagram.
+// otherwise jumps to the next event. Tests can watch or rewrite every datagram. For the
+// tests of quic and of the protocols over it (http3); hosted only.
 #pragma once
 
 #include <algorithm>
@@ -9,40 +10,40 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
-#include <memory>
+#include <optional>
 #include <random>
 #include <vector>
 #include <vtr/quic/connection.hpp>
 #include <vtr/quic/endpoint.hpp>
+#include <vtr/quic/testing/fake_tls.hpp>
 #include <vtr/random/entropy.hpp>
-#include <vtr/testing/testing.hpp>
 
-#include "fake_tls.hpp"
-
-namespace quic_test {
-
-using namespace vtr;
-using namespace vtr::quic;
+namespace vtr::quic::testing {
 
 // Slots for the default config's 8 + 4 peer streams and a few of our own.
 using storage = connection_storage<16, 8192, 4096, 64>;
 
-inline path_address addr(std::uint8_t a, std::uint16_t port) {
+// The IPv4 address 10.0.0.`host` with `port`.
+inline path_address addr(std::uint8_t host, std::uint16_t port) {
   path_address p;
   p.host[0] = std::byte{10};
-  p.host[3] = std::byte{a};
+  p.host[3] = std::byte{host};
   p.host_len = 4;
   p.port = port;
   return p;
 }
 
+// The link's faults, each a probability per datagram from the harness's seed, and its
+// one-way latency (a reordered datagram is delayed up to 30 ms more).
 struct link_config {
   double loss = 0, duplicate = 0, reorder = 0, corrupt = 0;
   duration latency = time::milliseconds(10);
 };
 
+// Which way a datagram goes.
 enum class dir : std::uint8_t { to_server, to_client };
 
+// A datagram on the link, due at `at`; `order` keeps the sending order among equal times.
 struct in_flight {
   std::vector<std::byte> data;
   dir d;
@@ -52,6 +53,7 @@ struct in_flight {
   std::uint64_t order;
 };
 
+// How a harness is built: its seed, link and the two TLS doubles' behaviour.
 struct harness_options {
   std::uint64_t seed = 1;
   link_config link{};
@@ -61,31 +63,37 @@ struct harness_options {
   std::size_t client_cid_length = 8;
 };
 
+// A client connection and a server connection behind an endpoint, over `Storage` each
+// (held on the heap), on the link and clock above. Neither copied nor moved: the
+// connections and the endpoint point into it.
 template <class Storage>
 class basic_harness {
   using harness = basic_harness;
 
 public:
-  explicit basic_harness(harness_options o = {})
-      : opts(std::move(o)), ent(opts.seed), rng(opts.seed), cs(std::make_unique<Storage>()),
-        ss(std::make_unique<Storage>()), client(cs->memory()), server(ss->memory()),
-        ctls(opts.client_tls), stls(opts.server_tls) {
+  explicit basic_harness(harness_options options = {})
+      : opts(std::move(options)), ent(opts.seed), rng(opts.seed), cs(1), ss(1),
+        client(cs.front().memory()), server(ss.front().memory()), ctls(opts.client_tls),
+        stls(opts.server_tls) {
     for (std::size_t i = 0; i < key.size(); ++i)
       key[i] = static_cast<std::byte>(opts.seed * 13 + i);
-    ccfg = std::make_unique<config>(config{.entropy = random::entropy_ref(ent), .static_key = key});
+    ccfg.emplace(config{.entropy = random::entropy_ref(ent), .static_key = key});
     ccfg->local_cid_length = opts.client_cid_length;
-    scfg = std::make_unique<config>(config{.entropy = random::entropy_ref(ent), .static_key = key});
+    scfg.emplace(config{.entropy = random::entropy_ref(ent), .static_key = key});
     slots[0] = &server;
     endpoint_config ec{.connection = *scfg, .tls = {this, &harness::make_tls}};
     ec.require_retry = opts.require_retry;
-    ep = std::make_unique<endpoint>(ec, std::span<connection* const>(slots));
+    ep.emplace(ec, std::span<connection* const>(slots));
   }
+  basic_harness(const basic_harness&) = delete;
+  basic_harness& operator=(const basic_harness&) = delete;
 
   // Rebuilds the endpoint after a test changed scfg.
   void reconfigure_server(bool require_retry = false) {
     endpoint_config ec{.connection = *scfg, .tls = {this, &harness::make_tls}};
     ec.require_retry = require_retry;
-    ep = std::make_unique<endpoint>(ec, std::span<connection* const>(slots));
+    ep.reset();
+    ep.emplace(ec, std::span<connection* const>(slots));
   }
 
   bool start() {
@@ -119,7 +127,8 @@ public:
     flooded = flooded || i == 256;
     return any;
   }
-  bool flooded = false;
+  bool flooded = false; // set by flush: a side sent 256 datagrams at one instant
+  bool stalled = false; // set by run_until: virtual time stopped, or a side flooded
 
   // One step: send, deliver what is due, fire timers; if nothing happened, advance the
   // clock to the next event. False when there is no next event.
@@ -154,7 +163,8 @@ public:
   }
 
   // Steps until `done` (called each step; it may drive the application) or `limit` of
-  // virtual time passes.
+  // virtual time passes. False as well when virtual time stops or a side floods (each a
+  // bug), which also sets `stalled`: a caller that ignores the result checks that.
   bool run_until(const std::function<bool()>& done, duration limit = time::seconds(60)) {
     const instant end = now + limit;
     instant last = now;
@@ -171,8 +181,7 @@ public:
       // Virtual time stopped, or a burst no window allows: a connection keeps sending.
       const bool time_stopped = same_instant > 20'000;
       if (time_stopped || flooded) {
-        CHECK(!time_stopped);
-        CHECK(!flooded);
+        stalled = true;
         return false;
       }
     }
@@ -187,20 +196,21 @@ public:
   }
 
   // Delivers a hand-made datagram to the server (through the endpoint) or the client.
-  void inject(dir d, std::span<const std::byte> data, std::uint8_t local = 0) {
+  void inject(dir way, std::span<const std::byte> data, std::uint8_t local = 0) {
     in_flight p{{data.begin(), data.end()},
-                d,
-                d == dir::to_server ? client_addr[local] : server_addr,
+                way,
+                way == dir::to_server ? client_addr[local] : server_addr,
                 local,
                 now,
                 seq++};
     deliver(p);
   }
 
-  std::vector<event> events(connection& c) {
+  // Every event `side` has now.
+  std::vector<event> events(connection& side) {
     std::vector<event> out;
     event e;
-    while (c.poll_event(e))
+    while (side.poll_event(e))
       out.push_back(e);
     return out;
   }
@@ -209,12 +219,12 @@ public:
   random::seeded_source ent;
   std::array<std::byte, 32> key{};
   std::mt19937_64 rng;
-  std::unique_ptr<config> ccfg, scfg;
-  std::unique_ptr<Storage> cs, ss;
+  std::optional<config> ccfg, scfg;
+  std::vector<Storage> cs, ss; // one each: the connections' storage, on the heap
   connection client, server;
   fake_tls ctls, stls;
   connection* slots[1]{};
-  std::unique_ptr<endpoint> ep;
+  std::optional<endpoint> ep;
   instant now{1'000'000'000};
   path_address client_addr[2] = {addr(1, 50000), addr(3, 50001)};
   path_address server_addr = addr(2, 443);
@@ -295,9 +305,9 @@ private:
 using harness = basic_harness<storage>;
 
 // Bytes of a deterministic pattern, for transfers.
-inline std::vector<std::byte> pattern(std::size_t n, std::uint8_t salt = 0) {
-  std::vector<std::byte> v(n);
-  for (std::size_t i = 0; i < n; ++i)
+inline std::vector<std::byte> pattern(std::size_t size, std::uint8_t salt = 0) {
+  std::vector<std::byte> v(size);
+  for (std::size_t i = 0; i < size; ++i)
     v[i] = static_cast<std::byte>((i * 131 + salt + (i >> 8)) & 0xff);
   return v;
 }
@@ -341,4 +351,4 @@ struct transfer {
   }
 };
 
-} // namespace quic_test
+} // namespace vtr::quic::testing

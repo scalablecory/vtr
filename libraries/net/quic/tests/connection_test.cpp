@@ -2,13 +2,17 @@
 // connection's own send path, handshakes, transfers with the write options, links with
 // loss, duplication, reordering and corruption under fixed seeds, key updates, migration,
 // idle timeout, closing, stateless reset, Version Negotiation and Retry.
+#include <memory>
+#include <vtr/quic/testing/harness.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include "decode.hpp"
-#include "harness.hpp"
 #include "rfc9001_vectors.hpp"
 #include "util.hpp"
 
+using namespace vtr;
+using namespace vtr::quic;
+using namespace vtr::quic::testing;
 using namespace quic_test;
 namespace v = quic_test::rfc9001;
 
@@ -838,6 +842,7 @@ TEST_CASE("quic recovery: a long outage is persistent congestion (RFC 9002 7.6)"
         return h.now - start > time::seconds(2);
       },
       time::seconds(3));
+  CHECK(!h.stalled);
   dark = false;
   REQUIRE(h.run_until([&] { return up.pump(); }, time::seconds(60)));
   CHECK(up.got == up.data);

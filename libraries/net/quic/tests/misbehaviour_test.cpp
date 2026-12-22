@@ -1,12 +1,16 @@
 // Every nameable misbehaviour of a peer, each answered with the error RFC 9000 names for
 // it (and the connection closed), and the resource limits under abuse: what does not fit
 // is dropped or refused and counted, and the connection survives.
+#include <memory>
+#include <vtr/quic/testing/harness.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include "decode.hpp"
-#include "harness.hpp"
 #include "util.hpp"
 
+using namespace vtr;
+using namespace vtr::quic;
+using namespace vtr::quic::testing;
 using namespace quic_test;
 
 namespace {
@@ -96,6 +100,7 @@ struct established {
           return h.client.state() == conn_state::draining || h.client.state() == conn_state::closed;
         },
         time::seconds(5));
+    CHECK(!h.stalled);
     const auto& c = h.client.close_reason();
     return !c.local && c.code == static_cast<std::uint64_t>(e);
   }
@@ -492,7 +497,8 @@ TEST_CASE("quic misbehaviour: a TLS session complete without 1-RTT secrets is CR
                        .tls = {&w, +[](void* c, std::size_t) noexcept -> tls_session* {
                                  return static_cast<no_app_keys*>(c);
                                }}};
-    h.ep = std::make_unique<endpoint>(ec, std::span<connection* const>(h.slots));
+    h.ep.reset();
+    h.ep.emplace(ec, std::span<connection* const>(h.slots));
     REQUIRE(h.start());
     REQUIRE(h.run_until(
         [&] {
@@ -817,6 +823,7 @@ TEST_CASE("quic exhaustion: with the ring full and no ACKs, PTO probes evict the
         return h.client.statistics().evicted_records > 0;
       },
       time::seconds(30));
+  CHECK(!h.stalled);
   CHECK(h.client.statistics().evicted_records > 0);
   CHECK(h.client.statistics().pto_count > 0);
   drop = false;

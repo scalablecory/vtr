@@ -64,6 +64,13 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   connection ID, Version Negotiation, Retry and stateless resets.
 - `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
   endpoint over an `io::datagram_socket` and an `io::timer_service`.
+- `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
+  handshake double with the same message flow and levels that can misbehave on request,
+  and two scripted sessions.
+- `include/vtr/quic/testing/harness.hpp`: testing support (hosted): `basic_harness`, a
+  client and a server connection behind an endpoint on an in-memory link with seeded
+  faults and a virtual clock, and `transfer` for one-way stream transfers; used by these
+  tests and by `http3`'s.
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), streams,
   closing and timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
