@@ -29,7 +29,7 @@ VMBus:
 
 Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference page) and
 `hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at any
-moment). On 2026-12-22, two minutes each: 16.5 and 12.8 million runs, no finding.
+moment). On 2026-12-22, two minutes each: 16.5 and 34.2 million runs, no finding.
 
 Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
