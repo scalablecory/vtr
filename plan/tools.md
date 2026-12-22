@@ -1942,7 +1942,9 @@ spaces). Ticked items stay as the record.
       - [ ] `frames.py list` prints the full demangled name its spec `pattern` matches,
             or the pattern matches what `list` prints.
 - [ ] From the 12g sim-week time self-review (2026-12-21):
-      - [ ] `mutate.py --append-to` records the run's `-p` preset in the entry.
+      - [ ] `mutate.py --append-to` records the run's `-p` preset in the entry, and takes
+            several mutations in one call, building and running each once (the
+            --dns-timeout-ms worker built each mutant twice).
       - [ ] `check.py test --time NAME -p A,B,C`: one test's ctest time on several
             presets, the load beside each.
       - [ ] `tools/ci/run.py` excludes the `long` label on linux-gcc and linux-asan;
@@ -1961,7 +1963,8 @@ spaces). Ticked items stay as the record.
             like server growth.
 - [ ] From the 11b app buffer waits self-review (2026-12-21):
       - [ ] `footprint.py same`: many images against one base in one call, keeping the
-            base binaries for disassembly.
+            base binaries for disassembly; a `--bytes` mode that compares the files
+            byte for byte (`--same` compares sections and symbols only).
       - [ ] `check.py test` refuses a list that would build the whole tree unless a flag
             says so (an unlabelled composition test pulled in 546 s).
 - [ ] From the upkeep-after-HTTP self-review (2026-12-21):
