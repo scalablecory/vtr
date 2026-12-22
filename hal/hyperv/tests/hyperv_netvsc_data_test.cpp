@@ -278,28 +278,31 @@ TEST_CASE("frames nobody takes wait up to the slots there are; more are dropped 
 }
 
 TEST_CASE("completions that find no room in the ring are sent when there is") {
-  running<> f({.ring_pages = 14, .out_pages = 2, .receive_pages = 64});
-  f.port.ranges_per_packet = 1;
-  f.port.channel()->paused = true;
-  while (f.send(60) == sent)
-    ;
-  for (std::uint8_t i = 0; i < 100; ++i)
-    f.port.arrive(f.frame(60, i));
-  f.port.say_keepalive(77);
-  f.settle();
-  frame_bytes got;
-  for (std::uint8_t i = 0; i < 64; ++i)
-    CHECK(f.next() == f.frame(60, i));
-  const std::uint64_t sleeps = f.loop.sleeps;
-  f.pass(time::seconds(1));
-  CHECK(f.loop.sleeps - sleeps < 10); // it waits, and does not spin
-  CHECK(f.port.sections_lent() >= 60);
-  f.host.resume(*f.port.channel());
-  f.settle();
-  while (f.port.sections_lent() != 0)
-    (void)f.next();
-  CHECK(f.port.keepalives_answered == words({77}));
-  CHECK_EQ(f.stats().received + f.stats().receive_dropped, 100u);
+  for (const bool keepalive : {false, true}) {
+    running<> f({.ring_pages = 14, .out_pages = 2, .receive_pages = 64});
+    f.port.ranges_per_packet = 1;
+    f.port.channel()->paused = true;
+    while (f.send(60) == sent)
+      ;
+    for (std::uint8_t i = 0; i < 100; ++i)
+      f.port.arrive(f.frame(60, i));
+    if (keepalive)
+      f.port.say_keepalive(77);
+    f.settle();
+    for (std::uint8_t i = 0; i < 64; ++i)
+      CHECK(f.next() == f.frame(60, i));
+    const std::uint64_t sleeps = f.loop.sleeps;
+    f.pass(time::seconds(1));
+    CHECK(f.loop.sleeps - sleeps < 10); // it waits, and does not spin
+    CHECK(f.port.sections_lent() >= 60);
+    CHECK(f.host.index(*f.port.channel(), false, 3) != 0); // for the host to say there is room
+    f.host.resume(*f.port.channel());
+    f.settle();
+    while (f.port.sections_lent() != 0)
+      (void)f.next();
+    CHECK(f.port.keepalives_answered == (keepalive ? words({77}) : words()));
+    CHECK_EQ(f.stats().received + f.stats().receive_dropped, 100u);
+  }
 }
 
 TEST_CASE("a frame longer than the lease is dropped, and the next one comes") {
@@ -327,39 +330,41 @@ TEST_CASE("only bytes of its own section are taken for a frame, whatever the hos
   struct lie {
     const char* what;
     std::array<std::uint32_t, 2> range; // length, offset
-    words message;                      // at that offset
+    words message;                      // at that offset, wrong in this one thing
   };
-  // Sections are 1806 bytes, 36 of them.
-  const std::uint32_t end = 36 * 1806;
+  // Sections are 1806 bytes, 36 of them. The lies are in the second, as the good frame that
+  // follows each takes the first.
+  const std::uint32_t end = 36 * 1806, at = 1806;
   const std::vector<lie> lies = {
-      {"a range past the buffer", {100, end}, {}},
-      {"a range that ends past the buffer", {100, end - 99}, {}},
+      {"a range past the buffer", {100, end}, {1, 100, 36, 56}},
+      {"a range that ends past the buffer", {100, end - 99}, {1, 100, 36, 56}},
       {"a range that wraps around", {100, 0xffffffd0}, {}},
-      {"a range over more than a section", {1807, 0}, {1, 1807, 36, 60}},
-      {"a range with no room for a message", {7, 0}, {1, 60, 36, 10}},
-      {"an empty range", {0, 0}, {1, 60, 36, 10}},
-      {"a message longer than its range", {100, 0}, {1, 101, 36, 60}},
-      {"a message shorter than its own header", {100, 0}, {1, 7, 36, 60}},
-      {"a packet shorter than its header", {100, 0}, {1, 43, 36, 1}},
-      {"data over the header", {100, 0}, {1, 100, 35, 60}},
-      {"data past the message", {200, 0}, {1, 100, 36, 57}},
-      {"data that starts past the message", {200, 0}, {1, 100, 93, 1}},
-      {"data whose end wraps around", {200, 0}, {1, 100, 36, 0xfffffff0}},
-      {"no data", {100, 0}, {1, 100, 36, 0}},
-      {"information past the message", {100, 0}, {1, 100, 60, 32, 0, 0, 0, 36, 57}},
-      {"information over the header", {100, 0}, {1, 100, 60, 32, 0, 0, 0, 35, 16}},
-      {"information that wraps around", {100, 0}, {1, 100, 60, 32, 0, 0, 0, 0xfffffff8, 16}},
+      {"a range over more than a section", {1807, at}, {1, 1807, 36, 60}},
+      {"a range with no room for a message", {7, at}, {1, 60, 36, 10}},
+      {"an empty range", {0, at}, {1, 60, 36, 10}},
+      {"a message longer than its range", {100, at}, {1, 101, 36, 57}},
+      {"a message shorter than its own header", {100, at}, {1, 7, 36, 60}},
+      {"a packet shorter than its header", {100, at}, {1, 43, 36, 1}},
+      {"data over the header", {100, at}, {1, 100, 35, 56}},
+      {"data past the message", {200, at}, {1, 100, 36, 57}},
+      {"data that starts past the message", {200, at}, {1, 100, 93, 1}},
+      {"data whose end wraps around", {200, at}, {1, 100, 36, 0xfffffff0}},
+      {"no data", {100, at}, {1, 100, 36, 0}},
+      {"information past the message", {100, at}, {1, 100, 60, 32, 0, 0, 0, 36, 57}},
+      {"information over the header", {100, at}, {1, 100, 60, 32, 0, 0, 0, 32, 16}},
+      {"information that wraps around", {100, at}, {1, 100, 60, 32, 0, 0, 0, 0xfffffff8, 16}},
       {"a tag in a frame without room for one",
-       {100, 0},
+       {100, at},
        {1, 73, 52, 13, 0, 0, 0, 36, 16, 0, 0, 16, 6, 12, 0x50}},
-      {"information at an odd place", {100, 0}, {1, 100, 60, 32, 0, 0, 0, 38, 16}},
-      {"a reply cut short", {12, 0}, {0x80000004, 12, 0}},
-      {"a value past its message", {28, 0}, {0x80000004, 24, 0, 0, 4, 16, 1}},
+      {"information at an odd place", {100, at}, {1, 100, 60, 32, 0, 0, 0, 38, 16}},
+      {"a reply cut short", {12, at}, {0x80000004, 12, 0}},
+      {"a value past its message", {28, at}, {0x80000004, 24, 0, 0, 4, 16, 1}},
   };
   for (const lie& each : lies) {
     running<> f;
     if (!each.message.empty())
-      f.put(0, each.message);
+      std::memcpy(f.port.receive_byte(each.range[1]), each.message.data(),
+                  each.message.size() * 4);
     const bool control = !each.message.empty() && each.message[0] != 1;
     f.port.transfer({each.range}, {}, control ? 1 : 0);
     // The device goes on, and nothing of it is a frame.
@@ -407,6 +412,7 @@ TEST_CASE("a packet whose descriptor lies is completed as failed") {
   };
   for (const lie each : {lie{0xbabe, 1}, lie{0xcafe, 2}, lie{0xcafe, 0xffffffff}}) {
     running<> f;
+    f.put(0, {1, 100, 36, 56}); // a sound frame, but for the packet it comes in
     f.port.transfer({{100, 0}}, {}, 0, each.buffer, each.count);
     f.settle();
     CHECK(f.port.completions == words({2}));
@@ -482,8 +488,8 @@ TEST_CASE("completions and replies that answer nothing are counted and change no
   // Slot 0's first use is outstanding: no such slot, one not in use, another use of it, and
   // the device's own requests, answered long ago or never made.
   const std::uint64_t own = std::uint64_t{1} << 63, use = std::uint64_t{1} << 32;
-  for (const std::uint64_t id : {std::uint64_t{0}, use | 1, use | 4, use | 0xffffffff, 2 * use, own,
-                                 own | 1, ~std::uint64_t{0}}) {
+  for (const std::uint64_t id : {std::uint64_t{0}, use | 1, use | 4, use | 0xfffffffc,
+                                 use | 0xffffffff, 2 * use, own, own | 1, ~std::uint64_t{0}}) {
     running<4> f;
     f.port.hold_sends = true;
     CHECK_EQ(f.send(100), sent);
@@ -514,12 +520,16 @@ TEST_CASE("a send completed twice releases one lease, and its slot's next user i
   f.port.release_sends();
   f.settle();
   CHECK_EQ(f.buffers_free(), f.buffers);
+  f.port.say(11, 0, first, {}, {108, 1}); // while nothing is in the slot
+  f.settle();
+  CHECK_EQ(f.nic->sending(), 0u);
+  CHECK_EQ(f.stats().unexpected, 1u);
   CHECK_EQ(f.send(100, 2), sent);
   f.port.say(11, 0, first, {}, {108, 1});
   f.settle();
   CHECK_EQ(f.buffers_free(), f.buffers - 1);
   CHECK_EQ(f.nic->sending(), 1u);
-  CHECK_EQ(f.stats().unexpected, 1u);
+  CHECK_EQ(f.stats().unexpected, 2u);
 }
 
 TEST_CASE("a frame sent after a rescind is refused before the next poll of the device") {
@@ -546,6 +556,8 @@ TEST_CASE("the guest never waits for a host that floods it") {
   // More packets than one poll reads, all there before the first poll.
   for (int i = 0; i < 100; ++i)
     f.port.say(6, 0, 0, {}, {134, 0});
+  CHECK(f.nic->poll());
+  CHECK_EQ(f.stats().unexpected, 64u);
   f.port.arrive(f.frame(80, 4));
   CHECK(f.next() == f.frame(80, 4));
   CHECK_EQ(f.stats().unexpected, 100u);

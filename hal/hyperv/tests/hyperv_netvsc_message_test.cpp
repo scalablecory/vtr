@@ -140,7 +140,7 @@ TEST_CASE("the tag is found among other information, which ends where it makes n
   CHECK_EQ(tag_of({16, 6 | 0x80000000, 12, 0x50}), -1); // the switch's own use of type 6
   CHECK_EQ(tag_of({0, 0, 12, 9, 16, 6, 12, 0x50}), -1); // would be read for ever
   CHECK_EQ(tag_of({8, 6, 4, 0x50}), -1);                // shorter than its own header
-  CHECK_EQ(tag_of({17, 6, 12, 0x50}), -1);              // longer than all there is
+  CHECK_EQ(tag_of({20, 6, 12, 0x50}), -1);              // longer than all there is
   CHECK_EQ(tag_of({16, 6, 17, 0x50}), -1);
   CHECK_EQ(tag_of({16, 6, 13, 0x50}), -1); // three bytes are no value
   CHECK_EQ(tag_of({16, 6, 0xffffffff, 0x50}), -1);

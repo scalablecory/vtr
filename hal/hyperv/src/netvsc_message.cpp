@@ -77,7 +77,7 @@ std::size_t write_rndis_halt(std::span<std::byte> out, std::uint32_t request_id)
   return put(out, std::array<std::uint32_t, 3>{number(rndis_type::halt), 12, request_id});
 }
 
-// The offset of the value is that of the message's end, though there is none and 2.2.9 has 0
+// The offset of the value is that of the message's end, though there is none and 2.2.4 has 0
 // for that: Hyper-V's switch refuses 0 (decision 0202).
 std::size_t write_rndis_query(std::span<std::byte> out, std::uint32_t request_id,
                               rndis_object object) noexcept {

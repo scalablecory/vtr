@@ -62,8 +62,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         prints it ("one search for KVM's leaves took"). If it matters, search once a boot.
   - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
         as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
-- [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs, ring
-      buffers and channel interrupts. Tested against QEMU's `vmbus-bridge` with
+- [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs,
+      ring buffers and channel interrupts. Tested against QEMU's `vmbus-bridge` with
       `hv-balloon` as the channel (QEMU accepts protocol versions only up to 4.0, and only
       under KVM), and against the simulated host for what QEMU does not exercise, protocol
       5.x and 6.0 included (Azure uses 5.x). The host's messages are untrusted input: a
@@ -75,18 +75,30 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         the simulated host only, which was written from the same notes as the driver. The
         first run on the real host ("Hyper-V, on the owner's Windows machine", below)
         checks them.
-  - [ ] On the real host, remove a device while its channel is open and look at two things.
-        Does the host answer a GPADL_TEARDOWN posted after the rescind (the driver posts
-        none, so this takes a probe)? Does it still write to the rings after the rescind,
-        and for how long (fill them with a pattern and watch it for more than the 1 s of
-        `rescind_linger`)? Decision 0201, item 4, rests on Linux's and FreeBSD's word for
-        both.
-  - [ ] No device uses the channel yet, so its fit for a packet device and a
-        `block_device` was checked by reading their contracts. NetVSC and StorVSC, below,
-        show whether it holds. They also have to keep the buffers of packets in flight at a
-        rescind for `rescind_linger`: no completion for them may come.
+  - [ ] On the real host, remove a device while its channel is open and look at two
+        things. Does the host answer a GPADL_TEARDOWN posted after the rescind (the driver
+        posts none, so this takes a probe)? Does it still write to the rings after the
+        rescind, and for how long (fill them with a pattern and watch it for more than the
+        1 s of `rescind_linger`)? Decision 0201, item 4, rests on Linux's and FreeBSD's
+        word for both.
+  - [ ] The channel carries a packet device (NetVSC, below). Its fit for a `block_device`
+        was checked by reading the contract, and StorVSC shows whether it holds. That too
+        has to keep the buffers of packets in flight at a rescind for `rescind_linger`: no
+        completion for them may come.
 - [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
       against the simulated host (link faults included). The host's packets are fuzzed.
+  - [x] The driver (decision 0202, `hal/hyperv`'s `netvsc.hpp`): NVSP 6.1 to 4.0, the
+        RNDIS it needs, 802.1Q tags, an MTU of up to 9000; the contract suite on three
+        kinds of simulated host, the fuzz target, and
+        `research/protocols/compliance/ms-rndis.md`.
+  - [ ] Three deviations from [MS-RNDIS] wait for the owner (decision 0202, a to c): a
+        QUERY's offset of 20, which Hyper-V wants, where the document has 0; no RESET; no
+        KEEPALIVE of our own.
+  - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
+        machine", below) shows whether the switch takes a driver without a send buffer,
+        and whether real packets pass the two checks no other guest makes: the RNDIS
+        channel of a received message, and the reserved fields.
+  - [ ] Its benchmarks (`hyperv_netvsc_bench`) wait for a quiet window.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
       simulated host. Fuzzed likewise.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with

@@ -112,7 +112,8 @@ For the enlightenments, in full or in the sections named, on 2026-12-22:
   "Advanced Programmable Interrupt Controller"). The manual was not read again for this:
   the offsets were checked against QEMU's model, hw/intc/apic.c.
 
-For VMBus, on 2026-12-22, for facts, from which notes were written and from those the code:
+For VMBus, on 2026-12-22, for facts, from which notes were written and from those the
+code:
 
 - QEMU 11.1.4: hw/hyperv/vmbus.c, include/hw/hyperv/vmbus-proto.h, hw/hyperv/hv-balloon.c,
   include/hw/hyperv/dynmem-proto.h, and the VMBus device in hw/i386/acpi-build.c.
@@ -126,11 +127,23 @@ For VMBus, on 2026-12-22, for facts, from which notes were written and from thos
 - For what a host does after a rescind, at the same revisions: of Linux, parts of
   drivers/pci/controller/pci-hyperv.c and drivers/net/hyperv/netvsc.c, and the messages of
   commits ccb61f8a99e6, 6f3d791f3006, 7fa32e5ec28b, 5e030d5ce9d9, 17978524a636 and
-  34c6801e3310; of FreeBSD, vmbus_xact.c; of OpenVMM, parts of channel.rs of vmbus_channel and
-  of vmbus_server's lib.rs.
+  34c6801e3310; of FreeBSD, vmbus_xact.c; of OpenVMM, parts of channel.rs of vmbus_channel
+  and of vmbus_server's lib.rs.
 
-For VMBus's devices, to be read by the batches that build them: Linux `drivers/net/hyperv`
-and `drivers/scsi/storvsc_drv.c`, FreeBSD `sys/dev/hyperv`, OpenVMM, [MS-RNDIS] and
+For NetVSC, on 2026-12-22, at the same revisions. RNDIS is written from its specification;
+the rest was read for facts, from which notes were written and from those the code:
+
+- Microsoft, [MS-RNDIS], version 20140501, in full. The NDIS object identifiers and the
+  layout of the offload parameters were looked up in the sources below.
+- Linux, of drivers/net/hyperv: hyperv_net.h, netvsc.c, rndis_filter.c and netvsc_drv.c;
+  include/linux/rndis.h; and the messages of commits 41a6328b2c55, 4f98616b855c,
+  19a227903e65, 3946688edbc5 and 9448ccd85336.
+- FreeBSD, of sys/dev/hyperv/netvsc: hn_nvs.c, hn_nvs.h, hn_rndis.c, hn_rndis.h,
+  if_hnreg.h, if_hnvar.h, ndis.h and parts of if_hn.c; sys/net/rndis.h.
+- OpenVMM, of its netvsp: lib.rs, protocol.rs, rndisprot.rs, buffers.rs and rx_bufs.rs.
+
+For StorVSC and the disk image, to be read by the batches that build them: Linux
+`drivers/scsi/storvsc_drv.c`, FreeBSD `sys/dev/hyperv/storvsc`, OpenVMM's storvsp, and
 [MS-VHDX].
 
 ## Consequences
