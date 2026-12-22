@@ -2,7 +2,9 @@
 // its streams and SETTINGS; requests decoded into http's request head and answered;
 // bodies; QPACK's dynamic table both ways, a blocked section included; the frames and
 // streams RFC 9114 refuses, each with its code; the limits answered 413 and 431; GOAWAY;
-// and the same exchanges over a lossy, reordering link from fixed seeds.
+// the heap refusing each take in turn; and requests over a lossy, reordering link from
+// fixed seeds.
+#include <set>
 #include <string>
 #include <vector>
 
@@ -593,6 +595,86 @@ TEST_CASE(
   CHECK(std::vector<std::byte>(d.begin() + 1, d.end()) ==
         std::vector<std::byte>(expect, expect + len));
   CHECK(!fx.server->closed());
+}
+
+namespace {
+
+// A heap that refuses its `refuse`th take (from 0) and no other, and counts what is out.
+struct budget {
+  std::size_t refuse = 0;
+  std::size_t takes = 0;
+  std::size_t out = 0;
+};
+void* budget_take(void* ctx, std::size_t bytes, std::size_t align) noexcept {
+  auto& b = *static_cast<budget*>(ctx);
+  if (b.takes++ == b.refuse)
+    return nullptr;
+  ++b.out;
+  return vtr::alloc::default_take(nullptr, bytes, align);
+}
+void budget_give(void* ctx, void* block, std::size_t bytes, std::size_t align) noexcept {
+  --static_cast<budget*>(ctx)->out;
+  vtr::alloc::default_give(nullptr, block, bytes, align);
+}
+
+// What a POST over `heap` came to.
+enum class refusal { closed, rejected, unanswered, unavailable, served };
+
+refusal post_refusing(budget& heap) {
+  fixture fx;
+  fx.memory.take = budget_take;
+  fx.memory.give = budget_give;
+  fx.memory.ctx = &heap;
+  fx.memory.keep_spare = false;
+  bool responded = true;
+  fx.handler = [&](stream_id id) { responded = fx.server->respond(id, 200, {}, text("ok")); };
+  (void)fx.start();
+  if (fx.server->closed()) {
+    CHECK(fx.server->close_code() == h3::error_code::internal_error);
+    return refusal::closed;
+  }
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  fx.send(id, fx.headers(id, {{":method", "POST"},
+                              {":scheme", "https"},
+                              {":authority", "x"},
+                              {":path", "/up"},
+                              {"content-length", "3"}}));
+  fx.send(id, frame(h3::frame_type::data, text("abc")), true);
+  REQUIRE(fx.run([&] { return fx.fin[id] || fx.reset_code.count(id) || fx.server->closed(); }));
+  CHECK(!fx.server->closed()); // past the tables, a refusal fails one stream at most
+  if (fx.reset_code.count(id) != 0) {
+    CHECK_EQ(fx.reset_code[id], h3::code(responded ? h3::error_code::request_rejected
+                                                   : h3::error_code::internal_error));
+    return responded ? refusal::rejected : refusal::unanswered;
+  }
+  const auto status = fx.read_response(id).status;
+  CHECK(status == "503" || status == "200");
+  return status == "503" ? refusal::unavailable : refusal::served;
+}
+
+} // namespace
+
+TEST_CASE("http3 server: the heap refusing at each take is a close, a rejection or a 503") {
+  // Each take a POST makes refused in turn, once: the tables (the connection closes with
+  // H3_INTERNAL_ERROR), a stream's record (H3_REQUEST_REJECTED), the section, scratch or
+  // arena (503), the response's buffers (respond false, the stream reset with
+  // H3_INTERNAL_ERROR, the connection open); a take whose refusal only costs a retry, the
+  // 200. It ends at the first run that took less than its refusal. Nothing leaks,
+  // whichever refused.
+  std::set<refusal> seen;
+  for (std::size_t refuse = 0;; ++refuse) {
+    REQUIRE(refuse < 64);
+    budget heap{.refuse = refuse};
+    seen.insert(post_refusing(heap));
+    CHECK_EQ(heap.out, 0u);
+    if (heap.takes <= refuse)
+      break; // nothing was refused: every take has had its turn
+  }
+  CHECK(seen.count(refusal::closed) == 1);
+  CHECK(seen.count(refusal::rejected) == 1);
+  CHECK(seen.count(refusal::unavailable) == 1);
+  CHECK(seen.count(refusal::unanswered) == 1);
+  CHECK(seen.count(refusal::served) == 1);
 }
 
 TEST_CASE("http3 server: ten requests over a lossy, reordering link, fixed seeds") {

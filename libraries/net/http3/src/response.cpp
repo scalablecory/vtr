@@ -113,38 +113,45 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
   }
   for (std::size_t i = 0; i < length_size / 2; ++i)
     std::swap(length[i], length[length_size - 1 - i]);
-  detail::byte_queue lines(*memory_), instructions(*memory_);
-  encoder_.begin_section(s.id);
-  auto line = [&](std::string_view name, std::string_view value) {
-    const std::size_t room = qpack::encoder::max_line_size(name, value);
-    std::byte* to = lines.reserve(room);
-    std::byte* ins = instructions.reserve(room);
-    if (to == nullptr || ins == nullptr)
-      return false;
-    const qpack::written w = encoder_.encode(to, ins, name, value);
-    lines.commit(w.section);
-    instructions.commit(w.stream);
-    return true;
+  // The framing is ours, and connection-specific fields do not exist here (4.2).
+  auto sent = [](const http::field& f) {
+    return !detail::connection_specific(f.name) && f.name != "content-length" && !f.name.empty() &&
+           f.name[0] != ':' && detail::valid_value(f.value);
   };
-  bool ok = line(":status", {digits, 3});
-  for (const http::field& f : fields) {
-    // The framing is ours, and connection-specific fields do not exist here (4.2).
-    if (!ok || detail::connection_specific(f.name) || f.name == "content-length" ||
-        f.name.empty() || f.name[0] == ':' || !detail::valid_value(f.value))
-      continue;
-    ok = line(f.name, f.value);
-  }
-  if (ok && !no_content)
-    ok = line("content-length", {length, length_size});
-  std::byte prefix[qpack::encoder::max_prefix_size];
-  const std::size_t prefix_size = encoder_.end_section(prefix);
-  if (!ok) {
-    // The encoder's table took inserts the peer will never see: the connection cannot go on.
+  const std::string_view status_text(digits, 3), length_text(length, length_size);
+  std::size_t room = qpack::encoder::max_line_size(":status", status_text);
+  for (const http::field& f : fields)
+    if (sent(f))
+      room += qpack::encoder::max_line_size(f.name, f.value);
+  if (!no_content)
+    room += qpack::encoder::max_line_size("content-length", length_text);
+  const bool with_body = !no_content && !head_only && !body.empty();
+  // Every buffer the response needs, before the encoder's table changes: a refusal leaves
+  // QPACK's state as it was, and only this response fails.
+  detail::byte_queue lines(*memory_), instructions(*memory_);
+  if (lines.reserve(room) == nullptr || instructions.reserve(room) == nullptr ||
+      encoder_out_.reserve(room) == nullptr ||
+      s.out.reserve(2 * max_frame_header_size + qpack::encoder::max_prefix_size + room +
+                    (with_body ? body.size() : 0)) == nullptr) {
     ++stats_.memory_refusals;
-    fail(error_code::internal_error);
     return false;
   }
-  const bool with_body = !no_content && !head_only && !body.empty();
+  encoder_.begin_section(s.id);
+  auto line = [&](std::string_view name, std::string_view value) {
+    const std::size_t most = qpack::encoder::max_line_size(name, value);
+    const qpack::written w =
+        encoder_.encode(lines.reserve(most), instructions.reserve(most), name, value);
+    lines.commit(w.section);
+    instructions.commit(w.stream);
+  };
+  line(":status", status_text);
+  for (const http::field& f : fields)
+    if (sent(f))
+      line(f.name, f.value);
+  if (!no_content)
+    line("content-length", length_text);
+  std::byte prefix[qpack::encoder::max_prefix_size];
+  const std::size_t prefix_size = encoder_.end_section(prefix);
   std::byte header[max_frame_header_size];
   const std::size_t header_size =
       write_frame_header(header, frame_type::headers, prefix_size + lines.size());
@@ -153,18 +160,19 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
       with_body ? write_frame_header(data_header, frame_type::data, body.size()) : 0;
   // The encoder's instructions go out first; the peer blocks on them if it must (RFC
   // 9204 2.1.2 bounds how many streams do).
+  // Neither queue allocates: both hold the room reserved above. QUIC refuses the write
+  // only once the peer stopped our encoder stream, whose event already closed this.
   if (!instructions.empty() && !queue(encoder_stream_, encoder_out_, instructions.bytes(), false)) {
-    fail(error_code::internal_error);
+    fail(error_code::closed_critical_stream);
     return false;
   }
   // The response into the stream's queue, then as much as QUIC takes.
-  if (!s.out.append({header, header_size}) || !s.out.append({prefix, prefix_size}) ||
-      !s.out.append(lines.bytes()) || !s.out.append({data_header, data_header_size}) ||
-      (with_body && !s.out.append(body))) {
-    ++stats_.memory_refusals;
-    s.out.release();
-    return false;
-  }
+  (void)s.out.append({header, header_size});
+  (void)s.out.append({prefix, prefix_size});
+  (void)s.out.append(lines.bytes());
+  (void)s.out.append({data_header, data_header_size});
+  if (with_body)
+    (void)s.out.append(body);
   s.out_fin = true;
   s.at = stream_record::phase::answered;
   flush(s.id, s.out, true);
