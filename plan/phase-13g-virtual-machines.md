@@ -51,7 +51,15 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         (`hyperv_no_apic_features_qemu`, `hyperv_smp_no_apic_features_qemu`, and each
         feature hidden alone). Any other image panics as before (`no_x2apic_qemu`,
         `no_tsc_deadline_qemu`). Whether Hyper-V exposes either is for the real host.
-  - [ ] `hyperv_bench`'s first numbers, from a quiet machine.
+  - [x] `hyperv_bench`'s first numbers, from a quiet machine (`hal/hyperv/README.md`).
+  - [ ] Where no hypervisor presents KVM's leaves, as on a real Hyper-V,
+        `find_hypervisor_leaves` executes 256 CPUIDs, each a VM exit, per call: 0.88 to
+        1.05 ms over ten boots of `hyperv_demo` with `kvm=off`, against 0.02 ms with the
+        leaves at 0x40000100 (2026-12-22, the Ryzen 9 5950X PC, KVM nested under Windows'
+        hypervisor). A boot searches twice on the first core (the TSC frequency, unless
+        CPUID leaf 0x15 gives it, and the x2APIC's MSI check) and once on each other core.
+        The cost on a real host, whose exits are not nested, is unknown: `hyperv_demo`
+        prints it ("one search for KVM's leaves took"). If it matters, search once a boot.
   - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
         as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
 - [ ] VMBus: version negotiation, channel offers, GPADLs, ring buffers and channel

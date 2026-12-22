@@ -124,4 +124,13 @@ whole tick. `now()` holds for 292 years of partition time. No coroutines, so no 
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`).
 
 ## Benchmarks
-`hyperv_bench`: not measured on a quiet machine yet.
+2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized
+(linux-clang), under the measurement lock at a 1-minute load average of 0.95 to 0.96,
+fastest of 5 runs. Reproduce with `tools/bench/collect.py --runs 5 hyperv_bench`. They time
+the guest's own code on the host, against pages in memory: no hypervisor is involved.
+
+| Benchmark | ns/op |
+|---|---|
+| reference time, valid page | 7.7 |
+| take a message | 30.9 |
+| take one event of 2048 | 11.9 |
