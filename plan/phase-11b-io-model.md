@@ -397,10 +397,11 @@ stands (the owner, 2026-12-17).
           `wait_response`'s three awaits and the waiting server's throughput: superseded,
           `web::buffer_waits`, its tests and the waiting server are removed by L1
           (decision 0124).
-        - [ ] `hello_minimal` on qemu-aarch64: `option_services::config_of` became 4 bytes
-          smaller without the option (`settings_for<void>` copies). L1's removal restores
-          the path; confirm +0 against the revision before 0123 with `footprint.py diff
-          --symbols --same`.
+        - [x] `hello_minimal` on qemu-aarch64: `option_services::config_of` back to its
+          size before 0123 after L1 (`footprint.py diff --symbols --base 49d4d854a^`:
+          `.text` +0, `config_of` and `option_services` absent from the 43 names that
+          differ, which other merges since changed; so `--same` exits 1 on those, not
+          on this path). Against L1's merge base the `option_services` constructor is +4.
       - [x] A frame budget for the waiting connection: `http_frames_sources` over
         `http_sources_test` (`tests/frames_sources.json`), beside `http_frames` and
         `http_frames_awaited`, on linux-gcc and linux-clang. The test's own handlers and
