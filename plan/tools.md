@@ -11,6 +11,11 @@ spaces). Ticked items stay as the record.
 
 ## Tools
 
+- [ ] `tools/tests/test_tcp_control.py`'s "successful collector reaps and reports packet
+  cap and kernel drops" failed once in `ci.sh deps` under a worker's build load
+  (2026-12-22, returncode 1 != 0) and passed five reruns alone: find its timing
+  dependence.
+
 - [ ] From the kernel_vm.py self-review (2026-12-22): `check.py lint` on a `.c` file
   under `tools/` prints "no changed C++ sources" and passes; it formats such a file or
   says it skipped it.
