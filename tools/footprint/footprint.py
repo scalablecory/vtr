@@ -93,9 +93,9 @@ def report(binaries):
 
 OBJDUMP = 'llvm-objdump-20'
 # Atomic read-modify-write instructions: x86 (a lock prefix, xchg with memory, cmpxchg),
-# Arm exclusives and LSE atomics.
+# Arm exclusives and LSE atomics, RISC-V's A extension (amo*, lr.w, sc.w).
 ATOMIC_INSN = re.compile(r'^(lock\b|xchg|cmpxchg|ldrex|strex|ldaex|stlex|ldx|stx|ldax|stlx|'
-                         r'cas|ldadd|ldclr|ldset|swp)')
+                         r'cas|ldadd|ldclr|ldset|swp|amo|(lr|sc)\.[wd]\b)')
 
 
 def atomic_functions(binary):
@@ -107,7 +107,8 @@ def atomic_functions(binary):
     for line in out.splitlines():
         m = re.match(r'^[0-9a-f]+ <(.*)>:$', line)
         if m:
-            fn = m.group(1)
+            if not m.group(1).startswith('.L'):  # a RISC-V object keeps its branch labels
+                fn = m.group(1)
             continue
         parts = line.split('\t')
         if fn and len(parts) >= 2 and ATOMIC_INSN.match(parts[1].strip()):
@@ -275,7 +276,8 @@ def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=(
         s = sections(binary)
         if s.get('.init_array', 0):
             bad += 1
-            print('footprint: %s has a non-empty .init_array (%d bytes)' % (binary, s['.init_array']))
+            print('footprint: %s has a non-empty .init_array (%d bytes)' %
+                  (binary, s['.init_array']))
     print('footprint: %s: %s' % (binary, 'ok' if not bad else '%d violation(s)' % bad))
     return 1 if bad else 0
 

@@ -152,6 +152,7 @@ record needs only its file; the record holds the full status.
 | [0203](0203-storvsc.md) | StorVSC: Hyper-V's disks as block devices, and when a write is done | proposed |
 | [0204](0204-generation-2-image.md) | The Generation 2 image: a fixed VHDX of our own making, and Secure Boot off | proposed |
 | [0205](0205-general-heap.md) | The general heap | proposed |
+| [0206](0206-allocator-benchmark-peers.md) | The allocators the general heap is measured against | proposed |
 
-Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md).
+Proposed, waiting on the owner (7): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md).
 <!-- end generated -->

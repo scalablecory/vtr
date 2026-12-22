@@ -26,6 +26,16 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the Windows PC's NetVSC, VMBus, heap and shim self-reviews (2026-12-22):
+  - [ ] `check.py test` takes several presets, and names the signal that killed a test
+    binary.
+  - [ ] `mutate.py --repeat N` for entries whose oracle boots an image or depends on time;
+    `mutate.py --tally`; an oracle ended by SIGTERM or SIGKILL is `[INVALID]`, not a kill.
+  - [ ] `ci.sh fuzz NAME SECONDS` (or `campaign.py`) loads the seeds and prints the run
+    in one line.
+  - [ ] `rewrap.py` keeps the one-line fields `check_release.py` reads (`Untrusted
+    input:`, `Footprint gate:`) on their own lines.
+
 - [ ] From the HTTP/3 batch self-review (2026-12-22):
   - [ ] `tools/fuzz/campaign.py TARGET` builds only the named targets (a 120 s campaign
     took 28 minutes, nearly all a full linux-fuzz build), and its merge keeps

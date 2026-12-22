@@ -4,94 +4,168 @@ Status: experimental (0.1.0). Decision 0205.
 
 Names: target `vtr::gheap`, include `<vtr/gheap/...>`, namespace `vtr::gheap`.
 
-The general heap's foundation: the descriptor of one page of equal blocks. **It is not a
-heap yet**: nothing here chooses a size class, takes memory from a provider, or finds a
-block's page from its address. What is here is the part whose cost every later part
-inherits, held to hand-written size where a build selects nothing.
+The general heap: blocks of any size and lifetime, freed from any thread, without their size
+if the caller does not know it. It is for what is irregular or rare; per request, per packet
+or hot, a pool or an arena is faster and bounded. It replaces neither `default_pool` nor
+`malloc`: nothing here is global `operator new`.
 
-- a page its owner allocates from, and any heap frees to;
-- on one core, no atomic instruction, no remote list and no owner check;
-- free-list links encoded with a key of the page's own by default, and not at all with
-  `no_hardening`.
+- small and medium blocks, to half a segment, from pages of one size class each; larger ones
+  in runs of their own;
+- one heap a thread when hosted, taken over by another thread after an exit; one a CPU
+  without an operating system;
+- another heap's blocks go back to their page in chains, one compare-and-swap each;
+- segments of one huge page (2 MiB), filled fullest first, so that memory goes back in whole
+  huge pages; 64 KiB segments on targets without paging;
+- memory goes back a bounded step at a time, on the slow path and at `collect()`, and all
+  that can go at `give_back()`: no thread;
+- misuse panics by default (the list is under "Ownership, cancellation, allocation");
+- on one core, no atomic instruction, no remote list and no owner check; with
+  `no_hardening`, no key and no check.
 
-API: `vtr/gheap/page.hpp` (`block_page<Sync, Hardening>`, the policies `hardened` and
-`no_hardening`, `build_sync`, `heap_id<Sync>`).
+API: `vtr/gheap/system_heap.hpp` (`system_heap<System>`, the heap a program shares);
+`vtr/gheap/heap.hpp` (`heap<Store>`, one heap); `vtr/gheap/store.hpp` (`segment_store`,
+`heap_policy`, `store_options`, `store_stats`). Linux's ready-made one is
+`vtr::gheap::general_heap` (`hal/linux/gheap-linux`).
 
 ```cpp
-using page = vtr::gheap::block_page<>;           // this build's policy, hardened
-page descriptor(64, 1024, vtr::gheap::hardened::page_key(key)); // key: from entropy
-void* block = descriptor.allocate(blocks);       // nullptr when all 1024 are out
-descriptor.deallocate(block, owner, self);       // any heap; owner is the page's
+struct my_system {                                     // what the heap is made of
+  using provider = my_paging_provider;                 // alloc::paging_provider
+  using policy = vtr::gheap::heap_policy<>;            // this build's, hardened
+  static provider& memory() noexcept;                  // lives as long as the program
+  static policy::hardening::seed keys() noexcept;      // from the host's entropy source
+};
+using heap = vtr::gheap::system_heap<my_system>;       // no state: every object is the same heap
+void* block = heap::allocate(5000);                    // nullptr when there is no memory
+block = heap::reallocate(block, 9000);
+heap::deallocate(block);                               // from any thread, size optional
+heap::collect();                                       // at the thread's idle point
+heap::give_back();                                     // before a long time of little use
 ```
 
-Example: `examples/gheap_example.cpp` (the owner's frees served first, then another heap's).
+It is an allocator of the family (`vtr/allocators/allocator.hpp`): `create<T>`, the standard
+adapter and the `pmr` one work over it.
+
+Example: `examples/gheap_example.cpp` (a page alone: the owner's frees served first, then
+another heap's).
 
 Untrusted input: none
-Footprint gate: `gheap_page_footprint`
+Footprint gate: `gheap_heap_footprint`
 
 ## Files
 
-- `include/vtr/gheap/page.hpp`: `block_page` and its policies; the header's comment has the
-  lists and their memory orders.
-- `tests/gheap_page_probe.cpp`: the footprint gate's object, each operation beside the same
-  one written by hand.
+- `include/vtr/gheap/system_heap.hpp`: the shared heap: a heap a thread or CPU, a thread's
+  exit, and what a thread that is exiting may still do.
+- `include/vtr/gheap/heap.hpp`: one heap: allocation, frees, `reallocate`, `collect()`; its
+  comment has the order of the slow path.
+- `include/vtr/gheap/detail/heap_impl.hpp`: its bodies.
+- `include/vtr/gheap/store.hpp`: what heaps share: the provider, large blocks, the cache of
+  memory on its way back, the options and the statistics.
+- `include/vtr/gheap/detail/store_impl.hpp`: its bodies.
+- `include/vtr/gheap/segment.hpp`: a segment's header and its page descriptors.
+- `include/vtr/gheap/segment_map.hpp`: which addresses are segments or large blocks; read
+  without a lock.
+- `include/vtr/gheap/page.hpp`: `block_page`, one page of equal blocks; the header's comment
+  has the lists and their memory orders.
+- `include/vtr/gheap/classes.hpp`: the segment shapes and size classes.
+- `include/vtr/gheap/hardening.hpp`: `hardened` and `no_hardening`.
+- `include/vtr/gheap/abandoned.hpp`: the heaps of threads that exited.
+- `include/vtr/gheap/spin_lock.hpp`: the store's and that list's lock; nothing on one core.
+- `tests/gheap_page_probe.cpp`, `tests/gheap_heap_probe.cpp`: the footprint gates' objects,
+  each operation beside the same one written by hand.
+- `tests/recording_provider.hpp`, `tests/heap_fixture.hpp`: the tests' provider and clock,
+  shared with the fuzz target; a heap over them, and the policies.
+- `fuzz/live_ranges.hpp`: the model `gheap_fuzz` compares the heap with, and the format of
+  its inputs, which `fuzz/seeds.py` writes.
 
 ## Ownership, cancellation, allocation
 
-A page owns no memory: the caller passes the blocks' address to `allocate` and keeps them
-alive while any is out. A block is the caller's from `allocate` to `deallocate`, which
-writes a link in its first bytes. `allocate`, `used` and construction belong to the owning
-heap's thread or core; `deallocate` may be called from any, with the owner's id and the
-caller's. Nothing allocates, waits or throws: an exhausted page answers with a null
-pointer. A block size that cannot hold an aligned link panics.
+A block is the caller's from `allocate` to `deallocate`, whichever thread frees it. A heap is
+used by one thread or core at a time. The provider outlives the store and the store its
+heaps; a `system_heap` is never destroyed. Nothing waits but for a spin lock, which is held
+across a provider's call; nothing throws. An allocation that finds no memory answers null at
+once, leaves the heap as it was and is counted (`store_stats::refusals`). A free never fails.
+
+With `hardened`, each of these panics: a double free, or a `reallocate` of a free block; a
+pointer the heap never gave out, or one into a block's middle; a block freed with a size
+of another class; a block of the owner's page that was never handed out; a freed block
+written to (found when it is handed out again); a heap or store destroyed with blocks out.
+With `no_hardening` they are undefined.
 
 ## Limits and frames
 
-A descriptor is 32 bytes on a 64-bit target and 24 on a 32-bit one, plus a pointer's size
-for a key and as much for a remote list where they are selected. Sizes and counts are 32
-bits. No coroutines, no frames.
+No table has a size that load can reach: the segment map grows from the provider, and a
+refusal there refuses the one allocation. The bounds that exist are of work or of a cache:
+
+- a heap holds back at most 32 remote frees, or a page's worth of bytes (`chain_blocks`);
+- 8 full pages are looked at for remote frees before a new page is taken (`full_scan`);
+- memory waits for its next use at most `purge_delay_ms` (1 s), where the policy has a clock,
+  in at most 16 runs and `cache_bytes` (64 MiB).
+
+A request is rounded up to its class (at most a quarter more), a large one to whole system
+pages, or huge ones when that wastes at most an eighth. No coroutines, no frames.
 
 ## Known hazards
 
-- **Misuse is not detected.** `hardened` only encodes links: a double free, a pointer from
-  elsewhere or a write to a freed block corrupts the page's lists.
-- **Remote frees wait for the owner.** Blocks other heaps freed count as used, and are
-  served again only once the owner's own lists are empty.
+- **Not every misuse is found.** An overflow into a block that is out is not detected, a
+  double free whose block was handed out again frees the new owner's, and `usable_size` of
+  a free block answers.
+- **A free block's bytes give its page's key away.** They hold it for whoever knows the
+  block's address; no other page's key follows from it. A block is handed
+  out with its own two words cleared, but two ways are left: a read of a block after its
+  free, and memory the caller never wrote, since a large block, or one made of a page that
+  held smaller blocks, still has those blocks' words inside. Hardening finds bugs; it does
+  not stop an attacker who can read either.
+- **Remote frees wait for the owner.** Blocks other heaps freed count as used until their
+  owner allocates in that class or calls `collect()`; a thread that stops for long without
+  either keeps them, and up to a chain of others' blocks.
 - **Not safe from an interrupt handler**: one that allocates or frees on the core it
-  interrupted corrupts the lists, whatever the policy.
+  interrupted corrupts the lists, whatever the policy. Nor, without an operating system, may
+  a task that another can preempt on its CPU use it.
+- **A memory target breaks huge pages**, and so does `give_back()`. Free pages inside
+  segments in use go back too, above the target or at the call, and what is left of their
+  huge page is mapped in base pages. `give_back()` takes as long as the heap is large, and
+  does not reach the heaps other threads are using.
 
 ## Not supported
 
-- Everything of a heap: segments, size classes, large blocks, a chain of remote frees
-  handed over at once, adoption, returning memory, statistics.
-- The hardened policy's checks (double free, foreign pointers, canaries).
+- Global `operator new`: nothing routes to the heap. `malloc` does only where a program
+  names `hal/linux/malloc-shim`.
+- A canary after each block, guard pages and randomized placement.
+- NUMA: one provider serves every heap.
+- `fork()` in a program with other threads, unless the system registers `before_fork()` and
+  `after_fork()`, as `gheap-linux` does.
 
 ## Verification
 
-- `gheap_page_test` (6 cases; also under linux-asan and linux-tsan): every block served
-  once a round in each build shape, freed by the owner and by another heap; used counts;
-  encoded links; refused block sizes; three threads freeing 22,500 blocks to a page while
-  its owner allocates.
-- `gheap_page_footprint`, at -O2 on both compilers and on kvm-x86_64, kvm-x86_64-1core,
-  qemu-aarch64, qemu-aarch64-kernel and qemu-cortex-m: a single-core unhardened page and
-  its two operations are no larger than the same written by hand, a key and a remote list
-  add one word each and only where selected, and no single-core function has an atomic
-  instruction. On RV32 it does not run: the tool does not know that target's atomic
-  instructions.
-- `gheap_footprint`: the example links no other library's code.
-- Mutations: `tests/mutations.json`, with each cost the gate refuses planted.
+- `gheap_page_test` (6 cases), `gheap_heap_test` (9), `gheap_store_test` (11): every policy
+  and shape, on both compilers, linux-asan and linux-tsan: blocks whole and apart under
+  random churn, refusals at every provider call, the cache, delay and memory target.
+- `gheap_hardening_test` (17): a panic for each check, by name, from every way to give up a
+  block; no link or mark left in a block handed out; and no key drawn twice.
+- `gheap_remote_test` (5) and `gheap_system_test` (14): threads freeing each other's blocks,
+  exits, takeover, exiting threads, refusals and whose an address is, under linux-tsan for
+  the memory orders.
+- `gheap_reentry_test` (1): the C library allocating in the middle of a thread's first call.
+- `gheap_model_test` (6): every interleaving with up to 3 preemptions of a push against a
+  take, a page going back, abandonment and adoption against a free, and the store's lock.
+- `gheap_fuzz`, `gheap_fuzz_check_test` (2): any order of calls on three threads' heaps
+  against a model of the live blocks (`fuzz/live_ranges.hpp`), and a refusal at each request.
+- `gheap_page_footprint`, `gheap_heap_footprint`: both compilers, six no-OS presets: on one
+  core or unhardened no larger than by hand, and no atomic instruction on one core.
+- Mutations: `tests/mutations.json`, each killed.
 
 ## Benchmarks
 
-`gheap_bench`: one allocation and its free, blocks going out and back in rounds of 64.
+`gheap_bench`: one allocation and its free of a page alone, blocks going out and back in
+rounds of 64. The heap around it is measured in `hal/linux/gheap-linux`.
 2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized
-(linux-clang), under the measurement lock at a 1-minute load average of 0.26 to 0.37,
+(linux-clang), under the measurement lock at a 1-minute load average of 0.52 to 0.81,
 fastest of 5 runs. Reproduce with
 `tools/bench/collect.py --preset linux-clang --runs 5 gheap_bench`.
 
 | Benchmark | ns/op |
 |---|---|
 | one core, no hardening | 1.5 |
-| one core, hardened | 1.8 |
+| one core, hardened | 1.9 |
 | concurrent, hardened, freed by the owner | 1.9 |
-| concurrent, hardened, freed by another heap (one thread, so no contention) | 4.0 |
+| concurrent, hardened, freed by another heap (one thread, so no contention) | 4.6 |

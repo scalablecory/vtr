@@ -26,6 +26,9 @@ were not recorded.
   (`../../uefi-common/demo/paging_demo.cpp`): `memory()` and the system pages pass the
   provider and paging contracts, and every chunk left is mapped by an entry of at least
   2 MiB, read from the tables TTBR0_EL1 names.
+- `kernel_gheap_{raspi3b,virt,zcu102}_qemu` (`../../uefi-common/demo/gheap_demo.cpp`):
+  50,000 blocks of the general heap come and go undamaged, the mappings stay as large, and
+  all the memory goes back. Not on raspi4b, where QEMU has no entropy source for its keys.
 - Wired interrupts through `bind_irq`: `kernel_uart_{raspi3b,raspi4b,virt}_qemu` (the
   console PL011 as an interrupt-driven byte stream in loopback, `demo/uart_demo.cpp`);
   `kernel_uart_input_{raspi3b,raspi4b,virt,zcu102}_qemu` (a line typed on the host,

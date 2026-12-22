@@ -535,10 +535,10 @@ awareness from "later, on a measured need" into the core design:
   at every point; each must return null and leave the heap consistent (plan/rules.md,
   "What implemented means").
 - **Concurrency**: TSan (linux-tsan, threaded tests at small sizes) on producer-consumer,
-  abandonment and adoption, the pending chain; the thread-free protocol under `sync`'s
-  bounded model checker (`libraries/core/sync/tests/model.hpp`: every schedule with up to
-  3 preemptions, a TSO mode for fences), which needs the heap's atomics to be a policy
-  as `sync`'s are; QEMU `-smp 4` native runs.
+  abandonment and adoption, the pending chain; the thread-free protocol under the bounded
+  model checker (`vtr/testing/model.hpp`: every schedule with up to 3 preemptions, a TSO
+  mode for fences), which needs the heap's atomics to be a policy as `sync`'s are; QEMU
+  `-smp 4` native runs.
 - **Hardening tests**: a double free, a foreign pointer, a corrupted free-list link and an
   overflow into the next block must each panic (named tests, each proven with
   `tools/mutate.py`).

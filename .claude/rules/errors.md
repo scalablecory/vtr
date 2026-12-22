@@ -27,6 +27,9 @@ comment:
 // request, so a throw would let it choose how often the server pays for one).
 ```
 
+A part of a library that images link separately has its own error domain: a domain's
+texts are linked whole, so one shared domain makes every image pay for every part's texts.
+
 ## Throwing
 
 - Library code throws only through `vtr::raise<Kind>(code)`: `raise<vtr::state_conflict>(
