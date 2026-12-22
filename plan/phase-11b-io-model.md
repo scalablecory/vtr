@@ -228,6 +228,17 @@ machine. The steps are file 08's, "The I/O prototype".
       cost/syscall criteria fail; idle improvements do not waive them. Tokenless
       replacement, adjacent/parser/slop adoption and tested counted tables rejected.
       Existing APIs and WRITE requirements stay; source/parts implementation stays open.
+- [ ] Count a uring descriptor's operations per descriptor, not by a table scan (from the
+      [M5 host HTTPS self-review](self-reviews/2026-12-21-12g-host-https-handshake.md)).
+      `ring::close_fd` walks every slot of the op table (`op_table::for_each_live` visits
+      free slots too), and `ring::close_after_terminal` walks it again at each deferred
+      close: O(capacity) per connection close. That holds at today's fixed `MaxOps`
+      (1024) but not once the table grows on demand (the owner: no fixed `MaxOps`). A
+      count of in-kernel operations per descriptor (raised at `prep`, lowered at the
+      terminal completion, the close pending on the descriptor's own state) makes both
+      O(1); the cancel walk can then become `IORING_ASYNC_CANCEL_FD | ALL`. Before
+      changing, keep `uring_descriptor_test` green on kernel 6.14 (a linked shutdown
+      names its descriptor late there).
 
 ## The contract, before HTTP/3
 
