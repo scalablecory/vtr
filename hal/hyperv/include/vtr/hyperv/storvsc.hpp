@@ -20,8 +20,13 @@
 //    whole controller fails, and only stop(), which closes the channel, makes way for others:
 //    an old write cannot land on top of a new one.
 //  - flush() always goes to the host. After one that failed, what it was to make durable may
-//    be lost, and a later flush does not cover it: write those blocks again. A disk that says
-//    it was reset with writes in its cache fails the next flush for the same reason.
+//    be lost, and a later flush does not cover it: write those blocks again.
+//  - Writes completed and not yet flushed are taken for lost when the driver can no longer know
+//    that this is the same disk with the same cache: it was reset, it is gone or may be another,
+//    or the controller was stopped, in good order or not. The next flush() fails for them, once.
+//    A forced write does not tell of them: it fails only if it may be lost itself.
+//  - The driver cannot say whether a disk it opens again is the one it had, only that the host
+//    said nothing of it. What was flushed is on the disk that was there then.
 #pragma once
 
 #include <cstddef>
@@ -99,7 +104,8 @@ public:
   // Ends the controller, whatever state it is in, and returns the rings' memory (empty if it
   // was not started). From the call on, requests are refused as `closed`; those in flight have
   // drain_timeout to end, and the rest fail. It flushes nothing: that is the caller's to do
-  // first. The controller can be started again, and its disks opened again.
+  // first, and what was not flushed fails the next life's first flush. The controller can be
+  // started again, and its disks opened again.
   // Throws: `io_failure` (`host_timeout`): the host did not let go of the channel. The
   // controller cannot be used again, and what the host still has is lost to it.
   task<lease> stop();
@@ -137,7 +143,8 @@ private:
     scsi_command command;
     storvsc_disk* disk = nullptr; // null once it is destroyed, and for find_disks()
     std::uint64_t covers = 0;     // a flush's: the disk's writes_ when it was asked for
-    std::uint32_t reported = 0;   // and its reported_
+    std::uint32_t reported = 0;   // and how many of its losses_ are not this one's to tell
+    std::uint32_t doubts = 0;     // the disk's when it was sent
     std::uint32_t bytes = 0;      // of the caller's data
     std::uint32_t tick = 0;       // when it was asked for
     scsi_address address;
@@ -249,7 +256,8 @@ public:
   // Asks what the disk is, and takes requests from then on. `scratch` is 4-aligned, with room
   // for scsi_answer_bytes. To be called again after changed(), to learn the new size, and after
   // the controller's start(). If it is canceled, which is false, or throws, the disk is as it
-  // was before.
+  // was before, unless it learned that the disk is gone or may be another: then requests are
+  // refused as `not_connected` until an open() succeeds.
   // Throws: `invalid_argument` (`bad_shared_memory`) for the scratch; `state_conflict` (closed)
   // if the controller is not running; `io_failure` with the controller's failure, or with
   // storvsc_error's `no_disk`, `not_a_disk`, `not_ready` and `command_failed`;
@@ -286,6 +294,8 @@ private:
   friend class storvsc;
 
   std::optional<io::error> refusal() const noexcept;
+  void doubt(bool swapped) noexcept;
+  void lose() noexcept;
 
   storvsc* controller_;
   scsi_address address_;
@@ -293,13 +303,19 @@ private:
   std::optional<scsi_result> last_failure_;
   std::uint32_t session_ = 0; // the controller's, when it was opened; 0: never
   bool changed_ = false;
-  bool gone_ = false; // until open()
+  // How often the host said that the disk is gone or may be another, and how much of that count
+  // the last open() has dealt with. While they differ no request is taken.
+  std::uint32_t swaps_ = 0, swaps_seen_ = 0;
+  // Those and the resets. A write that was sent before one and completed after it may be lost.
+  std::uint32_t doubts_ = 0;
   // Writes completed that a cache could lose, counted, and how many of them are safe, or known
   // to be lost.
   std::uint64_t writes_ = 0, settled_ = 0;
-  // How often the disk was reset with some that were neither, and how much of that count a
-  // flush has reported. A flush fails if there was one it did not know of when asked for.
+  // How often some were lost, how much of that count a flush() has told, and writes_ at the
+  // last. A flush fails if there was a loss not told when it was asked for. It has told of them
+  // all only if it was asked for after the last of the writes lost.
   std::uint32_t losses_ = 0, reported_ = 0;
+  std::uint64_t lost_through_ = 0;
 };
 
 // The awaiter policies. A transfer's and a flush's failures throw (decision 0096).

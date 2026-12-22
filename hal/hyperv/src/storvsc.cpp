@@ -13,6 +13,8 @@ namespace {
 // A disk that says "later" is asked again this often, this far apart: ten seconds in all.
 constexpr int busy_tries = 100;
 constexpr time::duration busy_pause = time::milliseconds(100);
+// A disk that is replaced while open() asks about it is asked everything again, so often.
+constexpr int rounds_max = 8;
 
 bool usable(const lease& scratch, std::size_t bytes) noexcept {
   return scratch.capacity() >= bytes &&
@@ -257,8 +259,12 @@ task<bool> storvsc_disk::open(lease scratch, io::cancel_token token) {
   enum class question : std::uint8_t { kind, capacity, large_capacity, caching, done };
   scsi_capacity capacity;
   scsi_caching caching;
+  std::uint32_t swaps = swaps_;
+  int rounds = 0;
   for (question next = question::kind; next != question::done;) {
     scsi_command command = scsi_inquiry();
+    if (next == question::kind)
+      swaps = swaps_;
     if (next == question::capacity)
       command = scsi_read_capacity_10();
     else if (next == question::large_capacity)
@@ -288,9 +294,11 @@ task<bool> storvsc_disk::open(lease scratch, io::cancel_token token) {
       const auto kind = parse_inquiry(answer);
       if (!kind)
         raise<protocol_failure>(storvsc_error::bad_reply);
-      if (*kind != scsi_device_kind::disk)
+      if (*kind != scsi_device_kind::disk) {
+        doubt(true);
         raise<io_failure>(*kind == scsi_device_kind::none ? storvsc_error::no_disk
                                                           : storvsc_error::not_a_disk);
+      }
       next = question::capacity;
       break;
     }
@@ -307,6 +315,12 @@ task<bool> storvsc_disk::open(lease scratch, io::cancel_token token) {
     default:
       caching = parse_mode_sense(answer);
       next = question::done;
+      // Some of the answers may be those of a disk that is no longer here.
+      if (swaps_ != swaps) {
+        if (++rounds == rounds_max)
+          raise<io_failure>(storvsc_error::not_ready);
+        next = question::kind;
+      }
     }
   }
   if (const auto no = controller.refusal())
@@ -320,8 +334,11 @@ task<bool> storvsc_disk::open(lease scratch, io::cancel_token token) {
                .read_only = caching.read_only,
                .volatile_cache = caching.volatile_cache,
                .native_fua = caching.forced_writes};
+  // Another channel may lead to another disk, or to a host that has lost its cache.
+  if (session_ != controller.session_)
+    lose();
   session_ = controller.session_;
-  gone_ = false;
+  swaps_seen_ = swaps_;
   before.changed = false;
   co_return true;
 }

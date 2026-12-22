@@ -16,7 +16,7 @@ enum class storvsc_error : std::uint16_t {
   bad_reply,      // its answer cannot be true, or cannot be worked with
   no_disk,        // nothing is at the address
   not_a_disk,     // something else is: a DVD drive, say
-  not_ready,      // the disk went on saying "later"
+  not_ready,      // the disk went on saying "later", or that it is another
   command_failed, // a question about the disk failed
 };
 

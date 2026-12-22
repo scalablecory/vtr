@@ -33,6 +33,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
            DEPS hyperv)
   vtr_test(NAME hyperv_storvsc_test SOURCES tests/hyperv_storvsc_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_storvsc_data_test SOURCES tests/hyperv_storvsc_data_test.cpp DEPS hyperv)
+  vtr_test(NAME hyperv_storvsc_loss_test SOURCES tests/hyperv_storvsc_loss_test.cpp DEPS hyperv)
   vtr_fuzz(NAME hyperv_host_fuzz SOURCES fuzz/host_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
   vtr_fuzz(NAME hyperv_vmbus_fuzz SOURCES fuzz/vmbus_fuzz.cpp DEPS hyperv

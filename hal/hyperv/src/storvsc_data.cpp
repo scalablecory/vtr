@@ -102,6 +102,8 @@ storvsc::sent storvsc::send(const outgoing_packet& packet) noexcept {
 storvsc::sent storvsc::dispatch(slot& which) noexcept {
   request& what = which.payload;
   which.generation = std::max(1u, which.generation + 1);
+  if (what.disk != nullptr)
+    what.doubts = what.disk->doubts_;
   const storage_packet packet = write_storage_command(what.address, what.command);
   outgoing_packet out{
       .completion_requested = true, .transaction = table_.id_of(which).pack(), .payload = packet};
@@ -135,7 +137,22 @@ std::optional<io::error> storvsc_disk::refusal() const noexcept {
     return no;
   if (session_ != controller_->session_)
     return io::error::closed;
-  return gone_ ? std::optional(io::error::not_connected) : std::nullopt;
+  return swaps_ != swaps_seen_ ? std::optional(io::error::not_connected) : std::nullopt;
+}
+
+// The writes completed and not flushed are lost, as far as anyone can tell.
+void storvsc_disk::lose() noexcept {
+  if (writes_ == settled_)
+    return;
+  ++losses_;
+  settled_ = writes_;
+  lost_through_ = writes_;
+}
+// The cache may have been emptied, and with `swapped` this may be another disk, or none.
+void storvsc_disk::doubt(bool swapped) noexcept {
+  ++doubts_;
+  swaps_ += swapped ? 1 : 0;
+  lose();
 }
 
 io::result<bool> storvsc::transfer_ops::submit(storvsc_disk& disk, slot& which,
@@ -346,10 +363,7 @@ void storvsc::on_result(slot& which, const incoming_packet& packet) noexcept {
     disk->last_failure_ = *result;
     switch (verdict) {
     case scsi_verdict::reset:
-      if (disk->writes_ != disk->settled_) {
-        ++disk->losses_;
-        disk->settled_ = disk->writes_;
-      }
+      disk->doubt(false);
       break;
     case scsi_verdict::changed:
     case scsi_verdict::out_of_range:
@@ -357,7 +371,7 @@ void storvsc::on_result(slot& which, const incoming_packet& packet) noexcept {
       break;
     case scsi_verdict::replaced:
     case scsi_verdict::gone:
-      disk->gone_ |= !question;
+      disk->doubt(true);
       break;
     case scsi_verdict::read_only:
       disk->geometry_.read_only |= what.what == kind::write;
@@ -392,21 +406,34 @@ void storvsc::on_done(slot& which, std::uint32_t transferred) noexcept {
     if (disk != nullptr) {
       disk->settled_ = std::max(disk->settled_, what.covers);
       if (disk->losses_ != what.reported) {
-        disk->reported_ = disk->losses_;
+        // Told, if someone hears it, and was to flush all that was lost.
+        if (what.what == kind::flush && which.state == io::slot_state::pending &&
+            what.covers >= disk->lost_through_)
+          disk->reported_ = disk->losses_;
         return finish(which, failure_of(io::error::io_failure), scsi_verdict::failed);
       }
     }
     return finish(which, what.bytes, good);
   }
-  const bool wrote = what.what == kind::write;
-  if (wrote && disk != nullptr && !what.forced && disk->geometry_.volatile_cache)
-    ++disk->writes_;
+  bool doubtful = false;
+  if (what.what == kind::write && disk != nullptr && !what.forced) {
+    // It may have been carried out before what was heard since it was sent: in the cache that
+    // was emptied, or on the disk that was here before, whatever cache that one had.
+    doubtful = what.doubts != disk->doubts_;
+    if (disk->geometry_.volatile_cache || doubtful)
+      ++disk->writes_;
+    if (doubtful)
+      disk->lose();
+  }
   if (transferred != what.bytes) {
     ++stats_.short_transfers;
     return finish(which, failure_of(io::error::io_failure), scsi_verdict::failed);
   }
   if (what.flush_after && disk != nullptr && which.state == io::slot_state::pending) {
+    if (doubtful)
+      return finish(which, failure_of(io::error::io_failure), scsi_verdict::failed);
     ask_flush(what, *disk);
+    what.reported = disk->losses_; // what others lost before is for flush() to tell
     what.due = dispatch(which) == sent::full;
     some_due_ |= what.due;
     return;
