@@ -26,6 +26,11 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the QPACK batch (2026-12-22): `lock.py run -- tools/bench/collect.py` waits on
+  itself (collect.py takes the lock its parent holds) until the wait runs out. A tool
+  that takes the lock inside `lock.py run` is told so at once, or is admitted as its
+  holder's child.
+
 - [ ] `tools/tests/test_tcp_control.py`'s "successful collector reaps and reports packet
   cap and kernel drops" failed once in `ci.sh deps` under a worker's build load
   (2026-12-22, returncode 1 != 0) and passed five reruns alone: find its timing
