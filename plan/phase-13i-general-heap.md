@@ -162,6 +162,10 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       (local ns/op, Pareto sizes, producer-consumer, p99 and p99.9, memory after a burst,
       huge-page use and dTLB misses, frame churn against `default_pool`), numbers in the
       README.
+  - [x] The program (`gheap_compare`, `compare.py`, decision 0206): all of the above, and
+        frees across up to 16 threads that contend for the same pages.
+  - [ ] Its numbers, on a quiet machine:
+        `hal/linux/gheap-linux/benchmarks/compare.py --rounds 3`.
 - [ ] Linux `malloc` shim (`hal/linux/malloc-shim`, decision 2): fork-safe,
       initial-exec TLS; the hosted test suite and a mimalloc-bench subset run under it.
 - [ ] Native coalescing page-frame allocator (buddy or LLFree-style) replacing

@@ -86,3 +86,10 @@ fastest of 5 runs. Reproduce with
 | 100 KiB, freed without the size | 68.0 |
 
 A free with the size is the slower one: the hardened heap checks the size as well.
+
+### Beside other allocators
+
+`gheap_compare` does the same work with the C library's `malloc`, with mimalloc and with
+tcmalloc where they are installed (decision 0206), and with this heap hardened, as it ships,
+and not. `benchmarks/compare.py` runs it and prints a table a workload; the comments of
+`benchmarks/gheap_compare.cpp` say what each does.
