@@ -62,12 +62,22 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         prints it ("one search for KVM's leaves took"). If it matters, search once a boot.
   - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
         as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
-- [ ] VMBus: version negotiation, channel offers, GPADLs, ring buffers and channel
-      interrupts. Tested against QEMU's `vmbus-bridge` with `hv-balloon` as the channel
-      (QEMU accepts protocol versions only up to 4.0, and only under KVM), and against
-      the simulated host for what QEMU does not exercise, protocol 5.x and 6.0 included
-      (Azure uses 5.x). The host's messages are untrusted input: a fuzz target and
-      seeds.
+- [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs, ring
+      buffers and channel interrupts. Tested against QEMU's `vmbus-bridge` with
+      `hv-balloon` as the channel (QEMU accepts protocol versions only up to 4.0, and only
+      under KVM), and against the simulated host for what QEMU does not exercise, protocol
+      5.x and 6.0 included (Azure uses 5.x). The host's messages are untrusted input: a
+      fuzz target and seeds.
+  - [ ] The rings' benchmarks (`hyperv_bench`, "vmbus: ...") have no numbers in the README
+        yet: they need a quiet window. Their loops were read as machine code first, and
+        nothing in them is folded away.
+  - [ ] Versions 5.0 to 6.0, rescinds, and hosts that are late or silent have run against
+        the simulated host only, which was written from the same notes as the driver. The
+        first run on the real host ("Hyper-V, on the owner's Windows machine", below)
+        checks them.
+  - [ ] No device uses the channel yet, so its fit for a packet device and a
+        `block_device` was checked by reading their contracts. NetVSC and StorVSC, below,
+        show whether it holds.
 - [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
       against the simulated host (link faults included). The host's packets are fuzzed.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
