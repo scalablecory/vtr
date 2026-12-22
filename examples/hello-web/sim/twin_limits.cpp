@@ -116,6 +116,40 @@ TEST_CASE("hello-web limits twin: under a limit of 4 a fourth plain connection i
   CHECK_EQ(t.env.https_budget->refused[0], 1u);
 }
 
+TEST_CASE("hello-web limits twin: a connection that finds the connection pool dry is answered "
+          "503 at once, counted in no_buffer, and the next is served once one ends") {
+  // The simulated host's connection pool has 8 buffers, each connection holding one from
+  // its start; a limit of 16 leaves the plain port 12, so the pool runs dry first.
+  twin t(16);
+  REQUIRE(t.started == 0);
+  REQUIRE(t.env.server != nullptr);
+  net::stack& client = t.sim.hosts[3]->net;
+  int held[8] = {};
+  for (int& code : held)
+    t.sim.ex.spawn(slow_get(client, t.sim.ex, t.client_pool, seconds(2), &code));
+  REQUIRE(t.sim.run_until([&] { return t.env.https_budget->active[0] == 8; }, seconds(1)));
+  const auto no_buffer = t.env.server->no_buffer;
+  const instant start = t.sim.ex.now();
+  int over = 0;
+  REQUIRE(t.sim.run(slow_get(client, t.sim.ex, t.client_pool, {}, &over), seconds(1)));
+  CHECK_EQ(over, -503); // http's no-buffer 503 has no Retry-After (slow_get's -503)
+  CHECK(t.sim.ex.now() - start < milliseconds(100)); // refused, not waited out
+  CHECK_EQ(t.env.server->no_buffer, no_buffer + 1);
+  REQUIRE(t.sim.run_until(
+      [&] {
+        for (const int code : held)
+          if (code == 0)
+            return false;
+        return true;
+      },
+      seconds(10)));
+  for (const int code : held)
+    CHECK_EQ(code, 200);
+  int after = 0;
+  REQUIRE(t.sim.run(slow_get(client, t.sim.ex, t.client_pool, {}, &after), seconds(5)));
+  CHECK_EQ(after, 200);
+}
+
 TEST_CASE("hello-web limits twin: without a limit passed the host serves its default") {
   twin t(0);
   REQUIRE(t.started == 0);

@@ -334,12 +334,14 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   problems for a missing member, a wrong type, a number out of range, a name too long and
   a cut-off body; 413 past the body limit; a body several times the connection buffer read
   whole; 507 once the eight slots are full; nothing kept after a refusal; three seeds of
-  link faults. `sim/twin_limits.cpp` (5 cases): under a limit of 4 passed by the twin,
+  link faults. `sim/twin_limits.cpp` (6 cases): under a limit of 4 passed by the twin,
   three plain connections held at once (a quarter kept for HTTPS), a fourth answered 503
-  with Retry-After and closed, the held ones then served and the next one too; the default
-  without a limit; `web::connection_limit` among the options or the default, 0 panicking,
-  each port's reserve; the stack's limits for a limit and the options; the memory the boot
-  line reports, and its flag past the RAM present.
+  with Retry-After and closed, the held ones then served and the next one too; with the
+  connection pool dry, a connection answered 503 at once (decision 0124: nothing waits for
+  a buffer), counted in `no_buffer`, and served again once one ends; the default without a
+  limit; `web::connection_limit` among the options or the default, 0 panicking, each
+  port's reserve; the stack's limits for a limit and the options; the memory the boot line
+  reports, and its flag past the RAM present.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request the arena's pages and heap runs, from the
   default pool the router's `pull_body` frame and the connection's frames (exact under
