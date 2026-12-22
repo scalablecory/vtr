@@ -340,6 +340,13 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
           six differ there, so they are six loops sharing one failure path, not one
           loop.
     - [ ] The hosts' start-up service spawns are not converted to `spawn_started`.
+    - [ ] The gate grows the images instead of winning back L3's growth (`footprint.py
+          diff --symbols --base 7109ad4d5`, the whole batch): hello_minimal `.text`
+          +1024 (kvm-x86_64), +0 (qemu-aarch64; symbols +880), +2816 (linux-gcc, most
+          of it the growing table); hello_web +1696, +2048, +2496. `accept_wait`'s
+          constructor, `after` and `wake` are 534 bytes on kvm-x86_64; each loop grows
+          100 to 450 bytes with the larger awaiter in its frame. An out-of-line wait (one
+          non-template body per executor type) is the likely saving.
     - [ ] A connection whose descriptor close is deferred (operations still in the
           kernel) wakes the loop before its descriptor is free; the loop then waits for
           the next end, which an idle connection's timeout bounds.
