@@ -97,8 +97,24 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         17), and the look at the map is inline with one probe: an allocation and its free of
         64 bytes take 175 instructions with the size and 172 without (`tools/perf/insn.py`,
         linux-clang), not 314 and 201.
-  - [ ] 100 KiB takes 1,275 instructions, not 1,136, since a page's key is SipHash (0205
-        item 17): 12% more for a block that is a page run of its own.
+  - [x] A second round on the calls themselves (2026-12-22): small sizes find their class in
+        a table of 258 bytes, a free calls nothing on its usual way and so saves no
+        registers, and a page keeps its counts in bytes. 64 bytes take 118 instructions, 138
+        with the size; 4 KiB 292, 100 KiB 1,255.
+  - [x] What other heaps' frees read of a page is on a cache line of its own (0205 item 8),
+        with more cores than one.
+  - [x] The provider's calls have a lock of their own (0205 item 20): another thread's
+        `munmap` of 2 GiB kept every thread that took a segment or a large block waiting 6
+        ms, and now only one that needs the provider too.
+  - [x] Two defects found on the way: a pointer behind a page's last block was taken for a
+        block, and a search of the map for an address that is not there grew with every
+        address ever removed.
+  - [ ] 4 KiB: a page run that empties goes to its segment at once and is taken again a
+        round later, a third of the pair's instructions. Keeping eight such pages saves
+        them but holds 24 MiB more after a burst, so it is not in (0205 item 10, which
+        names the form not tried).
+  - [ ] 100 KiB takes 1,255 instructions, where a page's key without SipHash (0205 item 17)
+        saved about 140: 12% more for a block that is a page run of its own.
 - [x] Remote frees (decision 3), with the bounded model checker on the protocol and
       TSan. The checker (`vtr/testing/model.hpp`) tries every interleaving of up to 3
       preemptions in `gheap_model_test`; it sees atomics only, so races on plain data are
@@ -179,9 +195,10 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
   - [ ] Frees of other threads' small blocks: tcmalloc, which keeps such a block in the
         freeing thread's cache, is three to four times faster in `exchange` from 2 to 16
         threads. A trade of 0205 item 3; work only if a program of ours frees that way.
-  - [ ] A free with a size the compiler does not know computes its class to compare it: some
-        32 instructions, 2.5 to 3 ns of a coroutine frame's round trip. A table of each
-        class's least size would do with two compares, for half a KiB of constants.
+  - [x] A free with a size the compiler does not know looks its class up in the table that
+        allocation uses: 20 instructions more than one without the size, where it computed
+        the class in 32. A second table, of each class's least size, was not built for the
+        rest.
 - [ ] Linux `malloc` shim (`hal/linux/malloc-shim`, decision 2): fork-safe,
       initial-exec TLS; the hosted test suite and a mimalloc-bench subset run under it.
   - [x] The shim: the C family with glibc's answers and `errno`, blocks from before it was

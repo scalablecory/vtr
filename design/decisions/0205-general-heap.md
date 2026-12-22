@@ -101,7 +101,9 @@ Three records written after or beside that research bind the design:
   segment of its own, a whole number of huge pages when it is at least one.
 - **8. The local path has no atomic instruction.** An allocation pops the page's free
   list. When that is empty it takes the list local frees went to, then the remote list,
-  then carves a block never used. A page descriptor's fields for the unselected remote
+  then carves a block never used. So a freed block waits until the list before it is used
+  up, which also gives the hardened heap longer to find a second free of it or a write to
+  it; handing the last one freed out first would shorten that. A page descriptor's fields for the unselected remote
   list and the unselected link key do not exist; neither does the owner check in a
   single-core build (`alloc::local`), where every free is local. With more cores a
   descriptor is two cache lines: what the owner writes at every call, and what another
@@ -123,6 +125,13 @@ Three records written after or beside that research bind the design:
   cache whatever its delay, and the free pages inside segments in use. That call alone is
   not bounded, and it reaches the caller's heap and those without a thread, not the heaps
   other threads are using.
+  - A page run whose last block comes back goes to its segment at once, unless no other of
+    its class has a block to give. Keeping up to eight empty pages a heap was tried: a 4 KiB
+    pair takes 195 instructions, not 292. But the pages kept hold their segments, 33 MiB
+    after `gheap_compare`'s `burst` where 9 stay now, and refusing to keep a segment's last
+    page did not change that; another class cannot use them, so the heap grows sooner; and
+    the heap on one core got 72 bytes of code over its bound. A form that keeps pages in one
+    segment only would bound the first of these; it is not tried.
 - **11. The provider contract gains page sizes, a huge request and `decommit`**, as the
   concept `alloc::paging_provider`, which refines `memory_provider`:
   - `page_sizes()` says which sizes the provider can back memory with now. It is a hint
