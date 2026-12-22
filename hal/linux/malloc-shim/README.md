@@ -86,15 +86,13 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 `malloc_shim_bench`: a `malloc` and its `free` through the C names, in rounds of 64.
 2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), kernel
 6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized (linux-clang), under the
-measurement lock at a 1-minute load average of 0.94 to 0.97, fastest of 5 runs. Reproduce
+measurement lock at a 1-minute load average of 0.96 to 0.99, fastest of 5 runs. Reproduce
 with `tools/bench/collect.py --preset linux-clang --runs 5 malloc_shim_bench`.
 
 | Benchmark | ns/op |
 |---|---|
-| 64 bytes | 9.3 |
-| 4 KiB | 19.5 |
-| 100 KiB | 81.4 |
+| 64 bytes | 8.2 |
+| 4 KiB | 19.4 |
+| 100 KiB | 82.2 |
 
-Measured before `free` compared an address with its large block's end, which adds three
-instructions to the 207 of a 64-byte block's round trip (`tools/perf/insn.py`). The heap
-under it, beside other allocators, is measured in `hal/linux/gheap-linux`.
+The heap under it, beside other allocators, is measured in `hal/linux/gheap-linux`.

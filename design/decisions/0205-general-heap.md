@@ -261,9 +261,11 @@ Three records written after or beside that research bind the design:
   mimalloc and snmalloc report under 5% for theirs; ours is measured by the phase's
   benchmark.
 - A program using frames and the heap has two size-class caches a core until item 1's
-  benchmark says otherwise. Its first numbers do not: `gheap_compare`'s `frames` takes 13.1
-  ns with this heap hardened, 6.7 unhardened and 9.8 with `default_pool`. And the tree has three remote-free protocols to keep correct
-  (`default_pool`'s inbox, `core-cache`'s rings, this one).
+  benchmark says otherwise. It does now: `gheap_compare`'s `frames` takes 9.3 ns with this
+  heap hardened, 5.7 unhardened and 10.4 with `default_pool` (hosted, one thread;
+  2026-12-22). Re-basing the pool is work of its own, not begun. Until then the tree has
+  three remote-free protocols to keep correct (`default_pool`'s inbox, `core-cache`'s
+  rings, this one).
 - Before item 5's page-frame allocator, a multi-chunk run returned on a no-OS host goes
   back as single chunks (0113 item 2), so a large block's memory serves segments again
   but not another large block of its size.
