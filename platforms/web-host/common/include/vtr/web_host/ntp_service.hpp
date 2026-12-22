@@ -26,7 +26,6 @@
 #include <vtr/time/time.hpp>
 #include <vtr/web/host_view.hpp>
 #include <vtr/web/wall_clock.hpp>
-#include <vtr/web_host/memory_report.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/reports.hpp>
 
@@ -119,7 +118,6 @@ public:
         name_(resolver, option),
         pool_keeper_(client_, name_, timers, pool_config(option), pool_stats_) {
     clock_.set_service(&hooks, this);
-    report_pool("ntp", pool_);
   }
   ntp_service(const ntp_service&) = delete;
   ntp_service& operator=(const ntp_service&) = delete;
@@ -143,6 +141,11 @@ public:
   }
   [[nodiscard]] const ntp::pool_stats& pool_stats() const noexcept { return pool_stats_; }
   [[nodiscard]] const ntp_events& events() const noexcept { return events_; }
+  // With web::metrics: the client's pool to the host's `registry` (web_host::pool_registry).
+  template <class Registry>
+  void list_pools(Registry& registry) const noexcept {
+    registry.add("ntp", pool_);
+  }
   // With web::stability: `view` reads this service's stability record from now on (the
   // host, once the application is built; the service must outlive the view).
   void show_stability(web::host_view& view) const noexcept {

@@ -2,7 +2,7 @@
 
 - Status: auto-accepted (items 1 to 7 implemented 2026-12-17); amendment A1 (item 8)
   auto-accepted (implemented 2026-12-17); amendment A2 (item 9) auto-accepted (implemented
-  2026-12-18)
+  2026-12-18); amendments A3 to A5 proposed (2026-12-22)
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
@@ -231,6 +231,63 @@ dashboard on top of them. Constraints from the tree:
     handler is mixed, and reports a streamed request when its stream ends (no peer).
   - *The footprint gate.* `hello_web_footprint_live_log` requires `log_feed` in
     `hello_web`; `hello_minimal_footprint_no_ntp` forbids it.
+
+- **A3. The memory gauges in `/metrics` (item 8's last object, 2026-12-22).**
+  - *The object.* `"memory"`, last in the document, on every host with `web::metrics`:
+
+    ```json
+    "memory":{"page_heap":{"page_bytes":4096,"taken":1023,"held":700,"free":322},
+              "default_pool":{"chunks":3,"given_back":1},
+              "pools":[{"name":"conn","buffer_bytes":16384,"buffers":4,"leased":1,
+                        "bytes":65536,"failures":0}, ...],"pools_unlisted":0,
+              "arenas":{"page_bytes":4096,"pages":1,"runs":0,"spare":true,"refusals":0,
+                        "peak_used":1800,"peak_held":4096}}
+    ```
+
+    `page_heap` is the system page heap's chunk gauge (`alloc::system_pages_gauge`),
+    absent where the build's pages come from `::operator new` (the sanitizers): an
+    unavailable gauge is left out, never shown as zero. `default_pool` is the executor
+    core's arena chunks (every coroutine frame's). `pools` lists each of the host's buffer
+    pools: its buffers' size, the buffers held and leased now, the bytes they take (the
+    strides) and the acquires refused. `arenas` is the request arenas' memory
+    (`web_host::arena_pages`): the pages and runs live arenas hold, the spare, the refused
+    takes and the peaks.
+  - *The list is the option's.* `web_host::pool_registry`
+    (`<vtr/web_host/memory_gauges.hpp>`, included by `<vtr/web/metrics.hpp>` only) is a
+    member of each host's set only with `web::metrics`; the set lists its pools once its
+    parts are built: the host's own (the connection and response pools; on UEFI the
+    receive, transmit, reassembly and DHCP pools and the stack's connection buffers; the
+    fetcher's when the table fetches) and each part's through the part's
+    `list_pools(registry)` (NTP's resolver and client, mDNS, DHCPv6; on Linux the mDNS
+    part's rtnetlink pool too). A pool never enters a list at construction, so a program
+    without the option has no list, no call and no field. The registry's entries take a
+    page from the heap and double past it (no compile-time count, decision 0124); a join
+    the heap refuses is counted in `pools_unlisted`. The twin's stack pools are the test's
+    and not listed.
+  - *What it replaces.* The UEFI-only memory report (`memory_report.hpp`'s fixed list of
+    32 under `VTR_WEB_HOST_MEMORY_REPORT`, printed on a connection to port 11 by the
+    `hello_web_report` image) is removed: `/metrics` gives the same gauges on every host.
+  - *The footprint gate.* `hello_web_footprint_metrics` requires `pool_registry`;
+    `hello_minimal_footprint_no_ntp` forbids it.
+
+- **A4. The live log's error event is `err` (amends A2's event names, 2026-12-22).** An
+  event named `error` is also delivered to an `EventSource`'s `onerror`, so a client that
+  marks its stream down on `onerror` misread every error line. The level's events are
+  `debug`, `info`, `notice`, `warning` and `err`, the priority keywords of syslog's
+  configuration (`LOG_ERR`'s is `err`); the page's script listens for `err` and treats
+  every `onerror` as the stream's own.
+
+- **A5. The answers the server makes itself, by version (amends A1's requests,
+  2026-12-22).** Each version's row of `requests` gains `bad_requests`, the requests the
+  server refused itself before routing them: over HTTP/1.1 a parse refusal
+  (`http::server_stats::bad_requests`, every connection without an HTTP/2 preface), over
+  HTTP/2 a field list over the limits answered 431 and a stream reset for the peer's
+  stream error (`http2::server_stats::too_large` and `http2::stats::stream_errors`, with
+  `web::h2`; 0 without). A connection refused at the connection limit is turned away
+  before any byte of a request is read, so its version is unknown: a row
+  `"unknown":{"refused":N}` (`rejected_connections`) says so rather than guessing. A
+  connection whose task's frame the heap refused (`frame_refusals`) is a refusal of
+  memory, not of a request, and stays out of `requests`.
 
 ## Consequences
 

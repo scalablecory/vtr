@@ -108,6 +108,12 @@ public:
 
   [[nodiscard]] web::wall_clock& clock() noexcept { return service_.clock(); }
   [[nodiscard]] const service_type& service() const noexcept { return service_; }
+  // With web::metrics: the resolver's and the service's pools to the bundle's `registry`.
+  template <class Registry>
+  void list_pools(Registry& registry) const noexcept {
+    registry.add("ntp dns", resolver_pool_);
+    service_.list_pools(registry);
+  }
 
 private:
   struct no_view {};

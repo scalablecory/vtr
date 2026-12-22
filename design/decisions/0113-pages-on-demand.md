@@ -328,8 +328,9 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   leaves a used 128-byte pool a page of buffers and a 4 KiB record page (8 KiB, against
   the target of its old 1 KiB plus a page); records from `default_pool` alone leave it a
   64 KiB slab. Together, measured: the hosted test of a used and emptied pool holds 4,096
-  bytes of buffers at 128 bytes and 8,192 at 2 KiB, and `hello_web_report_qemu`'s report
-  at idle shows the NTP pool at 4,096 bytes and DHCPv6's and mDNS's at 8,192 each (the
+  bytes of buffers at 128 bytes and 8,192 at 2 KiB, and the image's memory report (now
+  `/metrics`' memory gauges) at idle showed the NTP pool at 4,096 bytes and DHCPv6's and
+  mDNS's at 8,192 each (the
   slab and its 112-byte record; at most one spare beside them). The pool's members in
   hello_web fell to 1,355 bytes on kvm-x86_64 and 1,428 on qemu-aarch64 (`nm`; `release`
   467 and 396, `take_slab` 287 and 284), still above item 14's 600. A slab's fixed cost
@@ -507,11 +508,10 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   idle cost is a slab, not a page. Measured since (item 7's small pools): committed
   memory is read, not computed, from `chunk_page_heap::gauge()` (the chunks' pages taken,
   held and free, a walk of the free stacks on request, no counter on allocate or free).
-  The test image `hello_web_report` (hello.cpp with `VTR_WEB_HOST_MEMORY_REPORT`; the
-  shipped hello_web is +0 bytes) prints it and each pool's buffers on a connection to TCP
-  port 11; `hello_web_report_qemu` reads it at idle after its requests: 2,048 KiB taken,
-  1,192 KiB held and 852 KiB free on kvm-x86_64 (1,176 and 868 on qemu-aarch64), the
-  device's 260 receive buffers (532,480 bytes) the largest pool.
+  `/metrics`' memory gauges (decision 0116 amendment A3) give it and each pool's buffers,
+  and `hello_web_qemu` reads them at idle; on 2026-12-17, from the console report they
+  replaced: 2,048 KiB taken, 1,192 KiB held and 852 KiB free on kvm-x86_64 (1,176 and
+  868 on qemu-aarch64), the device's 260 receive buffers (532,480 bytes) the largest pool.
 - **14. Pay-for-use**: a program that names no `paged_buffer_pool` or growing object
   pool links none of item 7's or 9's code (templates, instantiated on use). A no-MMU
   build (item 6) links none of items 3 and 4: +0 bytes of .text, measured by the

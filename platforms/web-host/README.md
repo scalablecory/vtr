@@ -75,7 +75,7 @@ options from the state.
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own; on Linux the run refuses to start (exit 1, the reason on stderr) without the right to listen on them | all |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::stability{}` (with `ntp`) | `<vtr/web/stability.hpp>` | the NTP service keeps each slew's offset as a phase sample and ADEV, MDEV and TDEV over eight octave averaging times (decision 0116), which `web::stability_json` answers through the host view | all |
-| `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler), the TLS part's with `https`, and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), and the mDNS responder's with `mdns`, which `web::metrics_json` answers through the host view | all |
+| `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler), the TLS part's with `https`, and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), the mDNS responder's with `mdns`, and the memory gauges (amendment A3: the page heap's pages where the build has one, the default pool's chunks, each of the host's buffer pools, listed once at start in a `pool_registry` only this option builds, and the request arenas), which `web::metrics_json` answers through the host view | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
@@ -437,6 +437,9 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/request_counts.hpp`: `request_counter`, the request events
   that count answers by HTTP version and status class for `web::metrics`, and
   `fill_requests`.
+- `common/include/vtr/web_host/memory_gauges.hpp`: `pool_gauge`, `pool_registry` (the
+  host's buffer pools, listed once with `web::metrics`) and its `fill_memory`, /metrics'
+  memory object (decision 0116 amendment A3).
 - `{linux,sim,uefi}/include/vtr/web_host/host_metrics.hpp`: each host's part for
   `web::metrics` (none on Linux; an empty part on the twin and UEFI).
 - `common/include/vtr/web/live_log.hpp`: `web::live_log` (the option), `web::log_feed`

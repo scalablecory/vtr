@@ -40,6 +40,7 @@ public:
   // What the server's connections take their requests' arenas over; its stats count the
   // pages taken and given, and its `spare` the page kept.
   [[nodiscard]] alloc::arena_memory& memory() noexcept { return memory_; }
+  [[nodiscard]] const alloc::arena_memory& memory() const noexcept { return memory_; }
 
 private:
   alloc::arena_memory memory_; // heap pages of the host's size, one spare kept

@@ -88,6 +88,12 @@ public:
     ex.spawn(service_.poll(stop));
     ex.spawn(service_.keep(stop));
   }
+  // With web::metrics: the resolver's and the service's pools to the run's `registry`.
+  template <class Registry>
+  void list_pools(Registry& registry) const noexcept {
+    registry.add("ntp dns", resolver_pool_);
+    service_.list_pools(registry);
+  }
 
 private:
   // What the service resolves through: the reporting wrapper, or the resolver itself.

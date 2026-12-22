@@ -57,6 +57,23 @@ task<void> slow_get(net::stack& client, exec::executor& ex, buffer_pool& pool, d
     *code = -503; // a 503 without Retry-After
 }
 
+// GET `path` on its own connection, the whole answer (head and body) into `text`.
+task<void> get_text(net::stack& client, buffer_pool& pool, std::string_view path,
+                    std::string* text) {
+  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
+  auto s = co_await streams.connect({addr(2), 80}, {});
+  if (!s)
+    co_return;
+  const std::string request =
+      "GET " + std::string(path) + " HTTP/1.1\r\nHost: hello\r\nConnection: close\r\n\r\n";
+  vtr::lease out = pool.try_acquire();
+  std::memcpy(out.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
+              request.size());
+  if (!(co_await io::write_all(*s, std::move(out), {}, io::write_option::flush)).status)
+    co_return;
+  co_await hello_twin::read_all(*s, pool, text);
+}
+
 struct twin {
   // `connections`: the limit the twin passes (0: the application's, the default).
   explicit twin(unsigned connections) : env(random::key{1, 2}), sim(1, sim::link_config{}) {
@@ -114,6 +131,13 @@ TEST_CASE("hello-web limits twin: under a limit of 4 a fourth plain connection i
   CHECK_EQ(after, 200);
   CHECK_EQ(t.env.https_budget->peak[0], 3u);
   CHECK_EQ(t.env.https_budget->refused[0], 1u);
+  // /metrics files the refusal under no version (decision 0116 amendment A5): it came before
+  // a byte of the request was read.
+  std::string metrics;
+  REQUIRE(t.sim.run(get_text(client, t.client_pool, "/metrics", &metrics), seconds(5)));
+  CHECK(metrics.starts_with("HTTP/1.1 200 "));
+  CHECK(metrics.find(R"("unknown":{"refused":1})") != std::string::npos);
+  CHECK(metrics.find(R"("refused":1,"requests":)") != std::string::npos); // http's total
 }
 
 TEST_CASE("hello-web limits twin: a connection that finds the connection pool dry is answered "

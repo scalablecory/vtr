@@ -203,8 +203,9 @@ public:
     (void)options;                     // unused when there is no option
     if constexpr (has<web::stability>) // the NTP service's record, to the application's view
       std::get<part_type<web::ntp>>(parts_).service().show_stability(app_.view());
-    if constexpr (metered) { // the counters, to the view, timed from now
+    if constexpr (metered) { // the counters and the pools, to the view, timed from now
       started_ = running.ex.now();
+      list_pools();
       app_.view().show_metrics(&metrics_of, this);
     }
     if constexpr (has<web::live_log>) { // the event log's feed, to the view
@@ -305,6 +306,7 @@ private:
   static constexpr bool owns_frames = !std::is_same_v<frames_type, alloc::default_pool>;
   struct no_frames {};
   struct not_metered {};
+  struct no_pools {};
 
   // The view's metrics hook (`set` is this), with web::metrics: the server's, the router's,
   // the HTTPS part's, the native stack's, the DHCP client's and the mDNS part's counters,
@@ -313,15 +315,46 @@ private:
     const auto* self = static_cast<const option_services*>(set);
     web_host::fill_http(out, self->machine_->ex.now() - self->started_, self->stats_,
                         self->app_.router_stats());
-    web_host::fill_requests(out, self->counter_.counts());
-    if constexpr (secure)
-      web_host::fill_tls(
-          out,
-          std::get<part_type<typename context_type::https_type>>(self->parts_).server().stats());
+    if constexpr (secure) {
+      const auto& https =
+          std::get<part_type<typename context_type::https_type>>(self->parts_).server();
+      if constexpr (requires { https.versions().stats; })
+        web_host::fill_requests(out, self->counter_.counts(), self->stats_,
+                                &https.versions().stats);
+      else
+        web_host::fill_requests(out, self->counter_.counts(), self->stats_);
+      web_host::fill_tls(out, https.stats());
+    } else {
+      web_host::fill_requests(out, self->counter_.counts(), self->stats_);
+    }
     web_host::fill_stack(out, self->machine_->stack.stats());
     web_host::fill_dhcp(out, self->machine_->dhcp.stats());
     if constexpr (has<mdns>)
       web_host::fill_mdns(out, std::get<part_type<mdns>>(self->parts_).stats());
+    self->pools_.fill_memory(out, arena_memory());
+  }
+  // With web::metrics, once the parts and the application are built: the machine's pools,
+  // the stack's connection buffers, the fetcher's (when the table fetches) and each part's
+  // (its list_pools), into pools_.
+  void list_pools() noexcept {
+    const machine& running = *machine_;
+    pools_.add("conn", conn_pool());
+    pools_.add("resp", resp_pool());
+    pools_.add("rx", running.rx_pool);
+    pools_.add("tx", running.tx_pool);
+    pools_.add("reasm", running.reasm_pool);
+    pools_.add("dhcp", running.dhcp_pool);
+    const net::tcp_pools tcp = detail::tcp_pools().pools();
+    pools_.add("tcp rx", *tcp.rx);
+    pools_.add("tcp tx", *tcp.tx);
+    if constexpr (requires { App::list_pools(pools_); })
+      App::list_pools(pools_);
+    std::apply([&](const auto&... part) { (list_pools_of(part), ...); }, parts_);
+  }
+  template <class Part>
+  void list_pools_of(const Part& part) noexcept {
+    if constexpr (requires { part.list_pools(pools_); })
+      part.list_pools(pools_);
   }
 
   template <class O>
@@ -398,6 +431,9 @@ private:
   web_host::served_handler<handler_type, web_host::served_events_for<metered, events_type>> served_;
   // With web::metrics: when the set was built, /metrics' uptime_s counts from (set once).
   [[no_unique_address]] std::conditional_t<metered, time::instant, not_metered> started_{};
+  // With web::metrics: the pools /metrics' memory gauges read (list_pools, once).
+  // (no_pools, not not_metered: two empty members of one type would take distinct bytes).
+  [[no_unique_address]] std::conditional_t<metered, web_host::pool_registry, no_pools> pools_;
 };
 
 } // namespace vtr::web::uefi_host

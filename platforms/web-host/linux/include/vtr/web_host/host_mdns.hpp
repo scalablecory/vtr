@@ -143,6 +143,12 @@ public:
   [[nodiscard]] const vtr::mdns::responder_stats& stats() const noexcept {
     return responder_->stats();
   }
+  // With web::metrics: the responder's pool and the rtnetlink read's to the run's `registry`.
+  template <class Registry>
+  void list_pools(Registry& registry) const noexcept {
+    registry.add("mdns", pool_);
+    registry.add("mdns netlink", events_pool_);
+  }
 
 private:
   static io::result<socket_type> bind(uring::ring& ring) {

@@ -20,7 +20,6 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/web_host/mdns_option.hpp>
 #include <vtr/web_host/mdns_reports.hpp>
-#include <vtr/web_host/memory_report.hpp>
 #include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
@@ -74,7 +73,6 @@ public:
       services_[count++] = {option.name, "_https._tcp", ports.https, path_txt};
     if (!responder_.set_services(std::span<const vtr::mdns::service>(services_.data(), count)))
       vtr::panic("web host: the table's DNS-SD records do not fit a pool buffer");
-    report_pool("mdns", pool_);
   }
   native_mdns(const native_mdns&) = delete;
   native_mdns& operator=(const native_mdns&) = delete;
@@ -112,6 +110,11 @@ public:
     return responder_.stats();
   }
   [[nodiscard]] const buffer_pool& pool() const noexcept { return pool_; }
+  // With web::metrics: the responder's pool to the host's `registry` (web_host::pool_registry).
+  template <class Registry>
+  void list_pools(Registry& registry) const noexcept {
+    registry.add("mdns", pool_);
+  }
 
 private:
   static socket_type bind_or_panic(net::stack& st) noexcept {

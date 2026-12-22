@@ -9,38 +9,40 @@ includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a gre
 for a browser (a client that prefers `text/html`) the dashboard, `dashboard.html` and its
 clock and chart script `/dashboard.js` embedded in the build (decision 0116: the clock,
 the NTP sources and the clock's stability as charts, refreshed every 5 s from the JSON
-routes), items by id as JSON (404 for an unknown
-one), `POST /items` reading an item as JSON into one of eight fixed slots (`web-json`,
-decision 0110: 201 with the item and its id, 415 for another media type, 400 with an RFC
-9457 problem naming the bad member, 413 past the server's body limit, 507 when the slots
-are full), `/now`, the time of day as JSON with where it comes from
-(`web::ntp("pool.ntp.org", {.local = "time.local"})`, decision 0108 amendment A4;
-`vtr/web/time_json.hpp`):
-`"quality":"synchronized"` with the stratum, the last adjustment's offset and the seconds
-since it, or `"past_holdover"` with the same; before NTP's first adjustment the RTC's
-time, `"quality":"rtc"` and nothing more, on a host with one; 503 with Retry-After, the
-seconds to the next poll, while there is no time at all), `/ntp`, the NTP service's state
-(offset, jitter, frequency, stratum, root delay and dispersion, and per source its reach,
-poll, offset, delay, jitter, kisses and selection state, as chrony's `tracking` and
-`sources` show them): text, or the same `web::time_status` as JSON when the client prefers
-`application/json` (two routes negotiated by Accept, each answer with `Vary: Accept`),
-`/stability`, the clock's ADEV, MDEV and TDEV at eight averaging times as JSON
-(`web::stability{}`: the NTP service retains one actual slew's offset per nominal poll
-interval as a phase sample, with a 1% monotonic arrival-time tolerance; early burst or
-near-concurrent source updates are ignored and missed intervals restart the series,
-`libraries/time/stability/`), `/metrics`, the host's counters as JSON (`web::metrics{}`,
-decision 0116 amendment A1: uptime, the HTTP server's and the router's, the answers by
-HTTP version and status class, TLS handshakes, on the native stack its IP and TCP
-counters, the DHCP client's on UEFI and the mDNS responder's), which the dashboard's
-server panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/log`,
-the live log as server-sent events (`web::live_log{}`, amendment A2: each console line as
-an event named for its level, "dropped" with the count a stalled reader missed), which the
-log panel shows through `/log.js` (`log.js`, embedded the same way), `/cert`, the
-fingerprint and key pin of the certificate the host made, and two routes that fail:
-`/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
-which `fail` wraps in its own `order_failed` (`std::throw_with_nested`), `/fail/plain`
-throws an exception of its own whose what() holds markup. Responses carry Date once NTP
-set the clock (not from the RTC's time: nothing checked it).
+routes), items by id as JSON (404 for an unknown one), `POST /items` reading an item as
+JSON into one of eight fixed slots (`web-json`, decision 0110: 201 with the item and its
+id, 415 for another media type, 400 with an RFC 9457 problem naming the bad member, 413
+past the server's body limit, 507 when the slots are full), `/now`, the time of day as
+JSON with where it comes from (`web::ntp("pool.ntp.org", {.local = "time.local"})`,
+decision 0108 amendment A4; `vtr/web/time_json.hpp`): `"quality":"synchronized"` with the
+stratum, the last adjustment's offset and the seconds since it, or `"past_holdover"` with
+the same; before NTP's first adjustment the RTC's time, `"quality":"rtc"` and nothing
+more, on a host with one; 503 with Retry-After, the seconds to the next poll, while there
+is no time at all), `/ntp`, the NTP service's state (offset, jitter, frequency, stratum,
+root delay and dispersion, and per source its reach, poll, offset, delay, jitter, kisses
+and selection state, as chrony's `tracking` and `sources` show them): text, or the same
+`web::time_status` as JSON when the client prefers `application/json` (two routes
+negotiated by Accept, each answer with `Vary: Accept`), `/stability`, the clock's ADEV,
+MDEV and TDEV at eight averaging times as JSON (`web::stability{}`: the NTP service
+retains one actual slew's offset per nominal poll interval as a phase sample, with a 1%
+monotonic arrival-time tolerance; early burst or near-concurrent source updates are
+ignored and missed intervals restart the series, `libraries/time/stability/`), `/metrics`,
+the host's counters as JSON (`web::metrics{}`, decision 0116 amendment A1: uptime, the
+HTTP server's and the router's, the answers by HTTP version and status class, TLS
+handshakes, on the native stack its IP and TCP counters, the DHCP client's on UEFI and the
+mDNS responder's; amendment A3: the memory gauges, the page heap's pages, the default
+pool's chunks, each of the host's buffer pools with its buffers held and leased and the
+request arenas' pages; amendment A5: the requests the server refused itself, per version,
+and the connections refused before a version was known), which the dashboard's server
+panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/log`, the
+live log as server-sent events (`web::live_log{}`, amendments A2 and A4: each console line
+as an event named for its level, an error line's "err", "dropped" with the count a stalled
+reader missed), which the log panel shows through `/log.js` (`log.js`, embedded the same
+way), `/cert`, the fingerprint and key pin of the certificate the host made, and two
+routes that fail: `/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises
+a `vtr::failure`, which `fail` wraps in its own `order_failed` (`std::throw_with_nested`),
+`/fail/plain` throws an exception of its own whose what() holds markup. Responses carry
+Date once NTP set the clock (not from the RTC's time: nothing checked it).
 
 ### The error page
 
@@ -182,24 +184,27 @@ diff --symbols` on 2026-12-17, before and after the static pools became paged:
 What `.bss` still holds is the boot CPU's stacks and page tables, the exception states
 and the NIC driver's object.
 
-What the pools hold once used is measured, not computed: `hello_web_report` is hello.cpp
-built for UEFI with `VTR_WEB_HOST_MEMORY_REPORT` 1 (the variant macro; a test image, the
-shipped `hello_web` is +0 bytes), whose host prints the system page heap's gauge and each
-pool's buffers on the console when a connection reaches TCP port 11.
-`hello_web_report_qemu` asks for it after `hello_web_qemu`'s requests and 3 s idle; on
-2026-12-17:
+What the pools hold once used is measured, not computed: `/metrics`' memory object
+(decision 0116 amendment A3) gives the system page heap's gauge and each pool's buffers,
+and `hello_web_qemu` prints them after its requests and 3 s idle; on kvm-x86_64,
+2026-12-22 (the `/metrics` request's own connection holds a `conn`, `resp`, `tcp rx` and
+`tcp tx` buffer):
 
-| Pool | Stride | kvm-x86_64 held | qemu-aarch64 held |
+| Pool | Stride | Held | Leased |
 |---|---|---|---|
-| page heap (all chunks) | | 2,048 KiB taken: 1,192 held, 852 free | 2,048 KiB taken: 1,176 held, 868 free |
-| `rx` (the NIC's receive buffers, posted) | 2,048 | 260 buffers, 532,480 bytes | 260 buffers, 532,480 bytes |
-| `tcp rx` | 131,072 | 1 buffer, 131,072 bytes | 1 buffer, 131,072 bytes |
-| `tcp tx` | 16,384 | 1 buffer, 16,384 bytes | 1 buffer, 16,384 bytes |
-| `conn` | 16,384 | 1 buffer, 16,384 bytes | 1 buffer, 16,384 bytes |
-| `resp` | 4,096 | 4 buffers, 16,384 bytes | 4 buffers, 16,384 bytes |
-| `dhcp`, `tx`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | 4 buffers, 8,192 bytes each |
-| `ntp` | 128 | 32 buffers, 4,096 bytes | 32 buffers, 4,096 bytes |
-| `reasm` | 9,216 | none | none |
+| page heap (all chunks) | 4,096 | 512 pages taken (2,048 KiB): 307 held, 204 free | |
+| `rx` (the NIC's receive buffers, posted) | 2,048 | 260 buffers, 532,480 bytes | 257 |
+| `tcp rx` | 131,072 | 1 buffer, 131,072 bytes | 1 |
+| `tcp tx` | 16,384 | 1 buffer, 16,384 bytes | 1 |
+| `conn` | 16,384 | 1 buffer, 16,384 bytes | 1 |
+| `resp` | 4,096 | 4 buffers, 16,384 bytes | 1 |
+| `dhcp`, `tx`, `ntp dns`, `dhcp6`, `mdns` | 2,048 | 4 buffers, 8,192 bytes each | `mdns` 1, the rest 0 |
+| `ntp` | 128 | 32 buffers, 4,096 bytes | 1 |
+| `reasm` | 9,216 | none | 0 |
+
+The default pool held 1 chunk (none given back); the request arenas 1 page, no spare,
+peak 64,144 bytes held. On qemu-aarch64 (2026-12-17, from the console report `/metrics`
+replaced) each pool held the same, the page heap 1,176 KiB of its 2,048.
 
 A pool's slab is the smallest power-of-two run of pages holding four buffers, so a small
 pool that has been used keeps a page or two (decision 0113 item 7). A slab's 112-byte
@@ -280,68 +285,73 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   fixture in `sim/twin.hpp`, the clients' read in `sim/read_all.hpp`) with the server's,
   the router's, the TLS part's, the stack's and the mDNS responder's counters, the answers
   by version and status class (a throw as 5xx; HTTP/1.1 and HTTP/2 rows in
-  `sim/twin_https.cpp`), the DHCP fill, its uptime against the simulated clock,
-  `/metrics.js` and `/log.js` as JavaScript, and a view with no hooks answering 404;
-  `/now` 503 with Retry-After and no Date until the first step, then the servers' time
-  within a second as JSON (its quality, stratum, offset and age) and Date on every
-  response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp` with four
-  distinct sources from a pool of six, as text for no Accept, curl's and a browser's, as
-  JSON when preferred (its members and units checked against the status), 406 for neither,
-  each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker
-  each replaced from the pool; a server that sends RATE to the client's initial burst
-  kept, polled a step slower and refusing nothing more for an hour, the kiss logged once
-  and counted on `/ntp` (its row's own poll and kiss in the text); with one server and no
-  RTC, the Linux host's case, right after the step of years `/now`'s offset is what the
-  step left and `/ntp`'s JSON says synchronized; slews after the step; three seeds of
-  loss, duplication and reordering; a stop ending the service; `/fail`'s page with its
-  trace naming the raise and `take`, no frame marked, and at least three awaited
-  coroutines after it, then the next request served on that connection and on a new one;
-  `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
-  event log's lines: each request at its level, a throw as an error, the pool's DNS answer
-  and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status
-  line before and after the clock is set (its offset after a step under a millisecond, the
-  server it was made from), a lone source's DENY kiss on it, a RATE kiss on it for
-  `status_kiss_shown`, and a server or kiss its columns cannot hold left out; an RTC two
-  seconds slow (its time on `/now` and the status line, no Date, then NTP's and the move
-  from it), one right (a slew, no step), one failing and one implausible (no time until
-  NTP's), and past the holdover (40 cases, `router_stats::no_room == 0` in each).
-  `sim/twin_ipv6.cpp` (12 cases): a dual-stack and an IPv6-only segment, a router
-  advertising the prefix and a DHCPv6 server (`sim/ipv6_link.hpp`): the SLAAC address and
-  DHCPv6's DNS server, GET over IPv6 and over IPv4 to the one listener, the pool's AAAA
-  records and NTP over IPv6, the log's address, DNS server and mDNS state lines, the
-  status line's IPv6 address without IPv4, vtr.local's AAAA (and A only with IPv4), an
-  address after the name is served probed at once, no DHCPv6 server (no lookup, no spin),
-  three seeds of link faults, and the stack limits web::ipv6 adds. `sim/twin_https.cpp`
-  (15 cases): the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key
-  the host made), the router's and the server's counters shared by all, `/now` over HTTPS
-  on both versions, the leaf naming the address and vtr.local and `/cert` serving its
-  fingerprint and pin, no dNSName without a label, IPv6 SANs, the leaf reissued on the
-  same key for the SLAAC address and both versions answering over IPv6, a renamed identity
-  naming its new label from the next issue, another host holding vtr.local so the leaf is
-  reissued for vtr-2.local, which a client resolves by mDNS and verifies by name, a wrong
-  pin and a client offering only `h3` refused before any request, three seeds of link
-  faults, and `web::https{}` and `web::https{.credentials = ...}` deducing different
-  types. `sim/twin_mdns.cpp` (5 cases): vtr.local by a legacy unicast query once
-  announced, then GET /; DNS-SD naming `_http._tcp` on 80 and `_https._tcp` on 443;
-  another name unanswered; three seeds of loss and duplication. `sim/twin_link_local.cpp`
-  (5 cases): no DHCP, so after the wait a 169.254/16 address with prefix 0, vtr.local and
-  GET / on it from a link-local client; a lease replacing it (vtr.local re-announced with
-  the lease) and its loss bringing one back after the wait; the event log's line for each
-  change (bound, given up for a lease, bound again; a warning for one lost to a conflict);
-  an address another host takes replaced; a lease before the wait ends, no claim.
-  `sim/twin_json.cpp` (7 cases): an item as JSON, one posted (escapes and a surrogate
-  pair) answered 201 and read back; 415 for no, another and a non-UTF-8 media type; 400
-  problems for a missing member, a wrong type, a number out of range, a name too long and
-  a cut-off body; 413 past the body limit; a body several times the connection buffer read
-  whole; 507 once the eight slots are full; nothing kept after a refusal; three seeds of
-  link faults. `sim/twin_limits.cpp` (6 cases): under a limit of 4 passed by the twin,
-  three plain connections held at once (a quarter kept for HTTPS), a fourth answered 503
-  with Retry-After and closed, the held ones then served and the next one too; with the
-  connection pool dry, a connection answered 503 at once (decision 0124: nothing waits for
-  a buffer), counted in `no_buffer`, and served again once one ends; the default without a
-  limit; `web::connection_limit` among the options or the default, 0 panicking, each
-  port's reserve; the stack's limits for a limit and the options; the memory the boot line
-  reports, and its flag past the RAM present.
+  `sim/twin_https.cpp`) with the server's own refusals by version (a parse refusal in
+  HTTP/1.1's `bad_requests`; the fill from both servers' counters), the DHCP fill, its
+  uptime against the simulated clock, the memory gauges (each pool listed in order with
+  its size and strides, the page heap where the build has one, the arenas; a load of five
+  held connections seen as five more conn buffers leased, and none once they end) and the
+  pool registry past its first page, `/metrics.js` and `/log.js` as JavaScript, and a view
+  with no hooks answering 404; `/now` 503 with Retry-After and no Date until the first
+  step, then the servers' time within a second as JSON (its quality, stratum, offset and
+  age) and Date on every response; 503 while the name is NXDOMAIN (the lookups backing
+  off); `/ntp` with four distinct sources from a pool of six, as text for no Accept,
+  curl's and a browser's, as JSON when preferred (its members and units checked against
+  the status), 406 for neither, each with `Vary: Accept`; DENY and RSTR sources, an
+  unreachable one and a falseticker each replaced from the pool; a server that sends RATE
+  to the client's initial burst kept, polled a step slower and refusing nothing more for
+  an hour, the kiss logged once and counted on `/ntp` (its row's own poll and kiss in the
+  text); with one server and no RTC, the Linux host's case, right after the step of years
+  `/now`'s offset is what the step left and `/ntp`'s JSON says synchronized; slews after
+  the step; three seeds of loss, duplication and reordering; a stop ending the service;
+  `/fail`'s page with its trace naming the raise and `take`, no frame marked, and at least
+  three awaited coroutines after it, then the next request served on that connection and
+  on a new one; `/fail/plain` escaped in HTML and as is in text, its trace naming
+  `fail_plain()`; the event log's lines: each request at its level, a throw as an error,
+  the pool's DNS answer and its NXDOMAIN, the pool's sources, kiss, replacement, step and
+  selection, the status line before and after the clock is set (its offset after a step
+  under a millisecond, the server it was made from), a lone source's DENY kiss on it, a
+  RATE kiss on it for `status_kiss_shown`, and a server or kiss its columns cannot hold
+  left out; an RTC two seconds slow (its time on `/now` and the status line, no Date, then
+  NTP's and the move from it), one right (a slew, no step), one failing and one
+  implausible (no time until NTP's), and past the holdover (40 cases,
+  `router_stats::no_room == 0` in each). `sim/twin_ipv6.cpp` (12 cases): a dual-stack and
+  an IPv6-only segment, a router advertising the prefix and a DHCPv6 server
+  (`sim/ipv6_link.hpp`): the SLAAC address and DHCPv6's DNS server, GET over IPv6 and over
+  IPv4 to the one listener, the pool's AAAA records and NTP over IPv6, the log's address,
+  DNS server and mDNS state lines, the status line's IPv6 address without IPv4,
+  vtr.local's AAAA (and A only with IPv4), an address after the name is served probed at
+  once, no DHCPv6 server (no lookup, no spin), three seeds of link faults, and the stack
+  limits web::ipv6 adds. `sim/twin_https.cpp` (15 cases): the same routes over HTTP,
+  HTTPS/1.1 and HTTPS/2 (the client pinning the key the host made), the router's and the
+  server's counters shared by all, `/now` over HTTPS on both versions, the leaf naming the
+  address and vtr.local and `/cert` serving its fingerprint and pin, no dNSName without a
+  label, IPv6 SANs, the leaf reissued on the same key for the SLAAC address and both
+  versions answering over IPv6, a renamed identity naming its new label from the next
+  issue, another host holding vtr.local so the leaf is reissued for vtr-2.local, which a
+  client resolves by mDNS and verifies by name, a wrong pin and a client offering only
+  `h3` refused before any request, three seeds of link faults, and `web::https{}` and
+  `web::https{.credentials = ...}` deducing different types. `sim/twin_mdns.cpp` (5
+  cases): vtr.local by a legacy unicast query once announced, then GET /; DNS-SD naming
+  `_http._tcp` on 80 and `_https._tcp` on 443; another name unanswered; three seeds of
+  loss and duplication. `sim/twin_link_local.cpp` (5 cases): no DHCP, so after the wait a
+  169.254/16 address with prefix 0, vtr.local and GET / on it from a link-local client; a
+  lease replacing it (vtr.local re-announced with the lease) and its loss bringing one
+  back after the wait; the event log's line for each change (bound, given up for a lease,
+  bound again; a warning for one lost to a conflict); an address another host takes
+  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (7 cases): an item
+  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; 415 for
+  no, another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type,
+  a number out of range, a name too long and a cut-off body; 413 past the body limit; a
+  body several times the connection buffer read whole; 507 once the eight slots are full;
+  nothing kept after a refusal; three seeds of link faults. `sim/twin_limits.cpp` (6
+  cases): under a limit of 4 passed by the twin, three plain connections held at once (a
+  quarter kept for HTTPS), a fourth answered 503 with Retry-After and closed, the held
+  ones then served and the next one too, `/metrics` filing the refusal in its `unknown`
+  row; with the connection pool dry, a connection answered 503 at once (decision 0124:
+  nothing waits for a buffer), counted in `no_buffer`, and served again once one ends; the
+  default without a limit; `web::connection_limit` among the options or the default, 0
+  panicking, each port's reserve; the stack's limits for a limit and the options; the
+  memory the boot line reports, and its flag past the RAM present.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request the arena's pages and heap runs, from the
   default pool the router's `pull_body` frame and the connection's frames (exact under
@@ -401,27 +411,26 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   (the RTC's, `"quality":"rtc"` alone, before, without Date, when the run asks before NTP
   set the clock; the log's lines stamped `~` until then), `/ntp` with the IPv6 source,
   `/metrics` over HTTP and HTTPS (the stack's counters, a handshake over HTTPS, the DHCP
-  lease acknowledged, the mDNS name probed and announced), `/log.js` and the first events
-  of `/log` over each (named for their levels); the SLAAC address from the console, GET /
-  with curl -6 to it, vtr.local's AAAA records holding it and its A record the lease,
-  asked over IPv4 and IPv6; with chronyd and dnsmasq stopped, `/now` still the time
-  (holdover), and one ready line by vtr.local on the console; DNS-SD's `_http._tcp` and
-  `_https._tcp` by dig; the printed fingerprint the served certificate's, reissued for the
-  SLAAC address, verifying for the leased one; the routes through curl pinning the key
-  over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as JSON over each
-  version (201, read back), a bad item (400 and its problem) and a text body (415), then
-  over Python's TLS; each handshake's log line with its ALPN; it prints the ready time
-  since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it OVMF and the
-  link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's
-  lines are on the console and the QMP screendump equals, pixel for pixel, the grid those
-  coloured lines draw (`tools/test-runner/screen_text.py --console`), its status line read
-  back from the pixels and matched (naming chronyd's address as its server wherever the
-  display's columns hold it: q35's VGA, not the 100 of AArch64's ramfb);
-  `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice.
-- `hello_web_report_qemu` (kvm-x86_64 17 s, qemu-aarch64 22 s): `hello_web_qemu`'s run
-  on `hello_web_report` without a display, then its memory report after 3 s idle: the
-  page heap's gauge with pages held, the default pool's chunks held and given back, and a
-  line for each host and service pool.
+  lease acknowledged, the mDNS name probed and announced, the memory object), `/log.js`
+  and the first events of `/log` over each (named for their levels); the SLAAC address
+  from the console, GET / with curl -6 to it, vtr.local's AAAA records holding it and its
+  A record the lease, asked over IPv4 and IPv6; with chronyd and dnsmasq stopped, `/now`
+  still the time (holdover), and one ready line by vtr.local on the console; DNS-SD's
+  `_http._tcp` and `_https._tcp` by dig; the printed fingerprint the served certificate's,
+  reissued for the SLAAC address, verifying for the leased one; the routes through curl
+  pinning the key over HTTP/1.1 and HTTP/2, over IPv4 and IPv6, `/cert`, POST /items as
+  JSON over each version (201, read back), a bad item (400 and its problem) and a text
+  body (415), then over Python's TLS; each handshake's log line with its ALPN; it prints
+  the ready time since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it
+  OVMF and the link). On a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the
+  event log's lines are on the console and the QMP screendump equals, pixel for pixel, the
+  grid those coloured lines draw (`tools/test-runner/screen_text.py --console`), its
+  status line read back from the pixels and matched (naming chronyd's address as its
+  server wherever the display's columns hold it: q35's VGA, not the 100 of AArch64's
+  ramfb); `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed
+  twice. Last, after 3 s idle, `/metrics`' memory gauges: the page heap's pages held, the
+  default pool's chunks, each host and service pool listed in order (none unlisted) with
+  its buffers held and leased, printed, and the request arenas back to their spare.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.
@@ -449,7 +458,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
 - `hello_web_linux` (`tests/hello_linux_test.py`, label netns): the Linux process in an
   unprivileged network namespace with its own mounts (resolv.conf naming dnsmasq on
   127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then the time within 2 s, `/ntp` as
-  text and as JSON (Vary: Accept), `/metrics` with `mdns` and no `ip`, `tcp` or `dhcp`;
+  text and as JSON (Vary: Accept), `/metrics` with `mdns` and no `ip`, `tcp` or `dhcp`,
+  and its memory gauges (the run's pools, the page heap's but under the sanitizers);
   the routes, each with a Date field, over HTTP and over HTTPS from the same table, the
   certificate the printed one, naming 127.0.0.1, curl pinning its key over HTTP/1.1 and
   HTTP/2 (`tests/self_signed_check.py`), `/cert`, and the same POSTs as on QEMU; `/fail`'s
