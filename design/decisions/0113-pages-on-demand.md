@@ -5,9 +5,10 @@
 - Phase: 12h, 12g until 2026-12-17 ("Pools draw pages on demand"); extends 0014 and
   0040
 - Governs: `libraries/core/allocators/`, `libraries/core/arena/`, `libraries/core/pools/`,
-  `libraries/core/coro/`, `libraries/core/random/`, `libraries/net/netstack/`,
-  `libraries/io/simulation/`, `libraries/net/http/`, `hal/linux/allocators-hosted/`,
-  `platforms/`, `examples/`, `showcases/`, `cmake/`, `tools/lint/`, `.claude/rules/`
+  `libraries/core/coro/`, `libraries/core/random/`, `libraries/io/async-io/`,
+  `libraries/net/netstack/`, `libraries/io/simulation/`, `libraries/net/http/`,
+  `hal/linux/allocators-hosted/`, `platforms/`, `examples/`, `showcases/`, `cmake/`,
+  `tools/lint/`, `.claude/rules/`
 
 ## Context
 

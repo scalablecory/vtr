@@ -7,8 +7,9 @@ From-scratch io_uring backend: raw syscalls, no liburing.
 Untrusted input: none (the kernel parses the network; completions come from the kernel)
 Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
 
-- The ring (raw syscalls, mmapped queues), an `io::blocking_event_source` with a fixed
-  number of operations in flight, and a monotonic clock.
+- The ring (raw syscalls, mmapped queues), an `io::blocking_event_source` whose
+  operations in flight grow with the memory it can get (decision 0124), and a monotonic
+  clock.
 - Kernel TCP streams and listeners, UDP sockets and the socket sources a DNS resolver
   takes, all data transfer through the ring.
 - The same over IPv6, dual-stack as the native stack's: IPv4 peers seen as mapped
@@ -20,7 +21,7 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
 - A TAP as a packet device, plain or with the kernel's segmentation offload.
 - A file or block device as an `io::block_device` (decision 0051).
 
-API: `vtr/uring/ring.hpp` (`ring`, `sized_ring`, `monotonic_clock`), `vtr/uring/net.hpp`
+API: `vtr/uring/ring.hpp` (`ring`, `monotonic_clock`), `vtr/uring/net.hpp`
 (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`, `udp_socket_source`,
 `tcp_stream_source`), `vtr/uring/net6.hpp` (`tcp6_stream`, `tcp6_listener`, `connect` to
 an `io::ipv6_endpoint`, `udp6_socket`, `udp6_socket_source`, `tcp6_stream_source`),
@@ -43,7 +44,7 @@ selects it (the M1 TAP image keeps `tap_device`).
 
 ## Files
 
-- `include/vtr/uring/ring.hpp`: `ring` and `sized_ring` (raw syscalls, mmapped queues),
+- `include/vtr/uring/ring.hpp`: `ring` (raw syscalls, mmapped queues),
   `monotonic_clock`, `from_errno`, and the base operation kinds (`transfer_ops`,
   `recv_ops`, `send_ops`, `send_all_ops`, `read_ops`, `gather_send_ops`).
 - `include/vtr/uring/net.hpp`: kernel sockets over the ring: `tcp_stream`,
@@ -200,24 +201,34 @@ boundary is netstack's `attach_device` and receive loops. Callers not yet conver
 (until 13j's E9) use `vtr/uring/legacy.hpp`.
 
 ## Allocation
-The op table (1024 slots) is inline in the ring; the TAP device allocates one small shared
-block for in-flight accounting.
+The ring's op table (`io::growing_op_table`) takes 16 KiB chunks of slots from the page
+provider (`alloc::pages`, or the `io::op_page_source` a constructor is given) as
+operations go in flight, and gives a wholly free chunk back, keeping one spare. A table
+of each descriptor's operations in the kernel (16 bytes per descriptor number, doubled
+from 64 as numbers grow) lets `close_fd` walk only its own. An operation that cannot get
+a slot's memory fails `no_buffer_space` at once, its buffer kept by the caller.
+`init(entries, operations)` sizes the completion queue for the operations expected in
+flight (twice the larger of the two, at most `max_completions`); past it the kernel keeps
+completions (`IORING_FEAT_NODROP`). The TAP device allocates one small shared block for
+in-flight accounting.
 
-Fixed limits: 1024 operations in flight per ring (the next fails with
-`no_buffer_space`); the TAP device's MTU at most 1500. Each slot's payload holds either
+Fixed limits: the TAP device's MTU at most 1500. Each slot's payload holds either
 family's address (a `sockaddr_in6`, 12 bytes more than an IPv4 one). Frames: socket
 operations are awaiters and take none; `uring::connect` is one coroutine frame, in either
 family.
 
 A `buffer_ring` takes buffers from its pool on demand: `spare` when made, one more
-whenever a receive leaves fewer than `spare` in the kernel's ring or finds it empty, up to
-`entries`. A released buffer goes back into the kernel's ring while it holds fewer than
-twice `spare`, else back to the pool, so an idle ring holds at most twice `spare` and a
-steady load takes nothing from the pool per receive. Its fixed costs are an mmapped ring
-of 16 bytes per slot (`entries`, registered with the kernel), a table of one pointer per
-64 slots, and a block of 64 small records (`new[]`) for each 64 buffer ids it has used.
-When the pool gives none or every slot holds one, a receive that finds the ring empty ends
-its read `no_buffer_space` at once (counted in `exchange_stats::no_buffer` and
+whenever a receive leaves fewer than `spare` in the kernel's ring or finds it empty.
+`entries` bounds only the buffers waiting in the kernel's ring; readers may hold any
+number besides, up to `max_ids` (the kernel's 16-bit buffer id). A released buffer goes
+back into the kernel's ring while it holds fewer than twice `spare` (and fewer than
+`entries`), else back to the pool, so an idle ring holds at most twice `spare` and a
+steady load takes nothing from the pool per receive. Its costs are an mmapped ring of 16
+bytes per slot (`entries`, registered with the kernel), a directory of one pointer per 64
+ids (doubled as ids are used), and a block of 64 small records (`new[]`) for each 64
+buffer ids it has used (`ids()`), kept until the ring goes. When the pool gives none (out
+of memory) or `max_ids` buffers are out, a receive that finds the ring empty ends its read
+`no_buffer_space` at once (counted in `exchange_stats::no_buffer` and
 `buffer_ring_stats::refusals`); the data stays in the socket for the next read. A
 `tcp_exchange_stream` allocates its state (`new`) when made; it holds no buffer while no
 data waits for its reader, and a receive or send uses one ring slot while in flight.
@@ -260,8 +271,8 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
 
 - **An exchange stream's operation that must end from an event waits for a ring slot.**
   A queued write canceled, and operations pending at close, end from the completion of a
-  NOP the stream submits. With every slot of the ring taken, none is submitted: the write
-  then ends when the send ahead of it completes.
+  NOP the stream submits. When the ring's table cannot get memory for its slot, none is
+  submitted: the write then ends when the send ahead of it completes.
 - **An exchange stream's write cut partway breaks its output**: a write canceled after
   part of it was sent ends `canceled`, and the writes after it throw
   `connection_failure` (`connection_aborted`); close the stream.
@@ -324,33 +335,37 @@ Separate library; nothing else depends on it except Linux composition roots.
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
-`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment),
-`uring_descriptor_test` (5 cases: a stream closed with operations in flight keeps its
+`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment;
+operations in flight growing the table past a chunk and one that cannot get memory failing
+at once; a persistent submission error panicking with its message),
+`uring_descriptor_test` (6 cases: a stream closed with operations in flight keeps its
 descriptor until their terminal completions, the next socket never shut down by a stale
-linked shutdown; at once with none; at the ring's destruction), `uring_ipv6_test` (the
-stream, datagram, socket source and stream source contracts over ::1 and over IPv4 through
-dual-stack sockets; IPv4 peers seen mapped, the port taken in both families, IPv4 still
-through them with `net.ipv6.bindv6only` set), `uring_tap_netns` (packet contract on a TAP
-in a namespace, the interface deleted under the device, packet and segmentation contracts
-on the segmenting TAP), `uring_echo_examples`, `uring_block_test` (the block contract on a
-file, buffered and with `O_DIRECT` at 4096 bytes, a skip where the file system refuses it;
+linked shutdown; several receives on one socket each ended by close; at once with none; at
+the ring's destruction), `uring_ipv6_test` (the stream, datagram, socket source and stream
+source contracts over ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen
+mapped, the port taken in both families, IPv4 still through them with
+`net.ipv6.bindv6only` set), `uring_tap_netns` (packet contract on a TAP in a namespace,
+the interface deleted under the device, packet and segmentation contracts on the
+segmenting TAP), `uring_echo_examples`, `uring_block_test` (the block contract on a file,
+buffered and with `O_DIRECT` at 4096 bytes, a skip where the file system refuses it;
 writes at the right offset; a file shrunk under it giving a short read, and `RLIMIT_FSIZE`
 half-way through a write giving a short write, both thrown `io_failure` with the lease
 back; refusals, each with its kind: a file under one block, block sizes that are not a
 power of two or under 512, a transfer limit of 0, a character device, a missing file, the
-partial last block, writes when read-only), `uring_exchange_test` (26 cases: decision
+partial last block, writes when read-only), `uring_exchange_test` (27 cases: decision
 0054's stream contract and its panics over loopback through `tcp_exchange_stream`; an idle
-read holding no buffer; a read ending `no_buffer_space` at once while the buffer ring is
-full and empty, the next served once a buffer comes back; close ending a receive in the
-kernel, its descriptor kept until then; the buffer ring's growth from its pool, what it
-gives back, a receive with no spare taking one, a read ending `no_buffer_space` on a dry
-pool, ids past one block; its refusals and its panic when destroyed with a lease out;
-bounded SEND length and scripted zero, negative and canceled completions on real
-ring/socket state). Mutations: `tests/mutations.json`, each killed but four whose `why`
-says why they survive (a cancel the kernel cuts short only under load; set_ttl's closed
-check, equivalent because the closed handle's EBADF maps to `closed`; a buffer returned
-between an empty ring and its ENOBUFS completion; `prep` clearing `close_after`, which
-every terminal completion has cleared already).
+read holding no buffer; readers holding more buffers than the kernel's ring has slots; a
+read ending `no_buffer_space` at once while the buffer ring is empty and the pool dry, the
+next served once memory comes back; close ending a receive in the kernel, its descriptor
+kept until then; the buffer ring's growth from its pool, what it gives back, a receive
+with no spare taking one, a read ending `no_buffer_space` on a dry pool, ids past one
+block; its refusals and its panic when destroyed with a lease out; bounded SEND length and
+scripted zero, negative and canceled completions on real ring/socket state). Mutations:
+`tests/mutations.json`, each killed but those whose `why` says why they survive (a cancel
+the kernel cuts short only under load; set_ttl's closed check, equivalent because the
+closed handle's EBADF maps to `closed`; a buffer returned between an empty ring and its
+ENOBUFS completion; a slot leaving its descriptor's list after its handler; the buffer
+ring's full-ring and 16-bit id guards, which no case reaches).
 
 ## Benchmarks
 

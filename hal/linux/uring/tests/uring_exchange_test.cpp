@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <optional>
 #include <utility>
+#include <vector>
 
 using namespace vtr;
 
@@ -218,16 +219,44 @@ TEST_CASE("uring exchange: an idle connection's pending read holds no buffer") {
   right.close();
 }
 
-TEST_CASE("uring exchange: a read that finds every slot of the buffer ring held ends "
-          "no_buffer_space at once, and the next read gets the data") {
+TEST_CASE("uring exchange: readers hold more buffers than the kernel's ring has slots") {
+  // The ring's entries bound the buffers waiting in the kernel, not those readers hold
+  // (decision 0124: it grows with them).
   exchange_fixture f({.entries = 2});
+  std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
+  REQUIRE(f.run(make_pair(f, pair)));
+  auto& [left, right] = *pair;
+  lease held[5];
+  const char* const texts[5] = {"one", "two", "three", "four", "five"};
+  for (int i = 0; i < 5; ++i)
+    REQUIRE(f.run(send_one(left, right, texts[i], held[i])));
+  CHECK_EQ(f.bufs->stats().out, 5u);
+  CHECK_EQ(f.bufs->stats().refusals, 0u);
+  CHECK_EQ(right.stats().no_buffer, 0u);
+  for (auto& l : held)
+    l.reset();
+  CHECK_EQ(f.bufs->stats().out, 0u);
+  CHECK(f.bufs->stats().ready <= 2u); // what the kernel's ring keeps: the rest went back
+  left.close();
+  right.close();
+}
+
+TEST_CASE("uring exchange: a read that finds the buffer ring empty and the pool dry ends "
+          "no_buffer_space at once, and the next read gets the data") {
+  // No spare: the kernel's ring is empty whenever no receive is pending.
+  exchange_fixture f({.entries = 2, .spare = 0});
   std::optional<std::pair<uring::tcp_exchange_stream, uring::tcp_exchange_stream>> pair;
   REQUIRE(f.run(make_pair(f, pair)));
   auto& [left, right] = *pair;
   lease first, second;
   REQUIRE(f.run(send_one(left, right, "one", first)));
   REQUIRE(f.run(send_one(left, right, "two", second)));
-  CHECK_EQ(f.bufs->stats().out, 2u); // the ring is empty, its two slots held
+  REQUIRE(f.bufs->stats().ready == 0u);
+  std::vector<lease> rest; // the pool's other buffers, so it is dry: out of memory
+  for (lease l = f.pool.try_acquire(); !l.empty(); l = f.pool.try_acquire()) {
+    VTR_ASSERT(rest.size() < 64);
+    rest.push_back(std::move(l));
+  }
   std::optional<io::outcome<lease>> got;
   start_detached(read_later(right, got));
   REQUIRE(f.run(write_text(left, "three")));
@@ -236,16 +265,15 @@ TEST_CASE("uring exchange: a read that finds every slot of the buffer ring held 
   CHECK(got->error() == io::error::no_buffer_space);
   CHECK_EQ(right.stats().no_buffer, 1u);
   CHECK_EQ(f.bufs->stats().refusals, 1u);
-  CHECK_EQ(right.stats().recvs, 3u); // the two reads, and the one that found no buffer
-  first.reset();                     // a buffer comes back: the next read is served
+  rest.clear(); // memory comes back: the next read is served
   got.reset();
   start_detached(read_later(right, got));
   REQUIRE(pump(f.ring, [&] { return got.has_value(); }));
   REQUIRE(got->has_value());
   CHECK_EQ((*got)->size(), 5u);
   CHECK(std::memcmp((*got)->bytes().data(), "three", 5) == 0);
-  CHECK_EQ(right.stats().recvs, 4u);
   got.reset();
+  first.reset();
   second.reset();
   left.close();
   right.close();
@@ -388,6 +416,7 @@ TEST_CASE("uring buffer_ring: with no spare, a receive that finds the ring empty
   CHECK_EQ(right.stats().no_buffer, 0u);
   CHECK_EQ(f.bufs->stats().acquired, 3u);
   CHECK_EQ(f.bufs->stats().returned, 3u);
+  CHECK_EQ(f.bufs->ids(), 1u); // one id served every round
   CHECK_EQ(f.pool.available(), 64u);
   left.close();
   right.close();

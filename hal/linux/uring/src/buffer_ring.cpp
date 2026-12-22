@@ -19,12 +19,6 @@ buffer_ring::buffer_ring(ring& owner, vtr::buffer_pool& source, buffer_ring_conf
   if (map == MAP_FAILED)
     io::raise_failure(from_errno(errno));
   shared_ = static_cast<::io_uring_buf_ring*>(map);
-  const std::uint32_t chunks = (cfg.entries + chunk_entries - 1) / chunk_entries;
-  chunks_ = new (std::nothrow) entry* [chunks] {};
-  if (chunks_ == nullptr) {
-    unwind();
-    io::raise_failure(io::error::no_buffer_space);
-  }
   ::io_uring_buf_reg reg{};
   reg.ring_addr = reinterpret_cast<std::uint64_t>(shared_);
   reg.ring_entries = cfg.entries;
@@ -68,6 +62,7 @@ void buffer_ring::unwind() noexcept {
     delete[] chunks_;
     chunks_ = nullptr;
   }
+  directory_ = 0;
   minted_ = 0;
   stats_.ready = 0;
   if (shared_ != nullptr)
@@ -75,11 +70,28 @@ void buffer_ring::unwind() noexcept {
   shared_ = nullptr;
 }
 
+bool buffer_ring::grow_directory() noexcept {
+  const std::uint32_t size = directory_ == 0 ? 1 : directory_ * 2;
+  entry** grown = new (std::nothrow) entry* [size] {};
+  if (grown == nullptr)
+    return false;
+  for (std::uint32_t c = 0; c < directory_; ++c)
+    grown[c] = chunks_[c];
+  delete[] chunks_;
+  chunks_ = grown;
+  directory_ = size;
+  return true;
+}
+
 bool buffer_ring::grow() noexcept {
+  if (stats_.ready >= cfg_.entries)
+    return false; // the kernel's ring is full: a receive finds a buffer there
   std::uint32_t id = free_ids_;
   if (id == no_id) {
-    if (minted_ == cfg_.entries)
-      return false; // every slot holds a buffer
+    if (minted_ == max_ids)
+      return false; // every id the kernel can name holds a buffer
+    if (minted_ / chunk_entries == directory_ && !grow_directory())
+      return false;
     if (minted_ % chunk_entries == 0) {
       entry*& chunk = chunks_[minted_ / chunk_entries];
       chunk = new (std::nothrow) entry[chunk_entries];
@@ -140,7 +152,7 @@ void buffer_ring::recycle(void* ctx, std::byte*) noexcept {
   auto* e = static_cast<entry*>(ctx);
   buffer_ring& self = *e->owner;
   --self.stats_.out;
-  if (self.stats_.ready >= 2 * self.cfg_.spare) {
+  if (self.stats_.ready >= 2 * self.cfg_.spare || self.stats_.ready >= self.cfg_.entries) {
     vtr::lease back(e->storage, e->capacity, e->release, e->ctx); // returns it to the pool
     e->storage = nullptr;
     e->next_free = self.free_ids_;

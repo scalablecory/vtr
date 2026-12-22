@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added (decision 0124): `growing_op_table<Payload>` and `op_page_source`
+  (`growing_op_table.hpp`), an op table whose slots come in chunks from a page source
+  and go back when a chunk is wholly free. `op_table`'s transitions move to
+  `detail::op_table_base`, shared by both.
+- Changed: `op_table<Payload, N>` is the fixed table only; its span-backed form
+  (`N = std::dynamic_extent`) and its default N are removed.
 - Removed (decision 0124: exhaustion is answered at once, never waited out):
   `waitable_buffer_source`, `buffer_release_signal`, `source_bound_stream` and the
   contract suites `testing/source_bound_contract.hpp` and

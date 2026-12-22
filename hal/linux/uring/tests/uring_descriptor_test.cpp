@@ -262,9 +262,9 @@ TEST_CASE("uring: a stream closed with nothing in flight closes its descriptor a
 
 namespace {
 // A receive pending at close() throws state_conflict (closed): recorded as the code.
-task<void> receive_until_end(uring::udp_socket& s, lease l, io::error* out) {
+task<void> receive_until_end(uring::udp_socket& s, lease into, io::error* out) {
   try {
-    auto r = co_await s.receive_from(std::move(l));
+    auto r = co_await s.receive_from(std::move(into));
     *out = r.status ? io::error{} : r.status.error();
   } catch (const vtr::state_conflict& e) {
     *out = e.code();
