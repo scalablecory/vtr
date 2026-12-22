@@ -145,6 +145,7 @@ record needs only its file; the record holds the full status.
 | [0122](0122-http-buffer-sources.md) | The HTTP server waits for its buffers | superseded by 0124 |
 | [0123](0123-host-buffer-waits.md) | An application asks its host to wait for HTTP buffers | superseded by 0124 |
 | [0124](0124-resources-grow-exhaustion-fails.md) | Resources grow; exhaustion fails at once | accepted |
+| [0125](0125-http3-qpack.md) | HTTP/3 and QPACK: components, stream mapping, table policy | proposed |
 
-Proposed, waiting on the owner (1): [0082](0082-connectable-streaming-filters.md).
+Proposed, waiting on the owner (2): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md).
 <!-- end generated -->
