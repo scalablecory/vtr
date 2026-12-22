@@ -23,7 +23,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.
 - Known hazards (README): single core only (sync.hpp); an mpsc producer preempted mid-push delays the consumer; the model checker is bounded (and `wake_flag`'s fences are untested); no deadlock detection.
 
-- `vtr/sync/rings.hpp` (decision 0029): `spsc_ring`, `mpsc_ring` and `wake_flag` for cross-core messages and targeted wakeups, with an atomics policy; `tests/model.hpp`, a preemption-bounded interleaving checker run over the real code.
+- `vtr/sync/rings.hpp` (decision 0029): `spsc_ring`, `mpsc_ring` and `wake_flag` for cross-core messages and targeted wakeups, with an atomics policy; a model checker in the tests, a preemption-bounded interleaving checker run over the real code.
 
 ## 0.3.0 (2026-12-08, milestone M1c)
 

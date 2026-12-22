@@ -6,8 +6,8 @@
 - Phase: 13i
 - Governs: `ARCHITECTURE.md`, `CLAUDE.md`, `plan/rules.md`, `.claude/rules/`,
   `libraries/core/allocators/`, `libraries/core/gheap/`, `hal/linux/allocators-hosted/`,
-  `libraries/io/simulation/`, `platforms/uefi-common/demo/`; and, once it exists,
-  hal/linux/malloc-shim/
+  `hal/linux/gheap-linux/`, `libraries/io/simulation/`, `platforms/uefi-common/demo/`;
+  and, once it exists, hal/linux/malloc-shim/
 
 ## Context
 

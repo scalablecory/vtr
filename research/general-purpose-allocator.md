@@ -536,7 +536,7 @@ awareness from "later, on a measured need" into the core design:
   "What implemented means").
 - **Concurrency**: TSan (linux-tsan, threaded tests at small sizes) on producer-consumer,
   abandonment and adoption, the pending chain; the thread-free protocol under `sync`'s
-  bounded model checker (`libraries/core/sync/tests/model.hpp`: every schedule with up to
+  bounded model checker (`vtr/sync/testing/model.hpp`: every schedule with up to
   3 preemptions, a TSO mode for fences), which needs the heap's atomics to be a policy
   as `sync`'s are; QEMU `-smp 4` native runs.
 - **Hardening tests**: a double free, a foreign pointer, a corrupted free-list link and an
