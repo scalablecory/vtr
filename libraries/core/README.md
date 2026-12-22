@@ -14,7 +14,7 @@ decision records behind it.
 | [`allocators`](allocators/README.md) | The allocator family: pages, arenas, size-class pools, providers, the `std` adapter |
 | [`arena`](arena/README.md) | The one per-request arena: an inline bump, pages from a buffer pool, larger runs from the heap |
 | [`core-cache`](core-cache/README.md) | Per-core allocation caches; a block freed on another core goes back in batches through `sync`'s rings |
-| [`gheap`](gheap/README.md) | The general heap's page of equal blocks, freed to from any core; the heap itself is not built yet |
+| [`gheap`](gheap/README.md) | The general heap: blocks of any size and lifetime, freed from any thread, without their size too |
 | [`coro`](coro/README.md) | `vtr::task<T>` and where its frames come from; `when_all`; no scheduler |
 | [`sync`](sync/README.md) | One core's `event`, `semaphore`, `mutex` and `channel`; across cores, the rings and `wake_flag` |
 | [`time`](time/README.md) | Clocks, durations, deadlines and the intrusive timer heap; not the `libraries/time/` area |

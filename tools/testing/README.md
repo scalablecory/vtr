@@ -12,6 +12,10 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
 - `include/vtr/testing/panics.hpp`: `panics(f)`, whether a call aborts, and
   `holds_in_child(f)`, whether a call that may crash (a use-after-free repro) returns
   true, each run in a forked child without a core dump (hosted only).
+- `include/vtr/testing/model.hpp`: a model checker for cross-core algorithms, which runs a
+  small scenario once for each order its threads' atomic operations can take; its header
+  says what it covers (hosted only; tested by `sync_model_test` in `libraries/core/sync`).
+- `include/vtr/testing/model_scheduler.hpp`: its search over schedules, on fibers.
 - `src/testing.cpp`: the registry, output, failure counting, filtering and sharding of
   `run_all`, and the exit status (all skipped maps to ctest's skip code).
 - `src/main.cpp`: the hosted `main`: line-buffered stdout, then a case-name filter,

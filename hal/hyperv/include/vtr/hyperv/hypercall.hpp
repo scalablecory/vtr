@@ -112,6 +112,23 @@ constexpr error status_error(std::uint16_t status) noexcept {
     return error::other_status;
   }
 }
+
+// HvCallPostMessage's status. The type and the payload's size can be posted.
+template <hypercall_port Port>
+std::uint16_t post_message_status(Port& port, std::uint32_t connection, std::uint32_t type,
+                                  std::span<const std::byte> payload) noexcept {
+  post_message_input input{.connection = connection,
+                           .type = type,
+                           .payload_size = static_cast<std::uint32_t>(payload.size())};
+  if (!payload.empty())
+    std::memcpy(input.payload, payload.data(), payload.size());
+  // The hypervisor reads the input through its address, which the compiler cannot see.
+  __atomic_signal_fence(__ATOMIC_SEQ_CST);
+  const auto status = static_cast<std::uint16_t>(
+      port.call(call_post_message, reinterpret_cast<std::uintptr_t>(&input), 0));
+  __atomic_signal_fence(__ATOMIC_SEQ_CST);
+  return status;
+}
 } // namespace detail
 
 // Posts a message to the port behind `connection`. False if the host has no buffer for it
@@ -125,16 +142,7 @@ template <hypercall_port Port>
                                 std::span<const std::byte> payload) {
   if (type == 0 || (type >> 31) != 0 || payload.size() > message_payload_max)
     raise<invalid_argument>(error::bad_message);
-  detail::post_message_input input{.connection = connection,
-                                   .type = type,
-                                   .payload_size = static_cast<std::uint32_t>(payload.size())};
-  if (!payload.empty())
-    std::memcpy(input.payload, payload.data(), payload.size());
-  // The hypervisor reads the input through its address, which the compiler cannot see.
-  __atomic_signal_fence(__ATOMIC_SEQ_CST);
-  const auto status = static_cast<std::uint16_t>(
-      port.call(detail::call_post_message, reinterpret_cast<std::uintptr_t>(&input), 0));
-  __atomic_signal_fence(__ATOMIC_SEQ_CST);
+  const std::uint16_t status = detail::post_message_status(port, connection, type, payload);
   if (status == detail::status_insufficient_buffers)
     return false;
   if (status != 0)

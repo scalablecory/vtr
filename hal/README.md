@@ -18,12 +18,12 @@ only here.
 
 | Backend | Components | Kind |
 |---|---|---|
-| `linux/` | `uring` (io_uring sockets, TAP), `random-linux` (getrandom), `allocators-hosted` (mmap), `topology-linux` (sysfs), `throw-trace-linux` (throw-trace's capture by interposition, dlsym; a program's appended name table, mmap), `log-linux` (the log console on stderr, isatty, NO_COLOR) | hosted |
+| `linux/` | `uring` (io_uring sockets, TAP), `random-linux` (getrandom), `allocators-hosted` (mmap), `topology-linux` (sysfs), `throw-trace-linux` (throw-trace's capture by interposition, dlsym; a program's appended name table, mmap), `log-linux` (the log console on stderr, isatty, NO_COLOR), `gheap-linux` (the general heap of a process), `malloc-shim` (the C allocation functions over it, a test vehicle) | hosted |
 | `barrier/` | CPU-device ordering for DMA rings: `dma_wmb`, `dma_rmb`, `dma_mb` (outer-shareable DMBs on AArch64), the one idiom every ring driver uses (decision 0095) | driver |
 | `virtio/` | the virtio driver: PCI transport, feature negotiation, net, blk | driver |
 | `nvme/` | NVMe: one namespace over a polled I/O queue pair, the PCI register window | driver |
 | `x86_64/` | CPU setup, paging, x2APIC and MSI, interrupt entry, TSC clock, RDSEED/RDRAND, COM1, MMIO, PCI port access | machine |
-| `hyperv/` | the Hyper-V guest's side of the hypervisor's own interface: discovery, hypercalls, the reference time clock, SynIC messages and events, synthetic timers as the idle source (decision 0200) | machine |
+| `hyperv/` | the Hyper-V guest's side of the hypervisor's own interface: discovery, hypercalls, the reference time clock, SynIC messages and events, synthetic timers as the idle source (decision 0200); VMBus: offers, shared memory, channels and their rings (decision 0201); NetVSC, its network adapter, as an `io::packet_device` (decision 0202) | machine |
 | `aarch64/` | translation tables, vectors, the GIC's use (interrupt entry, wired lines, the inter-core doorbell), generic timer, FEAT_RNG, the PL011 console, PSCI and spin-table core start, semihosting | machine |
 | `arm/` | Arm IP blocks shared by Arm boards (decision 0059): the GICv2 (GIC-400) with SGIs, wired SPIs and the v2m MSI frame; the PL011 UART, its interrupt-driven port and byte stream | driver |
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
@@ -57,6 +57,8 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | ACPI tables; device trees | `libraries/platform/acpi`; `libraries/platform/devicetree` | |
 | x2APIC, MSI, TSC, RDSEED/RDRAND, COM1 | `hal/x86_64` | `x86_64.hpp` |
 | Hyper-V's SynIC, synthetic timers, reference time (QEMU's `hv-*` properties) | `hal/hyperv` | `synic.hpp`, `timer.hpp`, `reference_time.hpp` |
+| Hyper-V's VMBus (QEMU's `vmbus-bridge`) | `hal/hyperv` | `vmbus.hpp`, `vmbus_channel.hpp` |
+| Hyper-V's synthetic network adapter (NetVSC) | `hal/hyperv` | `netvsc.hpp` |
 | UEFI boot services, memory map, ConOut | `hal/uefi` | |
 | GICv2 (GIC-400) and v2m MSI frame | `hal/arm` (its use on a core: `hal/aarch64`) | `gicv2.hpp` |
 | PL011 UART, including the RP2350's | `hal/arm` (the boot console over it: `hal/aarch64`) | `pl011.hpp`, `pl011_stream.hpp` |
@@ -80,7 +82,7 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | TI DAC8830 DAC, TMP117 temperature sensor | `hal/ti` | `dac8830.hpp`, `tmp117.hpp` |
 | ScioSense AS6500 time-to-digital converter | `hal/sciosense` | `as6500.hpp` |
 | Skyworks Si534x clock generator | `hal/skyworks` | `si534x.hpp` |
-| Linux io_uring sockets and TAP; `getrandom`; `mmap`; sysfs topology; the C++ runtime's throw by `dlsym`; the log console on stderr | `hal/linux/uring`; `random-linux`; `allocators-hosted`; `topology-linux`; `throw-trace-linux`; `log-linux` | |
+| Linux io_uring sockets and TAP; `getrandom`; `mmap`; sysfs topology; the C++ runtime's throw by `dlsym`; the log console on stderr; the general heap over `mmap`; `malloc` over that heap | `hal/linux/uring`; `random-linux`; `allocators-hosted`; `topology-linux`; `throw-trace-linux`; `log-linux`; `gheap-linux`; `malloc-shim` | |
 
 ### Which SPI and I2C abstraction a driver uses
 
@@ -107,7 +109,7 @@ The two coexist; the HAT's drivers are not being ported (decision 0088, conseque
 and `platforms/mps2-an505` composes `cortex_m` alone (decision 0038), and
 `platforms/riscv32-virt` composes `riscv` alone (decision 0041).
 
-Backends still to come (GICv3, VMBus, the cloud NICs, GENET, DWC3, raw flash and others)
+Backends still to come (GICv3, VMBus's disks, the cloud NICs, GENET, DWC3, raw flash and others)
 are planned in [PLAN.md](../PLAN.md) and its phase files, not here.
 
 A component is `hal/<backend>/<name>/` when a backend has several (`hal/linux/uring/`), or

@@ -102,5 +102,13 @@
   "test": "allocators_hosted_huge_test",
   "filter": "the hugetlb provider offers each reserved size with a page to spare",
   "why": "a pool whose free pages are all reserved is offered"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "  if (transparent_ == unread)",
+  "to": "  if (transparent_ == unread || transparent_ != 0)",
+  "test": "allocators_hosted_huge_test",
+  "filter": "a provider reads the system's setting once",
+  "why": "every huge request reads /sys again"
  }
 ]

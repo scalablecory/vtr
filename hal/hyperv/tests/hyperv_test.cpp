@@ -111,13 +111,32 @@ TEST_CASE("a missing privilege is refused by name") {
 }
 
 TEST_CASE("every error has a description of its own") {
-  for (std::uint16_t a = 0; a <= static_cast<std::uint16_t>(error::bad_message); ++a)
-    for (std::uint16_t b = 0; b < a; ++b) {
-      const char* const x = describe(static_cast<error>(a));
-      const char* const y = describe(static_cast<error>(b));
-      if (std::strcmp(x, "Hyper-V: unknown error") != 0)
-        CHECK(std::strcmp(x, y) != 0);
-    }
+  int described = 0, in_vmbus = 0;
+  for (std::uint16_t a = 0; a <= static_cast<std::uint16_t>(error::packet_too_long) + 1; ++a) {
+    const char* const x = describe(static_cast<error>(a));
+    if (std::strcmp(x, "Hyper-V: unknown error") == 0)
+      continue;
+    ++described;
+    in_vmbus += a >= static_cast<std::uint16_t>(error::no_vmbus) ? 1 : 0;
+    for (std::uint16_t b = 0; b < a; ++b)
+      CHECK(std::strcmp(x, describe(static_cast<error>(b))) != 0);
+  }
+  CHECK_EQ(in_vmbus, 17);
+  CHECK(described > in_vmbus);
+  CHECK_EQ(to_errc(error::no_vmbus), errc::not_found);
+  CHECK_EQ(to_errc(error::no_common_version), errc::unsupported);
+  CHECK_EQ(to_errc(error::contact_refused), errc::io_failure);
+  CHECK_EQ(to_errc(error::bad_version_reply), errc::protocol_violation);
+  CHECK_EQ(to_errc(error::ring_corrupt), errc::protocol_violation);
+  CHECK_EQ(to_errc(error::bus_connected), errc::already_connected);
+  CHECK_EQ(to_errc(error::bus_not_connected), errc::not_connected);
+  CHECK_EQ(to_errc(error::offer_gone), errc::not_found);
+  CHECK_EQ(to_errc(error::channel_in_use), errc::exists);
+  CHECK_EQ(to_errc(error::channel_ended), errc::closed);
+  CHECK_EQ(to_errc(error::too_many_shares), errc::no_space);
+  CHECK_EQ(to_errc(error::bad_shared_memory), errc::invalid_argument);
+  CHECK_EQ(to_errc(error::packet_too_long), errc::message_too_long);
+  CHECK_EQ(to_errc(error::host_timeout), errc::timed_out);
   CHECK_EQ(to_errc(error::invalid_connection_id), errc::not_found);
   CHECK_EQ(to_errc(error::bad_message), errc::invalid_argument);
   CHECK_EQ(to_errc(error::access_denied), errc::io_failure);

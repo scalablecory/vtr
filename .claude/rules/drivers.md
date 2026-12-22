@@ -31,6 +31,16 @@ indexed in `hal/README.md`; a new one gets a row there.
   against it and read its source: what QEMU or KVM implements is the test's ground truth.
 - Code that leaves the guest in a loop (CPUID, MSRs, port I/O) states its count and its
   measured time, as a footprint states its bytes.
+- A driver for a bound that expires says what the expiry leaves behind (a slot, a lease,
+  shared memory), and a test repeats it more often than there are slots.
+
+## Protocols without a full specification
+
+- Read the vendor's own open driver first, where there is one. A protocol with no
+  specification is established from at least two guests and a host where they exist;
+  where they differ, the decision record says so and the driver assumes the least.
+- Read the commit messages behind the peer's failure handling (`git log -S`, or a search
+  for the message's name), not only the code.
 
 ## Register models
 

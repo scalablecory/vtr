@@ -1,0 +1,198 @@
+// segment_store's members (store.hpp, included at its end).
+#pragma once
+
+#include <vtr/gheap/store.hpp>
+
+namespace vtr::gheap {
+
+template <alloc::paging_provider Provider, class Policy>
+segment_store<Provider, Policy>::~segment_store() {
+  while (cached_ != 0)
+    drop(cached_ - 1);
+  VTR_ASSERT(stats_.segments == 0 && stats_.large_blocks == 0);
+  map_.release(*provider_);
+}
+
+template <alloc::paging_provider Provider, class Policy>
+std::size_t segment_store<Provider, Policy>::page_for(std::size_t bytes) const noexcept {
+  const std::size_t smallest = provider_->page_size();
+  // Asked once, as a provider may read the system's settings to answer.
+  const alloc::page_size_set sizes = provider_->page_sizes();
+  for (std::size_t page = sizes.largest_up_to(bytes); page > smallest;
+       page = sizes.largest_up_to(page - 1))
+    if (round_to(bytes, page) - bytes <= bytes / 8)
+      return page;
+  return smallest;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+auto segment_store<Provider, Policy>::take(std::size_t bytes, std::size_t align, fit how) noexcept
+    -> run {
+  // The most recent run that will do: its memory is the likeliest to be in a cache still.
+  for (std::size_t i = cached_; i-- > 0;) {
+    const run found = cache_[i].memory;
+    const bool fits = how == fit::exact
+                          ? found.bytes == bytes && found.align == align
+                          : found.bytes >= bytes && found.bytes - bytes <= bytes / 4 &&
+                                reinterpret_cast<std::uintptr_t>(found.base) % align == 0;
+    if (!fits)
+      continue;
+    for (--cached_; i < cached_; ++i)
+      cache_[i] = cache_[i + 1];
+    stats_.cached -= found.bytes;
+    return found;
+  }
+  const std::size_t page = page_for(bytes);
+  const std::size_t aligned = align > page ? align : page;
+  const auto got = provider_->allocate_huge(round_to(bytes, page), aligned, page);
+  if (!got)
+    return {};
+  if (got->page_bytes < page)
+    ++stats_.huge_refusals;
+  held_.fetch_add(got->memory.size(), std::memory_order_relaxed);
+  return {got->memory.data(), got->memory.size(), aligned};
+}
+
+template <alloc::paging_provider Provider, class Policy>
+void segment_store<Provider, Policy>::release(run memory) noexcept {
+  held_.fetch_sub(memory.bytes, std::memory_order_relaxed);
+  provider_->deallocate({memory.base, memory.bytes}, memory.align);
+}
+
+template <alloc::paging_provider Provider, class Policy>
+void segment_store<Provider, Policy>::drop(std::size_t index) noexcept {
+  const run memory = cache_[index].memory;
+  for (--cached_; index < cached_; ++index)
+    cache_[index] = cache_[index + 1];
+  stats_.cached -= memory.bytes;
+  release(memory);
+}
+
+template <alloc::paging_provider Provider, class Policy>
+void segment_store<Provider, Policy>::give(run memory) noexcept {
+  if (memory.bytes > options_.cache_bytes || over_target())
+    return release(memory);
+  while (cached_ == cache_runs || stats_.cached + memory.bytes > options_.cache_bytes)
+    drop(0);
+  cache_[cached_++] = {.memory = memory, .since_ms = now_ms()};
+  stats_.cached += memory.bytes;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+void* segment_store<Provider, Policy>::allocate_large(std::size_t bytes,
+                                                      std::size_t align) noexcept {
+  const guard hold(lock_);
+  const std::size_t aligned = align > segment_bytes ? align : segment_bytes;
+  run got;
+  if (bytes <= alloc::max_request && aligned <= alloc::max_request)
+    got = take(bytes, aligned, fit::roomy);
+  if (got.base != nullptr) {
+    const auto word = got.bytes | static_cast<unsigned>(std::countr_zero(got.align));
+    if (map_.insert(reinterpret_cast<std::uintptr_t>(got.base), word, *provider_)) {
+      ++stats_.large_blocks;
+      stats_.large_bytes += got.bytes;
+      return got.base;
+    }
+    give(got);
+  }
+  ++stats_.refusals;
+  return nullptr;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+std::uintptr_t segment_store<Provider, Policy>::large_word(const void* block) const noexcept {
+  const std::uintptr_t word = map_.find(reinterpret_cast<std::uintptr_t>(block));
+  if (word == map_.absent || word == segment_word)
+    vtr::panic("gheap: not a block of this heap, or freed twice");
+  return word;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+void segment_store<Provider, Policy>::deallocate_large(void* block) noexcept {
+  const guard hold(lock_);
+  const std::uintptr_t word = large_word(block);
+  map_.erase(reinterpret_cast<std::uintptr_t>(block));
+  --stats_.large_blocks;
+  stats_.large_bytes -= bytes_in(word);
+  give({static_cast<std::byte*>(block), bytes_in(word), std::size_t{1} << (word & 63)});
+}
+
+template <alloc::paging_provider Provider, class Policy>
+std::byte* segment_store<Provider, Policy>::take_segment() noexcept {
+  const guard hold(lock_);
+  const run got = take(segment_bytes, segment_bytes, fit::exact);
+  if (got.base != nullptr) {
+    if constexpr (Policy::hardening::checks)
+      if (!map_.insert(reinterpret_cast<std::uintptr_t>(got.base), segment_word, *provider_)) {
+        give(got);
+        ++stats_.refusals;
+        return nullptr;
+      }
+    ++stats_.segments;
+    return got.base;
+  }
+  ++stats_.refusals;
+  return nullptr;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+void segment_store<Provider, Policy>::give_segment(std::byte* memory) noexcept {
+  const guard hold(lock_);
+  if constexpr (Policy::hardening::checks)
+    map_.erase(reinterpret_cast<std::uintptr_t>(memory));
+  --stats_.segments;
+  give({memory, segment_bytes, segment_bytes});
+}
+
+template <alloc::paging_provider Provider, class Policy>
+bool segment_store<Provider, Policy>::purge(std::size_t runs) noexcept {
+  const guard hold(lock_);
+  if (cached_ != 0)
+    for (const std::uint64_t now = now_ms(); runs > 0 && cached_ != 0 && due(cache_[0], now);
+         --runs)
+      drop(0);
+  return cached_ == 0;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+void segment_store<Provider, Policy>::purge_all() noexcept {
+  const guard hold(lock_);
+  while (cached_ != 0)
+    drop(0);
+}
+
+template <alloc::paging_provider Provider, class Policy>
+bool segment_store<Provider, Policy>::return_pages(std::span<std::byte> pages) noexcept {
+  const guard hold(lock_);
+  if (keeps_pages_ || !provider_->decommit(pages)) {
+    keeps_pages_ = true;
+    return false;
+  }
+  returned_.fetch_add(pages.size(), std::memory_order_relaxed);
+  return true;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+store_stats segment_store<Provider, Policy>::stats() const noexcept {
+  const guard hold(lock_);
+  store_stats now = stats_;
+  now.held = held_.load(std::memory_order_relaxed);
+  now.returned = returned_.load(std::memory_order_relaxed);
+  now.overhead += map_.table_bytes(*provider_);
+  return now;
+}
+
+template <alloc::paging_provider Provider, class Policy>
+std::byte* segment_store<Provider, Policy>::allocate_permanent(std::size_t bytes) noexcept {
+  const guard hold(lock_);
+  const std::size_t page = provider_->page_size();
+  const auto got = provider_->allocate(round_to(bytes, page), page);
+  if (!got) {
+    ++stats_.refusals;
+    return nullptr;
+  }
+  stats_.overhead += got->size();
+  return got->data();
+}
+
+} // namespace vtr::gheap

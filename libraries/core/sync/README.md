@@ -7,17 +7,21 @@ Asynchronous synchronization for one core: `event`, `semaphore`, `mutex` (may be
 
 Across cores (decision 0029), in `vtr/sync/rings.hpp`, which only multicore compositions
 include: `spsc_ring<T, N>` and `mpsc_ring<T, N>` (bounded, `try_push` failing when full,
-batched `drain`; values moved through, a lease included; `mpsc_ring::try_push_with`
-writes a value in its cell, so a large one is not built and then copied) and `wake_flag` (the consumer
-says it is about to sleep, a producer that sees it rings the consumer's doorbell: no lost
-wakeup, one doorbell per sleep). The header states each linearization point, memory
-ordering and progress guarantee; the atomics are a policy so the model checker can run
-the real code.
+batched `drain`; values moved through, a lease included; `mpsc_ring::try_push_with` writes
+a value in its cell, so a large one is not built and then copied) and `wake_flag` (the
+consumer says it is about to sleep, a producer that sees it rings the consumer's doorbell:
+no lost wakeup, one doorbell per sleep). The header states each linearization point,
+memory ordering and progress guarantee; the atomics are a policy so the test harness's
+model checker (`vtr/testing/model.hpp`) can run the real code.
 
 Example: `examples/sync_example.cpp` (a producer and a consumer over a bounded channel).
 
 Untrusted input: none
 Footprint gate: `sync_footprint`
+
+## Files
+- `include/vtr/sync/sync.hpp`: the single-core primitives.
+- `include/vtr/sync/rings.hpp`: the cross-core rings and the wake flag.
 
 ## Targets and profiles
 Header-only, portable; depends only on `executor`. Freestanding-clean.
@@ -83,8 +87,10 @@ Header-only; unused primitives cost nothing.
   a channel pipeline with timers, mutex exclusion across suspensions, cancellation of
   each wait, handoff against barging senders and receivers, close.
 - `sync_rings_test` (three shards): the real ring and wake-flag code under the model
-  checker in `tests/model.hpp` (every schedule with up to 3 preemptions, and the wake
-  flag under TSO), then real threads, and under TSan on linux-tsan.
+  checker (every schedule with up to 3 preemptions, and the wake flag under TSO), then
+  real threads, and under TSan on linux-tsan.
+- `sync_model_test` (6 cases): the checker itself finds a lost update and a deadlock, its
+  search ends when threads wait in a loop, and it refuses a scenario it cannot replay.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

@@ -41,6 +41,9 @@ takes about 11 ms.
 - `../uefi-common/demo/paging_demo.cpp`: the memory providers against the shared
   contracts, and `mapped_page_sizes` against the page tables (`paging_qemu`,
   `a64_paging_qemu`, `kernel_paging_*_qemu`).
+- `../uefi-common/demo/gheap_demo.cpp`: the general heap under churn, and the page tables
+  after it (`gheap_qemu`, `a64_gheap_qemu`, `kernel_gheap_*_qemu`).
+- `../uefi-common/demo/page_tables.hpp`: the page-table walk both share.
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
@@ -109,13 +112,16 @@ would not fit their pool (`unmappable`).
   from `memory()`, every region is used, the map came through a pool buffer; also
   `a64_memory_qemu` on aarch64-uefi), `paging_qemu` (`memory()` and the system pages pass
   the provider and paging contracts, and every chunk left is mapped by an entry of at
-  least the largest of `mapped_page_sizes`), `mmio_qemu` (an MMIO range in a write-back
-  GiB gets uncached pages, its neighbours stay cached), `display_1024x768_qemu` and
-  `display_1280x800_qemu` (q35 VGA at two sizes: OVMF's GOP takes `xres`/`yres`; the
-  framebuffer is write-combining and the screendump equals
-  `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `display_none_qemu` (no
-  display device: no GOP, no error), `no_x2apic_qemu` and `no_tsc_deadline_qemu` (a CPU
-  without either is refused by name), and `hal/hyperv`'s (`hyperv.cmake`).
+  least the largest of `mapped_page_sizes`), `gheap_qemu` (50,000 blocks of the general
+  heap come and go undamaged, the memory maps stay as large, and all goes back),
+  `gheap_single_core_footprint` (on kvm-x86_64-1core that heap has no atomic instruction),
+  `mmio_qemu` (an MMIO range in a write-back GiB gets uncached pages, its neighbours stay
+  cached), `display_1024x768_qemu` and `display_1280x800_qemu` (q35 VGA at two sizes:
+  OVMF's GOP takes `xres`/`yres`; the framebuffer is write-combining and the screendump
+  equals `tools/test-runner/screen_text.py`'s rendering pixel for pixel),
+  `display_none_qemu` (no display device: no GOP, no error), `no_x2apic_qemu` and
+  `no_tsc_deadline_qemu` (a CPU without either is refused by name), and `hal/hyperv`'s
+  (`hyperv.cmake`).
 - Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
   (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

@@ -78,7 +78,8 @@ Advice, but for the bullets that name their check.
 
 A comment states what the code does now. When behaviour changes, fix the header comment,
 the README and the matrix row in the same commit, and grep the callers' comments and the
-README for the old statement.
+README for the old statement. A comment that admits a coarse answer (a check that also
+accepts more than it names) says what else can fall under it, or the answer is made exact.
 
 Ratcheted by `tools/check.py lint` (`tools/lint/source_lint.py`): `history`,
 `header-comment`, `type-comment`, `stranded-comment`. `source_lint.py --coverage`
