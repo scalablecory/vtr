@@ -280,8 +280,15 @@ hardware is brought up one target per milestone (M10 to M17).
   layer, by the limits that govern the work (concurrent connections, concurrent streams,
   maximum header size, body size, flow-control windows), which are configured and
   enforced by the protocol and server code. No per-protocol fixed cache sized to a guess
-  (HTTP/2's frame cache, 12g (c)). Without a growing allocator a pool holds what memory
-  it was given, and running dry is back-pressure, not a failure.
+  (HTTP/2's frame cache, 12g (c)).
+- **Resources grow; exhaustion fails at once** (the owner, 2026-12-21; decision 0124): no
+  part of the library waits for a free buffer, slot or frame. Operation tables, buffer
+  rings and per-load tables grow from the page provider like pools; nothing has a ceiling
+  or compile-time size of its own that load can reach. Out of memory is answered at once,
+  for the one operation that met it: a refusal, a 503, `no_buffer_space`, RST_STREAM; a
+  frame that cannot be allocated fails its spawn, not the process. Review every design
+  against this, not only its cost: a wait, a retry loop or a compile-time size is a red
+  flag to trace to its cap, and a fix for one cap must not build another.
 - **Pools take pages on demand** (the owner, 2026-12-16): buffer pools, object pools and
   arena sources get their memory dynamically from a page-level provider, "akin to
   VirtualAlloc" (reserve and commit; `mmap` hosted, the platform's memory provider with

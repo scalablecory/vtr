@@ -1,6 +1,6 @@
 # 0123: An application asks its host to wait for HTTP buffers
 
-- Status: auto-accepted (decided by Claude under the active M5 delegation)
+- Status: superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
 - Governs: `platforms/web-host/`, `examples/hello-web/`, `examples/web-app/`,

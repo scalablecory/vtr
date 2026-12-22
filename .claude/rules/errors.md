@@ -15,8 +15,9 @@ check.
 
 Every failure and outcome is classified by item 4's ordered test, the first that holds:
 a broken invariant panics (`VTR_ASSERT`); an outcome the caller's control flow handles,
-input a peer can send at line rate, exhaustion the caller can wait out, and cancellation
-are values; everything else throws one of the eight kinds. Where the choice is not
+input a peer can send at line rate, exhaustion (out of memory or a configured limit,
+answered at once: a refusal, a 503, `no_buffer_space`; never waited out, decision 0124)
+and cancellation are values; everything else throws one of the eight kinds. Where the choice is not
 obvious, the comment says which class it is and why. The example, from the end of the
 handler-boundary paragraph of `libraries/net/http/include/vtr/http/server.hpp`'s header
 comment:

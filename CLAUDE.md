@@ -80,8 +80,9 @@ Each says what checks it; "not checked" means only review does.
   storage.
 - **Errors** (decision 0096): exceptions and RTTI are on in every build, through the
   toolchain's runtime when hosted and the in-tree one in an image. A failure throws a
-  `vtr/core/failure.hpp` kind; outcomes, input a peer sends at line rate, exhaustion the
-  caller can wait out and cancellation stay values; contract violations panic; interrupt
+  `vtr/core/failure.hpp` kind; outcomes, input a peer sends at line rate, exhaustion
+  (answered at once, never waited out: decision 0124) and cancellation stay values;
+  contract violations panic; interrupt
   handlers, completion callbacks and the executor loop are `noexcept` (how:
   `.claude/rules/errors.md`). Code written before the kinds landed returns failures as
   values until 13j's E9 converts it. Checked: `freestanding_link_probe` and

@@ -1,6 +1,6 @@
 # 0120: Selected source release waits
 
-- Status: auto-accepted (decided by Codex under the active M5 delegation)
+- Status: superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
 - Governs: `libraries/core/pools/`, `libraries/io/async-io/`,

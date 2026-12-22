@@ -59,9 +59,9 @@ machine. The steps are file 08's, "The I/O prototype".
       completion" and "an abandoned operation panics". It passes natively, and through
       the adapter on `sim::stream`; the old suite passes through the other adapter. The
       write-up is `plan/reviews/2026-12-11-gaps/10-prototype.md`.
-  - [ ] `byte_stream_as_stream` completes a read with `no_buffer_space` when its source
-        is empty, where decision 0053 says a read waits for a buffer: `buffer_source` has
-        no awaitable acquire (file 05's `io::acquire`).
+  - [x] `byte_stream_as_stream` completes a read with `no_buffer_space` when its source
+        is empty: that is the rule under decision 0124 (exhaustion is answered at once),
+        not a gap; decision 0053's wait for a buffer is superseded.
   - [ ] The default carry `io::reader` window is at most one source buffer:
         `need()` and `until()` refuse more
         with `invalid_argument`. The direction that arenas grow beyond their buffer
@@ -245,6 +245,62 @@ machine. The steps are file 08's, "The I/O prototype".
       still holding a descriptor or a pending operation is the suspicion; reproduce by
       making that case's assertion fail, then fix the teardown order or the panic.
 
+## Resources grow; exhaustion fails at once (decision 0124)
+
+The owner, 2026-12-21: no part of the library waits for a free buffer; resources grow
+until the system is out of memory, and exhaustion is answered at once. Approved as a plan:
+these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
+"Resources grow at run time"). Order: L1 first, then L2 with L3, then L4.
+
+- [ ] L1. Remove buffer waiting (decisions 0120, 0122, 0123 and 0121's waits, superseded
+      by 0124): `web::buffer_waits` and its host headers (`buffer_waits_option.hpp`,
+      `waiting_buffers.hpp`, `waiting_config.hpp`, `host_buffer_waits.hpp`, the
+      `hello_web_waits_*` and `m1_sim_waits` tests); http's `sources.hpp` path
+      (`detail/server_sources.hpp`, `source_stream.hpp`; the plain path's "no connection
+      buffer: 503" stays); http2's source waits and DATA parked on a dry pool (refuse at
+      once: RST_STREAM, or 503 before HEADERS are answered; parking on a stream's own
+      `body_buffers` window stays); `io::waitable_buffer_source`,
+      `buffer_release_signal` and the `notifying_*buffer_pool` family; uring's
+      `buffer_waiter`, `wait_for_buffer`, `wait_for_release`, `recover_source`,
+      `recover_capacity` and `retry_selected_capacity`; the buffer-wait examples
+      (`hello_exchange.cpp`, `source_exchange_listener.hpp`); the mDNS responder's
+      sleep-and-retry on an empty receive pool; `after_failed_accept`'s back-off on
+      `no_buffer_space` (kept for EMFILE/ENFILE). Reword the contract
+      (`io/concepts.hpp`, `io/error.hpp`, `arena.hpp`, decision 0096 item 4.4's
+      citations) to "exhaustion is answered at once". Done when no wait on exhaustion
+      remains (grep the removed names and `pause_until` callers on `no_buffer_space`),
+      every host still refuses with 503 at once (a test per host), and the footprint of
+      hello_web and hello_minimal is no larger on any host.
+- [ ] L2. uring and the simulation backend grow their operation tables: `io::op_table`
+      gets a growing mode (chunks from the page provider, stable slot addresses,
+      generation-guarded ids, as netstack's `slot_chunks`), `sized_ring<MaxOps>` goes,
+      and the CQ is sized from the run-time connection limit (overflow is NODROP); the
+      fixed mode stays for device drivers' hardware queues. The provided-buffer ring
+      grows (another buffer group, or a larger ring) instead of capping at its 64
+      `entries`, and fails a receive with `no_buffer_space` only when the pool is out
+      of memory. With it, the per-descriptor operation count above (close without a
+      table scan). Done when the Linux host serves more connections than the old 1024
+      ops at once (a test past 1100 with the connection limit above it), a
+      `multicore-http` example drops its `static_assert` on ring ops, and an operation
+      that cannot get memory fails at once.
+- [ ] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
+      `frame_allocate` panics today ("coroutine frame allocation failed"), so an
+      accepted connection's task brings the server down on out of memory. The task
+      promise gives an empty task (`get_return_object_on_allocation_failure`) or throws
+      `out_of_space`; the HTTP accept loop answers 503 and closes, and every other
+      spawn on the request path is checked. Done when a test with a refusing frame
+      allocator gets a 503 on HTTP/1.1 and HTTP/2, and the server keeps serving.
+- [ ] L4. HTTP bodies and responses beyond one buffer: a buffered or awaited request body
+      is gathered into the request's arena up to `max_body` (today head plus body must
+      fit the 16 KiB connection buffer, else 413, so `max_body`'s 64 KiB never takes
+      effect: `detail/server_head.hpp`); a buffered response chains further buffers or
+      arena pages (today `response::write` refuses past the 4 KiB response buffer, and
+      `web-json` answers 500); extra response fields and trailers past `max_extra` 8 and
+      `max_trailers` 4 go to the arena; HTTP/1 field counts become 32-bit. This closes
+      12g's "A page cut by the 4 KB response buffer". Done when tests send a 60 KiB body
+      to a buffered handler, return a 100 KiB buffered and JSON response, and add 20
+      response fields, on HTTP/1.1 and HTTP/2, with footprint numbers for hello_web.
+
 ## The contract, before HTTP/3
 
 Adopted ahead of phase 11's HTTP/3, so HTTP/3 is written once on the contract that
@@ -262,11 +318,10 @@ stands (the owner, 2026-12-17).
       Shared actual Linux/native/sim fixed+paged lifecycle proofs pass GCC/Clang/ASan;
       strict unselected fixed/paged witnesses have zero measured allocated/symbol delta.
       Full pools/async-io gates pass. [Evidence and selected costs](adhoc/m5-source-wait-cost.md).
-    - [ ] Bind sources at composition roots and migrate actual source-bound callers;
-      preserve general foreign leases, source/registration lifetime and release affinity.
-      Linux/native/sim must pass shared exhaustion/release/cancel/close/recovery proofs.
-      Actual HTTP/application root bindings remain open; ordinary sim exchange timer
-      retries and ordinary adapter no_buffer_space behavior remain.
+    - [x] Bind sources at composition roots and migrate actual source-bound callers:
+      superseded by decision 0124 (the owner, 2026-12-21); the waiting sources are
+      removed by L1 ("Resources grow; exhaustion fails at once"), not bound further.
+      What was built is recorded below.
       - [x] Preserve selected exchange-native source capability through Linux provided
         rings and simulated exchange ends (decision 0121). Actual fixed/paged endpoints
         share release/recovery, cancellation, close, multiple-waiter and successful
@@ -296,8 +351,8 @@ stands (the owner, 2026-12-17).
         empty, the 503 in the connection buffer. Each was a 0-byte reply. Three cases in
         `http_mixed_test` and `http_entries_test`, five killed mutants (one defensive
         line kept as `survives`); the server's Clang and GCC frames are unchanged.
-        - [ ] The waiting (sources) server shares the fix but has no case of its own: its
-          tests pass, and no test proves the held response there.
+        - [x] The waiting (sources) server's own case: superseded, the waiting server
+          is removed by L1 (decision 0124).
         - [x] A streaming handler that sets a status outside 200 to 599 and returns
           without `finish()` gets its 500 (counted in `invalid_status`) behind any held
           response, then the close: `stream_request` checks the status of a response
@@ -325,31 +380,17 @@ stands (the owner, 2026-12-17).
         for both pools, a request's wait run out and the stalled upload's 408 pass in the
         twin, on Linux and in a UEFI image under QEMU. An image without the option is
         unchanged. [Costs and tests](adhoc/m5-app-source-cost.md).
-        - [ ] The web application over TAP, its kernel GEM image, its Raspberry Pi boards
-          and its UEFI images do not select waiting. Each would pay the code and the
-          larger connection frames for a condition they answer with a 503 today, and only
-          a buffer given back would wake it (the next item).
-        - [ ] The page heap announces nothing, so pages given back by the TCP buffers, the
-          `tx`, `rx`, `reasm` and `dhcp` pools, the request arenas, coroutine frames, TLS
-          slots or the platform wake no waiting connection: with no request or response
-          buffer outstanding it waits to its deadline although memory is there. A release
-          hook on the page heap must cost a program without waiting nothing.
-        - [ ] The waits tests take 45 to 59 s (`hello_web_waits_linux`, `_qemu` and the
-          plain pair) because they wait out the shipped 30 s and 60 s deadlines. Give
-          `examples/hello-web/tests/waits_app.cpp` its own short timeouts (idle 3 s, body
-          3 s, write 4 s) through an application `server_config()` hook on the Linux and
-          simulated hosts, as UEFI has, checked by `waiting_config::checked`; the client
-          takes the value the program prints.
+        - [x] The other compositions selecting waiting, and a release hook on the page
+          heap to wake waiters: superseded, no composition waits (L1, decision 0124);
+          answering with a 503 at once is the rule.
+        - [x] The waits tests' 45 to 59 s, the waits' twin-only deadline test,
+          `wait_response`'s three awaits and the waiting server's throughput: superseded,
+          `web::buffer_waits`, its tests and the waiting server are removed by L1
+          (decision 0124).
         - [ ] `hello_minimal` on qemu-aarch64: `option_services::config_of` became 4 bytes
-          smaller without the option (`settings_for<void>` copies). Keep the direct return
-          on that path and confirm +0 with `footprint.py diff --symbols --same`.
-        - [ ] A response's wait that runs out is tested in the twin alone (hello-web's and
-          the web application's). FIFO waiting and the 30 s request deadlines keep real
-          clients from holding every response buffer for the 60 s it takes.
-        - [ ] `response_stream::finish` awaits `wait_response` in three places, 1,256 bytes
-          of frame each with Clang. One shared await would save about 2,500 bytes of each
-          waiting connection's frame: an estimate, not built.
-        - [ ] The waiting server's throughput is not measured against the ordinary one's.
+          smaller without the option (`settings_for<void>` copies). L1's removal restores
+          the path; confirm +0 against the revision before 0123 with `footprint.py diff
+          --symbols --same`.
       - [x] A frame budget for the waiting connection: `http_frames_sources` over
         `http_sources_test` (`tests/frames_sources.json`), beside `http_frames` and
         `http_frames_awaited`, on linux-gcc and linux-clang. The test's own handlers and

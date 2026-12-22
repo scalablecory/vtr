@@ -12,6 +12,30 @@ Every number is taken with the `measure` skill, on a quiet machine, with the loa
 recorded; a footprint claim names its measure (`footprint.py diff --symbols` against the
 merge base).
 
+## Resources grow at run time (decision 0124; first in M6)
+
+The owner approved, 2026-12-21: after M5's L1 to L4 (phase 11b), the fixed tables the
+caps audit found on hello-web's path are sized at run time or grow, first in M6.
+
+- [ ] R1. HTTP/2 connection storage at run time: `connection_storage<MaxStreams,
+      DecoderTable, EncoderTable, MaxBlock, MaxList, MaxFields>` is compile-time and
+      allocated whole per connection (web-host `h2_streams = 16`); stream slots grow up
+      to `max_concurrent_streams`, decoded lists and fields go to the stream's arena
+      (MaxFields 100 refuses a request with 101 small headers today), the response's
+      HPACK block (`response_room` 4096) encodes into a growing buffer, and
+      `body_buffers` becomes configuration. The client's storage follows.
+- [ ] R2. Native-stack tables: the ARP cache `neighbor_cache<16>` and IPv6 neighbors
+      (8) become growing tables with expiry (decision 0113 item 15, amended by 0124);
+      a UDP socket's queue (8 datagrams) becomes a run-time receive budget; TCP's
+      out-of-order ranges (4, data forgotten on the fifth hole) and owned send ranges
+      (8, the writer waits) are bounded by the window, not a count.
+- [ ] R3. TLS's per-connection `tls_slot` sizes (ClientHello reassembly 8 KiB, chain
+      7 KiB): handshake reassembly grows up to a run-time maximum, and the output is
+      sized from the certificate chain at startup.
+- [ ] R4. The DNS resolver's answer cache (`Slots = 8`, compile time) grows or is sized
+      at run time; NIC rings (virtio-net, e1000) size from the device's maximum; the UEFI
+      memory map keeps every conventional region, not the largest 32.
+
 ## Security and TLS diagnostics (the owner, 2026-12-19)
 
 The owner moved security-related diagnostics out of M5 and into M6 for another agent:

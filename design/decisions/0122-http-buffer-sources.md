@@ -1,6 +1,6 @@
 # 0122: The HTTP server waits for its buffers
 
-- Status: auto-accepted (decided by Claude under the active M5 delegation)
+- Status: superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
 - Governs: `libraries/net/http/`, `platforms/web-host/`, `plan/phase-11b-io-model.md`,
