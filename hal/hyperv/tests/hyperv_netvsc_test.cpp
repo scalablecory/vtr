@@ -1,0 +1,404 @@
+// The network driver's life on the simulated switch port: the shared packet contract on every
+// kind of host, what is said when starting and stopping, hosts that refuse, are silent or talk
+// nonsense, and whose memory is whose when the channel ends under it.
+#include "netvsc_fixture.hpp"
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using hyperv::error;
+using hyperv::nvsp_version;
+using model::netvsc_fixture;
+using model::said;
+using model::words;
+
+namespace {
+
+const std::string ok = "ok";
+using heard = std::vector<std::uint32_t>;
+
+// The ways the known hosts differ.
+struct host_kind {
+  const char* name;
+  std::function<void(model::netvsp&)> make;
+};
+const std::array host_kinds = {
+    host_kind{"whole sections, 6.1", [](model::netvsp&) {}},
+    host_kind{"exact lengths, version 5",
+              [](model::netvsp& port) {
+                port.whole_sections = false;
+                port.data_at = 60;
+                port.versions = {0x2, 0x30002, 0x40000, 0x50000};
+                port.refused_status = 2;
+              }},
+    host_kind{"frames at odd offsets, version 1",
+              [](model::netvsp& port) {
+                port.whole_sections = false;
+                port.data_at = 63;
+                port.versions = {0x2};
+              }},
+};
+
+io::testing::report contract(const host_kind& kind, const char* name) {
+  netvsc_fixture<> f;
+  kind.make(f.port);
+  CHECK_EQ(f.start(), ok);
+  return io::testing::run_packet_case(f, name);
+}
+
+} // namespace
+
+TEST_CASE("the packet contract holds on every kind of host") {
+  for (const host_kind& kind : host_kinds)
+    for (const char* const name : io::testing::packet_case_names) {
+      const io::testing::report r = contract(kind, name);
+      CHECK_EQ(std::string(kind.name) + ", " + name + ": " + (r.ok() ? "ok" : r.expr),
+               std::string(kind.name) + ", " + name + ": ok");
+    }
+}
+
+TEST_CASE("starting asks for each thing once, in the order hosts insist on") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  CHECK(f.port.heard == heard({1, 125, 100, 101, 1002, 1004, 1004, 1004, 1005, 1005}));
+  CHECK(f.nic->version() == nvsp_version::v6_1);
+  CHECK_EQ(f.port.mtu, 1514u);
+  CHECK_EQ(f.port.capabilities, 8u);
+  CHECK(f.port.ndis == (std::array<std::uint32_t, 2>{6, 30}));
+  CHECK_EQ(f.port.filter, 13u);
+  CHECK_EQ(f.port.offloads.size(), 28u);
+  CHECK(f.nic->mac() == (io::mac_address{{0x00, 0x15, 0x5d, 1, 2, 3}}));
+  CHECK_EQ(f.nic->capabilities().mtu, 1500);
+  CHECK(f.nic->link_up());
+  CHECK_EQ(f.nic->stats().unexpected, 0u);
+}
+
+TEST_CASE("versions are proposed newest first until the host takes one") {
+  for (const std::uint32_t refusal : {0u, 2u}) {
+    netvsc_fixture<> f;
+    f.port.versions = {0x2};
+    f.port.refused_status = refusal;
+    REQUIRE(f.start() == ok);
+    CHECK(f.port.proposed == heard({0x60001, 0x60000, 0x50000, 0x40000, 0x30002, 0x2}));
+    CHECK(f.nic->version() == nvsp_version::v1);
+    // Version 1 knows no configuration, and an older NDIS.
+    CHECK_EQ(std::ranges::count(f.port.heard, 125u), 0);
+    CHECK(f.port.ndis == (std::array<std::uint32_t, 2>{6, 1}));
+    CHECK_EQ(f.port.offloads.size(), 22u);
+  }
+  netvsc_fixture<> none;
+  none.port.versions = {};
+  CHECK_EQ(none.start(), said(error::no_nic_version));
+  CHECK_EQ(none.stop(), ok);
+}
+
+TEST_CASE("the MTU is the smallest of what is asked for and what the host carries") {
+  netvsc_fixture<> jumbo;
+  jumbo.port.max_frame = 9000;
+  REQUIRE(jumbo.start({.receive_pages = 64, .mtu = 9000}) == ok);
+  CHECK_EQ(jumbo.port.mtu, 9014u);
+  CHECK_EQ(jumbo.nic->capabilities().mtu, 9000);
+
+  netvsc_fixture<> lowered;
+  lowered.port.max_frame = 4000;
+  REQUIRE(lowered.start({.receive_pages = 64, .mtu = 9000}) == ok);
+  CHECK_EQ(lowered.nic->capabilities().mtu, 4000);
+
+  // INITIALIZE bounds a whole transfer: the header, a tag's 16 bytes and Ethernet's 14 too.
+  netvsc_fixture<> transfer;
+  transfer.port.max_frame = 9000;
+  transfer.port.edit = [](words& answer) {
+    if (answer[0] == 0x80000002)
+      answer[9] = 3074;
+  };
+  REQUIRE(transfer.start({.receive_pages = 64, .mtu = 9000}) == ok);
+  CHECK_EQ(transfer.nic->capabilities().mtu, 3000);
+}
+
+TEST_CASE("a refusal or an impossible answer ends the start, and stop returns the memory") {
+  struct refusal {
+    const char* what;
+    std::function<void(model::netvsp&)> make;
+    error expected;
+  };
+  const auto edited = [](std::uint32_t type, std::size_t word, std::uint32_t value) {
+    return [=](model::netvsp& port) {
+      port.edit = [=](words& answer) {
+        if (answer[0] == type && word < answer.size())
+          answer[word] = value;
+      };
+    };
+  };
+  const auto status = [](std::uint32_t object) {
+    return [=](model::netvsp& port) { port.rndis_status[object] = 0xc0000001; };
+  };
+  const std::vector<refusal> refusals = {
+      {"a version answered with another message", edited(2, 0, 102), error::bad_device_reply},
+      {"the receive buffer refused", edited(102, 1, 2), error::device_refused},
+      {"the receive buffer answered with another message", edited(102, 0, 2),
+       error::bad_device_reply},
+      {"no section", edited(102, 2, 0), error::bad_device_reply},
+      {"two sections", edited(102, 2, 2), error::bad_device_reply},
+      {"a section not at the start", edited(102, 3, 8), error::bad_device_reply},
+      {"parts too small for a frame", edited(102, 4, 1557), error::bad_device_reply},
+      {"no parts", edited(102, 5, 0), error::bad_device_reply},
+      {"more parts than fit", edited(102, 5, 37), error::bad_device_reply},
+      {"parts whose size overflows", edited(102, 5, 0x80000000), error::bad_device_reply},
+      {"INITIALIZE refused", status(2), error::device_refused},
+      {"not Ethernet", edited(0x80000002, 7, 1), error::bad_device_reply},
+      {"transfers too short", edited(0x80000002, 9, 1573), error::bad_device_reply},
+      {"the address refused", status(0x01010101), error::device_refused},
+      {"a multicast address", [](model::netvsp& port) { port.mac[0] = 1; },
+       error::bad_device_reply},
+      {"no address", [](model::netvsp& port) { port.mac = {}; }, error::bad_device_reply},
+      {"an MTU under Ethernet's", [](model::netvsp& port) { port.max_frame = 1499; },
+       error::bad_device_reply},
+      {"a value of the wrong size",
+       [](model::netvsp& port) {
+         port.edit = [](words& answer) {
+           if (answer[0] == 0x80000004)
+             answer[4] = 5;
+         };
+       },
+       error::bad_device_reply},
+      {"the filter refused", status(0x0001010e), error::device_refused},
+      {"what the guest sends dropped", [](model::netvsp& port) { port.send_status = 2; },
+       error::device_refused},
+  };
+  for (const refusal& each : refusals) {
+    netvsc_fixture<> f;
+    each.make(f.port);
+    CHECK_EQ(each.what + (": " + f.start()), each.what + (": " + said(each.expected)));
+    CHECK_EQ(f.send(100), std::string("closed"));
+    CHECK_EQ(f.stop(), ok);
+    CHECK(!f.back.rings.empty() && !f.back.receive_buffer.empty() && !f.back.work.empty());
+  }
+}
+
+TEST_CASE("a host that cannot turn offloads off is used all the same") {
+  netvsc_fixture<> f;
+  f.port.rndis_status[0xfc01020c] = 0xc00000bb;
+  CHECK_EQ(f.start(), ok);
+}
+
+TEST_CASE("each unanswered question ends the start in time, and stop returns the memory") {
+  struct silence {
+    bool rndis;
+    std::uint32_t type;
+  };
+  for (const silence each : {silence{false, 1}, silence{false, 101}, silence{true, 2},
+                             silence{true, 4}, silence{true, 5}}) {
+    netvsc_fixture<> f;
+    (each.rndis ? f.port.mute_rndis : f.port.mute_nvsp).insert(each.type);
+    REQUIRE(f.host.version == 0);
+    CHECK_EQ(f.start({}, {}, time::seconds(2)), said(error::host_timeout));
+    CHECK(f.loop.now().ns >= time::seconds(3).ns && f.loop.now().ns < time::seconds(4).ns);
+    CHECK_EQ(f.stop(), ok);
+    CHECK_EQ(f.memory.out, 3);
+  }
+}
+
+TEST_CASE("a start canceled at any moment leaves a device that stops and starts again") {
+  for (int after = 0; after < 80; after += 5) {
+    netvsc_fixture<> f;
+    (void)f.offered(hyperv::network_class);
+    f.port.mute_rndis = {5}; // so that the last moments wait too
+    io::cancel_source source;
+    f.loop.after(time::microseconds(after), [&] { source.request_cancel(); });
+    CHECK_EQ(f.start({}, source.token()), std::string("canceled"));
+    CHECK_EQ(f.stop(), ok);
+    f.back = {};
+    f.pass(time::milliseconds(1));
+    CHECK_EQ(f.memory.out, 0);
+    f.port.mute_rndis = {};
+    CHECK_EQ(f.start(), ok);
+  }
+}
+
+TEST_CASE("memory that cannot be used is refused before the host hears of it") {
+  netvsc_fixture<> f;
+  const hyperv::channel_offer offer = f.offered(hyperv::network_class);
+  const auto attempt = [&](hyperv::netvsc_memory given) {
+    std::string out;
+    f.run_all([](hyperv::netvsc& nic, hyperv::channel_offer from, hyperv::netvsc_memory with,
+                 std::string& how) -> task<void> {
+      try {
+        (void)co_await nic.start(from, std::move(with), {.vp = 3, .out_ring_bytes = 16384});
+      } catch (const vtr::failure& failure) {
+        how = failure.what();
+      }
+    }(*f.nic, offer, std::move(given), out));
+    return out;
+  };
+  lease odd = f.memory.take(2);
+  const std::span<std::byte> inside(odd.storage() + 8, 4096);
+  CHECK_EQ(attempt({f.memory.take(8), f.memory.take(16), lease::borrow(inside)}),
+           said(error::bad_shared_memory));
+  CHECK_EQ(attempt({f.memory.take(8), f.memory.take(16),
+                    lease::borrow(std::span(odd.storage(), 62 * 64 - 1))}),
+           said(error::bad_shared_memory));
+  CHECK_EQ(attempt({f.memory.take(8), f.memory.take((15 << 8) + 1), f.memory.take(1)}),
+           said(error::bad_shared_memory));
+  CHECK_EQ(f.host.count(hyperv::channel_message_type::gpadl_header), 0u);
+  CHECK_EQ(f.memory.out, 1);
+  // The channel refuses these; the device is new still.
+  CHECK_EQ(attempt({f.memory.take(3), f.memory.take(16), f.memory.take(1)}),
+           said(error::bad_shared_memory));
+  CHECK_EQ(f.memory.out, 1);
+  CHECK_EQ(f.start(), ok);
+  CHECK_EQ(f.start(), said(error::channel_in_use));
+}
+
+TEST_CASE("stopping takes leave in order, returns everything, and the device starts again") {
+  netvsc_fixture<> f;
+  for (int round = 0; round < 3; ++round) {
+    REQUIRE(f.start() == ok);
+    CHECK_EQ(f.send(60), std::string("sent"));
+    f.port.arrive(f.frame(60));
+    model::frame_bytes got;
+    CHECK_EQ(f.receive(got), ok);
+    f.port.heard.clear();
+    CHECK_EQ(f.stop(), ok);
+    CHECK(f.port.heard == heard({1005, 1003, 103}));
+    CHECK_EQ(f.memory.out, 3);
+    CHECK_EQ(f.back.rings.capacity(), 8u * 4096);
+    CHECK_EQ(f.back.receive_buffer.capacity(), 16u * 4096);
+    CHECK_EQ(f.back.work.capacity(), 4096u);
+    CHECK_EQ(f.buffers_free(), f.buffers);
+    CHECK_EQ(f.send(60), std::string("closed"));
+    CHECK_EQ(f.receive(got), std::string("closed"));
+    CHECK_EQ(f.stop(), ok); // nothing to do
+    CHECK(f.back.rings.empty());
+  }
+}
+
+TEST_CASE("stopping waits for frames on their way out, for as long as allowed") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  f.port.hold_sends = true;
+  for (int i = 0; i < 3; ++i)
+    CHECK_EQ(f.send(200), std::string("sent"));
+  f.loop.after(time::milliseconds(300), [&] {
+    CHECK_EQ(f.buffers_free(), f.buffers - 3);
+    f.port.release_sends();
+  });
+  const time::instant before = f.loop.now();
+  CHECK_EQ(f.stop(), ok);
+  CHECK((f.loop.now() - before).ns < time::milliseconds(400).ns);
+  CHECK_EQ(f.nic->stats().sent, 3u);
+
+  // A host that never completes them: they come back once it has closed the channel.
+  REQUIRE(f.start() == ok);
+  CHECK_EQ(f.send(200), std::string("sent"));
+  const time::instant again = f.loop.now();
+  CHECK_EQ(f.stop(), ok);
+  CHECK((f.loop.now() - again).ns >= time::seconds(3).ns);
+  CHECK((f.loop.now() - again).ns < time::seconds(4).ns);
+  CHECK_EQ(f.nic->stats().send_failed, 1u);
+  CHECK_EQ(f.buffers_free(), f.buffers);
+}
+
+TEST_CASE("frames received and not taken are dropped by a stop, and their packets completed") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  for (int i = 0; i < 5; ++i)
+    f.port.arrive(f.frame(100));
+  f.pass(time::microseconds(1));
+  CHECK_EQ(f.port.sections_lent(), 5u);
+  f.port.completions.clear();
+  CHECK_EQ(f.stop(), ok);
+  CHECK_EQ(f.nic->stats().receive_dropped, 5u);
+  CHECK(std::ranges::count(f.port.completions, 1u) >= 5);
+}
+
+TEST_CASE("a receive pending when the device stops ends as closed") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  std::string received, stopped;
+  f.run_all([](netvsc_fixture<>& self, std::string& out_received,
+               std::string& out_stopped) -> task<void> {
+    const auto receiving = [](netvsc_fixture<>& fixture, std::string& out) -> task<void> {
+      try {
+        (void)co_await fixture.nic->receive(fixture.buffer());
+      } catch (const vtr::failure& failure) {
+        out = failure.what();
+      }
+    };
+    const auto stopping = [](netvsc_fixture<>& fixture, std::string& out) -> task<void> {
+      fixture.back = co_await fixture.nic->stop();
+      out = "ok";
+    };
+    co_await when_all(receiving(self, out_received), stopping(self, out_stopped));
+  }(f, received, stopped));
+  CHECK_EQ(received, std::string("closed"));
+  CHECK_EQ(stopped, ok);
+  CHECK_EQ(f.buffers_free(), f.buffers);
+}
+
+TEST_CASE("a rescind fails the device; frames being sent come back only after the margin") {
+  for (const bool late : {false, true}) {
+    netvsc_fixture<> f;
+    if (late)
+      f.host.closes_after = time::milliseconds(500);
+    REQUIRE(f.start() == ok);
+    f.port.hold_sends = true;
+    CHECK_EQ(f.send(300), std::string("sent"));
+    f.port.arrive(f.frame(100));
+    f.host.rescind(f.port.device);
+    model::frame_bytes got;
+    f.pass(time::microseconds(100));
+    CHECK_EQ(f.send(60), said(error::channel_ended));
+    CHECK_EQ(f.buffers_free(), f.buffers - 1); // the host may still read it
+    CHECK(!f.nic->link_up());
+    const time::instant before = f.loop.now();
+    CHECK_EQ(f.stop(), ok);
+    CHECK((f.loop.now() - before).ns >= time::milliseconds(999).ns);
+    CHECK((f.loop.now() - before).ns < time::milliseconds(1100).ns);
+    CHECK_EQ(f.buffers_free(), f.buffers);
+    CHECK_EQ(f.memory.out, 3);
+  }
+}
+
+TEST_CASE("a rescind while the device starts ends the start") {
+  netvsc_fixture<> f;
+  f.port.mute_nvsp = {101};
+  (void)f.offered(hyperv::network_class);
+  f.loop.after(time::milliseconds(5), [&] { f.host.rescind(f.port.device); });
+  CHECK_EQ(f.start(), said(error::channel_ended));
+  CHECK_EQ(f.stop(), ok);
+  CHECK_EQ(f.memory.out, 3);
+}
+
+TEST_CASE("a host that does not let go keeps the frames, and the device is lost") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  f.port.hold_sends = true;
+  CHECK_EQ(f.send(300), std::string("sent"));
+  f.host.mute.insert(hyperv::channel_message_type::gpadl_teardown);
+  CHECK_EQ(f.stop(), said(error::host_timeout));
+  CHECK_EQ(f.buffers_free(), f.buffers - 1);
+  CHECK_EQ(f.start(), said(error::channel_in_use));
+  CHECK_EQ(f.stop(), ok); // nothing to do
+  f.lost = 1;
+  f.nic.reset();
+  CHECK_EQ(f.buffers_free(), f.buffers - 1); // dropped, not released
+}
+
+TEST_CASE("a device destroyed while it runs closes behind itself and releases nothing early") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  f.port.hold_sends = true;
+  CHECK_EQ(f.send(300), std::string("sent"));
+  f.lost = 1;
+  f.nic.reset();
+  CHECK_EQ(f.buffers_free(), f.buffers - 1);
+  CHECK_EQ(f.memory.out, 3);
+  f.bus_fixture<>::pass(time::seconds(1));
+  CHECK_EQ(f.memory.out, 1); // the rings and the receive buffer; the frame headers never
+  CHECK_EQ(f.host.gpadls(), 0u);
+}

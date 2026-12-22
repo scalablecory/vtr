@@ -339,13 +339,19 @@ task<std::optional<std::uint32_t>> vmbus::share(channel_offer offer, lease memor
   co_return share.id;
 }
 
-task<lease> vmbus::unshare(std::uint32_t id, io::cancel_token token) {
+gpadl_slot& vmbus::owned_share(std::uint32_t id) noexcept {
   const auto share = std::ranges::find_if(gpadls_, [id](const gpadl_slot& each) noexcept {
     return each.state != stage::free && each.owned && each.id == id;
   });
   VTR_ASSERT(share != gpadls_.end());
-  co_return co_await take_back(*share, token);
+  return *share;
 }
+
+task<lease> vmbus::unshare(std::uint32_t id, io::cancel_token token) {
+  co_return co_await take_back(owned_share(id), token);
+}
+
+void vmbus::release(std::uint32_t id) noexcept { let_go(owned_share(id)); }
 
 // Has the host tear `share` down and takes its memory.
 task<lease> vmbus::take_back(gpadl_slot& share, io::cancel_token token) {

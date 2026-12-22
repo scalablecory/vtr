@@ -54,6 +54,11 @@ enum class error : std::uint16_t {
   too_many_shares,   // every gpadl_slot is taken
   bad_shared_memory, // not whole, aligned pages, too few, or too many
   packet_too_long,   // for this ring, however empty
+  // A device on a channel: what the host's side of it did.
+  no_nic_version = 0x300, // the network adapter refused every version proposed
+  device_refused,         // it answered no to what the driver cannot do without
+  bad_device_reply,       // its answer cannot be true, or cannot be worked with
+  device_halted,          // it said that it stops
 };
 
 constexpr const char* describe(error code) noexcept {
@@ -136,6 +141,14 @@ constexpr const char* describe(error code) noexcept {
     return "VMBus: memory that cannot be shared";
   case error::packet_too_long:
     return "VMBus: a packet longer than the ring takes";
+  case error::no_nic_version:
+    return "NetVSC: the host refused every version proposed";
+  case error::device_refused:
+    return "Hyper-V: the device refused a request";
+  case error::bad_device_reply:
+    return "Hyper-V: the device's answer makes no sense";
+  case error::device_halted:
+    return "Hyper-V: the host halted the device";
   }
   return "Hyper-V: unknown error";
 }
@@ -161,7 +174,9 @@ constexpr errc to_errc(error code) noexcept {
     return errc::not_found;
   case error::invalid_hypercall_code:
   case error::no_common_version:
+  case error::no_nic_version:
     return errc::unsupported;
+  case error::bad_device_reply:
   case error::bad_version_reply:
   case error::ring_corrupt:
     return errc::protocol_violation;

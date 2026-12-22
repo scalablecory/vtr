@@ -1,0 +1,326 @@
+// The adapter's life: the questions start() asks, one at a time, and how stop() takes leave.
+// netvsc_data.cpp reads the answers off the channel.
+#include <algorithm>
+#include <cstring>
+#include <utility>
+#include <vtr/core/panic.hpp>
+#include <vtr/hyperv/netvsc.hpp>
+#include <vtr/io/packet.hpp>
+
+namespace vtr::hyperv {
+
+namespace {
+
+// The longest RNDIS transfer the guest says it takes. A host's is one message in one section
+// of the receive buffer, and this is more than any section holds.
+constexpr std::uint32_t max_transfer_bytes = 0x4000;
+// What a frame of the MTU takes besides: the longest header in front, and Ethernet's.
+constexpr std::uint32_t transfer_overhead =
+    static_cast<std::uint32_t>(rndis_packet_bytes + rndis_tag_bytes + io::ethernet_header_bytes);
+
+// The NDIS version a guest claims with each NVSP version: major, minor.
+constexpr std::array<std::uint32_t, 2> ndis_version_for(nvsp_version version) noexcept {
+  return version >= nvsp_version::v5 ? std::array{6u, 30u} : std::array{6u, 1u};
+}
+constexpr std::uint32_t vlan_capability = 8; // of NVSP's configuration: tags beside the frame
+
+bool page_aligned(const lease& memory) noexcept {
+  return reinterpret_cast<std::uintptr_t>(memory.storage()) % shared_page_bytes == 0;
+}
+
+} // namespace
+
+netvsc::netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts,
+               netvsc_slots slots) noexcept
+    : ex_(&executor), bus_(&bus), interrupts_(&interrupts), slots_(slots), channel_(executor) {
+  VTR_ASSERT(!slots.sends.empty() && !slots.received.empty() && slots.transfers.size() >= 2);
+  reset();
+}
+
+netvsc::~netvsc() {
+  VTR_ASSERT(waiter_ == nullptr && waits_.empty());
+  if (stage_ == stage::idle)
+    return;
+  if (receive_gpadl_)
+    bus_->release(*receive_gpadl_);
+  // Nothing says when the host is done with these.
+  for (netvsc_send& each : slots_.sends)
+    if (each.busy)
+      (void)each.frame.detach();
+  (void)work_.detach();
+}
+
+// Everything but the memory and the counters, as in a new device.
+void netvsc::reset() noexcept {
+  failed_.reset();
+  initialized_ = link_up_ = again_ = keepalive_due_ = false;
+  version_index_ = 0;
+  receive_gpadl_.reset();
+  receive_buffer_ = nullptr;
+  receive_capacity_ = receive_bytes_ = section_bytes_ = 0;
+  nvsp_transaction_ = 0;
+  reply_type_.reset();
+  request_ = keepalive_ = {};
+  sending_ = received_first_ = received_count_ = 0;
+  for (std::uint32_t i = 0; i < slots_.sends.size(); ++i) {
+    slots_.sends[i].busy = false;
+    slots_.sends[i].next = i + 1;
+  }
+  free_send_ = 0;
+  for (std::uint32_t i = 0; i < slots_.transfers.size(); ++i)
+    slots_.transfers[i] = {.next = i + 1};
+  free_transfer_ = 0;
+  owed_transfer_ = static_cast<std::uint32_t>(slots_.transfers.size());
+  transfers_used_ = 0;
+}
+
+// --- starting ---------------------------------------------------------------------------
+
+task<bool> netvsc::start(channel_offer offer, netvsc_memory memory, netvsc_config config,
+                         io::cancel_token token) {
+  VTR_ASSERT(config.valid());
+  if (stage_ != stage::idle)
+    raise<state_conflict>(error::channel_in_use);
+  if (!page_aligned(memory.work) ||
+      memory.work.capacity() < netvsc_work_bytes(slots_.sends.size()) ||
+      memory.receive_buffer.capacity() > netvsc_receive_buffer_max)
+    raise<invalid_argument>(error::bad_shared_memory);
+  config_ = config;
+  const bool opened =
+      co_await bus_->open(channel_, offer, std::move(memory.rings),
+                          {.vp = config.vp, .out_ring_bytes = config.out_ring_bytes}, token);
+  if (!opened)
+    co_return false;
+  // From here on there is something for stop() to undo.
+  stage_ = stage::starting;
+  work_ = std::move(memory.work);
+  interrupts_->attach(channel_);
+
+  receive_buffer_ = memory.receive_buffer.storage();
+  receive_capacity_ = memory.receive_buffer.capacity();
+  receive_gpadl_ = co_await bus_->share(offer, std::move(memory.receive_buffer), token);
+  if (!receive_gpadl_)
+    co_return false;
+
+  for (step next = step::version; next != step::done;) {
+    begin(next);
+    const wait_outcome outcome = co_await waits_.until(
+        *ex_, [this]() noexcept { return settled() || failed_.has_value(); },
+        ex_->now() + config_.reply_timeout, token);
+    if (outcome == wait_outcome::canceled)
+      co_return false;
+    if (failed_)
+      raise<io_failure>(*failed_);
+    if (outcome == wait_outcome::timed_out)
+      raise<io_failure>(error::host_timeout);
+    next = finish(next);
+  }
+  stage_ = stage::running;
+  co_return true;
+}
+
+void netvsc::begin(step what) noexcept {
+  const std::span<std::byte> area = own_area(request_);
+  const auto ask = [&](rndis_object object) {
+    ask_rndis(write_rndis_query(area, ++request_id_, object), rndis_type::query_complete);
+  };
+  const auto set = [&](rndis_object object, std::span<const std::byte> value) {
+    ask_rndis(write_rndis_set(area, ++request_id_, object, value), rndis_type::set_complete);
+  };
+  switch (what) {
+  case step::version: {
+    const auto proposed = static_cast<std::uint32_t>(nvsp_versions[version_index_]);
+    return ask_nvsp({{static_cast<std::uint32_t>(nvsp_type::init), proposed, proposed}});
+  }
+  case step::receive_buffer: {
+    if (version_ >= nvsp_version::v2)
+      tell_nvsp({{static_cast<std::uint32_t>(nvsp_type::ndis_config),
+                  config_.mtu + static_cast<std::uint32_t>(io::ethernet_header_bytes), 0,
+                  vlan_capability}});
+    const auto ndis = ndis_version_for(version_);
+    tell_nvsp({{static_cast<std::uint32_t>(nvsp_type::ndis_version), ndis[0], ndis[1]}});
+    return ask_nvsp({{static_cast<std::uint32_t>(nvsp_type::receive_buffer), *receive_gpadl_,
+                      receive_buffer_id}});
+  }
+  case step::initialize:
+    return ask_rndis(write_rndis_initialize(area, ++request_id_, max_transfer_bytes),
+                     rndis_type::initialize_complete);
+  case step::address:
+    return ask(rndis_object::permanent_address);
+  case step::frame_size:
+    return ask(rndis_object::maximum_frame_size);
+  case step::link:
+    return ask(rndis_object::media_connect_status);
+  case step::offloads: {
+    const offloads_off value(version_);
+    return set(rndis_object::offload_parameters, std::span(value.bytes).first(value.size));
+  }
+  case step::filter: {
+    constexpr std::uint32_t frames = filter_directed | filter_all_multicast | filter_broadcast;
+    return set(rndis_object::packet_filter, std::as_bytes(std::span(&frames, 1)));
+  }
+  case step::done:
+    return;
+  }
+}
+
+// Takes the answer to `what` and says what comes next.
+netvsc::step netvsc::finish(step what) {
+  if (what == step::version)
+    return finish_version();
+  if (what == step::receive_buffer) {
+    finish_receive_buffer();
+    return step::initialize;
+  }
+  // Offloads that stay on cost nothing but checksums the host might leave to the guest.
+  if (request_.refused || (reply_.status != rndis_success && what != step::offloads))
+    raise<io_failure>(error::device_refused);
+  switch (what) {
+  case step::initialize:
+    initialized_ = true;
+    if (reply_.medium != 0 || reply_.max_transfer < 1500 + transfer_overhead)
+      raise<protocol_failure>(error::bad_device_reply);
+    mtu_ = static_cast<std::uint16_t>(
+        std::min<std::uint32_t>(config_.mtu, reply_.max_transfer - transfer_overhead));
+    break;
+  case step::address:
+    if (reply_.value.size() != sizeof mac_.bytes)
+      raise<protocol_failure>(error::bad_device_reply);
+    std::memcpy(&mac_.bytes, reply_.value.data(), sizeof mac_.bytes);
+    if (mac_.is_multicast() || mac_ == io::mac_address{})
+      raise<protocol_failure>(error::bad_device_reply);
+    break;
+  case step::frame_size: {
+    const std::uint32_t most = reply_number();
+    if (most < 1500)
+      raise<protocol_failure>(error::bad_device_reply);
+    mtu_ = static_cast<std::uint16_t>(std::min<std::uint32_t>(mtu_, most));
+    break;
+  }
+  case step::link:
+    link_up_ = reply_number() == 0;
+    break;
+  default:
+    break;
+  }
+  return static_cast<step>(std::to_underlying(what) + 1);
+}
+
+// A host answers a version it does not know with a failure, or with no status at all.
+netvsc::step netvsc::finish_version() {
+  if (nvsp_reply_.type() != nvsp_type::init_complete)
+    raise<protocol_failure>(error::bad_device_reply);
+  if (nvsp_reply_.words[3] == nvsp_success) {
+    version_ = nvsp_versions[version_index_];
+    return step::receive_buffer;
+  }
+  if (++version_index_ == nvsp_versions.size())
+    raise<io_failure>(error::no_nic_version);
+  return step::version;
+}
+
+// The host divides the receive buffer into equal parts and says how: one section, from the
+// start, whose parts hold a frame of the MTU at least.
+void netvsc::finish_receive_buffer() {
+  const auto& words = nvsp_reply_.words;
+  if (nvsp_reply_.type() != nvsp_type::receive_buffer_complete)
+    raise<protocol_failure>(error::bad_device_reply);
+  if (words[1] != nvsp_success)
+    raise<io_failure>(error::device_refused);
+  const std::uint32_t sections = words[2], offset = words[3], part = words[4], parts = words[5];
+  if (sections != 1 || offset != 0 || parts == 0 ||
+      part < config_.mtu + rndis_packet_bytes + io::ethernet_header_bytes ||
+      std::uint64_t{part} * parts > receive_capacity_)
+    raise<protocol_failure>(error::bad_device_reply);
+  section_bytes_ = part;
+  receive_bytes_ = part * parts;
+}
+
+std::uint32_t netvsc::reply_number() const {
+  std::uint32_t value = 0;
+  if (reply_.value.size() != sizeof value)
+    raise<protocol_failure>(error::bad_device_reply);
+  std::memcpy(&value, reply_.value.data(), sizeof value);
+  return value;
+}
+
+// --- stopping ---------------------------------------------------------------------------
+
+task<netvsc_memory> netvsc::stop() {
+  if (stage_ == stage::idle || stage_ == stage::lost)
+    co_return netvsc_memory{};
+  stage_ = stage::stopping;
+  drop_received();
+  for (goodbye next = goodbye::drain; next != goodbye::done && !failed_ && !channel_.ended();
+       next = static_cast<goodbye>(std::to_underlying(next) + 1)) {
+    if (begin(next))
+      // A host that does not answer is told the rest all the same, and the close ends it.
+      (void)co_await waits_.until(*ex_,
+                                  [this]() noexcept { return quiet() || failed_.has_value(); },
+                                  ex_->now() + config_.drain_timeout, {});
+  }
+  interrupts_->detach(channel_);
+
+  netvsc_memory memory;
+  bool returned = true;
+  try {
+    memory.rings = co_await bus_->close(channel_);
+  } catch (const failure&) {
+    returned = false;
+  }
+  if (const auto shared = std::exchange(receive_gpadl_, std::nullopt)) {
+    try {
+      memory.receive_buffer = co_await bus_->unshare(*shared);
+    } catch (const failure&) {
+      returned = false;
+    }
+  }
+  if (!returned) {
+    stage_ = stage::lost;
+    raise<io_failure>(error::host_timeout);
+  }
+  // The host is done with the channel, and so with every packet in it.
+  for (netvsc_send& each : slots_.sends)
+    if (each.busy) {
+      each.frame.reset();
+      ++stats_.send_failed;
+    }
+  memory.work = std::move(work_);
+  reset();
+  stage_ = stage::idle;
+  co_return memory;
+}
+
+// Says the next thing to a host about to be left. True if it is worth waiting for.
+bool netvsc::begin(goodbye what) noexcept {
+  const bool can_ask = initialized_ && request_.transaction == 0;
+  switch (what) {
+  case goodbye::drain:
+    return true;
+  case goodbye::filter: {
+    if (!can_ask)
+      return false;
+    const std::uint32_t none = 0;
+    ask_rndis(write_rndis_set(own_area(request_), ++request_id_, rndis_object::packet_filter,
+                              std::as_bytes(std::span(&none, 1))),
+              rndis_type::set_complete);
+    return true;
+  }
+  case goodbye::halt:
+    if (!can_ask)
+      return false;
+    ask_rndis(write_rndis_halt(own_area(request_), ++request_id_), std::nullopt);
+    return true;
+  case goodbye::revoke:
+    // The last word: a host stops serving the channel at it, and answers nothing.
+    if (receive_bytes_ != 0)
+      tell_nvsp(
+          {{static_cast<std::uint32_t>(nvsp_type::revoke_receive_buffer), receive_buffer_id}});
+    return false;
+  case goodbye::done:
+    return false;
+  }
+  return false;
+}
+
+} // namespace vtr::hyperv

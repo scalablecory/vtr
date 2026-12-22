@@ -163,6 +163,18 @@ public:
     return false;
   }
   [[nodiscard]] std::size_t gpadls() const { return gpadls_.size(); }
+  // Byte `at` of memory the guest shared, or null; what follows it does up to the page's end.
+  [[nodiscard]] std::byte* shared(std::uint32_t gpadl, std::size_t at) const {
+    const auto found = gpadls_.find(gpadl);
+    if (found == gpadls_.end() || !found->second.complete() ||
+        at / 4096 >= found->second.pages.size())
+      return nullptr;
+    return found->second.pages[at / 4096] + at % 4096;
+  }
+  [[nodiscard]] std::size_t shared_bytes(std::uint32_t gpadl) const {
+    const auto found = gpadls_.find(gpadl);
+    return found == gpadls_.end() ? 0 : found->second.pages.size() * 4096;
+  }
   host_channel* channel_of(const host_device& device) {
     for (auto& [relid, channel] : channels_)
       if (channel.device == &device)

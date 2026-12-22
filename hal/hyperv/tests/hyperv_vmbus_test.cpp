@@ -666,6 +666,25 @@ TEST_CASE("a rescinded channel's memory comes back after the margin, with no tea
   CHECK(f.bus->next_deadline() == time::instant::max());
 }
 
+TEST_CASE("memory given up is torn down by nobody waiting, and released when the host lets go") {
+  model::host_device echo = model::echo_device();
+  bus_fixture f;
+  f.host.add(echo);
+  CHECK_EQ(f.connect(), ok);
+  CHECK_EQ(f.share(f.offered(), f.memory.take(3)), ok);
+  const std::uint32_t first = f.shared;
+  CHECK_EQ(f.share(f.offered(), f.memory.take(2)), ok);
+  f.host.late[type::gpadl_teardown] = time::milliseconds(50);
+  f.bus->release(first);
+  f.pass(time::milliseconds(49));
+  CHECK_EQ(f.memory.out, 2); // the host has it still
+  f.pass(time::milliseconds(2));
+  CHECK_EQ(f.memory.out, 1);
+  CHECK_EQ(f.host.count(type::gpadl_teardown), 1u);
+  CHECK_EQ(f.unshare(f.shared), ok); // the other is where it was
+  CHECK_EQ(f.returned.capacity(), 2 * sizeof(hyperv::page));
+}
+
 TEST_CASE("a close after a rescind ends with the memory, however short the bound on answers") {
   model::host_device echo = model::echo_device();
   bus_fixture f;

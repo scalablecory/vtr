@@ -177,6 +177,9 @@ public:
                                            io::cancel_token token = {});
   // Takes it back: as close(). `id` is one share() returned.
   task<lease> unshare(std::uint32_t id, io::cancel_token token = {});
+  // Gives it up without waiting, for a destructor: the memory is released once the host lets
+  // go of it.
+  void release(std::uint32_t id) noexcept;
 
   // Takes the host's messages and posts what is due. For the event loop.
   bool poll() noexcept;
@@ -218,6 +221,7 @@ private:
   task<lease> take_back(gpadl_slot& share, io::cancel_token token);
   offer_slot& live_offer(const channel_offer& offer);
   gpadl_slot& begin_share(offer_slot& offer, lease memory);
+  gpadl_slot& owned_share(std::uint32_t id) noexcept;
   void separate(vmbus_channel& channel) noexcept;
   void let_go(gpadl_slot& share) noexcept;
   void free(gpadl_slot& share) noexcept;

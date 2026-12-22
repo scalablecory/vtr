@@ -111,18 +111,24 @@ TEST_CASE("a missing privilege is refused by name") {
 }
 
 TEST_CASE("every error has a description of its own") {
-  int described = 0, in_vmbus = 0;
-  for (std::uint16_t a = 0; a <= static_cast<std::uint16_t>(error::packet_too_long) + 1; ++a) {
+  int described = 0, in_vmbus = 0, in_devices = 0;
+  for (std::uint16_t a = 0; a <= static_cast<std::uint16_t>(error::device_halted) + 1; ++a) {
     const char* const x = describe(static_cast<error>(a));
     if (std::strcmp(x, "Hyper-V: unknown error") == 0)
       continue;
     ++described;
     in_vmbus += a >= static_cast<std::uint16_t>(error::no_vmbus) ? 1 : 0;
+    in_devices += a >= static_cast<std::uint16_t>(error::no_nic_version) ? 1 : 0;
     for (std::uint16_t b = 0; b < a; ++b)
       CHECK(std::strcmp(x, describe(static_cast<error>(b))) != 0);
   }
-  CHECK_EQ(in_vmbus, 17);
+  CHECK_EQ(in_vmbus - in_devices, 17);
+  CHECK_EQ(in_devices, 4);
   CHECK(described > in_vmbus);
+  CHECK_EQ(to_errc(error::no_nic_version), errc::unsupported);
+  CHECK_EQ(to_errc(error::device_refused), errc::io_failure);
+  CHECK_EQ(to_errc(error::bad_device_reply), errc::protocol_violation);
+  CHECK_EQ(to_errc(error::device_halted), errc::io_failure);
   CHECK_EQ(to_errc(error::no_vmbus), errc::not_found);
   CHECK_EQ(to_errc(error::no_common_version), errc::unsupported);
   CHECK_EQ(to_errc(error::contact_refused), errc::io_failure);
