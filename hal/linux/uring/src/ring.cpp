@@ -318,12 +318,11 @@ void ring::close_fd(int fd) noexcept {
 }
 
 void ring::close_after_terminal(table_type::slot& s) noexcept {
-  s.payload.close_after = false;
+  s.payload.close_after = false; // `s` no longer holds it
   const int fd = s.payload.fd;
   bool held = false;
-  table_.for_each_live([&](table_type::slot& o) {
-    held = held || (&o != &s && o.payload.close_after && o.payload.fd == fd);
-  });
+  table_.for_each_live(
+      [&](table_type::slot& o) { held = held || (o.payload.close_after && o.payload.fd == fd); });
   if (!held)
     ::close(fd);
 }
