@@ -9,12 +9,12 @@
 #include <thread>
 #include <vector>
 #include <vtr/sync/rings.hpp>
-#include <vtr/sync/testing/model.hpp>
+#include <vtr/testing/model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 
-namespace model = vtr::sync::testing;
+namespace model = vtr::testing::model;
 
 namespace {
 constexpr std::uint64_t max_runs = 2'000'000;

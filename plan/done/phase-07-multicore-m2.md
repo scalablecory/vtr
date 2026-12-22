@@ -271,7 +271,7 @@ Time
       `core-cache`, `topology`, `timebase` ...) stay experimental 0.1.0.
 - [x] Multicore stress tests; model checking of wakeup registration and the queues.
       Done 2026-12-09: `sync_rings_test` runs the real ring and wake-flag code under an
-      in-tree interleaving checker (now `vtr/sync/testing/model.hpp`; every schedule
+      in-tree interleaving checker (now `vtr/testing/model.hpp`; every schedule
       with up to 3 preemptions, sequentially consistent; it finds a missing full check, a
       racy mpsc claim and a lost wakeup), then threads at volume (a million values spsc,
       four producers mpsc) under TSan, which flags a relaxed publication. The

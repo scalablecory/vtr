@@ -4,10 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- The model checker is public for other components' tests, `vtr/sync/testing/model.hpp`
-  (it was in `tests/`), in namespace `vtr::sync::testing`. New: `spin_pause()` for a loop that
-  waits, so a spin lock can be under test, and threads that wait on each other are a
-  violation; `fetch_add`, `fetch_sub` and the two-order `compare_exchange_weak`.
+- The model checker moved from `tests/` to the test harness, `vtr/testing/model.hpp`, for
+  every component's tests, in namespace `vtr::testing::model`. New: `spin_pause()` for a
+  loop that waits, so a spin lock can be under test, and threads that wait on each other
+  are a violation; `fetch_add`, `fetch_sub` and the two-order `compare_exchange_weak`.
 - `wait_list::waiter_type`, so code that may not name `sync` (the `http` pipelined client,
   decision 0052) can be generic over it.
 - `mpsc_ring::try_push_with(fill)`: a producer default-initializes the value in the cell

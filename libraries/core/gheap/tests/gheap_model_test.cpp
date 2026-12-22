@@ -1,6 +1,6 @@
 // The remote protocol in every interleaving of small scenarios with up to three preemptions,
-// under sync's model checker (<vtr/sync/testing/model.hpp>): the heap, the store and the list
-// of abandoned heaps run unchanged over its atomics. The model is sequentially consistent;
+// under the model checker (<vtr/testing/model.hpp>): the heap, the store and the list of
+// abandoned heaps run unchanged over its atomics. The model is sequentially consistent;
 // the memory orders are gheap_remote_test's and gheap_system_test's, under TSan.
 #include "heap_fixture.hpp"
 
@@ -14,20 +14,20 @@
 #include <utility>
 #include <vtr/gheap/abandoned.hpp>
 #include <vtr/gheap/heap.hpp>
-#include <vtr/sync/testing/model.hpp>
+#include <vtr/testing/model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using namespace gheap_test;
-using sync::testing::scheduler;
+using vtr::testing::model::scheduler;
 
 namespace {
 
 struct model_sync {
   static constexpr bool is_concurrent = true;
   template <class T>
-  using atomic = sync::testing::atomic<T>;
-  static void relax() { sync::testing::spin_pause(); }
+  using atomic = vtr::testing::model::atomic<T>;
+  static void relax() { vtr::testing::model::spin_pause(); }
 };
 using policy = gheap::heap_policy<model_sync, gheap::hardened, gheap::small_shape>;
 
@@ -256,7 +256,7 @@ TEST_CASE("gheap model: the lock of what heaps share lets one in at a time") {
       threads.spawn([=] {
         const gheap::lock_guard hold(all->lock);
         all->met += all->inside++;
-        sync::testing::step(); // the other may run here
+        vtr::testing::model::step(); // the other may run here
         --all->inside;
       });
     return [=] { return all->met == 0; };

@@ -1,13 +1,13 @@
-// The model checker (vtr/sync/testing/model.hpp) finds what it is there to find: a lost update,
+// The model checker (vtr/testing/model.hpp) finds what it is there to find: a lost update,
 // threads that wait on each other, a store that TSO delays; and its searches end when a thread
 // waits in a loop.
 #include <cstdint>
 #include <memory>
-#include <vtr/sync/testing/model.hpp>
+#include <vtr/testing/model.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
-using namespace vtr::sync::testing;
+using namespace vtr::testing::model;
 
 namespace {
 

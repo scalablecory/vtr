@@ -31,9 +31,9 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
-#include <vtr/sync/testing/model_scheduler.hpp>
+#include <vtr/testing/model_scheduler.hpp>
 
-namespace vtr::sync::testing {
+namespace vtr::testing::model {
 
 inline void step() {
   if (current)
@@ -112,7 +112,7 @@ private:
 // The atomics policy of the rings: sequential consistency.
 struct atomics {
   template <class T>
-  using atomic = testing::atomic<T>;
+  using atomic = model::atomic<T>;
   static void fence() { const around a; }
 };
 
@@ -178,11 +178,11 @@ private:
 // The atomics policy of the rings: total store order.
 struct tso_atomics {
   template <class T>
-  using atomic = testing::tso_atomic<T>;
+  using atomic = model::tso_atomic<T>;
   static void fence() {
     const around a;
     drain_stores();
   }
 };
 
-} // namespace vtr::sync::testing
+} // namespace vtr::testing::model

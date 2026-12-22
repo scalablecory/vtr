@@ -7,15 +7,12 @@ Asynchronous synchronization for one core: `event`, `semaphore`, `mutex` (may be
 
 Across cores (decision 0029), in `vtr/sync/rings.hpp`, which only multicore compositions
 include: `spsc_ring<T, N>` and `mpsc_ring<T, N>` (bounded, `try_push` failing when full,
-batched `drain`; values moved through, a lease included; `mpsc_ring::try_push_with`
-writes a value in its cell, so a large one is not built and then copied) and `wake_flag` (the consumer
-says it is about to sleep, a producer that sees it rings the consumer's doorbell: no lost
-wakeup, one doorbell per sleep). The header states each linearization point, memory
-ordering and progress guarantee; the atomics are a policy so the model checker can run
-the real code.
-
-For tests of any such algorithm, `vtr/sync/testing/model.hpp`: the model checker, which runs
-a small scenario once for each order its threads' atomic operations can take (hosted).
+batched `drain`; values moved through, a lease included; `mpsc_ring::try_push_with` writes
+a value in its cell, so a large one is not built and then copied) and `wake_flag` (the
+consumer says it is about to sleep, a producer that sees it rings the consumer's doorbell:
+no lost wakeup, one doorbell per sleep). The header states each linearization point,
+memory ordering and progress guarantee; the atomics are a policy so the test harness's
+model checker (`vtr/testing/model.hpp`) can run the real code.
 
 Example: `examples/sync_example.cpp` (a producer and a consumer over a bounded channel).
 
@@ -25,8 +22,6 @@ Footprint gate: `sync_footprint`
 ## Files
 - `include/vtr/sync/sync.hpp`: the single-core primitives.
 - `include/vtr/sync/rings.hpp`: the cross-core rings and the wake flag.
-- `include/vtr/sync/testing/model.hpp`: the model checker's atomics, and what it covers.
-- `include/vtr/sync/testing/model_scheduler.hpp`: its search over schedules, on fibers.
 
 ## Targets and profiles
 Header-only, portable; depends only on `executor`. Freestanding-clean.

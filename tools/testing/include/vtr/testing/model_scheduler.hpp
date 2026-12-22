@@ -7,12 +7,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <ucontext.h>
 #include <utility>
 #include <vector>
-#include <vtr/core/panic.hpp>
 
 #if defined(__SANITIZE_ADDRESS__)
 #define VTR_MODEL_ASAN 1
@@ -36,7 +37,7 @@
 #include <sanitizer/tsan_interface.h>
 #endif
 
-namespace vtr::sync::testing {
+namespace vtr::testing::model {
 
 class scheduler;
 inline scheduler* current = nullptr;
@@ -121,7 +122,7 @@ public:
   // check to run after they have all finished (it returns false on a violation). Stops at the
   // first violation, which `out_violation` reports, and returns the number of runs. `body`
   // must take the same steps each time it meets the same schedule, whatever addresses the
-  // allocator gives it: a run that can be seen to differ panics.
+  // allocator gives it: a run that can be seen to differ aborts.
   template <class Body>
   std::uint64_t explore(Body&& body, std::uint64_t max_runs, bool* out_violation) {
     std::vector<std::pair<std::size_t, std::size_t>> path; // (choice, options) per step
@@ -162,7 +163,7 @@ public:
         if (step == path.size())
           path.emplace_back(0, options.size());
         else if (path[step].second != options.size())
-          vtr::panic("a model scenario took other steps when it was run again");
+          differs();
         const std::size_t pick = options[path[step].first];
         if (running && pick != last)
           ++preemptions;
@@ -197,6 +198,10 @@ public:
   void spawn(std::function<void()> work) { fns_.push_back(std::move(work)); }
 
 private:
+  [[noreturn]] static void differs() {
+    std::fputs("a model scenario took other steps when it was run again\n", stderr);
+    std::abort();
+  }
   static bool can_run(const thread_state& t) noexcept {
     return !t.finished && (!t.paused || t.resumed_change != memory_changes);
   }
@@ -279,4 +284,4 @@ private:
 #endif
 };
 
-} // namespace vtr::sync::testing
+} // namespace vtr::testing::model

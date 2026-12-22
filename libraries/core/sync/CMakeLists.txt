@@ -9,7 +9,7 @@ vtr_test(NAME sync_test SOURCES tests/sync_test.cpp DEPS sync simulation)
 # minute at load 16 (2026-12-13).
 vtr_test(NAME sync_rings_test SOURCES tests/rings_test.cpp DEPS sync TIMEOUT 60 SHARDS 3)
 if(TARGET sync_rings_test)
-  # The model checker (vtr/sync/testing/model.hpp) replays over a hundred thousand
+  # The model checker (vtr/testing/model.hpp) replays over a hundred thousand
   # schedules, each step a fiber switch: optimized in every preset, debug included (the
   # code under test is header-only and compiled here too). 7 s on linux-gcc, 15 s on
   # linux-asan.

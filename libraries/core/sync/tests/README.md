@@ -15,11 +15,11 @@ barging receiver, and queued senders failing on cancel and close.
 
 `tests/rings_test.cpp`, run as three shards (`sync_rings_test_1` to `_3`).
 
-- The real ring and wake-flag code under the model checker (`vtr/sync/testing/model.hpp`), every
-  schedule with up to 3 preemptions: spsc three values into two cells, 1450 schedules;
-  mpsc two producers racing for two cells, 29776; the wake flag with two producers and a
-  consumer going to sleep, 85150, and under TSO with one producer, 1196. Each checks
-  order, conservation and no lost wakeup.
+- The real ring and wake-flag code under the model checker (`vtr/testing/model.hpp`),
+  every schedule with up to 3 preemptions: spsc three values into two cells, 1450
+  schedules; mpsc two producers racing for two cells, 29776; the wake flag with two
+  producers and a consumer going to sleep, 85150, and under TSO with one producer, 1196.
+  Each checks order, conservation and no lost wakeup.
 - The model threads are fibers on one OS thread, so the run is CPU-bound and does not slow
   down with the machine's load: 7 s on linux-gcc and 15 s on linux-asan at load 7.
 - Real threads: a million values through an spsc ring and four producers through an mpsc

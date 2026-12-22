@@ -10,7 +10,7 @@ vtr_test(NAME gheap_hardening_test SOURCES tests/gheap_hardening_test.cpp DEPS g
 vtr_test(NAME gheap_remote_test SOURCES tests/gheap_remote_test.cpp DEPS gheap)
 vtr_test(NAME gheap_system_test SOURCES tests/gheap_system_test.cpp DEPS gheap)
 # Every interleaving of small scenarios, each step a fiber switch: optimized in every preset.
-vtr_test(NAME gheap_model_test SOURCES tests/gheap_model_test.cpp DEPS gheap sync)
+vtr_test(NAME gheap_model_test SOURCES tests/gheap_model_test.cpp DEPS gheap)
 if(TARGET gheap_model_test)
   target_compile_options(gheap_model_test PRIVATE -O2)
 endif()
