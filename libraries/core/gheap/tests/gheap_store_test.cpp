@@ -202,6 +202,29 @@ TEST_CASE("gheap store: the cache is bounded in bytes and in runs, the oldest go
   CHECK_EQ(one.store.stats().cached, 16 * (mib + 4096));
 }
 
+TEST_CASE("gheap store: asked to, a heap gives back all it can, whatever the delay and target") {
+  one_heap<timed> one;
+  std::vector<void*> blocks;
+  while (one.heap.stats().segments < 3)
+    blocks.push_back(one.heap.allocate(mib / 16));
+  for (std::size_t i = 1; i < blocks.size(); ++i)
+    one.heap.deallocate(blocks[i]);
+  one.heap.deallocate(one.heap.allocate(5 * mib));
+  one.heap.collect_all();
+  CHECK(one.store.stats().cached >= 5 * mib); // the delay has not passed
+  CHECK_EQ(one.store.stats().returned, 0u);
+  one.heap.give_back();
+  CHECK_EQ(one.store.stats().cached, 0u);
+  CHECK_EQ(one.store.stats().held, 2 * mib);
+  CHECK_EQ(one.store.stats().returned, 30 * mib / 16); // but the header's page and the one in use
+  CHECK_EQ(one.provider.decommitted, 30 * mib / 16);
+  CHECK(one.heap.inconsistency() == nullptr);
+  one.heap.deallocate(blocks[0]);
+  one.heap.give_back();
+  CHECK_EQ(one.store.stats().held, 0u);
+  CHECK_EQ(one.store.stats().returned, 0u);
+}
+
 TEST_CASE("gheap store: above the memory target free pages of a segment in use go back") {
   // Two segments a little in use: 4 MiB held, 64 KiB pages.
   const auto run = [](std::size_t target, bool take_pages) {

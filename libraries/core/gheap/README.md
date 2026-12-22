@@ -16,7 +16,8 @@ or hot, a pool or an arena is faster and bounded. It replaces neither `default_p
 - another heap's blocks go back to their page in chains, one compare-and-swap each;
 - segments of one huge page (2 MiB), filled fullest first, so that memory goes back in whole
   huge pages; 64 KiB segments on targets without paging;
-- memory goes back a bounded step at a time, on the slow path and at `collect()`: no thread;
+- memory goes back a bounded step at a time, on the slow path and at `collect()`, and all
+  that can go at `give_back()`: no thread;
 - misuse panics by default (the list is under "Ownership, cancellation, allocation");
 - on one core, no atomic instruction, no remote list and no owner check; with
   `no_hardening`, no key and no check.
@@ -38,6 +39,7 @@ void* block = heap::allocate(5000);                    // nullptr when there is 
 block = heap::reallocate(block, 9000);
 heap::deallocate(block);                               // from any thread, size optional
 heap::collect();                                       // at the thread's idle point
+heap::give_back();                                     // before a long time of little use
 ```
 
 It is an allocator of the family (`vtr/allocators/allocator.hpp`): `create<T>`, the standard
@@ -119,25 +121,30 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 - **Not safe from an interrupt handler**: one that allocates or frees on the core it
   interrupted corrupts the lists, whatever the policy. Nor, without an operating system, may
   a task that another can preempt on its CPU use it.
-- **A memory target breaks huge pages.** Above `memory_target` free pages inside segments in
-  use go back too, one base page at a time.
+- **A memory target breaks huge pages**, and so does `give_back()`. Free pages inside
+  segments in use go back too, above the target or at the call, and what is left of their
+  huge page is mapped in base pages. `give_back()` takes as long as the heap is large, and
+  does not reach the heaps other threads are using.
 
 ## Not supported
 
-- Global `operator new`, `malloc` and `free`: nothing routes to the heap yet.
+- Global `operator new`: nothing routes to the heap. `malloc` does only where a program
+  names `hal/linux/malloc-shim`.
 - A canary after each block, guard pages and randomized placement.
 - NUMA: one provider serves every heap.
-- `fork()` in a program with other threads: the child may find the store's lock taken.
+- `fork()` in a program with other threads, unless the system registers `before_fork()` and
+  `after_fork()`, as `gheap-linux` does.
 
 ## Verification
 
-- `gheap_page_test` (6 cases), `gheap_heap_test` (9), `gheap_store_test` (10): every policy
+- `gheap_page_test` (6 cases), `gheap_heap_test` (9), `gheap_store_test` (11): every policy
   and shape, on both compilers, linux-asan and linux-tsan: blocks whole and apart under
   random churn, refusals at every provider call, the cache, delay and memory target.
 - `gheap_hardening_test` (17): a panic for each check, by name, from every way to give up a
   block; no link or mark left in a block handed out; and no key drawn twice.
-- `gheap_remote_test` (5) and `gheap_system_test` (9): threads freeing each other's blocks,
+- `gheap_remote_test` (5) and `gheap_system_test` (13): threads freeing each other's blocks,
   exits, takeover, exiting threads and refusals, under linux-tsan for the memory orders.
+- `gheap_reentry_test` (1): the C library allocating in the middle of a thread's first call.
 - `gheap_model_test` (6): every interleaving with up to 3 preemptions of a push against a
   take, a page going back, abandonment and adoption against a free, and the store's lock.
 - `gheap_fuzz`, `gheap_fuzz_check_test` (2): any order of calls on three threads' heaps

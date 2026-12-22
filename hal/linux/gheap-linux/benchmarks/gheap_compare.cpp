@@ -313,7 +313,7 @@ void walk(const allocator& from) {
   const std::uint64_t walked = walks.now() - walks_before;
   report("walk", took * 1e9 / static_cast<double>(steps), "ns");
   if (walks.counts())
-    report("page walks a step", static_cast<double>(walked) / static_cast<double>(steps), "");
+    report("dTLB misses a step", static_cast<double>(walked) / static_cast<double>(steps), "");
   report("huge pages", memory_now().huge, "MiB");
   for (void** const block : order)
     from.deallocate(block);

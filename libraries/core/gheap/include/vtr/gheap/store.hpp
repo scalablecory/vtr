@@ -118,12 +118,21 @@ public:
       return map_.find(reinterpret_cast<std::uintptr_t>(base)) == segment_word;
   }
 
+  // Whether `base` starts a segment or a large block that is out.
+  [[nodiscard]] bool owns(const void* base) const noexcept
+    requires(Policy::hardening::checks)
+  {
+    return map_.find(reinterpret_cast<std::uintptr_t>(base)) != map_.absent;
+  }
+
   // Memory for something as long-lived as the program, such as a heap: whole pages that never
   // go back, not even with the store. nullptr when there is none.
   [[nodiscard]] std::byte* allocate_permanent(std::size_t bytes) noexcept;
 
   // Gives back up to `runs` cached runs whose delay has passed. Whether the cache is empty.
   bool purge(std::size_t runs) noexcept;
+  // Gives back every cached run, whatever its delay.
+  void purge_all() noexcept;
 
   // Whether the memory held is above the target, a heap's cue to return_pages.
   [[nodiscard]] bool over_target() const noexcept {
@@ -151,6 +160,10 @@ public:
     }
   }
   [[nodiscard]] const seed& keys() const noexcept { return keys_; }
+
+  // Holds what heaps share still, for system_heap::before_fork only.
+  void lock() noexcept { lock_.lock(); }
+  void unlock() noexcept { lock_.unlock(); }
 
 private:
   using lock_type = spin_lock<sync>;

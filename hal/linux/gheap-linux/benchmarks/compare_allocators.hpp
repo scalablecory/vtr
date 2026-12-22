@@ -10,7 +10,6 @@
 #include <malloc.h>
 #include <optional>
 #include <string_view>
-#include <unistd.h>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/gheap/linux.hpp>
 
@@ -40,16 +39,7 @@ constexpr allocator ours(std::string_view name) {
           .deallocate = [](void* block) noexcept { Heap::deallocate(block); },
           .deallocate_sized =
               [](void* block, std::size_t bytes) noexcept { Heap::deallocate(block, bytes, 16); },
-          .give_back =
-              []() noexcept {
-                // Free runs wait a second in the store's cache, and no call shortens that.
-                for (int turn = 0; turn < 2; ++turn) {
-                  for (int i = 0; i < 1000 && Heap::collect(SIZE_MAX); ++i) {
-                  }
-                  if (turn == 0)
-                    ::usleep(1'100'000);
-                }
-              }};
+          .give_back = []() noexcept { Heap::give_back(); }};
 }
 
 inline constexpr std::string_view names[] = {"gheap",    "gheap-unhardened", "glibc",

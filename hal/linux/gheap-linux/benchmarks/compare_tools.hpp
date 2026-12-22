@@ -179,8 +179,9 @@ inline memory_use memory_now() {
   return now;
 }
 
-// Loads whose address the TLB did not have, so that the page table was walked; counted for
-// this thread, in user mode. A machine or virtual machine may have no such counter.
+// The loads this thread made in user mode whose address no data TLB had, as the kernel's generic
+// event counts them. In a virtual machine an entry covers no more than the smaller of the
+// guest's page and the host's behind it. A machine may have no such counter.
 class tlb_counter {
 public:
   tlb_counter() noexcept {

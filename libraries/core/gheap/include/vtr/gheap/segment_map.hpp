@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <new>
 #include <span>
+#include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/provider.hpp>
 
 namespace vtr::gheap {
@@ -32,24 +33,19 @@ class segment_map {
   using atomic = typename Sync::template atomic<T>;
 
 public:
-  constexpr segment_map() noexcept = default;
+  segment_map() noexcept { use({first_, first_log2}); }
   segment_map(const segment_map&) = delete;
   segment_map& operator=(const segment_map&) = delete;
 
-  // Any thread: the word inserted with `base`, or `absent`.
+  // Any thread: the word inserted with `base`, or `absent`. Nearly every live entry is in the
+  // place its hash gives; every free asks, so that one look is inline and no more is.
   static constexpr std::uintptr_t absent = UINTPTR_MAX;
-  [[nodiscard]] std::uintptr_t find(std::uintptr_t base) const noexcept {
+  [[nodiscard]] VTR_ALLOC_FORCE_INLINE std::uintptr_t find(std::uintptr_t base) const noexcept {
     const table at = current();
-    std::size_t place = hash(base, at.log2);
-    for (std::size_t tried = 0; tried >> at.log2 == 0; ++tried) {
-      const std::uintptr_t key = at.entries[place].base.load(std::memory_order_acquire);
-      if (key == never_used) // first, as a stray pointer's base may be 0
-        break;
-      if (key == base)
-        return at.entries[place].word.load(std::memory_order_relaxed);
-      place = (place + 1) & mask(at.log2);
-    }
-    return absent;
+    const entry& first = at.entries[hash(base, at.log2)];
+    if (first.base.load(std::memory_order_acquire) == base) [[likely]]
+      return first.word.load(std::memory_order_relaxed);
+    return search(at, base);
   }
 
   // Under the store's lock, as the rest are. `base` is not in the map; `word` is not
@@ -92,13 +88,14 @@ public:
                             provider.page_size());
         tables_[i] = nullptr;
       }
-    current_.store(0, std::memory_order_relaxed);
+    use({first_, first_log2});
     live_ = 0;
   }
 
 private:
-  // Segments start on SegmentBytes, so neither is a base.
-  static constexpr std::uintptr_t never_used = 0, removed = 1;
+  // Segments start on SegmentBytes, so neither is a base; nor is a stray pointer's masked
+  // address, which may be 0.
+  static constexpr std::uintptr_t never_used = 1, removed = 2;
   struct entry {
     atomic<std::uintptr_t> base{never_used};
     atomic<std::uintptr_t> word{0}; // written before `base`, whose release publishes it
@@ -119,13 +116,28 @@ private:
     constexpr auto golden = static_cast<std::size_t>(0x9e3779b97f4a7c15u); // 2^64 / phi
     return ((base / SegmentBytes) * golden) >> (sizeof(std::size_t) * CHAR_BIT - log2);
   }
-  // current_ is the table's address with its log2 in the low bits, so one load reads both;
-  // 0 is the first table. Tables are page aligned.
+  // current_ is the table's address with its log2 in the low bits, so one load reads both.
+  // Tables are aligned to 64 at least.
   [[nodiscard]] table current() const noexcept {
     const std::uintptr_t word = current_.load(std::memory_order_acquire);
-    if (word == 0)
-      return {const_cast<entry*>(first_), first_log2};
     return {reinterpret_cast<entry*>(word & ~std::uintptr_t{63}), static_cast<unsigned>(word & 63)};
+  }
+  void use(table next) noexcept {
+    current_.store(reinterpret_cast<std::uintptr_t>(next.entries) | next.log2,
+                   std::memory_order_release);
+  }
+  // The rest of find, for an entry another was in the way of.
+  [[gnu::noinline]] static std::uintptr_t search(table at, std::uintptr_t base) noexcept {
+    std::size_t place = hash(base, at.log2);
+    for (std::size_t tried = 0; tried >> at.log2 == 0; ++tried) {
+      const std::uintptr_t key = at.entries[place].base.load(std::memory_order_acquire);
+      if (key == base)
+        return at.entries[place].word.load(std::memory_order_relaxed);
+      if (key == never_used)
+        break;
+      place = (place + 1) & mask(at.log2);
+    }
+    return absent;
   }
   template <class Provider>
   static std::size_t bytes_at(std::size_t level, const Provider& provider) noexcept {
@@ -156,14 +168,14 @@ private:
     for (std::size_t i = 0; i <= mask(old.log2); ++i)
       if (const auto base = old.entries[i].base.load(std::memory_order_relaxed); base > removed)
         place({entries, log2}, base, old.entries[i].word.load(std::memory_order_relaxed));
-    current_.store(reinterpret_cast<std::uintptr_t>(entries) | log2, std::memory_order_release);
+    use({entries, log2});
     return true;
   }
 
-  atomic<std::uintptr_t> current_{0};
-  std::size_t live_ = 0;       // entries that are neither never_used nor removed
-  entry* tables_[levels] = {}; // those from the provider, the current one last
-  entry first_[std::size_t{1} << first_log2];
+  atomic<std::uintptr_t> current_{0}; // current()'s; never 0 once constructed
+  std::size_t live_ = 0;              // entries that are neither never_used nor removed
+  entry* tables_[levels] = {};        // those from the provider, the current one last
+  alignas(64) entry first_[std::size_t{1} << first_log2];
 };
 
 } // namespace vtr::gheap

@@ -22,6 +22,7 @@ using heap = vtr::gheap::general_heap;
 void* block = heap::allocate(5000);
 heap::deallocate(block);   // on any thread, the size optional
 heap::collect();           // at a thread's idle point
+heap::give_back();         // all that can go back to the kernel, now
 ```
 
 Example: `examples/gheap_linux_example.cpp`.
@@ -42,9 +43,13 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Known hazards
 
-- **Neither heap survives `fork()` with threads.** The child may find the heap's lock held
-  by a thread it does not have, and wait for ever. Fork before the threads start, or only
-  to `exec`.
+- **A fork during the first call can leave the child without a heap.** The handlers that make
+  `fork()` safe with threads are registered in the process's first call here; a child forked
+  while another thread is in that call may wait for ever at its own. Allocate once before
+  the threads start. A `pthread_atfork` handler registered before that call must not
+  allocate from the heap, and `_Fork()` runs no handlers.
+- **A forked child keeps the other threads' free memory.** The heaps of the threads it does
+  not have stay as they were: their blocks can be freed, and nothing allocates from them.
 - **Idle threads keep memory.** Without `collect()` a thread that stops allocating keeps
   what others freed to it, and the cache what it holds; nothing runs on its own.
 - **A real-time thread can wait for ever.** The heap's lock is a spin that calls
@@ -62,11 +67,11 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Verification
 
-- `gheap_linux_test` (7 cases): `/proc/self/smaps` shows huge pages behind segments and
+- `gheap_linux_test` (8 cases): `/proc/self/smaps` shows huge pages behind segments and
   large blocks, whole while blocks come and go and gone once they are; free pages returned
-  above a memory target; the one-second delay; threads that come and go; the reserved-pool
-  heap on whatever pool there is. **Not run: a pool with pages in it**, which needs
-  `nr_hugepages` set.
+  above a memory target; the one-second delay; threads that come and go; children forked
+  while four threads allocate; the reserved-pool heap on whatever pool there is. **Not
+  run: a pool with pages in it**, which needs `nr_hugepages` set.
 - The heap itself is tested in `libraries/core/gheap`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks

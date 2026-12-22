@@ -57,6 +57,7 @@ enum class op : std::uint8_t {
   null,           // thread: null and impossible arguments
   allocate_many,  // thread, size (2), how many: natural alignment
   free_many,      // thread, block, how many from there on, in address order
+  give_back,      // thread
   count
 };
 
@@ -424,6 +425,8 @@ private:
     }
     case op::collect_all:
       return with_heap(thread(), [](node& heap) { heap.one.collect_all(); });
+    case op::give_back:
+      return with_heap(thread(), [](node& heap) { heap.one.give_back(); });
     case op::flush:
       return with_heap(thread(), [](node& heap) { heap.one.flush(); });
     case op::thread_exit:

@@ -6,8 +6,8 @@
 - Phase: 13i
 - Governs: `ARCHITECTURE.md`, `CLAUDE.md`, `plan/rules.md`, `.claude/rules/`,
   `libraries/core/allocators/`, `libraries/core/gheap/`, `hal/linux/allocators-hosted/`,
-  `hal/linux/gheap-linux/`, `libraries/io/simulation/`, `platforms/uefi-common/demo/`;
-  and, once it exists, hal/linux/malloc-shim/
+  `hal/linux/gheap-linux/`, `hal/linux/malloc-shim/`, `libraries/io/simulation/`,
+  `platforms/uefi-common/demo/`
 
 ## Context
 
@@ -114,7 +114,10 @@ Three records written after or beside that research bind the design:
   an executor calls at its idle point, purge a bounded number of pages whose delay has
   passed. There is no background thread. The heap fills its fullest segments first so
   that whole ones empty, returns whole huge pages, and breaks one only under a configured
-  memory target.
+  memory target or in `give_back()`, a program's request for all that can go back, now: the
+  cache whatever its delay, and the free pages inside segments in use. That call alone is
+  not bounded, and it reaches the caller's heap and those without a thread, not the heaps
+  other threads are using.
 - **11. The provider contract gains page sizes, a huge request and `decommit`**, as the
   concept `alloc::paging_provider`, which refines `memory_provider`:
   - `page_sizes()` says which sizes the provider can back memory with now. It is a hint
@@ -150,8 +153,8 @@ Three records written after or beside that research bind the design:
   large segments is bounded because it is a cache: past its bound memory goes back.
   Misuse panics. No operation throws but `operator new`.
 - **15. The API** is the family's `allocator` concept plus `deallocate(p)`,
-  `usable_size(p)`, `reallocate`, `collect()` and `stats()`. The standard and `pmr`
-  adapters and `create<T>` work over it unchanged.
+  `usable_size(p)`, `reallocate`, `collect()`, `give_back()` and `stats()`. The standard
+  and `pmr` adapters and `create<T>` work over it unchanged.
 - **16. A heap is abandoned and adopted whole** (refines item 9). At a thread's exit its
   heap object goes on a list, and the next thread that needs a heap takes it with its
   segments, pages and remote lists. A segment's owner therefore never changes, so the
@@ -178,7 +181,10 @@ Three records written after or beside that research bind the design:
   - A page's key is SipHash-2-4, under a 128-bit seed from the host's entropy, of its
     heap's number in the store and of how many keys that heap drew before. No pair comes
     twice in a store: a heap's address would, since a new heap often stands where the last
-    one stood. `random` has the function and its key type, and needs only `core`.
+    one stood. `random` has the function and its key type, and needs only `core`. It costs
+    about 180 instructions a page run taken, which shows only where a run holds one block or
+    a few. A key kept while its page is retired would not save it: such blocks empty whole
+    segments, whose pages are all new when they come back.
   - A free block's two words still give its own page's key, and no other's. What shows them
     is a read of a block after its free, and a new block's bytes its caller never wrote,
     where a retired page or a cached run left the words of the blocks it held: clearing
@@ -213,6 +219,13 @@ Three records written after or beside that research bind the design:
   provider has none (item 13). A sync policy may have a `relax()`, called while waiting:
   a hosted one yields the CPU, because the holder may be a thread that is not running.
   With `alloc::local` there is no lock.
+- **21. Behind `malloc`, the heap is called back and forked.** A thread's first call
+  registers its exit hook, for which glibc allocates; that inner call finds the thread
+  barred from a heap of its own and borrows one, as an exiting thread does. `fork()` runs
+  handlers (`pthread_atfork`, registered at the heap's first use) that hold the store's lock
+  and the list's, so no lock is taken in the child by a thread it does not have. The heaps
+  of those threads stay as they were: what a thread was doing to its heap when the fork
+  came is not known to be whole, so the child never adopts one.
 
 ## Consequences
 
@@ -229,8 +242,14 @@ Three records written after or beside that research bind the design:
   but not another large block of its size.
 - A page size granted hosted is what the provider asked for: the kernel may still back a
   transparent request with 4 KiB pages. Only `/proc/self/smaps` shows what it did.
-- Revisit item 3 if the producer-consumer benchmark loses to batching; the hosted choice
-  if threads far outnumber CPUs in a real user of the shim.
+- Threads that free each other's small blocks pay for item 3. tcmalloc keeps such a block
+  in the freeing thread's cache and hands it out again there; here it goes home to its page,
+  a compare-and-swap on a line that all of them write to. In `gheap_compare`'s `exchange`
+  tcmalloc is about three to four times faster from 2 to 16 threads; mimalloc, whose blocks
+  also go home, is close to this heap. What the trade buys is memory that comes back whole,
+  with nothing of others' in a thread's hand but one chain.
+- Revisit item 3 if a program of ours frees that way in a hot path; the hosted choice if
+  threads far outnumber CPUs in a real user of the shim.
 
 ## Evidence
 

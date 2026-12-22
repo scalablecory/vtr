@@ -137,6 +137,10 @@ public:
   bool collect(std::size_t segments = 2) noexcept;
   // The same for every segment, and the pages kept for the next allocation too.
   void collect_all() noexcept;
+  // All the memory that can go back goes, now, for a program that will not need it soon: what
+  // collect_all() finds, the store's cache whatever its delay, and the free pages inside
+  // segments still in use, which breaks their huge pages. As long as the heap is large.
+  void give_back() noexcept;
   // Only hands over the pending remote frees, for an owner about to stop for long.
   void flush() noexcept;
 
@@ -183,7 +187,14 @@ private:
 
   // The run an address is in, by the address alone, which any thread may ask of any block. The
   // hardened policy panics when there is none, or when it is not a block's first.
-  static slot& run_of(const Store& store, const void* block) noexcept;
+  static slot& run_of(const Store& store, const void* block) noexcept {
+    return place_of(store, block).run;
+  }
+  struct block_place {
+    slot& run;
+    std::size_t offset; // of the block from the run's first; 0 with no_hardening
+  };
+  static block_place place_of(const Store& store, const void* block) noexcept;
   // The run of a small block that its caller gives up: every way to free or reallocate one
   // starts here. `self` is the caller's heap, or no heap's id. The hardened policy panics as
   // run_of does, when the block is free, and when it is of `self`'s and was never handed out
@@ -209,8 +220,9 @@ private:
   // A run with no block out: its pages back to its segment. True when that went back too.
   bool retire(slot& run) noexcept;
   void make_available(slot& run) noexcept;
-  // One segment's runs, for collect: true when something was taken or given back.
-  bool sweep(bool keep_none) noexcept;
+  // One segment's runs, for collect: true when something was taken or given back. The free
+  // pages left go back too when `return_pages` says so, or the store's target.
+  bool sweep(bool keep_none, bool return_pages = false) noexcept;
   bool sweep_run(slot& run, bool keep_none, bool& segment_gone) noexcept;
   void return_free_pages(segment_type& one) noexcept;
 

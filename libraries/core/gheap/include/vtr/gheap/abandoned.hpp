@@ -39,6 +39,10 @@ public:
     return one;
   }
 
+  // Holds the list still, for system_heap::before_fork only.
+  void lock() noexcept { lock_.lock(); }
+  void unlock() noexcept { lock_.unlock(); }
+
 private:
   [[no_unique_address]] spin_lock<Sync> lock_;
   Node* first_ = nullptr;

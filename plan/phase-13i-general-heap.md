@@ -94,8 +94,11 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
   - [x] The heap's own numbers, from `gheap_linux_bench` on a quiet machine: 8.5 ns for 64
         bytes and their free, 18.3 for 4 KiB, 68.0 for 100 KiB.
   - [x] With `hardened`, a free with the size looks its run up once (`run_given`, 0205 item
-        17): an allocation and its free of 64 bytes take 206 instructions with the size and
-        201 without (`tools/perf/insn.py`, linux-clang), not 314 and 201.
+        17), and the look at the map is inline with one probe: an allocation and its free of
+        64 bytes take 175 instructions with the size and 172 without (`tools/perf/insn.py`,
+        linux-clang), not 314 and 201.
+  - [ ] 100 KiB takes 1,275 instructions, not 1,136, since a page's key is SipHash (0205
+        item 17): 12% more for a block that is a page run of its own.
 - [x] Remote frees (decision 3), with the bounded model checker on the protocol and
       TSan. The checker (`vtr/testing/model.hpp`) tries every interleaving of up to 3
       preemptions in `gheap_model_test`; it sees atomics only, so races on plain data are
@@ -122,6 +125,8 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
   - [x] The bounded purge, `collect()` and `collect_all()`, with a delay and a memory
         target. A provider that refuses a `decommit`, as the native one does, is not asked
         again, and its bytes are not counted as returned.
+  - [x] `give_back()`: all that can go back, now, whatever the delay and the target. It
+        reaches the caller's heap and those without a thread, not other threads' heaps.
   - [ ] No executor calls `collect()` at its idle point yet: it comes with the wiring of
         the heap into the hosts and images.
   - [ ] Under sanitizers the system pages give whole runs only, and a request over ASan's
@@ -166,8 +171,27 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         frees across up to 16 threads that contend for the same pages.
   - [ ] Its numbers, on a quiet machine:
         `hal/linux/gheap-linux/benchmarks/compare.py --rounds 3`.
+  - [ ] Frees of other threads' small blocks: tcmalloc, which keeps such a block in the
+        freeing thread's cache, is three to four times faster in `exchange` from 2 to 16
+        threads. A trade of 0205 item 3; work only if a program of ours frees that way.
+  - [ ] A free with a size the compiler does not know computes its class to compare it: some
+        32 instructions, 2.5 to 3 ns of a coroutine frame's round trip. A table of each
+        class's least size would do with two compares, for half a KiB of constants.
 - [ ] Linux `malloc` shim (`hal/linux/malloc-shim`, decision 2): fork-safe,
       initial-exec TLS; the hosted test suite and a mimalloc-bench subset run under it.
+  - [x] The shim: the C family with glibc's answers and `errno`, blocks from before it was
+        active, a thread whose first allocation comes from inside the C library
+        (`gheap_reentry_test`, `malloc_shim_test`), and `fork()` while other threads
+        allocate (`pthread_atfork` handlers in `gheap-linux`, 0205 item 21).
+  - [x] Real programs over it, each beside a run without it (`malloc_shim_programs`):
+        Python, `sort`, `xz`, `perl`, `git`, `g++`, and `coro_test`, `executor_test`,
+        `gheap_system_test`, `http_pipeline_test`, `http_test` and `json_fields_test`.
+  - [ ] The rest of the hosted test suite, and a mimalloc-bench subset, have not run under
+        it.
+  - [ ] `calloc` clears all of a large block, fresh from the kernel or not: a provider
+        would have to say which memory is known to be zero.
+  - [ ] A child forked while another thread makes the process's first call to the heap may
+        wait for ever: the handlers are registered in that call.
 - [ ] Native coalescing page-frame allocator (buddy or LLFree-style) replacing
       `page_heap`'s never-merging runs (decision 5); its own adversarial review.
 - [ ] Adversarial review of the phase.

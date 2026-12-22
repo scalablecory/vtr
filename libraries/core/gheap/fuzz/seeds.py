@@ -14,7 +14,8 @@ import sys
 
 OPS = ['allocate', 'allocate_fixed', 'free', 'free_sized', 'free_unowned', 'reallocate',
        'collect', 'collect_all', 'flush', 'thread_exit', 'adopt', 'rebuild', 'purge', 'wait',
-       'refuse', 'serve', 'settle', 'null', 'allocate_many', 'free_many']
+       'refuse', 'serve', 'settle', 'null', 'allocate_many', 'free_many',
+       'give_back']
 
 # The policy byte: 0 to 3 are concurrent hardened, concurrent, local hardened and local; plus
 # 4 for small segments and a clock.
@@ -85,6 +86,11 @@ def scenarios():
             *(call('allocate_many', 0, *size(n), 60) for n in (30000, 5000, 100000)),
             call('free_many', 0, 0, 80), call('collect', 0, 255), call('collect_all', 0),
             call('allocate_many', 0, *size(30000), 50), call('settle'))
+    yield 'given_back', ALL, 0, join(
+        *(call('allocate_many', 0, *size(n), 60) for n in (30000, 5000, 100000, 3 << 20)),
+        call('free_many', 0, 0, 130), call('free_many', 1, 0, 20), call('give_back', 0),
+        call('allocate_many', 0, *size(30000), 50), call('give_back', 1), call('give_back', 0),
+        call('allocate_many', 0, *size(5000), 50), call('settle'))
     yield 'cached', (4, 5, 6, 7), SMALL_CACHE, join(
         call('allocate_many', 0, *size(70000), 30), call('free_many', 0, 0, 30),
         call('wait', 5), call('purge', 1), call('allocate_many', 0, *size(70000), 10),

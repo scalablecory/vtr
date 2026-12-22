@@ -1,13 +1,16 @@
-// The general heap on this kernel: which pages back it, read from /proc/self/smaps, while
-// blocks come and go and once they are gone; and that the reserved-pool one works on a machine
-// with an empty pool. What a filled pool does is not shown here.
+// The general heap on this kernel: which pages back it, read from /proc/self/smaps, while blocks
+// come and go and once they are gone; that a forked child can use it; and that the reserved-pool
+// one works on a machine with an empty pool. What a filled pool does is not shown here.
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 #include <vtr/gheap/linux.hpp>
 #include <vtr/testing/testing.hpp>
@@ -180,6 +183,42 @@ TEST_CASE("gheap linux: threads that come and go share it") {
   CHECK(general_heap::stats().heaps <= 5u);
   for (void* block : left)
     general_heap::deallocate(block);
+}
+
+TEST_CASE("gheap linux: a child forked while other threads allocate has a heap that works") {
+  std::atomic<bool> stop{false};
+  std::vector<std::thread> busy;
+  for (int i = 0; i < 4; ++i)
+    busy.emplace_back([&] {
+      while (!stop.load()) {
+        general_heap::deallocate(general_heap::allocate(3 * mib)); // the store's lock
+        general_heap::collect();                                   // the list of heaps' too
+      }
+    });
+  int bad = 0;
+  for (int i = 0; i < 100 && bad == 0; ++i) {
+    void* const mine = general_heap::allocate(500);
+    const pid_t child = ::fork();
+    if (child == 0) {
+      ::alarm(20); // a lock nobody will release ends it, not the test's time limit
+      general_heap::deallocate(mine);
+      void* const large = general_heap::allocate(3 * mib);
+      void* const small = general_heap::allocate(3000);
+      const bool fine = large != nullptr && small != nullptr;
+      general_heap::deallocate(large);
+      general_heap::deallocate(small);
+      general_heap::give_back();
+      ::_exit(fine ? 0 : 1);
+    }
+    int status = 0;
+    REQUIRE(::waitpid(child, &status, 0) == child);
+    bad += status != 0;
+    general_heap::deallocate(mine);
+  }
+  stop = true;
+  for (std::thread& one : busy)
+    one.join();
+  CHECK_EQ(bad, 0);
 }
 
 TEST_CASE("gheap linux: each process draws other keys") {

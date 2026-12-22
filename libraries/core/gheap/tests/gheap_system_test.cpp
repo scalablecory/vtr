@@ -5,7 +5,10 @@
 #include "heap_fixture.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory_resource>
@@ -194,6 +197,55 @@ TEST_CASE("gheap system: collect looks after every heap without a thread in turn
   CHECK_EQ(heap::stats().store.segments, 0u);
 }
 
+TEST_CASE("gheap system: give_back asks this thread's heap and all without a thread at once") {
+  using heap = shared_heap<9>;
+  heap::give_back(); // nothing started
+  CHECK_EQ(heap::stats().store.overhead, 0u);
+  constexpr int threads = 3;
+  std::vector<void*> blocks(threads);
+  std::atomic<int> ready{0};
+  std::vector<std::thread> running;
+  for (void*& block : blocks)
+    running.emplace_back([&] {
+      block = heap::allocate(3000);
+      ++ready;
+      while (ready.load() != threads)
+        std::this_thread::yield();
+    });
+  for (std::thread& one : running)
+    one.join();
+  heap::give_back(); // this thread has no heap, and needs none for it
+  CHECK_EQ(heap::stats().heaps, 3u);
+  CHECK_EQ(heap::stats().store.returned, 3 * 30 * mib / 16);
+  void* const mine = heap::allocate(3000); // on a heap taken over
+  heap::give_back();
+  CHECK_EQ(heap::stats().store.returned, 3 * 30 * mib / 16);
+  heap::deallocate(mine);
+  for (void* block : blocks)
+    heap::deallocate(block);
+  heap::give_back(); // the frees handed over, and taken back by their heaps
+  CHECK_EQ(heap::stats().store.held, 0u);
+}
+
+TEST_CASE("gheap system: any address is known for the heap's own or not") {
+  using heap = shared_heap<10>;
+  int elsewhere = 0;
+  CHECK(!heap::owns(&elsewhere)); // before the heap has started
+  auto* const small = static_cast<std::byte*>(heap::allocate(100));
+  auto* const large = static_cast<std::byte*>(heap::allocate(3 * mib));
+  std::thread([&] {
+    CHECK(heap::owns(small));
+    CHECK(heap::owns(small + 50));
+    CHECK(heap::owns(large));
+  }).join();
+  CHECK_EQ(heap::stats().heaps, 1u); // asking makes none
+  CHECK(!heap::owns(&elsewhere));
+  CHECK(!heap::owns(nullptr));
+  heap::deallocate(large);
+  CHECK(!heap::owns(large));
+  heap::deallocate(small);
+}
+
 TEST_CASE("gheap system: with no memory for a thread's heap it gets null, and its frees count") {
   using heap = shared_heap<4>;
   void* const small = heap::allocate(100);
@@ -214,6 +266,53 @@ TEST_CASE("gheap system: with no memory for a thread's heap it gets null, and it
   for (int i = 0; i < 4; ++i)
     heap::collect();
   CHECK_EQ(heap::stats().store.segments, 0u);
+}
+
+TEST_CASE("gheap system: a thread refused a heap once has one of its own when memory is back") {
+  using heap = shared_heap<11>;
+  heap::deallocate(heap::allocate(100)); // this thread's
+  auto& provider = test_system<11>::memory();
+  std::thread([&] {
+    provider.fail_after = 0;
+    CHECK(heap::allocate(100) == nullptr);
+    provider.fail_after = SIZE_MAX;
+    void* const block = heap::allocate(100);
+    CHECK(block != nullptr);
+    std::thread([] { heap::deallocate(heap::allocate(100)); }).join();
+    CHECK_EQ(heap::stats().heaps, 3u); // that one found none left lying
+    heap::deallocate(block);
+  }).join();
+}
+
+TEST_CASE("gheap system: between before_fork and after_fork no thread gets a lock") {
+  using heap = shared_heap<12>;
+  heap::deallocate(heap::allocate(100));
+  // stats() takes the store's lock alone; collect(), on a thread with no heap, that of the
+  // list of heaps without a thread, which is empty.
+  heap::before_fork();
+  std::atomic<bool> counted{false}, collected{false};
+  std::thread counting([&] {
+    (void)heap::stats();
+    counted.store(true);
+  });
+  std::thread collecting([&] {
+    heap::collect();
+    collected.store(true);
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(30)); // they need microseconds
+  CHECK(!counted.load());
+  CHECK(!collected.load());
+  heap::after_fork();
+  for (int i = 0; i < 5000 && !(counted.load() && collected.load()); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  CHECK(counted.load());
+  CHECK(collected.load());
+  if (!counted.load() || !collected.load()) { // for ever, and so would this thread's own exit
+    std::fflush(nullptr);
+    std::_Exit(1);
+  }
+  counting.join();
+  collecting.join();
 }
 
 TEST_CASE("gheap system: misuse without a heap panics as with one") {

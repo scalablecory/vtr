@@ -32,7 +32,9 @@ namespace vtr::gheap {
 
 // What a program's heap is made of. Both functions are called once, at its first use, with
 // nothing else of this heap running: memory()'s object must live as long as the program, and
-// keys() draws from the host's entropy source. `options()`, a store_options, is optional.
+// keys() draws from the host's entropy source. Two more are optional: `options()`, a
+// store_options, and `begun<Heap>()`, called once with the system_heap made of it as soon as
+// that can be used, to register its before_fork and after_fork.
 template <class S>
 concept heap_system = alloc::paging_provider<typename S::provider> &&
                       requires { typename S::policy::sync; } && requires {
@@ -115,6 +117,56 @@ public:
 #endif
     return found;
   }
+  // heap::give_back on the thread's or CPU's heap and on every one that has no thread. What
+  // other threads' heaps could spare, only they can give.
+  static void give_back() noexcept {
+    shared* const all = shared_.load(std::memory_order_acquire);
+    if (all == nullptr)
+      return;
+    if (heap_type* const mine = held())
+      mine->give_back();
+#if __STDC_HOSTED__
+    // The list goes round in turn, and holds no more than were made.
+    for (std::size_t left = all->heaps.load(std::memory_order_relaxed); left > 0; --left) {
+      node* const one = all->abandoned.pop();
+      if (one == nullptr)
+        break;
+      one->one.give_back();
+      all->abandoned.push(*one);
+    }
+#endif
+    all->store.purge_all(); // of a thread that has no heap
+  }
+
+  // Whether `block` lies in a segment or starts a large block of this heap: any thread, any
+  // address, for a caller that also has another allocator's blocks. An address inside a large
+  // block's first segment counts too.
+  [[nodiscard]] static bool owns(const void* block) noexcept
+    requires(policy::hardening::checks)
+  {
+    const shared* const all = shared_.load(std::memory_order_acquire);
+    return all != nullptr &&
+           all->store.owns(segment<sync, typename policy::hardening, policy::shape>::of(block));
+  }
+
+#if __STDC_HOSTED__
+  // Around fork() in a program with threads, from System::begun on: the thread that forks calls
+  // before_fork(), and then after_fork() in the parent and in the child (pthread_atfork). In
+  // between no other thread holds a lock the child would wait for, and no allocation may be
+  // made. The child has the forking thread's heap and those without a thread. The other
+  // threads' stay as they were at that moment: their blocks can be freed, and nothing is
+  // allocated from them again.
+  static void before_fork() noexcept {
+    shared& all = *shared_.load(std::memory_order_acquire);
+    all.abandoned.lock();
+    all.store.lock();
+  }
+  static void after_fork() noexcept {
+    shared& all = *shared_.load(std::memory_order_acquire);
+    all.store.unlock();
+    all.abandoned.unlock();
+  }
+#endif
 
   [[nodiscard]] static system_heap_stats stats() noexcept {
     const shared* const all = shared_.load(std::memory_order_acquire);
@@ -154,6 +206,9 @@ private:
       all = ::new (static_cast<void*>(shared_memory_))
           shared(System::memory(), System::keys(), options);
       shared_.store(all, std::memory_order_release);
+      // From here on a call back into this heap finds it started.
+      if constexpr (requires { System::template begun<system_heap>(); })
+        System::template begun<system_heap>();
     }
     return all;
   }
@@ -161,20 +216,25 @@ private:
 #if __STDC_HOSTED__
   // The calling thread's heap if it has one already.
   static heap_type* held() noexcept { return mine_; }
-  // The same, made or taken over if need be. nullptr when the thread is exiting, or there is
-  // no memory for one.
+  // The same, made or taken over if need be. nullptr when the thread is exiting, there is no
+  // memory for one, or this very call is under way and has called back.
   static heap_type* current() noexcept {
     if (heap_type* const mine = mine_) [[likely]]
       return mine;
     return attach();
   }
   [[gnu::noinline]] static heap_type* attach() noexcept {
-    if (exited_)
+    if (barred_)
       return nullptr;
+    barred_ = true;
+    // The hook's first use registers its destructor, for which the C library allocates: from
+    // here, when this heap is behind malloc. That call borrows a heap and gives it back.
+    hook_.held = nullptr;
     node* const taken = take(*started());
+    barred_ = false;
     if (taken == nullptr)
       return nullptr;
-    hook_.held = taken; // its first use registers its destructor
+    hook_.held = taken;
     mine_ = &taken->one;
     return mine_;
   }
@@ -207,7 +267,7 @@ private:
     exit_hook(const exit_hook&) = delete;
     exit_hook& operator=(const exit_hook&) = delete;
     ~exit_hook() {
-      exited_ = true;
+      barred_ = true;
       mine_ = nullptr;
       if (held == nullptr)
         return;
@@ -216,7 +276,8 @@ private:
     }
   };
   static inline constinit thread_local heap_type* mine_ = nullptr;
-  static inline constinit thread_local bool exited_ = false; // hook_ is gone
+  // No heap may be attached: attach() is under way, or hook_ is gone.
+  static inline constinit thread_local bool barred_ = false;
   static inline thread_local exit_hook hook_;
 #else
   static heap_type*& slot() noexcept {

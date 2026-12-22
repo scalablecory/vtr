@@ -6,12 +6,17 @@
 // Each is one heap for the process, beside the other. A program that names neither links
 // nothing of them.
 //
-// Not for a child after fork() in a process with more than one thread: the heap's lock may
-// have been held by a thread the child does not have.
+// A child made by fork() may use either, whatever the process's other threads were doing: at its
+// first use the heap registers handlers (pthread_atfork) that hold its locks across the fork.
+// They run after those a program registers later and before those it registered earlier, so a
+// handler registered before the heap's first use must not allocate from it. Nothing covers a
+// fork while another thread is still in the process's first call here: make that call before
+// there are threads.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <pthread.h>
 #include <sched.h>
 #include <time.h>
 #include <vtr/allocators/allocator.hpp>
@@ -57,6 +62,12 @@ struct linux_heap_system {
     if (!random::make_key(kernel, drawn))
       vtr::panic("general_heap: no entropy");
     return drawn;
+  }
+  // Panics when the C library has no memory for three handlers more.
+  template <class Heap>
+  static void begun() noexcept {
+    if (::pthread_atfork(&Heap::before_fork, &Heap::after_fork, &Heap::after_fork) != 0)
+      vtr::panic("general_heap: no fork handlers");
   }
 };
 

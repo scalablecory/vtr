@@ -217,7 +217,9 @@ void* heap<Store>::reallocate(void* block, std::size_t bytes, std::size_t align)
 // ---- free
 
 template <class Store>
-auto heap<Store>::run_of(const Store& store, const void* block) noexcept -> slot& {
+VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::place_of(const Store& store,
+                                                         const void* block) noexcept
+    -> block_place {
   segment_type* const in = segment_type::of(block);
   if constexpr (hardening::checks)
     if (!store.owns_segment(in)) [[unlikely]]
@@ -231,27 +233,25 @@ auto heap<Store>::run_of(const Store& store, const void* block) noexcept -> slot
         static_cast<std::size_t>(static_cast<const std::byte*>(block) - in->page_address(first));
     if (!classes::starts_block(run.size_class, offset)) [[unlikely]]
       vtr::panic("gheap: not the start of a block");
+    return {run, offset};
   }
-  return run;
+  return {run, 0};
 }
 
 template <class Store>
 VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::run_given(const Store& store, const void* block,
                                                           heap_id<sync> self) noexcept -> slot& {
-  slot& run = run_of(store, block);
+  const auto [run, offset] = place_of(store, block);
   if constexpr (hardening::checks) {
-    segment_type* const in = segment_type::of(block);
+    const segment_type* const in = segment_type::of(block);
     // Chance alone makes a block of the caller's look free once in 2^32 on a 32-bit target;
     // that its link also leads to a block of the same segment, or nowhere, it does not.
     const void* next = nullptr;
     if (run.page.looks_free(block, next) && (next == nullptr || segment_type::of(next) == in))
         [[unlikely]]
       vtr::panic("gheap: double free");
-    if (in->owner == self) {
-      const auto offset = static_cast<const std::byte*>(block) - in->blocks_of(run);
-      if (!run.page.ever_used(static_cast<std::size_t>(offset))) [[unlikely]]
-        vtr::panic("gheap: a block never handed out");
-    }
+    if (in->owner == self && !run.page.ever_used(offset)) [[unlikely]]
+      vtr::panic("gheap: a block never handed out");
   }
   return run;
 }
@@ -367,7 +367,7 @@ bool heap<Store>::sweep_run(slot& run, bool keep_none, bool& segment_gone) noexc
 }
 
 template <class Store>
-bool heap<Store>::sweep(bool keep_none) noexcept {
+bool heap<Store>::sweep(bool keep_none, bool return_pages) noexcept {
   segment_type& one = *ring_;
   ring_ = one.ring_next;
   bool found = false, gone = false;
@@ -382,7 +382,7 @@ bool heap<Store>::sweep(bool keep_none) noexcept {
     if (gone)
       return true;
   }
-  if (store_->over_target())
+  if (return_pages || store_->over_target())
     return_free_pages(one);
   return found;
 }
@@ -416,6 +416,14 @@ void heap<Store>::collect_all() noexcept {
   flush();
   for (std::size_t left = segments_; left > 0; --left)
     sweep(true);
+}
+
+template <class Store>
+void heap<Store>::give_back() noexcept {
+  flush();
+  for (std::size_t left = segments_; left > 0; --left)
+    sweep(true, true);
+  store_->purge_all();
 }
 
 template <class Store>
