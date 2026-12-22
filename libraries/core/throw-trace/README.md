@@ -122,6 +122,11 @@ thrown, or whose hosted capture was dropped because the table was full.
   coroutine that threw it has none (the full tier, 0107 item 4, is not built).
 - A record's awaited part is written at the first boundary the exception crosses;
   hosted table exhaustion can leave the exception without a record.
+- A group child (dns's race children: no async frame header, decision 0107 item 1) is
+  not such a boundary: a throw in a task it awaits records the task and the child, but one
+  made in the child's own body records no chain at the child (its resume function is in
+  the machine frames) and gets the chain of the coroutine that rethrows it, the connect's
+  (`dns_connect_trace_test`).
 - `made_around` knows libstdc++'s nest type by its mangled name
   (`St17_Nested_exceptionI`); another standard library's nest is named as it is.
 - On Linux, a C++ runtime that binds its own throws inside the library (built with

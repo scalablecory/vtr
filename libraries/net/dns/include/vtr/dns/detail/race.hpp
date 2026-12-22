@@ -4,14 +4,16 @@
 // child ending cancels that sleep (the timer service resumes the connect from its own
 // loop, never inside the child's end). Shaped like `when_all`'s children
 // (`libraries/core/coro/include/vtr/coro/when_all.hpp`) for a number of children known only
-// at run time, but with an async frame header: a child's own body throws, so it keeps the
-// boundary that a `when_all` child, which only runs a task, does without.
+// at run time. A child has no async frame header (decision 0107 item 1): its promise holds
+// the group's address plus async_end_tag where a header's continuation would be, so a walk
+// from a task the child awaits names the child and ends there, and the exception its body
+// lets escape goes straight into the group's slot (vtr_coro_store_exception, which the
+// capture does not wrap).
 #pragma once
 
 #include <coroutine>
 #include <cstddef>
 #include <exception>
-#include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/frame.hpp>
@@ -36,8 +38,12 @@ struct race_group {
 // then wakes the group. Its frame comes from where frame.hpp says (the connector's
 // `Frames`, as a member coroutine of a frame_allocator_owner).
 struct race_child {
-  struct promise_type : async_frame, ::vtr::detail::frame_allocation {
-    race_group* group = nullptr; // set by race_start
+  struct promise_type : async_linked, ::vtr::detail::frame_allocation {
+    // The group's address plus async_end_tag; set by race_start before the child runs.
+    unsigned char* link = nullptr;
+    race_group& group() const noexcept {
+      return *reinterpret_cast<race_group*>(link - async_end_tag);
+    }
     race_child get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
     }
@@ -45,30 +51,33 @@ struct race_child {
     struct final_awaiter {
       bool await_ready() noexcept { return false; }
       void await_suspend(std::coroutine_handle<promise_type> self) noexcept {
-        race_group* g = self.promise().group;
+        race_group& g = self.promise().group();
         self.destroy();
-        --g->live;
-        g->wake.request_cancel();
+        --g.live;
+        g.wake.request_cancel();
       }
       void await_resume() noexcept {}
     };
     final_awaiter final_suspend() noexcept { return {}; }
     void return_void() noexcept {}
     // Keeps the first child's exception in the group (one exception slot at most, as
-    // when_all); a later one is released here.
+    // when_all); a later one is released at the handler's end.
     void unhandled_exception() noexcept {
-      vtr_coro_keep_exception(&failure);
-      if (!group->failure)
-        group->failure = std::exchange(failure, nullptr);
-      failure = nullptr;
+      race_group& g = group();
+      if (!g.failure)
+        vtr_coro_store_exception(&g.failure);
     }
   };
   std::coroutine_handle<promise_type> handle;
 };
+// The link is where the walk reads a header's continuation (async_frame.hpp).
+static_assert(offsetof(race_child::promise_type, link) == offsetof(async_frame, continuation));
+static_assert(alignof(race_child::promise_type) <= 2 * sizeof(void*));
+static_assert(alignof(race_group) > async_end_tag);
 
 // Starts `child` in `group`: it runs until its first suspension (or its end).
 inline void race_start(race_group& group, race_child child) noexcept {
-  child.handle.promise().group = &group;
+  child.handle.promise().link = reinterpret_cast<unsigned char*>(&group) + async_end_tag;
   ++group.live;
   child.handle.resume();
 }

@@ -6,14 +6,16 @@
 // from `async_frame`, which holds the continuation (the awaiting coroutine, or the no-op coroutine)
 // and the stored exception. A vtr task may be awaited only from such a coroutine (`task`'s awaiter
 // asserts it at compile time), so the continuation of every frame in a chain is itself an async
-// frame, but for two promises with no header, which hold another word in the header's continuation
-// place, so a program pays nothing for the chain in them. A detached starter (detached.hpp) holds
-// the frame of the task it runs: a walk that reads a continuation leading back to where it came
-// from stops there, ending the chain. A `when_all` child (when_all.hpp) holds its join's address
-// plus `async_join_tag`: a walk that reads a tagged word takes the parent from the join
-// (`async_join`) and goes on through it. GCC and Clang lay a frame out as its resume and destroy
-// function pointers, then the promise at the next multiple of its alignment. A promise aligned to
-// at most two pointers (asserted, `is_async_frame_promise`) therefore sits right after them, where
+// frame, but for three promises with no header, which hold another word in the header's
+// continuation place, so a program pays nothing for the chain in them. A detached starter
+// (detached.hpp) holds the frame of the task it runs: a walk that reads a continuation leading back
+// to where it came from stops there, ending the chain. A `when_all` child (when_all.hpp) holds its
+// join's address plus `async_join_tag`: a walk that reads a tagged word takes the parent from the
+// join (`async_join`) and goes on through it. A group child (dns's race children, `async_linked`)
+// holds its group's address plus `async_end_tag`: the chain ends at the child, which nothing
+// awaits. GCC and Clang lay a frame out as its resume and destroy function pointers, then the
+// promise at the next multiple of its alignment. A promise aligned to at most two pointers
+// (asserted, `is_async_frame_promise`) therefore sits right after them, where
 // `std::coroutine_handle<async_frame>` expects its header: a frame address and its header convert
 // both ways. The header is the promise's first non-empty base, at its offset 0 (the Itanium C++
 // ABI's layout).
@@ -24,12 +26,14 @@
 // clone suffix: `.destroy`, `.cleanup`). Elided frames keep their own header, so the
 // chain is the same with and without elision.
 //
-// The boundary: every promise's `unhandled_exception` stores the exception into its
-// header's `failure` through `vtr_coro_keep_exception(&failure)` (src/async_frame.cpp),
-// out of line and shared. A program linked with throw-trace's capture wraps it (`--wrap`),
-// and the wrap reaches the header from the member (`header_of`) and attaches the chain
-// from it to the exception's record; any other program makes the same call to the plain
-// function and pays nothing more.
+// The boundary: every promise's `unhandled_exception` stores the exception into its header's
+// `failure` through `vtr_coro_keep_exception(&failure)` (src/async_frame.cpp), out of line and
+// shared. A program linked with throw-trace's capture wraps it (`--wrap`), and the wrap reaches the
+// header from the member (`header_of`) and attaches the chain from it to the exception's record;
+// any other program makes the same call to the plain function and pays nothing more. A group
+// child's body stores what escapes it into its group's slot through `vtr_coro_store_exception`, the
+// same function under a name the capture does not wrap: such a throw has no chain at the child, and
+// gets one where the group's owner rethrows it (decision 0107 item 1).
 #pragma once
 
 #include <coroutine>
@@ -64,11 +68,24 @@ inline constexpr std::uintptr_t async_join_tag = 1;
 static_assert(sizeof(std::coroutine_handle<>) == sizeof(std::uintptr_t),
               "the walk reads a continuation as the one word a frame address is");
 
-// Whether promise type `P` can sit in a chain: an async frame, aligned to at most two
-// pointers (so its frame puts it where the header's handle expects it).
+// Added to a group's address in the link a group child's promise holds where a header's
+// continuation would be (dns's race children, which their starter never awaits): a set
+// second bit tells the walk that the chain ends at the child. A group is aligned to more
+// than this tag, as a frame address is.
+inline constexpr std::uintptr_t async_end_tag = 2;
+
+// The first base of a promise with no header whose first word is a link the walk reads
+// (a group child's, tagged async_end_tag): it may await a vtr task as an async frame does.
+// Empty, so it adds nothing to the promise.
+struct async_linked {};
+
+// Whether promise type `P` can sit in a chain: an async frame (or a promise whose first
+// word is a tagged link, async_linked), aligned to at most two pointers (so its frame puts
+// it where the header's handle expects it).
 template <class P>
 inline constexpr bool is_async_frame_promise =
-    std::is_base_of_v<async_frame, P> && alignof(P) <= 2 * sizeof(void*);
+    (std::is_base_of_v<async_frame, P> || std::is_base_of_v<async_linked, P>) &&
+    alignof(P) <= 2 * sizeof(void*);
 
 // The header whose `failure` member is `*slot` (what vtr_coro_keep_exception is given).
 inline async_frame* header_of(std::exception_ptr* slot) noexcept {
@@ -92,9 +109,9 @@ inline std::uintptr_t frame_function(const void* address) noexcept {
 
 // Calls `visit(frame_function)` for `from` and each coroutine awaiting it, outward (from a
 // `when_all` child to the join's parent), until the no-op coroutine, a null continuation, a
-// continuation leading back to the frame the walk came from (a detached starter's: detached.hpp) or
-// `limit` frames; returns how many it visited, and sets `out_more` when the chain went on past
-// `limit`.
+// continuation leading back to the frame the walk came from (a detached starter's: detached.hpp), a
+// link tagged async_end_tag (a group child's) or `limit` frames; returns how many it visited, and
+// sets `out_more` when the chain went on past `limit`.
 template <class Visit>
 std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
                           bool& out_more) noexcept {
@@ -112,12 +129,15 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
     visit(frame_function(here));
     ++count;
     // The continuation's word, read as a word: a join child's promise holds a tagged link
-    // to its join there instead (async_join_tag).
+    // to its join there instead (async_join_tag), a group child's one to its group, which
+    // ends the chain (async_end_tag).
     std::uintptr_t link = 0;
     std::memcpy(&link, static_cast<const void*>(at), sizeof link);
     if ((link & async_join_tag) != 0) {
       const auto* const join = reinterpret_cast<const async_join*>(link - async_join_tag);
       link = reinterpret_cast<std::uintptr_t>(join->parent.address());
+    } else if ((link & async_end_tag) != 0) {
+      break;
     }
     void* const next = reinterpret_cast<void*>(link);
     if (next == nullptr || next == end || next == came_from)
@@ -135,3 +155,8 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
 // in coro's library, so throw-trace's capture can wrap it and reach the header from the
 // member (header_of): a program without the capture makes the same one-argument call.
 extern "C" void vtr_coro_keep_exception(std::exception_ptr* slot) noexcept;
+
+// Stores the exception being handled into `*slot`, a slot outside any header (a group's),
+// which the capture does not wrap: the same function as vtr_coro_keep_exception under a
+// second name (src/async_frame.cpp), so a program pays nothing for it.
+extern "C" void vtr_coro_store_exception(std::exception_ptr* slot) noexcept;

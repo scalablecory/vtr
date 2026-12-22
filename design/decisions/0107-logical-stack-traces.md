@@ -1,15 +1,15 @@
 # 0107: Logical stack traces: async frames, a trace for every throw, causes
 
-- Status: accepted (the owner, 2026-12-14: hello_web embeds its table; no compiler
-  patches or proposals; the rest decided by Claude under the owner's delegation); item
-  1's detached starter and `when_all` child without a header, and item 2's tagged join
-  link, are auto-accepted (2026-12-21)
+- Status: accepted (the owner, 2026-12-14: hello_web embeds its table; no compiler patches
+  or proposals; the rest decided by Claude under the owner's delegation); item 1's
+  detached starter, `when_all` child and group child without a header, and item 2's tagged
+  join and end links, are auto-accepted (2026-12-21)
 - Date: 2026-12-14
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`,
   `libraries/core/cxxabi/`, `libraries/io/executor/`, `libraries/net/web/`,
-  `libraries/net/http2/`, `tools/`, `hal/linux/throw-trace-linux/`, `cmake/`,
-  `CMakeLists.txt`, `examples/hello-web/`, `tests/hello-minimal/`,
+  `libraries/net/http2/`, `libraries/net/dns/`, `tools/`, `hal/linux/throw-trace-linux/`,
+  `cmake/`, `CMakeLists.txt`, `examples/hello-web/`, `tests/hello-minimal/`,
   `tests/freestanding/throw_causes.cpp`, `tests/freestanding/throw_lifetime.cpp`,
   `tests/freestanding/coro_exceptions.cpp`,
   `tests/freestanding/exception_capacity_refused.cpp`,
@@ -94,7 +94,16 @@ per-frame record must survive elision. The research is
   destroy): its promise's only member, in the continuation's place, is the address of the
   `when_all`'s shared state with its low bit set, the state's first members are the
   children left and the parent, and the child moves its task's exception into the state
-  without a rethrow, so it calls no boundary. A promise's
+  without a rethrow, so it calls no boundary. A group child (dns's race children, which
+  their connect starts and never awaits) has none either (auto-accepted amendment,
+  2026-12-21: the header cost every program two words per child frame and a
+  store-then-move at its boundary): its promise's only member, in the continuation's
+  place, is its group's address with its second bit set (`async_end_tag`), where the walk
+  ends, and what its own body lets escape is stored into the group's slot through
+  `vtr_coro_store_exception`, the plain boundary's code under a name the capture does not
+  wrap. So a throw in a task the child awaits records the task and the child, as before; a
+  throw made in the child's body records no chain at the child (its resume function is in
+  the machine trace), and the connect's rethrow gives it the connect's chain. A promise's
   alignment is at most 16 (asserted), so on GCC and Clang the header sits 16 bytes into
   the frame, after the resume and destroy pointers, and a frame address and its header
   convert both ways with no table. A vtr task may be awaited only from a coroutine whose
@@ -102,7 +111,8 @@ per-frame record must survive elision. The research is
 - **2. The link is the continuation**: the walk from a frame follows its continuation
   until the no-op coroutine, null, or a link back to the frame it came from (a starter's);
   a link with its low bit set (a `when_all` child's; a frame address is pointer-aligned)
-  names a join's state, and the walk goes on from the parent the state holds.
+  names a join's state, and the walk goes on from the parent the state holds; a link with
+  its second bit set (a group child's) ends the walk.
   A frame is named by its destroy pointer (the second word; the resume word is null once
   GCC enters `unhandled_exception`, and Clang's elided frames carry their `.cleanup`
   there): symbolized to the coroutine's function. Elided frames keep their own header, so

@@ -622,5 +622,8 @@
   "from": "  if (stop.requested()) {\n    r.out.status = connect_status::canceled;",
   "to": "  if (false) {\n    r.out.status = connect_status::canceled;",
   "test": "dns_connect_dual_test", "filter": "stop mid-race",
-  "why": "the caller's stop is canceled, not connect_failed"}
+  "why": "the caller's stop is canceled, not connect_failed"},
+ {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    } else if ((link & async_end_tag) != 0) {", "to": "    } else if ((link & async_end_tag) != 0 && false) {", "test": "dns_connect_trace_test", "filter": "ends there", "why": "a group child's end link stops the walk: the record ends at the attempt, not the group read as a frame"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "        vtr_coro_store_exception(&g.failure);", "to": "        vtr_coro_keep_exception(&g.failure);", "test": "dns_connect_trace_test", "filter": "own body", "why": "the group's store is not a wrapped boundary: wrapped, it would give the record a chain walked from the group's slot, and the connect's rethrow would not"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "    unsigned char* link = nullptr;", "to": "    unsigned char* link = nullptr;\n    void* failure_slot = nullptr;", "test": "dns_frames", "why": "a word back in each child's frame (the header's failure slot) is over the children's budgets"}
 ]

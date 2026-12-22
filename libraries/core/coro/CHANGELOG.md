@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A group child (dns's race children) can do without the async frame header (decision
+  0107 items 1 and 2): `async_linked`, an empty first base that lets a promise await a
+  vtr task, `async_end_tag`, a link that ends the walk, and `vtr_coro_store_exception`,
+  the boundary's code under a second name that throw-trace's capture does not wrap.
 - A `when_all` child no longer carries the async frame header (decision 0107 items 1 and
   2): its promise holds only the link to the `when_all`'s state, the state's address plus
   `async_join_tag`, where the header's continuation would be, and the walk takes the
