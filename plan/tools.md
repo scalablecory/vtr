@@ -1916,15 +1916,18 @@ spaces). Ticked items stay as the record.
             changes only.
       - [ ] Globs in `check.py test` names (`m1_sim*`).
 - [ ] From the 12g host HTTPS handshake self-review (2026-12-21):
-      - [ ] `tools/kernel_vm.py --kernel VMLINUZ [--cpus N] -- CMD` (and `--ci-kernel`):
-            boot an installed kernel under QEMU/KVM with the host root read-only over
-            9p plus a tmpfs overlay, and run host-built tests as uid 1000 (the worker's
-            scripts were scratch only). The L2 batch (2026-12-22) needed it again. What
-            it takes: a static `init.c`; the 9p, 9pnet, 9pnet_virtio, netfs and overlay
-            modules copied from `/lib/modules/<ver>`, decompressed, into the initramfs;
-            the QEMU/KVM line with the host `/` read-only; `setpriv` to uid 1000; the
-            guest command's exit status passed back (the scratch VM always exits 0); a
-            unit test of the initramfs assembly.
+      - [x] `tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] -- CMD` boots
+            an installed kernel under QEMU/KVM (about a second) with the host root
+            read-only over 9p under a tmpfs overlay and runs CMD as the calling user
+            (`setpriv`; `--root` stays root): `tools/kernel_vm/init.c`, compiled static
+            into a cache directory that keeps only the current build; the 9p and overlay
+            modules and their dependencies from `/lib/modules/<release>`'s `modules.dep`,
+            loaded compressed when the kernel decompresses modules itself
+            (`CONFIG_MODULE_DECOMPRESS`), else `.gz` and `.xz` decompressed first and
+            `.zst` refused; CMD's exit status passed back through a second serial port
+            (124 on `--timeout`, 125 when none came). Tests:
+            `tools/tests/test_kernel_vm.py` (the initramfs unpacked again, no QEMU);
+            mutations: `tools/tests/kernel_vm_mutations.json`.
       - [ ] From the L2 self-review: `footprint.py diff --base` caches its base build
             per revision and preset (six runs rebuilt one base); `mutate.py
             --append-to` takes several mutations sharing one baseline (nine baselines

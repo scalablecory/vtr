@@ -49,11 +49,11 @@ It prints one line per step and keeps artifacts in `build/lab/<time>/`:
 ## 3. Traps already paid for
 - A failure only CI sees: compare the runner's kernel (`uname -r` in its log) with this
   machine's before writing probes. io_uring timing differs by kernel (6.14 resolves a
-  linked operation's descriptor late, 7.0 early). Reproduce on the runner's kernel: an
-  installed `/boot/vmlinuz-*` boots under QEMU/KVM with the host root read-only over 9p
-  (load 9p, 9pnet_virtio, netfs and overlay from that kernel's modules; a tmpfs overlay,
-  not over `/tmp` or `/run`); run the tests as uid 1000 (`setpriv`), since root over 9p
-  gets EACCES.
+  linked operation's descriptor late, 7.0 early). Reproduce on the runner's kernel with
+  `tools/kernel_vm.py --ci-kernel -- build/linux-clang/vtr/uring/uring_descriptor_test`
+  (`--kernel /boot/vmlinuz-<release>` for another): it boots in about a second with the
+  host root read-only under a tmpfs overlay and runs the command as you, since root over
+  9p gets EACCES; its exit status is the command's.
 - `dig @224.0.0.251 -p 5353 name.local` never works: dig connects its socket to the group,
   so the kernel drops the responder's unicast reply. Use `netns.mdns_query` (unconnected
   socket, as the lab and `m1_test.py` do) or `dig -p 5353 @<responder address>`.

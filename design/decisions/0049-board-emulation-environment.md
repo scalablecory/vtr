@@ -4,7 +4,7 @@
 - Date: 2026-12-11
 - Phase: 13b
 - Governs: `.github/workflows/scheduled.yml`, `platforms/aarch64-kernel/`,
-  `tools/ci/setup-github.sh`, `tools/image-builder/dts2dtb.py`,
+  `tools/ci/setup-github.sh`, `tools/image-builder/dts2dtb.py`, `tools/kernel_vm.py`,
   `tools/qemu/build-qemu.sh`, `tools/test-runner/`, `tools/test-runner/qemu_run.py`,
   `tools/tests/test_qemu_binary.py`
 
