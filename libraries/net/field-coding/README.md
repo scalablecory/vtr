@@ -94,5 +94,12 @@ returned length.
 
 ## Benchmarks
 
-First numbers, from `field_coding_bench` (see the CHANGELOG for the machine): pending
-the measurement window.
+First numbers, from `field_coding_bench` (`tools/bench/collect.py --runs 5`, the fastest
+median of 5 runs): Intel Core i7-4810MQ at 2.80 GHz, 8 hardware threads, Clang 20.1.2,
+optimized, not pinned, under the machine lock with the 1-minute load average 0.01 to 0.35.
+
+| Benchmark | ns/op |
+|---|---|
+| Huffman decode a 72-octet user agent | 391.2 |
+| Huffman encode a 52-octet cookie | 110.6 |
+| decode a 3-octet and a 9-octet integer | 6.6 |

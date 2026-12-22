@@ -122,6 +122,7 @@ TEST_CASE("qpack decoder: prefixes, indices and literals that cannot be decoded 
   REQUIRE(d.instructions("00"));        // a second entry (a Duplicate)
   CHECK(refused(d.section("0300 81"))); // a count above the largest reference (2.2.1)
   CHECK(refused(d.section("0281 10"))); // Delta Base 1 with S=1 makes the Base negative
+  CHECK(refused(d.section("0281 11"))); // the same, where post-base 1 would wrap to entry 0
   // Literal names (001NH, a 3-bit length), with and without the N bit.
   s = d.section("0000 2261 6201 63 3261 6201 64");
   REQUIRE(s.has_value());
@@ -129,6 +130,30 @@ TEST_CASE("qpack decoder: prefixes, indices and literals that cannot be decoded 
   CHECK_EQ(d.line(0), std::string("ab: c"));
   CHECK_EQ(d.line(1), std::string("ab: d"));
   CHECK(refused(d.section("0000 2761 62"))); // a 3-bit length of 7 needs a continuation
+}
+
+TEST_CASE("qpack decoder: past the full range, or naming an evicted entry, is refused") {
+  decoding d(64); // MaxEntries 2: the full range is 4, and the table holds one a: b
+  REQUIRE(d.instructions("3f21 416101 62 416101 62 416101 62")); // three inserts; 0, 1 evicted
+  CHECK_EQ(d.dec.insert_count(), 3u);
+  // Encoded 5, one past the full range, would reconstruct to 4: blocked, were it accepted.
+  CHECK(refused(d.section("0500")));
+  auto s = d.section("0400 80"); // Required Insert Count 3, Base 3: relative 0 is entry 2
+  REQUIRE(s.has_value());
+  CHECK_EQ(d.line(0), std::string("a: b"));
+  CHECK(refused(d.section("0400 80 82"))); // relative 2 is entry 0, evicted
+}
+
+TEST_CASE("qpack table: an entry inserted lowercased holds its name in lowercase") {
+  std::vector<char> bytes(128);
+  std::vector<qp::dynamic_table::slot> slots(4);
+  qp::dynamic_table t(bytes, slots);
+  REQUIRE(t.set_capacity(128));
+  REQUIRE(t.insert("X-Mixed", "Value", true));
+  REQUIRE(t.insert("X-Kept", "Value"));
+  CHECK_EQ(std::string(t.get(0).name), std::string("x-mixed"));
+  CHECK_EQ(std::string(t.get(0).value), std::string("Value"));
+  CHECK_EQ(std::string(t.get(1).name), std::string("X-Kept"));
 }
 
 TEST_CASE("qpack decoder: encoder instructions it cannot apply are encoder stream errors") {

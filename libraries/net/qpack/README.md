@@ -101,8 +101,9 @@ instruction bound and that an encoder and its mirror decoder agree on every sect
 
 ## Verification
 
-- `qpack_test` (13 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
-  byte; every prefix, index and literal error; encoder- and decoder-stream errors; partial
+- `qpack_test` (15 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
+  byte; every prefix, index and literal error, evicted entries; the table's lowercasing;
+  encoder- and decoder-stream errors; partial
   instructions; blocked sections; lines past the output; the encoder's policy (never
   indexed, the insert share, the blocked-stream limit, pinned entries, full records); the
   fuzz oracle.
@@ -115,4 +116,15 @@ instruction bound and that an encoder and its mirror decoder agree on every sect
 
 ## Benchmarks
 
-First numbers, from `qpack_bench`: pending the measurement window.
+First numbers, from `qpack_bench` (`tools/bench/collect.py --runs 5`, the fastest median of
+5 runs): Intel Core i7-4810MQ at 2.80 GHz, 8 hardware threads, Clang 20.1.2, optimized,
+not pinned, under the machine lock with the 1-minute load average 0.01 to 0.35.
+
+| Benchmark | ns/op |
+|---|---|
+| decode a 10-field browser request, static table and literals | 1225.8 |
+| decode the same request once its fields are in the dynamic table | 111.1 |
+| encode a 6-field response with a 4 KiB dynamic table | 437.3 |
+
+With the fields in the dynamic table the section is ten one-octet references, and nothing
+is Huffman-decoded.
