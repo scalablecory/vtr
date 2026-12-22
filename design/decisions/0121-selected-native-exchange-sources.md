@@ -1,6 +1,7 @@
 # 0121: Selected native exchange sources
 
-- Status: auto-accepted (decided by Codex under the active M5 delegation)
+- Status: auto-accepted (decided by Codex under the active M5 delegation); its waits
+  and capacity recovery superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
 - Governs: `hal/linux/uring/`, `libraries/io/simulation/`,

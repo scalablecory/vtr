@@ -140,10 +140,11 @@ record needs only its file; the record holds the full status.
 | [0117](0117-server-sent-events.md) | Server-sent events in web: a streamed route, its framing, and its cancellation | auto-accepted |
 | [0118](0118-vtune-profiling.md) | VTune as an optional host development profiler | auto-accepted |
 | [0119](0119-m5-io-contract-verdict.md) | M5 I/O contract verdict and remaining adoption | auto-accepted |
-| [0120](0120-selected-source-release-waits.md) | Selected source release waits | auto-accepted |
+| [0120](0120-selected-source-release-waits.md) | Selected source release waits | superseded by 0124 |
 | [0121](0121-selected-native-exchange-sources.md) | Selected native exchange sources | auto-accepted |
-| [0122](0122-http-buffer-sources.md) | The HTTP server waits for its buffers | auto-accepted |
-| [0123](0123-host-buffer-waits.md) | An application asks its host to wait for HTTP buffers | auto-accepted |
+| [0122](0122-http-buffer-sources.md) | The HTTP server waits for its buffers | superseded by 0124 |
+| [0123](0123-host-buffer-waits.md) | An application asks its host to wait for HTTP buffers | superseded by 0124 |
+| [0124](0124-resources-grow-exhaustion-fails.md) | Resources grow; exhaustion fails at once | accepted |
 
 Proposed, waiting on the owner (1): [0082](0082-connectable-streaming-filters.md).
 <!-- end generated -->
