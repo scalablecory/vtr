@@ -10,8 +10,6 @@ namespace vtr::sim::detail {
 using vtr::time::duration;
 using vtr::time::instant;
 
-// Ownership and ordered delivery are mirrored in detail/selected_exchange_impl.hpp:
-// change both; joint stream contract tests cover both selected and ordinary ends.
 // One end's state, owned by the backend (io_backend::make), so the events scheduled for it
 // outlive the exchange_stream handle.
 struct exchange_end {

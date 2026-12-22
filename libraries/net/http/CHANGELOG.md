@@ -8,25 +8,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `failure_response` too (decision 0105 item 1), written into a response buffer and sent
   with a Content-Length; the bare 500 stays when no response buffer is free or the answer
   forwards a body. A throw after the head still resets the stream.
-- Added: a server that waits for its buffers instead of refusing (decision 0122):
-  `serve_sources`, `serve_connection_sources`, `source_listener` and `source_stream`
-  (`vtr/http/source_stream.hpp`) over the capability `http_sources`
-  (`vtr/http/sources.hpp`). A wait shares `idle_timeout` with the first byte, or
-  `write_timeout` with the response or the streaming write it is for. A source's
-  `out_of_space` or `io_failure` is a refusal. A server without sources is unchanged: the
-  same code, coroutine frames and connection size. New known hazards (README):
-  - A connection waiting for its request buffer does not read.
-  - A buffered handler is not interrupted.
-  - A pulled body is read inside the response's time.
-  - A handler's own leases can starve its write.
+- Removed: the server that waited for its buffers (decision 0122, superseded by 0124):
+  `vtr/http/sources.hpp` (`http_sources`, `http_storage_source`, `source_state`),
+  `vtr/http/source_stream.hpp` (`serve_sources`, `serve_connection_sources`,
+  `source_listener`, `source_stream`), `detail/server_sources.hpp`, their tests
+  (`http_sources_test`, `http_sources_transport_test`, `http_sources_refused_*`,
+  `http_frames_sources`) and the freestanding probe. An empty pool is refused at once
+  with a 503, as it always was without sources; the four hazards the waits brought go
+  with them. `examples/hello_exchange.cpp` is the plain server on
+  `uring::tcp_exchange_stream` again (`examples/exchange_listener.hpp`).
 - Changed: `server_config` and `server_stats` are in `vtr/http/server_config.hpp`, which
   `server.hpp` includes.
 - Changed: `request`, `response`, `body_stream`, `retained`, `retention_budget` and the
   handler concepts are in `vtr/http/handler.hpp`, which `server.hpp` includes; nothing
   else about them changed.
-- Changed: `examples/hello_exchange.cpp` waits for its buffers, over a selected receive
-  ring (`examples/source_exchange_listener.hpp`).
-
 - Fixed: a pipelined response held for the next request (decision 0052) was dropped when
   that request ended with nothing of its own sent: a mixed handler's streamed response
   that called `abort()`, or found no response buffer, before its head; a head the arena's

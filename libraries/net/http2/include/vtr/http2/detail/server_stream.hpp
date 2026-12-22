@@ -338,8 +338,16 @@ bool server_connection<Stream, Timers, Handler, Storage>::store_data(
       if (q.count == q.seg.size())
         break;
       vtr::lease fresh = conn_pool_->try_acquire();
-      if (fresh.empty())
-        break;
+      if (fresh.empty()) {
+        // Out of memory: the body fails at once (503 when no head has gone out, else the
+        // stream is reset), never parked to wait for a buffer (decision 0124).
+        ++stats_->refused_no_buffer;
+        c_->consume_stream(id, data.size());
+        fail_body(*entry, io::error::no_buffer_space, 503);
+        if (end)
+          entry->request_done = true;
+        return true;
+      }
       q.seg[q.count++] = std::move(fresh);
       note_buffers();
       continue;
@@ -395,7 +403,6 @@ server_connection<Stream, Timers, Handler, Storage>::wait_parked(io::cancel_toke
     abandon(id, error_code::cancel);
     co_return;
   }
-  ++stats_->buffer_waits;
   io::linked_cancel_source src(stop);
   wake_.reading = &src.source(); // a reader's take (wake) ends the wait
   co_await io::pause_until(*t_, std::min(t_->now() + cfg_->accept_backoff, give_up), src.token());

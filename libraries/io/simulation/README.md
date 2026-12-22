@@ -28,9 +28,6 @@ the same op-table ownership machinery as the io_uring backend.
   the end's own buffers, writes are sent from the writer's lent bytes, each end's receive
   queue bounded (`exchange_config`).
 - `src/exchange_stream.cpp`: the exchange ends' state, delivery, cancel and close.
-- `include/vtr/sim/selected_exchange.hpp`, `detail/selected_exchange_impl.hpp`:
-  `selected_exchange_stream<Source>` and `make_selected_exchange_pair`, preserving
-  typed receive sources and queued release/recovery without source retry timers.
 - `include/vtr/sim/devices.hpp`: datagram networks and sockets (`datagram_socket`,
   `legacy::datagram_socket`), Ethernet segments and packet ports; includes the two above.
 - `src/devices.cpp`: the simulated devices' operations, delivery and faults.
@@ -61,19 +58,6 @@ Untrusted input: none
 Footprint gate: `simulation_footprint`
 
 ## Ownership and lifetime
-
-The selected exchange path (decision 0121) keeps typed receive sources in backend-owned
-ends. Source, signal and queue outlive those ends and their delivered leases on one
-owner core. Each end uses one owned default-pool observer frame; close removes a
-suspended observer, and an active observer returns before registering again. Link
-delivery latency remains; exhausted sources wait for publication rather than retrying
-on a timer. Caller-kept borrowed WRITE bytes remain immutable through terminal completion.
-Delivery allocation failure ends pending output with `io_failure`, aborts followers and
-preserves already accepted peer data before reset. Close/cancel terminal-event allocation
-failure takes an explicit panic, because those noexcept calls cannot resume another
-coroutine inline or allocate a replacement event. Selected endpoint registration uses
-`io_backend::make_selected` to delete a new object if owner-vector registration throws.
-Ordinary `make` has no transactional registration guarantee on owner-vector failure.
 
 The world owns its event queue (`std::function` callbacks on the heap); devices own their
 queued frames and messages. Operations go through the same op table design as the real
@@ -148,16 +132,6 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
 
 ## Verification
 
-- `tests/simulation_selected_exchange_test.cpp` (7 cases): actual selected fixed/paged
-  exhaustion with no recurring events/acquisitions; shared cancel/close/drop/reuse and
-  multiple-waiter lifecycle; explicit zero-live allocator recovery; canceled-read
-  admission until its event and cancel/close terminal precedence; an independent frame
-  free counter proves close from a resumed read retains its active source observer.
-- `tests/simulation_selected_allocation_test.cpp` (4 cases): isolated real allocation
-  refusals during guarded ownership registration, resumed source delivery and initial
-  write-event admission, with success controls; explicit cancel scheduler panic with
-  unrelated termination/destructor paths excluded from the oracle.
-
 - `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with
   chunked deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints),
   packet, clock, memory-provider and entropy contracts, every fixture converted (the
@@ -170,7 +144,7 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on
   what ran earlier in the process.
-- `tests/simulation_exchange_test.cpp` (`simulation_exchange_test`, 21 cases): async-io's
+- `tests/simulation_exchange_test.cpp` (`simulation_exchange_test`, 20 cases): async-io's
   `stream` contract suite and its panic cases on `exchange_stream`, also with writes cut
   at random under a queue of 3; the suite on `stream` through `byte_stream_as_stream`, and
   the byte-stream suite on `exchange_stream` through `stream_as_byte_stream`; the queue

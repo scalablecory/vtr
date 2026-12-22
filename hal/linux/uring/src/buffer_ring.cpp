@@ -165,41 +165,4 @@ bool buffer_ring::wait_for_buffer(buffer_waiter& waiter, std::uint64_t seen) noe
   return true;
 }
 
-void buffer_ring::configure_selected_spare(std::uint32_t spare) noexcept {
-  VTR_ASSERT(spare <= cfg_.entries);
-  cfg_.spare = spare;
-}
-
-void buffer_ring::recover_source() noexcept {
-  while (stats_.ready < cfg_.spare) {
-    if (!grow())
-      break;
-  }
-  // Callbacks may re-register themselves when native slots remain exhausted.
-  // Each waiter present at entry is observed at most once per publication.
-  const auto waiting = waiters_.size();
-  for (std::size_t index = 0; index < waiting; ++index) {
-    auto* waiter = waiters_.pop_front();
-    if (waiter == nullptr)
-      break;
-    if (stats_.ready == 0)
-      (void)grow();
-    waiter->retry(waiter);
-  }
-}
-
-bool buffer_ring::recover_capacity(bool (*retry)(buffer_ring&, buffer_waiter*) noexcept) noexcept {
-  bool progress = false;
-  auto remaining = waiters_.size();
-  while (remaining-- != 0) {
-    if (ring_->table().in_use() == ring_->table().capacity() || !ring_->reserve_sqes(1))
-      break;
-    auto* waiter = waiters_.pop_front();
-    if (waiter == nullptr)
-      break;
-    progress |= retry(*this, waiter);
-  }
-  return progress;
-}
-
 } // namespace vtr::uring

@@ -102,19 +102,6 @@ public:
   // slab, for tests and assertions.
   [[nodiscard]] bool owns(const std::byte* address) const noexcept;
 
-protected:
-  // For selected derived providers: leases call `release_buffer`, which must restore
-  // slab ownership with release() before publishing availability. No default hook.
-  constexpr paged_buffer_pool(std::uint32_t buffer_size, A source,
-                              release_fn release_buffer) noexcept
-      : buffer_pool(buffer_size, &grow, release_buffer), source_(source),
-        per_slab_(slab_count(buffer_size)) {}
-  // For selected derived providers; capture the owner before release can free the slab.
-  static paged_buffer_pool& release_owner(void* ctx) noexcept {
-    return *static_cast<slab*>(ctx)->pool;
-  }
-  static void release(void* ctx, std::byte* storage) noexcept;
-
 private:
   // A slab's header, a record from default_pool (this header's comment); its state bytes
   // follow it in the record.
@@ -134,6 +121,7 @@ private:
   // A slab's run from A: its buffers, nothing else.
   [[nodiscard]] std::size_t run_bytes() const noexcept { return std::size_t{stride_} * per_slab_; }
   static bool grow(buffer_pool& base) noexcept;
+  static void release(void* ctx, std::byte* storage) noexcept;
   static void put(slab* home, std::byte* storage, std::uint8_t* state) noexcept;
   slab* take_slab() noexcept;
   // Out of line: release and the destructor both call it. Unlinks a slab on a list.

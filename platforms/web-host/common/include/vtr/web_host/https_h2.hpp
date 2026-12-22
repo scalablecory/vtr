@@ -4,15 +4,15 @@
 // server (RFC 9113 3.2), the same handler as HTTP/1.1's, so one route table answers both.
 // Included by <vtr/web/h2.hpp> only: an application without web::h2 links no HTTP/2.
 //
-// Memory: an HTTP/2 connection takes its buffers from the host's connection pool, as an
-// HTTP/1.1 connection does: its input (a frame longer than the buffer is taken in pieces),
-// its output while it has something to send, and a body per request being received
-// (http2's server.hpp, "Memory"); its responses from the host's response pool. What bounds
-// them is the protocol's limits, not a pool of HTTP/2's own: the connection budget (at
-// most max_https_connections over TLS), h2_streams streams each, max_request_buffers
-// bodies each, and the body limit. A dry pool is back-pressure: the connection or the
-// stream waits for a buffer. Each connection's coroutine frame, its connection storage
-// (h2_storage: h2_streams streams) inside, comes from the default pool.
+// Memory: an HTTP/2 connection takes its buffers from the host's connection pool, as an HTTP/1.1
+// connection does: its input (a frame longer than the buffer is taken in pieces), its output while
+// it has something to send, and a body per request being received (http2's server.hpp, "Memory");
+// its responses from the host's response pool. What bounds them is the protocol's limits, not a
+// pool of HTTP/2's own: the connection budget (at most max_https_connections over TLS), h2_streams
+// streams each, max_request_buffers bodies each, and the body limit. A dry pool is answered at once
+// (decision 0124): the connection closes or the stream is refused. Each connection's coroutine
+// frame, its connection storage (h2_storage: h2_streams streams) inside, comes from the default
+// pool.
 #pragma once
 
 #include <cstddef>
@@ -81,7 +81,6 @@ struct h1_h2 {
                                     {"handler_failures", stats.handler_failures},
                                     {"refused_no_slot", stats.refused_no_slot},
                                     {"no_buffer", stats.no_buffer},
-                                    {"buffer_waits", stats.buffer_waits},
                                     telemetry::peak("buffers_peak", stats.buffers_peak)};
     emit("h2", std::span<const telemetry::counter>(c));
   }

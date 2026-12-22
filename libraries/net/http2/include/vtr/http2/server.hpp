@@ -33,7 +33,7 @@
 // buffers per stream: the stream window advertised is at most that many input buffers'
 // worth, the connection window is given back as DATA arrives and the stream's only as the
 // handler reads, so a slow reader holds its own sender back and no other stream. DATA that
-// does not fit (the pool dry, or a peer over our window before acknowledging our
+// does not fit the stream's body_buffers (a peer over our window before acknowledging our
 // SETTINGS) is parked in the input buffer, nothing more read, until it fits, or
 // read_timeout passes and its stream is reset (CANCEL; parked, parked_resets).
 // The others are called with the head rebuilt as an http::request_head (pseudo fields as
@@ -79,10 +79,10 @@
 // A conn_pool buffer needs connection::min_full_input octets for input and
 // response_room + 64 for output, not a whole frame: a frame longer than the input buffer
 // is taken in pieces (connection.hpp, "Input"), and frames are written to fit the output
-// buffer. A pool that runs dry is back-pressure: the connection waits for a buffer (every
-// accept_backoff, counted in buffer_waits): for its first two up to idle_timeout, for its
-// output again or a body's up to read_timeout. Then it closes (no_buffer), or refuses the
-// stream (refused_no_buffer, REFUSED_STREAM: retryable).
+// buffer. A pool that runs dry is out of memory, answered at once (decision 0124): with no
+// buffer for its input or output the connection closes (no_buffer); a request with no
+// buffer for its body is refused (refused_no_buffer, REFUSED_STREAM: retryable), and a
+// pulled body that finds none fails (503 before the response's head, else RST_STREAM).
 #pragma once
 
 #include <algorithm>
@@ -143,8 +143,7 @@ struct server_config {
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, responses = 0,
                 no_buffer = 0, // connections closed for want of their input or output buffer
-      buffer_waits = 0,        // pauses of a connection waiting for a conn_pool buffer
-      refused_no_buffer = 0,   // streams refused: max_request_buffers, or no body buffer in time
+      refused_no_buffer = 0,   // streams refused or failed: max_request_buffers, or no body buffer
       buffers_peak = 0,        // the most conn_pool buffers one connection held at once
       too_large = 0,           // answered 431: fields over the limits
       arena_refusals = 0,      // answered 503: the request arena's memory refused
@@ -162,9 +161,8 @@ struct server_stats {
   // while their awaited handlers were still running.
   std::uint64_t refused_no_slot = 0;
   // Pulled bodies (streaming and pulling handlers): DATA that did not fit its stream's
-  // buffers (no conn_pool buffer, or a peer over the window before it acknowledged our
-  // SETTINGS) parked, and the streams reset (CANCEL) when it still did not fit after
-  // read_timeout.
+  // body_buffers (a peer over the window before it acknowledged our SETTINGS) parked, and
+  // the streams reset (CANCEL) when it still did not fit after read_timeout.
   std::uint64_t parked = 0, parked_resets = 0;
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
@@ -454,7 +452,7 @@ private:
 
   // The pulled kinds (detail/server_stream.hpp). A pulled body's DATA, stored for its
   // reader (the connection window reopened at once, the stream's as the reader takes it);
-  // what does not fit (no buffer from conn_pool, or body_buffers held) is parked.
+  // what does not fit body_buffers is parked; with no buffer from conn_pool the body fails.
   bool store_data(std::uint32_t id, std::span<const std::byte> data, bool end) noexcept;
   // The stream's body failed (`error`, answered by `status` if nonzero): no more is stored,
   // and the reader is woken to see it.
@@ -518,15 +516,8 @@ private:
   static bool needs_room(const event& ev) noexcept;
   // Counts the conn_pool buffers held now into stats.buffers_peak (after each acquire).
   void note_buffers() noexcept;
-  // The output buffer again after a read, waiting for one while the pool is dry (the
-  // header comment, "Memory"); false (counted in no_buffer) after read_timeout or `stop`.
-  vtr::task<bool> take_output(io::cancel_token stop);
-  // body_wanted_'s buffer, waiting while the pool is dry; past read_timeout or on `stop`
-  // its stream is refused (REFUSED_STREAM). False only when flushing the output failed.
-  vtr::task<bool> take_body_buffer(io::cancel_token stop);
-  // A wait for a buffer: counts it in buffer_waits and returns when to try again, after
-  // accept_backoff but not past `give_up`.
-  time::instant next_try(time::instant give_up) noexcept;
+  // The output buffer again after a read; false (counted in no_buffer) when the pool is dry.
+  bool take_output() noexcept;
   vtr::task<bool> flush();
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway);
@@ -541,8 +532,7 @@ private:
   config pcfg_;
   Storage storage_{};
   connection* c_ = nullptr;
-  vtr::lease in_, out_;           // out_ is empty while a read waits
-  std::uint32_t body_wanted_ = 0; // a request whose body found conn_pool dry (on_request)
+  vtr::lease in_, out_; // out_ is empty while a read waits
   slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.

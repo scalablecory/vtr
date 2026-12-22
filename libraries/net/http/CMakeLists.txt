@@ -5,35 +5,6 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME http KIND portable DEPS core allocators arena coro time async-io pools buffer charconv
   parse SOURCES src/parser.cpp src/request_parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
-vtr_test(NAME http_sources_test SOURCES tests/http_sources_test.cpp
-  tests/http_sources_stream_test.cpp tests/http_sources_held_test.cpp
-  tests/http_sources_kinds_test.cpp DEPS http executor simulation)
-# The same waits on the native stack over the simulator and on io_uring sockets.
-vtr_test(NAME http_sources_transport_test SOURCES tests/http_sources_transport_test.cpp
-  DEPS http netstack executor simulation uring pools)
-# A stream with only part of the http_sources capability must not compile, failing with the
-# connection's own diagnostic (tests/http_sources_refused.cpp; cases 0, all of it, and 1,
-# none, must compile). The flags are the test's, in a response file.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND TARGET http_sources_test)
-  set(sources_flags ${CMAKE_CURRENT_BINARY_DIR}/http_sources_refused_flags.rsp)
-  set(sources_includes "$<TARGET_PROPERTY:http_sources_test,INCLUDE_DIRECTORIES>")
-  set(sources_definitions "$<TARGET_PROPERTY:http_sources_test,COMPILE_DEFINITIONS>")
-  file(GENERATE OUTPUT ${sources_flags} CONTENT
-    "-I$<JOIN:${sources_includes},\n-I>\n$<$<BOOL:${sources_definitions}>:-D$<JOIN:${sources_definitions},\n-D>>\n")
-  foreach(n 0 1 2 3 4 5)
-    add_test(NAME http_sources_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
-      -fsyntax-only -DVTR_CASE=${n} @${sources_flags}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/http_sources_refused.cpp)
-    set_property(TEST http_sources_refused_${n} APPEND PROPERTY LABELS
-      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/http_sources_refused.cpp")
-    set_property(TEST http_sources_refused_${n} APPEND PROPERTY LABELS build-nothing)
-    set_tests_properties(http_sources_refused_${n} PROPERTIES TIMEOUT 60)
-    if(n GREATER 1)
-      set_tests_properties(http_sources_refused_${n} PROPERTIES
-        PASS_REGULAR_EXPRESSION "the stream has only part of the http_sources capability")
-    endif()
-  endforeach()
-endif()
 # Each server coroutine's frame against its budget (tests/frames.json), read from
 # http_test's DWARF, for the compiler and build type of linux-gcc and linux-clang only:
 # other flags (sanitizers, optimization) give other frames.

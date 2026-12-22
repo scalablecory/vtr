@@ -154,19 +154,19 @@ and counted in `refused_no_buffer`); the most one connection held is
 `server_stats::buffers_peak`. A buffer need not hold a frame: the input takes
 `connection::min_full_input` octets (64), the output `response_room` plus 64, and a frame
 longer than the input buffer is taken in pieces (`connection::receive`'s `in_full`); one
-too small closes the connection, counted in `no_buffer`. A dry pool is back-pressure,
-every wait paused by `accept_backoff` and counted in `buffer_waits`: a new connection
-waits for its pair, holding neither, until `idle_timeout` or the server stops, then closes
-(`no_buffer`); a request waits for its output buffer until `read_timeout`, then the
-connection closes (`no_buffer`), and for its body's until `read_timeout`, then the stream
-is refused with REFUSED_STREAM (`refused_no_buffer`). Nothing more is read from the
-connection while it waits. It takes one `resp_pool` buffer per response until its last
-DATA frame is written. A handler's `forward()`ed body is sent from the retained buffer and
-released after. Every read and write has a deadline (`read_timeout` while streams are
-open, `idle_timeout` otherwise, `write_timeout`), always armed (decision 0093), except
-that a read has no deadline while an awaited handler runs (the peer is waiting for its
-answer, not idle). Stopping the server sends GOAWAY(NO_ERROR): open streams finish, new
-ones are refused, and the connection closes when none is left.
+too small closes the connection, counted in `no_buffer`. A dry pool is out of memory,
+answered at once and never waited out (decision 0124): a new connection that finds no pair
+closes, giving back what it took (`no_buffer`); a request that finds no output buffer
+closes its connection (`no_buffer`); one that finds none for its body is refused with
+REFUSED_STREAM (`refused_no_buffer`), and a pulled body's DATA that finds none fails the
+body, answered 503 before the response's head (`refused_no_buffer`). It takes one
+`resp_pool` buffer per response until its last DATA frame is written. A handler's
+`forward()`ed body is sent from the retained buffer and released after. Every read and
+write has a deadline (`read_timeout` while streams are open, `idle_timeout` otherwise,
+`write_timeout`), always armed (decision 0093), except that a read has no deadline while
+an awaited handler runs (the peer is waiting for its answer, not idle). Stopping the
+server sends GOAWAY(NO_ERROR): open streams finish, new ones are refused, and the
+connection closes when none is left.
 
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
@@ -174,7 +174,7 @@ buffers per stream, plus one while the reader still holds the front of the first
 stream's receive window advertised is at most four input buffers' worth (SETTINGS), the
 connection's window is given back as DATA arrives, and a stream's only as the handler
 reads, so a handler that stops reading holds those buffers and its sender, nothing more.
-DATA that does not fit (the pool dry, or a peer using the default 65,535-octet window
+DATA that does not fit the stream's buffers (a peer using the default 65,535-octet window
 before it acknowledged a smaller one) is parked in the input buffer, counted in
 `server_stats::parked`: nothing more is read from the connection until it is stored, and
 after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body over
@@ -238,10 +238,10 @@ Every limit is a template argument or a config value; the defaults:
   into one `conn_pool` buffer (up to `limits.max_body`) before the handler runs, and
   their response into one `resp_pool` buffer or a forwarded buffer; a handler that wants
   more streams or pulls (above).
-- **A dry pool stalls the connection.** While a buffered request waits (up to
-  `read_timeout`) for a buffer for its body, or a pulled body's DATA is parked for want
-  of one, the connection reads nothing more, so its other streams wait too. A slow
-  reader does not: its window, not the connection, holds its sender back.
+- **Parked DATA stalls the connection.** While a pulled body's DATA over its stream's
+  buffers is parked (a peer over our window before it acknowledged our SETTINGS), the
+  connection reads nothing more, so its other streams wait too, up to `read_timeout`. A
+  slow reader within its window does not: its window holds its sender back.
 - **No whole-request deadline.** A client that keeps a stream open and sends a frame
   before each `read_timeout` holds its request buffer (at most `max_request_buffers` per
   connection) as long as it likes.
@@ -305,9 +305,10 @@ Every limit is a template argument or a config value; the defaults:
 - `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
   taken in pieces with a whole frame's checks.
 - `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy
-  connection hold; a dry pool is back-pressure: a connection waits for its pair holding
-  neither, a request for its output and body buffers, each served when buffers come back,
-  else closed or refused after its timeout without spinning.
+  connection hold; a dry pool answered at once: a connection closed (its half pair given
+  back), a request's missing output buffer closing its connection, its body refused with
+  REFUSED_STREAM, each within 100 ms of virtual time, and the next one served once buffers
+  are back. `http2_streaming_test` has the pulled body's 503.
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each

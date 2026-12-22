@@ -206,13 +206,6 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   forms (included by `server.hpp`).
 - `include/vtr/http/server_config.hpp`: `server_config` and `server_stats` (included by
   `server.hpp`).
-- `include/vtr/http/sources.hpp`: `http_sources`, the capability of a stream whose
-  connection waits for its buffers, with `http_storage_source`, `source_state` and the
-  deadlines each wait has (included by `server.hpp`).
-- `include/vtr/http/source_stream.hpp`: `source_stream`, `source_listener`,
-  `serve_connection_sources` and `serve_sources`, which select the waiting.
-- `include/vtr/http/detail/server_sources.hpp`: the connection's waits for a buffer and
-  the awaited handler's stop with a deadline (part of `server.hpp`).
 - `include/vtr/http/detail/server_head.hpp`: the connection's reads, the request head, and
   buffered and streamed requests (part of `server.hpp`).
 - `include/vtr/http/detail/server_body.hpp`: the streamed request body: `read_phase` and
@@ -251,28 +244,7 @@ buffer releases its budget charge when destroyed. Streaming pieces are borrowed 
 next `read()`.
 
 A pool that has run out refuses the connection or the response at once (503, `no_buffer`),
-unless the stream carries the pools' sources (`vtr/http/sources.hpp`, decision 0122):
-`source_listener` with `serve_sources`, or `source_stream` with `serve_connection_sources`.
-The connection then waits, without trying again until a buffer or memory comes back:
-- for its request buffer until `idle_timeout` from its start, which the first byte shares;
-- for a buffered or awaited response until `write_timeout`, which the handler (its
-  `request::stop()` included) and the sends share;
-- for each streaming write, flush or finish until a `write_timeout` its sends share.
-
-A pipelined response held to leave with the next one keeps a time of its own: it shares the
-next one's send only while that has its whole `write_timeout` (within a millisecond), and is
-otherwise sent first, for up to a `write_timeout` from there. The next one's deadline runs on
-meanwhile. A response past its own deadline is dropped, whatever follows it. Bytes the stream
-has accepted by the deadline or the stop count as sent; their buffer comes back when the
-stream lets go of it.
-
-A wait that runs out closes the connection without a response, counted in `timeouts`; the
-server's stop ends it too. A source that throws `out_of_space` or `io_failure` is a refusal
-as an empty pool is without sources; what else it throws leaves the connection. `detach()`,
-error responses, 100 Continue, the over-capacity 503 and the closing linger never wait.
-The sources, with their pools, signals and queues, outlive the listener, its connections
-and every retained request, on one core. A pool passed beside a source that is not its
-provider panics; a stream with only part of the capability does not compile.
+and never waits for a buffer to come back (decision 0124).
 
 Coroutine frames: every frame of the server's own coroutines (the connection, each
 request, reads, sends, the streaming body reader and response writer) comes from the
@@ -428,20 +400,6 @@ compile-time choice: a server whose handler has none carries no code for it.
   so a stalled server retires the connection, but a caller that holds an earlier request
   without reading it holds every later one (destroying the handle abandons it, and the
   next receiver drains it). Read a response to its empty piece to free its slot.
-- **A connection waiting for its request buffer does not read.** With sources, a peer that
-  closes meanwhile is noticed only when the wait ends, at most `idle_timeout` later; its
-  place among `max_connections` is taken until then.
-- **A buffered handler is not interrupted.** With sources its response shares
-  `write_timeout` with the wait before it, but a synchronous handler that overruns is only
-  found out after it returns: the response is dropped and the connection closes.
-- **A pulled body is read inside the response's time.** With sources, a pulling handler's
-  buffer wait, body reads and answer share one `write_timeout` from the end of the request
-  head. A slow upload within `body_timeout` can use it up: the read still succeeds, but the
-  answer is dropped (a 408 for the body too) and the connection closes. Set `write_timeout`
-  for the longest upload, or use a streaming handler, whose reads only `body_timeout` bounds.
-- **A handler's own leases can starve its write.** With sources, a streaming handler that
-  holds the response pool's last buffers while it writes waits for itself, until the
-  write's deadline.
 - **Request handles must not outlive their `pipelined_client`.** They point at it.
 - **A pipelined `finish()` may send.** When it does not hand off (no writer waiting, the
   batch full, or it is the flush owner) it sends the batch and waits for that one send
@@ -518,24 +476,6 @@ pooling or name resolution (the composition connects the stream).
   stands); the native stack and io_uring in `tests/integration/http_failure_test.cpp`, the
   in-tree runtime on QEMU (five connections failing at once within the four-slot exception
   pool) in `tests/freestanding/http_exceptions.cpp`.
-- `tests/http_sources_test.cpp`, `tests/http_sources_stream_test.cpp`,
-  `tests/http_sources_held_test.cpp` and `tests/http_sources_kinds_test.cpp`
-  (`http_sources_test`, 65 cases): a connection waiting for its buffers over simulated
-  streams, with fixed pools and with paged ones whose allocator refuses: no try while it
-  waits, recovery with and without a lease alive, each deadline and what shares it, the
-  server's stop, a peer gone meanwhile, two connections with one stopped, late buffers
-  given back, a held pipelined response and the time it keeps beside an overrunning or
-  overdue next one, bytes accepted (whole, in part, still held by the stream) at the
-  deadline or the stop, detached requests, sources that fail (503, then the next connection
-  served), the refusal over the connection limit, which never waits, and the panics;
-  buffered, awaited, pulling, mixed and streaming handlers.
-  `http_sources_refused_0` to `_5` (`tests/http_sources_refused.cpp`): a stream with part
-  of the capability does not compile. `tests/http_sources_transport_test.cpp`
-  (`http_sources_transport_test`, 7 cases): the same waits on the native stack and on
-  io_uring. `tests/freestanding/http_sources_probe.cpp` compiles the waiting server for the
-  no-OS targets, 32-bit ones included; it is not run there. Mutations:
-  `tests/mutations.json`; three survive by design: repeated deadline checks that an
-  earlier one makes unreachable in these tests.
 - `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
   server and scripted responses, and each config's `valid()` with its refusal where the
   config is used (the accept loop, a connection, `begin`).
@@ -575,9 +515,9 @@ pooling or name resolution (the composition connects the stream).
   pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU, and
   check Date per composition. `http_interop_exchange` and `http_pipeline_interop_exchange`
   run the same and the pipelined client's test against `examples/hello_exchange.cpp`: the
-  server waiting for its buffers, on `uring::source_tcp_exchange_stream` (decision 0121)
-  through `io::stream_as_byte_stream` (`examples/source_exchange_listener.hpp`).
-  `http_uring_bench` keeps the ordinary `examples/exchange_listener.hpp`.
+  server unchanged on `uring::tcp_exchange_stream` (decision 0054) through
+  `io::stream_as_byte_stream` (`examples/exchange_listener.hpp`), which `http_uring_bench`
+  uses too.
 
 ## Benchmarks
 `benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07

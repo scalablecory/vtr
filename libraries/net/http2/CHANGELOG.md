@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a dry `conn_pool` is answered at once, never waited out (decision 0124): a
+  connection that finds no pair of buffers, or a request no output buffer, closes
+  (`no_buffer`); a request that finds no body buffer is refused with REFUSED_STREAM, and
+  a pulled body's DATA that finds none fails the body, answered 503 before the head
+  (`refused_no_buffer`). DATA is parked only for its stream's own window.
+- Removed: `server_stats::buffer_waits` and the web hosts' `h2.buffer_waits` counter.
+  Known hazard renamed: "A dry pool stalls the connection" is now "Parked DATA stalls
+  the connection".
 - Changed: a streaming handler's throw before its head is answered by the handler's
   `failure_response` too (decision 0105 item 1), with a content-length; the bare 500 stays
   when no response buffer is free (counted in `no_response_buffer`), the answer forwards

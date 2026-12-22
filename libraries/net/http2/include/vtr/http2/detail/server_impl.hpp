@@ -79,19 +79,10 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
     s_->close();
     co_return;
   }
-  // Its two buffers. A dry pool is back-pressure, not a failure: the connection waits, the
-  // client's preface left in the transport, trying again every accept_backoff until
-  // idle_timeout or `stop`, then closes (counted in no_buffer). It holds both or neither
-  // while it waits, so waiting connections cannot split the last buffers between them.
-  const time::instant give_up = t_->now() + cfg_->idle_timeout;
-  for (;;) {
-    in_ = conn_pool_->try_acquire();
-    out_ = conn_pool_->try_acquire();
-    if (!out_.empty() || stop.requested() || t_->now() >= give_up)
-      break;
-    in_.reset();
-    co_await io::pause_until(*t_, next_try(give_up), stop);
-  }
+  // Its two buffers. A dry pool is out of memory, answered at once (decision 0124): the
+  // connection closes (counted in no_buffer) without waiting for a buffer to come back.
+  in_ = conn_pool_->try_acquire();
+  out_ = conn_pool_->try_acquire();
   if (in_.empty() || out_.empty() || in_.capacity() < connection::min_full_input ||
       out_.capacity() < response_room + 64) {
     ++stats_->no_buffer;
@@ -131,11 +122,6 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       in_.trim_front(static_cast<std::uint32_t>(r.consumed));
       if (c.failed())
         break;
-      // A request whose body found the pool dry: nothing more is read until it has a buffer.
-      if (body_wanted_ != 0 && !co_await take_body_buffer(stop)) {
-        broken = true;
-        break;
-      }
     }
     if (broken)
       break;
@@ -179,7 +165,7 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
     out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits
     const read_result rr = co_await read_more(stop, stopping);
     if (rr == read_result::data) {
-      if (co_await take_output(stop))
+      if (take_output())
         continue;
       goaway = false; // nothing to write it with
       break;
@@ -295,10 +281,13 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
       return;
     }
     entry->req = conn_pool_->try_acquire();
-    if (entry->req.empty())
-      body_wanted_ = ev.stream; // the loop waits for one before reading on (back-pressure)
-    else
-      note_buffers();
+    if (entry->req.empty()) { // out of memory: refused at once (decision 0124)
+      ++stats_->refused_no_buffer;
+      release(ev.stream);
+      c_->reset(ev.stream, error_code::refused_stream); // the client may retry it
+      return;
+    }
+    note_buffers();
   }
 }
 
@@ -314,54 +303,14 @@ void server_connection<Stream, Timers, Handler, Storage>::note_buffers() noexcep
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool>
-server_connection<Stream, Timers, Handler, Storage>::take_output(io::cancel_token stop) {
-  const time::instant give_up = t_->now() + cfg_->read_timeout;
-  for (;;) {
-    out_ = conn_pool_->try_acquire();
-    if (!out_.empty()) {
-      note_buffers();
-      co_return true;
-    }
-    if (stop.requested() || t_->now() >= give_up) {
-      ++stats_->no_buffer;
-      co_return false;
-    }
-    co_await io::pause_until(*t_, next_try(give_up), stop);
+bool server_connection<Stream, Timers, Handler, Storage>::take_output() noexcept {
+  out_ = conn_pool_->try_acquire();
+  if (out_.empty()) {
+    ++stats_->no_buffer;
+    return false;
   }
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-time::instant
-server_connection<Stream, Timers, Handler, Storage>::next_try(time::instant give_up) noexcept {
-  ++stats_->buffer_waits;
-  return std::min(t_->now() + cfg_->accept_backoff, give_up);
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<bool>
-server_connection<Stream, Timers, Handler, Storage>::take_body_buffer(io::cancel_token stop) {
-  if (out_.size() > 0 && !co_await flush()) // the peer gets what is owed while this waits
-    co_return false;
-  // No event runs while this waits, so the stream keeps its slot.
-  stream_ctx* c = ctx(body_wanted_);
-  const time::instant give_up = t_->now() + cfg_->read_timeout;
-  for (;;) {
-    c->req = conn_pool_->try_acquire();
-    if (!c->req.empty()) {
-      body_wanted_ = 0;
-      note_buffers();
-      co_return true;
-    }
-    if (stop.requested() || t_->now() >= give_up) {
-      ++stats_->refused_no_buffer;
-      const std::uint32_t id = std::exchange(body_wanted_, 0);
-      release(id);
-      c_->reset(id, error_code::refused_stream); // the client may retry it
-      co_return true;
-    }
-    co_await io::pause_until(*t_, next_try(give_up), stop);
-  }
+  note_buffers();
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

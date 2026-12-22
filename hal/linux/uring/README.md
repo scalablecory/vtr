@@ -59,9 +59,6 @@ selects it (the M1 TAP image keeps `tap_device`).
   refilled as readers release them, and its config and counts.
 - `include/vtr/uring/exchange.hpp`: `tcp_exchange_stream`, a TCP socket under the
   `io::stream` contract, and its operation policies.
-- `include/vtr/uring/selected_exchange.hpp`: `selected_buffer_ring<Source>` and
-  `source_tcp_exchange_stream<Source>`, retaining the actual receive source capability
-  and observing queued source release/recovery without polling (decision 0121).
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -271,23 +268,6 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
 ## Pay-for-use
 Separate library; nothing else depends on it except Linux composition roots.
 
-The selected exchange binding adds a source pointer and one owned observer task to an
-ordinary ring; its typed stream adds a source pointer to the ordinary native handle.
-The observer uses one default-pool coroutine frame. Ordinary ring/stream fields and
-operation paths are unchanged. Source, signal and queue outlive the binding, streams,
-native operations and delivered leases on their owner core. Valid source exhaustion
-leaves a selected registration empty/partial; releases or explicit allocator recovery
-queue refill. An unused kernel-ready buffer remains held until registration teardown.
-Production HTTP/application source-root binding is not supplied by this optional API.
-Pass the selected binding as the executor loop's blocking source. Its poll/wait forward
-to the native ring and inspect a bounded waiter snapshot against usable operation slots
-and SQEs. Active reads also require a published buffer; terminal NOPs require none.
-Capacity inspection acquires no source buffers, and unrelated completions cannot retry
-an empty-source read. Custom native waiters retain their original release callbacks.
-Initial read admission failure still returns no_buffer_space; this recovery covers
-previously issued buffer-starved operations. Explicit allocator recovery publication
-is still required when an allocator becomes usable without returning any storage.
-
 ## Not supported
 
 - liburing or any third-party code (from scratch, decision 0017).
@@ -343,16 +323,6 @@ is still required when an allocator becomes usable without returning any storage
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
-`uring_selected_exchange_test` (11 cases): selected constructor exhaustion, queued
-observer destruction, actual fixed/paged TCP alias release, the shared exchange-native
-cancel/close/completed-data drop/reuse and multiple-waiter suite, zero-live paged
-allocator recovery, and bounded active/cancel/close waiter retries while genuine NOPs
-occupy native slots or an enter hook refuses SQE submission. Both capacity/source
-orderings, empty-source idle counts under unrelated CQEs, custom native waiters and
-two capacity-starved terminal waiters through the actual executor and idle entry are
-covered; reader recycling
-distinct from original provider release. Full source storage returns after binding teardown.
-
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment,
 shared optional source-bound READ release/cancel/close/data-discard lifecycle),
 `uring_descriptor_test` (5 cases: a stream closed with operations in flight keeps its
