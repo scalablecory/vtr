@@ -4,6 +4,7 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <new>
 #include <vector>
@@ -150,11 +151,14 @@ TEST_CASE("async-io growing table: nothing is given back inside a walk, and the 
   for (std::uint32_t i = 0; i < 3 * per; ++i)
     slots.push_back(t.allocate());
   std::size_t seen = 0;
+  std::uint32_t fewest_held = 3;
   t.for_each_live([&](table::slot& s) {
     ++seen;
     t.release(s); // a release in the walk: its chunk stays until the walk ends
+    fewest_held = std::min(fewest_held, t.chunks_held());
   });
   CHECK_EQ(seen, std::size_t{3 * per});
+  CHECK_EQ(fewest_held, 3u);
   CHECK_EQ(t.in_use(), 0u);
   CHECK_EQ(t.chunks_held(), 1u); // trimmed after it
 }

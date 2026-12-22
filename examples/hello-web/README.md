@@ -500,6 +500,11 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   a unicast query over IPv4, multicast leaving by eth0 though the multicast route leads
   to eth1, the name probed again after a link flap, and the refusal (exit 1, the line
   naming CAP_NET_BIND_SERVICE) when setpriv drops the capability.
+- `hello_web_many_linux` (`tests/many_linux_test.py` on `tests/many_app.cpp`,
+  `hello_web_many`, Linux alone: `web::connection_limit{1200}`; under a second): 1200
+  connections held at once over loopback, each served, the 1201st answered 503, a
+  request served again after they close, and SIGTERM's exit 0 (decision 0124: the ring's
+  table, completion queue and buffers grow with the connections).
   `hello_web_interface` (`tests/interface_test.cpp`, 6 cases): the host's reading of
   rtnetlink link messages. `hello_web_lease_resolver` (`tests/lease_resolver_test.cpp`, 4
   cases): the UEFI host's lease resolver over a scripted lease, before a lease (no_servers
