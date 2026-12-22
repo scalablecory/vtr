@@ -117,8 +117,19 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           carry none.
   - [ ] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8), the
         awaited, streaming and pulling handler kinds, and the hello-web twin over it.
-  - [ ] Alt-Svc advertisement from the HTTP/1.1 and HTTP/2 servers.
-  - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12).
+    - [ ] `respond` reserves the whole response at once, so it cannot stream: the
+          streaming and pulling kinds need a header step and a body step, each able to
+          refuse without changing state. Every http3 write flushes (quic holds
+          `write_option::none` writes for batching).
+    - [ ] hello-web's footprint gate forbids the `http3` and `qpack` namespaces: h3 is a
+          variant macro with a footprint gate of its own.
+    - [ ] The twin needs quic over the simulated network's datagrams; check whether a
+          driver exists before planning it (the batch used only quic's in-memory
+          harness, whose storage slots must cover the stream limits).
+  - [ ] Alt-Svc advertisement from the HTTP/1.1 and HTTP/2 servers (`web`'s responses;
+        http3 needs nothing for it).
+  - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12). aioquic needs
+        a decision record; curl needs a build with HTTP/3.
   - [ ] QPACK images with HTTP/3 (the prepared-header item above).
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
