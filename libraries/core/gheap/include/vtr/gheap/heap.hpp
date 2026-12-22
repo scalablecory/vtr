@@ -186,10 +186,8 @@ private:
   [[gnu::noinline]] void* allocate_slow(std::size_t cls) noexcept;
 
   // The run an address is in, by the address alone, which any thread may ask of any block. The
-  // hardened policy panics when there is none, or when it is not a block's first.
-  static slot& run_of(const Store& store, const void* block) noexcept {
-    return place_of(store, block).run;
-  }
+  // hardened policy panics when there is none, or when no block of its class starts there. The
+  // offset may still be behind the run's last block: page.holds() says.
   struct block_place {
     slot& run;
     std::size_t offset; // of the block from the run's first; 0 with no_hardening
@@ -197,8 +195,8 @@ private:
   static block_place place_of(const Store& store, const void* block) noexcept;
   // The run of a small block that its caller gives up: every way to free or reallocate one
   // starts here. `self` is the caller's heap, or no heap's id. The hardened policy panics as
-  // run_of does, when the block is free, and when it is of `self`'s and was never handed out
-  // (another heap's count may move meanwhile).
+  // place_of does, when the block is free, and when the run has no such block: of `self`'s, one
+  // never handed out; of another heap's, whose count may move meanwhile, one behind the last.
   static slot& run_given(const Store& store, const void* block, heap_id<sync> self) noexcept;
   // The same for a caller that says the block's class: panics when it is another.
   static slot& run_given(const Store& store, const void* block, heap_id<sync> self,

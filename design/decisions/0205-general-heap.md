@@ -200,8 +200,9 @@ Three records written after or beside that research bind the design:
     | `usable_size`, both forms | yes | yes | no | no | - |
     | any, of a large block | yes | yes | yes | yes | that it is large |
 
-    Another heap's block is not checked for "never handed out": that count is its owner's
-    and may move meanwhile. `usable_size` looks at the address alone and answers for a free
+    What is left over behind a run's last block counts as inside a block. Another heap's
+    block is not checked for "never handed out": that count is its owner's and may move
+    meanwhile. `usable_size` looks at the address alone and answers for a free
     block. Whoever gives a block up has it to itself, but a size may be asked by one thread
     while another writes to the block, and reading its mark then would be a data race.
 - **18. Large blocks have no header.** Only a large block starts a segment, so a free tells
@@ -209,7 +210,9 @@ Three records written after or beside that research bind the design:
   not to a heap: any thread frees one directly. The map is open addressing, read without
   a lock and written under the store's. It doubles at half full and keeps its old tables
   until the store goes, since a reader may be in one: together they are no larger than
-  the current one.
+  the current one. A search for an address that is not there, one for each `free` of
+  another allocator's block behind `malloc`, looks no farther than any entry was ever put:
+  removals use up the unused places it would otherwise stop at.
 - **19. The bounds of work.** A chain is at most 32 blocks or a page's worth of bytes. A
   slow path looks at 8 full pages for blocks others freed, in turn, before it takes a new
   page: with every full page looked at in vain moving to the end, all are looked at before

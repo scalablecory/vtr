@@ -234,6 +234,29 @@ TEST_CASE("gheap hardening: every way to give up a block makes the same checks")
   mine.deallocate(block);
 }
 
+// A run's bytes are seldom a whole number of blocks, and in what is left over a block of the
+// class would seem to start.
+TEST_CASE("gheap hardening: a pointer past a page's last block panics, whoever gives it") {
+  many_cores one;
+  gheap::heap other(one.store);
+  using classes = many_cores::store_type::classes;
+  using heap_type = many_cores::heap_type;
+  constexpr std::size_t bytes = 96, cls = classes::class_of(bytes, 16);
+  static_assert(classes::starts_block(cls, classes::run_capacity(cls) * bytes));
+  static_assert((classes::run_capacity(cls) + 1) * bytes > shared_policy::shape.page_bytes);
+  auto* const block = static_cast<std::byte*>(one.heap.allocate(bytes, 16));
+  void* const past = block + classes::run_capacity(cls) * bytes;
+  const std::string inside = "gheap: not the start of a block";
+  CHECK_EQ(panic_of([&] { one.heap.deallocate(past); }), "gheap: a block never handed out");
+  CHECK_EQ(panic_of([&] { other.deallocate(past); }), inside);
+  CHECK_EQ(panic_of([&] { other.deallocate(past, bytes, 16); }), inside);
+  CHECK_EQ(panic_of([&] { (void)other.reallocate(past, bytes, 16); }), inside);
+  CHECK_EQ(panic_of([&] { heap_type::deallocate_unowned(one.store, past); }), inside);
+  CHECK_EQ(panic_of([&] { heap_type::deallocate_unowned(one.store, past, bytes, 16); }), inside);
+  CHECK_EQ(panic_of([&] { (void)one.heap.usable_size(past); }), inside);
+  one.heap.deallocate(block);
+}
+
 // Two threads that free one block at once may both find it live. Then it is on the remote list
 // twice, which the owner meets as a loop.
 TEST_CASE("gheap hardening: a block twice on a page's remote list panics when it is taken back") {

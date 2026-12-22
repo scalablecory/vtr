@@ -2,6 +2,7 @@
 // of memory on its way back with its delay and bounds, and the memory target.
 #include "heap_fixture.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -19,6 +20,19 @@ constexpr std::size_t mib = std::size_t{1} << 20, segment = 2 * mib;
 using timed =
     gheap::heap_policy<alloc::concurrent, gheap::hardened, gheap::huge_page_shape, test_clock>;
 using untimed = gheap::heap_policy<alloc::concurrent, gheap::hardened>;
+
+// Counts the atomic loads of whatever is made with it.
+struct counting_sync {
+  static inline std::size_t loads = 0;
+  template <class T>
+  struct atomic : std::atomic<T> {
+    using std::atomic<T>::atomic;
+    T load(std::memory_order order) const noexcept {
+      ++loads;
+      return std::atomic<T>::load(order);
+    }
+  };
+};
 
 } // namespace
 
@@ -48,6 +62,58 @@ TEST_CASE("gheap map: finds what is in it, and only that, as it grows and entrie
   CHECK(provider.runs() >= 8);       // the tables of 32 entries to 8192
   map.release(provider);
   CHECK_EQ(provider.runs(), 0u);
+}
+
+TEST_CASE("gheap map: an entry just put farther than any before it is found") {
+  recording_provider provider;
+  std::mt19937_64 random(4);
+  std::size_t lost = 0;
+  for (int each = 0; each < 200; ++each) {
+    gheap::segment_map<alloc::local, segment> map;
+    for (int i = 0; i < 8; ++i) { // as many as the table inside the map takes
+      const std::uintptr_t base = (random() % (std::uint64_t{1} << 20) + 1) * segment;
+      if (map.find(base) == map.absent) {
+        REQUIRE(map.insert(base, 1, provider));
+        lost += map.find(base) == map.absent;
+      }
+    }
+  }
+  CHECK_EQ(lost, 0u);
+}
+
+// A program with another allocator beside the heap asks for addresses that are not in it.
+TEST_CASE("gheap map: a search for what is not there stays short after many entries went") {
+  recording_provider provider;
+  gheap::segment_map<counting_sync, segment> map;
+  std::mt19937_64 random(5);
+  std::vector<std::uintptr_t> live;
+  std::uintptr_t next = segment;
+  for (; live.size() < 1000; next += segment) {
+    REQUIRE(map.insert(next, 1, provider));
+    live.push_back(next);
+  }
+  const auto mean_loads = [&] {
+    constexpr std::size_t searches = 2000;
+    const std::size_t before = counting_sync::loads;
+    for (std::size_t i = 0; i < searches; ++i)
+      CHECK_EQ(map.find((std::uintptr_t{1} << 40) + random() % (1u << 20) * segment), map.absent);
+    return (counting_sync::loads - before) / searches;
+  };
+  CHECK(mean_loads() < 8);
+  for (int step = 0; step < 20000; ++step, next += segment) {
+    std::uintptr_t& one = live[random() % live.size()];
+    map.erase(one);
+    one = next;
+    REQUIRE(map.insert(one, 1, provider));
+  }
+  CHECK(mean_loads() < 100); // of 2048 places, no longer one of them never used
+  std::size_t lost = 0;
+  for (const std::uintptr_t base : live) {
+    lost += map.find(base) == map.absent;
+    map.erase(base);
+  }
+  CHECK_EQ(lost, 0u);
+  map.release(provider);
 }
 
 TEST_CASE("gheap map: an insertion that finds no memory to grow changes nothing") {

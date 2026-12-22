@@ -165,7 +165,12 @@ public:
     return true;
   }
 
-  // Whether the block `offset` bytes into the page was ever handed out.
+  // Whether the block `offset` bytes into the page is one of its blocks, and not what is left
+  // over behind them. Any thread.
+  [[nodiscard]] bool holds(std::size_t offset) const noexcept {
+    return offset < std::size_t{capacity_} * block_bytes_;
+  }
+  // Whether it was ever handed out. The owner only.
   [[nodiscard]] bool ever_used(std::size_t offset) const noexcept {
     return offset < std::size_t{carved_} * block_bytes_;
   }

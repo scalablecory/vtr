@@ -250,8 +250,12 @@ VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::run_given(const Store& store, co
     if (run.page.looks_free(block, next) && (next == nullptr || segment_type::of(next) == in))
         [[unlikely]]
       vtr::panic("gheap: double free");
-    if (in->owner == self && !run.page.ever_used(offset)) [[unlikely]]
-      vtr::panic("gheap: a block never handed out");
+    if (in->owner == self) {
+      if (!run.page.ever_used(offset)) [[unlikely]]
+        vtr::panic("gheap: a block never handed out");
+    } else if (!run.page.holds(offset)) [[unlikely]] {
+      vtr::panic("gheap: not the start of a block");
+    }
   }
   return run;
 }
@@ -439,7 +443,11 @@ template <class Store>
 std::size_t heap<Store>::usable_size(const Store& store, const void* block) noexcept {
   if (segment_type::of(block) == block)
     return store.large_bytes(block);
-  return run_of(store, block).page.block_bytes();
+  const auto [run, offset] = place_of(store, block);
+  if constexpr (hardening::checks)
+    if (!run.page.holds(offset)) [[unlikely]]
+      vtr::panic("gheap: not the start of a block");
+  return run.page.block_bytes();
 }
 
 template <class Store>

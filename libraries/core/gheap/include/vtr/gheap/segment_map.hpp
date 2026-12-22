@@ -4,14 +4,16 @@
 // store changes the table under its lock.
 //
 // Open addressing. A removed entry's place is used again, and an entry goes into the first
-// place free on its path, so a live entry's path stays as short as it was; only a search for
-// what is not there, which ends in a panic, may walk the whole table. At half full a table of
-// twice the size replaces it. A reader may still be in the old one, so that one is kept until
-// the map is released; all the old ones together are smaller than the current.
+// place free on its path, so a live entry's path stays as short as it was. A search for what
+// is not there ends at a place never used, of which removals leave ever fewer, or as far from
+// its first place as any entry ever was put: a program with another allocator beside the heap
+// makes one for each of that one's blocks. At half full a table of twice the size replaces it.
+// A reader may still be in the old one, so that one is kept until the map is released; all the
+// old ones together are smaller than the current.
 //
 // Why a reader needs no more: whoever frees a block got it from an allocation after the
-// segment's insertion, so it sees the table and the entry of then or later ones, and a segment
-// with a block out is not removed.
+// segment's insertion, so it sees the table, the entry and the farthest place of then or later
+// ones, and a segment with a block out is not removed.
 #pragma once
 
 #include <atomic>
@@ -127,9 +129,9 @@ private:
                    std::memory_order_release);
   }
   // The rest of find, for an entry another was in the way of.
-  [[gnu::noinline]] static std::uintptr_t search(table at, std::uintptr_t base) noexcept {
+  [[gnu::noinline]] std::uintptr_t search(table at, std::uintptr_t base) const noexcept {
     std::size_t place = hash(base, at.log2);
-    for (std::size_t tried = 0; tried >> at.log2 == 0; ++tried) {
+    for (std::size_t left = farthest_.load(std::memory_order_relaxed) + 1; left > 0; --left) {
       const std::uintptr_t key = at.entries[place].base.load(std::memory_order_acquire);
       if (key == base)
         return at.entries[place].word.load(std::memory_order_relaxed);
@@ -144,10 +146,12 @@ private:
     return alloc::align_up((std::size_t{1} << (first_log2 + 1 + level)) * sizeof(entry),
                            provider.page_size());
   }
-  static void place(table to, std::uintptr_t base, std::uintptr_t word) noexcept {
-    std::size_t place = hash(base, to.log2);
-    while (to.entries[place].base.load(std::memory_order_relaxed) > removed)
+  void place(table to, std::uintptr_t base, std::uintptr_t word) noexcept {
+    std::size_t place = hash(base, to.log2), steps = 0;
+    for (; to.entries[place].base.load(std::memory_order_relaxed) > removed; ++steps)
       place = (place + 1) & mask(to.log2);
+    if (steps > farthest_.load(std::memory_order_relaxed))
+      farthest_.store(steps, std::memory_order_relaxed); // published with `base`, as `word` is
     to.entries[place].word.store(word, std::memory_order_relaxed);
     to.entries[place].base.store(base, std::memory_order_release);
   }
@@ -173,8 +177,10 @@ private:
   }
 
   atomic<std::uintptr_t> current_{0}; // current()'s; never 0 once constructed
-  std::size_t live_ = 0;              // entries that are neither never_used nor removed
+  atomic<std::size_t> farthest_{0};   // the most steps from its first place any entry was put
   entry* tables_[levels] = {};        // those from the provider, the current one last
+  std::size_t live_ = 0; // entries that are neither never_used nor removed; written often, so
+                         // apart from current_, which every free reads
   alignas(64) entry first_[std::size_t{1} << first_log2];
 };
 
