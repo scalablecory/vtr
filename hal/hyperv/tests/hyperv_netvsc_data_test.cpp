@@ -352,13 +352,16 @@ TEST_CASE("only bytes of its own section are taken for a frame, whatever the hos
       {"a tag in a frame without room for one",
        {100, 0},
        {1, 73, 52, 13, 0, 0, 0, 36, 16, 0, 0, 16, 6, 12, 0x50}},
+      {"information at an odd place", {100, 0}, {1, 100, 60, 32, 0, 0, 0, 38, 16}},
       {"a reply cut short", {12, 0}, {0x80000004, 12, 0}},
+      {"a value past its message", {28, 0}, {0x80000004, 24, 0, 0, 4, 16, 1}},
   };
   for (const lie& each : lies) {
     running<> f;
     if (!each.message.empty())
       f.put(0, each.message);
-    f.port.transfer({each.range}, {}, 0);
+    const bool control = !each.message.empty() && each.message[0] != 1;
+    f.port.transfer({each.range}, {}, control ? 1 : 0);
     // The device goes on, and nothing of it is a frame.
     f.settle();
     f.port.arrive(f.frame(80, 3));
@@ -368,6 +371,33 @@ TEST_CASE("only bytes of its own section are taken for a frame, whatever the hos
     f.settle();
     CHECK_EQ(f.port.completions.size(), 2u);
   }
+}
+
+TEST_CASE("a message on the wrong channel is refused") {
+  struct misplaced {
+    words message;
+    std::uint32_t channel;
+  };
+  const words frame = {1, 100, 36, 56, 0, 0, 0, 0, 0, 0, 0}, halt = {3, 12, 0};
+  for (const misplaced& each :
+       {misplaced{frame, 1}, misplaced{frame, 2}, misplaced{halt, 0}, misplaced{halt, 2}}) {
+    running<> f;
+    f.put(0, each.message);
+    f.port.transfer({{100, 0}}, {}, each.channel);
+    f.settle();
+    CHECK(f.port.completions == words({2}));
+    CHECK_EQ(f.stats().receive_malformed, 1u);
+    f.port.arrive(f.frame(80, 3));
+    CHECK(f.next() == f.frame(80, 3));
+  }
+}
+
+TEST_CASE("a host that calls a message of the device's invalid is heard") {
+  running<> f;
+  f.port.say_rndis({7, 28, 0xc0010015, 0, 0, 0, 0});
+  f.settle();
+  CHECK_EQ(f.stats().called_invalid, 1u);
+  CHECK(f.nic->link_up());
 }
 
 TEST_CASE("a packet whose descriptor lies is completed as failed") {
@@ -490,6 +520,14 @@ TEST_CASE("a send completed twice releases one lease, and its slot's next user i
   CHECK_EQ(f.buffers_free(), f.buffers - 1);
   CHECK_EQ(f.nic->sending(), 1u);
   CHECK_EQ(f.stats().unexpected, 1u);
+}
+
+TEST_CASE("a frame sent after a rescind is refused before the next poll of the device") {
+  running<> f;
+  f.host.rescind(f.port.device);
+  (void)f.bus->poll();
+  CHECK_EQ(f.send(60), said(error::channel_ended));
+  CHECK_EQ(f.buffers_free(), f.buffers);
 }
 
 TEST_CASE("a corrupt ring fails the device") {

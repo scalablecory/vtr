@@ -93,7 +93,7 @@ enum class rndis_object : std::uint32_t {
 // Status codes (2.2.1.2), of replies and of indications.
 inline constexpr std::uint32_t rndis_success = 0, rndis_media_connect = 0x4001'000b,
                                rndis_media_disconnect = 0x4001'000c,
-                               rndis_not_supported = 0xc000'00bb;
+                               rndis_not_supported = 0xc000'00bb, rndis_invalid_data = 0xc001'0015;
 
 // Packet filter bits: frames to this station, all multicast, and broadcast.
 inline constexpr std::uint32_t filter_directed = 1, filter_all_multicast = 4, filter_broadcast = 8;
@@ -137,7 +137,9 @@ struct rndis_frame {
   std::optional<std::uint16_t> tag = {};
 };
 // `head` is the first min(message_bytes, rndis_head_bytes) bytes of a PACKET message
-// `message_bytes` long. Empty if it is not one, or if anything it names is outside it.
+// `message_bytes` long. Empty if it is not one, if anything it names is outside it, or if a
+// reserved field is not 0. A frame may start at any offset, though 2.2.14 wants a multiple of 4:
+// Hyper-V does not keep to that (decision 0202).
 std::optional<rndis_frame> parse_rndis_packet(std::span<const std::byte> head,
                                               std::uint32_t message_bytes) noexcept;
 
@@ -148,11 +150,11 @@ struct rndis_control {
   std::uint32_t status = 0;     // of a reply or an indication
   std::span<const std::byte> value = {};
   std::uint32_t max_transfer = 0; // of initialize_complete
-  std::uint32_t medium = 0;       // of initialize_complete; 0: Ethernet
+  bool conforms = false;          // initialize_complete: RNDIS 1.0 over Ethernet, as 2.2.9 requires
 };
 // `message` is what was copied of a message whose header is known to be sound. Empty if it is
-// too short for its type, or its value is outside it; types not named above are given as they
-// are.
+// too short for its type, or its value is outside it. Types not named above are given as they
+// are. An indication's buffer is not looked at: Hyper-V may put it outside (decision 0202).
 std::optional<rndis_control> parse_rndis_control(std::span<const std::byte> message) noexcept;
 
 } // namespace vtr::hyperv

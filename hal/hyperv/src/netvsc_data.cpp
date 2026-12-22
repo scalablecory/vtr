@@ -299,7 +299,9 @@ void netvsc::on_transfer(const incoming_packet& packet) noexcept {
   const std::span<const std::byte> descriptor = packet.descriptor;
   if (descriptor.size() >= sizeof head)
     std::memcpy(&head, descriptor.data(), sizeof head);
-  if (read_nvsp(packet.payload).type() != nvsp_type::rndis_packet ||
+  const nvsp_message carrier = read_nvsp(packet.payload);
+  const std::uint32_t channel = carrier.words[1]; // RNDIS's: 0 for data, 1 for control
+  if (carrier.type() != nvsp_type::rndis_packet || channel > 1 ||
       head.buffer != receive_buffer_id || head.ranges >= descriptor.size() / 8) {
     head.ranges = 0;
     transfer.status = nvsp_failure;
@@ -308,7 +310,7 @@ void netvsc::on_transfer(const incoming_packet& packet) noexcept {
   for (std::uint32_t i = 1; i <= head.ranges; ++i) {
     std::array<std::uint32_t, 2> range; // length, offset
     std::memcpy(range.data(), descriptor.data() + std::size_t{8} * i, sizeof range);
-    if (!on_range(range[1], range[0], index)) {
+    if (!on_range(range[1], range[0], index, channel == 1)) {
       transfer.status = nvsp_failure;
       ++stats_.receive_malformed;
     }
@@ -318,8 +320,9 @@ void netvsc::on_transfer(const incoming_packet& packet) noexcept {
 }
 
 // The messages in one part of the receive buffer; [MS-RNDIS] 2.2.14 lets a transfer carry
-// several packets. False if there is not even one.
-bool netvsc::on_range(std::uint32_t offset, std::uint32_t bytes, std::uint32_t transfer) noexcept {
+// several packets. False if there is not even one, or one that is on the wrong channel.
+bool netvsc::on_range(std::uint32_t offset, std::uint32_t bytes, std::uint32_t transfer,
+                      bool control) noexcept {
   if (offset > receive_bytes_ || bytes > receive_bytes_ - offset || bytes > section_bytes_)
     return false;
   for (int i = 0; i < messages_per_range; ++i) {
@@ -331,8 +334,10 @@ bool netvsc::on_range(std::uint32_t offset, std::uint32_t bytes, std::uint32_t t
     const bool frame = static_cast<rndis_type>(head[0]) == rndis_type::packet;
     if (length < sizeof head || length > bytes || (i != 0 && !frame))
       return i != 0;
-    if (!frame) {
-      on_control(offset, bytes);
+    if (frame == control)
+      return false;
+    if (control) {
+      on_control(offset, length);
       return true;
     }
     // One slot for a packet stays free, for the completions and control messages behind this.
@@ -355,7 +360,6 @@ void netvsc::on_control(std::uint32_t offset, std::uint32_t bytes) noexcept {
   std::array<std::byte, rndis_head_bytes> copy;
   const std::size_t copied = std::min<std::size_t>(bytes, copy.size());
   std::memcpy(copy.data(), receive_buffer_ + offset, copied);
-  // Up to the range's end, as an old host does not count an indication's buffer in the length.
   const auto message = parse_rndis_control(std::span(copy).first(copied));
   if (!message) {
     ++stats_.receive_malformed;
@@ -377,6 +381,8 @@ void netvsc::on_control(std::uint32_t offset, std::uint32_t bytes) noexcept {
   case rndis_type::indicate_status:
     if (message->status == rndis_media_connect || message->status == rndis_media_disconnect)
       link_up_ = message->status == rndis_media_connect;
+    else if (message->status == rndis_invalid_data)
+      ++stats_.called_invalid;
     return;
   case rndis_type::keepalive:
     keepalive_id_ = message->request_id;

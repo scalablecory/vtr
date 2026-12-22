@@ -34,6 +34,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_fuzz(NAME hyperv_netvsc_fuzz SOURCES fuzz/netvsc_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/netvsc_corpus)
   vtr_benchmark(NAME hyperv_bench SOURCES benchmarks/hyperv_bench.cpp DEPS hyperv)
+  vtr_benchmark(NAME hyperv_netvsc_bench SOURCES benchmarks/netvsc_bench.cpp DEPS hyperv pools)
   vtr_example(NAME hyperv_example SOURCES examples/hyperv_example.cpp DEPS hyperv RUN
               FOOTPRINT hyperv)
 endif()

@@ -49,7 +49,7 @@ std::optional<std::uint16_t> find_tag(std::span<const std::byte> entries) noexce
   constexpr std::uint32_t entry_header_bytes = 12;
   while (entries.size() >= entry_header_bytes) {
     const std::uint32_t size = word(entries, 0), type = word(entries, 1), at = word(entries, 2);
-    if (size < entry_header_bytes || size > entries.size() || at > size)
+    if (size < entry_header_bytes || size > entries.size() || size % 4 != 0 || at > size)
       return std::nullopt;
     if (type == tag_information && size - at >= 4)
       return tag_of(word(entries.subspan(at), 0));
@@ -144,6 +144,8 @@ std::optional<rndis_frame> parse_rndis_packet(std::span<const std::byte> head,
       head.size() < std::min<std::size_t>(message_bytes, rndis_head_bytes) ||
       word(head, 0) != number(rndis_type::packet))
     return std::nullopt;
+  if ((word(head, 9) | word(head, 10)) != 0) // reserved: 2.2.14 calls anything else an error
+    return std::nullopt;
   // What the offsets and lengths, which are 32 bits of the host's choice, may reach.
   const std::uint32_t room = message_bytes - offset_base;
   const std::uint32_t data_at = word(head, 2), data_bytes = word(head, 3);
@@ -154,7 +156,8 @@ std::optional<rndis_frame> parse_rndis_packet(std::span<const std::byte> head,
   const std::uint32_t entries_at = word(head, 7), entries_bytes = word(head, 8);
   if (entries_bytes != 0) {
     const auto copied = static_cast<std::uint32_t>(head.size()) - offset_base;
-    if (entries_at < header_end || entries_at > copied || entries_bytes > copied - entries_at)
+    if (entries_at < header_end || entries_at > copied || entries_at % 4 != 0 ||
+        entries_bytes > copied - entries_at)
       return std::nullopt;
     out.tag = find_tag(head.subspan(entries_at + offset_base, entries_bytes));
   }
@@ -173,7 +176,6 @@ std::optional<rndis_control> parse_rndis_control(std::span<const std::byte> mess
     out.request_id = word(message, 2);
     return out;
   case rndis_type::indicate_status:
-    // Its buffer may lie outside the message (decision 0202), and is not looked at.
     if (words_there < 5)
       return std::nullopt;
     out.status = word(message, 2);
@@ -194,7 +196,10 @@ std::optional<rndis_control> parse_rndis_control(std::span<const std::byte> mess
   if (out.type == rndis_type::initialize_complete) {
     if (words_there < 13)
       return std::nullopt;
-    out.medium = word(message, 7);
+    // The version, the medium, the packets it takes at once, and what is reserved. Not the
+    // flags: hosts send 1, for "connectionless", where 2.2.9 has 0x10 (decision 0202).
+    out.conforms = word(message, 4) == 1 && word(message, 5) == 0 && word(message, 7) == 0 &&
+                   word(message, 8) != 0 && word(message, 11) == 0 && word(message, 12) == 0;
     out.max_transfer = word(message, 9);
     return out;
   }

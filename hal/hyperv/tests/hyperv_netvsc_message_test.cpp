@@ -118,6 +118,11 @@ TEST_CASE("a frame is found by its offsets, and only within its message") {
   // Fewer bytes copied than there are to look at.
   CHECK(!packet({1, 100, 36, 56, 0, 0, 0, 0, 0, 0, 0}, 100));
   CHECK(!packet({1, 40, 28, 4, 0, 0, 0, 0, 0, 0}, 40));
+  for (const std::size_t reserved : {9u, 10u}) {
+    words odd = whole;
+    odd[reserved] = 1;
+    CHECK(!packet(odd, 100));
+  }
   whole[0] = 7;
   CHECK(!packet(whole, 100));
 }
@@ -134,11 +139,13 @@ TEST_CASE("the tag is found among other information, which ends where it makes n
   CHECK_EQ(tag_of({16, 0, 12, 9}), -1);
   CHECK_EQ(tag_of({16, 6 | 0x80000000, 12, 0x50}), -1); // the switch's own use of type 6
   CHECK_EQ(tag_of({0, 0, 12, 9, 16, 6, 12, 0x50}), -1); // would be read for ever
-  CHECK_EQ(tag_of({11, 0, 12, 9}), -1);
-  CHECK_EQ(tag_of({17, 6, 12, 0x50}), -1); // longer than all there is
+  CHECK_EQ(tag_of({8, 6, 4, 0x50}), -1);                // shorter than its own header
+  CHECK_EQ(tag_of({17, 6, 12, 0x50}), -1);              // longer than all there is
   CHECK_EQ(tag_of({16, 6, 17, 0x50}), -1);
   CHECK_EQ(tag_of({16, 6, 13, 0x50}), -1); // three bytes are no value
   CHECK_EQ(tag_of({16, 6, 0xffffffff, 0x50}), -1);
+  // 18 bytes long, with a sound entry right after them.
+  CHECK_EQ(tag_of({18, 0, 12, 9, 16 << 16, 6 << 16, 12 << 16, 0x50 << 16, 0}), -1);
 }
 
 TEST_CASE("information must lie in what was copied of the message") {
@@ -156,6 +163,12 @@ TEST_CASE("control messages are parsed from their exact bytes") {
   CHECK_EQ(init->request_id, 3u);
   CHECK_EQ(init->max_transfer, 0x4000u);
   CHECK(!control(started, 51));
+  CHECK(init->conforms);
+  for (const std::size_t field : {4u, 5u, 7u, 8u, 11u, 12u}) {
+    words odd = started;
+    odd[field] = field == 8 ? 0 : odd[field] + 1;
+    CHECK(!control(odd, 52)->conforms);
+  }
 
   const words answer = {0x80000004, 28, 4, 0, 4, 16, 1500};
   const exact answer_copy(answer); // which `value` refers to

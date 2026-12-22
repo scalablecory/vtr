@@ -178,7 +178,7 @@ netvsc::step netvsc::finish(step what) {
   switch (what) {
   case step::initialize:
     initialized_ = true;
-    if (reply_.medium != 0 || reply_.max_transfer < 1500 + transfer_overhead)
+    if (!reply_.conforms || reply_.max_transfer < 1500 + transfer_overhead)
       raise<protocol_failure>(error::bad_device_reply);
     mtu_ = static_cast<std::uint16_t>(
         std::min<std::uint32_t>(config_.mtu, reply_.max_transfer - transfer_overhead));

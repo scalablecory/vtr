@@ -8,6 +8,8 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <vtr/coro/detached.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -151,6 +153,7 @@ TEST_CASE("a refusal or an impossible answer ends the start, and stop returns th
       {"parts whose size overflows", edited(102, 5, 0x80000000), error::bad_device_reply},
       {"INITIALIZE refused", status(2), error::device_refused},
       {"not Ethernet", edited(0x80000002, 7, 1), error::bad_device_reply},
+      {"another RNDIS", edited(0x80000002, 4, 2), error::bad_device_reply},
       {"transfers too short", edited(0x80000002, 9, 1573), error::bad_device_reply},
       {"the address refused", status(0x01010101), error::device_refused},
       {"a multicast address", [](model::netvsp& port) { port.mac[0] = 1; },
@@ -201,6 +204,34 @@ TEST_CASE("each unanswered question ends the start in time, and stop returns the
     CHECK_EQ(f.stop(), ok);
     CHECK_EQ(f.memory.out, 3);
   }
+}
+
+TEST_CASE("answers to other questions do not stand for the answer to this one") {
+  for (const std::uint32_t type : {0x80000002u, 0x80000004u, 0x80000005u}) {
+    netvsc_fixture<> f;
+    f.port.edit = [&](words& answer) {
+      if (answer[0] == type)
+        answer[2] += 100;
+    };
+    CHECK_EQ(f.start({}, {}, time::seconds(2)), said(error::host_timeout));
+    CHECK_EQ(f.nic->stats().unexpected, 1u);
+  }
+}
+
+TEST_CASE("a second receive at the same time is a panic") {
+  CHECK(testing::panics([] {
+    netvsc_fixture<> f;
+    (void)f.start();
+    vtr::start_detached([](hyperv::netvsc& nic, lease into) -> task<void> {
+      (void)co_await nic.receive(std::move(into));
+    }(*f.nic, f.buffer()));
+    f.loop.after(time::milliseconds(1), [&] { f.port.arrive(f.frame(60)); });
+    f.loop.after(time::milliseconds(2), [] { testing::exit_child(0); });
+    f.run_all([](hyperv::netvsc& nic, lease into) -> task<void> {
+      (void)co_await nic.receive(std::move(into));
+    }(*f.nic, f.buffer()));
+    testing::exit_child(0);
+  }));
 }
 
 TEST_CASE("a start canceled at any moment leaves a device that stops and starts again") {

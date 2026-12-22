@@ -110,6 +110,7 @@ struct netvsc_stats {
   std::uint64_t send_full = 0;         // refused with no_buffer_space
   std::uint64_t send_failed = 0;       // completed by the host with an error
   std::uint64_t unexpected = 0;        // packets and control messages that answer nothing
+  std::uint64_t called_invalid = 0;    // messages of the device's that the host could not use
 };
 
 // One network adapter. Not moved: the bus and the interrupts hold its channel's address.
@@ -216,7 +217,8 @@ private:
   void handle(const incoming_packet& packet) noexcept;
   void on_completion(const incoming_packet& packet) noexcept;
   void on_transfer(const incoming_packet& packet) noexcept;
-  bool on_range(std::uint32_t offset, std::uint32_t bytes, std::uint32_t transfer) noexcept;
+  bool on_range(std::uint32_t offset, std::uint32_t bytes, std::uint32_t transfer,
+                bool control) noexcept;
   void on_control(std::uint32_t offset, std::uint32_t bytes) noexcept;
   bool complete_transfers() noexcept;
   void owe(std::uint32_t transfer) noexcept;
