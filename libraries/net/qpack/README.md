@@ -1,0 +1,118 @@
+# qpack
+
+Status: experimental (0.1.0). Decision 0125.
+
+Names: target `vtr::qpack`, include `<vtr/qpack/...>`, namespace `vtr::qpack`.
+
+QPACK (RFC 9204), HTTP/3's field compression: the static and dynamic tables, a decoder
+and an encoder, as sans-I/O state over caller storage. It knows no streams, frames or
+QUIC: its caller (`http3`) carries the encoder and decoder streams and the field
+sections, and closes the connection with the error codes it returns. It depends only on
+`core` and `field-coding` (the integers, literals and Huffman code it shares with HPACK).
+
+- The static table (generated from RFC 9204's source), and a dynamic table addressed by
+  absolute index in a byte ring and a slot ring the caller gives.
+- A decoder: encoder instructions applied whole, a partial one left for the caller and
+  one that cannot fit refused as soon as its length is read; field sections decoded
+  into caller spans, a section ahead of the table reported `blocked` without consuming
+  it; Section Acknowledgment, Stream Cancellation and Insert Count Increment written on
+  request.
+- An encoder: inserts within a share of the capacity, never evicting an entry an
+  unacknowledged section references, references unacknowledged entries only while the
+  stream may block, and writes static references and literals when its section records
+  are full; decoder instructions applied.
+- Every error RFC 9204 6 names, as a value with its HTTP/3 code.
+
+API: `vtr/qpack/decoder.hpp` (`decoder`, `decode_output`, `decoded`),
+`vtr/qpack/encoder.hpp` (`encoder`, `indexing`, `section_record`, `written`),
+`vtr/qpack/table.hpp` (`dynamic_table`), `vtr/qpack/static_table.hpp`,
+`vtr/qpack/error.hpp`.
+
+```cpp
+qpack::dynamic_table table(bytes, slots); // bytes: the advertised maximum capacity
+qpack::decoder dec(table, scratch);       // scratch: as many octets again
+const auto used = dec.on_encoder_stream(encoder_stream_bytes); // error: encoder_stream_error
+const auto section = dec.decode(field_section, {out_bytes, fields, max_list_size});
+if (section && section->blocked) { /* hold it; decode again after more instructions */ }
+```
+
+Example: `examples/qpack_example.cpp` (a response encoded twice, the second time from
+the dynamic table, and decoded).
+
+Standards: RFC 9204 (June 2022).
+
+Untrusted input: field sections and encoder-stream instructions from a peer's encoder,
+and decoder-stream instructions from a peer's decoder; fuzzed by `qpack_fuzz`.
+Footprint gate: `qpack_footprint`.
+Compliance matrices (`research/protocols/compliance/`): `rfc9204.md`.
+
+## Files
+- `include/vtr/qpack/static_table.hpp`: `field_line`, the static table, `table_match` and
+  `find_static`.
+- `include/vtr/qpack/table.hpp`: `dynamic_table`, `entry_size`.
+- `include/vtr/qpack/decoder.hpp`: `decoder`, `decode_output`, `decoded`, `decoder_stats`.
+- `include/vtr/qpack/encoder.hpp`: `encoder`, `indexing`, `section_record`, `written`,
+  `encoder_stats`.
+- `include/vtr/qpack/error.hpp`: `error` and `error_code`.
+- `src/table.cpp`: the dynamic table.
+- `src/decoder.cpp`: encoder instructions, section prefixes and field lines.
+- `src/encoder.cpp`: the table policy, field lines, prefixes and decoder instructions.
+
+## Ownership, cancellation, allocation
+
+Nothing allocates or suspends. The caller owns every buffer: the table's bytes and slots
+(which must outlive the table), the decoder's scratch, the encoder's section records,
+and the output spans. A decoded line's name and value point into `out_bytes` (a
+literal), the static table, or the dynamic table (an entry: valid until the next
+`on_encoder_stream`, which may evict or move it). Cancellation is the caller's: for a
+stream reset with a section unread it writes a Stream Cancellation
+(`decoder::stream_cancellation`); the encoder drops a cancelled stream's records when the
+peer's cancellation arrives.
+
+### Errors
+
+Nothing throws; every function is `noexcept`. Each failure is a peer's input (decision
+0096 item 4.3), returned as `qpack::error`: `decompression_failed`,
+`encoder_stream_error` and `decoder_stream_error`, whose `error_code` is the HTTP/3 code
+the caller closes the connection with. After an error the object's state is unspecified
+and the connection closes. A blocked section and a section whose lines do not fit the
+output are outcomes (`decoded::blocked`, `decoded::overflow`), not errors. There is no
+conversion boundary.
+
+## Limits and frames
+
+No fixed limit (decision 0124): the dynamic table's maximum capacity is the size of the
+caller's storage, and the encoder's unacknowledged sections are bounded by its records
+span. Integers are 62-bit (RFC 9204 4.1.1). A partial encoder instruction the decoder
+leaves unconsumed is at most `decoder::max_partial(capacity)` octets. No coroutines.
+
+## Known hazards
+
+None known: the bounds above hold for any input, and the fuzz target checks the partial
+instruction bound and that an encoder and its mirror decoder agree on every section.
+
+## Not supported
+
+- The encoder inserts with static name references or literal names only: never with a
+  dynamic name reference or Duplicate (both decoded).
+- A Required Insert Count larger than the section needs is refused (RFC 9204 2.2.1
+  allows either).
+- Prepared (compile-time) QPACK sections (decision 0028's open sub-item).
+
+## Verification
+
+- `qpack_test` (13 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
+  byte; every prefix, index and literal error; encoder- and decoder-stream errors; partial
+  instructions; blocked sections; lines past the output; the encoder's policy (never
+  indexed, the insert share, the blocked-stream limit, pinned entries, full records); the
+  fuzz oracle.
+- `qpack_qifs_test` (3 cases): the qifs offline-interop corpus (decision 0125 item 12;
+  vendored NetBSD encodings in `tests/qifs`, MIT; the whole corpus when installed by
+  `tools/interop/fetch-qifs.sh`): every encoder's files decoded and compared, every QIF
+  round-tripped through ours at five settings, the error files.
+- `qpack_fuzz`: decoder input, decoder-stream input to an encoder, and the round trip.
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+First numbers, from `qpack_bench`: pending the measurement window.

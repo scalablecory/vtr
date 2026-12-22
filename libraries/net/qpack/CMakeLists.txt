@@ -16,3 +16,8 @@ if(TARGET qpack_qifs_test)
   endif()
   target_compile_definitions(qpack_qifs_test PRIVATE VTR_QIFS_CORPUS="${corpus}")
 endif()
+vtr_fuzz(NAME qpack_fuzz SOURCES fuzz/qpack_fuzz.cpp DEPS qpack
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_benchmark(NAME qpack_bench SOURCES benchmarks/qpack_bench.cpp DEPS qpack)
+vtr_example(NAME qpack_example SOURCES examples/qpack_example.cpp DEPS qpack
+  RUN FOOTPRINT qpack)

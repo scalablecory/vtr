@@ -23,6 +23,7 @@ cites the decision records behind it.
 | [`uri`](uri/README.md) | URI references (RFC 3986): parsing, decoding, normalization, resolution |
 | [`http`](http/README.md) | HTTP/1.1 client and server, usable alone on any byte stream |
 | [`field-coding`](field-coding/README.md) | HPACK's and QPACK's prefix integers, string literals and Huffman code |
+| [`qpack`](qpack/README.md) | QPACK (RFC 9204): HTTP/3's field compression, sans-I/O |
 | [`http2`](http2/README.md) | HTTP/2 with HPACK, reusing `http`'s handler types |
 | [`web`](web/README.md) | Typed router over `http`'s handler: route tables as types, bindings, refusals |
 | [`web-json`](web-json/README.md) | JSON results and body parameters for `web`'s handlers, over `json` |
@@ -37,6 +38,7 @@ ip       <- udp, tcp, netstack
 ethernet, udp, tcp <- netstack
 dns      <- mdns
 http, field-coding <- http2
+field-coding <- qpack
 ```
 
 `dhcp`, `dhcp6`, `dns`, `mdns`, `ntp` and `http` depend on no other library of this area:

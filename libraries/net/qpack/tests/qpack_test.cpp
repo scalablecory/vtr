@@ -1,6 +1,7 @@
 // QPACK against RFC 9204's Appendix B, decoded and encoded byte for byte; the errors
 // sections 2.2, 3.2, 4.3 and 4.4 name; blocked sections; the encoder's table policy; and
 // a decoder output that is too small.
+#include "../fuzz/qpack_fuzz_check.hpp"
 #include "qpack_fixture.hpp"
 
 #include <vtr/testing/testing.hpp>
@@ -298,4 +299,18 @@ TEST_CASE("qpack encoder: with its section records full it writes static referen
   const auto section = e.end_bytes();
   CHECK_EQ(hex(std::span(section).first(2)), std::string("0000"));
   CHECK_EQ(e.enc.stats().static_only, 1u);
+}
+
+TEST_CASE("qpack fuzz oracle: the encoder and its mirror agree whatever the peer says") {
+  qpack_fuzz::encoder_pair pair(256, 100);
+  const qp::field_line lines[] = {{":status", "200"}, {"X-Mixed-Case", "kept"}, {"a", "b"}};
+  for (std::uint64_t stream = 0; stream < 40; stream += 4) {
+    CHECK(pair.round_trips(stream, lines));
+    // A peer that acknowledges what it may not have: the encoder's state may run ahead,
+    // and the pair must still agree.
+    (void)pair.peer_says(unhex("01"));
+  }
+  CHECK(!pair.peer_says(unhex("00"))); // an increment of zero is an error
+  const qp::field_line big[] = {{"x-big", std::string_view("0123456789abcdef0123456789")}};
+  CHECK(pair.round_trips(100, big));
 }

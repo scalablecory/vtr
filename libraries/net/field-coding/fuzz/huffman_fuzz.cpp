@@ -27,7 +27,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       __builtin_trap();
     std::vector<std::byte> again(rest.size());
     if (fc::huffman_encode(s, again.data()) != rest.size() ||
-        std::memcmp(again.data(), rest.data(), rest.size()) != 0)
+        (!rest.empty() && std::memcmp(again.data(), rest.data(), rest.size()) != 0))
       __builtin_trap();
     char few[3];
     const auto m = fc::huffman_decode(rest, few);
