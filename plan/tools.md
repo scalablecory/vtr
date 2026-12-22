@@ -1915,7 +1915,10 @@ spaces). Ticked items stay as the record.
       - [ ] `footprint.py diff --disasm SYMBOL`: one symbol's instructions in both
             builds, addresses masked.
       - [ ] Both with `--patch FILE` on the head revision (the T1 pay-for-use worker
-            applied and reverted one by hand three times).
+            applied and reverted one by hand three times), and `--base-patch FILE` on
+            the base (a synthetic "feature removed" baseline: the when_all worker).
+      - [ ] `footprint.py links SYMBOL IMAGE...`: which images link the code, before
+            building any to diff (two +0 builds of images that never linked it).
       - [ ] `frames.py list` prints the full demangled name its spec `pattern` matches,
             or the pattern matches what `list` prints.
 - [ ] From the 12g sim-week time self-review (2026-12-21):
