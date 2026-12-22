@@ -447,7 +447,7 @@ stands (the owner, 2026-12-17).
           differ, which other merges since changed; so `--same` exits 1 on those, not
           on this path). Against L1's merge base the `option_services` constructor is +4.
       - [x] A frame budget for the waiting connection: `http_frames_sources` over
-        `http_sources_test` (`tests/frames_sources.json`), beside `http_frames` and
+        `http_sources_test` (tests/frames_sources.json, removed with it by L1), beside `http_frames` and
         `http_frames_awaited`, on linux-gcc and linux-clang. The test's own handlers and
         sources are left out of its numbers, so a program that selects sources still
         checks its whole connection frame.

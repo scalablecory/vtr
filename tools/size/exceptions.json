@@ -10,13 +10,12 @@
   "function": 150
  },
  "files": {
-  "hal/virtio/tests/virtio_test.cpp": 1804,
+  "hal/virtio/tests/virtio_test.cpp": 1774,
   "hal/xhci/tests/sim_xhci.hpp": 1565,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
-  "libraries/net/http/tests/http_test.cpp": 1710,
-  "libraries/net/mdns/tests/mdns_test.cpp": 1525,
-  "libraries/net/netstack/include/vtr/net/stack.hpp": 1527,
+  "libraries/net/http/tests/http_test.cpp": 1648,
+  "libraries/net/netstack/include/vtr/net/stack.hpp": 1463,
   "libraries/net/quic/src/connection.cpp": 1737,
   "libraries/net/quic/src/send.cpp": 1007,
   "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1095,

@@ -322,8 +322,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::store_data(
       entry->request_done = true;
     return true;
   }
-  pulled_state& q = entry->body;
-  if (data.size() > cfg_->limits.max_body - std::min(q.received, cfg_->limits.max_body)) {
+  pulled_state& body = entry->body;
+  if (data.size() > cfg_->limits.max_body - std::min(body.received, cfg_->limits.max_body)) {
     ++stats_->body_too_large;
     c_->consume_stream(id, data.size());
     fail_body(*entry, io::error::invalid_argument, 413);
@@ -333,9 +333,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::store_data(
   }
   bool stored = false;
   while (!data.empty()) {
-    vtr::lease* tail = q.count != 0 ? &q.seg[q.count - 1] : nullptr;
+    vtr::lease* tail = body.count != 0 ? &body.seg[body.count - 1] : nullptr;
     if (tail == nullptr || tail->tailroom() == 0) {
-      if (q.count == q.seg.size())
+      if (body.count == body.seg.size())
         break;
       vtr::lease fresh = conn_pool_->try_acquire();
       if (fresh.empty()) {
@@ -348,14 +348,14 @@ bool server_connection<Stream, Timers, Handler, Storage>::store_data(
           entry->request_done = true;
         return true;
       }
-      q.seg[q.count++] = std::move(fresh);
+      body.seg[body.count++] = std::move(fresh);
       note_buffers();
       continue;
     }
     const std::size_t n = std::min<std::size_t>(tail->tailroom(), data.size());
     std::memcpy(tail->append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
     data = data.subspan(n);
-    q.received += n;
+    body.received += n;
     stored = true;
   }
   if (!data.empty()) {

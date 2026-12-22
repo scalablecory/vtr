@@ -152,7 +152,8 @@ tie-break compares those two types only).
 ## Verification
 
 - `mdns_test`: a simulated three-host segment: probing, announcing, every query kind,
-  rate limits, known answers, conflicts and renames, goodbyes, the codec's limits.
+  rate limits, known answers, conflicts and renames, goodbyes, a dry pool; the codec's
+  limits are its second source, `tests/mdns_codec_test.cpp`.
 - `mdns6_test`: a dual-stack responder on the native stack, both families' records,
   conflicts, tie-break, goodbyes and unicast sources.
 - `mdns_sd_test`: DNS-SD browse, enumeration, SRV and TXT, refusals, conflicts and
