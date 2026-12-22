@@ -211,7 +211,7 @@ private:
   bool joining_ = false;
   bool copied_ = false;
   field* run_ = nullptr;        // the entries, out_->field_count of them, contiguous
-  std::uint16_t room_ = 0;      // entries run_ has room for (grow_entries changes it)
+  std::uint32_t room_ = 0;      // entries run_ has room for (grow_entries changes it)
   std::size_t ahead_ = 0;       // bytes after the request line when it ended (fields_ahead)
   std::string_view name_;       // the current field's name, once whole
   bool entries_failed_ = false; // the arena refused (or the count reached its type's limit)

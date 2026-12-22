@@ -369,7 +369,7 @@ struct bench_state {
       h.target = s.target;
       h.host = s.host;
       h.fields = s.fields.data();
-      h.field_count = static_cast<std::uint16_t>(s.fields.size());
+      h.field_count = static_cast<std::uint32_t>(s.fields.size());
       heads.push_back(h);
     }
   }

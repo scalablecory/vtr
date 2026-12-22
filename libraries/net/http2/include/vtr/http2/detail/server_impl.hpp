@@ -7,28 +7,6 @@
 
 namespace vtr::http2 {
 
-namespace detail {
-// Appends the fields of `lines` (an HTTP/1.1 field block: "Name: value" lines, each ending
-// CR LF, as a prepared set's image) to `out` from `count`; false when a line has no colon
-// or `count` would pass `limit` (the fields up to there stay appended).
-inline bool split_lines(std::string_view lines, http::field* out, std::size_t& count,
-                        std::size_t limit) noexcept {
-  while (!lines.empty()) {
-    const std::size_t end = lines.find("\r\n");
-    const std::string_view line = lines.substr(0, end);
-    lines = end == std::string_view::npos ? std::string_view{} : lines.substr(end + 2);
-    const std::size_t colon = line.find(':');
-    if (count == limit || colon == std::string_view::npos)
-      return false;
-    std::string_view value = line.substr(colon + 1);
-    while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
-      value.remove_prefix(1);
-    out[count++] = {line.substr(0, colon), value};
-  }
-  return true;
-}
-} // namespace detail
-
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 server_connection<Stream, Timers, Handler, Storage>::server_connection(
     Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
@@ -247,7 +225,7 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     return;
   }
   entry->request_done = ev.end_stream;
-  if (ev.too_large || ev.fields.size() > UINT16_MAX) {
+  if (ev.too_large) {
     ++stats_->too_large;
     refuse(*entry, 431);
     return;
@@ -342,7 +320,9 @@ server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
     return 503;
   }
   head->fields = fields.data();
-  head->field_count = static_cast<std::uint16_t>(fields.size()); // at most UINT16_MAX
+  // Fits: a field costs at least 32 octets of max_header_list_size, a 32-bit count of octets
+  // (RFC 9113 6.5.2), and a list over it is too_large.
+  head->field_count = static_cast<std::uint32_t>(fields.size());
   c.head = head;
   c.head_request = ev.method == "HEAD";
   return 0;
@@ -356,6 +336,8 @@ void server_connection<Stream, Timers, Handler, Storage>::refuse(stream_ctx& sc,
   sc.head = nullptr;
   sc.arena.release();
   sc.req.reset();
+  sc.big = nullptr; // was in the arena
+  sc.gathered = sc.big_room = 0;
   answer(sc.id, status, &sc);
 }
 
@@ -365,20 +347,56 @@ void server_connection<Stream, Timers, Handler, Storage>::on_data(const event& e
   stream_ctx* c = ctx(ev.stream);
   if (!c || c->answered || c->req.empty())
     return; // answered early (413, 431): the rest is discarded
-  if (ev.data.size() > c->req.tailroom() ||
-      c->req.size() + ev.data.size() > cfg_->limits.max_body) {
+  const std::size_t have = c->big != nullptr ? c->gathered : c->req.size();
+  if (ev.data.size() >
+      cfg_->limits.max_body - std::min<std::uint64_t>(have, cfg_->limits.max_body)) {
     ++stats_->body_too_large;
     c->request_done = ev.end_stream;
     refuse(*c, 413);
     return;
   }
-  if (!ev.data.empty())
-    std::memcpy(c->req.append(static_cast<std::uint32_t>(ev.data.size())).data(), ev.data.data(),
-                ev.data.size());
+  if (c->big == nullptr && ev.data.size() <= c->req.tailroom()) [[likely]] {
+    if (!ev.data.empty())
+      std::memcpy(c->req.append(static_cast<std::uint32_t>(ev.data.size())).data(), ev.data.data(),
+                  ev.data.size());
+  } else if (!gather(*c, ev.data)) {
+    ++stats_->arena_refusals;
+    c->request_done = ev.end_stream;
+    refuse(*c, 503);
+    return;
+  }
   if (!ev.end_stream)
     return;
   c->request_done = true;
   complete(*c); // no trailers
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::gather(
+    stream_ctx& c, std::span<const std::byte> data) noexcept {
+  const std::size_t have = c.big != nullptr ? c.gathered : c.req.size();
+  const std::size_t need = have + data.size();
+  if (need > c.big_room) {
+    // Doubling, so a body gathered in many DATA frames is copied a bounded number of times;
+    // max_body bounds the total (on_data).
+    const std::size_t room =
+        std::max(need, 2 * std::max<std::size_t>(c.big_room, c.req.capacity()));
+    if (c.big == nullptr || !c.arena.extend(c.big, c.big_room, room)) {
+      auto* at = static_cast<std::byte*>(c.arena.allocate(room, 1));
+      if (at == nullptr)
+        return false;
+      if (have != 0)
+        std::memcpy(at, c.big != nullptr ? c.big : c.req.bytes().data(), have);
+      c.big = at;
+    }
+    c.big_room = room;
+    c.gathered = have;
+    c.req.clear(); // its bytes moved: the lease stays, as the stream's body buffer
+  }
+  if (!data.empty())
+    std::memcpy(c.big + c.gathered, data.data(), data.size());
+  c.gathered += data.size();
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -399,7 +417,7 @@ void server_connection<Stream, Timers, Handler, Storage>::on_trailers(const even
     std::span<const http::field> trailers;
     if (entry->body.failed || entry->head == nullptr)
       return;
-    if (ev.too_large || ev.fields.size() > UINT16_MAX) {
+    if (ev.too_large) {
       ++stats_->too_large;
       fail_body(*entry, io::error::invalid_argument, 431);
       return;
@@ -417,7 +435,7 @@ void server_connection<Stream, Timers, Handler, Storage>::on_trailers(const even
       return;
     }
     entry->head->trailer_fields = trailers.data();
-    entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());
+    entry->head->trailer_count = static_cast<std::uint32_t>(trailers.size()); // as store_head's
     wake_reader(*entry);
   } else {
     buffered_trailers(entry, ev);
@@ -432,7 +450,7 @@ void server_connection<Stream, Timers, Handler, Storage>::buffered_trailers(
     return;
   entry->request_done = true;
   std::span<const http::field> trailers;
-  if (ev.too_large || ev.fields.size() > UINT16_MAX) {
+  if (ev.too_large) {
     ++stats_->too_large;
     refuse(*entry, 431);
     return;
@@ -443,15 +461,17 @@ void server_connection<Stream, Timers, Handler, Storage>::buffered_trailers(
     return;
   }
   entry->head->trailer_fields = trailers.data();
-  entry->head->trailer_count = static_cast<std::uint16_t>(trailers.size());
+  entry->head->trailer_count = static_cast<std::uint32_t>(trailers.size()); // as store_head's
   complete(*entry);
 }
 
 // The request's END_STREAM after a body: the handler is called with the head from the
-// request's arena and the body from its buffer.
+// request's arena and the body from its buffer, or from the arena when it was gathered.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::complete(stream_ctx& sc) noexcept {
-  const auto body = sc.req.bytes();
+  const std::span<const std::byte> body = sc.big != nullptr
+                                              ? std::span<const std::byte>(sc.big, sc.gathered)
+                                              : std::span<const std::byte>(sc.req.bytes());
   sc.head->body = http::framing::length;
   sc.head->content_length = body.size();
   if constexpr (awaited) {
@@ -487,7 +507,7 @@ void server_connection<Stream, Timers, Handler, Storage>::call_handler(
     ++wake_.running;
     run.handle.resume(); // to the handler's first suspension, or its end
   } else {
-    response rs(rb);
+    response rs(rb, resp_pool_, c->arena.memory());
     try {
       const http::request rq(*c->head, body, nullptr, c->arena, {}, &c->taken);
       // An http::response& parameter binds to rs; a generic one sees response.
@@ -542,181 +562,6 @@ void server_connection<Stream, Timers, Handler, Storage>::handler_failed(
                   "a handler's on_failure is noexcept (decision 0096 item 19)");
     h_->on_failure(head, what);
   }
-}
-
-// Writes a response's HEADERS and, when it has content, queues its body. Without `rs` it
-// is an error answer: no content.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::answer(std::uint32_t id,
-                                                                 std::uint16_t status,
-                                                                 stream_ctx* c, bool head_request,
-                                                                 response* rs,
-                                                                 vtr::lease* body) noexcept {
-  c->answered = true;
-  http::retained fwd;
-  std::span<const std::byte> content;
-  const bool no_content = status < 200 || status == 204 || status == 304;
-  if (rs) {
-    fwd = rs->take_forwarded();
-    content = fwd ? fwd.bytes() : body->bytes();
-  }
-  const std::uint64_t length = content.size();
-  const bool end = no_content || content.empty() || head_request;
-  if (!write_head(id, status, c, static_cast<const response*>(rs), &length, end))
-    return;
-  if (end) {
-    response_done(*c);
-    return;
-  }
-  if (fwd) {
-    c->fwd = std::move(fwd);
-  } else {
-    c->resp = std::move(*body);
-  }
-  c_->set_pending(id, content.size(), true);
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-template <class R>
-bool server_connection<Stream, Timers, Handler, Storage>::write_head(
-    std::uint32_t id, std::uint16_t status, stream_ctx* c, const R* rs,
-    const std::uint64_t* content_length, bool end) noexcept {
-  const bool no_content = status < 200 || status == 204 || status == 304;
-  // :status is exactly three digits (RFC 9113 8.3.2, RFC 9110 15): written in place.
-  char digits[3] = {static_cast<char>('0' + status / 100),
-                    static_cast<char>('0' + status / 10 % 10),
-                    static_cast<char>('0' + status % 10)};
-  char length[charconv::max_integer_chars<std::uint64_t>];
-  const std::size_t length_size =
-      content_length != nullptr ? charconv::format_integer(*content_length, length) : 0;
-  // Fields: an HTTP/1.1 prepared set's lines, content-type, server, date, always_fields,
-  // content-length, the added ones. (An HPACK prepared set goes as it is, before them.)
-  http::field f[64];
-  std::size_t count = 0;
-  const http::field status_field{":status", std::string_view(digits, 3)};
-  std::span<const http::field> pseudo(&status_field, 1);
-  std::span<const std::byte> prepared;
-  std::uint8_t has = 0;
-  bool overflow = false;
-  if (rs) {
-    const http::prepared_view& h1p = rs->h1_prepared();
-    // An HTTP/1.1 head the handler lists (http::head_list) goes as its HPACK image.
-    prepared_view h2p = rs->h2_prepared();
-    if constexpr (!std::is_same_v<http::heads_of_t<Handler>, http::head_list<>>)
-      if (h2p.empty() && !h1p.empty())
-        h2p = block_for(h1p, head_pairs<http::heads_of_t<Handler>>::table);
-    if (!h2p.empty()) {
-      has = h2p.flags;
-      prepared = h2p.image;
-      if (h2p.status != 0) {
-        if (h2p.status == status)
-          pseudo = {};
-        else
-          prepared = prepared.subspan(h2p.status_bytes);
-      }
-    } else if (!h1p.empty()) {
-      has = h1p.flags;
-      std::string_view lines = h1p.image;
-      if (h1p.status != 0)
-        lines = lines.substr(lines.find("\r\n") + 2); // the status line
-      overflow = !detail::split_lines(lines, f, count, 32);
-    }
-  }
-  if (!no_content && rs && !(has & http::has_content_type))
-    f[count++] = {"content-type", rs->content_type};
-  if (!(has & http::has_server) && !cfg_->server_name.empty())
-    f[count++] = {"server", cfg_->server_name};
-  char date[29];
-  if constexpr (http::dated_handler<Handler>) {
-    const std::string_view dated = http::date_field(*h_, date);
-    if (!dated.empty())
-      f[count++] = {"date", dated};
-  }
-  // The host's fields (decision 0108 item 17: http::fielded_handler), on error answers too;
-  // at most 56 leaves room for content-length, and the added fields are checked against 64
-  // below.
-  if constexpr (http::fielded_handler<Handler>) {
-    const http::prepared_view set = h_->always_fields();
-    if (!set.empty() && !detail::split_lines(set.image, f, count, 56))
-      overflow = true;
-  }
-  if (!no_content && content_length != nullptr)
-    f[count++] = {"content-length", std::string_view(length, length_size)};
-  if (rs)
-    for (const auto& x : rs->added()) {
-      if (count == 64) {
-        overflow = true;
-        break;
-      }
-      f[count++] = x;
-    }
-  header_list hl{pseudo, prepared, {f, count}};
-  if (overflow || c_->headers_bound(hl) > response_room) {
-    ++stats_->oversized_heads;
-    answer(id, 500, c);
-    return false;
-  }
-  auto w = c_->write_headers(id, hl, end, out_.spare());
-  if (!w) {
-    if (w.error() == send_error::invalid_field && rs) {
-      // A field HTTP/2 cannot carry (a connection-specific one, a value with surrounding
-      // whitespace): answered 500 instead, without the handler's fields.
-      ++stats_->oversized_heads;
-      answer(id, 500, c);
-      return false;
-    }
-    c_->reset(id, error_code::internal_error);
-    c->request_done = true; // reset: nothing more comes
-    response_done(*c);
-    return false;
-  }
-  out_.commit(static_cast<std::uint32_t>(*w));
-  ++stats_->responses;
-  return true;
-}
-
-// The response ended: a request still sending is told to stop (RFC 9113 8.1).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_ctx& c) noexcept {
-  const std::uint32_t id = c.id;
-  if (!c.request_done && c_->find(id))
-    c_->reset(id, error_code::no_error);
-  if constexpr (tasked) {
-    if (c.run.task) { // a streaming handler still running: released when it ends
-      c.sent = true;
-      c.request_done = true;
-      return;
-    }
-  }
-  release(id);
-}
-
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept {
-  out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
-  for (;;) {
-    const std::uint32_t id = c_->next_stream();
-    if (id == 0)
-      break;
-    stream_ctx* c = ctx(id);
-    if (!c) {
-      c_->set_pending(id, 0, false);
-      continue;
-    }
-    std::span<const std::byte> rest =
-        c->fwd ? c->fwd.bytes().subspan(c->fwd_sent) : std::span<const std::byte>(c->resp.bytes());
-    const data_written w = c_->write_data(id, rest, ends_after(*c), out_.spare());
-    if (w.written == 0)
-      break;
-    out_.commit(static_cast<std::uint32_t>(w.written));
-    if (c->fwd)
-      c->fwd_sent += w.taken;
-    else
-      c->resp.trim_front(static_cast<std::uint32_t>(w.taken));
-    if (w.ended)
-      response_done(*c);
-  }
-  out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

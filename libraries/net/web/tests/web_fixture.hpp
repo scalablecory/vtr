@@ -52,7 +52,7 @@ struct fixture {
     head.target = target;
     head.host = host;
     head.fields = f.data();
-    head.field_count = static_cast<std::uint16_t>(f.size());
+    head.field_count = static_cast<std::uint32_t>(f.size());
     vtr::alloc::arena arena(*source);
     vtr::http::request rq(head, {}, nullptr, arena);
     vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
@@ -93,12 +93,10 @@ struct fixture {
   std::size_t blocks = 0;           // the memory's blocks out then (runs and heap pages)
 
 private:
-  // The fields a handler added: response_fields keeps them for the connection, so they
-  // are read here through a member pointer named from a derived class.
+  // The fields a handler added (added()), and its prepared set, which response_fields
+  // keeps for the connection: read through a member pointer named from a derived class.
   struct peek : vtr::http::response {
-    static std::span<const vtr::http::field> of(const vtr::http::response& r) {
-      return {r.*(&peek::extra_), r.*(&peek::extra_count_)};
-    }
+    static std::span<const vtr::http::field> of(const vtr::http::response& r) { return r.added(); }
     static vtr::http::prepared_view prepared_of(const vtr::http::response& r) {
       return r.*(&peek::prepared_);
     }

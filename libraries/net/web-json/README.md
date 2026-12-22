@@ -12,8 +12,8 @@ that does not include its header links no JSON code. It adds no routing, negotia
 schema: Accept is not consulted, and what a body may hold is its type's description.
 
 - A described `T` or `std::span<const T>` returned, alone or in `web::result` or
-  `web::created`: 200 (or 201) `application/json`, written into the response buffer with
-  no intermediate document.
+  `web::created`: 200 (or 201) `application/json`, written into the response buffer, and
+  on into further buffers past it, with no intermediate document.
 - A described `T` parameter (by value or `const T&`, one per handler, on POST, PUT or
   PATCH): read with `json::read`, its escaped strings decoded into the request's arena.
 - 415 for a Content-Type that is absent, not `application/json` or `*/*+json`, or with a
@@ -21,8 +21,8 @@ schema: Accept is not consulted, and what a body may hold is its type's descript
   `Accept-Encoding: identity`); 413 when the arena cannot hold the decoded strings; 400
   as an RFC 9457 `application/problem+json` body naming the first bad member by its RFC
   6901 JSON Pointer.
-- A result that does not fit the response buffer, or holds a NaN, an infinity or a string
-  that is not UTF-8, is 500 with no body.
+- A result with no buffer left for it (out of memory), or that holds a NaN, an infinity or
+  a string that is not UTF-8, is 500 with no body.
 - `web`'s NTP clock as JSON (decision 0108 amendment A2): a reading (`web::reading`, a
   described `time_reading`: the RFC 3339 time, its quality, and from NTP the stratum,
   offset and age) and the service's `web::time_status` as a result, written straight from
@@ -73,7 +73,7 @@ A parameter read from the body is the handler's for the call: its `std::string_v
 members borrow the request's body, which the router pulled into the request's arena
 (`web`'s README), or are decoded into that arena, so they live as long as the request; a handler that keeps one copies it (into a
 `json::bounded<char, N>`, which holds its own text). A result is written into the
-response buffer while the handler's value is alive; nothing is kept after. Nothing
+response's buffers while the handler's value is alive; nothing is kept after. Nothing
 suspends, nothing is canceled, and nothing allocates but the decoded strings and, on a
 400, the pointer's text in the arena; the router rewinds the arena after any refusal.
 
@@ -82,7 +82,7 @@ suspends, nothing is canceled, and nothing allocates but the decoded strings and
 Nothing here throws. Every refusal is a value, as a client sends them at line rate
 (decision 0096 item 4): 415, 413 and 400 are answered before the handler is called, and
 counted in the router's stats (`unsupported_media`, `refused`, `bad_request`). A result
-that cannot be written (too large, not finite, not UTF-8) is the application's bug, answered 500
+that cannot be written (no buffer left, not finite, not UTF-8) is answered 500
 with no body, not thrown: the handler has returned by then.
 
 ## Limits and frames
@@ -92,7 +92,8 @@ with no body, not thrown: the handler has returned by then.
   body and its decoded strings (the router's 413 when the body does not fit).
 - Nesting: a described type's own depth plus `json::extra_depth` levels for unknown
   members, `too_deep` (400) past that.
-- A result: the response buffer (500 past it).
+- A result: the response's buffers, as many as the server's pool gives (500 when it
+  refuses one).
 - Number conversions: only into the type's own members, a fixed count (a repeated member
   is refused before its value is read, an array past its bound before its element, and an
   unknown member is skipped unconverted), so `json`'s slow doubles near the ends of the
@@ -114,11 +115,13 @@ with no body, not thrown: the handler has returned by then.
 
 ## Verification
 
-- `web_json_test` (21 cases): results, spans, 201 with Location and without, a body by
-  value and by `const&`, escapes and surrogate pairs, every 415 (content codings and
-  quoted parameters included), 400 and 413 path with its problem body and pointer, a
-  problem too large for the response buffer, the arena rewound, 507, 500 for an oversized
-  (201 included) or non-finite result.
+- `web_json_test` (23 cases): results, spans, a 100 KiB array past the response buffer,
+  201 with Location and without, a body by value and by `const&`, escapes and surrogate
+  pairs, every 415 (content codings and quoted parameters included), 400 and 413 path with
+  its problem body and pointer, a problem too large for the response buffer, the arena
+  rewound, 507, 500 for a result with no buffer left (201 included) or non-finite.
+- `web_json_serve_test` (2 cases): a 100 KiB JSON array from one route table served whole
+  over HTTP/1.1 and HTTP/2, from 4 KiB response buffers.
 - `web_json_time_test` (6 cases): a reading of each quality and a status with every member
   and with none, the system synchronized as the clock is (from a step, not past the
   holdover, not on the RTC's time), compared as whole texts (names, units, order, absent

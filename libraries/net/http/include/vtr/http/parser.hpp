@@ -92,9 +92,9 @@ struct request_head {
   std::uint8_t version_major = 1;
   std::uint8_t version_minor = 1; // the x of HTTP/1.x
   framing body = framing::none;
-  std::uint16_t field_count = 0;
+  std::uint32_t field_count = 0;
   // Trailer fields of a chunked body (parse_trailers), in their own run.
-  std::uint16_t trailer_count = 0;
+  std::uint32_t trailer_count = 0;
   const field* fields = nullptr;
   const field* trailer_fields = nullptr;
   std::uint64_t content_length = 0;
@@ -219,8 +219,8 @@ struct response_head {
   std::uint8_t version_minor = 1;
   std::uint16_t status = 0;
   std::string_view reason;
-  std::uint16_t field_count = 0;
-  std::uint16_t trailer_count = 0; // parse_response_trailers
+  std::uint32_t field_count = 0;
+  std::uint32_t trailer_count = 0; // parse_response_trailers
   const field* fields = nullptr;
   const field* trailer_fields = nullptr;
   response_framing body = response_framing::none;

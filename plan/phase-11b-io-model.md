@@ -388,16 +388,42 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         fc653aa4, `footprint.py diff --symbols`): `.text` +160 on kvm-x86_64, +0 on
         qemu-aarch64, +960 on linux-gcc (of which L1's +320); hello_web stays smaller
         (`.text` -3520, +0, -2112).
-- [ ] L4. HTTP bodies and responses beyond one buffer: a buffered or awaited request body
-      is gathered into the request's arena up to `max_body` (today head plus body must
-      fit the 16 KiB connection buffer, else 413, so `max_body`'s 64 KiB never takes
-      effect: `detail/server_head.hpp`); a buffered response chains further buffers or
-      arena pages (today `response::write` refuses past the 4 KiB response buffer, and
-      `web-json` answers 500); extra response fields and trailers past `max_extra` 8 and
-      `max_trailers` 4 go to the arena; HTTP/1 field counts become 32-bit. This closes
-      12g's "A page cut by the 4 KB response buffer". Done when tests send a 60 KiB body
-      to a buffered handler, return a 100 KiB buffered and JSON response, and add 20
-      response fields, on HTTP/1.1 and HTTP/2, with footprint numbers for hello_web.
+- [x] L4. HTTP bodies and responses beyond one buffer: a buffered or awaited request body
+      that does not fit behind its head is gathered into the request's arena up to
+      `max_body` (a declared length in one run, a chunked body spilled by doubling;
+      `detail/server_head.hpp`, HTTP/2's `gather`); a buffered response chains further
+      buffers from the response pool (`http::response_more`, out of line and cold in
+      `src/response_more.cpp`), and a head longer than `header_room` is formatted into
+      the response's overflow and sent as its own first piece; response fields past the
+      8 inline and trailers past the 4 inline (fast-path sizes, not limits) go to the
+      response's arena, HTTP/2's field table too; HTTP/1 field counts are 32-bit. Memory
+      refused is 503 at once (`arena_refusals`, `response_refusals`). Tests:
+      `http_bodies_test` (9 cases: 60 KiB length and chunked bodies, a 100 KiB response
+      and its HEAD, 20 fields, the refusals), `http2_bodies_test` (7 cases),
+      `web_json_serve_test` (a 100 KiB JSON result over HTTP/1.1 and HTTP/2),
+      `web_json_test`'s 100 KiB cases. Footprint against 9a183b934 (`footprint.py diff
+      --symbols`, .text bytes), in the sub-item below.
+  - [ ] The cost of L4 in programs whose responses fit, against 9a183b934 (`.text`
+        bytes): hello_minimal +5904 on kvm-x86_64, +6288 on qemu-aarch64, +5067 on
+        linux-gcc; hello_web +14320, +12288, +7104. About 3.1 KB is the cold out-of-line
+        growth every server links (on kvm-x86_64: `response_more::append` 656,
+        `spill_chunks` 422, `response_more::add` 345, `start_gather` 259, `make` 218,
+        `spill_room` 197, `write_long_head` 158, `next_piece` 154), accepted as the
+        design (decision 0124). The rest is inline in the coroutines (hello_minimal
+        kvm-x86_64: `respond` +959, `buffered_request` +668, `read_body` +264,
+        `send_error` +252) and, in hello_web, the error page (+2065, its cut) and
+        `write_time_status` (+1506). One pass moved the reply's teardown out of line and
+        pinned `json::basic_writer::value` out of line (hello_web +38560 before it).
+  - [ ] `detach` refuses a request whose body was gathered into the arena (counted in the
+        budget's `refused`, documented in http's README; `take_arena` keeps such a body).
+        What would let it carry one: `detach` moving the request's arena into the retained
+        request, the connection adopting a fresh arena; the cost is an arena (its first
+        block) per retained request.
+  - [ ] A streamed HTTP/1 response's head longer than `header_room` is still 500
+        (`oversized_heads`); only buffered responses format a long head into the
+        overflow.
+  - [ ] The HTTP/1 trailer section of a streamed response is written into one response
+        buffer.
 
 ## The contract, before HTTP/3
 

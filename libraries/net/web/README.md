@@ -183,7 +183,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses,
   `unavailable`, `result`.
 - `include/vtr/web/html.hpp`: `html`, static HTML text as a handler result (text/html; a
-  page larger than the response buffer is a 500; decision 0116 item 2).
+  page with no buffer left for it is a 500; decision 0116 item 2).
 - `include/vtr/web/script.hpp`: `script`, static JavaScript as a handler result
   (text/javascript, as `html`; decision 0116 amendment A1).
 - `include/vtr/web/event_format.hpp`: `server_event`, `format_event`, `format_comment`,
@@ -278,13 +278,15 @@ whose state holds an error handler (`errors.hpp`, decision 0105) has `failure_re
 which `http` calls after `on_failure` with the response emptied: the handler writes the
 500 (`web::error_page`, the default, shows the exception and the trace of its throw; an
 application's own may log or answer JSON). It is opt-in: without one the 500 is bare and
-nothing of the exception reaches the client. A body larger than the response buffer
-is 500. `time_status_page` and the arena form of `format_time` throw `vtr::out_of_space`
-(`errc::no_space`) when the request's arena has no room for their text (the host's handler
-room too small: a 500, not an empty 200). `basic_fetcher::get` throws nothing of its own:
-every failure of the lookup, connection or response is a `fetch_status` (item 4.1, an
-outcome the handler branches on); it passes through what its connector throws. There is no
-conversion boundary in this component.
+nothing of the exception reaches the client. A body goes on past the response buffer into
+further buffers (`http::response::write`); one with no buffer left for it (out of memory)
+is 500, and the default error page then says it was left out. `time_status_page` and the
+arena form of `format_time` throw `vtr::out_of_space` (`errc::no_space`) when the
+request's arena has no room for their text (the host's handler room too small: a 500, not
+an empty 200). `basic_fetcher::get` throws nothing of its own: every failure of the
+lookup, connection or response is a `fetch_status` (item 4.1, an outcome the handler
+branches on); it passes through what its connector throws. There is no conversion boundary
+in this component.
 
 ## Limits and frames
 
@@ -460,7 +462,8 @@ conversion boundary in this component.
   shared awaited frames one line), a classed page with causes (one legend, spans closed),
   a nest named by the class it was made around, frames elided only from where two traces
   meet (not at an earlier recursion frame they share), a nest never thrown classed by its
-  cause (25 cases).
+  cause; a page with causes past the response buffer arriving whole, and one with no
+  buffer left saying it was left out (27 cases).
 - `web_refused_0` to `web_refused_17`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic, as do two `json_limit`s on
   one route and one on a route that binds no body.

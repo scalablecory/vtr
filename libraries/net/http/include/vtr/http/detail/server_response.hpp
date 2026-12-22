@@ -18,17 +18,27 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 class connection<Stream, Timers, Handler, Frames>::response_stream : public response_fields {
 public:
   static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
-  static constexpr unsigned max_trailers = 4;
+  // Trailers held in the object itself: a fast-path size, not a limit (past it, all are in
+  // the response's response_more).
+  static constexpr unsigned inline_trailers = 4;
   std::uint64_t content_length = unknown_length;
 
-  // A trailer field sent after a chunked body; refused when full, and dropped if the
-  // body turns out not to be chunked. Name and value are borrowed until finish() returns:
-  // a handler that does not call finish() must pass storage that outlives it (literals).
+  // A trailer field sent after a chunked body, and dropped if the body turns out not to be
+  // chunked; refused as add_field refuses (and when the memory past inline_trailers
+  // refuses). Name and value are borrowed until finish() returns: a handler that does not
+  // call finish() must pass storage that outlives it (literals). The trailer section goes
+  // in one response buffer with the last chunk: one longer than a buffer fails the
+  // response at finish().
   bool add_trailer(std::string_view name, std::string_view value) noexcept {
-    if (trailer_count_ == max_trailers || !valid_field(name, value) ||
-        detail::owned_by_connection(name, prepared_for::response, 0))
+    if (!valid_field(name, value) || detail::owned_by_connection(name, prepared_for::response, 0))
       return false;
-    trailers_[trailer_count_++] = {name, value};
+    if (trailer_count_ < inline_trailers) [[likely]] {
+      trailers_[trailer_count_++] = {name, value};
+      return true;
+    }
+    if (!more_.add(response_more::list::trailers, {trailers_, trailer_count_}, {name, value}))
+      return false;
+    ++trailer_count_;
     return true;
   }
   vtr::task<bool> write(std::string_view s) {
@@ -221,10 +231,22 @@ public:
           co_return fail();
       }
     }
-    // The response's last send: when the connection closes after it, the close goes
-    // with it (decision 0027).
-    if (l.size() && !co_await c_->send(std::move(l), connection::last_write(keep())))
-      co_return fail();
+    // The response's last sends: after `l`, the buffers a failure's answer had past its own
+    // (answer_with; none for HEAD). When the connection closes after them, the close goes with
+    // the last (decision 0027).
+    if (head_only_ && more_.holds()) [[unlikely]]
+      more_.clear(response_more::part::body);
+    for (;;) {
+      vtr::lease after = more_.holds() ? more_.take(response_more::part::body) : vtr::lease{};
+      written_ += after.size();
+      const io::write_option o =
+          after.empty() ? connection::last_write(keep()) : io::write_option::none;
+      if (l.size() && !co_await c_->send(std::move(l), o))
+        co_return fail();
+      if (after.empty())
+        break;
+      l = std::move(after);
+    }
     // The declared length was not met: the connection must close. Not for HEAD: its
     // Content-Length is what GET would send (RFC 9110 9.3.2, 8.6), with no body to meet it.
     if (content_length != unknown_length && written_ != content_length && !head_only_)
@@ -248,7 +270,8 @@ private:
   static constexpr std::uint32_t chunk_head = 18; // 16 hex digits and CR LF
   static constexpr std::uint32_t chunk_tail = 2;
   response_stream(connection* c, bool head_only, bool http10) noexcept
-      : c_(c), head_only_(head_only), http10_(http10) {}
+      : response_fields(c->resp_pool_, c->arena_.memory()), c_(c), head_only_(head_only),
+        http10_(http10) {}
 
   buffer_pool& resp_pool() const noexcept { return *c_->resp_pool_; }
   bool fail() noexcept {
@@ -339,20 +362,26 @@ private:
     p[static_cast<std::size_t>(n) + 1] = std::byte{'\n'};
     std::memcpy(l.append(2).data(), "\r\n", 2);
   }
+  // The trailers added, in order.
+  [[nodiscard]] std::span<const field> trailers() const noexcept {
+    if (trailer_count_ <= inline_trailers) [[likely]]
+      return {trailers_, trailer_count_};
+    return more_.fields(response_more::list::trailers);
+  }
   bool append_last(vtr::lease& l) noexcept {
     std::size_t need = 5;
-    for (unsigned i = 0; i < trailer_count_; ++i)
-      need += trailers_[i].name.size() + trailers_[i].value.size() + 4;
+    for (const field& t : trailers())
+      need += t.name.size() + t.value.size() + 4;
     if (l.tailroom() < need)
       return false;
     auto put = [&](std::string_view s) {
       std::memcpy(l.append(static_cast<std::uint32_t>(s.size())).data(), s.data(), s.size());
     };
     put("0\r\n");
-    for (unsigned i = 0; i < trailer_count_; ++i) {
-      put(trailers_[i].name);
+    for (const field& t : trailers()) {
+      put(t.name);
       put(": ");
-      put(trailers_[i].value);
+      put(t.value);
       put("\r\n");
     }
     put("\r\n");
@@ -365,7 +394,7 @@ private:
   // buffered is discarded, and the response becomes 500 with an empty body and the
   // server's own fields. Nothing of it had been sent.
   void replace_with_error() noexcept {
-    static_cast<response_fields&>(*this) = response_fields{};
+    reset_fields(); // the trailers past inline_trailers go back with the fields
     status = 500;
     content_length = 0;
     pending_ = {};
@@ -374,10 +403,12 @@ private:
     started_ = finished_ = failed_ = false;
   }
   // After replace_with_error: the answer a handler's failure_response wrote into `rs`, its
-  // body in `buf` (header_room in front), goes out instead, with a Content-Length.
-  void answer_with(const response& rs, vtr::lease buf) noexcept {
-    static_cast<response_fields&>(*this) = rs;
-    content_length = buf.size();
+  // body in `buf` (header_room in front) and the buffers past it (rs.more(), moved here and
+  // sent after it by finish()), goes out instead, with a Content-Length.
+  void answer_with(response& rs, vtr::lease buf) noexcept {
+    // (rs's buffer was moved into `buf`: its body_size() no longer counts it.)
+    content_length = buf.size() + rs.more().size(response_more::part::body);
+    static_cast<response_fields&>(*this) = std::move(static_cast<response_fields&>(rs));
     pending_ = std::move(buf);
   }
 
@@ -389,8 +420,8 @@ public:
 private:
   connection* c_;
   vtr::lease pending_;
-  field trailers_[max_trailers]{};
-  unsigned trailer_count_ = 0;
+  field trailers_[inline_trailers]{}; // the first trailers, while at most inline_trailers
+  std::uint32_t trailer_count_ = 0;   // trailers added; past inline_trailers all are in more_
   std::uint64_t written_ = 0;
   std::uint64_t accepted_ = 0; // body bytes the handler has written (admit)
   body_kind kind_ = body_kind::length;
@@ -417,12 +448,23 @@ bool connection<Stream, Timers, Handler, Frames>::write_head(vtr::lease& out,
   return true;
 }
 
-// Formats the head into `h`; returns its size, larger than the buffer when it did not
-// fit (then `h` holds only a prefix).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+[[gnu::cold]] bool connection<Stream, Timers, Handler, Frames>::write_long_head(
+    response_fields& rs, body_kind kind, std::uint64_t length, bool keep) const noexcept {
+  response_more& more = rs.more();
+  const std::size_t n = format_head_into({}, rs, kind, length, keep); // its size alone
+  auto* at = static_cast<char*>(more.scratch(n, 1));
+  // The second pass formats the same head (Date has a fixed width).
+  return at != nullptr && format_head_into({at, n}, rs, kind, length, keep) == n &&
+         more.append(response_more::part::head, std::as_bytes(std::span<const char>(at, n)));
+}
+
+// Formats the head into `h`; returns its size, larger than `h` when it did not fit (then
+// `h` holds only a prefix).
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 std::size_t connection<Stream, Timers, Handler, Frames>::format_head_into(
-    char (&h)[response::header_room], const response_fields& rs, body_kind kind,
-    std::uint64_t length, bool keep) const noexcept {
+    std::span<char> h, const response_fields& rs, body_kind kind, std::uint64_t length,
+    bool keep) const noexcept {
   char date[29];
   std::string_view dated;
   if constexpr (dated_handler<Handler>)
@@ -430,8 +472,8 @@ std::size_t connection<Stream, Timers, Handler, Frames>::format_head_into(
   std::size_t n = 0;
   format_head(
       [&](std::string_view s) {
-        if (!s.empty() && n + s.size() <= sizeof h) // an empty piece may have no data
-          std::memcpy(h + n, s.data(), s.size());
+        if (!s.empty() && n + s.size() <= h.size()) // an empty piece may have no data
+          std::memcpy(h.data() + n, s.data(), s.size());
         n += s.size();
       },
       rs, kind, length, keep, dated);
@@ -515,10 +557,10 @@ void connection<Stream, Timers, Handler, Frames>::format_head(
   } else if (kind == body_kind::chunked) {
     put("Transfer-Encoding: chunked\r\n");
   }
-  for (unsigned i = 0; i < rs.extra_count_; ++i) {
-    put(rs.extra_[i].name);
+  for (const field& f : rs.added()) {
+    put(f.name);
     put(": ");
-    put(rs.extra_[i].value);
+    put(f.value);
     put("\r\n");
   }
   if (!keep)

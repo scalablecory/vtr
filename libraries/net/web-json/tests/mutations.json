@@ -28,7 +28,7 @@
   "from": "    if (rs.status == 200) { // not a 500 for a body that did not fit",
   "to": "    if (true) {",
   "test": "web_json_test",
-  "filter": "a created result larger than the response buffer is 500",
+  "filter": "a created result larger than the response buffer, with none past it",
   "why": "a created result that did not fit stays 500, not 201 with no body"
  },
  {
@@ -76,7 +76,7 @@
   "from": "  if (out.complete())\n    rs.content_type = \"application/json\";",
   "to": "  if (true || out.complete())\n    rs.content_type = \"application/json\";",
   "test": "web_json_test",
-  "filter": "a result larger than the response buffer is 500 with no body",
+  "filter": "web json: a result larger than the response buffer, with none past it",
   "why": "a result that did not fit is 500, not a truncated 200"
  },
  {
@@ -172,7 +172,7 @@
   "from": "  rs.clear_body();\n  rs.status = 500;",
   "to": "  (void)0;\n  rs.status = 500;",
   "test": "web_json_test",
-  "filter": "a result larger than the response buffer is 500 with no body",
+  "filter": "web json: a result larger than the response buffer, with none past it",
   "why": "a 500 carries none of the partial result"
  },
  {

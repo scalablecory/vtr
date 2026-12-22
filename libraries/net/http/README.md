@@ -230,6 +230,12 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   clients write, so their output is the same.
 - `include/vtr/http/detail/scan.hpp`: the head parser's byte scans, portable, SSE2 and
   NEON (`VTR_HTTP_NO_SIMD` selects the portable ones).
+- `include/vtr/http/response_more.hpp`: `response_more`, what a response holds past its
+  buffer and its inline fields (further buffers, the field and trailer lists past the
+  inline ones, a long head's pieces), and the order its pieces go out in.
+- `src/response.cpp`: the response's out-of-line paths: a field past `inline_fields`, a
+  write past the response buffer.
+- `src/response_more.cpp`: `response_more`'s bodies, every one cold.
 - `src/parser.cpp`: the request head, chunked, trailer and response parsers.
 - `src/request_parser.cpp`: the request builder off the kernel's path: the special fields,
   the whole head's checks, the entries' blocks, the copy of a token cut by a seam, rebase.
@@ -239,11 +245,19 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 
 ## Ownership, cancellation, allocation
 Each connection takes one buffer from `conn_pool` for its whole life (its capacity bounds
-the head, plus the body for buffered handlers) and one from `resp_pool` per response (per
-piece when streaming). A buffered handler sees the head and body borrowed from the
-connection buffer for the duration of the call, unless it detaches the buffer; a retained
-buffer releases its budget charge when destroyed. Streaming pieces are borrowed until the
-next `read()`.
+the head) and one from `resp_pool` per response (per piece when streaming). A buffered or
+awaited handler's body that does not fit after its head is gathered into the request's
+arena, up to `limits.max_body` (a Content-Length body as one block of its length, a
+chunked one grown by doubling; memory refused: 503, `arena_refusals`). A buffered
+handler sees the head and body borrowed from the connection buffer, or the arena, for
+the duration of the call, unless it detaches the buffer (refused for a gathered body,
+counted in the budget's `refused`: `take_arena` keeps that body with the head); a
+retained buffer releases its budget charge when destroyed. A buffered response written
+past its response buffer goes on into further `resp_pool` buffers, and fields past
+`inline_fields` and trailers past `inline_trailers` into a block of the response's own
+(`http::response_more`, `response_more.hpp`: its own arena over the request arena's
+memory, made at the first need, given back when the response is sent); a write the pool
+or memory refuses fails whole. Streaming pieces are borrowed until the next `read()`.
 
 A pool that has run out refuses the connection or the response at once (503, `no_buffer`),
 and never waits for a buffer to come back (decision 0124). A coroutine frame refused the
@@ -364,9 +378,13 @@ The server tells a refusal from a head over its budget by the memory's
 reads fill it to its end: a head may take the whole connection buffer (and `max_head`
 bounds it), and a buffered chunked body may fill what its head leaves.
 
-A response head is built in the
-first 512 bytes of a response buffer (`response::header_room`: a longer one gets 500 and
-counts `oversized_heads`), with at most 8 extra fields and 4 trailers. 1000 requests per
+A response head is built in the first 512 bytes of a response buffer
+(`response::header_room`). A buffered response's longer head is formatted into its
+`response_more` and sent as its own first pieces (no buffer or memory for it: 503,
+counted in `response_refusals`); a streamed response's longer head gets 500 and counts
+`oversized_heads`. Added fields and trailers have no count limit (`inline_fields` and
+`inline_trailers` are the inline fast path); a trailer section is written into one
+response buffer. 1000 requests per
 connection (`max_requests_per_connection`). Allocation and frames: see "Ownership,
 cancellation, allocation" above.
 
@@ -488,6 +506,12 @@ pooling or name resolution (the composition connects the stream).
   (decision 0124): a connection's task (the 503, the next connection served), a request's
   (closed, counted; Clang elides that frame into the connection's, so there it is served),
   and a lingering rejection's (the 503 written by the accept loop).
+- `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
+  one buffer: a 60 KiB Content-Length body (and a request pipelined after it) and a 60 KiB
+  chunked one with its trailer to a buffered handler, a 100 KiB buffered response, its
+  HEAD and its `Connection: close` form, twenty added fields, a write the further buffers refuse (failed whole), a long
+  head with no buffer (503), a gathered body's memory refused (503), `detach()` refused
+  for a gathered body and `take_arena` keeping it.
 - `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
   server and scripted responses, and each config's `valid()` with its refusal where the
   config is used (the accept loop, a connection, `begin`).

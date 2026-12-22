@@ -437,12 +437,13 @@ TEST_CASE("http: 100-continue, body limits and oversize heads") {
   REQUIRE(f.run(continue_flow(f, &interim, &reply)));
   CHECK(interim == "HTTP/1.1 100 Continue\r\n\r\n");
   CHECK(reply.find("POST /e 2 ok") != std::string::npos);
-  // A declared body larger than the connection buffer: 413 before reading it.
-  f.cfg.limits.max_body = 1 << 20;
+  // A declared body larger than limits.max_body: 413 before reading it (one larger than the
+  // connection buffer within it is gathered: http_bodies_test).
+  f.cfg.limits.max_body = 15000;
   std::string big;
   REQUIRE(f.run(exchange(f, "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 100000\r\n\r\n", &big)));
   CHECK(big.starts_with("HTTP/1.1 413 "));
-  // A chunked body growing past the buffer: 413.
+  // A chunked body growing past limits.max_body: 413.
   std::string chunks = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
   for (int i = 0; i < 20; ++i)
     chunks += "3e8\r\n" + std::string(1000, 'z') + "\r\n";
@@ -617,8 +618,8 @@ struct stream_handler {
       co_return;
     }
     if (path == "/trailers") {
-      // Fills most of a response buffer, then four trailers too large to share it with
-      // the last chunk: they go in a second buffer. A fifth is refused.
+      // Fills most of a response buffer, then five trailers too large to share it with
+      // the last chunk: they go in a second buffer. The fifth is past inline_trailers.
       // Chunked once flushed: a small first piece, then most of a (4 KiB) buffer.
       if (!co_await out.write("s") || !co_await out.flush())
         co_return;
@@ -943,11 +944,12 @@ TEST_CASE("http: trailers that do not fit with the last chunk go in another buff
   std::string reply;
   REQUIRE(
       f.run(exchange(f, "GET /trailers HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", &reply)));
-  CHECK_EQ(f.h.fifth_trailer, 0); // max_trailers is 4
+  CHECK_EQ(f.h.fifth_trailer, 1); // past inline_trailers: in the response's memory
   std::string trailers;
   CHECK(dechunk(reply, &trailers) == "s" + std::string(4096 - 600, 't'));
   const std::string v(150, 'v');
-  CHECK(trailers == "X-A: " + v + "\r\nX-B: " + v + "\r\nX-C: " + v + "\r\nX-D: " + v + "\r\n\r\n");
+  CHECK(trailers ==
+        "X-A: " + v + "\r\nX-B: " + v + "\r\nX-C: " + v + "\r\nX-D: " + v + "\r\nX-E: e\r\n\r\n");
 }
 
 TEST_CASE("http: a response stream that cannot get a buffer fails, and stays failed") {
@@ -1502,15 +1504,18 @@ TEST_CASE("http: a connection with no connection buffer gets 503 and a graceful 
   CHECK_EQ(f.stats.no_buffer, 1u);
 }
 
-TEST_CASE("http: a response head that does not fit is answered with 500, not dropped") {
-  // The connection closed without a word when the handler's fields overflowed the head.
+TEST_CASE("http: a response head longer than the buffer's headroom goes out before the body") {
+  // It was answered 500 (oversized_heads) when the handler's fields overflowed the room.
   fixture f;
   std::string reply;
   REQUIRE(f.run(exchange(f, "GET /bighead HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
-  CHECK(reply.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
-  CHECK(reply.find("response head too large") != std::string::npos);
-  CHECK(reply.find("X-Big") == std::string::npos);
-  CHECK_EQ(f.stats.oversized_heads, 1u);
+  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(reply.find("X-Big: " + std::string(600, 'v') + "\r\nX-Path: /bighead\r\n") !=
+        std::string::npos);
+  CHECK(reply.find("Content-Length: 15\r\n") != std::string::npos);
+  CHECK(reply.ends_with("\r\n\r\nGET /bighead 0 "));
+  CHECK_EQ(f.stats.oversized_heads, 0u);
+  CHECK_EQ(f.stats.response_refusals, 0u);
 }
 
 namespace {

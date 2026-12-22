@@ -46,14 +46,18 @@ std::string_view kind_name(const std::type_info& type) noexcept {
   return {};
 }
 
-// The page being written into the response, escaped for HTML when `html`. A piece that
-// does not fit is dropped (response::write is all or nothing): errors.hpp bounds the page
-// to fit a 4 KB response buffer.
+// The page being written into the response, escaped for HTML when `html`. A piece the
+// response refuses (no buffer left: response::write is all or nothing) sets `cut`, and
+// nothing more is written: write_error_page then replaces the page (errors.hpp).
 struct page {
   http::response& rs;
   bool html;
+  bool cut = false;
 
-  void raw(std::string_view s) noexcept { (void)rs.write(s); }
+  void raw(std::string_view s) noexcept {
+    if (!cut && !rs.write(s))
+      cut = true;
+  }
   // `s` cut at line_room bytes, escaped when html (RFC: the five characters HTML 5 reserves).
   void text(std::string_view s) noexcept {
     if (s.size() > line_room)
@@ -363,6 +367,14 @@ void write_error_page(const http::request_head& head, const std::exception* thro
     out.raw("  (* the application's frames; the others are the platform's)\n");
   if (out.html)
     out.raw("</pre></body></html>\n");
+  if (out.cut) {
+    // Out of memory part way: the title and why, in plain text, which the response buffer
+    // holds (it held the page's start).
+    rs.clear_body();
+    rs.content_type = "text/plain; charset=utf-8";
+    (void)rs.write(title);
+    (void)rs.write("\n\n(the page was left out: no memory for it)\n");
+  }
 }
 
 } // namespace vtr::web::detail

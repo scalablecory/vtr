@@ -1,7 +1,8 @@
 // JSON in and out of a router (vtr/web/json.hpp): results written into the response
-// buffer, spans as arrays, 201 with Location, a body parameter read, each refusal (415,
-// 400 as an RFC 9457 problem with its JSON Pointer, 413) and its arena rewound, an
-// oversized or non-finite result as 500, and 507 from a full store.
+// buffer and on into further buffers past it (a 100 KiB array), spans as arrays, 201 with
+// Location, a body parameter read, each refusal (415, 400 as an RFC 9457 problem with its
+// JSON Pointer, 413) and its arena rewound, a result with no buffer left for it or a
+// non-finite one as 500, and 507 from a full store.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +16,7 @@
 #include <vector>
 #include <vtr/arena/testing/memory.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/router.hpp>
@@ -100,11 +102,25 @@ web::created_with<huge> make_huge(const item& posted) {
 }
 web::created_with<item> echo(item posted) { return web::created(posted); }
 
+// A result of over 100 KiB of JSON: many_items items of 36 to 39 bytes each.
+constexpr std::size_t many_items = 3000;
+std::span<const item> many() {
+  static const std::vector<item> all = [] {
+    std::vector<item> v(many_items);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      v[i].id = static_cast<std::uint32_t>(i);
+      (void)v[i].name.assign("abcdefghijklmnop");
+    }
+    return v;
+  }();
+  return all;
+}
+
 using api =
     web::routes<web::get<"/items/{id}", find>, web::get<"/items", list>, web::post<"/items", add>,
                 web::put<"/items/{id}", replace>, web::post<"/orders", take_order>,
                 web::get<"/huge", too_big>, web::get<"/nan", not_finite>,
-                web::post<"/huge", make_huge>, web::post<"/echo", echo>>;
+                web::post<"/huge", make_huge>, web::post<"/echo", echo>, web::get<"/many", many>>;
 
 struct answer {
   std::uint16_t status = 0;
@@ -138,7 +154,7 @@ struct fixture {
     head.target = target;
     head.host = "example.com";
     head.fields = f.data();
-    head.field_count = static_cast<std::uint16_t>(f.size());
+    head.field_count = static_cast<std::uint32_t>(f.size());
     // The body in an exact-size heap copy, so ASan sees a read past it.
     const std::unique_ptr<std::byte[]> copy(new std::byte[body.empty() ? 1 : body.size()]);
     for (std::size_t i = 0; i < body.size(); ++i)
@@ -149,13 +165,18 @@ struct fixture {
     vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
     answer a;
     {
-      vtr::http::response rs(out);
+      // With `more`, the body goes on past the response buffer, as a server's does.
+      vtr::http::response rs(out, more, more != nullptr ? &source->memory() : nullptr);
       app(rq, rs);
       a.status = rs.status;
       a.content_type = std::string(rs.content_type);
       const auto bytes = out.bytes();
       a.body.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-      for (const vtr::http::field& x : peek::of(rs))
+      using part = vtr::http::response_more::part;
+      for (vtr::lease piece = rs.more().take(part::body); !piece.empty();
+           piece = rs.more().take(part::body))
+        a.body.append(reinterpret_cast<const char*>(piece.bytes().data()), piece.size());
+      for (const vtr::http::field& x : rs.added())
         if (x.name == "Location") {
           a.location = std::string(x.value);
           ++a.location_fields;
@@ -172,15 +193,8 @@ struct fixture {
   std::unique_ptr<arenas_t> source;
   store db;
   web::router<api, store> app;
-  std::size_t used = 0; // bytes the last request left in its arena
-
-private:
-  // The fields a handler added, read through a member pointer named from a derived class.
-  struct peek : vtr::http::response {
-    static std::span<const vtr::http::field> of(const vtr::http::response& r) {
-      return {r.*(&peek::extra_), r.*(&peek::extra_count_)};
-    }
-  };
+  std::size_t used = 0;             // bytes the last request left in its arena
+  vtr::buffer_pool* more = nullptr; // the response's further buffers; none: refused past one
 };
 
 constexpr std::string_view problem_type = "application/problem+json";
@@ -320,14 +334,42 @@ TEST_CASE("web json: a full store answers 507") {
   CHECK_EQ(a.body, "Server Error\n"); // the router's phrase for a 5xx it has no name for
 }
 
-TEST_CASE("web json: a result larger than the response buffer is 500 with no body") {
+TEST_CASE("web json: a 100 KiB result goes on past the response buffer, whole") {
+  fixture f;
+  vtr::paged_buffer_pool<> more(fixture::buffer_size);
+  f.more = &more;
+  const answer a = f.send("GET", "/many", {}, std::nullopt);
+  CHECK_EQ(a.status, 200);
+  CHECK_EQ(a.content_type, "application/json");
+  CHECK(a.body.size() > 100u * 1024);
+  std::string expected = "[";
+  for (std::size_t i = 0; i < many_items; ++i)
+    expected +=
+        (i ? ",{\"id\":" : "{\"id\":") + std::to_string(i) + ",\"name\":\"abcdefghijklmnop\"}";
+  expected += "]";
+  CHECK(a.body == expected);
+  CHECK_EQ(more.stats().live_bytes, 0u); // the pieces went back as they were read
+}
+
+TEST_CASE("web json: a 100 KiB result with no further buffer left is 500 with no body") {
+  fixture f;
+  vtr::fixed_buffer_pool<fixture::buffer_size, 2> more;
+  f.more = &more; // two buffers past the response's: not enough
+  const answer a = f.send("GET", "/many", {}, std::nullopt);
+  CHECK_EQ(a.status, 500);
+  CHECK_EQ(a.body, "");
+  CHECK_EQ(more.stats().live_bytes, 0u);
+}
+
+TEST_CASE("web json: a result larger than the response buffer, with none past it, is 500") {
   fixture f;
   const answer a = f.send("GET", "/huge", {}, std::nullopt);
   CHECK_EQ(a.status, 500);
   CHECK_EQ(a.body, "");
 }
 
-TEST_CASE("web json: a created result larger than the response buffer is 500, not 201") {
+TEST_CASE("web json: a created result larger than the response buffer, with none past it, "
+          "is 500, not 201") {
   fixture f;
   const answer a = f.send("POST", "/huge", R"({"name":"a"})");
   CHECK_EQ(a.status, 500);

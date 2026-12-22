@@ -9,6 +9,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME web-json KIND portable DEPS web json SOURCES src/json.cpp src/time_json.cpp)
 vtr_test(NAME web_json_test SOURCES tests/web_json_test.cpp DEPS web-json)
 vtr_test(NAME web_json_time_test SOURCES tests/web_json_time_test.cpp DEPS web-json)
+vtr_test(NAME web_json_serve_test SOURCES tests/web_json_serve_test.cpp
+  DEPS web-json http2 executor simulation)
 vtr_fuzz(NAME web_json_fuzz SOURCES fuzz/web_json_fuzz.cpp DEPS web-json
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME web_json_bench SOURCES benchmarks/web_json_bench.cpp DEPS web-json)

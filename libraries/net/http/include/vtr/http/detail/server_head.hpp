@@ -152,17 +152,20 @@ auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std:
     if (!co_await send_raw("HTTP/1.1 100 Continue\r\n\r\n"))
       co_return b;
   }
-  if (head.body == framing::length &&
-      head_size + head.content_length > in.capacity() - in.offset()) {
-    ++stats_->bad_requests;
-    b.error = {413, "content too large"};
-    co_return b;
+  // A declared length (at most limits.max_body: the parser refused more) that does not fit
+  // behind the head is gathered into the request's arena.
+  if (head.body == framing::length && head_size + head.content_length > in.capacity() - in.offset())
+      [[unlikely]] {
+    b.error = start_gather(in, head_size, head.content_length, b);
+    if (b.error.status)
+      co_return b;
   }
   chunk_state ck;
   ck.raw = head_size;
   while (head.body != framing::none) {
     if (head.body == framing::length) {
-      if (in.size() >= head_size + head.content_length)
+      if (b.gathered != nullptr ? gather_from(in, 0, head.content_length, b)
+                                : in.size() >= head_size + head.content_length)
         break;
     } else {
       const chunk_step step = decode_chunks(in, head_size, b.body_size, ck, lim);
@@ -173,10 +176,10 @@ auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std:
       }
       if (step == chunk_step::done)
         break;
-      if (in.tailroom() == 0) {
-        ++stats_->bad_requests;
-        b.error = {413, "content too large"};
-        co_return b;
+      if (in.tailroom() == 0) [[unlikely]] {
+        b.error = spill_chunks(in, head_size, b.body_size, ck);
+        if (b.error.status)
+          co_return b;
       }
     }
     const auto r = co_await read_more(in, body_phase, stop);
@@ -190,13 +193,25 @@ auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std:
   }
   if (head.body == framing::length) {
     b.body_size = static_cast<std::size_t>(head.content_length);
-    b.consumed = head_size + b.body_size;
+    // A gathered body left only the bytes after it in `in`.
+    b.consumed = b.gathered != nullptr ? 0 : head_size + b.body_size;
   } else if (head.body == framing::chunked) {
     // The trailers go into the request's arena, as the head did.
     parse_error e;
+    const std::size_t in_buffer = b.body_size; // decoded bytes behind the head in `in`
+    if (ck.body != nullptr) [[unlikely]] {     // spilled: the rest joins it, for one span
+      if (!spill_room(ck, ck.spilled + in_buffer)) {
+        ++stats_->arena_refusals;
+        b.error = {503, "no memory for the request"};
+        co_return b;
+      }
+      if (in_buffer != 0)
+        std::memcpy(ck.body + ck.spilled, in.bytes().data() + head_size, in_buffer);
+      b.gathered = ck.body;
+      b.body_size = ck.spilled + in_buffer;
+    }
     if (!parse_trailers_into(
-            {reinterpret_cast<const char*>(in.bytes().data()) + head_size + b.body_size,
-             ck.trailer},
+            {reinterpret_cast<const char*>(in.bytes().data()) + head_size + in_buffer, ck.trailer},
             head, e)) {
       if (e.status != 503) // 503: counted in arena_refusals
         ++stats_->bad_requests;
@@ -240,6 +255,87 @@ auto connection<Stream, Timers, Handler, Frames>::decode_chunks(vtr::lease& in,
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::start_gather(vtr::lease& in,
+                                                               std::size_t head_size,
+                                                               std::uint64_t length,
+                                                               body_read& b) noexcept -> failure {
+  // A run of exactly the body's size (arena.hpp: a request larger than a page's room).
+  auto* at = static_cast<std::byte*>(arena_.allocate(static_cast<std::size_t>(length), 1));
+  if (at == nullptr) {
+    ++stats_->arena_refusals;
+    return {503, "no memory for the request"};
+  }
+  b.gathered = at;
+  b.body_size = 0;
+  (void)gather_from(in, head_size, static_cast<std::size_t>(length), b);
+  return {};
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::gather_from(vtr::lease& in, std::size_t from,
+                                                              std::size_t length,
+                                                              body_read& b) noexcept {
+  std::byte* base = in.bytes().data();
+  const std::size_t n = std::min(in.size() - from, length - b.body_size);
+  if (n != 0)
+    std::memcpy(b.gathered + b.body_size, base + from, n);
+  b.body_size += n;
+  const std::size_t used = from + n, rest = in.size() - used;
+  if (rest != 0)
+    std::memmove(base, base + used, rest);
+  in.trim_back(static_cast<std::uint32_t>(used));
+  return b.body_size == length;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::spill_room(chunk_state& ck,
+                                                             std::size_t need) noexcept {
+  if (need <= ck.room)
+    return true;
+  // Doubling, so a body spilled in many pieces is copied a bounded number of times; the
+  // decoder holds the total to limits.max_body.
+  const std::size_t room = std::max(need, 2 * ck.room);
+  if (ck.body != nullptr && arena_.extend(ck.body, ck.room, room)) {
+    ck.room = room;
+    return true;
+  }
+  auto* at = static_cast<std::byte*>(arena_.allocate(room, 1));
+  if (at == nullptr)
+    return false;
+  if (ck.spilled != 0)
+    std::memcpy(at, ck.body, ck.spilled);
+  ck.body = at;
+  ck.room = room;
+  return true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::spill_chunks(vtr::lease& in,
+                                                               std::size_t head_size,
+                                                               std::size_t& body_size,
+                                                               chunk_state& ck) noexcept
+    -> failure {
+  if (body_size == 0) { // a chunk line or the trailers fill `in`: no body to move
+    ++stats_->bad_requests;
+    return {413, "content too large"};
+  }
+  if (!spill_room(ck, ck.spilled + body_size)) {
+    ++stats_->arena_refusals;
+    return {503, "no memory for the request"};
+  }
+  std::byte* base = in.bytes().data();
+  std::memcpy(ck.body + ck.spilled, base + head_size, body_size);
+  ck.spilled += body_size;
+  // The trailer bytes kept and the undecoded rest move down behind the head.
+  const std::size_t from = head_size + body_size;
+  std::memmove(base + head_size, base + from, in.size() - from);
+  in.trim_back(static_cast<std::uint32_t>(body_size));
+  ck.raw -= body_size;
+  body_size = 0;
+  return {};
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
     vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
   failure error{};
@@ -255,17 +351,14 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
         answer = respond(in, head_size, head, body, stop);
       error = answer.error;
       if (!error.status) {
-        // One send call site for both pieces (see `failure`).
+        // One send call site for every piece (see `failure`).
         bool ok = true;
-        for (int i = 0; ok && i < 2; ++i) {
-          vtr::lease& piece = i == 0 ? answer.first : answer.second;
-          if (piece.empty())
-            continue;
-          const bool last = i == 1 || answer.second.empty();
-          ok = co_await send(std::move(piece),
-                             last ? last_write(answer.keep) : io::write_option::none);
+        while (ok && !answer.sent()) {
+          const io::write_option o =
+              answer.last() ? last_write(answer.keep) : io::write_option::none;
+          ok = co_await send(answer.next(), o);
         }
-        answer.refund.release();
+        detail::end_reply(answer.more, answer.refund);
         if (!ok)
           co_return false;
         // Keep pipelined bytes, drop this request's (a detached buffer left only them).
@@ -298,13 +391,13 @@ auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::s
     r.error = {503, "no response buffer"};
     return r;
   }
-  response rs(out);
+  response rs(out, resp_pool_, arena_.memory());
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
+  ds.gathered = b.gathered != nullptr;
   const bool is_head = head.method == "HEAD", keep_alive = head.keep_alive;
   bool threw = false;
   try {
-    const request rq{head,         in.bytes().subspan(head_size, b.body_size), &ds, arena_, stop,
-                     &arena_taken_};
+    const request rq{head, body_of(in, head_size, b), &ds, arena_, stop, &arena_taken_};
     detail::call_handler(*h_, rq, rs, *s_);
   } catch (const std::exception& e) {
     threw = handler_failed(head, &e, rs, out);
@@ -327,8 +420,9 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     r.error = {503, "no response buffer"};
     co_return r;
   }
-  response rs(out);
+  response rs(out, resp_pool_, arena_.memory());
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
+  ds.gathered = b.gathered != nullptr;
   if constexpr (pulling) {
     ds.stream = b.pulled.stream;
     ds.detached = unread(b); // the body's reader works in `in`: it cannot be given away
@@ -345,9 +439,8 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // request and the response stay in this frame until the awaitable completes.
   try {
-    const request rq{
-        head,         in.bytes().subspan(head_size, b.body_size), &ds, arena_, handler_stop.token(),
-        &arena_taken_};
+    const request rq{head,   body_of(in, head_size, b), &ds,
+                     arena_, handler_stop.token(),      &arena_taken_};
     auto&& answer = detail::call_handler(*h_, rq, rs, *s_);
     bool at_once = false; // an awaiter that is ready needs no watch (a router's plain route)
     if constexpr (requires { answer.await_ready(); })
@@ -415,16 +508,13 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::pulled_request(vtr:
     reply r = co_await respond_awaited(in, head_size, head, b, stop);
     error = r.error;
     if (!error.status) {
-      // One send call site for both pieces (see `failure`), as buffered_request's.
+      // One send call site for every piece (see `failure`), as buffered_request's.
       bool ok = true;
-      for (int i = 0; ok && i < 2; ++i) {
-        vtr::lease& piece = i == 0 ? r.first : r.second;
-        if (piece.empty())
-          continue;
-        const bool last = i == 1 || r.second.empty();
-        ok = co_await send(std::move(piece), last ? last_write(r.keep) : io::write_option::none);
+      while (ok && !r.sent()) {
+        const io::write_option o = r.last() ? last_write(r.keep) : io::write_option::none;
+        ok = co_await send(r.next(), o);
       }
-      r.refund.release();
+      detail::end_reply(r.more, r.refund);
       if (!ok)
         co_return false;
       if (!r.detached) {
@@ -480,15 +570,22 @@ auto connection<Stream, Timers, Handler, Frames>::finish_reply(
   r.detached = ds.detached;
   const std::uint64_t length = rs.body_size();
   const bool no_body = is_head || rs.empty_content();
-  if (rs.forwarded_ || no_body)
+  if (rs.forwarded_ || no_body) {
     out.clear(out.headroom()); // fields describe the body that GET would send
-  const bool bad_status = !rs.valid_status();
-  if (bad_status || !write_head(out, rs, body_kind::length, length, r.keep)) {
-    // A status outside 200 to 599, or fields that do not fit the head's room: say so
-    // rather than drop the connection without a word. The response buffer goes back
-    // first, for the error.
-    ++(bad_status ? stats_->invalid_status : stats_->oversized_heads);
-    r.error = {500, bad_status ? "invalid response status" : "response head too large"};
+    rs.more().clear(response_more::part::body);
+  }
+  if (!rs.valid_status()) {
+    // A status outside 200 to 599: say so rather than drop the connection without a word.
+    // The response buffer goes back first, for the error.
+    ++stats_->invalid_status;
+    r.error = {500, "invalid response status"};
+    return r;
+  }
+  if (!write_head(out, rs, body_kind::length, length, r.keep) &&
+      !write_long_head(rs, body_kind::length, length, r.keep)) [[unlikely]] {
+    // No memory for a head longer than the buffer's headroom (decision 0124 item 3).
+    ++stats_->response_refusals;
+    r.error = {503, "no response buffer"};
     return r;
   }
   if (rs.forwarded_ && !no_body && rs.forwarded_.size()) {
@@ -505,13 +602,15 @@ auto connection<Stream, Timers, Handler, Frames>::finish_reply(
       r.first = std::move(out);
       r.second = std::move(body);
     }
-  } else if (!(r.keep && !ds.detached && !stop.requested() &&
+  } else if (!(r.keep && !ds.detached && !stop.requested() && !rs.more().holds() &&
                next_request_complete({reinterpret_cast<const char*>(in.bytes().data()) + b.consumed,
                                       in.size() - b.consumed}) &&
                try_hold(out))) {
     r.first = std::move(out); // else held: it leaves with the next response
   }
   r.refund = std::move(rs.forwarded_);
+  if (rs.more().holds()) [[unlikely]]
+    r.more = std::move(rs.more()); // its buffers go out around `first` (reply::next)
   return r;
 }
 
@@ -668,7 +767,7 @@ bool connection<Stream, Timers, Handler, Frames>::handler_failed(const request_h
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 void connection<Stream, Timers, Handler, Frames>::discard_failed(response& rs,
                                                                  vtr::lease& out) noexcept {
-  static_cast<response_fields&>(rs) = response_fields{};
+  rs.reset_fields(); // the fields and body past the buffer go back too
   rs.status = 500;
   rs.forwarded_ = {};
   out.clear(out.headroom());
@@ -688,7 +787,7 @@ void connection<Stream, Timers, Handler, Frames>::stream_failed(const request_he
   vtr::lease buf = resp_pool_->try_acquire(response::header_room);
   if (buf.empty())
     return;
-  response rs(buf);
+  response rs(buf, resp_pool_, arena_.memory());
   rs.status = 500;
   static_assert(noexcept(h_->failure_response(head, what, rs)),
                 "a handler's failure_response is noexcept (decision 0105)");

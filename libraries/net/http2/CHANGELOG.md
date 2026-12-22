@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0124 item 1): a buffered request's body longer than its buffer is
+  gathered into the stream's arena up to `limits.max_body` (was 413; memory refused: 503,
+  `arena_refusals`); a buffered response written past its response buffer is sent from
+  its further buffers as DATA to its end; any number of added fields go in one HEADERS
+  (a list past the stack's table takes one from the response's memory). The request
+  head's 64 Ki field-count check is gone (counts are 32-bit; `max_header_list_size`
+  bounds them). The response head's code moved to `detail/server_answer.hpp`.
 - Changed (decision 0124): `serve()`'s accept loop takes its failure path from
   `io::accept_gate` (`server_stats::accept_gate`), as http's: no descriptor free waits for
   a connection's end, memory keeps the counted `accept_backoff`.

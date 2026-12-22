@@ -80,7 +80,7 @@ refusal request_builder::special_field(std::string_view name, std::string_view v
 // taken here, as head_parser takes them all at once).
 bool request_builder::entries_fit(std::size_t lines, std::size_t head_bytes) noexcept {
   const std::size_t budget = max_head_;
-  if (entries_failed_ || lines > UINT16_MAX || head_bytes > budget ||
+  if (entries_failed_ || lines > UINT32_MAX || head_bytes > budget ||
       lines > (budget - head_bytes) / field_entry_bytes)
     return false;
   const std::size_t taken = room_;
@@ -99,17 +99,17 @@ bool request_builder::entries_fit(std::size_t lines, std::size_t head_bytes) noe
 bool request_builder::grow_entries() noexcept {
   constexpr std::size_t line_guess_bytes = 64, min_first = 8, max_first = 16;
   const std::size_t room = room_;
-  if (room == UINT16_MAX) {
+  if (room == UINT32_MAX) {
     entries_failed_ = true;
     return false;
   }
   const std::size_t first =
       std::clamp<std::size_t>(ahead_ / line_guess_bytes, min_first, max_first);
-  const std::size_t wanted[2] = {room == 0 ? first : std::min<std::size_t>(2 * room, UINT16_MAX),
+  const std::size_t wanted[2] = {room == 0 ? first : std::min<std::size_t>(2 * room, UINT32_MAX),
                                  room + 1};
   for (const std::size_t want : wanted) {
     if (room != 0 && arena_->extend(run_, room * sizeof(field), want * sizeof(field))) {
-      room_ = static_cast<std::uint16_t>(want);
+      room_ = static_cast<std::uint32_t>(want);
       return true;
     }
     void* block = arena_->allocate(want * sizeof(field), alignof(field));
@@ -118,7 +118,7 @@ bool request_builder::grow_entries() noexcept {
     if (out_->field_count != 0)
       std::memcpy(block, run_, out_->field_count * sizeof(field));
     run_ = static_cast<field*>(block);
-    room_ = static_cast<std::uint16_t>(want);
+    room_ = static_cast<std::uint32_t>(want);
     return true;
   }
   entries_failed_ = true;
@@ -214,7 +214,7 @@ void request_builder::rebase(const char* from, std::size_t size, const char* to)
   move_view(out.method, from, size, to);
   move_view(out.target, from, size, to);
   move_view(out.host, from, size, to);
-  for (std::uint16_t i = 0; i < out.field_count; ++i) {
+  for (std::uint32_t i = 0; i < out.field_count; ++i) {
     move_view(run_[i].name, from, size, to);
     move_view(run_[i].value, from, size, to);
   }

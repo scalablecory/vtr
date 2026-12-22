@@ -201,13 +201,23 @@ public:
     finished_ = true;
     if (failed_)
       co_return false;
+    // A failure's answer may hold buffers past pending_ (answer_with): they count, and are
+    // posted after it, the last with the end.
     if (!c_->body.head_sent && content_length == unknown_length)
-      content_length = pending_.empty() ? 0 : pending_.size();
+      content_length =
+          (pending_.empty() ? 0 : pending_.size()) + more_.size(http::response_more::part::body);
     if (content_length != unknown_length && written_ != content_length && !dropped()) {
       abort();
       co_return false;
     }
-    co_return co_await post(true);
+    for (;;) {
+      const bool last = more_.size(http::response_more::part::body) == 0;
+      if (!co_await post(last))
+        co_return false;
+      if (last)
+        co_return true;
+      pending_ = more_.take(http::response_more::part::body);
+    }
   }
   // Gives up on the response: nothing more is sent, and the stream is reset
   // (INTERNAL_ERROR), so the client never takes a cut body for a whole one.
@@ -225,10 +235,7 @@ public:
   // with this, so it ends when its client does.
   [[nodiscard]] io::cancel_token stop() const noexcept { return stop_; }
 
-  // For the connection's head: the fields added and the prepared sets.
-  [[nodiscard]] std::span<const http::field> added() const noexcept {
-    return {extra_, extra_count_};
-  }
+  // For the connection's head: the prepared sets (the fields added: added()).
   [[nodiscard]] const http::prepared_view& h1_prepared() const noexcept { return prepared_; }
   [[nodiscard]] const prepared_view& h2_prepared() const noexcept { return h2_; }
   // Whether the response carries no content (HEAD, or 1xx, 204, 304): the head ends the
@@ -247,11 +254,12 @@ private:
   // The handler threw before its head (stream_failed): what it set and wrote is replaced by
   // the answer its failure_response wrote into `rs`, the body in `rb`, as if written whole
   // and not yet finished (finish() declares its length).
-  void answer_with(const response& rs, vtr::lease rb) noexcept {
-    static_cast<http::response_fields&>(*this) = rs;
+  // The buffers past `rb` (rs.more(), moved here) are posted after it.
+  void answer_with(response& rs, vtr::lease rb) noexcept {
     h2_ = rs.h2_prepared();
     content_length = unknown_length;
-    accepted_ = written_ = rb.size();
+    accepted_ = written_ = rb.size() + rs.more().size(http::response_more::part::body);
+    static_cast<http::response_fields&>(*this) = std::move(static_cast<http::response_fields&>(rs));
     pending_ = std::move(rb);
     finished_ = failed_ = false;
   }
@@ -497,7 +505,7 @@ void server_connection<Stream, Timers, Handler, Storage>::start_pulled(stream_ct
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_pulled(
     server_connection& self, stream_ctx& c, vtr::lease rb, io::cancel_token stop) {
-  response rs(rb);
+  response rs(rb, self.resp_pool_, c.arena.memory());
   io::linked_cancel_source handler_stop(stop); // the server's, or a reset of its stream
   c.run.stop = &handler_stop.source();
   c.run.rs = &rs;
@@ -585,7 +593,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
     ++stats_->no_response_buffer;
     return false;
   }
-  response rs(rb);
+  response rs(rb, resp_pool_, out.c_->arena.memory());
   rs.discard(rb);
   static_assert(noexcept(h_->failure_response(head, what, rs)),
                 "a handler's failure_response is noexcept (decision 0105)");

@@ -32,7 +32,7 @@ constexpr bool is_field_value_char(unsigned char c) noexcept {
 bool take_entries(alloc::arena& arena, std::size_t lines, std::size_t text_bytes,
                   std::size_t budget, field*& out) noexcept {
   out = nullptr;
-  if (lines > UINT16_MAX || text_bytes > budget ||
+  if (lines > UINT32_MAX || text_bytes > budget ||
       lines > (budget - text_bytes) / field_entry_bytes)
     return false;
   if (lines == 0)
@@ -42,7 +42,7 @@ bool take_entries(alloc::arena& arena, std::size_t lines, std::size_t text_bytes
 }
 
 // Appends a field to a run that take_entries made room for.
-void add_entry(field* run, std::uint16_t& count, field f) noexcept {
+void add_entry(field* run, std::uint32_t& count, field f) noexcept {
   ::new (run + count) field{f};
   ++count;
 }
@@ -79,7 +79,7 @@ bool copy_fields(alloc::arena& arena, std::span<const field> fields,
 }
 
 std::string_view request_head::find(std::string_view name) const noexcept {
-  for (std::uint16_t i = 0; i < field_count; ++i)
+  for (std::uint32_t i = 0; i < field_count; ++i)
     if (iequal(fields[i].name, name))
       return fields[i].value;
   return {};
@@ -492,7 +492,7 @@ std::string_view request_head::find_trailer(std::string_view name) const noexcep
 // --- responses ----------------------------------------------------------------------------
 
 std::string_view response_head::find(std::string_view name) const noexcept {
-  for (std::uint16_t i = 0; i < field_count; ++i)
+  for (std::uint32_t i = 0; i < field_count; ++i)
     if (iequal(fields[i].name, name))
       return fields[i].value;
   return {};

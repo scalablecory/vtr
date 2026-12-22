@@ -59,30 +59,30 @@
 // response it is the bare 500. Its failure after its head resets the stream
 // (INTERNAL_ERROR), as http's "after the head" row.
 //
-// One coroutine per connection reads frames, calls handlers and writes; it reads only
-// when nothing can be written (decision 0048), each write under a deadline, and each read
-// too unless an awaited handler is running (its own deadlines bound it, as http's).
-// Memory: the connection storage (`Storage`, in the connection object); from `conn_pool`,
-// which it may share with HTTP/1.1's connections, an input buffer for the connection's
-// life, an output buffer while it has something to write (given back before each read
-// that finds nothing to send, taken again after it), and one per buffered request with a
-// body (the body, up to limits.max_body and the buffer's size); one from `resp_pool` per
-// response until it is sent; and an arena per stream slot (alloc::arena) over the
-// composition's alloc::arena_memory (as http::connection's; decision 0114): the head
-// (method, path, authority and fields, copied out of the decoded list when the HEADERS
-// arrive) and the trailers live there, with what the handler allocates, until the stream
-// ends unless the handler takes it. The connection reads what it needs of the head
-// (whether it is a HEAD request) when the HEADERS arrive, and nothing of it after a take,
-// which may be into a local the handler's return or unwinding releases: on_failure and
-// failure_response then get an empty head, and a pulling handler that takes before its
-// body's end gets no trailers. A refusal of that memory is answered 503 (arena_refusals).
-// A conn_pool buffer needs connection::min_full_input octets for input and
-// response_room + 64 for output, not a whole frame: a frame longer than the input buffer
-// is taken in pieces (connection.hpp, "Input"), and frames are written to fit the output
-// buffer. A pool that runs dry is out of memory, answered at once (decision 0124): with no
-// buffer for its input or output the connection closes (no_buffer); a request with no
-// buffer for its body is refused (refused_no_buffer, REFUSED_STREAM: retryable), and a
-// pulled body that finds none fails (503 before the response's head, else RST_STREAM).
+// One coroutine per connection reads frames, calls handlers and writes; it reads only when nothing
+// can be written (decision 0048), each write under a deadline, and each read too unless an awaited
+// handler is running (its own deadlines bound it, as http's). Memory: the connection storage
+// (`Storage`, in the connection object); from `conn_pool`, which it may share with HTTP/1.1's
+// connections, an input buffer for the connection's life, an output buffer while it has something
+// to write (given back before each read that finds nothing to send, taken again after it), and one
+// per buffered request with a body (the body, up to limits.max_body: one longer than the buffer
+// moves into the slot's arena, below, and grows there); one from `resp_pool` per response until it
+// is sent, and further ones for a body past it (http::response_more, the response's own memory,
+// with the fields past inline_fields); and an arena per stream slot (alloc::arena) over the
+// composition's alloc::arena_memory (as http::connection's; decision 0114): the head (method, path,
+// authority and fields, copied out of the decoded list when the HEADERS arrive), a gathered body
+// and the trailers live there, with what the handler allocates, until the stream ends unless the
+// handler takes it. The connection reads what it needs of the head (whether it is a HEAD request)
+// when the HEADERS arrive, and nothing of it after a take, which may be into a local the handler's
+// return or unwinding releases: on_failure and failure_response then get an empty head, and a
+// pulling handler that takes before its body's end gets no trailers. A refusal of that memory is
+// answered 503 (arena_refusals). A conn_pool buffer needs connection::min_full_input octets for
+// input and response_room + 64 for output, not a whole frame: a frame longer than the input buffer
+// is taken in pieces (connection.hpp, "Input"), and frames are written to fit the output buffer. A
+// pool that runs dry is out of memory, answered at once (decision 0124): with no buffer for its
+// input or output the connection closes (no_buffer); a request with no buffer for its body is
+// refused (refused_no_buffer, REFUSED_STREAM: retryable), and a pulled body that finds none fails
+// (503 before the response's head, else RST_STREAM).
 #pragma once
 
 #include <algorithm>
@@ -180,7 +180,11 @@ struct server_stats {
 // Content-Type replace the connection's.
 class response : public http::response {
 public:
-  explicit response(vtr::lease& buf) noexcept : http::response(buf) {}
+  // As http::response's: the body past `buf` and the fields past inline_fields go to
+  // `more_buffers` and `memory` when given.
+  explicit response(vtr::lease& buf, vtr::buffer_pool* more_buffers = nullptr,
+                    alloc::arena_memory* memory = nullptr) noexcept
+      : http::response(buf, more_buffers, memory) {}
   using http::response::use;
   bool use(prepared_view p) noexcept {
     if (p.use != http::prepared_for::response)
@@ -190,16 +194,14 @@ public:
       status = p.status;
     return true;
   }
-  [[nodiscard]] std::span<const http::field> added() const noexcept {
-    return {extra_, extra_count_};
-  }
   [[nodiscard]] const http::prepared_view& h1_prepared() const noexcept { return prepared_; }
   [[nodiscard]] const prepared_view& h2_prepared() const noexcept { return h2_; }
 
   // What a handler that threw left, discarded: status 500, no fields, prepared sets or
-  // body (the buffer `buf` emptied). For server_connection only.
+  // body (the buffer `buf` emptied, the buffers past it given back). For server_connection
+  // only.
   void discard(vtr::lease& buf) noexcept {
-    static_cast<http::response_fields&>(*this) = http::response_fields{};
+    reset_fields();
     status = 500;
     (void)take_forwarded();
     h2_ = {};
@@ -342,8 +344,16 @@ private:
     std::uint32_t id = 0;
     http::request_head* head = nullptr; // in the slot's arena, from the request's HEADERS
     vtr::lease req;                     // the request body, when it has one
-    vtr::lease resp;                    // response body still to send
-    http::retained fwd;                 // or a forwarded body
+    // A buffered body longer than `req` holds (decision 0124 item 1): `gathered` bytes at
+    // `big`, in the slot's arena with room for `big_room` (grown by doubling: gather);
+    // `req` stays, emptied, as the stream's body buffer for max_request_buffers.
+    std::byte* big = nullptr;
+    std::size_t gathered = 0, big_room = 0;
+    vtr::lease resp; // response body still to send
+    // The response's buffers after `resp` (taken into it as it empties: fill_output), and
+    // the arena its fields past inline_fields were in.
+    http::response_more more;
+    http::retained fwd; // or a forwarded body
     std::size_t fwd_sent = 0;
     bool request_done = false; // END_STREAM received
     bool answered = false;     // a response went out (an error answer, the rest dropped)
@@ -456,6 +466,10 @@ private:
   bool on_event(const event& ev) noexcept;
   void on_request(const event& ev) noexcept;
   void on_data(const event& ev) noexcept;
+  // A buffered body's DATA that does not fit `req`: appended to the body gathered in the
+  // slot's arena (c.big), what `req` held moved there first. False when the arena's memory
+  // refused.
+  bool gather(stream_ctx& c, std::span<const std::byte> data) noexcept;
 
   // The pulled kinds (detail/server_stream.hpp). A pulled body's DATA, stored for its
   // reader (the connection window reopened at once, the stream's as the reader takes it);
@@ -503,9 +517,11 @@ private:
   bool still_parked() noexcept;
   // Writes a response's HEADERS from `rs`'s fields (an http2::response or a
   // response_stream): content-length when `length` is given. False when it was not written:
-  // answered 500 instead (fields over the room or HTTP/2 cannot carry), or reset.
+  // answered 500 instead (fields over response_room or HTTP/2 cannot carry), or reset. The
+  // added fields have no count limit: a list longer than the stack's room for the head
+  // takes its table from rs->more() (no memory for it: 500 too).
   template <class R>
-  bool write_head(std::uint32_t id, std::uint16_t status, stream_ctx* c, const R* rs,
+  bool write_head(std::uint32_t id, std::uint16_t status, stream_ctx* c, R* rs,
                   const std::uint64_t* length, bool end) noexcept;
   void on_trailers(const event& ev) noexcept;
   void buffered_trailers(stream_ctx* entry, const event& ev) noexcept;
@@ -630,6 +646,7 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
 
 } // namespace vtr::http2
 
+#include <vtr/http2/detail/server_answer.hpp> // IWYU pragma: export
 #include <vtr/http2/detail/server_impl.hpp>   // IWYU pragma: export
 #include <vtr/http2/detail/server_stream.hpp> // IWYU pragma: export
 #include <vtr/http2/detail/server_tasks.hpp>  // IWYU pragma: export

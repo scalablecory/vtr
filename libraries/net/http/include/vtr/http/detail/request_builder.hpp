@@ -94,14 +94,14 @@ inline refusal request_builder::value(std::span<const char> piece, bool last) no
 }
 
 inline refusal request_builder::add_field(std::string_view name, std::string_view value) noexcept {
-  const std::uint16_t count = out_->field_count;
+  const std::uint32_t count = out_->field_count;
   if (count == room_) [[unlikely]] {
     if (!grow_entries())
       return {431, "request header fields too large", refusal::stage::entries};
   }
   ::new (run_ + count) field{name, value};
   out_->fields = run_;
-  out_->field_count = static_cast<std::uint16_t>(count + 1);
+  out_->field_count = count + 1;
   return {};
 }
 
