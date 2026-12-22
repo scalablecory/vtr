@@ -18,6 +18,7 @@
 #include <vtr/pools/buffer_pool.hpp>
 
 namespace hv = vtr::hyperv;
+namespace model = vtr::hyperv::testing;
 
 namespace {
 

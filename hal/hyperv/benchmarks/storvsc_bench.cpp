@@ -18,6 +18,7 @@
 #include <vtr/hyperv/vmbus.hpp>
 
 namespace hv = vtr::hyperv;
+namespace model = vtr::hyperv::testing;
 
 namespace {
 

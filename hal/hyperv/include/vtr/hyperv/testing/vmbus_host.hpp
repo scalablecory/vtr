@@ -22,9 +22,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <map>
-#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -36,10 +36,7 @@
 #include <vtr/hyperv/vmbus_ring.hpp>
 #include <vtr/time/time.hpp>
 
-namespace model {
-
-using vtr::hyperv::channel_message_type;
-using vtr::hyperv::guid;
+namespace vtr::hyperv::testing {
 
 // Virtual time: a clock, and the event source a loop sleeps on. Sleeping moves the clock to
 // the next event or the deadline. Sleeping with neither is a guest that waits for good: it
@@ -50,16 +47,7 @@ public:
   void after(vtr::time::duration delay, std::function<void()> event) {
     events_.emplace(now_ + delay, std::move(event));
   }
-  bool poll() {
-    bool any = false;
-    while (!events_.empty() && events_.begin()->first <= now_) {
-      const auto event = std::move(events_.begin()->second);
-      events_.erase(events_.begin());
-      event();
-      any = true;
-    }
-    return any;
-  }
+  bool poll();
   void wait(vtr::time::instant deadline) {
     ++sleeps;
     const auto next = events_.empty() ? deadline : std::min(deadline, events_.begin()->first);
@@ -94,6 +82,7 @@ struct host_device {
   std::uint16_t subchannel = 0;
 };
 
+// Memory the guest shares, as far as its messages have named the pages.
 struct host_gpadl {
   std::uint32_t relid = 0, id = 0;
   std::size_t expected = 0; // pages
@@ -102,6 +91,7 @@ struct host_gpadl {
   [[nodiscard]] bool complete() const { return pages.size() == expected; }
 };
 
+// A channel offered and not released yet, open or not, as the host knows it.
 struct host_channel {
   host_device* device = nullptr;
   std::uint32_t relid = 0, connection = 0;
@@ -119,6 +109,7 @@ struct host_channel {
   std::uint64_t wanted_space = 0;               // the host waits to write this much
 };
 
+// The host. The hypervisor, the loop and the devices it offers must outlive it.
 class vmbus_host {
 public:
   vmbus_host(hypervisor& hv, virtual_loop& loop) : hv_(&hv), loop_(&loop) {}
@@ -189,29 +180,7 @@ public:
       offer(device);
   }
   // Withdraws a device's channel, now.
-  void rescind(host_device& device) {
-    std::erase(devices_, &device);
-    host_channel* const channel = channel_of(device);
-    if (channel == nullptr)
-      return;
-    channel->revoked = true;
-    say_numbers(channel_message_type::rescind, {channel->relid});
-    if (closes_after.ns == 0)
-      let_go(*channel);
-    else
-      loop_->after(closes_after, [this, relid = channel->relid, serial = channel->serial] {
-        const auto found = channels_.find(relid);
-        if (found == channels_.end() || found->second.serial != serial)
-          return;
-        if (found->second.open) {
-          const auto bytes = static_cast<std::uint32_t>(ring_bytes(found->second, true));
-          for (std::uint32_t at = 0; at < bytes; ++at)
-            *ring_byte(found->second, true, at) = std::byte{0xee};
-          ++late_writes;
-        }
-        let_go(found->second);
-      });
-  }
+  void rescind(host_device& device);
   // Any channel message, from raw bytes.
   void say(std::span<const std::byte> payload) {
     hv_->post(vtr::hyperv::vmbus_source, vtr::hyperv::vmbus_message_type, payload);
@@ -223,110 +192,18 @@ public:
   }
 
   // The hypercall_port.
-  std::uint64_t call(std::uint64_t control, std::uint64_t input, std::uint64_t) noexcept {
-    if ((control & 0xffff) == 0x5d)
-      return signal(static_cast<std::uint32_t>(input), static_cast<std::uint32_t>(input >> 32));
-    if (control != 0x5c)
-      return 0x02;
-    // As Hyper-V, which looks at all of the input, whatever the payload's size.
-    if (input % 8 != 0 || input % 4096 > 4096 - 256)
-      return 0x04;
-    const auto* const bytes = reinterpret_cast<const std::byte*>(input);
-    std::uint32_t head[4];
-    std::memcpy(head, bytes, sizeof head);
-    if (head[3] > 240)
-      return 0x05;
-    return post(head[0], head[2], {bytes + 16, head[3]});
-  }
+  std::uint64_t call(std::uint64_t control, std::uint64_t input, std::uint64_t) noexcept;
 
   // --- rings, the host's end -----------------------------------------------------------
 
   // Writes a packet to the guest. False if it does not fit: the host then waits for space.
   bool send(host_channel& channel, std::uint16_t type, std::uint16_t flags,
             std::uint64_t transaction, std::span<const std::byte> descriptor,
-            std::span<const std::byte> payload) {
-    std::vector<std::byte> packet(16 + descriptor.size() + payload.size());
-    packet.resize((packet.size() + 7) & ~std::size_t{7});
-    const std::uint16_t head[4] = {type, static_cast<std::uint16_t>((16 + descriptor.size()) / 8),
-                                   static_cast<std::uint16_t>(packet.size() / 8), flags};
-    std::memcpy(packet.data(), head, 8);
-    std::memcpy(packet.data() + 8, &transaction, 8);
-    if (!descriptor.empty())
-      std::memcpy(packet.data() + 16, descriptor.data(), descriptor.size());
-    if (!payload.empty())
-      std::memcpy(packet.data() + 16 + descriptor.size(), payload.data(), payload.size());
-    return send_raw(channel, packet);
-  }
+            std::span<const std::byte> payload);
   // The same from the bytes of a packet without its trailer.
-  bool send_raw(host_channel& channel, std::span<const std::byte> packet) {
-    const std::size_t size = ring_bytes(channel, true), total = packet.size() + 8;
-    const std::uint32_t read = index(channel, true, 1);
-    const std::size_t used = (channel.host_write + size - read) % size;
-    if (total >= size - used) {
-      channel.wanted_space = total;
-      set_index(channel, true, 3, static_cast<std::uint32_t>(total));
-      return false;
-    }
-    const std::uint32_t start = channel.host_write;
-    std::uint32_t at = start;
-    const auto put = [&](std::span<const std::byte> bytes) {
-      for (const std::byte b : bytes) {
-        *ring_byte(channel, true, at) = b;
-        at = (at + 1) % static_cast<std::uint32_t>(size);
-      }
-    };
-    put(packet);
-    const std::uint32_t trailer[2] = {0, start};
-    put(std::as_bytes(std::span(trailer)));
-    channel.host_write = at;
-    set_index(channel, true, 0, at);
-    if (index(channel, true, 2) == 0 && read == start)
-      interrupt(channel);
-    return true;
-  }
+  bool send_raw(host_channel& channel, std::span<const std::byte> packet);
   // Reads the next packet the guest wrote.
-  std::optional<host_packet> receive(host_channel& channel) {
-    const auto size = static_cast<std::uint32_t>(ring_bytes(channel, false));
-    const std::uint32_t written = index(channel, false, 0);
-    if (written >= size || written % 8 != 0) {
-      violations.emplace_back("write index out of range");
-      return std::nullopt;
-    }
-    const std::uint32_t available = (written + size - channel.guest_read) % size;
-    if (available == 0)
-      return std::nullopt;
-    const std::uint32_t start = channel.guest_read;
-    const auto get = [&](std::uint32_t from, std::size_t n) {
-      std::vector<std::byte> out(n);
-      for (std::size_t i = 0; i < n; ++i)
-        out[i] = *ring_byte(channel, false, static_cast<std::uint32_t>((start + from + i) % size));
-      return out;
-    };
-    const auto raw = get(0, 16);
-    std::uint16_t head[4];
-    std::memcpy(head, raw.data(), 8);
-    const std::uint32_t length = head[2] * 8u, data_at = head[1] * 8u;
-    if (data_at < 16 || length < data_at || length + 8 > available) {
-      violations.emplace_back("malformed packet");
-      return std::nullopt;
-    }
-    std::uint32_t trailer[2];
-    std::memcpy(trailer, get(length, 8).data(), 8);
-    if (trailer[0] != 0 || trailer[1] != start)
-      violations.emplace_back("wrong packet trailer");
-    host_packet out{.type = head[0], .flags = head[3]};
-    std::memcpy(&out.transaction, raw.data() + 8, 8);
-    out.descriptor = get(16, data_at - 16);
-    out.payload = get(data_at, length - data_at);
-    // Free space before and after, as this host counts it: all but what is used.
-    const std::uint32_t before = size - available, after = before + length + 8;
-    channel.guest_read = (start + length + 8) % size;
-    set_index(channel, false, 1, channel.guest_read);
-    const std::uint32_t wanted = index(channel, false, 3);
-    if (wanted != 0 && before < wanted && after >= wanted)
-      interrupt(channel);
-    return out;
-  }
+  std::optional<host_packet> receive(host_channel& channel);
   void interrupt(host_channel& channel) {
     ++channel.interrupts;
     hv_->set_event(vtr::hyperv::vmbus_source, channel.relid);
@@ -361,48 +238,14 @@ private:
   }
 
   // A withdrawn channel's device is done with everything the guest shared.
-  void let_go(host_channel& channel) {
-    channel.gone = true;
-    if (channel.open)
-      close(channel);
-    std::erase_if(gpadls_, [this, &channel](const auto& each) {
-      if (each.second.relid != channel.relid)
-        return false;
-      dropped_gpadls_.insert(each.first);
-      return true;
-    });
-  }
+  void let_go(host_channel& channel);
   // Whether the guest may be told no more about this channel.
   bool silent(std::uint32_t relid) const {
     const auto found = channels_.find(relid);
     return !answers_rescinded && (found == channels_.end() || found->second.revoked);
   }
 
-  void offer(host_device& device) {
-    if (channel_of(device) != nullptr) { // the guest has not released the last one
-      waiting_.push_back(&device);
-      return;
-    }
-    host_channel channel;
-    channel.device = &device;
-    channel.serial = ++offers_made_;
-    channel.relid = 1;
-    while (channels_.contains(channel.relid))
-      ++channel.relid;
-    channel.connection = 0x1000 + channel.relid;
-    std::vector<std::byte> bytes(196);
-    const auto put = [&](std::size_t at, const auto& value) {
-      std::memcpy(bytes.data() + at, &value, sizeof value);
-    };
-    put(0, channel_message_type::offer);
-    put(8, device.type.bytes);
-    put(24, device.instance.bytes);
-    put(180, device.subchannel);
-    put(184, channel.relid);
-    put(192, channel.connection);
-    channels_[channel.relid] = channel;
-    say(bytes);
-  }
+  void offer(host_device& device);
 
   // Answers the guest's message of type `asked`, as the faults set for it say.
   void answer(channel_message_type asked, std::function<void()> what) {
@@ -416,42 +259,7 @@ private:
   }
 
   std::uint64_t post(std::uint32_t connection, std::uint32_t message_type,
-                     std::span<const std::byte> payload) {
-    if (++posts > busy_after)
-      return 0x13;
-    if (busy_posts > 0) {
-      --busy_posts;
-      return 0x13;
-    }
-    if (payload.size() < 8 || message_type != 1) {
-      violations.emplace_back("not a channel message");
-      return 0;
-    }
-    std::uint32_t type = 0;
-    std::memcpy(&type, payload.data(), 4);
-    const auto kind = static_cast<channel_message_type>(type);
-    if (absent || (connection == 4 && !has_contact_connection))
-      return 0x12;
-    if (unknown_connection_posts > 0 && kind != channel_message_type::initiate_contact) {
-      --unknown_connection_posts;
-      return 0x12;
-    }
-    if (failing.contains(kind))
-      return post_failure;
-    heard.push_back(kind);
-    if (kind == channel_message_type::initiate_contact) {
-      contact(connection, payload);
-      return 0;
-    }
-    if (version == 0) {
-      violations.emplace_back("a message before contact");
-      return 0;
-    }
-    if (connection != (version >= 0x50000 ? message_connection : 1))
-      violations.emplace_back("a message on the wrong connection");
-    take(kind, payload);
-    return 0;
-  }
+                     std::span<const std::byte> payload);
 
   static std::uint32_t word(std::span<const std::byte> payload, std::size_t at) {
     std::uint32_t value = 0;
@@ -460,90 +268,12 @@ private:
     return value;
   }
 
-  void contact(std::uint32_t connection, std::span<const std::byte> payload) {
-    if (payload.size() < 40)
-      violations.emplace_back("a short contact");
-    const std::uint32_t proposed = word(payload, 8);
-    if (connection != (proposed >= 0x50000 ? 4u : 1u))
-      violations.emplace_back("a contact on the wrong connection");
-    if (proposed >= 0x50000 && std::to_integer<unsigned>(payload[16]) != 2)
-      violations.emplace_back("a contact without its interrupt source");
-    forget();
-    contact_vp = word(payload, 12);
-    const bool supported = versions.contains(proposed);
-    std::vector<std::uint32_t> reply = {15, 0,
-                                        (supported ? 1u : 0u) | std::uint32_t{contact_state} << 8};
-    if (proposed >= 0x50000)
-      reply.push_back(message_connection);
-    if (supported && proposed >= 0x60000)
-      reply.push_back(0); // features
-    if (supported && contact_state == 0)
-      version = proposed;
-    answer(channel_message_type::initiate_contact,
-           [this, reply] { say(std::as_bytes(std::span(reply))); });
-  }
+  void contact(std::uint32_t connection, std::span<const std::byte> payload);
 
   // As if the guest had never been: a contact or an unload.
-  void forget() {
-    for (auto& [relid, channel] : channels_)
-      if (channel.open && channel.device->on_close)
-        channel.device->on_close(*this, channel);
-    channels_.clear();
-    gpadls_.clear();
-    dropped_gpadls_.clear();
-    waiting_.clear();
-    version = 0;
-    offered_ = false;
-  }
+  void forget();
 
-  void take(channel_message_type kind, std::span<const std::byte> payload) {
-    const std::uint32_t first = word(payload, 8);
-    switch (kind) {
-    case channel_message_type::request_offers:
-      answer(kind, [this] {
-        offered_ = true;
-        for (host_device* device : devices_)
-          offer(*device);
-        say_numbers(channel_message_type::offers_delivered, {});
-      });
-      break;
-    case channel_message_type::unload:
-      forget();
-      answer(kind, [this] { say_numbers(channel_message_type::unload_response, {}); });
-      break;
-    case channel_message_type::gpadl_header:
-      gpadl_header(payload);
-      break;
-    case channel_message_type::gpadl_body:
-      gpadl_body(payload);
-      break;
-    case channel_message_type::gpadl_teardown:
-      teardown(first, word(payload, 12));
-      break;
-    case channel_message_type::open:
-      open(payload);
-      break;
-    case channel_message_type::close:
-      if (host_channel* const channel = known(first, "a close"); channel && !channel->revoked)
-        close(*channel); // a withdrawn channel's device closes in its own time
-      break;
-    case channel_message_type::relid_released:
-      if (host_channel* const channel = known(first, "a release")) {
-        if (channel->open || !channel->revoked)
-          violations.emplace_back("a release of a channel in use");
-        for (const auto& [id, gpadl] : gpadls_)
-          if (gpadl.relid == first)
-            violations.emplace_back("a release before the device let go of the memory");
-        host_device* const device = channel->device;
-        channels_.erase(first);
-        if (std::erase(waiting_, device) != 0)
-          offer(*device);
-      }
-      break;
-    default:
-      violations.emplace_back("an unknown message");
-    }
-  }
+  void take(channel_message_type kind, std::span<const std::byte> payload);
 
   host_channel* known(std::uint32_t relid, const char* what) {
     const auto found = channels_.find(relid);
@@ -553,112 +283,12 @@ private:
     return nullptr;
   }
 
-  void add_pages(host_gpadl& gpadl, std::span<const std::byte> numbers) {
-    for (std::size_t at = 0; at + 8 <= numbers.size() && !gpadl.complete(); at += 8) {
-      std::uint64_t number = 0;
-      std::memcpy(&number, numbers.data() + at, 8);
-      gpadl.pages.push_back(reinterpret_cast<std::byte*>(number * 4096));
-    }
-    if (!gpadl.complete())
-      return;
-    const std::uint32_t relid = gpadl.relid, id = gpadl.id;
-    const bool refused = refuse_gpadls > 0;
-    if (refused) {
-      --refuse_gpadls;
-      gpadls_.erase(id);
-    }
-    answer(channel_message_type::gpadl_header, [this, relid, id, refused] {
-      if (silent(relid))
-        return;
-      say_numbers(channel_message_type::gpadl_created, {relid, id, refused ? 0xc0000001 : 0});
-    });
-  }
-  void gpadl_header(std::span<const std::byte> payload) {
-    host_gpadl gpadl{.relid = word(payload, 8), .id = word(payload, 12)};
-    const host_channel* const channel = known(gpadl.relid, "a GPADL");
-    if (channel == nullptr)
-      return;
-    const std::uint32_t lengths = word(payload, 16);
-    gpadl.expected = ((lengths & 0xffff) - 8) / 8;
-    if (gpadl.id == 0 || gpadls_.contains(gpadl.id) || lengths >> 16 != 1 ||
-        word(payload, 20) != gpadl.expected * 4096 || word(payload, 24) != 0) {
-      violations.emplace_back("a malformed GPADL");
-      return;
-    }
-    add_pages(gpadls_[gpadl.id] = gpadl, payload.subspan(28));
-    if (channel->gone) { // posted before the guest heard of the rescind
-      gpadls_.erase(gpadl.id);
-      dropped_gpadls_.insert(gpadl.id);
-    }
-  }
-  void gpadl_body(std::span<const std::byte> payload) {
-    if (dropped_gpadls_.contains(word(payload, 12)))
-      return; // posted before the guest heard of the rescind
-    const auto found = gpadls_.find(word(payload, 12));
-    if (found == gpadls_.end() || found->second.complete() ||
-        word(payload, 8) != ++found->second.bodies) {
-      violations.emplace_back("a GPADL body out of place");
-      return;
-    }
-    add_pages(found->second, payload.subspan(16));
-  }
-  void teardown(std::uint32_t relid, std::uint32_t id) {
-    host_channel* const channel = known(relid, "a teardown");
-    const auto found = gpadls_.find(id);
-    const bool dropped = dropped_gpadls_.contains(id); // by a rescind not yet heard of
-    if (!dropped && (channel == nullptr || found == gpadls_.end() || !found->second.complete())) {
-      violations.emplace_back("a teardown of an unknown GPADL");
-      return;
-    }
-    if (channel != nullptr && channel->open && channel->gpadl == id && !channel->revoked)
-      violations.emplace_back("a teardown of an open channel's rings");
-    // The host uses the memory up to the moment it answers.
-    answer(channel_message_type::gpadl_teardown, [this, relid, id] {
-      if (silent(relid))
-        return;
-      if (gpadls_.erase(id) != 0)
-        for (auto& [other, each] : channels_)
-          if (other == relid && each.gpadl == id)
-            each.open = false;
-      say_numbers(channel_message_type::gpadl_torndown, {id});
-    });
-  }
+  void add_pages(host_gpadl& gpadl, std::span<const std::byte> numbers);
+  void gpadl_header(std::span<const std::byte> payload);
+  void gpadl_body(std::span<const std::byte> payload);
+  void teardown(std::uint32_t relid, std::uint32_t id);
 
-  void open(std::span<const std::byte> payload) {
-    const std::uint32_t relid = word(payload, 8), id = word(payload, 12), gpadl = word(payload, 16);
-    host_channel* const channel = known(relid, "an open");
-    if (channel == nullptr || channel->revoked)
-      return; // no answer
-    const auto rings = gpadls_.find(gpadl);
-    const std::uint32_t in_page = word(payload, 24);
-    if (payload.size() != 148 || channel->open || rings == gpadls_.end() ||
-        !rings->second.complete() || in_page < 2 || in_page + 2 > rings->second.pages.size()) {
-      violations.emplace_back("a malformed open");
-      return;
-    }
-    const bool refused = channel->device->refuse_open;
-    // The channel opens when the answer is sent, so a mute host never opened it.
-    answer(channel_message_type::open,
-           [this, relid, id, gpadl, in_page, refused, vp = word(payload, 20),
-            user = std::vector(payload.begin() + 28, payload.end())] {
-             const auto found = channels_.find(relid);
-             if (found == channels_.end() || found->second.revoked)
-               return; // a withdrawn channel's OPEN is not answered
-             host_channel& opened = found->second;
-             if (!refused && !opened.open) {
-               opened.open = true;
-               opened.gpadl = gpadl;
-               opened.in_page = in_page;
-               opened.target_vp = vp;
-               opened.user = user;
-               opened.guest_read = opened.host_write = 0;
-               opened.wanted_space = 0;
-             }
-             say_numbers(channel_message_type::open_result, {relid, id, refused ? 0xc0000001 : 0});
-             if (opened.open && opened.device->on_open)
-               opened.device->on_open(*this, opened);
-           });
-  }
+  void open(std::span<const std::byte> payload);
   void close(host_channel& channel) {
     if (!channel.open)
       violations.emplace_back("a close of a closed channel");
@@ -667,27 +297,7 @@ private:
     channel.open = false;
   }
 
-  std::uint64_t signal(std::uint32_t connection, std::uint32_t flag) {
-    for (auto& [relid, channel] : channels_)
-      if (channel.connection == connection && flag == 0) {
-        ++channel.signals;
-        if (!channel.open)
-          return 0;
-        const bool space = channel.wanted_space != 0;
-        channel.wanted_space = 0;
-        if (space) {
-          set_index(channel, true, 3, 0);
-          if (channel.device->on_space)
-            channel.device->on_space(*this, channel);
-        }
-        if (!space && index(channel, false, 0) == channel.guest_read)
-          ++channel.idle_signals;
-        if (!channel.paused)
-          serve(channel);
-        return 0;
-      }
-    return 0x12;
-  }
+  std::uint64_t signal(std::uint32_t connection, std::uint32_t flag);
   void serve(host_channel& channel) {
     while (channel.open && !channel.paused) {
       const auto packet = receive(channel);
@@ -715,31 +325,18 @@ static_assert(vtr::hyperv::hypercall_port<vmbus_host>);
 class guest_memory {
 public:
   explicit guest_memory(vmbus_host& host) : host_(&host) {}
-  vtr::lease take(std::size_t pages) {
-    auto& block = blocks_.emplace_back(std::make_unique<block_t>());
-    block->owner = this;
-    block->pages = std::make_unique<vtr::hyperv::page[]>(pages);
-    block->bytes = pages * 4096;
-    ++out;
-    return {block->pages[0].bytes, static_cast<std::uint32_t>(block->bytes),
-            [](void* context, std::byte* storage) noexcept {
-              const block_t& released = *static_cast<block_t*>(context);
-              --released.owner->out;
-              if (released.owner->host_->holds(storage, released.bytes))
-                released.owner->host_->violations.emplace_back("released memory the host has");
-            },
-            block.get()};
-  }
+  vtr::lease take(std::size_t pages);
   int out = 0; // leases not released
 
 private:
-  struct block_t {
-    guest_memory* owner = nullptr;
-    std::unique_ptr<vtr::hyperv::page[]> pages;
-    std::size_t bytes = 0;
+  struct block_type {
+    guest_memory* owner;
+    std::vector<page> pages;
   };
   vmbus_host* host_;
-  std::vector<std::unique_ptr<block_t>> blocks_;
+  std::deque<block_type> blocks_; // the leases point at them, so they stay where they are
 };
 
-} // namespace model
+} // namespace vtr::hyperv::testing
+
+#include <vtr/hyperv/testing/detail/vmbus_host_impl.hpp> // IWYU pragma: export

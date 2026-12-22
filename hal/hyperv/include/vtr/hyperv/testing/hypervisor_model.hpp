@@ -20,10 +20,11 @@
 #include <vtr/hyperv/hypercall.hpp>
 #include <vtr/hyperv/synic.hpp>
 
-namespace model {
+namespace vtr::hyperv::testing {
 
-using vtr::hyperv::reg;
+using hyperv::reg; // a model is used by its registers' names
 
+// The hypervisor: its registers, and what the guest did to them.
 struct hypervisor {
   std::map<std::uint32_t, std::uint64_t> registers;
   std::vector<unsigned> interrupts; // vectors asserted, in order
@@ -50,48 +51,48 @@ struct hypervisor {
       source(s) = 1ull << 40 | 1u << 16;
   }
 
-  std::uint64_t& at(reg r) { return registers[static_cast<std::uint32_t>(r)]; }
-  std::uint64_t& source(unsigned s) {
-    return registers[static_cast<std::uint32_t>(reg::interrupt_source0) + s];
+  std::uint64_t& at(reg which) { return registers[static_cast<std::uint32_t>(which)]; }
+  std::uint64_t& source(unsigned number) {
+    return registers[static_cast<std::uint32_t>(reg::interrupt_source0) + number];
   }
 
-  std::uint64_t read(reg r) { return r == reg::reference_count ? now : at(r); }
+  std::uint64_t read(reg which) { return which == reg::reference_count ? now : at(which); }
 
-  void write(reg r, std::uint64_t v) {
-    writes.push_back(r);
-    const auto number = static_cast<std::uint32_t>(r);
+  void write(reg which, std::uint64_t value) {
+    writes.push_back(which);
+    const auto number = static_cast<std::uint32_t>(which);
     const auto sint0 = static_cast<std::uint32_t>(reg::interrupt_source0);
     if (number >= sint0 && number < sint0 + 16) {
-      if (((v ^ registers[number]) & ~std::uint64_t{0x700ff}) != 0 ||
-          (!(v & (1u << 16)) && (v & 0xff) < 16))
+      if (((value ^ registers[number]) & ~std::uint64_t{0x700ff}) != 0 ||
+          (!(value & (1u << 16)) && (value & 0xff) < 16))
         ++faults;
-      registers[number] = v;
+      registers[number] = value;
       return;
     }
-    switch (r) {
+    switch (which) {
     case reg::vp_index:
     case reg::reference_count:
       ++faults; // read-only
       return;
     case reg::hypercall:
-      if (at(r) & 2)
+      if (at(which) & 2)
         return; // locked
-      if ((v & 1) && (at(reg::guest_os_id) == 0 || refuse_hypercall_page))
-        v &= ~1ull;
-      reserved(r, v, 0xffc);
+      if ((value & 1) && (at(reg::guest_os_id) == 0 || refuse_hypercall_page))
+        value &= ~1ull;
+      reserved(which, value, 0xffc);
       break;
     case reg::message_page:
     case reg::event_page:
     case reg::reference_tsc:
-      reserved(r, v, 0xffe);
+      reserved(which, value, 0xffe);
       break;
     case reg::end_of_message:
-      at(r) = v;
+      at(which) = value;
       redeliver();
       return;
     case reg::timer0_count:
-      at(r) = v;
-      if (v == 0)
+      at(which) = value;
+      if (value == 0)
         at(reg::timer0_config) &= ~1ull;
       else if (at(reg::timer0_config) & (1u << 3))
         at(reg::timer0_config) |= 1;
@@ -100,18 +101,18 @@ struct hypervisor {
     default:
       break;
     }
-    at(r) = v;
+    at(which) = value;
   }
 
-  // Lets reference time reach `t`.
-  void advance_to(std::uint64_t t) {
-    now = t;
+  // Lets reference time reach `time`.
+  void advance_to(std::uint64_t time) {
+    now = time;
     expire();
   }
 
-  // Posts to `s`'s slot as the host does: into it if free, else marks it and keeps the
+  // Posts to a source's slot as the host does: into it if free, else marks it and keeps the
   // message for the guest's end-of-message.
-  void post(unsigned s, std::uint32_t type, std::uint8_t size, std::byte fill) {
+  void post(unsigned number, std::uint32_t type, std::uint8_t size, std::byte fill) {
     std::vector<std::byte> m(256);
     std::memcpy(m.data(), &type, 4);
     m[4] = std::byte{size};
@@ -119,21 +120,21 @@ struct hypervisor {
     const std::uint64_t origin = 77;
     std::memcpy(m.data() + 8, &origin, 8);
     std::memset(m.data() + 16, std::to_integer<int>(fill), 240);
-    deliver(s, std::move(m));
+    deliver(number, std::move(m));
   }
   // The same with a payload, of at most 240 bytes.
-  void post(unsigned s, std::uint32_t type, std::span<const std::byte> payload) {
+  void post(unsigned number, std::uint32_t type, std::span<const std::byte> payload) {
     std::vector<std::byte> m(256);
     std::memcpy(m.data(), &type, 4);
     m[4] = static_cast<std::byte>(payload.size());
     if (!payload.empty())
       std::memcpy(m.data() + 16, payload.data(), payload.size());
-    deliver(s, std::move(m));
+    deliver(number, std::move(m));
   }
-  void set_event(unsigned s, unsigned flag) {
-    auto* const flags = page(reg::event_page) + s * std::size_t{256};
+  void set_event(unsigned number, unsigned flag) {
+    auto* const flags = page(reg::event_page) + number * std::size_t{256};
     flags[flag / 8] |= std::byte{static_cast<unsigned char>(1u << (flag % 8))};
-    assert_source(s);
+    assert_source(number);
   }
 
 private:
@@ -189,8 +190,8 @@ private:
 // partition_access on a model.
 struct access {
   hypervisor* host;
-  std::uint64_t read(reg r) const noexcept { return host->read(r); }
-  void write(reg r, std::uint64_t v) const noexcept { host->write(r, v); }
+  std::uint64_t read(reg which) const noexcept { return host->read(which); }
+  void write(reg which, std::uint64_t value) const noexcept { host->write(which, value); }
   void make_executable(std::uint64_t address) const noexcept {
     host->executable.push_back(address);
   }
@@ -215,4 +216,4 @@ struct port {
 };
 static_assert(vtr::hyperv::hypercall_port<port>);
 
-} // namespace model
+} // namespace vtr::hyperv::testing

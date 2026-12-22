@@ -17,6 +17,7 @@
 using namespace vtr;
 using hyperv::error;
 using hyperv::privilege;
+namespace model = hyperv::testing;
 
 namespace {
 

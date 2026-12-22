@@ -128,7 +128,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   start, stop and the questions about a disk; `src/storvsc_data.cpp`, the channel:
   requests out, results in, and what a failure does.
 - `include/vtr/hyperv/testing/hypervisor_model.hpp`: the scripted hypervisor, for hosted
-  tests, as are the next three.
+  tests, as are the next four. The bodies of the last three are in
+  `include/vtr/hyperv/testing/detail/`.
 - `include/vtr/hyperv/testing/dynamic_memory.hpp`: the guest's side of the Dynamic Memory
   handshake, for a test or a demo to say on a channel, to QEMU or to Hyper-V.
 - `include/vtr/hyperv/testing/vmbus_host.hpp`: the simulated VMBus host;
