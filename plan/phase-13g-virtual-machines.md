@@ -123,8 +123,16 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with
       the ESP wrapped in a GPT, from a VHDX disk. A VHDX writer goes in the image
       tooling, checked by `qemu-img check` and by booting the converted image on QEMU.
-      Secure Boot (the Gen2 default) would likely refuse the unsigned image. The bring-up
-      procedure turns it off, and a decision on signing is recorded.
+      Secure Boot (the Gen2 default) refuses the unsigned image. The bring-up procedure
+      turns it off, and a decision on signing is recorded.
+  - [ ] The writer (`tools/image-builder/mkvhdx.py`, decision 0204), a boot from its file
+        on a SCSI disk (`hyperv_vhdx_qemu`), and the steps on Hyper-V
+        (`platforms/x86_64-uefi/README.md`). The gates are still to run.
+  - [ ] No Hyper-V host has booted the file. The first run ("Hyper-V, on the owner's
+        Windows machine", below) follows the README's steps and corrects them.
+  - [ ] Whether to sign the image is the owner's decision: it needs an account, a key and,
+        for Microsoft's signature, a yearly audit. Decision 0204 recommends staying
+        unsigned until the image has to run where Secure Boot cannot be turned off.
 - [ ] A `hyperv-x86_64` composition of the M1 application:
   - on QEMU/KVM with the enlightenments and VMBus, as far as QEMU models them (its
     network on virtio-net until a real host exists);

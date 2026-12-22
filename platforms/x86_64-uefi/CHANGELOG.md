@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- An image as a disk for a Generation 2 Hyper-V VM (`tools/image-builder/mkvhdx.py`,
+  decision 0204), booted by `hyperv_vhdx_qemu`; the README has the steps on Hyper-V.
 - `hyperv_demo` and `hyperv_smp_demo`: `hal/hyperv` booted under QEMU/KVM's `hv-*`
   properties, with each property or CPU feature it needs missing in turn.
 - `mapped_page_sizes`: the page sizes that map `memory()` (4 KiB and 2 MiB), for

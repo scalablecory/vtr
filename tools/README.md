@@ -137,7 +137,10 @@ Components:
 - `lint/`: the source checks (`source_lint.py`, above), their C++ declaration scanner
   (`cxx.py`) and their ratchet (`ratchet.json`); `rewrap.py`, which rewraps comments,
   docstrings and Markdown to the line limit.
-- `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `trace_names.py`,
+- `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `mkvhdx.py ESP.img
+  DISK.vhdx [--raw DISK.raw]`, the ESP in a GPT disk as a fixed VHDX for Hyper-V (decision
+  0204; tests `tools/tests/test_mkvhdx.py`, mutations
+  `tools/tests/mkvhdx_mutations.json`); `trace_names.py`,
   the embedded name table (`TRACE_NAMES`, decision 0107 item 10) that `elf2efi.py`
   appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
   gate), and `--append PROGRAM` to a hosted executable's file (CMake's

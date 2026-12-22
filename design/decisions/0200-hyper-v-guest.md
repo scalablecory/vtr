@@ -155,7 +155,8 @@ whose documents are not public: they are taken from the drivers below.
 - OpenVMM: lib.rs and the protocol of its storvsp, its guide's page on storvsp's channels,
   and lib.rs of its scsidisk.
 
-For the disk image, to be read by the batch that builds it: [MS-VHDX].
+For the disk image, on 2026-12-22: [MS-VHDX] 8.0 (2024-04-23), and no other
+implementation. Decision 0204 has the pages read on Secure Boot.
 
 ## Consequences
 

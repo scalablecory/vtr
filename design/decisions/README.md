@@ -150,7 +150,8 @@ record needs only its file; the record holds the full status.
 | [0201](0201-vmbus-guest.md) | The VMBus guest: who talks to the host, whose shared memory is, and how a device uses a channel | auto-accepted |
 | [0202](0202-netvsc-and-rndis.md) | NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed | proposed |
 | [0203](0203-storvsc.md) | StorVSC: Hyper-V's disks as block devices, and when a write is done | proposed |
+| [0204](0204-generation-2-image.md) | The Generation 2 image: a fixed VHDX of our own making, and Secure Boot off | proposed |
 | [0205](0205-general-heap.md) | The general heap | proposed |
 
-Proposed, waiting on the owner (5): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0205](0205-general-heap.md).
+Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md).
 <!-- end generated -->
