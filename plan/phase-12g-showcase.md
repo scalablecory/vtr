@@ -1988,16 +1988,50 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               byte. Any link the walk can tell from a frame address costs that; the
               alternatives (a sentinel word in the state, a second boundary) cost
               more. Closing T1 with this residual is the owner's call.
-        - [ ] `dns::detail::race_child`
-              (`libraries/net/dns/include/vtr/dns/detail/race.hpp`) still carries the
-              header a program without the capture pays for: two words per child frame (a
-              continuation nothing sets, a failure slot), and an `unhandled_exception`
-              that stores into the header and then moves the exception into the group,
-              where it stored straight into the group before T1. Its body throws directly,
-              so it needs a boundary (unlike a `when_all` child); a header-less shape
-              needs a boundary that a program without the capture calls on the group's
-              slot, or a tagged link like `when_all`'s. Not measured: no gated program
-              here races a connect.
+        - [x] `dns::detail::race_child` has no header (0107 items 1 and 2 amended,
+              auto-accepted): its promise holds the group's address plus
+              `async_end_tag` (2) where the continuation would be, the walk ends at
+              that link, and its `unhandled_exception` stores straight into the
+              group's slot through `vtr_coro_store_exception`, coro's boundary code
+              under a second (alias) name the capture does not wrap; `async_linked`
+              lets such a promise await a task. Recording changed for one case: a
+              throw in a task the child awaits records [task, child] as before; a throw
+              in the child's own body records no chain at the child (its resume
+              function is in the machine frames) and gets the connect's chain at its
+              rethrow (`dns_connect_trace_test`, 2 cases, capture linked; dns and
+              throw-trace READMEs). No race_child existed at pre-T1 42c1e5db, so the
+              baseline is a synthetic zero (main with a pre-T1-shaped child: group
+              pointer only, the plain boundary on the group's slot). Programs linking
+              it without the capture: `hello_web_events` (Linux host) and
+              `dns_connect_dual_test`; no footprint-gated program links it. `.text`
+              against the zero (`footprint.py diff --symbols`, hello_web_events /
+              dual test): main GCC +192 / +320, Clang +240 / +240; this change GCC +0
+              / +0, Clang +16 / +32; frames (`frames.py diff`) main +16 per child,
+              this change +0 on both compilers (`dns_frames` holds them:
+              `tests/frames.json`, GCC 192 / 480, Clang 160 / 456 without elided
+              callees). Candidates measured on the same pair and rejected: a second
+              wrapped boundary carrying the frame (records as before) GCC +91 / +91,
+              Clang +96 / +112; the body as a task awaited through a
+              `child_awaiter`-style awaiter GCC +1,088 / +2,304, Clang +512 / +976,
+              plus a 72 (GCC) / 48 (Clang) byte frame and an allocation per child.
+              Three mutations in dns's `tests/mutations.json`, killed on linux-gcc
+              and linux-clang.
+        - [ ] The race children's residual in a program without the capture, so
+              pay-for-use is not met for them on Clang: Clang `connect` `.resume` +16
+              (`hello_web_events`) and +32 (`dns_connect_dual_test`) bytes against
+              the synthetic zero, from storing the group's address plus
+              `async_end_tag` at each `race_start` (register allocation around the
+              tagged address); GCC `race_child::promise_type::final_awaiter::
+              await_suspend` +2 (a displacement byte reading through the tag, as the
+              `when_all` residual above). `footprint.py diff --symbols` also lists
+              `vtr_coro_store_exception` at +91 (GCC) / +75 (Clang) bytes: an alias at
+              `vtr_coro_keep_exception`'s address, 0 bytes in `.text` (section deltas
+              above), but a symbol name in every program that links coro's boundary,
+              which symbol-summing tools count at its target's size (the showcase's
+              parts table: Runtime 45.6 to 45.8 KB). A program with the capture pays
+              the walk's end-link test: `hello_web` kvm-x86_64 `.text` +16 bytes
+              (`throw_trace::walk_from` 186 to 202), file size unchanged (1,435,648
+              bytes; the showcase rewritten).
   - [x] T2. Records live as long as their exception (0107 item 6): image records
         index primary exception slots per core, with dependent-to-primary identity;
         Linux shares sixteen synchronized entries, freed by a destructor trampoline
