@@ -208,7 +208,9 @@ Where it is set:
   handler's coroutine frames and what it allocates from the request's arena.
 - Linux: the same option; the kernel owns the TCP tables. `hello_web_services_linux` (the
   plain server) and `hello_web_events_linux` (the HTTPS budget) hold a limit's connections
-  and see the next answered 503.
+  and see the next answered 503; `hello_web_many_linux` does so with 1200, past the 1024
+  operations the ring once held. The ring's completion queue is sized for twice the
+  limit (`uring::ring::init`).
 - The twin: `environment::connections` replaces the application's.
 
 ### HTTPS

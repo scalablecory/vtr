@@ -238,6 +238,16 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   set_tests_properties(hello_web_services_linux PROPERTIES
     LABELS "netns;build-target:hello_web_services" TIMEOUT 60)
 endif()
+# A test program (tests/many_app.cpp) on the Linux host alone: web::connection_limit{1200},
+# held whole at once over loopback (tests/many_linux_test.py): every one served, the next
+# answered 503 (decision 0124: the ring grows with the connections).
+vtr_app(NAME hello_web_many SOURCES tests/many_app.cpp HOSTS linux)
+if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web_many)
+  add_test(NAME hello_web_many_linux COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/many_linux_test.py $<TARGET_FILE:hello_web_many>)
+  set_tests_properties(hello_web_many_linux PROPERTIES
+    LABELS "netns;build-target:hello_web_many" TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
 
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web)
   # The Linux process in a network namespace: /now and /ntp from chronyd named pool.ntp.org

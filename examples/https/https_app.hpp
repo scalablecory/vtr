@@ -171,6 +171,7 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
     co_await st.quiesce(); // the last send is done with the slot's buffers
   }
   sl.busy = false;
+  ctx.stats.accept_gate.connection_ended();
 }
 
 template <vtr::io::stream_listener Listener, vtr::io::timer_service Timers, class Spawner,
@@ -179,14 +180,10 @@ vtr::task<void> serve(Listener& l, Timers& timers, Spawner& sp, slots<N>& slots,
                       server_context& ctx, vtr::io::cancel_token stop, H2* h2 = nullptr) {
   while (!stop.requested()) {
     auto s = co_await l.accept(stop);
-    if (!s) {
-      const auto action = vtr::io::after_failed_accept(s.error());
-      if (action == vtr::io::accept_action::stop)
+    if (!s) { // accept_errors shows when accept is pausing
+      if (!co_await ctx.stats.accept_gate.after(s.error(), timers, vtr::time::milliseconds(100),
+                                                slots.in_use(), ctx.stats.accept_errors, stop))
         co_return;
-      ++ctx.stats.accept_errors; // shows when accept is pausing
-      if (action == vtr::io::accept_action::back_off)
-        (void)co_await vtr::io::pause_until(timers, timers.now() + vtr::time::milliseconds(100),
-                                            stop);
       continue;
     }
     slot* sl = slots.take();
@@ -197,7 +194,17 @@ vtr::task<void> serve(Listener& l, Timers& timers, Spawner& sp, slots<N>& slots,
     }
     if constexpr (requires { s->set_nodelay(true); })
       s->set_nodelay(true);
-    sp.spawn(serve_one(std::move(*s), *sl, timers, ctx, stop, h2));
+    // A refused frame (out of memory, decision 0124) closes the stream, which was moved
+    // into serve_one's parameter, and gives its slot back.
+    bool started = false;
+    try {
+      started = vtr::http::spawn_started(sp, serve_one(std::move(*s), *sl, timers, ctx, stop, h2));
+    } catch (const vtr::out_of_space&) {
+    }
+    if (!started) {
+      sl->busy = false;
+      ++ctx.refused;
+    }
   }
 }
 

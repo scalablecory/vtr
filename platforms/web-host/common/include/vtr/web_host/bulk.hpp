@@ -8,7 +8,10 @@
 
 #include <cstdint>
 #include <span>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/io/accept_gate.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
@@ -19,8 +22,10 @@ namespace vtr::web_host {
 // One service's counters.
 struct bulk_stats {
   std::uint64_t sessions = 0, rejected = 0, bytes = 0, accept_errors = 0;
-  std::uint64_t timeouts = 0; // sessions ended: no progress for bulk_idle_timeout
-  unsigned active = 0;        // sessions open now: serve_bulk counts up, a session down
+  std::uint64_t timeouts = 0;       // sessions ended: no progress for bulk_idle_timeout
+  std::uint64_t frame_refusals = 0; // accepted, closed: the session's frame was refused
+  unsigned active = 0;              // sessions open now: serve_bulk counts up, a session down
+  io::accept_gate accept_gate;      // serve_bulk's failure path; each session's end wakes it
 };
 
 // A session whose read (discard) or write (chargen) makes no progress for this long is
@@ -69,6 +74,7 @@ vtr::task<void> discard_session(std::allocator_arg_t, Frames&, Stream stream, Ti
   }
   stream.close();
   --st.active;
+  st.accept_gate.connection_ended();
 }
 
 // Chargen hands its buffers to the stream (io::send_owned: no copy into the send buffer)
@@ -102,14 +108,18 @@ vtr::task<void> chargen_session(std::allocator_arg_t, Frames& frames, Stream str
   }
   stream.close();
   --st.active;
+  st.accept_gate.connection_ended();
 }
 
 // A failed accept stops the loop (stop, closed listener), is retried at once (a peer that
-// aborted) or is waited out for `accept_backoff` (a resource failure): never spun on.
+// aborted), waits for a session's end (no descriptor free) or is waited out for
+// `accept_backoff` (memory): never spun on (io::accept_gate).
 inline constexpr time::duration accept_backoff = time::milliseconds(100);
 
 // Serves discard (`generate` false) or chargen on `listener` until `stop`, `max_sessions`
-// at once; a connection past them is closed at once and counted (rejected).
+// at once; a connection past them is closed at once and counted (rejected), and one whose
+// session's frame was refused (out of memory, decision 0124) closed and counted
+// (frame_refusals).
 template <io::stream_listener Listener, io::timer_service Timers, class Spawner,
           class Frames = alloc::default_pool>
 vtr::task<void> serve_bulk(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& pool,
@@ -118,12 +128,9 @@ vtr::task<void> serve_bulk(Listener& listener, Timers& timers, Spawner& sp, buff
   while (!stop.requested()) {
     auto accepted = co_await listener.accept(stop);
     if (!accepted) {
-      const auto action = io::after_failed_accept(accepted.error());
-      if (action == io::accept_action::stop)
+      if (!co_await st.accept_gate.after(accepted.error(), timers, accept_backoff, st.active,
+                                         st.accept_errors, stop))
         co_return;
-      ++st.accept_errors;
-      if (action == io::accept_action::back_off)
-        co_await io::pause_until(timers, timers.now() + accept_backoff, stop);
       continue;
     }
     if (st.active >= max_sessions) {
@@ -133,12 +140,23 @@ vtr::task<void> serve_bulk(Listener& listener, Timers& timers, Spawner& sp, buff
     }
     ++st.active;
     ++st.sessions;
-    if (generate)
-      sp.spawn(chargen_session(std::allocator_arg, frames, std::move(*accepted), timers, pool, st,
-                               stop));
-    else
-      sp.spawn(discard_session(std::allocator_arg, frames, std::move(*accepted), timers, pool, st,
-                               stop));
+    // A refused frame closes the stream: it was moved into the session's parameter.
+    bool started = false;
+    try {
+      if (generate)
+        started =
+            http::spawn_started(sp, chargen_session(std::allocator_arg, frames,
+                                                    std::move(*accepted), timers, pool, st, stop));
+      else
+        started =
+            http::spawn_started(sp, discard_session(std::allocator_arg, frames,
+                                                    std::move(*accepted), timers, pool, st, stop));
+    } catch (const vtr::out_of_space&) {
+    }
+    if (!started) {
+      --st.active;
+      ++st.frame_refusals;
+    }
   }
 }
 

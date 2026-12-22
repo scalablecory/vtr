@@ -503,6 +503,7 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
         s.close();
       }
       --st.active;
+      st.accept_gate.connection_ended();
     }
     // run(), over an arena_memory of the connection's own (pages from the default pool).
     static vtr::task<void> run_own(std::allocator_arg_t, Frames& f, stream_t&& in, Timers& t,
@@ -554,12 +555,9 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
   while (!stop.requested()) {
     auto s = co_await listener.accept(stop);
     if (!s) {
-      const auto action = io::after_failed_accept(s.error());
-      if (action == io::accept_action::stop)
+      if (!co_await stats.accept_gate.after(s.error(), timers, cfg.accept_backoff, stats.active,
+                                            stats.accept_errors, stop))
         co_return;
-      ++stats.accept_errors;
-      if (action == io::accept_action::back_off)
-        co_await io::pause_until(timers, timers.now() + cfg.accept_backoff, stop);
       continue;
     }
     // Admitted but here past the spawn: its frame was refused, so no lingering close.

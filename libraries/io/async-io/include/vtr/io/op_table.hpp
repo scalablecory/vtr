@@ -14,14 +14,18 @@
 // then the notification): pending -> completed and retained (complete_retained: the
 // waiter resumes with the result, the buffer stays) -> abandoned when the awaiter is done
 // (finish_slot) -> free at the terminal completion.
+//
+// Two tables share these transitions (op_table_base): op_table<Payload, N>, N slots inside
+// the table, for a device's hardware queue of fixed depth; and growing_op_table
+// (growing_op_table.hpp), slots in chunks taken from a page source as operations need them
+// (decision 0124 item 1), for a backend whose operations the load sets (io_uring, the
+// simulator).
 #pragma once
 
 #include <array>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
-#include <span>
-#include <type_traits>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
 
@@ -58,65 +62,28 @@ struct op_table_stats {
   std::size_t completed = 0;
   std::size_t abandoned = 0;
   std::size_t stale_completions = 0;
-  std::size_t exhausted = 0;
+  std::size_t exhausted = 0; // allocate()'s refusals: every slot taken, or no memory
 };
 
-// N slots inside the table, or (N = std::dynamic_extent) slots in storage the owner
-// passes to the constructor, so the count can be a parameter of a class that is not a
-// template (uring::sized_ring).
-template <class Payload, std::size_t N = std::dynamic_extent>
-class op_table {
-  static constexpr bool dynamic = N == std::dynamic_extent;
-  static_assert(dynamic || (N > 0 && N < 0xffffffffu));
-
+namespace detail {
+// The slot transitions of the header comment, over the slots of `Table`, which provides
+//   Slot* find(std::uint32_t index) noexcept; // the slot numbered `index`, if held, else null
+//   void unlink(Slot&) noexcept;              // the freed slot goes back on its free list
+template <class Table, class Slot>
+class op_table_base {
 public:
-  using slot = op_slot<Payload>;
+  using slot = Slot;
 
-  op_table() noexcept
-    requires(!dynamic)
-  {
-    link();
-  }
-  explicit op_table(std::span<slot> storage) noexcept
-    requires dynamic
-      : slots_(storage) {
-    VTR_ASSERT(!storage.empty() && storage.size() < 0xffffffffu);
-    link();
-  }
-  op_table(const op_table&) = delete;
-  op_table& operator=(const op_table&) = delete;
-
-  // nullptr when every slot is in use.
-  [[nodiscard]] slot* allocate() noexcept {
-    if (free_ == slots_.size()) {
-      ++stats_.exhausted;
-      return nullptr;
-    }
-    slot& s = slots_[free_];
-    free_ = s.next_free;
-    VTR_ASSERT(s.state == slot_state::free);
-    s.state = slot_state::pending;
-    s.result = 0;
-    s.flags = 0;
-    s.retained = false;
-    s.waiter = {};
-    ++in_use_;
-    ++stats_.submitted;
-    return &s;
-  }
-
-  [[nodiscard]] op_id id_of(const slot& s) const noexcept {
-    return {static_cast<std::uint32_t>(&s - slots_.data()), s.generation};
-  }
+  op_table_base() noexcept = default;
+  op_table_base(const op_table_base&) = delete;
+  op_table_base& operator=(const op_table_base&) = delete;
 
   // The slot for `id` if it is still the same operation, else nullptr (stale).
   [[nodiscard]] slot* lookup(op_id id) noexcept {
-    if (id.index >= slots_.size())
+    slot* s = self().find(id.index);
+    if (s == nullptr || s->generation != id.generation || s->state == slot_state::free)
       return nullptr;
-    slot& s = slots_[id.index];
-    if (s.generation != id.generation || s.state == slot_state::free)
-      return nullptr;
-    return &s;
+    return s;
   }
 
   // Records a terminal completion. Returns the waiter to resume (null when the operation
@@ -188,17 +155,71 @@ public:
     VTR_ASSERT(s.buffer.empty());
     s.state = slot_state::free;
     s.retained = false;
-    s.payload = Payload{};
+    s.payload = decltype(s.payload){};
     if (++s.generation == 0)
       s.generation = 1;
-    s.next_free = free_;
-    free_ = static_cast<std::uint32_t>(&s - slots_.data());
     --in_use_;
+    self().unlink(s);
   }
 
   [[nodiscard]] std::size_t in_use() const noexcept { return in_use_; }
   [[nodiscard]] const op_table_stats& stats() const noexcept { return stats_; }
-  [[nodiscard]] std::size_t capacity() const noexcept { return slots_.size(); }
+
+protected:
+  // A free slot `s` (the derived table took it off its free list) as pending.
+  slot* take(slot& s) noexcept {
+    VTR_ASSERT(s.state == slot_state::free);
+    s.state = slot_state::pending;
+    s.result = 0;
+    s.flags = 0;
+    s.retained = false;
+    s.waiter = {};
+    ++in_use_;
+    ++stats_.submitted;
+    return &s;
+  }
+  slot* refuse() noexcept {
+    ++stats_.exhausted;
+    return nullptr;
+  }
+
+private:
+  Table& self() noexcept { return static_cast<Table&>(*this); }
+
+  std::size_t in_use_ = 0;
+  op_table_stats stats_{};
+};
+} // namespace detail
+
+// N slots inside the table: a device's queue of fixed depth.
+template <class Payload, std::size_t N>
+class op_table : public detail::op_table_base<op_table<Payload, N>, op_slot<Payload>> {
+  static_assert(N > 0 && N < 0xffffffffu);
+  using base = detail::op_table_base<op_table<Payload, N>, op_slot<Payload>>;
+  friend base;
+
+public:
+  using slot = op_slot<Payload>;
+
+  op_table() noexcept {
+    for (std::uint32_t i = 0; i < N; ++i)
+      slots_[i].next_free = i + 1;
+  }
+
+  // nullptr when every slot is in use.
+  [[nodiscard]] slot* allocate() noexcept {
+    if (free_ == N)
+      return base::refuse();
+    slot& s = slots_[free_];
+    free_ = s.next_free;
+    return base::take(s);
+  }
+
+  [[nodiscard]] op_id id_of(const slot& s) const noexcept {
+    return {static_cast<std::uint32_t>(&s - slots_.data()), s.generation};
+  }
+
+  [[nodiscard]] static constexpr std::size_t capacity() noexcept { return N; }
 
   template <class F>
   void for_each_live(F&& f) {
@@ -208,14 +229,14 @@ public:
   }
 
 private:
-  void link() noexcept {
-    for (std::uint32_t i = 0; i < slots_.size(); ++i)
-      slots_[i].next_free = i + 1;
+  slot* find(std::uint32_t index) noexcept { return index < N ? &slots_[index] : nullptr; }
+  void unlink(slot& s) noexcept {
+    s.next_free = free_;
+    free_ = static_cast<std::uint32_t>(&s - slots_.data());
   }
-  std::conditional_t<dynamic, std::span<slot>, std::array<slot, dynamic ? 1 : N>> slots_{};
+
+  std::array<slot, N> slots_{};
   std::uint32_t free_ = 0;
-  std::size_t in_use_ = 0;
-  op_table_stats stats_{};
 };
 
 } // namespace vtr::io

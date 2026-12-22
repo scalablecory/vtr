@@ -45,11 +45,12 @@ constexpr bool is_datagram_outcome(error code) noexcept {
 }
 
 // The codes a listener's accept keeps as values besides those: the listener's end, which
-// ends an accept loop as end of stream ends a read (item 4.2), and a connection the peer
-// gave up before it was taken (decision 0096's reading R3: a refused accept is a value).
+// ends an accept loop as end of stream ends a read (item 4.2), a connection the peer gave
+// up before it was taken (decision 0096's reading R3: a refused accept is a value), and no
+// descriptor free for it (exhaustion, item 4.4 as decision 0124 amends it).
 constexpr bool is_accept_outcome(error code) noexcept {
   return is_outcome(code) || code == error::closed || code == error::connection_aborted ||
-         code == error::connection_reset;
+         code == error::connection_reset || code == error::no_descriptors;
 }
 
 // Throws the kind decision 0096 item 10 gives `code`, for an implementation that holds a code (from
@@ -59,10 +60,10 @@ constexpr bool is_accept_outcome(error code) noexcept {
 // `state_conflict` for closed, not_connected, already_connected, address_in_use, exists, not_empty,
 // read_only, not_found and canceled (a coroutine that must produce a result and was canceled by
 // someone else: item 16); `invalid_argument` for invalid_argument, unsupported, message_too_long,
-// address_unavailable and out_of_range; `out_of_space` for no_space and no_buffer_space (exhaustion
-// where the operation keeps no value for it); `malformed_data` for malformed; `protocol_failure`
-// for protocol_violation; `authentication_failure` for authentication; `io_failure` for io_failure
-// and any value outside the enum.
+// address_unavailable and out_of_range; `out_of_space` for no_space, no_buffer_space and
+// no_descriptors (exhaustion where the operation keeps no value for it); `malformed_data` for
+// malformed; `protocol_failure` for protocol_violation; `authentication_failure` for
+// authentication; `io_failure` for io_failure and any value outside the enum.
 [[noreturn, gnu::cold, gnu::noinline]] inline void raise_failure(error code) {
   switch (code) {
   case error::connection_reset:
@@ -90,6 +91,7 @@ constexpr bool is_accept_outcome(error code) noexcept {
     vtr::raise<vtr::invalid_argument>(code);
   case error::no_space:
   case error::no_buffer_space:
+  case error::no_descriptors:
     vtr::raise<vtr::out_of_space>(code);
   case error::malformed:
     vtr::raise<vtr::malformed_data>(code);
@@ -101,32 +103,6 @@ constexpr bool is_accept_outcome(error code) noexcept {
     break;
   }
   vtr::raise<vtr::io_failure>(code);
-}
-
-// What an accept loop does after an accept that returned no stream. A failure is not a
-// timeout: retrying a resource failure at once spins a single core, so it backs off. That
-// includes no_buffer_space: no request waits for a buffer (decision 0124 item 3), but an
-// accept has no peer to answer yet, so the loop pauses rather than spin. What reaches it
-// is a kernel's ENOMEM or ENOBUFS, a full submission queue that could not be drained, and
-// (until io_uring's operation table grows) a table with no free slot; EMFILE and ENFILE
-// back off as well. For a converted listener the codes are its values
-// (is_accept_outcome); a thrown failure backs off, as `back_off` here does.
-enum class accept_action : std::uint8_t {
-  stop,      // stopping, or the listener is closed: every later accept fails too
-  retry_now, // a peer aborted before its connection was taken; the next one may be fine
-  back_off   // a resource (descriptors, slots, buffers) or the device failed: wait, retry
-};
-constexpr accept_action after_failed_accept(error code) noexcept {
-  switch (code) {
-  case error::canceled:
-  case error::closed:
-    return accept_action::stop;
-  case error::connection_aborted:
-  case error::connection_reset:
-    return accept_action::retry_now;
-  default:
-    return accept_action::back_off;
-  }
 }
 
 } // namespace vtr::io

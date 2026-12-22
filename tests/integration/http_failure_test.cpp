@@ -157,7 +157,7 @@ task<void> uring_main(uring::ring& r, exec::executor& ex, uring::legacy::tcp_lis
 void run_uring(std::string_view request, bool half_close, uring_outcome& o) {
   fixed_buffer_pool<16384, 8> conn_pool, client_pool;
   fixed_buffer_pool<4096, 8> resp_pool;
-  uring::sized_ring<> ring;
+  uring::ring ring;
   REQUIRE(ring.init().has_value());
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};

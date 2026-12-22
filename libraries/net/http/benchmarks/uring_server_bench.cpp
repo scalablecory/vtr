@@ -48,7 +48,7 @@ const char* path_name(path p) {
 // the process exits with them).
 struct fixture {
   path kind;
-  uring::sized_ring<> ring;
+  uring::ring ring;
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
   fixed_buffer_pool<16384, 64> conn_pool;

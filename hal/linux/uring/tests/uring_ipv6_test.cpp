@@ -64,7 +64,7 @@ enum class family : std::uint8_t { v6, mapped };
 
 struct stream6_fixture {
   using stream_type = uring::tcp6_stream;
-  uring::sized_ring<> owner;
+  uring::ring owner;
   fixed_buffer_pool<2048, 512> pool;
   family fam;
   explicit stream6_fixture(family f) : fam(f) { VTR_ASSERT(owner.init().has_value()); }
@@ -99,7 +99,7 @@ struct stream6_fixture {
 
 struct datagram6_fixture {
   using socket_type = uring::udp6_socket;
-  uring::sized_ring<> owner;
+  uring::ring owner;
   fixed_buffer_pool<2048, 64> pool;
   family fam;
   explicit datagram6_fixture(family f) : fam(f) { VTR_ASSERT(owner.init().has_value()); }
@@ -143,7 +143,7 @@ struct datagram6_fixture {
 // answered by a peer on ::1 or, for `mapped`, on 127.0.0.1 named by its mapped address.
 struct socket_source6_fixture {
   using source_type = uring::udp6_socket_source;
-  uring::sized_ring<> owner;
+  uring::ring owner;
   fixed_buffer_pool<2048, 64> pool;
   source_type src{&owner};
   uring::udp6_socket peer_sock;
@@ -163,7 +163,7 @@ struct socket_source6_fixture {
 // whose listener was closed.
 struct stream_source6_fixture {
   using source_type = uring::tcp6_stream_source;
-  uring::sized_ring<> owner;
+  uring::ring owner;
   fixed_buffer_pool<2048, 64> pool;
   source_type src{&owner};
   uring::tcp6_listener listening;
@@ -302,7 +302,7 @@ task<void> dual_stack_accept(uring::ring& r, seen6* out) {
 } // namespace
 
 TEST_CASE("uring-ipv6: an IPv4 client reaches a tcp6 listener and is seen mapped") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   seen6 seen;
   REQUIRE(drive(r, dual_stack_accept(r, &seen)));
@@ -314,7 +314,7 @@ TEST_CASE("uring-ipv6: an IPv4 client reaches a tcp6 listener and is seen mapped
 
 TEST_CASE("uring-ipv6: a tcp6 listener on the unspecified address takes the port from IPv4 "
           "too") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   auto listener = uring::tcp6_listener::listen(r, {io::ipv6_address::any(), 0});
   const auto port = listener.local_endpoint().port();
@@ -365,7 +365,7 @@ task<void> exchange(task<void> receive, task<void> send) {
 
 TEST_CASE("uring-ipv6: IPv4 datagrams reach a udp6 socket with mapped source and "
           "destination") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto rx = uring::udp6_socket::bind(r, {io::ipv6_address::any(), 0});
@@ -380,7 +380,7 @@ TEST_CASE("uring-ipv6: IPv4 datagrams reach a udp6 socket with mapped source and
 }
 
 TEST_CASE("uring-ipv6: a udp6 socket reports an IPv6 datagram's destination") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto rx = uring::udp6_socket::bind(r, {io::ipv6_address::any(), 0});
@@ -404,7 +404,7 @@ task<void> refused6(uring::ring& r, io::ipv6_endpoint to, io::testing::thrown* o
 } // namespace
 
 TEST_CASE("uring-ipv6: a connect to a port nobody listens on throws connection_failure") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   std::uint16_t port = 0;
   {
@@ -417,7 +417,7 @@ TEST_CASE("uring-ipv6: a connect to a port nobody listens on throws connection_f
 }
 
 TEST_CASE("uring-ipv6: the legacy forms listen and bind over IPv6") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   auto listener = uring::legacy::listen(r, io::ipv6_endpoint{loopback6, 0});
   REQUIRE(listener.has_value());
@@ -457,7 +457,7 @@ int v4_through_dual_stack_under_bindv6only() {
   if (sysctl < 0 || ::write(sysctl, "1", 1) != 1)
     return 77;
   ::close(sysctl);
-  uring::sized_ring<> r;
+  uring::ring r;
   if (!r.init())
     return 77;
   seen6 seen;

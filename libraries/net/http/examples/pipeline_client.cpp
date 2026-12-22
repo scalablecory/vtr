@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: %s PORT COUNT WORKERS\n", argv[0]);
     return 2;
   }
-  uring::sized_ring<> ring;
+  uring::ring ring;
   if (!ring.init())
     return 2;
   uring::monotonic_clock clock;

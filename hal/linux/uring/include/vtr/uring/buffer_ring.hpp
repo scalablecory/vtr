@@ -3,22 +3,26 @@
 // no memory (decision 0053).
 //
 // The ring registers `entries` slots with the kernel under its group id (16 bytes each, the
-// most buffers it can hold) and takes buffers from a buffer_pool as receives need them, not
-// up front. A receive submitted with IOSQE_BUFFER_SELECT on that group completes with the
-// id of the buffer it filled (IORING_CQE_F_BUFFER); take() turns that buffer into a lease
-// for the reader.
+// most buffers waiting in the kernel's ring for a receive) and takes buffers from a
+// buffer_pool as receives need them, not up front. A receive submitted with
+// IOSQE_BUFFER_SELECT on that group completes with the id of the buffer it filled
+// (IORING_CQE_F_BUFFER); take() turns that buffer into a lease for the reader. Readers may
+// hold any number of buffers besides (decision 0124: the ring grows with them): ids are
+// the kernel's 16 bits, so up to max_ids buffers in all, in the kernel's ring or with
+// readers.
 //
 // How many buffers it holds (the growth policy):
 // - Made, it takes `spare` buffers from the pool and puts them in the kernel's ring.
 // - When a take leaves fewer than `spare` in the kernel's ring, it takes one more from the
 //   pool, so the next receive finds one.
 // - A receive that finds the ring empty anyway (ENOBUFS, a burst) takes one more from the
-//   pool and is submitted again; when the pool gives none, or every slot holds a buffer,
-//   its read ends with no_buffer_space at once (decision 0124: nothing waits for a buffer).
+//   pool and is submitted again; when the pool gives none (out of memory), or max_ids
+//   buffers are out, its read ends with no_buffer_space at once (decision 0124: nothing
+//   waits for a buffer).
 // - A lease's release puts its buffer back into the kernel's ring, under the same id, while the
-//   ring holds fewer than twice `spare`; otherwise it goes back to the pool. So an idle ring holds
-//   at most twice `spare` buffers, whatever it held at its peak, and a steady load takes nothing
-//   from the pool per receive.
+//   ring holds fewer than twice `spare` (and has a free slot); otherwise it goes back to the
+//   pool. So an idle ring holds at most twice `spare` buffers, whatever it held at its peak,
+//   and a steady load takes nothing from the pool per receive.
 //
 // Single-threaded, as the ring. The ring must outlive the buffer ring, and the buffer ring
 // every lease it handed out and every operation that selects from it: destroy it after
@@ -40,9 +44,9 @@ namespace vtr::uring {
 struct buffer_ring_config {
   // The kernel's buffer group id: unique among the ring's buffer rings.
   std::uint16_t group = 0;
-  // Slots registered with the kernel, the most buffers the ring holds at once (in the
-  // kernel's ring or with readers): a power of two up to max_entries. Bounds the receives
-  // that can hold data no reader has taken yet. Buffers come from the pool on demand.
+  // Slots registered with the kernel, the most buffers waiting in its ring for a receive
+  // (not those readers hold): a power of two up to max_entries. Buffers come from the pool
+  // on demand.
   std::uint32_t entries = 64;
   // Buffers kept in the kernel's ring ahead of receives: taken when made, and topped up
   // from the pool as receives take them. At most entries; 0 takes every buffer at the
@@ -97,6 +101,13 @@ public:
   [[nodiscard]] const buffer_ring_stats& stats() const noexcept { return stats_; }
   // Buffers taken from the pool now: in the kernel's ring or with readers.
   [[nodiscard]] std::uint32_t held() const noexcept { return stats_.ready + stats_.out; }
+  // Buffer ids given an entry so far: the most buffers held at once until now. Each keeps
+  // its entry (in blocks of 64) until the ring goes; an id whose buffer went back to the
+  // pool is reused first.
+  [[nodiscard]] std::uint32_t ids() const noexcept { return minted_; }
+  // The most buffers out at once: the ids the kernel's 16-bit buffer id names (one value is
+  // the free list's end).
+  static constexpr std::uint32_t max_ids = 0xFFFF;
 
   // For the streams: the buffer `id` the kernel filled with `size` bytes (from the CQE's
   // flags and result), as a lease whose release puts it back into the ring or the pool.
@@ -120,15 +131,18 @@ private:
     std::uint16_t next_free = 0; // the next id on the free list, while storage is null
   };
   static constexpr std::uint32_t chunk_entries = 64; // ids per block of entries
-  static constexpr std::uint16_t no_id = 0xFFFF;     // the free list's end (past max_entries)
+  static constexpr std::uint16_t no_id = 0xFFFF;     // the free list's end (max_ids)
 
   static void recycle(void* ctx, std::byte* storage) noexcept;
   entry& at(std::uint32_t id) const noexcept {
     return chunks_[id / chunk_entries][id % chunk_entries];
   }
-  // Takes a buffer from the pool under a free id and publishes it. False when the pool
-  // gives none, every id holds a buffer, or a block of entries cannot be allocated.
+  // Takes a buffer from the pool under a free id and publishes it. False when the kernel's
+  // ring is full, the pool gives none, max_ids are out, or a block of entries (or a larger
+  // directory of them) cannot be allocated.
   bool grow() noexcept;
+  // Doubles the directory of blocks. False when the allocation fails.
+  bool grow_directory() noexcept;
   // Adds buffer `id` at the ring's tail and publishes it to the kernel.
   void publish(std::uint16_t id) noexcept;
   void unwind() noexcept; // releases what the constructor took
@@ -138,8 +152,9 @@ private:
   buffer_ring_config cfg_;
   ::io_uring_buf_ring* shared_ = nullptr; // the ring the kernel reads (mmapped), tail inside
   std::size_t shared_size_ = 0;
-  entry** chunks_ = nullptr;       // entries / chunk_entries blocks (rounded up; new[]), each
-                                   // allocated when its first id is
+  entry** chunks_ = nullptr;       // directory_ blocks of entries (new[]), each allocated when
+                                   // its first id is; doubled as ids are minted
+  std::uint32_t directory_ = 0;    // blocks the directory has room for
   std::uint32_t minted_ = 0;       // ids given an entry so far: [0, minted_)
   std::uint16_t free_ids_ = no_id; // minted ids holding no buffer, linked by next_free
   std::uint16_t tail_ = 0;         // the next ring index to fill (wraps at entries)

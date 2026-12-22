@@ -21,7 +21,7 @@
 #include <sys/uio.h>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>
-#include <vtr/io/op_table.hpp>
+#include <vtr/io/growing_op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/time/time.hpp>
 
@@ -33,15 +33,19 @@ struct monotonic_clock {
 };
 static_assert(time::clock<monotonic_clock>);
 
+struct op_payload;
+
 // Per-operation kernel-visible state, kept in the slot so it outlives abandoned callers.
 struct op_payload {
-  int fd = -1; // the descriptor the operation was submitted on (close_fd matches it)
+  int fd = -1; // the descriptor the operation was submitted on (prep sets it)
   // Set by close_fd, cleared by prep: the operation was canceled because its descriptor
   // is being closed, so a policy may report closed rather than canceled.
   bool fd_closed = false;
-  // Set by close_fd, cleared at the terminal completion (and by prep): `fd` is closed then,
-  // once no other live operation still holds it (close_fd).
-  bool close_after = false;
+  // Set by prep, cleared at the terminal completion: the slot is on its descriptor's list
+  // of operations in the kernel (fd_prev and fd_next link it; ring::close_fd walks it).
+  bool on_fd = false;
+  io::growing_op_slot<op_payload>* fd_prev = nullptr;
+  io::growing_op_slot<op_payload>* fd_next = nullptr;
   // Set by ring::cancel, cleared by prep: a cancel was asked for, so a send it cut short
   // reports canceled rather than io_failure (cancellation is a value, decision 0096).
   bool cancel_asked = false;
@@ -88,25 +92,38 @@ struct ring_stats {
   std::uint64_t zero_copy_sends = 0;  // sends submitted as IORING_OP_SEND_ZC
 };
 
-// Constructed as a sized_ring<max_ops>, which holds the operation slots; code that uses
-// one takes `ring&`.
+// The ring. Its operation slots grow with the load (io::growing_op_table, chunks from the
+// page source), as does its table of descriptors' operations; an operation that cannot get
+// a slot, an SQE or the memory to track its descriptor fails at once with no_buffer_space
+// (decision 0124). Code that uses one takes `ring&`.
 class ring {
 public:
-  using table_type = io::op_table<op_payload>;
+  using table_type = io::growing_op_table<op_payload>;
 
-protected:
-  explicit ring(std::span<table_type::slot> ops) noexcept : table_(ops) {}
-
-public:
+  // Slots and descriptor tables from the system pages (alloc::pages).
+  ring() noexcept;
+  // From `pages` instead (a test's refusing source), which must outlive the ring.
+  explicit ring(io::op_page_source pages) noexcept : pages_(pages), table_(pages) {}
   ring(const ring&) = delete;
   ring& operator=(const ring&) = delete;
   ~ring();
 
+  // The CQ's size when init is not given one: twice the operations a ring expects in flight
+  // unless told (an operation and its cancel).
+  static constexpr unsigned default_operations = 1024;
+  // The kernel's largest CQ (IORING_MAX_CQ_ENTRIES).
+  static constexpr unsigned max_completions = 65536;
+
   // Sets up the ring with `entries` submission slots, preferring SINGLE_ISSUER|DEFER_TASKRUN,
-  // then COOP_TASKRUN, then none. Fails with the setup or mmap errno, or with unsupported
-  // when the kernel lacks SINGLE_MMAP, EXT_ARG or NODROP or one of the opcodes the
-  // operations use. Call once, before any operation.
-  io::result<void> init(unsigned entries = 256) noexcept;
+  // then COOP_TASKRUN, then none. The completion queue holds twice `operations` (the
+  // operations the composition expects in flight at once: its connection limit times the
+  // operations a connection holds, plus its listeners and services; an operation and its
+  // cancel each complete), rounded up to a power of two, at least twice `entries`, at most
+  // max_completions. More than that in flight is not refused: the kernel keeps the excess
+  // completions (IORING_FEAT_NODROP, required) until the next enter. Fails with the setup
+  // or mmap errno, or with unsupported when the kernel lacks SINGLE_MMAP, EXT_ARG or
+  // NODROP or one of the opcodes the operations use. Call once, before any operation.
+  io::result<void> init(unsigned entries = 256, unsigned operations = default_operations) noexcept;
 
   // blocking_event_source. poll() submits what is queued and reaps completions without
   // blocking; it returns whether it reaped any CQE. wait() with nothing in flight and
@@ -132,8 +149,16 @@ public:
   // operations' descriptors by number only when it issues them (an SQE not yet submitted, a
   // linked IORING_OP_SHUTDOWN after its send, run by an io-wq worker), so the number stays
   // taken until nothing can still name it: a socket opened meanwhile never gets it. The
-  // caller gives up `fd` at the call.
+  // caller gives up `fd` at the call. Walks only `fd`'s own operations (its list, which
+  // prep links each into and the terminal completion takes it off).
   void close_fd(int fd) noexcept;
+
+  // For prep: puts `op` on `fd`'s list of operations in the kernel (a second call for the
+  // same slot, a linked pair's, does nothing). False when the descriptor table could not
+  // grow to `fd` (no memory): the operation fails with no_buffer_space.
+  [[nodiscard]] bool track(table_type::slot& op, int fd) noexcept;
+  // For prep, when the SQE it tracked `op` for could not be had: takes `op` off its list.
+  void untrack(table_type::slot& op) noexcept;
 
   // Test seam: when set, `hook` runs in place of each io_uring_enter call and returns its
   // result (a count or -errno), or `enter_passthrough` to make the real call.
@@ -149,6 +174,8 @@ public:
   int register_resource(unsigned opcode, void* arg, unsigned count) noexcept;
 
   table_type& table() noexcept { return table_; }
+  // The submission queue's size (after init): the SQEs that can be prepared before a flush.
+  [[nodiscard]] unsigned sq_entries() const noexcept { return sq_entries_; }
   // The IORING_SETUP_* flags the kernel accepted, and its IORING_FEAT_* features (after init).
   [[nodiscard]] std::uint32_t setup_flags() const noexcept { return setup_flags_; }
   [[nodiscard]] std::uint32_t features() const noexcept { return features_; }
@@ -161,18 +188,27 @@ public:
   void count_zero_copy() noexcept { ++stats_.zero_copy_sends; }
 
   // The user_data of the ring's own cancel requests; no slot's op_id packs to it (a slot
-  // index is below sized_ring's limit, never all ones).
+  // index is below the growing table's limit, never all ones).
   static constexpr std::uint64_t internal_tag = ~std::uint64_t{0};
 
 private:
+  // A descriptor's operations in the kernel (a list through their payloads), and whether
+  // close_fd asked for it to be closed when the last of them ends.
+  struct fd_ops {
+    table_type::slot* head = nullptr;
+    bool close_pending = false;
+  };
+
   bool reap() noexcept;
   int enter(unsigned to_submit, unsigned min_complete, unsigned flags, void* arg,
             std::size_t argsz) noexcept;
   void retry_cancels() noexcept;
   bool submit_cancel(table_type::slot& s) noexcept;
-  // At `s`'s terminal completion, for close_fd: closes its descriptor unless another
-  // operation close_fd marked still holds it.
-  void close_after_terminal(table_type::slot& s) noexcept;
+  // At `s`'s terminal completion: takes it off its descriptor's list, and closes the
+  // descriptor when close_fd asked and `s` was the last.
+  void end_on_fd(table_type::slot& s) noexcept;
+  // Grows fds_ to hold `fd` (doubling). False when the page source refuses.
+  bool grow_fds(int fd) noexcept;
 
   // The ring descriptor and the kernel-shared maps, set by init and released by the
   // destructor; the sq_/cq_ pointers point into the maps.
@@ -202,32 +238,14 @@ private:
   std::uint32_t setup_flags_ = 0;
   std::uint32_t features_ = 0;
   std::uint64_t ops_[4]{}; // supported opcodes, one bit each, from init's probe
+  io::op_page_source pages_;
+  fd_ops* fds_ = nullptr; // indexed by descriptor number, fds_size_ entries, from pages_
+  std::uint32_t fds_size_ = 0;
   table_type table_;
   ring_stats stats_{};
 };
 
 static_assert(io::blocking_event_source<ring>);
-
-namespace detail {
-template <std::size_t N>
-struct ring_slots {
-  std::array<ring::table_type::slot, N> slots{};
-};
-} // namespace detail
-
-// A ring with room for `MaxOps` operations in flight (the completion queue is sized to
-// twice that: an operation and its cancel. A linked send and shutdown, and a zero-copy
-// send (its completion and its notification), have two CQEs, so a ring full of them, all
-// canceled, can exceed it; the kernel then keeps the excess
-// (IORING_FEAT_NODROP, required) and the next enter posts it). A submission past MaxOps
-// fails with no_buffer_space.
-template <std::size_t MaxOps = 1024>
-class sized_ring : private detail::ring_slots<MaxOps>, public ring {
-  static_assert(MaxOps > 0 && MaxOps <= 32768); // the kernel caps the CQ at 65536 entries
-public:
-  static constexpr std::size_t max_ops = MaxOps;
-  sized_ring() noexcept : ring(this->slots) {}
-};
 
 // Common pieces of the operation policies (slot_awaiter Ops).
 struct ops_base {
@@ -235,19 +253,25 @@ struct ops_base {
   using table_type = ring::table_type;
   static table_type& table(ring& r) noexcept { return r.table(); }
   static void cancel(ring& r, table_type::slot& s) noexcept { r.cancel(s); }
-  // An SQE for opcode `op` on `fd`, its user_data the slot's packed op_id; no_buffer_space
-  // when the submission queue is full.
+  // An SQE for opcode `op` on `fd`, its user_data the slot's packed op_id, the slot on
+  // `fd`'s list (ring::track); no_buffer_space when the submission queue is full or the
+  // descriptor table cannot grow.
   static io::result<::io_uring_sqe*> prep(ring& r, table_type::slot& s, unsigned op,
                                           int fd) noexcept {
-    ::io_uring_sqe* e = r.sqe();
-    if (!e)
+    const bool tracked = s.payload.on_fd;
+    if (!r.track(s, fd))
       return std::unexpected(io::error::no_buffer_space);
+    ::io_uring_sqe* e = r.sqe();
+    if (!e) {
+      if (!tracked)
+        r.untrack(s);
+      return std::unexpected(io::error::no_buffer_space);
+    }
     e->opcode = static_cast<std::uint8_t>(op);
     e->fd = fd;
     e->user_data = r.table().id_of(s).pack();
     s.payload.fd = fd;
     s.payload.fd_closed = false;
-    s.payload.close_after = false; // never left set: a reused slot must not close its fd
     s.payload.cancel_asked = false;
     return e;
   }

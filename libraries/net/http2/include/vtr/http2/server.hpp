@@ -105,6 +105,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/http2/connection.hpp>
 #include <vtr/http2/prepared.hpp>
+#include <vtr/io/accept_gate.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
@@ -170,6 +171,8 @@ struct server_stats {
   std::uint64_t parked = 0, parked_resets = 0;
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
+  // serve()'s failure path: each connection's end wakes an accept out of descriptors.
+  io::accept_gate accept_gate;
 };
 
 // The response a handler builds: an http::response, which can also use a prepared HPACK

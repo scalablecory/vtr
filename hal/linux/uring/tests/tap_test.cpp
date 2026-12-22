@@ -38,7 +38,7 @@ bool drive(uring::ring& r, task<void> t) {
 template <class Dev>
 struct basic_tap_fixture {
   using device_type = Dev;
-  uring::sized_ring<> r;
+  uring::ring r;
   fixed_buffer_pool<2048, 64> pool;
   Dev dev;
   int raw = -1;
@@ -391,7 +391,7 @@ TEST_CASE("uring: segmenting TAP contract: a frame carrying CWR is refused, as v
 }
 
 TEST_CASE("uring: segmenting TAP refuses what it cannot describe to the kernel") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 64> pool;
   auto d = uring::segmenting_tap_device::open(r, "vtrtap0", test_mac);
@@ -481,7 +481,7 @@ TEST_CASE("uring: segmenting TAP has the kernel complete an IPv4 UDP checksum") 
 }
 
 TEST_CASE("uring: opening a TAP with an invalid interface name fails") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   auto d = uring::tap_device::open(r, "bad/name", test_mac);
   REQUIRE(!d.has_value());
@@ -489,7 +489,7 @@ TEST_CASE("uring: opening a TAP with an invalid interface name fails") {
 }
 
 TEST_CASE("uring: transmits beyond the queue bound are dropped and counted") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 64> pool;
   auto d = uring::tap_device::open(r, "vtrtap0", test_mac, 2);
@@ -509,7 +509,7 @@ TEST_CASE("uring: transmits beyond the queue bound are dropped and counted") {
 }
 
 TEST_CASE("uring: a transmit the kernel refuses is counted as an error, its buffer freed") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 64> pool;
   auto d = uring::tap_device::open(r, "vtrtap0", test_mac);
@@ -526,7 +526,7 @@ TEST_CASE("uring: a transmit the kernel refuses is counted as an error, its buff
 }
 
 TEST_CASE("uring: a write that finds the interface deleted fails the device") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 64> pool;
   {
@@ -545,7 +545,7 @@ TEST_CASE("uring: a write that finds the interface deleted fails the device") {
 }
 
 TEST_CASE("uring: destroying a TAP device waits for its transmits in flight") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 64> pool;
   {
@@ -560,7 +560,7 @@ TEST_CASE("uring: destroying a TAP device waits for its transmits in flight") {
 }
 
 TEST_CASE("uring: a moved TAP device keeps its transmits, counters and receive path") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 64> pool;
   auto d = uring::tap_device::open(r, "vtrtap0", test_mac);
@@ -594,7 +594,7 @@ bool set_mtu(const char* name, int mtu) {
 
 TEST_CASE("uring: a TAP device reports its interface's MTU, at most 1500") {
   // It always reported 1500: on a smaller MTU the stack sent frames the link drops.
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   const io::mac_address mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x43}};
   REQUIRE(set_mtu("vtrtap0", 1400));

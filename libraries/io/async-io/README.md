@@ -23,14 +23,21 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `raise_failures`, a converted awaiter's last step.
 - `error.hpp`: `io::error` (an alias of core's `vtr::errc`), `outcome<T>` and its old name
   `result<T>`, the value codes (`is_outcome`, `is_datagram_outcome`,
-  `is_accept_outcome`), `raise_failure` (a code's kind), and what an accept loop does
-  after a failure.
+  `is_accept_outcome`), and `raise_failure` (a code's kind).
+- `accept_gate.hpp`: `accept_gate`, what every server's accept loop does after a failed
+  accept (`after_failed_accept`, `accept_action`): stop, retry at once, wait for one of
+  the server's connections to end (no descriptor free), or the counted back-off.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `packet.hpp`: the frame length a packet device sends (`frame_fits`, an 802.1Q or
   802.1ad tag 4 bytes more), a receive's values (`is_packet_outcome`), and
   `raise_packet_failure`, `packet_failures`, `packet_received`, `transmit_failed`: a
   converted packet device's kinds.
-- `op_table.hpp`: operation slots with generation IDs for completion-based backends.
+- `op_table.hpp`: operation slots with generation IDs for completion-based backends:
+  the slot transitions (`detail::op_table_base`) and the fixed `op_table<Payload, N>`, for
+  a device's hardware queue.
+- `growing_op_table.hpp`: `growing_op_table<Payload>`, the same transitions over slots in
+  chunks from an `op_page_source` (stable addresses, a wholly free chunk given back), for
+  a backend whose operations in flight grow with memory (decision 0124).
 - `op_queue.hpp`: an `op_table` with its operations in submission order, for a driver
   that serializes them on one bus (the BCM2835 and DesignWare bus drivers).
 - `slot_awaiter.hpp`: the awaiter over an `op_table` slot (ownership, cancellation,
@@ -188,11 +195,17 @@ Single core; no atomics.
   canceled and completed on the same core.
 
 ## Limits and frames
-- Fixed limits: an `op_table<N>` holds N operations in flight; a backend refuses the
-  next with `no_buffer_space`. Generations (32 bits per slot) detect stale completions;
-  a completion delayed across 2^32 reuses of its slot would match, which no backend's
-  completion latency comes near.
-- Allocation: none; operations own the caller's leases.
+- Fixed limits: an `op_table<N>` holds N operations in flight (a device queue's depth); a
+  backend refuses the next with `no_buffer_space`. A `growing_op_table` holds as many as
+  its page source gives chunks for (up to 2^32 - 1 slots), refusing the next at once when
+  the source gives none. Generations (32 bits per slot) detect stale completions; a
+  completion delayed across 2^32 reuses of its slot would match, which no backend's
+  completion latency comes near. A chunk given back and taken again starts its slots'
+  generations above every one it handed out.
+- Allocation: `op_table` none; `growing_op_table` takes 16 KiB chunks and a directory of
+  them (doubled from four entries) from its page source as slots are needed, and gives a
+  chunk back when it is wholly free, keeping one spare (never inside `for_each_live`).
+  Operations own the caller's leases.
 - Frames: operations are awaiters and take none; so is `pause_until` (the service's
   sleep awaiter). `write_all` and `send_owned` are coroutines of one frame each (from the
   allocator passed as `std::allocator_arg, a`, its type a template argument, else the
@@ -264,14 +277,23 @@ the table records is what the loop does next.
 - `tests/async_io_test.cpp`: cancel callbacks run once and in order; stale completions
   rejected by generation; an abandoned slot keeps its buffer until terminal completion;
   the slot awaiter inline, deferred, canceled and abandoned; addresses; `pause_until`
-  suspends on the service's sleep, passes its instant and token through and ends on
-  expiry and cancellation alike, with no frame of its own ("pause_until is the service's
-  sleep"). `executor_test` runs it on the executor ("pause_until waits out every period").
+  suspends on the service's sleep, passes its instant and token through and ends on expiry
+  and cancellation alike, with no frame of its own ("pause_until is the service's sleep").
+  `executor_test` runs it on the executor ("pause_until waits out every period").
   `raise_failure`'s kind for every code, the value codes of each operation,
   `raise_failures`, and a converted slot awaiter throwing a completion's and a submit's
   failure with the slot and lease released while canceled and the operation's own values
-  stay values. The mutation specs, each killed, are in `tests/mutations.json` (the
-  executor's `tests/mutations.json` holds the `pause_until` one with `executor_test`).
+  stay values. `tests/async_io_growing_table_test.cpp` (7 cases, in `async_io_test`): the
+  growing table holds nothing until used, grows past a chunk with stable slots, gives a
+  wholly free chunk back keeping one spare, matches no stale id from a given-back chunk,
+  refuses at once when its source gives none, defers give-back during a walk, and returns
+  held leases at destruction. `tests/async_io_accept_gate_test.cpp` (7 cases, in
+  `async_io_test`): the classification of failed accepts; a stop ending the loop
+  uncounted; a peer's abort retried at once; no descriptor free waiting, with no timer,
+  for a connection's end, which wakes every loop of the server; memory and descriptors
+  with none open pausing for the back-off; a stop during a wait. The mutation specs, each
+  killed, are in `tests/mutations.json` (the executor's `tests/mutations.json` holds the
+  `pause_until` one with `executor_test`).
 - The contract suites run against every implementation in the table above, in each
   implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and

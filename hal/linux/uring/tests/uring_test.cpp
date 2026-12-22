@@ -21,10 +21,13 @@
 #include <ctime>
 #include <fcntl.h>
 #include <netinet/tcp.h>
+#include <string>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
+#include <vector>
+#include <vtr/allocators/pages.hpp>
 
 using namespace vtr;
 
@@ -57,7 +60,7 @@ const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
 
 struct stream_fixture {
   using stream_type = uring::tcp_stream;
-  uring::sized_ring<> r;
+  uring::ring r;
   fixed_buffer_pool<2048, 512> pool;
   stream_fixture() { VTR_ASSERT(r.init().has_value()); }
 
@@ -101,7 +104,7 @@ struct stream_fixture {
 
 struct datagram_fixture {
   using socket_type = uring::udp_socket;
-  uring::sized_ring<> r;
+  uring::ring r;
   fixed_buffer_pool<2048, 64> pool;
   datagram_fixture() { VTR_ASSERT(r.init().has_value()); }
   task<std::pair<uring::udp_socket, uring::udp_socket>> open_pair() {
@@ -139,7 +142,7 @@ struct datagram_fixture {
 // peer on loopback.
 struct socket_source_fixture {
   using source_type = uring::udp_socket_source;
-  uring::sized_ring<> r;
+  uring::ring r;
   fixed_buffer_pool<2048, 64> pool;
   source_type src{&r};
   uring::udp_socket peer_sock;
@@ -159,7 +162,7 @@ struct socket_source_fixture {
 // was closed (nobody listens there).
 struct stream_source_fixture {
   using source_type = uring::tcp_stream_source;
-  uring::sized_ring<> r;
+  uring::ring r;
   fixed_buffer_pool<2048, 64> pool;
   source_type src{&r};
   uring::tcp_listener l;
@@ -180,7 +183,7 @@ struct stream_source_fixture {
 } // namespace
 
 TEST_CASE("uring: ring setup reports features") {
-  uring::sized_ring<> r;
+  uring::ring r;
   auto ok = r.init();
   REQUIRE(ok.has_value());
   CHECK(r.op_supported(IORING_OP_RECVMSG));
@@ -386,7 +389,7 @@ task<void> read_forever(uring::udp_socket& s, lease l) {
 } // namespace
 
 TEST_CASE("uring: abandoned receive keeps its buffer until the kernel lets go") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
@@ -414,7 +417,7 @@ task<void> receive_once(uring::udp_socket& s, lease l, bool* done) {
 TEST_CASE("uring: poll enters the kernel only when completions wait for it") {
   // With an operation in flight, poll() entered the kernel on every pass (to run deferred
   // task work) whether or not any was pending: a system call per executor loop pass.
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 2> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
@@ -467,7 +470,7 @@ task<void> connect_pair(uring::ring& r, uring::tcp_options o, int* accepted, int
 TEST_CASE("uring: TCP_NODELAY is the application's choice, off by default") {
   // Accept and connect always set TCP_NODELAY, unlike the kernel's and the native stack's
   // default (Nagle on), which skewed the comparison between them.
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   int acc = -1, con = -1;
   REQUIRE(drive(r, connect_pair(r, {}, &acc, &con)));
@@ -479,7 +482,7 @@ TEST_CASE("uring: TCP_NODELAY is the application's choice, off by default") {
 }
 
 TEST_CASE("uring: a wildcard-bound UDP socket reports INADDR_ANY, not loopback") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   auto s = uring::udp_socket::bind(r, {io::ipv4_address::any(), 0});
   const auto ep = s.local_endpoint();
@@ -528,7 +531,7 @@ TEST_CASE("uring: set_ttl sets the IP TTL of what a UDP socket sends") {
   ::getsockname(rx, reinterpret_cast<::sockaddr*>(&a), &len);
   const io::ipv4_endpoint to{loopback, ntohs(a.sin_port)};
 
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   auto s = uring::udp_socket::bind(r, {loopback, 0});
   fixed_buffer_pool<64, 2> pool;
@@ -584,7 +587,7 @@ bind_outcome try_bind(uring::ring& r, io::ipv4_endpoint ep, const uring::udp_opt
 } // namespace
 
 TEST_CASE("uring: a socket option that fails fails the bind and closes the socket") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   const std::size_t before = open_fds();
   uring::udp_options o;
@@ -596,7 +599,7 @@ TEST_CASE("uring: a socket option that fails fails the bind and closes the socke
 }
 
 TEST_CASE("uring: binding an address not ours throws invalid_argument (address_unavailable)") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   const std::size_t before = open_fds();
   const auto seen = try_bind(r, {io::ipv4_address::from_octets(192, 0, 2, 1), 0}, {});
@@ -621,7 +624,7 @@ task<void> send_status(uring::udp_socket& s, lease datagram, io::ipv4_endpoint t
 
 TEST_CASE("uring: a datagram larger than UDP carries throws invalid_argument (message_too_long), "
           "the lease back") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   auto s = uring::udp_socket::bind(r, {loopback, 0});
   static std::byte big[70000];
@@ -696,7 +699,7 @@ bool queue_stale_nop(uring::ring& r) {
 } // namespace
 
 TEST_CASE("uring: a deferred submission is neither reaped inside flush nor retried in a spin") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init(8).has_value());
   REQUIRE(queue_stale_nop(r));
   r.flush(); // completes at once: a CQE waits to be reaped
@@ -730,7 +733,7 @@ TEST_CASE("uring: close cancels its own operations when the cancel's submission 
           "and no new socket takes the number meanwhile") {
   // A cancel by descriptor number queued at close, its submission failed (EBUSY), would be
   // resolved by the kernel later, against whatever socket had taken the number then.
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init(8).has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto a = uring::udp_socket::bind(r, {loopback, 0});
@@ -758,7 +761,7 @@ TEST_CASE("uring: close cancels its own operations when the cancel's submission 
 }
 
 TEST_CASE("uring: a cancel that finds the submission queue full is sent later") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init(8).has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
@@ -787,28 +790,77 @@ task<void> receive_once(uring::udp_socket& s, lease l, io::error* err) {
 }
 } // namespace
 
-TEST_CASE("uring: operations in flight are bounded by the ring's size") {
-  // max_ops was a constant 1024 in every ring; it is now the composition's choice.
-  uring::sized_ring<2> r;
+// Page runs from the system pages until `allowed` of them were taken; then refused.
+struct limited_pages {
+  int allowed = 0;
+  int taken = 0;
+  static void* take(void* ctx, std::size_t bytes) noexcept {
+    auto* self = static_cast<limited_pages*>(ctx);
+    if (self->taken == self->allowed)
+      return nullptr;
+    ++self->taken;
+    return alloc::pages::allocate(bytes);
+  }
+  static void give(void* ctx, void* memory, std::size_t bytes) noexcept {
+    --static_cast<limited_pages*>(ctx)->taken;
+    alloc::pages::deallocate(memory, bytes);
+  }
+  io::op_page_source source() noexcept { return {this, &take, &give}; }
+};
+
+TEST_CASE("uring: operations in flight grow the ring's table past one chunk") {
+  // A ring has no size of its own (decision 0124): more receives than one chunk of slots
+  // holds are all in the kernel at once.
+  uring::ring r;
   REQUIRE(r.init(8).has_value());
-  CHECK_EQ(r.table().capacity(), 2u);
-  fixed_buffer_pool<2048, 4> pool;
+  constexpr std::uint32_t n = uring::ring::table_type::per_chunk + 2;
+  static fixed_buffer_pool<64, n> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
-  io::error e[3]{io::error::io_failure, io::error::io_failure, io::error::io_failure};
   {
-    auto a = receive_once(s, pool.try_acquire(), &e[0]);
-    auto b = receive_once(s, pool.try_acquire(), &e[1]);
-    auto c = receive_once(s, pool.try_acquire(), &e[2]);
-    a.handle().resume();
-    b.handle().resume();
-    c.handle().resume(); // no slot left: fails at once and keeps its buffer
-    CHECK(e[2] == io::error::no_buffer_space);
-    CHECK_EQ(r.table().in_use(), 2u);
-    CHECK_EQ(r.table().stats().exhausted, 1u);
-  } // a and b are abandoned; their receives are canceled
-  for (int i = 0; i < 100 && pool.available() != 4u; ++i)
+    std::vector<task<void>> receives;
+    std::vector<io::error> e(n, io::error::io_failure);
+    for (std::uint32_t i = 0; i < n; ++i) {
+      receives.push_back(receive_once(s, pool.try_acquire(), &e[i]));
+      receives.back().handle().resume();
+    }
+    CHECK_EQ(r.table().in_use(), std::size_t{n});
+    CHECK_EQ(r.table().chunks_held(), 2u);
+    CHECK_EQ(r.table().stats().exhausted, 0u);
+  } // abandoned; their receives are canceled
+  for (int i = 0; i < 100 && pool.available() != n; ++i)
     r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
-  CHECK_EQ(pool.available(), 4u);
+  CHECK_EQ(pool.available(), std::size_t{n});
+  CHECK_EQ(r.table().chunks_held(), 1u); // the spare
+}
+
+TEST_CASE("uring: an operation that cannot get a slot's memory fails at once") {
+  // Three page runs: the table's directory, its first chunk, the descriptors' table.
+  limited_pages pages{.allowed = 3};
+  {
+    uring::ring r(pages.source());
+    REQUIRE(r.init(8).has_value());
+    constexpr std::uint32_t n = uring::ring::table_type::per_chunk;
+    static fixed_buffer_pool<64, n + 1> pool;
+    auto s = uring::udp_socket::bind(r, {loopback, 0});
+    std::vector<io::error> e(n + 1, io::error::io_failure);
+    {
+      std::vector<task<void>> receives;
+      for (std::uint32_t i = 0; i <= n; ++i) {
+        receives.push_back(receive_once(s, pool.try_acquire(), &e[i]));
+        receives.back().handle().resume();
+      }
+      // The last found no slot and no chunk: it failed at once and kept its buffer.
+      CHECK(receives.back().handle().done());
+      CHECK(e[n] == io::error::no_buffer_space);
+      CHECK_EQ(r.table().in_use(), std::size_t{n});
+      CHECK_EQ(r.table().stats().exhausted, 1u);
+      CHECK_EQ(pool.available(), 1u);
+    }
+    for (int i = 0; i < 100 && pool.available() != n + 1; ++i)
+      r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+    CHECK_EQ(pool.available(), std::size_t{n + 1});
+  }
+  CHECK_EQ(pages.taken, 0); // the ring gave back every run
 }
 
 namespace {
@@ -816,7 +868,7 @@ void on_alarm(int) {}
 } // namespace
 
 TEST_CASE("uring: wait with nothing in flight blocks until a signal instead of returning") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   struct ::sigaction sa{}, old{};
   sa.sa_handler = &on_alarm; // no SA_RESTART: the wait returns on the signal
@@ -874,7 +926,7 @@ task<void> read_all(uring::tcp_stream& s, lease l, std::size_t* got, bool* eof) 
 
 TEST_CASE("uring: a shutdown write needs two SQEs: with one free it fails, nothing sent, "
           "and the stream stays writable") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init(8).has_value());
   fixed_buffer_pool<2048, 4> pool;
   uring::tcp_stream a, b;
@@ -913,7 +965,7 @@ TEST_CASE("uring: a shutdown write needs two SQEs: with one free it fails, nothi
 }
 
 TEST_CASE("uring: a shutdown write to a reset peer fails, and the shutdown is canceled") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   uring::tcp_stream a, b;
@@ -935,7 +987,7 @@ TEST_CASE("uring: a shutdown write to a reset peer fails, and the shutdown is ca
 }
 
 TEST_CASE("uring: an abandoned shutdown write is reclaimed after both completions") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   uring::tcp_stream a, b;
@@ -976,7 +1028,7 @@ task<void> wait_bell(uring::doorbell& d, io::cancel_token t, io::result<std::siz
 } // namespace
 
 TEST_CASE("uring: a doorbell rung from another thread wakes the ring's owner") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   auto d = uring::doorbell::open(r);
   REQUIRE(d.has_value());
@@ -1140,7 +1192,7 @@ uring::tcp_listener (*volatile plain_listen_ptr)(uring::ring&, io::ipv4_endpoint
 
 TEST_CASE("uring: listeners with reuse_port share a port; without it the second throws "
           "address_in_use") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   uring::tcp_options o;
   o.reuse_port = true;
@@ -1157,11 +1209,17 @@ TEST_CASE("uring: listeners with reuse_port share a port; without it the second 
 }
 
 TEST_CASE("uring: a persistent submission error panics instead of spinning") {
+  // The child's panic message goes to a pipe the parent checks, not to the test's output,
+  // where it read as a failure of whatever case had failed before it.
+  int out[2];
+  REQUIRE(::pipe(out) == 0);
   const ::pid_t pid = ::fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
+    ::close(out[0]);
+    ::dup2(out[1], STDERR_FILENO);
     ::alarm(5); // a spin is killed by SIGALRM, not reported as the expected abort
-    uring::sized_ring<> r;
+    uring::ring r;
     if (!r.init(8))
       vtr::testing::exit_child(2);
     enter_faults f{-EBADF};
@@ -1170,8 +1228,15 @@ TEST_CASE("uring: a persistent submission error panics instead of spinning") {
     r.flush();
     vtr::testing::exit_child(0);
   }
+  ::close(out[1]);
+  std::string said;
+  char chunk[256];
+  for (::ssize_t n; (n = ::read(out[0], chunk, sizeof chunk)) > 0;)
+    said.append(chunk, static_cast<std::size_t>(n));
+  ::close(out[0]);
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);
   CHECK(WIFSIGNALED(status));
   CHECK_EQ(WIFSIGNALED(status) ? WTERMSIG(status) : 0, SIGABRT);
+  CHECK(said.find("io_uring_enter failed: errno 9") != std::string::npos);
 }

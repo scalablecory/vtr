@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-uring VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME uring KIND hosted DEPS async-io coro pools
+vtr_library(NAME uring KIND hosted DEPS async-io allocators coro pools
   SOURCES src/ring.cpp src/net.cpp src/tap.cpp src/doorbell.cpp src/block.cpp
   src/buffer_ring.cpp src/exchange.cpp)
 vtr_test(NAME uring_exchange_test SOURCES tests/uring_exchange_test.cpp

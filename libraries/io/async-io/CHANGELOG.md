@@ -4,13 +4,26 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added (decision 0124): `growing_op_table<Payload>` and `op_page_source`
+  (`growing_op_table.hpp`), an op table whose slots come in chunks from a page source
+  and go back when a chunk is wholly free. `op_table`'s transitions move to
+  `detail::op_table_base`, shared by both.
+- Changed: `op_table<Payload, N>` is the fixed table only; its span-backed form
+  (`N = std::dynamic_extent`) and its default N are removed.
+- Added (decision 0124): `accept_gate` (`accept_gate.hpp`), the failure path every
+  server's accept loop shares: stop, retry at once, wait for one of the server's
+  connections to end (`wait_for_close`, for `no_descriptors` while it has some; no
+  timer), or the counted back-off. `after_failed_accept(code, active)` and
+  `accept_action` move there from `error.hpp`, taking the server's open connections.
+- Changed: `is_accept_outcome` keeps `no_descriptors` (EMFILE, ENFILE) as a value;
+  `raise_failure` throws it as `out_of_space`.
 - Removed (decision 0124: exhaustion is answered at once, never waited out):
   `waitable_buffer_source`, `buffer_release_signal`, `source_bound_stream` and the
   contract suites `testing/source_bound_contract.hpp` and
   `testing/exchange_source_contract.hpp`, with `async_io_acquire_test`. The contract
   comments (`concepts.hpp`, `error.hpp`) now say `no_buffer_space` is answered at once.
-  `after_failed_accept` still backs off on `no_buffer_space`: an accept has no peer to
-  answer, so the loop pauses rather than spin (decision 0124 item 3).
+  An accept loop still backs off on `no_buffer_space`: an accept has no peer to answer,
+  so the loop pauses rather than spin (decision 0124 item 3).
 
 - Verify successful completed unawaited read discard returns its storage and permits
   another read on the same stream, including a one-buffer exhausted source.

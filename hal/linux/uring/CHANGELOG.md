@@ -4,6 +4,25 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0124): the ring's op table grows (`io::growing_op_table`, chunks
+  from `alloc::pages` or the `io::op_page_source` given to `ring(pages)`); an operation
+  that cannot get a slot's memory fails `no_buffer_space` at once. `init(entries,
+  operations)` sizes the completion queue for the operations expected in flight.
+  `ring::sq_entries()` is new; `block_file`'s `queue_depth` is the submission queue's.
+- Removed: `sized_ring<MaxOps>` and the ring's inline table of a fixed size: construct a
+  `ring`, and pass `init` the operations expected in flight.
+- Changed: each descriptor keeps a list of its operations in the kernel, so `close_fd`
+  cancels only its own and the deferred close happens at the last one's terminal
+  completion in O(1), instead of scanning the table.
+- Changed (decision 0124): a `buffer_ring`'s `entries` bound only the buffers waiting in
+  the kernel's ring; readers may hold up to `max_ids` besides, and a receive ends
+  `no_buffer_space` only when the pool gives none. `buffer_ring::ids()` is new. Its
+  directory of id blocks doubles as ids are used instead of being sized from `entries`.
+- Changed (decision 0124): `from_errno` maps EMFILE and ENFILE to `no_descriptors`, which
+  a listener's accept returns as a value (`io::is_accept_outcome`) instead of throwing
+  `io_failure`.
+- Fix: the persistent-submission-error case's expected panic goes to a pipe its parent
+  checks, so a run of the whole binary no longer prints `io_uring_enter failed: errno 9`.
 - Changed (decision 0124): a `tcp_exchange_stream` read whose receive finds the buffer
   ring empty, with the ring unable to grow (every slot holds a buffer, or the pool gives
   none), ends `no_buffer_space` at once instead of waiting for a buffer to come back; the

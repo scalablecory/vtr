@@ -26,7 +26,7 @@ vtr::task<void> serve(vtr::uring::udp_socket& s) {
 } // namespace
 
 int main(int argc, char** argv) {
-  vtr::uring::sized_ring<64> ring; // one receive and a few sends in flight
+  vtr::uring::ring ring;
   if (!ring.init())
     return 1;
   auto port = static_cast<std::uint16_t>(argc > 1 ? std::atoi(argv[1]) : 0);

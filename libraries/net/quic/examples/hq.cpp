@@ -580,7 +580,7 @@ int run_get(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
-  uring::sized_ring<> ring;
+  uring::ring ring;
   if (!ring.init())
     return 2;
   uring::monotonic_clock clock;

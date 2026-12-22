@@ -228,22 +228,27 @@ machine. The steps are file 08's, "The I/O prototype".
       cost/syscall criteria fail; idle improvements do not waive them. Tokenless
       replacement, adjacent/parser/slop adoption and tested counted tables rejected.
       Existing APIs and WRITE requirements stay; source/parts implementation stays open.
-- [ ] Count a uring descriptor's operations per descriptor, not by a table scan (from the
-      [M5 host HTTPS self-review](self-reviews/2026-12-21-12g-host-https-handshake.md)).
-      `ring::close_fd` walks every slot of the op table (`op_table::for_each_live` visits
-      free slots too), and `ring::close_after_terminal` walks it again at each deferred
-      close: O(capacity) per connection close. That holds at today's fixed `MaxOps`
-      (1024) but not once the table grows on demand (the owner: no fixed `MaxOps`). A
-      count of in-kernel operations per descriptor (raised at `prep`, lowered at the
-      terminal completion, the close pending on the descriptor's own state) makes both
-      O(1); the cancel walk can then become `IORING_ASYNC_CANCEL_FD | ALL`. Before
-      changing, keep `uring_descriptor_test` green on kernel 6.14 (a linked shutdown
-      names its descriptor late there).
-- [ ] Find why `uring_test` panicked with `io_uring_enter failed: errno 9` (EBADF) on
-      the early-return path of a failing assertion (seen once by the host HTTPS
-      worker, 2026-12-21, before its test change). A ring torn down before an object
-      still holding a descriptor or a pending operation is the suspicion; reproduce by
-      making that case's assertion fail, then fix the teardown order or the panic.
+- [x] A uring descriptor's operations are listed per descriptor, not found by a table
+      scan (from the
+      [M5 host HTTPS self-review](self-reviews/2026-12-21-12g-host-https-handshake.md)):
+      `prep` links each operation into its descriptor's intrusive list (a table indexed
+      by descriptor number, doubled from 64 from the page source), the terminal
+      completion unlinks it after its handler, and `close_fd` cancels only that list's
+      operations by their own keys and closes at the last one's terminal completion: O(1)
+      per close beyond the descriptor's own operations. `close_after_terminal`,
+      `in_kernel` and the payload's `close_after` are gone. Tests: `uring_descriptor_test`
+      (6 cases, several receives on one socket each ended by close), the descriptor
+      entries of `hal/linux/uring/tests/mutations.json`.
+  - [ ] The cancel walk stays one cancel per listed operation by key;
+        `IORING_ASYNC_CANCEL_FD | ALL` was not adopted (the list makes the walk bounded
+        by the descriptor's own operations already).
+- [x] `uring_test`'s `io_uring_enter failed: errno 9` (EBADF) is no teardown defect: it is
+      the expected death message of "a persistent submission error panics instead of
+      spinning", whose forked child hooks enter to return -EBADF. It printed on every run
+      of the whole binary, and check.py shows a run's output only when a case fails, so
+      it appeared beside an unrelated failing assertion (reproduced by making line 747's
+      check fail). The child's stderr now goes to a pipe the parent reads, and the case
+      checks the message.
 
 ## Resources grow; exhaustion fails at once (decision 0124)
 
@@ -283,36 +288,68 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
   - [ ] hello_minimal on linux-gcc grows by `reserve_descriptors` (241 bytes; `.text`
         +320 with its call), the descriptor check the lead directed; no other host
         grows.
-  - [ ] `after_failed_accept` keeps its counted back-off for `no_buffer_space` (kernel
-        ENOBUFS/ENOMEM and op-slot exhaustion reach accept with no event to wait on;
-        decision 0124 item 3); it goes with L2's shared accept loop and growing table.
+  - [x] The accept back-off is `io::accept_gate`'s now (L2's shared failure path): kept,
+        counted, for `no_buffer_space` (kernel ENOBUFS/ENOMEM; a table that cannot get
+        memory) and for `no_descriptors` with no connection open, which have no event to
+        wait on (decision 0124 item 3); op-slot exhaustion no longer reaches accept short
+        of memory, since the table grows.
   - [ ] The mDNS responder pauses before re-taking its receive lease after a thrown
         receive failure (the lease went back in the unwinding); with none, `run()` ends,
         counted. `examples/https/https_app.hpp`'s `accept_errors` count has no test.
-- [ ] L2. uring and the simulation backend grow their operation tables: `io::op_table`
-      gets a growing mode (chunks from the page provider, stable slot addresses,
-      generation-guarded ids, as netstack's `slot_chunks`), `sized_ring<MaxOps>` goes,
-      and the CQ is sized from the run-time connection limit (overflow is NODROP); the
-      fixed mode stays for device drivers' hardware queues. The provided-buffer ring
-      grows (another buffer group, or a larger ring) instead of capping at its 64
-      `entries`, and fails a receive with `no_buffer_space` only when the pool is out
-      of memory. With it, the per-descriptor operation count above (close without a
-      table scan), and multishot accept (`IORING_ACCEPT_MULTISHOT`: one request reports
-      every connection, re-armed only when the kernel ends it), with the accept loop's
-      timed pause on op-slot exhaustion removed. Done when the Linux host serves more connections than the old 1024
-      ops at once (a test past 1100 with the connection limit above it), a
-      `multicore-http` example drops its `static_assert` on ring ops, and an operation
-      that cannot get memory fails at once.
+- [x] L2. uring and the simulation backend grow their operation tables:
+      `io::growing_op_table` (`growing_op_table.hpp`: 16 KiB chunks from an
+      `op_page_source`, stable slot addresses, generation-guarded ids with a floor above
+      a given-back chunk's, a wholly free chunk given back keeping one spare) beside the
+      fixed `op_table<Payload, N>`, which stays for device queues (its span mode goes);
+      both share `detail::op_table_base`. `sized_ring<MaxOps>` goes; `ring::init(entries,
+      operations)` sizes the CQ (twice the larger, at most `max_completions`; NODROP past
+      it) and the Linux host passes twice its connection limit. The provided-buffer
+      ring's `entries` bound only the buffers waiting in the kernel; readers hold up to
+      `max_ids` (the kernel's 16-bit ids) besides, and a receive ends `no_buffer_space`
+      only when the pool gives none. The per-descriptor lists above landed with it.
+      Done-when: `hello_web_many_linux` (1200 connections held at once on the Linux
+      host, each served, the 1201st answered 503; under a second); `multicore-http`
+      drops its `static_assert` and passes its operations to `init`; uring_test's "an
+      operation that cannot get a slot's memory fails at once" (a page source that
+      refuses). Mutations in `libraries/io/async-io/tests/mutations.json` (one capping
+      the table at 1024 slots, which `hello_web_many_linux` kills) and
+      `hal/linux/uring/tests/mutations.json`.
+  - [ ] Multishot accept (`IORING_ACCEPT_MULTISHOT`) is not built: each accept is still
+        one request. The accept loop's timed pause on op-slot exhaustion is gone anyway
+        (the table grows; only memory refuses a slot).
+  - [ ] A buffer group holds at most `buffer_ring::max_ids` (65535) buffers out at once;
+        past it a receive ends `no_buffer_space`. A second group would lift it; no test
+        reaches it (its guard keeps an `expect: survives` entry).
+  - [ ] The CQ size from `init`'s `operations` has no test that tells it from a smaller
+        one: past it the kernel keeps completions (NODROP), so only speed differs.
   - [ ] One shared accept loop instead of six hand-written ones (http's `serve_with`,
         http2's server, web-host `bulk.hpp`, `detail/https_server.hpp` twice, the UEFI
-        host, `examples/https/https_app.hpp`), with multishot accept. On EMFILE or
-        ENFILE it waits for the server's own "connection ended" event (a connection
-        ending frees a descriptor) and re-arms then, with no timer; that needs a code
-        of its own (uring's `from_errno` maps both to `io_failure` today, the same as a
-        device failure). EMFILE with no connection active has no event source and keeps
-        the counted pause, as kernel ENOMEM/ENOBUFS do (decision 0124 item 3). Op-slot
-        and SQE exhaustion stop reaching accept once the table grows; until then they
-        keep `after_failed_accept`'s counted back-off.
+        host, `examples/https/https_app.hpp`). Landed: their failure path is one,
+        `io::accept_gate` (`accept_gate.hpp`), each loop's failure branch one awaited
+        call. EMFILE and ENFILE have a code of their own (`errc::no_descriptors`, a
+        value of accept); with connections open the loop waits for one to end (each
+        server's connection end calls `connection_ended()`, which wakes every loop of
+        the server; no timer), and with none it keeps the counted pause, as kernel
+        ENOMEM/ENOBUFS do (decision 0124 item 3). `bulk.hpp`'s and `https_app.hpp`'s
+        spawns go through `http::spawn_started`, a refused frame closing and counting the
+        connection (`bulk_stats::frame_refusals`, `refused`). Tests:
+        `async_io_accept_gate_test.cpp` (7 cases in `async_io_test`),
+        `http_accept_integration_test` (EMFILE on real io_uring sockets: the loop waits,
+        the backlog's connection is served once one ends, one error counted).
+    - [ ] Admission stays in each loop (the 503 write, the HTTPS budget, the slots): the
+          six differ there, so they are six loops sharing one failure path, not one
+          loop.
+    - [ ] The hosts' start-up service spawns are not converted to `spawn_started`.
+    - [ ] The gate grows the images instead of winning back L3's growth (`footprint.py
+          diff --symbols --base 7109ad4d5`, the whole batch): hello_minimal `.text`
+          +1024 (kvm-x86_64), +0 (qemu-aarch64; symbols +880), +2816 (linux-gcc, most
+          of it the growing table); hello_web +1696, +2048, +2496. `accept_wait`'s
+          constructor, `after` and `wake` are 534 bytes on kvm-x86_64; each loop grows
+          100 to 450 bytes with the larger awaiter in its frame. An out-of-line wait (one
+          non-template body per executor type) is the likely saving.
+    - [ ] A connection whose descriptor close is deferred (operations still in the
+          kernel) wakes the loop before its descriptor is free; the loop then waits for
+          the next end, which an idle connection's timeout bounds.
 - [x] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
       `frame_allocate` throws `out_of_space` (`no_space`) from the coroutine's call; the
       detached starter's frame is taken without a throw, and `executor::spawn`,

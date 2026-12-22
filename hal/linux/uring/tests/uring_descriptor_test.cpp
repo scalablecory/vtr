@@ -17,7 +17,10 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 using namespace vtr;
@@ -132,7 +135,7 @@ round_result close_during_linked_shutdown(uring::ring& r, uring::tcp_listener& l
 
 TEST_CASE("uring: closing a stream while its send and linked shutdown are in flight never "
           "shuts down the next socket that takes its descriptor number") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto listener = uring::tcp_listener::listen(r, {loopback, 0});
@@ -174,7 +177,7 @@ void start_shutdown_write(uring::ring& r, closing_pair& p, fixed_buffer_pool<204
 
 TEST_CASE("uring: a stream closed with operations in flight keeps its descriptor until their "
           "terminal completions, then closes it") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   closing_pair p;
@@ -222,7 +225,7 @@ task<void> shut_and_note(uring::tcp_stream& s, lease bytes, int fd, end_seen* me
 
 TEST_CASE("uring: a stream closed with two operations in flight keeps its descriptor until the "
           "later one's terminal completion") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto listener = uring::tcp_listener::listen(r, {loopback, 0});
@@ -250,7 +253,7 @@ TEST_CASE("uring: a stream closed with two operations in flight keeps its descri
 }
 
 TEST_CASE("uring: a stream closed with nothing in flight closes its descriptor at once") {
-  uring::sized_ring<> r;
+  uring::ring r;
   REQUIRE(r.init().has_value());
   auto listener = uring::tcp_listener::listen(r, {loopback, 0});
   uring::tcp_stream client, server;
@@ -260,12 +263,51 @@ TEST_CASE("uring: a stream closed with nothing in flight closes its descriptor a
   CHECK(!open_fd(old));
 }
 
+namespace {
+// A receive pending at close() throws state_conflict (closed): recorded as the code.
+task<void> receive_until_end(uring::udp_socket& s, lease into, io::error* out) {
+  try {
+    auto r = co_await s.receive_from(std::move(into));
+    *out = r.status ? io::error{} : r.status.error();
+  } catch (const vtr::state_conflict& e) {
+    *out = e.code();
+  }
+}
+} // namespace
+
+TEST_CASE("uring: a socket closed with several receives in flight ends each of them, then "
+          "closes its descriptor") {
+  // Receives on an idle socket never end on their own: close must find every one.
+  uring::ring r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 3> pool;
+  auto s = uring::udp_socket::bind(r, {loopback, 0});
+  const int old = s.fd();
+  io::error e[3]{io::error::io_failure, io::error::io_failure, io::error::io_failure};
+  task<void> t[3]{receive_until_end(s, pool.try_acquire(), &e[0]),
+                  receive_until_end(s, pool.try_acquire(), &e[1]),
+                  receive_until_end(s, pool.try_acquire(), &e[2])};
+  for (auto& one : t)
+    one.handle().resume();
+  r.poll();
+  CHECK_EQ(r.table().in_use(), 3u);
+  s.close();
+  CHECK(open_fd(old)); // held while they are in the kernel
+  for (int i = 0; i < 200 && r.table().in_use() != 0; ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  for (int i = 0; i < 3; ++i) {
+    CHECK(t[i].handle().done());
+    CHECK(e[i] == io::error::closed);
+  }
+  CHECK(!open_fd(old));
+}
+
 TEST_CASE("uring: a ring destroyed while a closed stream's operations are in flight closes "
           "the descriptor") {
   fixed_buffer_pool<2048, 4> pool;
   closing_pair p;
   {
-    uring::sized_ring<> r;
+    uring::ring r;
     REQUIRE(r.init().has_value());
     start_shutdown_write(r, p, pool);
     p.server.close();
@@ -274,4 +316,51 @@ TEST_CASE("uring: a ring destroyed while a closed stream's operations are in fli
   } // the destructor waits for the terminal completions
   CHECK(p.write_ended);
   CHECK(!open_fd(p.old));
+}
+
+namespace {
+// The accept's code, or io_failure when it threw (no_descriptors must not throw).
+task<void> accept_code(uring::tcp_listener& listener, io::error* out) {
+  try {
+    auto s = co_await listener.accept();
+    *out = s ? io::error{} : s.error();
+  } catch (const vtr::failure&) {
+    *out = io::error::io_failure;
+  }
+}
+} // namespace
+
+TEST_CASE("uring: an accept with no descriptor free is no_descriptors, a value") {
+  // EMFILE: in a child, since it lowers RLIMIT_NOFILE to the next descriptor number.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(5);
+    uring::ring r;
+    if (!r.init())
+      vtr::testing::exit_child(2);
+    auto listener = uring::tcp_listener::listen(r, {loopback, 0});
+    const int client = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    const io::ipv4_endpoint ep = listener.local_endpoint();
+    ::sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(ep.port());
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (client < 0 || ::connect(client, reinterpret_cast<const ::sockaddr*>(&a), sizeof a) < 0)
+      vtr::testing::exit_child(3);
+    const int next = ::dup(0);
+    ::close(next);
+    ::rlimit limit{};
+    ::getrlimit(RLIMIT_NOFILE, &limit);
+    limit.rlim_cur = static_cast<::rlim_t>(next); // no number free for the accept
+    if (::setrlimit(RLIMIT_NOFILE, &limit) < 0)
+      vtr::testing::exit_child(4);
+    io::error code = io::error::canceled;
+    const bool ended = drive(r, accept_code(listener, &code));
+    vtr::testing::exit_child(ended && code == io::error::no_descriptors ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFEXITED(status));
+  CHECK_EQ(WIFEXITED(status) ? WEXITSTATUS(status) : -1, 0);
 }
