@@ -27,6 +27,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `accept_gate.hpp`: `accept_gate`, what every server's accept loop does after a failed
   accept (`after_failed_accept`, `accept_action`): stop, retry at once, wait for one of
   the server's connections to end (no descriptor free), or the counted back-off.
+- `accept_loop.hpp`: `accept_loop`, the one accept loop every server runs, over an
+  `accept_policy` (the server's admission: a task takes the stream, or it is closed, with
+  a reply first for a `replying_policy`), and `no_delay`.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `packet.hpp`: the frame length a packet device sends (`frame_fits`, an 802.1Q or
   802.1ad tag 4 bytes more), a receive's values (`is_packet_outcome`), and

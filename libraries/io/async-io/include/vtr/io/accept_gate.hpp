@@ -18,7 +18,9 @@
 // - connection_aborted, connection_reset: counted, and the next accept at once.
 // - no_descriptors (EMFILE, ENFILE) while the server has connections: counted, and the
 //   loop waits for one of them to end (connection_ended), with no timer: that is the
-//   event that frees a descriptor.
+//   event that frees a descriptor. Given a `wake` token instead (a listener whose backend
+//   defers a descriptor's close past its connection's end: accept_loop.hpp), the loop
+//   waits for that token, fired when a descriptor is actually free.
 // - no_descriptors with none, no_buffer_space (the kernel's ENOMEM or ENOBUFS, a table
 //   that cannot grow) and any other code: counted, and the loop pauses for `backoff`
 //   (io::pause_until), since no event of the server's own says when memory or another
@@ -59,7 +61,8 @@ constexpr accept_action after_failed_accept(error code, std::uint64_t active) no
 
 // The wait accept_gate::after returns (the header comment): awaiting it gives false when
 // the loop stops. Lives in the awaiting frame; not moved. While it waits for a close it is
-// registered on the gate's `ended` source, whose request wakes it.
+// registered on `ended` (the gate's source, or the caller's wake token), whose request
+// wakes it.
 template <timer_service Timers>
 class accept_wait : cancel_registration {
 public:
@@ -120,11 +123,13 @@ public:
 
   // The wait after an accept that failed with `code`, the server holding `active`
   // connections: adds one to `out_errors` (the server's accept_errors) unless it stops the
-  // loop. Awaited, false when the loop stops (`code` ends it, or `stop` was requested).
+  // loop. Awaited, false when the loop stops (`code` ends it, or `stop` was requested). A
+  // wait for a close waits for `wake` when it can be canceled (the header comment), else
+  // for connection_ended().
   template <timer_service Timers>
   accept_wait<Timers> after(error code, Timers& timers, time::duration backoff,
-                            std::uint64_t active, std::uint64_t& out_errors,
-                            cancel_token stop) noexcept {
+                            std::uint64_t active, std::uint64_t& out_errors, cancel_token stop,
+                            cancel_token wake = {}) noexcept {
     const accept_action action = after_failed_accept(code, active);
     if (action != accept_action::stop)
       ++out_errors;
@@ -133,7 +138,8 @@ public:
       until = until + backoff;
     else if (action == accept_action::wait_for_close)
       until = time::instant::max();
-    return accept_wait<Timers>(ended_.token(), action, timers, until, stop);
+    return accept_wait<Timers>(wake.can_be_canceled() ? wake : ended_.token(), action, timers,
+                               until, stop);
   }
 
 private:
