@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The racing connect's children carry no async frame header (decision 0107 item 1): each
+  child's promise holds its group's address plus `async_end_tag`, and what its body lets
+  escape goes straight into the group. A program without throw-trace's capture gets their
+  frames back to their size without the header (`dns_frames`). With the capture, a throw
+  in the child's own body records no chain at the child but the connect's, at its rethrow
+  (`dns_connect_trace_test`).
+
 - The dual-stack `connector` is Happy Eyeballs (RFC 8305): the AAAA and A lookups in
   flight together, a 50 ms Resolution Delay for AAAA after A, the addresses sorted by
   RFC 6724's precedence and scope then interleaved, attempts raced 250 ms apart

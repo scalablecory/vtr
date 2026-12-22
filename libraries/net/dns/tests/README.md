@@ -43,6 +43,19 @@ answers, the settings' ranges, RFC 6724's precedences and scopes. Mutations: the
 `happy_eyeballs.hpp` and `detail/connect_impl.hpp` entries of `mutations.json`, all
 killed.
 
+## dns_connect_trace_test and dns_frames
+
+`tests/dns_connect_trace_test.cpp` links throw-trace's capture (decision 0107) and races
+two addresses with no network: a task the first attempt awaits throws, and its record's
+awaited part is that task and the attempt and nothing more (the child's end link stops
+the walk); or the second attempt's call throws in the attempt's own body, and its record
+has no chain at the attempt (the group's store is not a wrapped boundary) but the
+connect's and its awaiter's, from the connect's rethrow, with the attempt's resume
+function among the machine frames. `dns_frames` (`tools/frames/frames.py check` on
+`dns_connect_dual_test`, budgets in `frames.json`) holds the lookup's and the attempt's
+own frames to their size with no async frame header, on linux-gcc and linux-clang.
+Mutations: the `race.hpp` and `async_frame.hpp` entries of `mutations.json`, all killed.
+
 ## A composition
 
 `examples/sntp-tool` (at the repository root) polls an NTP server by name (`poll-name`,

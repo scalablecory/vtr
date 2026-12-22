@@ -1,0 +1,15 @@
+{
+ "why": "The racing connect's children's frames in dns_connect_dual_test (dns_frames, tools/frames/frames.py check), without the frames Clang elides into them: exactly their size with no async frame header, which a program without throw-trace's capture must not pay for (decision 0107 item 1; race.hpp). Not the usual measured-plus-64 margin: a word more is the regression this guards. Keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "vtr::dns::connector<.*>::(lookup|attempt)\\(",
+ "exclude": ".*",
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::dns::connector<>::lookup": 192,
+   "vtr::dns::connector<>::attempt": 480
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::dns::connector<>::lookup": 160,
+   "vtr::dns::connector<>::attempt": 456
+  }
+ }
+}

@@ -148,7 +148,11 @@ that connected after the win is closed by the connect. It must be awaited to its
 `connector::connect` returns every outcome as a `connect_status` value. It throws only
 what the resolver or the stream source throws; over dual-stack streams the first such
 exception ends the race, is kept (one exception slot) while the other children are
-canceled and end, then rethrown, and later ones are released.
+canceled and end, then rethrown, and later ones are released. With throw-trace's capture
+linked, a child's exception from a task it awaits records the task and the child (a
+child has no async frame header and ends the chain: decision 0107 item 1); one thrown in
+the child's own body records no chain at the child and gets the connect's chain at its
+rethrow (`dns_connect_trace_test`).
 
 ## Limits and frames
 - Fixed limits: 3 servers, `Slots` cached answers (8 by default; 0 keeps none), 4
@@ -158,7 +162,9 @@ canceled and end, then rethrown, and later ones are released.
   by default). A dual-stack connect takes from the connector's `Frames` (likewise) its own
   frame (unless awaited into its caller's under an optimizing Clang), one per lookup (2)
   and one per attempt started (at most 2 x `max_addresses`, 8), each freed when it ends;
-  `dns_connect_dual_test` counts them. The IPv4 connect's frame is the default pool's.
+  `dns_connect_dual_test` counts them, and `dns_frames` holds the lookup's and the
+  attempt's frames to their size with no async frame header (`tests/frames.json`). The
+  IPv4 connect's frame is the default pool's.
 - Concurrency: a dual-stack connect has at most 2 lookups and as many attempts as
   addresses in flight; its decisions (`happy_eyeballs`) hold 8 addresses.
 
@@ -189,7 +195,8 @@ and races over timed lookups and simulated connections: both queries out before 
 answer, the Resolution Delay met and missed, an IPv6 address dropping SYNs (IPv4 at 250
 ms), the configured delay and one out of range, a loser that connected closed, every
 refusal 10 ms apart, a stop mid-race, an attempt past its bound, a throwing attempt, the
-frames. `dns_happy_eyeballs_test` (15 cases) checks the decisions alone.
+frames. `dns_connect_trace_test` (2 cases) links throw-trace's capture: what a child's
+exception records. `dns_happy_eyeballs_test` (15 cases) checks the decisions alone.
 `dns_resolv_conf_test` parses resolv.conf texts (order, comments, bad
 addresses, overflow; into IPv6 addresses, IPv4 mapped, link-local skipped).
 `dns_message_fuzz` fuzzes the reader and `parse_response`, `dns_resolv_conf_fuzz` the
