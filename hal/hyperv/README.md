@@ -240,12 +240,13 @@ allocate nothing.
 - A real Hyper-V host has not been tried; what is verified is QEMU/KVM's implementation,
   and VMBus 5.0 and later and the network adapter against the simulated host only, as
   QEMU's bus ends at 4.0 and has no such device.
-- Of the network adapter: a send buffer, subchannels, checksum and segmentation offloads,
-  accelerated networking (a second, passed-through adapter), and changing the MTU or
-  address while running. An 802.1Q tag travels beside the frame; a tag of type 0x88a8
-  stays in it, and what a host makes of that is not known. Three deviations from
-  [MS-RNDIS] wait for the owner (decision 0202): RESET is never sent, no KEEPALIVE is sent
-  (the host's are answered), and a QUERY without input has the offset Hyper-V wants.
+- Of the network adapter: a send buffer (other guests always offer one), subchannels,
+  checksum and segmentation offloads, accelerated networking (a second, passed-through
+  adapter), and changing the MTU or address while running. An 802.1Q tag travels beside
+  the frame; a tag of type 0x88a8 stays in it, and what a host makes of that is not known.
+  Three deviations from [MS-RNDIS] wait for the owner (decision 0202): RESET is never
+  sent, no KEEPALIVE is sent (the host's are answered), and a QUERY without input has the
+  offset Hyper-V wants.
 - Memory whose physical address is not its virtual one: what the host reads is listed by
   address, as in every image here.
 - Auto-EOI, polled sources, periodic and lazy timers, timers 1 to 3, the APIC's registers
@@ -263,7 +264,7 @@ What each test covers is in `tests/README.md`; in short:
   `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (53 cases),
   `hyperv_vmbus_channel_test` (20 cases).
 - NetVSC there: `hyperv_netvsc_message_test` (7 cases), `hyperv_netvsc_test` (19 cases,
-  the packet-device contract suite among them), `hyperv_netvsc_data_test` (25 cases).
+  the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases).
 - Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`, `hyperv_netvsc_fuzz`.
 - Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`): every part against QEMU's
   devices, with each CPU feature or property missing, and on several cores.

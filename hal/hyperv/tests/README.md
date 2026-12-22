@@ -51,7 +51,7 @@ Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference pag
 `hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at
 any moment) and `hyperv_netvsc_fuzz` (the message parsers, and the driver on a port that
 says anything at any time). On 2026-12-22, two minutes each: 16.5 million, 34.2 million
-and 228 thousand runs, no finding.
+and 279 thousand runs, no finding.
 
 Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 

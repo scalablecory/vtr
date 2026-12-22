@@ -40,8 +40,7 @@ at hand, so where the sources differ the driver must work with each.
   header, in a 64-byte slot that never crosses a page, and of the frame. The lease stays
   with the device until the host completes the packet. Hyper-V wants all of the RNDIS
   header in one range and drops the frame otherwise (Linux commits 41a6328b2c55 and
-  4f98616b855c). No send buffer is offered; OpenVMM accepts that, and whether Hyper-V's
-  switch does is to be seen.
+  4f98616b855c). No send buffer is offered ("Without a send buffer", below).
 - **3. Received frames are copied once, to the caller's lease,** from a receive buffer of
   at most 15 MiB, which older hosts require. A message's header is copied out first and
   checked as a private copy, so the host cannot change what was checked.
@@ -80,21 +79,54 @@ The simulated host of the tests can do each of these both ways.
 | An indication's buffer | outside MessageLength on some older switches (Linux 3946688edbc5) | inside |
 | A QUERY without input whose offset is 0 | refused (FreeBSD) | accepted |
 
+### Without a send buffer
+
+Linux, FreeBSD and Hyper-V's own UEFI firmware (mu_msvm) always offer one: 1 MiB, 15 MiB
+and about 190 KiB. If the host refuses it, all three give the adapter up. FreeBSD alone
+goes on without one, when the host accepts the buffer and then names a useless section
+size. So nobody is known to have run on Hyper-V's switch without offering one.
+
+What speaks for it: a section index of 0xffffffff means that the send buffer is not used,
+and Linux and FreeBSD send that way whenever a frame does not fit a section or none is
+free, so the direct path itself is in daily use. OpenVMM's code provides for guests that
+offer none.
+
+We offer none until a real host is seen to want it. The buffer would be memory the host
+never reads. If one is needed, a buffer of one section would do: 6144 bytes on OpenVMM,
+which is the size Linux asks for too, so two pages, a second GPADL, and one more step each
+in `start` and `stop`. A switch that insists would show it by not answering INITIALIZE
+(`host_timeout`) or by withdrawing the channel.
+
 ### [MS-RNDIS]: what is followed
 
-`research/protocols/compliance/ms-rndis.md` has every requirement. Two input rules are
-relaxed for named peers, as `plan/rules.md` allows:
+`research/protocols/compliance/ms-rndis.md` has every requirement. A received message is
+refused only where the document says so, or where a bound depends on the field. Of the
+checks that no guest we read makes, two stay because the text requires them:
+
+- a PACKET on the control channel, or a control message off it, is an error: "Ensure that
+  the message was received on the correct channel" (3.1.5);
+- a PACKET whose reserved words are not 0 is an error: "The host and the device MUST treat
+  it as an error otherwise" (2.2.14).
+
+These input rules are relaxed:
 
 - a frame may start at an offset that is not a multiple of 4 (2.2.14): Hyper-V sends such
   frames, by FreeBSD's account;
 - DeviceFlags in an INITIALIZE reply is not checked (2.2.9): OpenVMM sends 1, NDIS's
-  "connectionless", where the document has 0x10.
+  "connectionless", where the document has 0x10;
+- the channel that NVSP names for a frame may be any number but 1, the control channel's:
+  Hyper-V's firmware sends its frames on 2. The document knows no numbers for channels;
+- the reserved words of an INITIALIZE reply are ignored. 2.2.9 says that anything but 0
+  SHOULD be an error, but that would cost the whole device and make nothing safer.
+  Microsoft's header calls them AFListOffset and AFListSize. No host is known to set them,
+  so this one has no named peer, which `plan/rules.md` asks for: the owner may want it
+  back.
 
 **Not accepted: three deviations put to the owner on 2026-12-22, not yet answered.** Until
 they are, the plan item stays open.
 
-- **a. A QUERY without input has InformationBufferOffset 20, not 0** (2.2.4). Linux and
-  FreeBSD send 20, and FreeBSD notes that Hyper-V refuses 0.
+- **a. A QUERY without input has InformationBufferOffset 20, not 0** (2.2.4). Linux,
+  FreeBSD and Hyper-V's firmware send 20, and FreeBSD notes that Hyper-V refuses 0.
 - **b. RESET is never sent** (3.1.5, 3.1.6). After a violation, or an answer that does not
   come, the device fails, and `stop()` says HALT and closes the channel. Opening it again
   starts afresh. A violation in one received message is counted, and only that message is
@@ -102,6 +134,8 @@ they are, the plan item stays open.
 - **c. There is no KeepAliveTimer** (3.1.2): the driver sends no KEEPALIVE of its own. It
   answers the host's. A keepalive would be one more request in the device's own message
   slot, sent from `poll()` after a time without traffic.
+
+For b and c: Linux, FreeBSD and Hyper-V's firmware send neither RESET nor KEEPALIVE.
 
 ## Consequences
 
@@ -115,7 +149,8 @@ they are, the plan item stays open.
   frame that can be waiting.
 - The driver and the simulated host come from one reading of the sources, so a shared
   mistake would pass every test. Only a real host can show it. The first suspects are the
-  checks no guest makes: the RNDIS channel of a received message, and the reserved fields.
+  missing send buffer and the two checks no guest makes (`stats().receive_malformed`
+  counts what they refuse).
 - Revisit when the driver runs on a real host (the send buffer, offloads), or on several
   cores (subchannels).
 
@@ -124,6 +159,6 @@ they are, the plan item stays open.
 - The packet-device contract suite passes on three kinds of simulated host
   (`hyperv_netvsc_test`), which between them take each side of the table above.
 - `hyperv_netvsc_fuzz` runs the parsers, and the whole driver, against a port that says
-  anything at any time: every lease comes back once. Two minutes, 228,388 runs, no
+  anything at any time: every lease comes back once. Two minutes, 278,822 runs, no
   finding.
 - The sources read, with their revisions, are in decision 0200's list.

@@ -87,7 +87,7 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         completion for them may come.
 - [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
       against the simulated host (link faults included). The host's packets are fuzzed.
-  - [x] The driver (decision 0202, `hal/hyperv`'s `netvsc.hpp`): NVSP 6.1 to 4.0, the
+  - [ ] The driver (decision 0202, `hal/hyperv`'s `netvsc.hpp`): NVSP 6.1 to 4.0, the
         RNDIS it needs, 802.1Q tags, an MTU of up to 9000; the contract suite on three
         kinds of simulated host, the fuzz target, and
         `research/protocols/compliance/ms-rndis.md`.
@@ -95,9 +95,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         QUERY's offset of 20, which Hyper-V wants, where the document has 0; no RESET; no
         KEEPALIVE of our own.
   - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
-        machine", below) shows whether the switch takes a driver without a send buffer,
-        and whether real packets pass the two checks no other guest makes: the RNDIS
-        channel of a received message, and the reserved fields.
+        machine", below) answers two questions. Does the switch take a driver that offers
+        no send buffer? Linux, FreeBSD and Hyper-V's firmware always offer one; if it is
+        needed, two pages that are never used should do (decision 0202). And do real
+        packets pass the two checks that [MS-RNDIS] requires and no other guest makes, the
+        channel of a message (3.1.5) and a PACKET's reserved words (2.2.14)? Refusals are
+        in `stats().receive_malformed`.
   - [ ] Its benchmarks (`hyperv_netvsc_bench`) wait for a quiet window.
 - [ ] StorVSC as a `block_device`, passing the block contract suite against the
       simulated host. Fuzzed likewise.

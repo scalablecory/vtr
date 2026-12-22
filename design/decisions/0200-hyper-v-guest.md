@@ -141,6 +141,8 @@ the rest was read for facts, from which notes were written and from those the co
 - FreeBSD, of sys/dev/hyperv/netvsc: hn_nvs.c, hn_nvs.h, hn_rndis.c, hn_rndis.h,
   if_hnreg.h, if_hnvar.h, ndis.h and parts of if_hn.c; sys/net/rndis.h.
 - OpenVMM, of its netvsp: lib.rs, protocol.rs, rndisprot.rs, buffers.rs and rx_bufs.rs.
+- mu_msvm, Hyper-V's UEFI firmware (Microsoft, BSD-2-Clause-Patent), commit db3b05ba4095,
+  of MsvmPkg/NetvscDxe: parts of NetvscDxe.c, nvspprotocol.h and rndis.h.
 
 For StorVSC and the disk image, to be read by the batches that build them: Linux
 `drivers/scsi/storvsc_drv.c`, FreeBSD `sys/dev/hyperv/storvsc`, OpenVMM's storvsp, and
