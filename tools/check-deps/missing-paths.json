@@ -8,7 +8,6 @@
   "allowed": [
     "design/decisions/0024-library-sub-areas.md: libraries/hosted/",
     "design/decisions/0025-compile-time-hal.md: hal/esp32/",
-    "design/decisions/0025-compile-time-hal.md: hal/hyperv/",
     "design/decisions/0025-compile-time-hal.md: hal/rpi/",
     "design/decisions/0025-compile-time-hal.md: libraries/hosted/",
     "design/decisions/0060-first-physical-nics.md: hal/e1000e",
