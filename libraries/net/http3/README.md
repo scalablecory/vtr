@@ -1,0 +1,129 @@
+# http3
+
+Status: experimental (0.1.0). Decision 0125.
+
+Names: target `vtr::http3`, include `<vtr/http3/...>`, namespace `vtr::http3`.
+
+HTTP/3 (RFC 9114), the server side: the frames, stream types, settings and error codes,
+and a sans-I/O server connection over a borrowed `quic::connection` that turns its
+streams into `http`'s request heads and writes the responses it is given. It owns no
+socket, executor, timer or TLS session: the caller drives QUIC and hands each event on.
+Field sections go through `qpack`. It is not a client and does not push.
+
+- Frames: DATA, HEADERS, SETTINGS, GOAWAY, MAX_PUSH_ID and CANCEL_PUSH read at any
+  seam, unknown types skipped, HTTP/2's reserved types refused.
+- The control stream and the SETTINGS exchange; the QPACK encoder and decoder streams,
+  blocked sections included; the peer's streams by type, each critical one at most once.
+- Request streams: HEADERS, DATA and trailers in order, decoded and checked (RFC 9114
+  4.2, 4.3.1) into `http::request_head`, the body gathered in the stream's arena.
+- Responses encoded through QPACK as HEADERS and one DATA frame.
+- Every connection and stream error with its H3 or QPACK code; 413, 431 and 503 answered
+  without the caller; GOAWAY.
+
+API: `vtr/http3/connection.hpp` (`server_connection`, `config`, `event`, `stats`),
+`vtr/http3/frame.hpp` (`frame_reader`, `frame_piece`, `settings`, `error_code`, the type
+constants, `write_settings`, `write_frame_header`, `write_integer_frame`).
+
+```cpp
+http3::server_connection h3(quic_connection, memory);   // memory: alloc::arena_memory
+quic::event e;
+while (quic_connection.poll_event(e)) h3.on_quic_event(e);
+http3::event ev;
+while (h3.poll(ev))
+  if (ev.kind == http3::event_kind::request)
+    h3.respond(ev.stream, 200, fields, body);            // request_head(ev.stream) first
+```
+
+Example: `examples/hello.cpp` (a GET answered over quic's in-memory link).
+
+Standards: RFC 9114 (June 2022); RFC 9204 through `qpack`.
+
+Untrusted input: every stream a peer opens (frames, SETTINGS, field sections, QPACK instructions); the frame reader fuzzed by `http3_frame_fuzz`, the rest by `qpack_fuzz`.
+Footprint gate: `http3_footprint`.
+Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`.
+
+## Files
+- `include/vtr/http3/frame.hpp`: the type, setting and error-code constants,
+  `settings`, `apply_setting`, the frame writers, `frame_piece` and `frame_reader`.
+- `include/vtr/http3/connection.hpp`: `config`, `event`, `stats`, `server_connection`.
+- `include/vtr/http3/detail/bytes.hpp`: `byte_queue`, a growing octet queue on the heap.
+- `include/vtr/http3/detail/fields.hpp`: field name and value checks (mirrored in
+  `libraries/net/http2/include/vtr/http2/detail/fields.hpp`).
+- `src/frame.cpp`: the frame codecs and reader.
+- `src/stream_record.hpp`: the per-stream record.
+- `src/connection.cpp`: start, stream records, events, the control and QPACK streams.
+- `src/request.cpp`: request streams: frames, field sections, the request head, the body.
+- `src/response.cpp`: responses, answers made here, stream errors, output queues.
+
+## Ownership, cancellation, allocation
+
+The caller owns the `quic::connection` and the `alloc::arena_memory`, which must outlive
+the server connection, and keeps driving QUIC (its timers and datagrams). The QPACK
+tables, the decoder's scratch and the encoder's records are one heap block, taken when
+the handshake completes; each stream has a record on the heap; queued output, gathered
+sections and partial instructions grow on the heap (from 256 octets, doubling); a
+request's head and body live in its stream's arena. All of it goes back when its stream
+ends or the object is destroyed. Nothing suspends. `request_head` and `request_body` are
+valid until `respond` or `abandon` for that stream. `respond` copies its arguments.
+
+Cancellation: a peer's RESET_STREAM drops the request's record (and a section it left
+unread is cancelled on the decoder stream, RFC 9204 4.4.2); a peer's STOP_SENDING drops
+its response. `abandon` resets a request with H3_REQUEST_CANCELLED.
+
+### Errors
+
+Nothing throws; every function is `noexcept`. Every failure is a peer's input or an
+exhaustion (decision 0096 item 4.3, decision 0124), and a value: a connection error
+closes the QUIC connection with its code (`close_code`, and an `event_kind::closed`); a
+stream error resets the stream with RESET_STREAM and STOP_SENDING. A refused heap is: the
+tables, a connection error (H3_INTERNAL_ERROR); a stream's record, the request rejected
+(H3_REQUEST_REJECTED); a section, scratch or arena, a 503; a response's buffers, `respond`
+false and the stream reset with H3_INTERNAL_ERROR, the connection and QPACK's state
+untouched. `respond` is false, too, for a stream with no request offered. There is no
+conversion boundary.
+
+## Limits and frames
+
+No compile-time limit (decision 0124); `config` holds the run-time ones: the field
+section size we advertise (a larger decoded section is 431; one longer than four times
+it is not gathered), our QPACK table and blocked streams, our encoder's table and
+section records, and `max_body` (past it, 413). A frame header is at most
+`max_frame_header_size` octets; a control-stream frame other than SETTINGS is at most an
+integer's 8 octets. Reads go through a 512-octet stack buffer. No coroutines.
+
+## Known hazards
+
+None known: every input the tests and the fuzz target reach is refused with its code or
+answered, the heap's refusal at each take is a bounded outcome, and nothing waits on
+memory.
+
+## Not supported
+
+- A client side, and server push (no MAX_PUSH_ID is acted on; push streams are refused).
+- Streaming handlers: a request is offered once its body is whole, and a response's body
+  is one buffer (decision 0125 item 8's streaming kind is later work).
+- Trailers in either direction: a request's trailers are decoded for QPACK's state and
+  dropped; no response trailers.
+- Extended CONNECT, WebTransport, datagrams, priorities (RFC 9218) and ORIGIN frames.
+- Prepared QPACK sections (decision 0028), Date and Server fields, Alt-Svc, and the
+  `web::h3` binding.
+
+## Verification
+
+- `http3_frame_test` (4 cases): frames found at every cut of the input, a cut header
+  held, SETTINGS written and applied once each with HTTP/2's reserved identifiers
+  refused, one-integer payloads.
+- `http3_connection_test` (25 cases, over quic's in-memory harness with a scripted
+  client): the streams and SETTINGS; GET, HEAD, 204 and POST bodies; Cookie crumbs;
+  every 4.2 and 4.3.1 refusal; frame order on request and control streams; stream types;
+  critical streams closed; QPACK both ways with a blocked section, its limit, bad
+  instructions and Stream Cancellation; 413, 431, GOAWAY and abandon; the heap refusing
+  each take in turn; ten requests over a lossy, reordering link at three seeds.
+- `http3_frame_fuzz`: the frame reader, chunked reading equal to whole reading.
+- `http3_hello_runs`: the example.
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+Not yet measured: `http3_bench` reads 64 DATA frames of 1 KiB in 1200-octet pieces, and
+answers a GET over quic's in-memory link (QUIC's costs included).

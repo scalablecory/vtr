@@ -44,7 +44,10 @@
 // Memory (item 10): the QPACK tables, stream records, queued output and gathered sections
 // come from the heap of the alloc::arena_memory given (its take and give), each request's
 // head and body from an arena over it; nothing is fixed in count. The tables are taken
-// when the handshake completes; refused, the connection closes with H3_INTERNAL_ERROR.
+// when the handshake completes; refused, the connection closes with H3_INTERNAL_ERROR. A
+// refused stream record rejects its request (H3_REQUEST_REJECTED); a response's buffers
+// are all taken before QPACK's encoder changes its table, so their refusal fails that
+// stream alone.
 #pragma once
 
 #include <cstddef>

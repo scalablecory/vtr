@@ -8,5 +8,7 @@ vtr_library(NAME http3 KIND portable DEPS core arena http qpack quic
   SOURCES src/frame.cpp src/connection.cpp src/request.cpp src/response.cpp)
 vtr_test(NAME http3_frame_test SOURCES tests/http3_frame_test.cpp DEPS http3)
 vtr_test(NAME http3_connection_test SOURCES tests/http3_connection_test.cpp DEPS http3 random)
+vtr_benchmark(NAME http3_bench SOURCES benchmarks/http3_bench.cpp DEPS http3)
+vtr_example(NAME http3_hello SOURCES examples/hello.cpp DEPS http3 RUN FOOTPRINT http3)
 vtr_fuzz(NAME http3_frame_fuzz SOURCES fuzz/http3_frame_fuzz.cpp DEPS http3
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

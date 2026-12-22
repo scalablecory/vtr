@@ -28,6 +28,7 @@ cites the decision records behind it.
 | [`web`](web/README.md) | Typed router over `http`'s handler: route tables as types, bindings, refusals |
 | [`web-json`](web-json/README.md) | JSON results and body parameters for `web`'s handlers, over `json` |
 | [`quic`](quic/README.md) | QUIC version 1 and its packet protection, on `tls` |
+| [`http3`](http3/README.md) | HTTP/3 (RFC 9114) server connection over `quic`, into `http`'s request type |
 
 ## How they depend on each other
 
@@ -39,6 +40,7 @@ ethernet, udp, tcp <- netstack
 dns      <- mdns
 http, field-coding <- http2
 field-coding <- qpack
+http, qpack, quic <- http3
 ```
 
 `dhcp`, `dhcp6`, `dns`, `mdns`, `ntp` and `http` depend on no other library of this area:

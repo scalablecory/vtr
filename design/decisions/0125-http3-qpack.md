@@ -4,7 +4,8 @@
 - Date: 2026-12-22
 - Phase: 11
 - Governs: `design/decisions/0125-http3-qpack.md`, `libraries/net/field-coding/`,
-  `libraries/net/http2/`, `libraries/net/quic/`
+  `libraries/net/http2/`, `libraries/net/quic/`, `libraries/net/qpack/`,
+  `libraries/net/http3/`, `tools/interop/fetch-qifs.sh`
 
 ## Context
 
@@ -74,7 +75,8 @@ Dynamic tables:
   0048's component note (alternative C, now taken for the primitives only). `qpack`
   (`libraries/net/qpack`) and `http3` (`libraries/net/http3`) as in alternative A.
   check-deps: `qpack` depends on neither `http` nor `http2`; `http3` on no executor,
-  `uring`, socket, TCP or TLS (it takes a `quic::connection` the composition drives).
+  `uring`, socket, TCP or `http2`, and on TLS only through `quic` (it takes a
+  `quic::connection` the composition drives).
 - **2. QPACK is sans-I/O over caller storage.** The dynamic table is a byte ring and an
   entry ring in spans the caller gives (`qpack::dynamic_table`); the decoder decodes a
   field section into caller spans of names, values and field lines, and reports a section
