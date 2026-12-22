@@ -2,10 +2,15 @@
 aioquic's Python found as quic's interop test finds it, h3_client.py run with it, and the
 Alt-Svc values a host with web::h3 announces (decision 0108 item 17)."""
 import glob
+import hashlib
 import os
+import re
 import subprocess
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import self_signed_check  # noqa: E402
 
 
 def python():
@@ -48,6 +53,78 @@ def fetch(interpreter, host, port, pin, paths, timeout=60):
     if missing:
         return None, 'no answer for %r: %r' % (missing, done.stdout[-400:])
     return answers, None
+
+
+def follow_alt_svc(interpreter, host, port, cafile, pin, path='/'):
+    """A client that follows Alt-Svc from HTTP/2 to HTTP/3 (RFC 7838 2): curl GETs `path`
+    over HTTP/2 on TCP `port` pinning `pin`, the response's Alt-Svc names the h3
+    alternative's port, and h3_client.py GETs `path` there. ((h2 answer, h3 answer), None)
+    with each answer (status, sha256 of the body), or (None, why)."""
+    marker = '\n--vtr-status '
+    cmd = ['curl', '-sS', '-g', '--http2', '--tlsv1.3', '--cacert', cafile, '--pinnedpubkey',
+           pin, '--max-time', '20', '-D', '-', '-w', marker + '%{http_code} %{http_version}',
+           'https://%s:%d%s' % ('[%s]' % host if ':' in host else host, port, path)]
+    run = self_signed_check.run_curl(cmd)
+    if run.returncode != 0 or marker not in run.stdout:
+        return None, 'curl --http2: %s' % (run.stderr or run.stdout).strip()
+    answer, _, tail = run.stdout.rpartition(marker)
+    status, _, version = tail.partition(' ')
+    if version.strip() != '2':
+        return None, 'curl --http2 got HTTP/%s' % version.strip()
+    # A text-mode run reads CR LF as LF.
+    head, _, body = answer.replace('\r\n', '\n').partition('\n\n')
+    found = re.search(r'^alt-svc: *(.*?)$', head, re.M | re.I)
+    if not found:
+        return None, 'no Alt-Svc over HTTP/2: %r' % head[-300:]
+    alternative = re.search(r'(?:^|, *)h3=":(\d+)"', found.group(1))
+    if not alternative:
+        return None, 'Alt-Svc %r names no h3 alternative' % found.group(1)
+    h3_port = int(alternative.group(1))
+    answers, why = fetch(interpreter, host, h3_port, pin, [path])
+    if why:
+        return None, 'HTTP/3 at the Alt-Svc port %d: %s' % (h3_port, why)
+    h2 = (int(status), hashlib.sha256(body.encode()).hexdigest())
+    return (h2, (answers[path][0], answers[path][2])), None
+
+
+def check_host(hosts, port, checks, cafile, pin, announced, log):
+    """Why a host with web::h3 does not serve HTTP/3 as it should, or None: from each of
+    `hosts`, aioquic GETs CHECKS' paths (path, status, body or None), /metrics and the
+    dashboard (`/` for text/html) over HTTP/3 on UDP `port` on one connection, pinning
+    `pin`; `announced` (the Alt-Svc values got on the plain port and on TCP `port`) are
+    every TLS alternative and h3 alone; and a client follows Alt-Svc from HTTP/2 to HTTP/3
+    to the same answer."""
+    interpreter = python()
+    if interpreter is None:
+        return 'no aioquic Python (VTR_AIOQUIC_PYTHON, or ~/.local/opt/aioquic-*/bin/python)'
+    wanted = [(p, s, None if b is None else hashlib.sha256(b.encode()).hexdigest())
+              for p, s, b in checks] + [('/metrics', 200, None), ('/|text/html', 200, None)]
+    for host in hosts:
+        answers, why = fetch(interpreter, host, port, pin, [p for p, _, _ in wanted])
+        if why:
+            return 'HTTP/3 on %s: %s' % (host, why)
+        for path, status, digest in wanted:
+            got_status, _, got_digest = answers[path]
+            if got_status != status or (digest is not None and got_digest != digest):
+                return 'HTTP/3 GET %s on %s: %r, wanted %d' % (path, host, answers[path], status)
+        if answers['/|text/html'][1] < 1000:
+            return 'HTTP/3 on %s: the dashboard is %d octets' % (host, answers['/|text/html'][1])
+        log('HTTP/3 on %s: %d pages on one connection, the dashboard and /metrics among them'
+            % (host, len(wanted)))
+    plain, secure = announced
+    if plain != alt_svc_plain(port):
+        return 'Alt-Svc on the plain port: %r, wanted %r' % (plain, alt_svc_plain(port))
+    if secure != alt_svc_tls(port):
+        return 'Alt-Svc on TCP %d: %r, wanted %r' % (port, secure, alt_svc_tls(port))
+    log('Alt-Svc %r on the plain port and %r on TCP %d' % (plain, secure, port))
+    followed, why = follow_alt_svc(interpreter, hosts[0], port, cafile, pin)
+    if why:
+        return 'following Alt-Svc from HTTP/2: ' + why
+    if followed[0] != followed[1]:
+        return 'following Alt-Svc: HTTP/2 answered %r, HTTP/3 %r' % followed
+    log('a client followed Alt-Svc from HTTP/2 to HTTP/3 (GET / %d, the same body)' %
+        followed[1][0])
+    return None
 
 
 def alt_svc_plain(port, h2=True):

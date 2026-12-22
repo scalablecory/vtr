@@ -24,7 +24,8 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    fetches /, /items/1, /items/9, /metrics and the dashboard over HTTP/3 on UDP 8443 on one
    connection, pinning the key, from each host address; port 8080 announces
    `h3=":8443"; ma=86400, h2=":8443"; ma=86400` by Alt-Svc and TCP 8443 `h3=":8443";
-   ma=86400` (decision 0108 item 17);
+   ma=86400` (decision 0108 item 17); and a client follows Alt-Svc from curl's HTTP/2
+   answer to HTTP/3 for the same body;
 5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
    the page (the exception and the trace of its throw, each frame named and classed by the
    executable's appended name table), else a bare 500;
@@ -130,36 +131,12 @@ def check_h2_buffers(output):
     return None
 
 
-H3_CHECKS = [('/', 200, len(CHECKS[0][2])), ('/items/1', 200, len(CHECKS[1][2])),
-             ('/items/9', 404, None), ('/metrics', 200, None), ('/|text/html', 200, None)]
-
-
-def check_h3(hosts, pin, tls):
+def check_h3(hosts, pem, pin, tls):
     """Why HTTP/3 (step 4b) is not served as it should be, or None."""
-    interpreter = h3_fetch.python()
-    if interpreter is None:
-        return 'no aioquic Python (VTR_AIOQUIC_PYTHON, or ~/.local/opt/aioquic-*/bin/python)'
-    for host in hosts:
-        answers, why = h3_fetch.fetch(interpreter, host, 8443, pin, [p for p, _, _ in H3_CHECKS])
-        if why:
-            return 'HTTP/3 on %s: %s' % (host, why)
-        for path, status, length in H3_CHECKS:
-            got_status, got_length, _ = answers[path]
-            if got_status != status or (length is not None and got_length != length):
-                return 'HTTP/3 GET %s on %s: %d, %d octets, wanted %d %r' % (
-                    path, host, got_status, got_length, status, length)
-        if answers['/|text/html'][1] < 1000:
-            return 'HTTP/3: the dashboard is %d octets' % answers['/|text/html'][1]
-        print('hello_linux: HTTP/3 on %s: %d pages, the dashboard and /metrics' % (
-            host, len(H3_CHECKS)))
-    plain = get(8080, '/', field='Alt-Svc')[2]
-    secure = get(8443, '/', tls, field='Alt-Svc', name='127.0.0.1')[2]
-    if plain != h3_fetch.alt_svc_plain(8443):
-        return 'Alt-Svc on 8080: %r, wanted %r' % (plain, h3_fetch.alt_svc_plain(8443))
-    if secure != h3_fetch.alt_svc_tls(8443):
-        return 'Alt-Svc on 8443: %r, wanted %r' % (secure, h3_fetch.alt_svc_tls(8443))
-    print('hello_linux: Alt-Svc %r on 8080 and %r on 8443' % (plain, secure))
-    return None
+    announced = (get(8080, '/', field='Alt-Svc')[2],
+                 get(8443, '/', tls, field='Alt-Svc', name='127.0.0.1')[2])
+    return h3_fetch.check_host(hosts, 8443, CHECKS, pem, pin, announced,
+                               lambda s: print('hello_linux: ' + s))
 
 
 def date_problem(value):
@@ -716,7 +693,7 @@ def main():
                     '127.0.0.1', 8443, pem, pin, lambda s: print('hello_linux: ' + s),
                     lambda path: get(8080, path))
             if problem is None and h3:
-                problem = check_h3(hosts, pin, tls)
+                problem = check_h3(hosts, pem, pin, tls)
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])

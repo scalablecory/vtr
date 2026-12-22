@@ -189,11 +189,12 @@ if(VTR_BUILD_TESTS AND TARGET hello_web_events)
   endif()
   # web::https given credentials (web::https<web::tls_credentials>): the TLS server, and
   # nothing of the self-signed identity or x509's writer, which hello_web_footprint_https
-  # requires of web::https{}.
+  # requires of web::https{}; without web::h3, none of HTTP/3, QPACK, QUIC or Alt-Svc.
   add_test(NAME hello_web_footprint_given_credentials COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_events>
     --require "web_host::https_server<" --forbid "web_host::self_signed"
-    --forbid "vtr::x509::der::writer")
+    --forbid "vtr::x509::der::writer" --forbid "vtr::http3::" --forbid "vtr::qpack::"
+    --forbid "vtr::quic::" --forbid "alt_svc")
   set_tests_properties(hello_web_footprint_given_credentials PROPERTIES
     LABELS "footprint;build-target:hello_web_events" TIMEOUT 60)
 endif()
@@ -315,6 +316,16 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
     --require "vtr::http2::head_pairs<"
     --require "tls_identity_page" --forbid "vtr::tls::client<")
   set_tests_properties(hello_web_footprint_https PROPERTIES
+    LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  # web::h3{} (decision 0125 item 8): HTTP/3's connection, QPACK, QUIC's driver, the host's
+  # HTTP/3 service and the Alt-Svc sets (hello_minimal_footprint_no_h3 and
+  # hello_web_footprint_given_credentials hold programs without it to none of them).
+  add_test(NAME hello_web_footprint_h3 COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+    --require "vtr::http3::server_connection::" --require "vtr::qpack::encoder"
+    --require "vtr::quic::driver<" --require "web_host::h3_service<"
+    --require "web_host::alt_svc::")
+  set_tests_properties(hello_web_footprint_h3 PROPERTIES
     LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   # web::event_log (decision 0108 item 23): the logger, its console and, on UEFI, the
   # display's sink.
@@ -461,7 +472,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   add_test(NAME hello_web_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --display ${hello_display}
-    --error-page --image-https --https --mdns vtr --ipv6 --memory)
+    --error-page --image-https --https --h3 --mdns vtr --ipv6 --memory)
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
   # web::link_local on the image (tests/link_local_qemu_test.py): no DHCP server, so a
