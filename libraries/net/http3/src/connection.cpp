@@ -215,7 +215,9 @@ void server_connection::on_quic_event(const quic::event& happened) noexcept {
     } else if (stream_record* s = find(happened.stream)) {
       s->out.release();
       s->out_fin = false;
-      if (s->at == stream_record::phase::offered || s->at == stream_record::phase::answered)
+      if (s->claimed)
+        drop_claimed(*s);
+      else if (s->at == stream_record::phase::offered || s->at == stream_record::phase::answered)
         remove(s);
       else
         s->at = stream_record::phase::answered; // the response can no longer go
@@ -244,9 +246,30 @@ bool server_connection::poll(event& out) noexcept {
   if (ready_head_ == nullptr)
     ready_tail_ = nullptr;
   s->ready = nullptr;
+  if (s->claimed) { // listed again by drop_claimed
+    out = {event_kind::reset, s->id};
+    return true;
+  }
+  s->claimed = true;
   ++stats_.requests;
   out = {event_kind::request, s->id};
   return true;
+}
+
+// A claimed request's stream that the peer reset or stopped: our side is reset unless its
+// whole response already went (H3_REQUEST_CANCELLED), the output dropped, and the caller
+// told through poll; the record stays until release.
+void server_connection::drop_claimed(stream_record& s) noexcept {
+  if (s.gone)
+    return;
+  const bool sent = s.at == stream_record::phase::answered && s.out.empty() && s.out_fin;
+  if (!sent)
+    (void)quic_->reset_stream(s.id, code(error_code::request_cancelled));
+  s.out.release();
+  s.out_fin = false;
+  s.gone = true;
+  s.at = stream_record::phase::answered;
+  list_ready(s);
 }
 
 void server_connection::on_readable(stream_record& s) noexcept {
@@ -509,7 +532,10 @@ void server_connection::on_peer_reset(quic::stream_id id) noexcept {
     std::byte out[qpack::decoder::max_instruction_size];
     write_decoder_stream({out, qpack::decoder::stream_cancellation(out, id)});
   }
-  remove(s);
+  if (s->claimed)
+    drop_claimed(*s);
+  else
+    remove(s);
 }
 
 void server_connection::shutdown() noexcept {

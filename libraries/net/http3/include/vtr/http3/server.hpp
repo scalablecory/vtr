@@ -1,0 +1,261 @@
+// HTTP/3 served on a QUIC endpoint (RFC 9114; decision 0125 item 8): quic's datagram
+// driver (vtr/quic/adapter.hpp) over any io::datagram_socket and io::timer_service, a
+// server_connection per QUIC connection, and http's handler kinds on its requests, so the
+// same handler object serves HTTP/1.1, HTTP/2 and HTTP/3 (decision 0108 item 13).
+//
+// The handler is one of http's kinds, chosen at compile time (only that path is built):
+//   - buffered: `void operator()(const http::request&, http::response&)`, called when a
+//     request's stream has ended (server_connection offers it then) and answered at once;
+//   - buffered and awaited (decision 0102; 0108 item 16): the call returns an awaitable,
+//     which a task of the request's own awaits (a child of the endpoint's serve: the
+//     driver goes on meanwhile), at most one per open request stream, so at most the
+//     QUIC connection's max_streams_bidi at once. Its frame comes from the default pool
+//     (none: 503, `no_frame`). The request's stop (http::request::stop()) is requested
+//     at the server's stop, the connection's end, and the peer's reset of the stream
+//     (whose response is then dropped). A pulling one (http::pulling_handler) is given the
+//     body through request::streamed_body();
+//   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,
+//     response_stream&)`, its task started as an awaited one's. Its response's head goes
+//     with its first write or flush, each write a DATA frame; a write waits while more
+//     than `write_window` octets of the stream are still queued for QUIC (the stream's
+//     flow control and the peer's reading are the back-pressure), at most
+//     `write_timeout`, after which the stream is reset.
+// A handler that is awaited and also streams (http::mixed_handler, decision 0117 item 1) is
+// asked `streams(head)` for each request: a request it claims is served as the streaming
+// kind's, the others as the awaited (or pulling) kind's.
+//
+// A pulled body (body_reader, request::streamed_body) is the body server_connection
+// gathered (up to config::max_body, past it 413) handed out as one piece: HTTP/3 requests
+// are offered at their stream's end, so no handler reads a body as it arrives here.
+//
+// The response's head: :status, a prepared set's fields (an HTTP/1.1 set's lines), then
+// content-type, server, date, the handler's always_fields (http::fielded_handler; the HTTP/1.1
+// and HTTP/2 hosts' Alt-Svc is not among them over HTTP/3, decision 0108 item 17),
+// content-length and the added fields, names lowercased (server_connection). A buffered or
+// awaited response is sent when its handler ends: its head, then its body as DATA frames,
+// one per response buffer (http::response_more's included) or the forwarded body.
+//
+// A handler may throw anything (decision 0096 item 19: the per-request boundary): caught
+// where it is called or awaited, counted (handler_failures), the handler's
+// `on_failure(head, what) noexcept` called if it has one, then its `failure_response(head,
+// what, response&) noexcept`, if it has one, writes the answer into the emptied response;
+// else a bare 500. A streaming handler's failure before its head is answered the same way,
+// in a response buffer taken then (none: the stream is reset); after its head the stream is
+// reset (H3_INTERNAL_ERROR).
+//
+// Memory (decision 0124: refusals answered at once, never waited out): each connection's
+// state (its server_connection) and each request's record come from `memory`'s heap, which
+// also holds the QPACK tables, streams and queues (connection.hpp, "Memory"); a refused
+// connection state closes the connection (H3_INTERNAL_ERROR), a refused request record or
+// response buffer is answered 503. Datagrams come from `datagrams`, responses' buffers
+// from `responses`.
+//
+// Errors are values throughout but the handler's (above): a connection or stream error is
+// server_connection's; what escapes nothing else here, and every function but the
+// coroutines is noexcept.
+#pragma once
+
+#include <coroutine>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <span>
+#include <string_view>
+#include <vtr/allocators/pool.hpp>
+#include <vtr/arena/arena.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/coro/async_frame.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/http/handler.hpp>
+#include <vtr/http/parser.hpp>
+#include <vtr/http/peer.hpp>
+#include <vtr/http3/connection.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/quic/adapter.hpp>
+
+namespace vtr::http3 {
+
+// What the server needs beyond each connection's config.
+struct server_config {
+  config protocol{};            // every connection's server_connection
+  std::string_view server_name; // the server field on every response; empty: none
+  // A streaming write waits for its stream's queue to drain at most this long; past it the
+  // stream is reset (write_timeouts).
+  time::duration write_timeout = time::seconds(10);
+  // A streaming write waits while more than this many octets of its stream are queued.
+  std::size_t write_window = 32768;
+
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return protocol.valid() && write_window != 0 && write_timeout > time::duration{};
+  }
+};
+
+// What the server did; written only by its own coroutines and the driver's turns.
+struct server_stats {
+  std::uint64_t connections = 0;         // QUIC connections whose handshake completed
+  std::uint64_t requests = 0;            // requests given to the handler
+  std::uint64_t responses = 0;           // responses whose head went
+  std::uint64_t handler_failures = 0;    // the handler threw
+  std::uint64_t peer_resets = 0;         // requests the peer reset or stopped while served
+  std::uint64_t refused_connections = 0; // no memory for a connection's state: closed
+  std::uint64_t refused_requests = 0;    // no memory for a request's record: 503
+  std::uint64_t no_frame = 0;            // no frame for a handler's task: 503
+  std::uint64_t no_response_buffer = 0;  // no response buffer: 503
+  std::uint64_t oversized_heads = 0;     // more fields than a head holds: 500
+  std::uint64_t invalid_status = 0;      // a status outside 200 to 599: 500
+  std::uint64_t write_timeouts = 0;      // streaming writes that waited write_timeout: reset
+  std::uint64_t running_peak = 0;        // the most handler tasks at once
+};
+
+namespace detail {
+// A request's handler task: started by hand, its frame from the default pool (none: a
+// null handle), destroyed by the server once its end_of_run is reached. Its header
+// (vtr/coro/async_frame.hpp) ends a chain: nothing awaits it.
+struct request_run {
+  struct promise_type : async_frame {
+    static void* operator new(std::size_t size) noexcept {
+      return alloc::default_pool::allocate(size);
+    }
+    static void operator delete(void* frame, std::size_t size) noexcept {
+      alloc::default_pool::deallocate(frame, size);
+    }
+    static request_run get_return_object_on_allocation_failure() noexcept { return {}; }
+    request_run get_return_object() noexcept {
+      return {std::coroutine_handle<promise_type>::from_promise(*this)};
+    }
+    std::suspend_always initial_suspend() noexcept { return {}; }
+    std::suspend_always final_suspend() noexcept { return {}; }
+    void return_void() noexcept {}
+    [[noreturn]] void unhandled_exception() noexcept {
+      vtr::panic("http3: an exception escaped a request's handler task");
+    }
+  };
+  std::coroutine_handle<promise_type> handle;
+};
+} // namespace detail
+
+// HTTP/3 on one QUIC endpoint (the header comment).
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
+class server {
+public:
+  // Every argument is referenced and must outlive the server. `socket` is the endpoint's
+  // UDP socket (failures as values: io::legacy_datagram_socket), `datagrams` its buffers
+  // (at least 1500 octets each), `responses` the response buffers, `memory` the heap and
+  // the requests' arenas. Panics unless `cfg.valid()`.
+  server(Socket& socket, Timers& timers, buffer_pool& datagrams, buffer_pool& responses,
+         Handler& handler, alloc::arena_memory& memory, const server_config& cfg,
+         server_stats& stats, quic::driver_stats& driver_stats) noexcept;
+  server(const server&) = delete;
+  server& operator=(const server&) = delete;
+  // Requires that serve has returned (or never ran).
+  ~server();
+
+  // Serves `ep`'s connections until `stop`; returns once every handler has ended and every
+  // connection's state is gone.
+  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop);
+
+  // The pulled body and a streaming handler's response (detail/server_stream.hpp).
+  class body_reader;
+  class response_stream;
+  // A buffered response: http::response, with what the server reads of it.
+  class response : public http::response {
+  public:
+    using http::response::response;
+    [[nodiscard]] const http::prepared_view& h1_prepared() const noexcept { return prepared_; }
+    // A failure's start: a 500 with nothing the handler set or wrote.
+    void discard() noexcept {
+      reset_fields();
+      (void)take_forwarded();
+      clear_body();
+      status = 500;
+    }
+  };
+
+  // Connections whose state is held (live or ending), and handler tasks running.
+  [[nodiscard]] std::size_t sessions() const noexcept { return session_count_; }
+  [[nodiscard]] std::size_t running() const noexcept { return running_; }
+  // The driver, for its wake() (a task that queued output outside a turn calls it).
+  [[nodiscard]] quic::driver<Socket, Timers>& datagram_driver() noexcept { return driver_; }
+
+private:
+  struct session;
+  struct run;
+  struct turn;
+  struct end_of_run;
+  struct all_ended;
+
+  // The handler's kinds (the header comment), as http2's server names them.
+  static constexpr bool has_stream =
+      requires(Handler& h, const http::request_head& hd, body_reader& b, response_stream& w) {
+        { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
+      };
+  static constexpr bool mixed = has_stream && http::mixed_handler<Handler> &&
+                                requires(Handler& h, const http::request& rq, response& rs) {
+                                  { h(rq, rs) } -> http::awaited_result;
+                                };
+  static constexpr bool streaming = has_stream && !mixed;
+  static constexpr bool awaited =
+      !streaming && requires(Handler& h, const http::request& rq, response& rs) {
+        { h(rq, rs) } -> http::awaited_result;
+      };
+  static constexpr bool pulling = awaited && http::pulling_handler<Handler>;
+  static constexpr bool tasked = awaited || streaming;
+  static constexpr bool streamed = streaming || mixed;
+
+  // The driver's turn for one QUIC connection (detail/server_impl.hpp).
+  void on_turn(quic::connection& c) noexcept;
+  session* live_of(const quic::connection& c) noexcept;
+  session* open_session(quic::connection& c) noexcept;
+  void close_session(session& s) noexcept;
+  void sweep() noexcept;
+  void free_dead() noexcept;
+  void free_session(session& s) noexcept;
+  void on_reset(session& s, quic::stream_id id) noexcept;
+  void wake_writers(session& s) noexcept;
+  // Requests: started, answered (detail/server_impl.hpp).
+  void start(session& s, quic::stream_id id) noexcept;
+  void refuse(session& s, quic::stream_id id, std::uint16_t status) noexcept;
+  run* add_run(session& s, quic::stream_id id) noexcept;
+  void drop_run(run& r) noexcept;
+  std::coroutine_handle<> run_ended(run& r) noexcept;
+  void call_buffered(session& s, quic::stream_id id, const http::request_head& head,
+                     std::span<const std::byte> body, alloc::arena& arena) noexcept;
+  void answer(session& s, quic::stream_id id, response& rs, vtr::lease& rb) noexcept;
+  template <class Fields>
+  bool send_head(session& s, quic::stream_id id, const Fields& rs,
+                 const http::prepared_view& prepared, std::uint64_t length, bool end) noexcept;
+  void handler_failed(const http::request_head& head, const std::exception* what) noexcept;
+  void handler_failed(const http::request_head& head, const std::exception* what, response& rs,
+                      vtr::lease& rb) noexcept;
+  static detail::request_run run_awaited(server& self, run& r, const http::request_head& head,
+                                         std::span<const std::byte> body, alloc::arena& arena,
+                                         vtr::lease rb, io::cancel_token stop);
+  static detail::request_run run_streamed(server& self, run& r, const http::request_head& head,
+                                          std::span<const std::byte> body, alloc::arena& arena,
+                                          io::cancel_token stop);
+  void stream_failed(run& r, const http::request_head& head, const std::exception* what,
+                     response_stream& out) noexcept;
+  void wake() noexcept { driver_.wake(); }
+
+  Timers* timers_;
+  buffer_pool* responses_;
+  Handler* h_;
+  alloc::arena_memory* memory_;
+  const server_config* cfg_;
+  server_stats* stats_;
+  quic::driver<Socket, Timers> driver_;
+  io::cancel_token stop_;       // serve's
+  session* sessions_ = nullptr; // every connection's state, live or ending
+  std::size_t session_count_ = 0;
+  std::size_t running_ = 0;                // handler tasks not yet ended
+  std::coroutine_handle<> serve_waiter_{}; // serve, waiting for the last task to end
+};
+
+} // namespace vtr::http3
+
+#include <vtr/http3/detail/server_impl.hpp>   // IWYU pragma: export
+#include <vtr/http3/detail/server_stream.hpp> // IWYU pragma: export

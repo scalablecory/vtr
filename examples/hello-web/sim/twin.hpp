@@ -108,14 +108,16 @@ struct twin {
   // `rtc`: the application host's real-time clock; none by default (an unseeded clock).
   // `leased` false: the host starts without a DNS server, as an image before its lease;
   // lease() and give_up() then stand for DHCP. `arena_page`: the request arenas' page size
-  // (the host option).
+  // (the host option). `on_arenas`: the environment's hook before anything serves.
   explicit twin(std::uint64_t seed = 1, sim::link_config link = {},
                 std::initializer_list<ntp_role> roles = {},
                 std::optional<rtc_reading> rtc = std::nullopt, bool leased = true,
-                std::uint32_t arena_page = web_host::default_arena_page_bytes)
+                std::uint32_t arena_page = web_host::default_arena_page_bytes,
+                void (*on_arenas)(alloc::arena_memory&) = nullptr)
       : env(random::key{seed, 2}), sim(seed, link) {
     env.rtc = rtc;
     env.arena_page_bytes = arena_page;
+    env.on_arenas = on_arenas;
     sim.add_host(1);
     sim.add_host(2);
     sim.add_host(4);

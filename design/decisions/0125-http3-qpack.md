@@ -5,7 +5,8 @@
 - Phase: 11
 - Governs: `design/decisions/0125-http3-qpack.md`, `libraries/net/field-coding/`,
   `libraries/net/http2/`, `libraries/net/quic/`, `libraries/net/qpack/`,
-  `libraries/net/http3/`, `tools/interop/fetch-qifs.sh`
+  `libraries/net/http3/`, `tools/interop/fetch-qifs.sh`, `platforms/web-host/`,
+  `examples/hello-web/`, `tests/hello-minimal/`
 
 ## Context
 

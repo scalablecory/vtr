@@ -1,0 +1,297 @@
+// hello-web's twin over HTTP/3: hello.cpp (web::https{}, web::h2{} and web::h3{}) on the
+// simulated web host, its pages fetched over QUIC on UDP 443 (TLS 1.3 with ALPN "h3",
+// the self-signed leaf accepted by its key's pin, as twin_https.cpp's clients do) by
+// http3::testing::client on host 4, with fixed seeds and link faults; the Alt-Svc each TCP
+// port announces; the awaited, pulling and streaming routes over HTTP/3; and a refused
+// allocation answered at once.
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/crypto/sha2.hpp>
+#include <vtr/http3/testing/client.hpp>
+#include <vtr/net/legacy.hpp>
+#include <vtr/quic/adapter.hpp>
+#include <vtr/quic/tls_adapter.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/web/h3.hpp>
+#include <vtr/web/ntp.hpp>
+#include <vtr/web_host/ntp_service.hpp>
+#include <vtr/web_host/self_signed.hpp>
+#include <vtr/x509/certificate.hpp>
+
+#include "tls_client.hpp"
+#include "twin.hpp"
+
+using namespace vtr;
+using namespace vtr::time;
+using net::testing::addr;
+using std::string_view_literals::operator""sv;
+
+namespace {
+
+// Accepts the leaf whose key has `pin` (mirrored in twin_https.cpp's pinned_authenticator:
+// change both).
+struct pinned {
+  static constexpr std::size_t max_chain = 1;
+  std::string pin;
+  unsigned accepted = 0, refused = 0;
+  tls::result<x509::public_key_view> authenticate(tls::certificate_chain chain, std::string_view,
+                                                  std::int64_t) noexcept {
+    if (chain.empty()) {
+      ++refused;
+      return std::unexpected(tls::alert::bad_certificate);
+    }
+    const auto leaf = x509::parse(chain[0]);
+    if (!leaf || leaf->key.algorithm != x509::key_algorithm::ec_p256) {
+      ++refused;
+      return std::unexpected(tls::alert::bad_certificate);
+    }
+    std::array<char, web_host::self_signed::pin_text_size> text{};
+    web_host::write_pin(crypto::sha256::hash(leaf->key.spki), text);
+    if (std::string_view(text.data(), text.size()) != pin) {
+      ++refused;
+      return std::unexpected(tls::alert::bad_certificate);
+    }
+    ++accepted;
+    return leaf->key;
+  }
+};
+
+using client_session = quic::tls_client_session<tls::default_provider, pinned>;
+using client_storage = quic::connection_storage<16, 65536, 8192, 128>;
+using socket_type = net::legacy::udp_socket;
+constexpr std::string_view h3_alpn[] = {"h3"};
+
+// The client's QUIC and TLS: fixed seeds, the host's uptime as its clock. Neither copied
+// nor moved: the configs point at the members.
+struct quic_client {
+  explicit quic_client(exec::executor& ex) : clock{&ex} {
+    for (std::size_t i = 0; i < key.size(); ++i)
+      key[i] = static_cast<std::byte>(0x51 + i);
+    tls_cfg.alpn = h3_alpn;
+  }
+  quic_client(const quic_client&) = delete;
+  quic_client& operator=(const quic_client&) = delete;
+
+  random::seeded_source entropy{0x68337477};
+  crypto::hmac_drbg drbg =
+      *crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
+  web_host::uptime_clock<exec::executor> clock;
+  pinned auth;
+  client_session::config tls_cfg{.random = drbg,
+                                 .clock = tls::clock_ref(clock),
+                                 .authenticator = auth,
+                                 .server_name = "vtr.local"};
+  std::array<std::byte, 32> key{};
+  fixed_buffer_pool<2048, 64> datagrams;
+  quic::config config() {
+    quic::config c{.entropy = random::entropy_ref(entropy), .static_key = key};
+    c.local_cid_length = 8;
+    return c;
+  }
+};
+
+// What one connection's fetch saw.
+struct fetched {
+  bool connected = false; // the handshake completed
+  bool ended = false;     // the driver's run returned
+};
+
+// Runs `app` over a fresh QUIC connection from the client host to the application's port
+// 443 until it closes or `stop`.
+task<void> fetch(net::stack& from, exec::executor& ex, quic_client& side,
+                 http3::testing::client& app, io::cancel_token stop, fetched* out) {
+  auto bound = net::legacy::udp_bind(from, 0);
+  if (!bound) {
+    out->ended = true;
+    co_return;
+  }
+  auto storage = std::make_unique<client_storage>();
+  quic::connection conn(storage->memory());
+  client_session tls(side.tls_cfg);
+  quic::driver_stats stats;
+  quic::driver<socket_type, exec::executor> driver(*bound, ex, side.datagrams, stats);
+  if (conn.connect(side.config(), tls, quic::to_path(io::ipv4_endpoint{addr(2), 443}), ex.now()))
+    co_await driver.run(conn, app, stop);
+  out->connected = conn.handshake_confirmed() || app.closed();
+  out->ended = true;
+}
+
+using exchange = http3::testing::exchange;
+
+exchange get(std::string path) {
+  exchange x;
+  x.path = std::move(path);
+  x.authority = "vtr.local";
+  return x;
+}
+
+// hello's twin with a QUIC client beside it.
+struct h3_twin : hello_twin::twin {
+  explicit h3_twin(std::uint64_t seed = 1, sim::link_config link = {},
+                   void (*on_arenas)(alloc::arena_memory&) = nullptr)
+      : hello_twin::twin(seed, link, {}, std::nullopt, true, web_host::default_arena_page_bytes,
+                         on_arenas),
+        client(sim.ex) {
+    REQUIRE(started == 0);
+    REQUIRE(env.identity != nullptr);
+    REQUIRE(env.h3 != nullptr);
+    client.auth.pin = std::string(env.identity->pin());
+  }
+  // `requests` over one QUIC connection, each to its end; the exchanges as they ended.
+  std::deque<exchange> fetch_all(std::deque<exchange> requests, duration limit = seconds(60)) {
+    http3::testing::client app;
+    app.requests = std::move(requests);
+    fetched seen;
+    sim.ex.spawn(fetch(sim.hosts[2]->net, sim.ex, client, app, stop.token(), &seen));
+    REQUIRE(sim.run_until([&] { return seen.ended; }, limit));
+    return std::move(app.requests);
+  }
+  quic_client client;
+};
+
+} // namespace
+
+TEST_CASE("hello-web h3 twin: one table answers over HTTP/3, pages, JSON and /metrics") {
+  h3_twin host;
+  const auto got = host.fetch_all({get("/"), get("/items/2"), get("/items/7"), get("/metrics")});
+  REQUIRE(got.size() == 4);
+  CHECK_EQ(got[0].status, 200u);
+  CHECK_EQ(got[0].response_body, "Hello from vtr!\n"sv);
+  CHECK_EQ(got[1].status, 200u);
+  CHECK_EQ(got[1].response_body, R"({"id":2,"name":"ship"})"sv);
+  CHECK_EQ(got[2].status, 404u);
+  CHECK_EQ(got[3].status, 200u);
+  CHECK(got[3].response_body.find(R"("uptime_s":)") != std::string::npos);
+  for (const auto& x : got) {
+    CHECK(x.done);
+    CHECK(!x.reset);
+    CHECK(!x.malformed);
+    CHECK(x.field("alt-svc").empty()); // nothing is announced over HTTP/3
+  }
+  CHECK_EQ(host.env.h3->connections, 1u);
+  CHECK_EQ(host.env.h3->requests, 4u);
+  CHECK_EQ(host.env.h3->responses, 4u);
+  CHECK_EQ(host.client.auth.accepted, 1u);
+}
+
+TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h3 alone") {
+  h3_twin host;
+  const auto plain = host.request("/");
+  CHECK_EQ(plain.code, 200);
+  CHECK(plain.head.find("\r\nAlt-Svc: h3=\":443\"; ma=86400, h2=\":443\"; ma=86400\r\n") !=
+        std::string::npos);
+  using tls_side_type = hello_tls::client_tls<pinned, web_host::uptime_clock<exec::executor>>;
+  tls_side_type tls_side(host.sim.ex, pinned{});
+  tls_side.auth.pin = std::string(host.env.identity->pin());
+  hello_tls::reply secure;
+  fixed_buffer_pool<4096, 8> pool;
+  REQUIRE(host.sim.run(hello_tls::get_secure(host.sim.hosts[2]->net, pool, tls_side,
+                                             io::ipv4_endpoint{addr(2), 443}, "/", &secure),
+                       seconds(120)));
+  CHECK(secure.handshake);
+  CHECK_EQ(secure.code, 200);
+  CHECK(secure.head.find("\r\nAlt-Svc: h3=\":443\"; ma=86400\r\n") != std::string::npos);
+  CHECK(secure.head.find("h2=") == std::string::npos);
+}
+
+TEST_CASE("hello-web h3 twin: the awaited, pulling and streaming routes run over HTTP/3") {
+  h3_twin host;
+  exchange posted = get("/items");
+  posted.method = "POST";
+  posted.body = R"({"name":"rope"})";
+  posted.fields = {{"content-type", "application/json"}};
+  const auto got = host.fetch_all({posted, get("/fail")});
+  REQUIRE(got.size() == 2);
+  CHECK_EQ(got[0].status, 201u); // the pulling route read the body
+  CHECK_EQ(got[0].response_body, R"({"id":3,"name":"rope"})"sv);
+  CHECK_EQ(got[1].status, 500u); // the coroutine route threw: the error page
+  const auto read_back = host.fetch_all({get("/items/3")});
+  CHECK_EQ(read_back[0].response_body, R"({"id":3,"name":"rope"})"sv);
+  CHECK_EQ(host.env.h3->handler_failures, 1u);
+  // The event stream: its head and a first event arrive while it runs; the client's close
+  // ends its task.
+  http3::testing::client app;
+  app.close_when_done = false;
+  app.requests.push_back(get("/log"));
+  fetched seen;
+  io::cancel_source stop_client;
+  host.sim.ex.spawn(
+      fetch(host.sim.hosts[2]->net, host.sim.ex, host.client, app, stop_client.token(), &seen));
+  REQUIRE(host.sim.run_until([&] { return app.requests[0].received > 0; }, seconds(30)));
+  CHECK(!app.requests[0].done); // it streams
+  stop_client.request_cancel();
+  REQUIRE(host.sim.run_until([&] { return seen.ended; }, seconds(30)));
+  CHECK(host.sim.run_until([&] { return host.env.h3->running_peak >= 1; }, seconds(1)));
+}
+
+namespace {
+
+// A heap that refuses every take (the arena memory's hooks).
+void* refuse(void*, std::size_t, std::size_t) noexcept { return nullptr; }
+
+// The arenas' own take, while `refuse_at_start` stands in for it.
+void* (*arena_take)(void*, std::size_t, std::size_t) noexcept = nullptr;
+void refuse_at_start(alloc::arena_memory& memory) noexcept {
+  arena_take = memory.take;
+  memory.take = refuse;
+}
+
+} // namespace
+
+TEST_CASE("hello-web h3 twin: with HTTP/3's slots refused at start, no port announces it") {
+  h3_twin host(1, {}, refuse_at_start);
+  // Every part has started (HTTP/3's slots refused): the heap is back for the requests.
+  host.env.arenas->take = arena_take;
+  const auto plain = host.request("/");
+  CHECK_EQ(plain.code, 200);
+  CHECK(plain.head.find("Alt-Svc") == std::string::npos);
+  using tls_side_type = hello_tls::client_tls<pinned, web_host::uptime_clock<exec::executor>>;
+  tls_side_type tls_side(host.sim.ex, pinned{});
+  tls_side.auth.pin = std::string(host.env.identity->pin());
+  hello_tls::reply secure;
+  fixed_buffer_pool<4096, 8> pool;
+  REQUIRE(host.sim.run(hello_tls::get_secure(host.sim.hosts[2]->net, pool, tls_side,
+                                             io::ipv4_endpoint{addr(2), 443}, "/", &secure),
+                       seconds(120)));
+  CHECK_EQ(secure.code, 200);
+  CHECK(secure.head.find("Alt-Svc") == std::string::npos);
+  const auto none = host.fetch_all({get("/")}, seconds(120));
+  CHECK(!none[0].done);
+  CHECK_EQ(host.env.h3->connections, 0u);
+}
+TEST_CASE("hello-web h3 twin: pages over a lossy, reordering link, three fixed seeds") {
+  for (std::uint64_t seed : {3u, 7u, 11u}) {
+    h3_twin host(
+        seed,
+        {.latency = milliseconds(2), .jitter = milliseconds(2), .loss = 0.05, .duplicate = 0.02});
+    const auto got = host.fetch_all({get("/"), get("/items/2"), get("/metrics")}, seconds(120));
+    REQUIRE(got.size() == 3);
+    CHECK_EQ(got[0].response_body, "Hello from vtr!\n"sv);
+    CHECK_EQ(got[1].response_body, R"({"id":2,"name":"ship"})"sv);
+    CHECK_EQ(got[2].status, 200u);
+  }
+}
+
+TEST_CASE("hello-web h3 twin: a connection whose state the heap refuses is closed at once") {
+  h3_twin host;
+  const auto first = host.fetch_all({get("/")});
+  REQUIRE(first[0].status == 200u);
+  auto* const take = host.env.arenas->take;
+  host.env.arenas->take = refuse;
+  const instant asked = host.sim.ex.now();
+  const auto refused = host.fetch_all({get("/")}, seconds(20));
+  CHECK(!refused[0].done || refused[0].status != 200u);
+  CHECK(host.sim.ex.now() - asked < seconds(5)); // closed, not waited out
+  CHECK_EQ(host.env.h3->refused_connections, 1u);
+  host.env.arenas->take = take;
+  const auto again = host.fetch_all({get("/")});
+  CHECK_EQ(again[0].status, 200u);
+}

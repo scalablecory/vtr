@@ -12,7 +12,8 @@
 // conflict renamed the mDNS name (named, which the set connects to the mDNS part), each time
 // printing the certificate's fingerprint and the key's pin on the console. Given credentials
 // (https<tls_credentials>) none of that is compiled. With web::h2 in the set the server offers
-// HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>).
+// HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>); with web::h3 the part serves HTTP/3 on UDP at
+// the HTTPS port too (<vtr/web_host/host_h3.hpp>), and the TCP ports announce it by Alt-Svc.
 #pragma once
 
 #include <cstdint>
@@ -27,9 +28,20 @@
 
 namespace vtr::web {
 struct h2; // <vtr/web/h2.hpp>
+struct h3; // <vtr/web/h3.hpp>
 } // namespace vtr::web
 
 namespace vtr::web::uefi_host {
+
+// The HTTPS part's HTTP/3 side without web::h3: nothing.
+struct no_h3_side {};
+// The HTTPS part's HTTP/3 side for a set over `Context`: no_h3_side, unless the set has
+// web::h3, whose part (<vtr/web_host/host_h3.hpp>) specializes this.
+template <class Context, bool H3 = Context::template has<web::h3>>
+struct h3_side_of {
+  using type = no_h3_side;
+  static no_h3_side make(const Context&, const tls_credentials&) noexcept { return {}; }
+};
 
 // The image's entropy source (the DRBGs reseed from it): one per image.
 inline platform::entropy& image_entropy() noexcept {
@@ -86,6 +98,8 @@ public:
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
   using server_type = web_host::https_server<listener_type, typename Context::frames_type,
                                              reports_type, versions_type>;
+  static constexpr bool h3 = Context::template has<web::h3>;
+  using h3_type = typename h3_side_of<Context>::type; // with web::h3: the image's h3_side
 
   // The option's credentials must live as the image (run's argument does).
   explicit option_part(const Context& context)
@@ -95,7 +109,8 @@ public:
         identity_(identity_of(context)),
         server_(
             &https_server_for<typename Context::frames_type, reports_type, versions_type,
-                              listener_type>(context.running, credentials_of(context, identity_))) {
+                              listener_type>(context.running, credentials_of(context, identity_))),
+        h3_(h3_side_of<Context>::make(context, credentials_of(context, identity_))) {
     server_->limit_connections(context.connections);
     if constexpr (self_signed)
       print_identity(*identity_);
@@ -113,12 +128,29 @@ public:
     server_->report_to(reports);
   }
 
-  // Both accept loops (`plain` on port 80), until `stop`.
+  // Both accept loops (`plain` on port 80), and with web::h3 HTTP/3's, until `stop`.
   template <class Handler>
   vtr::task<void> serve(listener_type& plain, Handler& handler, const http::server_config& cfg,
                         http::server_stats& stats, io::cancel_token stop) {
-    return server_->serve(plain, listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
-                          handler, cfg, stats, stop, *frames_, arena_memory());
+    if constexpr (h3)
+      return h3_->serve(*server_, plain, listener_, machine_->ex, machine_->ex, conn_pool(),
+                        resp_pool(), handler, cfg, stats, stop, *frames_, arena_memory());
+    else
+      return server_->serve(plain, listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
+                            handler, cfg, stats, stop, *frames_, arena_memory());
+  }
+  // With web::h3 and web::metrics: the datagrams' pool, among /metrics' memory gauges.
+  template <class Registry>
+  void list_pools(Registry& registry) const noexcept
+    requires h3
+  {
+    registry.add("h3 datagrams", h3_->datagrams);
+  }
+  // With web::h3: its side (the service's counters, the UDP socket, the datagrams' pool).
+  [[nodiscard]] const auto& h3_part() const noexcept
+    requires h3
+  {
+    return *h3_;
   }
 
   // The host's hook after a lease is bound or given up (and with web::ipv6 after each
@@ -206,6 +238,8 @@ private:
   // The image's self-signed identity; nothing with given credentials.
   [[no_unique_address]] identity_type identity_;
   server_type* server_;
+  // With web::h3: the image's HTTP/3 side (a pointer to its static), bound at https::port.
+  [[no_unique_address]] h3_type h3_;
   struct no_view {};
   // With web::ipv6 and no credentials: the IPv6 part's view, set by use_ipv6.
   [[no_unique_address]] std::conditional_t<self_signed && Context::template has<ipv6>,

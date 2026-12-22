@@ -49,10 +49,11 @@ void server_connection::flush_all() noexcept {
   }
 }
 
-// A request whose response is all with QUIC and whose input is read (or refused) needs
-// no record.
+// A request whose response is all with QUIC, whose input is read (or refused) and which
+// the caller has released needs no record.
 void server_connection::maybe_retire(stream_record& s) noexcept {
-  if (s.at == stream_record::phase::answered && s.out.empty() && (s.fin_read || s.stopped))
+  if (s.at == stream_record::phase::answered && !s.claimed && s.out.empty() &&
+      (s.fin_read || s.stopped))
     remove(&s);
 }
 
@@ -95,43 +96,44 @@ bool server_connection::answer_here(stream_record& s, std::uint16_t status) noex
   return find(id) != nullptr;
 }
 
-bool server_connection::encode_response(stream_record& s, std::uint16_t status,
-                                        std::span<const http::field> fields,
-                                        std::span<const std::byte> body, bool head_only) noexcept {
+bool server_connection::encode_head(stream_record& s, std::uint16_t status,
+                                    std::span<const http::field> fields,
+                                    std::uint64_t content_length, std::size_t after) noexcept {
   const bool no_content = status < 200 || status == 204 || status == 304;
+  const bool with_length = !no_content && content_length != unknown_length;
   // :status is exactly three digits (4.3.2).
   const char digits[3] = {static_cast<char>('0' + status / 100 % 10),
                           static_cast<char>('0' + status / 10 % 10),
                           static_cast<char>('0' + status % 10)};
   char length[20];
   std::size_t length_size = 0;
-  for (std::uint64_t v = body.size();; v /= 10) {
+  for (std::uint64_t v = content_length; with_length; v /= 10) {
     length[length_size++] = static_cast<char>('0' + v % 10);
     if (v < 10)
       break;
   }
   for (std::size_t i = 0; i < length_size / 2; ++i)
     std::swap(length[i], length[length_size - 1 - i]);
-  // The framing is ours, and connection-specific fields do not exist here (4.2).
+  // The framing is ours, and connection-specific fields do not exist here (4.2): both
+  // matched in any case, since a caller's names may be HTTP/1.1's.
   auto sent = [](const http::field& f) {
-    return !detail::connection_specific(f.name) && f.name != "content-length" && !f.name.empty() &&
-           f.name[0] != ':' && detail::valid_value(f.value);
+    return !f.name.empty() && f.name[0] != ':' && !detail::connection_specific_any_case(f.name) &&
+           !detail::equal_any_case(f.name, "content-length") && detail::valid_value(f.value);
   };
   const std::string_view status_text(digits, 3), length_text(length, length_size);
   std::size_t room = qpack::encoder::max_line_size(":status", status_text);
   for (const http::field& f : fields)
     if (sent(f))
       room += qpack::encoder::max_line_size(f.name, f.value);
-  if (!no_content)
+  if (with_length)
     room += qpack::encoder::max_line_size("content-length", length_text);
-  const bool with_body = !no_content && !head_only && !body.empty();
   // Every buffer the response needs, before the encoder's table changes: a refusal leaves
   // QPACK's state as it was, and only this response fails.
   detail::byte_queue lines(*memory_), instructions(*memory_);
   if (lines.reserve(room) == nullptr || instructions.reserve(room) == nullptr ||
       encoder_out_.reserve(room) == nullptr ||
-      s.out.reserve(2 * max_frame_header_size + qpack::encoder::max_prefix_size + room +
-                    (with_body ? body.size() : 0)) == nullptr) {
+      s.out.reserve(max_frame_header_size + qpack::encoder::max_prefix_size + room + after) ==
+          nullptr) {
     ++stats_.memory_refusals;
     return false;
   }
@@ -144,19 +146,16 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
     instructions.commit(w.stream);
   };
   line(":status", status_text);
-  for (const http::field& f : fields)
+  for (const http::field& f : fields) // the encoder lowercases names (RFC 9114 4.2)
     if (sent(f))
       line(f.name, f.value);
-  if (!no_content)
+  if (with_length)
     line("content-length", length_text);
   std::byte prefix[qpack::encoder::max_prefix_size];
   const std::size_t prefix_size = encoder_.end_section(prefix);
   std::byte header[max_frame_header_size];
   const std::size_t header_size =
       write_frame_header(header, frame_type::headers, prefix_size + lines.size());
-  std::byte data_header[max_frame_header_size];
-  const std::size_t data_header_size =
-      with_body ? write_frame_header(data_header, frame_type::data, body.size()) : 0;
   // The encoder's instructions go out first; the peer blocks on them if it must (RFC
   // 9204 2.1.2 bounds how many streams do).
   // Neither queue allocates: both hold the room reserved above. QUIC refuses the write
@@ -165,10 +164,24 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
     fail(error_code::closed_critical_stream);
     return false;
   }
-  // The response into the stream's queue, then as much as QUIC takes.
+  // The head into the stream's queue (its room reserved above), `after` octets left free.
   (void)s.out.append({header, header_size});
   (void)s.out.append({prefix, prefix_size});
   (void)s.out.append(lines.bytes());
+  return true;
+}
+
+bool server_connection::encode_response(stream_record& s, std::uint16_t status,
+                                        std::span<const http::field> fields,
+                                        std::span<const std::byte> body, bool head_only) noexcept {
+  const bool no_content = status < 200 || status == 204 || status == 304;
+  const bool with_body = !no_content && !head_only && !body.empty();
+  std::byte data_header[max_frame_header_size];
+  const std::size_t data_header_size =
+      with_body ? write_frame_header(data_header, frame_type::data, body.size()) : 0;
+  if (!encode_head(s, status, fields, body.size(), with_body ? data_header_size + body.size() : 0))
+    return false;
+  // Neither append allocates: encode_head reserved their room.
   (void)s.out.append({data_header, data_header_size});
   if (with_body)
     (void)s.out.append(body);
@@ -182,30 +195,128 @@ bool server_connection::respond(quic::stream_id stream, std::uint16_t status,
                                 std::span<const http::field> fields,
                                 std::span<const std::byte> body) noexcept {
   stream_record* s = find(stream);
-  if (s == nullptr || s->at != stream_record::phase::offered || closed_)
+  if (s == nullptr || s->at != stream_record::phase::offered || s->gone || closed_)
     return false;
   if (!encode_response(*s, status, fields, body, s->head_request)) {
     stream_error(*s, error_code::internal_error);
     return false;
   }
   ++stats_.responses;
+  s->claimed = false;
   maybe_retire(*s);
   return true;
 }
 
-void server_connection::abandon(quic::stream_id stream) noexcept {
-  if (stream_record* s = find(stream))
+bool server_connection::respond_head(quic::stream_id stream, std::uint16_t status,
+                                     std::span<const http::field> fields,
+                                     std::uint64_t content_length, bool end) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr || s->at != stream_record::phase::offered || s->gone || closed_)
+    return false;
+  if (!encode_head(*s, status, fields, content_length, 0))
+    return false;
+  ++stats_.responses;
+  s->no_content = s->head_request || status < 200 || status == 204 || status == 304;
+  if (end || s->no_content) {
+    s->out_fin = true;
+    s->at = stream_record::phase::answered;
+  } else {
+    s->at = stream_record::phase::responding;
+  }
+  flush(s->id, s->out, s->out_fin);
+  return true;
+}
+
+bool server_connection::respond_data(quic::stream_id stream, std::span<const std::byte> body,
+                                     bool end) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr || s->at != stream_record::phase::responding || s->gone || closed_)
+    return false;
+  if (s->no_content || body.empty()) {
+    // Nothing to frame: at most the stream's end.
+  } else {
+    std::byte header[max_frame_header_size];
+    const std::size_t header_size = write_frame_header(header, frame_type::data, body.size());
+    if (s->out.reserve(header_size + body.size()) == nullptr) {
+      ++stats_.memory_refusals;
+      return false;
+    }
+    (void)s->out.append({header, header_size});
+    (void)s->out.append(body);
+  }
+  if (end) {
+    s->out_fin = true;
+    s->at = stream_record::phase::answered;
+  }
+  if (!s->out.empty())
+    flush(s->id, s->out, s->out_fin);
+  else if (end)
+    (void)quic_->write(s->id, {}, io::write_option::flush_and_shutdown_write);
+  return true;
+}
+
+std::size_t server_connection::pending_output(quic::stream_id stream) const noexcept {
+  const stream_record* s = find(stream);
+  return s != nullptr ? s->out.size() : 0;
+}
+
+bool server_connection::response_ended(quic::stream_id stream) const noexcept {
+  const stream_record* s = find(stream);
+  return s != nullptr && s->at == stream_record::phase::answered && !s->gone;
+}
+
+void server_connection::release(quic::stream_id stream) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr || !s->claimed)
+    return;
+  s->claimed = false;
+  // Closed: the QUIC connection is not touched again (its slot may serve another).
+  if (s->gone || closed_) {
+    remove(s);
+    return;
+  }
+  if (s->at != stream_record::phase::answered) {
     stream_error(*s, error_code::request_cancelled);
+    return;
+  }
+  maybe_retire(*s);
+}
+
+void server_connection::abandon(quic::stream_id stream, error_code e) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr)
+    return;
+  if (s->gone || closed_)
+    remove(s);
+  else
+    stream_error(*s, e);
+}
+
+void server_connection::reset(quic::stream_id stream, error_code e) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr)
+    return;
+  if (!s->claimed) {
+    abandon(stream, e);
+    return;
+  }
+  if (!s->gone && !closed_)
+    (void)quic_->reset_stream(s->id, code(e));
+  s->out.release();
+  s->out_fin = false;
+  s->gone = true;
+  s->at = stream_record::phase::answered;
 }
 
 const http::request_head* server_connection::request_head(quic::stream_id stream) const noexcept {
   const stream_record* s = find(stream);
-  return s != nullptr && s->at == stream_record::phase::offered ? &s->head : nullptr;
+  return s != nullptr && (s->claimed || s->at == stream_record::phase::offered) ? &s->head
+                                                                                : nullptr;
 }
 
 std::span<const std::byte> server_connection::request_body(quic::stream_id stream) const noexcept {
   const stream_record* s = find(stream);
-  if (s == nullptr || s->at != stream_record::phase::offered)
+  if (s == nullptr || !(s->claimed || s->at == stream_record::phase::offered))
     return {};
   return {s->body, s->body_size};
 }

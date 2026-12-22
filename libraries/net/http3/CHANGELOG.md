@@ -9,3 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   and QPACK streams, request streams decoded through `qpack` into `http::request_head`,
   responses encoded, every connection and stream error with its code, 413, 431 and 503
   answered without the caller, GOAWAY. Server only, no push.
+- Responses in steps (`respond_head`, `respond_data`, `pending_output`, `reset`,
+  `release`); a request `poll` offers stays claimed until released, its reset reported as
+  `event_kind::reset`.
+- `server` (decision 0125 item 8): `http`'s handler kinds over `quic::driver`, and
+  `testing::client`, a hosted HTTP/3 client for tests and twins.
