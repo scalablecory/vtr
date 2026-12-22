@@ -100,6 +100,9 @@ enum class event_kind : std::uint8_t {
   none,
   request, // `stream`'s request is whole: request_head(), request_body(); then respond()
   closed,  // the connection is closed (close_code(), or the QUIC connection's reason)
+  // The peer reset `stream`, or asked us to stop sending on it, while its request was
+  // offered and not yet released: its response can no longer go; release() it.
+  reset,
 };
 
 // One event.
@@ -139,8 +142,10 @@ public:
   bool poll(event& out) noexcept;
 
   // The request `poll` offered on `stream`: its head (version_major 3, fields in the
-  // stream's arena) and body. Valid until respond() or abandon() for the stream.
-  // nullptr / empty when `stream` has no request offered.
+  // stream's arena) and body. Valid until respond(), release() or abandon() for the
+  // stream (a response in steps leaves them valid until release()): a peer's reset does
+  // not end them (event_kind::reset says it came). nullptr / empty when `stream` has no
+  // request offered and unreleased.
   [[nodiscard]] const http::request_head* request_head(quic::stream_id stream) const noexcept;
   [[nodiscard]] std::span<const std::byte> request_body(quic::stream_id stream) const noexcept;
   // The stream's arena, which holds the head and body (for the handler's allocations).
@@ -152,10 +157,38 @@ public:
   // send none. The bytes are copied: the arguments may go when this returns. False when
   // the stream has no request to answer, or the heap refused the output (the stream is
   // then reset with H3_INTERNAL_ERROR).
+  // The request is then released (release()).
   bool respond(quic::stream_id stream, std::uint16_t status, std::span<const http::field> fields,
                std::span<const std::byte> body) noexcept;
-  // Gives up on the request: the stream is reset with H3_REQUEST_CANCELLED.
-  void abandon(quic::stream_id stream) noexcept;
+
+  // A response in steps (the streaming kinds, decision 0125 item 8): its HEADERS, then
+  // DATA in pieces. Field names are sent lowercased (RFC 9114 4.2), as respond's.
+  //
+  // respond_head queues the HEADERS frame: `status`, `fields`, and content-length when
+  // `content_length` is not unknown_length (never for 1xx, 204 and 304). `end` ends the
+  // stream after it; so does a response without content (HEAD, 1xx, 204, 304). False, with
+  // nothing changed (QPACK's table, the stream and its queue as they were), when the
+  // stream has no offered request whose head is unsent, the connection is closed, the
+  // peer reset the stream, or the heap refused: the caller may then answer otherwise
+  // (respond) or abandon.
+  static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
+  bool respond_head(quic::stream_id stream, std::uint16_t status,
+                    std::span<const http::field> fields,
+                    std::uint64_t content_length = unknown_length, bool end = false) noexcept;
+  // Queues `body` as one DATA frame (none when it is empty) and, with `end`, the stream's
+  // end. A response without content drops the bytes. The bytes are copied. False, with
+  // nothing changed, when the head has not gone, the stream has ended, the connection is
+  // closed, the peer reset the stream, or the heap refused.
+  bool respond_data(quic::stream_id stream, std::span<const std::byte> body, bool end) noexcept;
+  // Response octets queued on `stream` that QUIC has not taken yet (the steps' back-
+  // pressure: a writer waits while it is past its bound). 0 for an unknown stream.
+  [[nodiscard]] std::size_t pending_output(quic::stream_id stream) const noexcept;
+  // The caller is done with the request (its head, body and arena go): a response that
+  // has ended goes on leaving; one that has not is reset (H3_REQUEST_CANCELLED).
+  void release(quic::stream_id stream) noexcept;
+  // Gives up on the request: the stream is reset with H3_REQUEST_CANCELLED (`code`), and
+  // the request released.
+  void abandon(quic::stream_id stream, error_code code = error_code::request_cancelled) noexcept;
 
   // Sends GOAWAY: requests on streams the peer opens afterwards are rejected
   // (H3_REQUEST_REJECTED); those already open are served.
@@ -199,6 +232,10 @@ private:
   void maybe_retire(stream_record& s) noexcept;
   void write_decoder_stream(std::span<const std::byte> bytes) noexcept;
   bool answer_here(stream_record& s, std::uint16_t status) noexcept;
+  // Queues a HEADERS frame on `s`, with `after` more octets of the stream's queue reserved
+  // behind it; false (nothing changed) when the heap refused, or the connection failed.
+  bool encode_head(stream_record& s, std::uint16_t status, std::span<const http::field> fields,
+                   std::uint64_t content_length, std::size_t after) noexcept;
   bool encode_response(stream_record& s, std::uint16_t status, std::span<const http::field> fields,
                        std::span<const std::byte> body, bool head_only) noexcept;
   void stream_error(stream_record& s, error_code e) noexcept;
@@ -215,6 +252,8 @@ private:
   bool data_payload(stream_record& s, std::span<const std::byte> payload) noexcept;
   void request_end(stream_record& s) noexcept;
   void offer(stream_record& s) noexcept;
+  void list_ready(stream_record& s) noexcept;
+  void drop_claimed(stream_record& s) noexcept;
 
   quic::connection* quic_;
   alloc::arena_memory* memory_;

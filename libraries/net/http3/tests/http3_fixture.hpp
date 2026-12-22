@@ -98,6 +98,8 @@ struct fixture {
   // Requests the server offered, and the handler that answers them (none: left offered).
   std::vector<stream_id> offered;
   std::function<void(stream_id)> handler;
+  // Claimed requests whose streams the peer reset or stopped (event_kind::reset).
+  std::vector<stream_id> resets;
 
   // Moves the QUIC events on: the server's into the server_connection (and its requests
   // to the handler), the client's into `received`.
@@ -111,6 +113,8 @@ struct fixture {
         offered.push_back(ev.stream);
         if (handler)
           handler(ev.stream);
+      } else if (ev.kind == h3::event_kind::reset) {
+        resets.push_back(ev.stream);
       }
     while (net.client.poll_event(e)) {
       if (e.kind == vtr::quic::event_kind::stream_reset)
