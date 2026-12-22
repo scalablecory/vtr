@@ -218,19 +218,26 @@ new poll interval starts a new series. Leave the option out and none of it is li
 
 **`web::metrics{}`** shows what the host counts: `web::metrics_json` answers `/metrics`
 with the uptime, the HTTP server's connections and requests, the router's refusals, the
-answers by HTTP version and status class, the TLS handshakes, and on the native stack (the
-image and the twin) its IP and TCP counters, as one JSON document the server panel draws
-as a table (decision 0116 amendment A1). Both options reach their handler through
-`web::host_view`, which the host binds into the router only when one of them is passed.
+answers by HTTP version and status class (with the requests the server refused itself, per
+version, and the connections refused before a version was known), the TLS handshakes, on
+the native stack (the image and the twin) its IP and TCP counters, and the memory gauges:
+the page heap's pages, the default pool's chunks, each of the host's buffer pools with its
+buffers held and leased, and the request arenas, as one JSON document the server panel
+draws as a table, a row per pool (decision 0116 amendments A1, A3 and A5). The list of
+pools is the option's: a program without `web::metrics` keeps none. Both options reach
+their handler through `web::host_view`, which the host binds into the router only when one
+of them is passed.
 
 **`web::live_log{}`** streams the event log to the page as it happens (decision 0116
 amendment A2). `web::events<"/log", web::log_stream>` is a server-sent events route: each
-log record becomes one event named for its level, its data the line as the console prints
-it, ANSI colours included, which the page's log panel ([log.js](../examples/hello-web/log.js),
-at `/log.js`) turns into coloured text. The host keeps one ring of recent lines, formatted
-once, and each open stream reads it at its own pace: the logger never waits for a stream,
-and a stream that falls a ring's length behind is told how many lines it missed (a
-`dropped` event) and goes on from the oldest line the ring still holds.
+log record becomes one event named for its level (an error line's `err`, amendment A4: an
+event named `error` would also reach the browser's `onerror`), its data the line as the
+console prints it, ANSI colours included, which the page's log panel
+([log.js](../examples/hello-web/log.js), at `/log.js`) turns into coloured text. The host
+keeps one ring of recent lines, formatted once, and each open stream reads it at its own
+pace: the logger never waits for a stream, and a stream that falls a ring's length behind
+is told how many lines it missed (a `dropped` event) and goes on from the oldest line the
+ring still holds.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters and the live event log" width="760">
 

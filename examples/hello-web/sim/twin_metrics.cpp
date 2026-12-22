@@ -438,6 +438,32 @@ TEST_CASE("hello-web twin: the pool registry lists more pools than its first pag
   CHECK_EQ(gauges.front().leased, 1u); // read refreshed every entry, the first included
 }
 
+TEST_CASE("hello-web twin: the arenas' gauge is the pages and runs held now, with the "
+          "memory's refusals and peaks") {
+  vtr::alloc::arena_memory arenas{.page_bytes = 8192};
+  arenas.stats = {.pages_taken = 9,
+                  .pages_given = 4,
+                  .runs_taken = 7,
+                  .runs_given = 2,
+                  .refusals = 3,
+                  .peak_used = 100,
+                  .peak_held = 200};
+  const vtr::web_host::pool_registry registry;
+  vtr::web::server_metrics out;
+  registry.fill_memory(out, arenas);
+  REQUIRE(out.memory.has_value());
+  const vtr::web::arena_metrics& got = out.memory->arenas;
+  CHECK_EQ(got.page_bytes, 8192u);
+  CHECK_EQ(got.pages, 5u);
+  CHECK_EQ(got.runs, 5u);
+  CHECK(!got.spare); // no page kept
+  CHECK_EQ(got.refusals, 3u);
+  CHECK_EQ(got.peak_used, 100u);
+  CHECK_EQ(got.peak_held, 200u);
+  CHECK(out.memory->pools.empty());
+  CHECK_EQ(out.memory->pools_unlisted, 0u);
+}
+
 TEST_CASE("hello-web twin: a pool's gauge counts its buffers' bytes as their strides") {
   vtr::fixed_buffer_pool<100, 3> pool; // each buffer's stride rounded up to the alignment
   REQUIRE(100 % vtr::buffer_pool::alignment != 0);
