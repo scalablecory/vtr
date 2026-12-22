@@ -185,12 +185,13 @@ class SplitHeader(unittest.TestCase):
         detail = (self.root / DETAIL).read_text() if (self.root / DETAIL).exists() else None
         return rc, out, header, detail
 
-    def build_and_run(self):
+    def build_and_run(self, *more):
         exe = self.root / 'a.out'
         (self.root / 'main.cpp').write_text(PROGRAM)
         subprocess.run([GXX, '-std=c++23', '-Wall', '-Wextra', '-Werror', '-I',
                         str(self.root / 'libraries/core/x/include'), str(self.root / 'main.cpp'),
-                        '-o', str(exe)], check=True, capture_output=True)
+                        *[str(self.root / name) for name in more], '-o', str(exe)],
+                       check=True, capture_output=True)
         return subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
 
     @unittest.skipUnless(shutil.which(GXX), 'needs g++-14')
@@ -215,7 +216,8 @@ class SplitHeader(unittest.TestCase):
                      '  [[nodiscard]] bool push(T value) noexcept;',
                      '  static constexpr size_type capacity(int scale = 1) noexcept;',
                      '  void each(F fn, size_type first_index = 0) const;',
-                     'template <class T, std::size_t N = 3>', '  // Applies `fn` to every value held.'):
+                     'template <class T, std::size_t N = 3>',
+                     '  // Applies `fn` to every value held.'):
             self.assertIn(line, header)
         self.assertNotIn('total += values[k]', header)
         self.assertTrue(header.rstrip().endswith(
@@ -246,8 +248,8 @@ class SplitHeader(unittest.TestCase):
     def test_the_out_of_line_member_moves_with_its_comment(self):
         rc, out, header, detail = self.split()
         self.assertNotIn('// The out-of-line one.', header)
-        self.assertIn('// The out-of-line one.\ntemplate <class T, std::size_t N>\n  requires(N > 0)'
-                      '\nint ring<T, N>::later', detail)
+        self.assertIn('// The out-of-line one.\ntemplate <class T, std::size_t N>\n'
+                      '  requires(N > 0)\nint ring<T, N>::later', detail)
         self.assertIn('  int later(int value) const noexcept;', header)
 
     def test_what_stays(self):
@@ -260,6 +262,18 @@ class SplitHeader(unittest.TestCase):
         self.assertIn('  const int product = value * value;', header)
         self.assertIn('`square`: used in the header before its definition', out)
         self.assertNotIn('`get`', out)
+
+    @unittest.skipUnless(shutil.which(GXX), 'needs g++-14')
+    def test_members_moves_a_plain_class_s_bodies_as_inline(self):
+        before = self.build_and_run()
+        rc, out, header, detail = self.split('--members')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('  int get() const noexcept;', header)
+        self.assertIn('inline int plain::get() const noexcept {\n  const int out = v_;', detail)
+        self.assertNotRegex(detail, r'\binline\b.*ring<T, N>')
+        # Two files include it, so a body that was not `inline` would be defined twice.
+        (self.root / 'other.cpp').write_text('#include <vtr/x/x.hpp>\n')
+        self.assertEqual(self.build_and_run('other.cpp'), before)
 
     def test_keep_short(self):
         rc, out, header, detail = self.split('--keep-short', '4')

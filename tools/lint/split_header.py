@@ -2,7 +2,7 @@
 """Moves a public header's function bodies to `detail/<file>_impl.hpp`, the split of
 .claude/rules/headers.md ("What goes where").
 
-  tools/lint/split_header.py HEADER [--dry-run] [--keep-short N]
+  tools/lint/split_header.py HEADER [--dry-run] [--keep-short N] [--members]
 
 What moves, and how:
 
@@ -19,12 +19,13 @@ What moves, and how:
       moves whole, with the comment above it.
 
 What stays: a body of at most N lines (`--keep-short`, default 1: a one-line accessor), a
-member of a class that is not a template (it keeps its body in its class), a hidden
-friend. What is refused, with the line and the reason: a function inside `extern "C"` or
-an `#if` (the definition would leave the condition), a preprocessor line in its head, a
-member of a specialization or an unnamed class, a member with a leading requires-clause,
-a deduced return type or an `auto` parameter, and a `constexpr`, `consteval` or deduced
-function that what stays in the header uses (it would be used before its definition).
+member of a class that is not a template (it keeps its body in its class, unless
+`--members` moves it, marked `inline`), a hidden friend. What is refused, with the line and
+the reason: a function inside `extern "C"` or an `#if` (the definition would leave the
+condition), a preprocessor line in its head, a member of a specialization or an unnamed
+class, a member with a leading requires-clause, a deduced return type or an `auto`
+parameter, and a `constexpr`, `consteval` or deduced function that what stays in the header
+uses (it would be used before its definition).
 
 The header includes the detail file at its end (before an include guard's `#endif`); the
 detail file includes the header first, so either order of inclusion works. Then it runs
@@ -271,7 +272,7 @@ def dedent(text, width):
                      for line in lines)
 
 
-def plan_unit(src, unit, keep_short):
+def plan_unit(src, unit, keep_short, members):
     """Sets unit.kind ('member', 'free', 'qualified', 'kept') and its texts, or its
     refusal."""
     code, text = src.code, src.text
@@ -291,7 +292,8 @@ def plan_unit(src, unit, keep_short):
     if classes and re.search(r'\bfriend\b', head_text):
         unit.kind = 'kept'
         return
-    if classes and not heads and not any(s.templated for s in classes):
+    plain = bool(classes) and not heads and not any(s.templated for s in classes)
+    if plain and not members:
         unit.kind = 'kept'
         return
 
@@ -344,6 +346,8 @@ def plan_unit(src, unit, keep_short):
         return refuse('an `auto` parameter')
     prefix = ''.join('%s%s\n' % (s.tparams[0], ' ' + s.requires if s.requires else '')
                      for s in classes if s.tparams)
+    if plain:
+        prefix = 'inline '  # or each file that includes the header defines it
     for head in heads:
         prefix += cut(text[head[0]:head[1]], head[0], defaults) + '\n'
     qual = '::'.join(s.name + ('<%s>' % s.tparams[1] if s.tparams else '') for s in classes)
@@ -374,12 +378,12 @@ def plan_unit(src, unit, keep_short):
     unit.definition = prefix + head + (' ' + inits.strip() if inits else '') + ' ' + body
 
 
-def plan(text, keep_short=1):
+def plan(text, keep_short=1, members=False):
     """(units, header text after the split, detail file's namespaced bodies)."""
     src = cxx.Source(text)
     units = scan(src)
     for unit in units:
-        plan_unit(src, unit, keep_short)
+        plan_unit(src, unit, keep_short, members)
     moving = [u for u in units if u.span and not u.refusal]
     while True:  # a constexpr or deduced function the header still uses stays
         rest = cut(src.code, 0, [u.span for u in moving])
@@ -450,6 +454,8 @@ def main(argv=None, root=ROOT, specs=None):
     ap.add_argument('--dry-run', action='store_true', help='print the plan, write nothing')
     ap.add_argument('--keep-short', type=int, default=1, metavar='N',
                     help='leave bodies of at most N lines in place (default 1)')
+    ap.add_argument('--members', action='store_true',
+                    help='move the members of classes that are no templates too')
     args = ap.parse_args(argv)
     names = paths(args.header)
     if not names:
@@ -462,7 +468,7 @@ def main(argv=None, root=ROOT, specs=None):
         return 2
     with open(os.path.join(root, args.header), encoding='utf-8') as f:
         text = f.read()
-    units, moving, header = plan(text, args.keep_short)
+    units, moving, header = plan(text, args.keep_short, args.members)
     for u in units:
         if u.refusal:
             print('refused %s:%d `%s`: %s' % (args.header, u.line, u.name, u.refusal))
