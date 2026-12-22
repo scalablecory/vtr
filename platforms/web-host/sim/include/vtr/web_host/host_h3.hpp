@@ -66,10 +66,6 @@ struct sim_h3_side : h3_sources, web_host::h3_side<h3_socket_type<Context>, exec
 template <class Context>
 struct h3_side_of<Context, true> {
   using type = sim_h3_side<Context>;
-  template <class Part>
-  static type make(const Context& context, const Part& part) noexcept {
-    return type(context, part);
-  }
 };
 
 // web::h3's part (the header comment).

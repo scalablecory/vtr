@@ -101,20 +101,33 @@ public:
   h3_service(const h3_service&) = delete;
   h3_service& operator=(const h3_service&) = delete;
 
+  // Takes the slots' block from `memory` for the next serve: false, counted in
+  // slot_refusals, when the heap refuses it (HTTP/3 is then neither served nor announced).
+  // Panics when the block is already held.
+  bool reserve(alloc::arena_memory& memory) noexcept {
+    VTR_ASSERT(slots_ == nullptr);
+    void* place = memory.take(memory.ctx, slots_bytes(), alignof(h3_slot));
+    if (place == nullptr) {
+      ++slot_refusals_;
+      return false;
+    }
+    slots_ = static_cast<h3_slot*>(place);
+    return true;
+  }
+  // Whether reserve holds the block (serve has not returned since).
+  [[nodiscard]] bool reserved() const noexcept { return slots_ != nullptr; }
+
   // Serves HTTP/3 on `socket` until `stop`, answering through `handler` (which must
   // outlive the call), its datagrams from `datagrams`, its responses' buffers from
-  // `responses`, its state, slots and arenas from `memory`; `server_name` on every response.
+  // `responses`, its state and arenas from `memory`, whose block reserve took (returns at
+  // once without one); `server_name` on every response. Gives the block back.
   template <class Handler>
   vtr::task<void> serve(Socket& socket, Timers& timers, buffer_pool& datagrams,
                         buffer_pool& responses, Handler& handler, alloc::arena_memory& memory,
                         std::string_view server_name, io::cancel_token stop) {
-    const std::size_t bytes = connections_ * (sizeof(h3_slot) + sizeof(quic::connection*));
-    void* place = memory.take(memory.ctx, bytes, alignof(h3_slot));
-    if (place == nullptr) {
-      ++slot_refusals_;
+    if (slots_ == nullptr)
       co_return;
-    }
-    slots_ = static_cast<h3_slot*>(place);
+    const std::size_t bytes = slots_bytes();
     auto** connections = reinterpret_cast<quic::connection**>(slots_ + connections_);
     for (unsigned i = 0; i < connections_; ++i)
       connections[i] = &(::new (slots_ + i) h3_slot)->conn;
@@ -168,6 +181,10 @@ public:
   [[nodiscard]] unsigned connections() const noexcept { return connections_; }
 
 private:
+  // The slots' block: the slots, then a pointer to each one's connection.
+  [[nodiscard]] std::size_t slots_bytes() const noexcept {
+    return connections_ * (sizeof(h3_slot) + sizeof(quic::connection*));
+  }
   quic::config quic_config() const noexcept {
     quic::config c{.entropy = entropy_, .static_key = static_key_};
     c.max_streams_bidi = h3_request_streams;
@@ -209,13 +226,18 @@ struct h3_side {
 
   // The HTTPS server `tcp` (https_server) on `plain` and `secure` and HTTP/3 on `socket`,
   // until `stop`: the plain port's responses carry the plain set's Alt-Svc, TCP's at the
-  // HTTPS port the TLS set's, HTTP/3's none. The other arguments are https_server::serve's.
+  // HTTPS port the TLS set's, HTTP/3's none; when the service's slots are refused, HTTP/3
+  // is not served and neither TCP port announces anything (decision 0108 item 17). The
+  // other arguments are https_server::serve's.
   template <class Server, class Plain, class Secure, class Spawner, class Handler, class Frames>
   vtr::task<void> serve(Server& tcp, Plain& plain, Secure& secure, Timers& timers, Spawner& sp,
                         buffer_pool& cp, buffer_pool& rp, Handler& handler,
                         const http::server_config& cfg, http::server_stats& st,
                         io::cancel_token stop, Frames& frames, alloc::arena_memory& memory) {
-    announced_handler<Handler> on_plain(handler, alt.plain()), on_tls(handler, alt.tls());
+    static constexpr http::prepared_view nothing{};
+    const bool served = service.reserve(memory);
+    announced_handler<Handler> on_plain(handler, served ? alt.plain() : nothing),
+        on_tls(handler, served ? alt.tls() : nothing);
     co_await when_all(
         tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop, frames,
                   memory),

@@ -34,10 +34,7 @@ inline web_host::self_signed& self_signed_identity(const char* label) noexcept {
 }
 
 // The secure server's HTTP/3 side without web::h3: nothing.
-struct no_h3_side {
-  template <class... Options>
-  explicit no_h3_side(std::tuple<const Options&...>) noexcept {}
-};
+struct no_h3_side {};
 // The secure server's HTTP/3 side: no_h3_side, unless the set has web::h3 (`H3`), whose
 // header (<vtr/web_host/host_h3.hpp>) specializes this.
 template <bool V6, bool H3>
@@ -62,6 +59,14 @@ public:
   // the others are the run's.
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
+    requires(!H3)
+      : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)),
+        connections_(web_host::connection_limit_of(options)) {}
+  // With web::h3: its side built from the options too (constructed apart, so a program
+  // without it builds nothing of it, at -Og included).
+  template <class... Options>
+  explicit secure_server(std::tuple<const Options&...> options) noexcept
+    requires(H3)
       : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)),
         connections_(web_host::connection_limit_of(options)), h3_(options) {}
 

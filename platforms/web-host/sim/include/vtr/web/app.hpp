@@ -130,6 +130,9 @@ struct environment {
   // Set by run: the request arenas' memory, its counters (pages and runs taken, refusals)
   // and its spare; a test may swap its heap hooks (a page source that refuses).
   alloc::arena_memory* arenas = nullptr;
+  // Called by run once `arenas` is set, before anything serves (null: nothing): a test may
+  // swap the heap hooks for what the parts take as they start (HTTP/3's slots).
+  void (*on_arenas)(alloc::arena_memory&) = nullptr;
   // The simulated firmware's real-time clock, as the UEFI hosts read theirs: what the NTP
   // part's clock is seeded from when it starts (UTC seconds since 1970, or why it gives
   // nothing). Empty: no RTC, an unseeded clock and nothing logged (the Linux host's case).
@@ -511,6 +514,8 @@ int start(Bundle& built, environment& env) {
   env.server = &built.stats;
   env.router = &built.app.stats();
   env.arenas = &built.pages.memory();
+  if (env.on_arenas != nullptr)
+    env.on_arenas(*env.arenas);
   if constexpr (Bundle::application_type::fetches)
     env.fetches = &built.parts.fetch.stats();
   auto listener = Bundle::context_type::listen(*env.stack, env.port);

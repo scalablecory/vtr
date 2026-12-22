@@ -25,17 +25,18 @@ struct mdns; // <vtr/web/mdns.hpp>
 
 namespace sim_host {
 
-// The HTTPS part's HTTP/3 side without web::h3: nothing.
-struct no_h3_side {};
+// The HTTPS part's HTTP/3 side without web::h3: nothing, built from what the part builds
+// a side from (the context and the part).
+struct no_h3_side {
+  template <class Context, class Part>
+  no_h3_side(const Context&, const Part&) noexcept {}
+};
 // The HTTPS part's HTTP/3 side for a set over `Context`: no_h3_side, unless the set has
-// web::h3, whose part (<vtr/web_host/host_h3.hpp>) specializes this.
+// web::h3, whose part (<vtr/web_host/host_h3.hpp>) specializes this. Built in place (a
+// [[no_unique_address]] member is never a copy's elided target).
 template <class Context, bool H3 = Context::template has<web::h3>>
 struct h3_side_of {
   using type = no_h3_side;
-  template <class Part>
-  static no_h3_side make(const Context&, const Part&) noexcept {
-    return {};
-  }
 };
 
 // The HTTPS part of the set over `Context` (<vtr/web/app.hpp>). Given credentials
@@ -59,7 +60,7 @@ public:
         entropy_(context.env.seed.k0 ^ context.env.seed.k1 ^ 0x68747470735f6472ull),
         identity_(context), clock_{context.env.ex},
         server_(credentials_of(context), random::entropy_ref(entropy_), tls::clock_ref(clock_)),
-        h3_(h3_side_of<Context>::make(context, *this)) {
+        h3_(context, *this) {
     if constexpr (!self_signed && Context::template has<mdns>)
       web_host::require_leaf_covers(context.template option<option_type>().credentials,
                                     context.template option<mdns>().name);
@@ -223,7 +224,7 @@ private:
   [[no_unique_address]] identity_type identity_;
   web_host::uptime_clock<exec::executor> clock_;
   server_type server_;
-  // With web::h3: the HTTP/3 side (web_host::h3_side), its socket bound by its part's make.
+  // With web::h3: the HTTP/3 side (web_host::h3_side), its socket bound when built.
   [[no_unique_address]] h3_type h3_;
   std::optional<listener_type> listener_; // https::port, from the constructor
   // With web::ipv6 and no credentials: the IPv6 part's view, set by use_ipv6.

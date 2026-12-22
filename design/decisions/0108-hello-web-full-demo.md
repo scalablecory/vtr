@@ -6,7 +6,8 @@
 - Phase: 12g
 - Governs: `examples/hello-web/`, `tests/hello-minimal/`, `platforms/web-host/`, `libraries/net/web/`,
   `libraries/formats/json/`, `libraries/net/web-json/`,
-  `libraries/net/ntp/`, `libraries/net/dns/`, `libraries/net/http/`, `libraries/net/http2/`, `libraries/security/x509/`, `hal/uefi/`,
+  `libraries/net/ntp/`, `libraries/net/dns/`, `libraries/net/http/`, `libraries/net/http2/`,
+  `libraries/net/http3/`, `libraries/security/x509/`, `hal/uefi/`,
   `cmake/vtr-app.cmake`, `libraries/media/text-grid/`, `tools/font/`,
   `libraries/core/log/`, `hal/linux/log-linux/`, `hal/x86_64/`, `hal/aarch64/`,
   `platforms/x86_64-uefi/`, `platforms/aarch64-uefi/`,

@@ -15,10 +15,10 @@ directly on a virtual machine, with no operating system underneath it.
 ![The event log on the QEMU display, from boot through a mix of HTTP/1.1 and HTTP/2 requests](examples/hello-web/docs/event-log.gif)
 
 hello-web is one C++ file that a virtual machine boots directly: there is no operating
-system under it. The network stack, TLS 1.3, HTTP/1.1 and HTTP/2, DHCP, DNS, mDNS, NTP,
-the network driver and the runtime in it are all this project's own code, written from
-scratch; only the C++ standard library's headers come from the toolchain. Part of
-[hello.cpp](examples/hello-web/hello.cpp):
+system under it. The network stack, TLS 1.3, HTTP/1.1, HTTP/2 and HTTP/3 over QUIC, DHCP,
+DNS, mDNS, NTP, the network driver and the runtime in it are all this project's own code,
+written from scratch; only the C++ standard library's headers come from the toolchain.
+Part of [hello.cpp](examples/hello-web/hello.cpp):
 
 ```cpp
 std::string_view hello() {

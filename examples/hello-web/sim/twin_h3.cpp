@@ -135,8 +135,11 @@ exchange get(std::string path) {
 
 // hello's twin with a QUIC client beside it.
 struct h3_twin : hello_twin::twin {
-  explicit h3_twin(std::uint64_t seed = 1, sim::link_config link = {})
-      : hello_twin::twin(seed, link), client(sim.ex) {
+  explicit h3_twin(std::uint64_t seed = 1, sim::link_config link = {},
+                   void (*on_arenas)(alloc::arena_memory&) = nullptr)
+      : hello_twin::twin(seed, link, {}, std::nullopt, true, web_host::default_arena_page_bytes,
+                         on_arenas),
+        client(sim.ex) {
     REQUIRE(started == 0);
     REQUIRE(env.identity != nullptr);
     REQUIRE(env.h3 != nullptr);
@@ -229,6 +232,41 @@ TEST_CASE("hello-web h3 twin: the awaited, pulling and streaming routes run over
   CHECK(host.sim.run_until([&] { return host.env.h3->running_peak >= 1; }, seconds(1)));
 }
 
+namespace {
+
+// A heap that refuses every take (the arena memory's hooks).
+void* refuse(void*, std::size_t, std::size_t) noexcept { return nullptr; }
+
+// The arenas' own take, while `refuse_at_start` stands in for it.
+void* (*arena_take)(void*, std::size_t, std::size_t) noexcept = nullptr;
+void refuse_at_start(alloc::arena_memory& memory) noexcept {
+  arena_take = memory.take;
+  memory.take = refuse;
+}
+
+} // namespace
+
+TEST_CASE("hello-web h3 twin: with HTTP/3's slots refused at start, no port announces it") {
+  h3_twin host(1, {}, refuse_at_start);
+  // Every part has started (HTTP/3's slots refused): the heap is back for the requests.
+  host.env.arenas->take = arena_take;
+  const auto plain = host.request("/");
+  CHECK_EQ(plain.code, 200);
+  CHECK(plain.head.find("Alt-Svc") == std::string::npos);
+  using tls_side_type = hello_tls::client_tls<pinned, web_host::uptime_clock<exec::executor>>;
+  tls_side_type tls_side(host.sim.ex, pinned{});
+  tls_side.auth.pin = std::string(host.env.identity->pin());
+  hello_tls::reply secure;
+  fixed_buffer_pool<4096, 8> pool;
+  REQUIRE(host.sim.run(hello_tls::get_secure(host.sim.hosts[2]->net, pool, tls_side,
+                                             io::ipv4_endpoint{addr(2), 443}, "/", &secure),
+                       seconds(120)));
+  CHECK_EQ(secure.code, 200);
+  CHECK(secure.head.find("Alt-Svc") == std::string::npos);
+  const auto none = host.fetch_all({get("/")}, seconds(120));
+  CHECK(!none[0].done);
+  CHECK_EQ(host.env.h3->connections, 0u);
+}
 TEST_CASE("hello-web h3 twin: pages over a lossy, reordering link, three fixed seeds") {
   for (std::uint64_t seed : {3u, 7u, 11u}) {
     h3_twin host(
@@ -241,13 +279,6 @@ TEST_CASE("hello-web h3 twin: pages over a lossy, reordering link, three fixed s
     CHECK_EQ(got[2].status, 200u);
   }
 }
-
-namespace {
-
-// A heap that refuses every take (the arena memory's hooks).
-void* refuse(void*, std::size_t, std::size_t) noexcept { return nullptr; }
-
-} // namespace
 
 TEST_CASE("hello-web h3 twin: a connection whose state the heap refuses is closed at once") {
   h3_twin host;

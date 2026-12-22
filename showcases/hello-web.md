@@ -3,10 +3,10 @@
 hello-web is one C++ file,
 [examples/hello-web/hello.cpp](../examples/hello-web/hello.cpp). Built for x86-64 UEFI, it
 is a bootable image: a virtual machine starts it directly, with no operating system
-underneath. The network stack, TLS 1.3, HTTP/1.1 and HTTP/2, DHCP, DNS, mDNS, NTP, the
-network driver, the coroutine runtime and the exception unwinder in it are all this
-project's code, written from scratch; only the C++ standard library's headers come from
-the toolchain.
+underneath. The network stack, TLS 1.3, HTTP/1.1, HTTP/2 and HTTP/3 over QUIC, DHCP, DNS,
+mDNS, NTP, the network driver, the coroutine runtime and the exception unwinder in it are
+all this project's code, written from scratch; only the C++ standard library's headers
+come from the toolchain.
 
 ![The event log on the QEMU display, from boot through a mix of HTTP/1.1 and HTTP/2 requests](../examples/hello-web/docs/event-log.gif)
 
@@ -27,6 +27,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <vtr/web/h2.hpp>
+#include <vtr/web/h3.hpp>
 #include <vtr/web/html.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/ipv6.hpp>
@@ -150,6 +151,7 @@ int vtr::platform::app_main() noexcept {
     web::tls_identity{},
     web::https{},
     web::h2{},
+    web::h3{},
     web::ntp("pool.ntp.org", {.local = "time.local"}),
     web::stability{},
     web::metrics{},
@@ -166,7 +168,7 @@ int vtr::platform::app_main() noexcept {
 Its build is one line:
 
 ```cmake
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 http3 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 ```
 
 ## Reading it top to bottom
@@ -340,6 +342,11 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
 - `web::h2{}`: HTTP/2 beside HTTP/1.1 on port 443. The client picks one in the TLS
   handshake (ALPN, `h2` or `http/1.1`); the same route table answers both, and nothing in
   a handler says which version carried its request.
+- `web::h3{}`: HTTP/3 over QUIC on UDP port 443, the same route table again, the
+  dashboard and the streaming log included. Ports 80 and 443 announce it with
+  `Alt-Svc: h3=":443"; ma=86400` (port 80 lists HTTP/2 too), so a browser that first
+  came over TCP moves to it; an image without the option links none of QUIC, QPACK or
+  HTTP/3.
 - `web::ntp("pool.ntp.org", {.local = "time.local"})`: finds independent pool servers
   and the local chrony server through DNS, then filters, intersects, clusters and combines
   their measurements into an ensemble clock. The dashboard reports the contributing
@@ -386,15 +393,16 @@ default route, beside avahi.)
 
 A ctest test boots the image under QEMU on a lab network with DHCP, IPv6 router
 advertisements, DHCPv6 and an NTP server. The image leases an address, takes an IPv6
-address, sets its clock from NTP and serves each route over IPv4 and IPv6, on HTTP and
-on HTTPS (curl pinning the certificate the image printed, over HTTP/1.1 and HTTP/2, an
-item posted and read back among them); the test reaches it as `vtr.local` through mDNS
+address, sets its clock from NTP and serves each route over IPv4 and IPv6, on HTTP and on
+HTTPS (curl pinning the certificate the image printed, over HTTP/1.1 and HTTP/2, an item
+posted and read back among them) and over HTTP/3 (aioquic pinning the same key, a client
+following `Alt-Svc` from HTTP/2 to it); the test reaches it as `vtr.local` through mDNS
 and reads its screen. The twin test covers the same routes on IPv4-only, IPv6-only and
 dual-stack networks, adds packet loss, reordering and NTP servers that refuse or lie, and
-posts each body `add` refuses and a ninth item. A separate test program exercises
-awaited fetches and throws on all three hosts, including both UEFI architectures:
-upstream and DNS failures recover, and a request after a 500 uses the same TCP
-connection. The other tests are listed in
+posts each body `add` refuses and a ninth item. A separate test program exercises awaited
+fetches and throws on all three hosts, including both UEFI architectures: upstream and DNS
+failures recover, and a request after a 500 uses the same TCP connection. The other tests
+are listed in
 [examples/hello-web/README.md](../examples/hello-web/README.md#verification).
 
 ## What is in the image

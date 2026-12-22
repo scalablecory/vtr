@@ -14,7 +14,7 @@ Names: include `<vtr/web_host/...>` (`common/include`, `linux/include`, `uefi/in
 
 Untrusted input: none of its own (the network's input is parsed by the libraries it composes, each fuzzed there; the Linux host reads only the kernel's netlink messages and the local `/etc/resolv.conf`).
 
-Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hello_web_footprint_metrics`, `hello_web_footprint_live_log`, `hello_minimal_footprint_no_ntp`.
+Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hello_web_footprint_metrics`, `hello_web_footprint_live_log`, `hello_minimal_footprint_no_ntp`, `hello_web_footprint_h3`, `hello_minimal_footprint_no_h3`.
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
@@ -69,6 +69,7 @@ options from the state.
 |---|---|---|---|
 | `web::https{.credentials = ...}`, `web::https{}` | `<vtr/web/https.hpp>` | the table on HTTPS too, on given credentials or a self-signed certificate made at start (below) | all |
 | `web::h2{}` (with `https`) | `<vtr/web/h2.hpp>` | HTTP/2 beside HTTP/1.1 on HTTPS, by ALPN (below) | all |
+| `web::h3{}` (with `https`; `.connections`, 4) | `<vtr/web/h3.hpp>` | HTTP/3 over QUIC on UDP at the HTTPS port, the same table, announced by `Alt-Svc` on TCP (below) | all |
 | `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced, and again after a conflict's rename; with `https` the leaf must cover vtr.local; with `ipv6` AAAA records too, on both groups | all |
 | `web::ipv6{}` | `<vtr/web/ipv6.hpp>` | dual stack (decision 0108 item 29, below): SLAAC, stateless DHCPv6 for DNS servers, one dual-stack listener per port, NTP and its lookups over either family; on Linux the listeners, NTP and fetches over either family, resolv.conf's servers of both (the OS owns the addresses; decision 0108 item 33) | all |
 | `web::link_local{}` (`.after`, 10 s) | `<vtr/web/link_local.hpp>` | an IPv4 link-local address (RFC 3927, decision 0112, below) when no lease has come for `.after`, dropped when one arrives; DHCP keeps trying with the BROADCAST flag set; on Linux nothing (the OS owns the addresses) | all (UEFI: `vtr_app(... LINK_LOCAL)`) |
@@ -288,8 +289,25 @@ other handler's body is one buffer, at most `max_request_buffers` at once. Its l
 (streams, windows, `max_body`), not a pool of its own, bound what it holds. A dry pool is
 answered at once (decision 0124): the connection closes (`h2.no_buffer`) or the stream is
 refused. The most one connection held is `h2.buffers_peak`. Its connection storage
-(`h2_streams` streams) comes from the default pool with the connection's frame. Neither
-host announces another version in `Alt-Svc` yet: that waits for HTTP/3.
+(`h2_streams` streams) comes from the default pool with the connection's frame.
+
+With `web::h3{}` (decision 0125 item 8; `https_h3.hpp`, `h3_service`, `h3_side`) the HTTPS
+part also binds UDP at its port (dual-stack with `web::ipv6`) and serves the same handler
+there with `http3::server` over `quic::driver`, ALPN `h3`, on the same credentials (a
+self-signed leaf's reissue included), under one `when_all` with the TCP server. Its
+`.connections` slots (`h3_storage` each, `h3_service::slot_bytes`) are one block taken
+from the request arenas' memory while it serves: a refused block leaves HTTP/3 unserved
+and unannounced and counts `slot_refusals`. Its datagrams come from a `paged_buffer_pool`
+of its own (listed for `/metrics` as `h3 datagrams`), its responses from the host's
+response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108 item 17;
+`alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s `always_fields`):
+TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port every TLS
+alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself
+nothing. A host without `web::h3` announces nothing, so a client is never sent to a
+version it does not serve. Each host specializes `h3_side_of` in its `host_h3.hpp`: the
+simulated host's binds the stack's UDP and seeds from the environment, Linux's binds an
+io_uring socket (`--https-port`) and prints `serving on h3://...`, UEFI's is a static over
+the image's entropy that panics when the port cannot be bound.
 
 ### The event log
 
@@ -384,11 +402,18 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/hosted_symbols.hpp`: `hosted_symbols`, a trace's names and
   classes by the program's appended name table, else by dladdr and the demangler (Linux
   and simulated hosts).
-- `common/include/vtr/web/https.hpp`, `h2.hpp`, `mdns.hpp`, `test_services.hpp`,
+- `common/include/vtr/web/https.hpp`, `h2.hpp`, `h3.hpp`, `mdns.hpp`, `test_services.hpp`,
   `ntp.hpp`, `ipv6.hpp`, `link_local.hpp`: what an application includes to ask for an
   option (the host's `run` and its part for the option).
 - `common/include/vtr/web_host/https_h2.hpp`: `web::h2`, `h1_h2` (the HTTP/2 side of
   `https_server`), `h2_alpn`, `h2_streams`.
+- `common/include/vtr/web_host/https_h3.hpp`: `web::h3`, `h3_service` (the QUIC endpoint's
+  slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
+  TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
+- `common/include/vtr/web_host/alt_svc.hpp`: `alt_svc` (the prepared Alt-Svc sets),
+  `announced_handler` (a handler with them as its `always_fields`).
+- `linux/include/vtr/web_host/host_h3.hpp`, `sim/.../host_h3.hpp`,
+  `uefi/.../host_h3.hpp`: each host's HTTP/3 side (`h3_side_of`) and `web::h3`'s part.
 - `common/include/vtr/web_host/self_signed.hpp`: `self_signed` (the key, the two
   certificate buffers, `issue`, the fingerprint and pin), `write_pin`,
   `write_fingerprint`; `detail/self_signed.hpp` holds the bodies and `web::tls_identity`'s.
@@ -585,12 +610,19 @@ the image's life.
   IPv6 default route alone (an IPv6-only host names it with `--interface`); the
   self-signed leaf naming the interface's addresses (it names the loopback ones and
   `<label>.local`).
-- With `web::ipv6`: the fetcher's resolver (A records over IPv4 alone), HTTP/3, DHCPv6
+- With `web::ipv6`: the fetcher's resolver (A records over IPv4 alone), DHCPv6
   address leases (the client takes only DNS servers in the hosts' sets), and a stable
   secret kept across boots.
-- HTTP/3, `Alt-Svc` announcements (a handler's `always_fields()` in `http` and `http2`
-  carries them once a host has another version to announce), TLS session tickets, and on Linux a route
-  table's credentials from files (the application gives them, or none: self-signed).
+- With `web::h3`: one TLS server instance for both transports (QUIC's `tls_server_session`
+  instantiates `tls::server` over its own provider, a second copy of the handshake code).
+  Without it: `Alt-Svc` from a host with `web::h2` alone (it announces nothing). HTTP/3's
+  connections and slots in the boot report's worst case, its requests counted apart from
+  HTTP/2's in `/metrics` (`request_counter` counts every version from 2 in the `http2`
+  row), and its counters there (`h3_service::stats()` is reachable through the HTTPS
+  part). QUIC's driver waits on an empty datagram pool (1 ms doubling to 1 s) rather than
+  answering at once (decision 0124; the pool is paged, so it is empty only out of memory).
+- TLS session tickets, and on Linux a route table's credentials from files (the
+  application gives them, or none: self-signed).
 - A self-signed certificate naming more than one mDNS label (the one answered for now, not
   the configured one it replaced), or more than `self_signed::max_addresses` addresses
   (with `web::ipv6`, the IPv4 one first, then the usable IPv6 ones).
@@ -658,7 +690,12 @@ the image's life.
   `hello_web_footprint_https` requires the server side, HTTP/2 and `/cert` in `hello_web`,
   `hello_minimal_footprint_no_tls`, `_no_x509_writer` and `_no_h2` forbid them in a
   program without the options; the web-app's TLS tests run the host's server with
-  credentials.
+  credentials. HTTP/3: `hello_web_h3_twin` (pages, Alt-Svc on both TCP ports, the awaited
+  and streaming kinds, link loss, a connection state the heap refuses closed at once),
+  `hello_web_linux` and `hello_web_qemu` (aioquic over HTTP/3 pinning the key, the
+  dashboard and `/metrics` included, both Alt-Svc values, a client following Alt-Svc from
+  HTTP/2); `hello_web_footprint_h3` requires it, `hello_minimal_footprint_no_h3` and
+  `hello_web_footprint_given_credentials` forbid it.
 - Options: `hello_web_twin`'s `sim/twin_mdns.cpp` (vtr.local by query, DNS-SD's
   `_http._tcp` and `_https._tcp`, another name unanswered, a lossy link) and
   `hello_web_qemu` (the ready line, resolved and browsed through the namespace);
