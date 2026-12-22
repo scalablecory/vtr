@@ -193,7 +193,8 @@ public:
   using stream_type = tcp_stream;
   using endpoint_type = io::ipv4_endpoint;
   // accept's values are io::is_accept_outcome's (closed for a listener closed before or
-  // during it; connection_aborted); anything else (EMFILE, ENFILE...) throws io_failure.
+  // during it; connection_aborted; no_descriptors for EMFILE and ENFILE; no_buffer_space
+  // for ENOMEM, ENOBUFS and a slot refused); anything else throws io_failure.
   using accept_ops = detail::raising<uring::accept_ops, &io::is_accept_outcome>;
   // Binds and listens (SO_REUSEADDR). Port 0 picks an ephemeral port. Accepted streams
   // inherit the options (Linux copies TCP_NODELAY from the listener).

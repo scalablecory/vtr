@@ -1636,13 +1636,4 @@ TEST_CASE("http: a closed listener ends serve()") {
   CHECK_EQ(l.accepts, 1u);             // no retry after closed
   CHECK_EQ(f.stats.accept_errors, 0u); // and not counted as an error
 }
-
-TEST_CASE("http: failed accepts are classified: stop, retry at once, or back off") {
-  using io::accept_action;
-  CHECK(io::after_failed_accept(io::error::canceled) == accept_action::stop);
-  CHECK(io::after_failed_accept(io::error::closed) == accept_action::stop);
-  CHECK(io::after_failed_accept(io::error::connection_aborted) == accept_action::retry_now);
-  CHECK(io::after_failed_accept(io::error::connection_reset) == accept_action::retry_now);
-  CHECK(io::after_failed_accept(io::error::no_buffer_space) == accept_action::back_off);
-  CHECK(io::after_failed_accept(io::error::io_failure) == accept_action::back_off);
-}
+// The classification of failed accepts is io::accept_gate's (async_io_accept_gate_test).

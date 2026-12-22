@@ -814,6 +814,7 @@ vtr::task<void> serve_counted(Stream stream, Timers& timers, buffer_pool& conn_p
     co_await c.run(stop);
   }
   --stats.active;
+  stats.accept_gate.connection_ended();
 }
 
 template <class Storage, io::byte_stream Stream, io::timer_service Timers, class Handler>
@@ -853,6 +854,7 @@ vtr::task<void> serve_accepted(std::allocator_arg_t, Frames&, Stream&& in, Timer
     stream.close();
   }
   --stats.active;
+  stats.accept_gate.connection_ended();
 }
 
 template <class Storage, io::stream_listener Listener, io::timer_service Timers, class Handler,
@@ -866,12 +868,9 @@ vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buff
   while (!stop.requested()) {
     auto accepted = co_await listener.accept(stop);
     if (!accepted) {
-      const auto action = io::after_failed_accept(accepted.error());
-      if (action == io::accept_action::stop)
+      if (!co_await stats.accept_gate.after(accepted.error(), timers, cfg.accept_backoff,
+                                            stats.active, stats.accept_errors, stop))
         co_return;
-      ++stats.accept_errors;
-      if (action == io::accept_action::back_off)
-        co_await io::pause_until(timers, timers.now() + cfg.accept_backoff, stop);
       continue;
     }
     if (stats.active >= max_connections) {

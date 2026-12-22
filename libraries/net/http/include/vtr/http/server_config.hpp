@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
+#include <vtr/io/accept_gate.hpp>
 #include <vtr/io/timer.hpp>
 
 namespace vtr::http {
@@ -21,8 +22,10 @@ struct server_config {
   time::duration linger = time::seconds(1);         // draining input before close
   std::uint32_t max_requests_per_connection = 1000;
   std::string_view server_name = "vtr";
-  // After an accept that failed for want of a resource (descriptors, slots, buffers), the
-  // accept loop waits this long before trying again: a failure is not a reason to spin.
+  // After an accept that failed for want of memory (or of descriptors with no connection of
+  // the server's to end), the accept loop waits this long before trying again: a failure
+  // is not a reason to spin (io::accept_gate). With connections open, no descriptor free
+  // waits for one of them to end instead.
   time::duration accept_backoff = time::milliseconds(100);
   // A connection over max_connections gets a 503 before it is closed. The write is done
   // by the accept loop itself, so it is bounded by this (it normally completes at once:
@@ -69,6 +72,8 @@ struct server_stats {
   std::uint64_t frame_refusals = 0;
   std::uint64_t active = 0;    // connections being served now
   std::uint64_t rejecting = 0; // rejected connections closing gracefully now
+  // The accept loop's failure path: each connection's end wakes a loop out of descriptors.
+  io::accept_gate accept_gate;
 };
 
 } // namespace vtr::http

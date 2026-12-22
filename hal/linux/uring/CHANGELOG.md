@@ -18,6 +18,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the kernel's ring; readers may hold up to `max_ids` besides, and a receive ends
   `no_buffer_space` only when the pool gives none. `buffer_ring::ids()` is new. Its
   directory of id blocks doubles as ids are used instead of being sized from `entries`.
+- Changed (decision 0124): `from_errno` maps EMFILE and ENFILE to `no_descriptors`, which
+  a listener's accept returns as a value (`io::is_accept_outcome`) instead of throwing
+  `io_failure`.
 - Fix: the persistent-submission-error case's expected panic goes to a pipe its parent
   checks, so a run of the whole binary no longer prints `io_uring_enter failed: errno 9`.
 - Changed (decision 0124): a `tcp_exchange_stream` read whose receive finds the buffer

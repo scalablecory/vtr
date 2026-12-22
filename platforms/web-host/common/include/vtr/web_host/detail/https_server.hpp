@@ -46,12 +46,9 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_plain(
   while (!stop.requested()) {
     auto accepted = co_await listener.accept(stop);
     if (!accepted) {
-      const auto action = io::after_failed_accept(accepted.error());
-      if (action == io::accept_action::stop)
+      if (!co_await st.accept_gate.after(accepted.error(), t, cfg.accept_backoff, st.active,
+                                         st.accept_errors, stop))
         co_return;
-      ++st.accept_errors;
-      if (action == io::accept_action::back_off)
-        co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop);
       continue;
     }
     // Admitted but here past the spawn: its frame was refused (as http::serve's).
@@ -155,6 +152,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_plain(
   }
   --st.active;
   b.release(connection_budget::plain);
+  st.accept_gate.connection_ended();
 }
 
 template <io::stream_listener Listener, class Frames, class Reports, class Versions>
@@ -165,12 +163,9 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_tls(
   while (!stop.requested()) {
     auto accepted = co_await listener.accept(stop);
     if (!accepted) {
-      const auto action = io::after_failed_accept(accepted.error());
-      if (action == io::accept_action::stop)
+      if (!co_await st.accept_gate.after(accepted.error(), t, cfg.accept_backoff, st.active,
+                                         st.accept_errors, stop))
         co_return;
-      ++st.accept_errors;
-      if (action == io::accept_action::back_off)
-        co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop);
       continue;
     }
     if (!budget_.admit(connection_budget::secure)) {
@@ -297,6 +292,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_tls(
   self.give_slot(&sl);
   --st.active;
   self.budget_.release(connection_budget::secure);
+  st.accept_gate.connection_ended();
 }
 
 } // namespace vtr::web_host

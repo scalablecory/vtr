@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0124): `serve()`'s accept loop takes its failure path from
+  `io::accept_gate` (`server_stats::accept_gate`), as http's: no descriptor free waits for
+  a connection's end, memory keeps the counted `accept_backoff`.
 - Changed: a refused coroutine frame fails one connection, not the process (decision
   0124): `serve()` closes a connection whose task's frame, or a later frame it needs, is
   refused, counted in `server_stats::frame_refusals`. Added a `serve()` overload taking

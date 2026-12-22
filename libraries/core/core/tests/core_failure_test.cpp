@@ -168,9 +168,10 @@ TEST_CASE("failure: is() tells two libraries' codes of the same value apart by d
 
 TEST_CASE("failure: every code has a name, and a value outside the enum is unknown") {
   for (int c = static_cast<int>(vtr::errc::canceled);
-       c <= static_cast<int>(vtr::errc::out_of_range); ++c)
+       c <= static_cast<int>(vtr::errc::no_descriptors); ++c)
     CHECK(std::strcmp(vtr::errc_name(static_cast<vtr::errc>(c)), "unknown") != 0);
   CHECK(std::strcmp(vtr::errc_name(static_cast<vtr::errc>(0)), "unknown") == 0);
   CHECK(vtr::to_string(vtr::errc::no_space) == "no space");
   CHECK(vtr::to_string(vtr::errc::io_failure) == "I/O failure");
+  CHECK(vtr::to_string(vtr::errc::no_descriptors) == "no descriptors");
 }

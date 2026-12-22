@@ -17,7 +17,10 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 using namespace vtr;
@@ -313,4 +316,51 @@ TEST_CASE("uring: a ring destroyed while a closed stream's operations are in fli
   } // the destructor waits for the terminal completions
   CHECK(p.write_ended);
   CHECK(!open_fd(p.old));
+}
+
+namespace {
+// The accept's code, or io_failure when it threw (no_descriptors must not throw).
+task<void> accept_code(uring::tcp_listener& listener, io::error* out) {
+  try {
+    auto s = co_await listener.accept();
+    *out = s ? io::error{} : s.error();
+  } catch (const vtr::failure&) {
+    *out = io::error::io_failure;
+  }
+}
+} // namespace
+
+TEST_CASE("uring: an accept with no descriptor free is no_descriptors, a value") {
+  // EMFILE: in a child, since it lowers RLIMIT_NOFILE to the next descriptor number.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(5);
+    uring::ring r;
+    if (!r.init())
+      vtr::testing::exit_child(2);
+    auto listener = uring::tcp_listener::listen(r, {loopback, 0});
+    const int client = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    const io::ipv4_endpoint ep = listener.local_endpoint();
+    ::sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(ep.port());
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (client < 0 || ::connect(client, reinterpret_cast<const ::sockaddr*>(&a), sizeof a) < 0)
+      vtr::testing::exit_child(3);
+    const int next = ::dup(0);
+    ::close(next);
+    ::rlimit limit{};
+    ::getrlimit(RLIMIT_NOFILE, &limit);
+    limit.rlim_cur = static_cast<::rlim_t>(next); // no number free for the accept
+    if (::setrlimit(RLIMIT_NOFILE, &limit) < 0)
+      vtr::testing::exit_child(4);
+    io::error code = io::error::canceled;
+    const bool ended = drive(r, accept_code(listener, &code));
+    vtr::testing::exit_child(ended && code == io::error::no_descriptors ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFEXITED(status));
+  CHECK_EQ(WIFEXITED(status) ? WEXITSTATUS(status) : -1, 0);
 }

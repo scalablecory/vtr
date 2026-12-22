@@ -376,3 +376,7 @@ endif()
 # and on io_uring sockets: a 500 before the head, a TCP reset after it.
 vtr_test(NAME http_failure_integration_test SOURCES tests/integration/http_failure_test.cpp
   DEPS http netstack executor simulation uring)
+# http's accept loop on io_uring sockets with no descriptor free (EMFILE): it waits for a
+# connection's end (io::accept_gate), then serves the one waiting in the backlog.
+vtr_test(NAME http_accept_integration_test SOURCES tests/integration/http_accept_test.cpp
+  DEPS http executor uring)

@@ -63,6 +63,9 @@ io::error from_errno(int e) noexcept {
   case ENOMEM:
   case EAGAIN:
     return io::error::no_buffer_space;
+  case EMFILE:
+  case ENFILE:
+    return io::error::no_descriptors;
   case EMSGSIZE:
     return io::error::message_too_long;
   case EINVAL:

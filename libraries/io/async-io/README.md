@@ -23,8 +23,10 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `raise_failures`, a converted awaiter's last step.
 - `error.hpp`: `io::error` (an alias of core's `vtr::errc`), `outcome<T>` and its old name
   `result<T>`, the value codes (`is_outcome`, `is_datagram_outcome`,
-  `is_accept_outcome`), `raise_failure` (a code's kind), and what an accept loop does
-  after a failure.
+  `is_accept_outcome`), and `raise_failure` (a code's kind).
+- `accept_gate.hpp`: `accept_gate`, what every server's accept loop does after a failed
+  accept (`after_failed_accept`, `accept_action`): stop, retry at once, wait for one of
+  the server's connections to end (no descriptor free), or the counted back-off.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `packet.hpp`: the frame length a packet device sends (`frame_fits`, an 802.1Q or
   802.1ad tag 4 bytes more), a receive's values (`is_packet_outcome`), and
@@ -285,9 +287,13 @@ the table records is what the loop does next.
   growing table holds nothing until used, grows past a chunk with stable slots, gives a
   wholly free chunk back keeping one spare, matches no stale id from a given-back chunk,
   refuses at once when its source gives none, defers give-back during a walk, and returns
-  held leases at destruction. The mutation specs, each killed, are in
-  `tests/mutations.json` (the executor's `tests/mutations.json` holds the `pause_until`
-  one with `executor_test`).
+  held leases at destruction. `tests/async_io_accept_gate_test.cpp` (7 cases, in
+  `async_io_test`): the classification of failed accepts; a stop ending the loop
+  uncounted; a peer's abort retried at once; no descriptor free waiting, with no timer,
+  for a connection's end, which wakes every loop of the server; memory and descriptors
+  with none open pausing for the back-off; a stop during a wait. The mutation specs, each
+  killed, are in `tests/mutations.json` (the executor's `tests/mutations.json` holds the
+  `pause_until` one with `executor_test`).
 - The contract suites run against every implementation in the table above, in each
   implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and

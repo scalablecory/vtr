@@ -55,6 +55,9 @@ enum class errc : std::uint8_t {
   read_only,
   no_space,     // a bound the caller cannot wait out (a full volume or table)
   out_of_range, // an offset, index or count beyond what the object holds
+  // The process or system has no descriptor free (EMFILE, ENFILE): an accept keeps it as a
+  // value and waits for one of its own connections to end (async-io's accept_gate).
+  no_descriptors,
 };
 
 // The code's name, a static string ("unknown" for a value outside the enum).
@@ -112,6 +115,8 @@ constexpr const char* errc_name(errc code) noexcept {
     return "no space";
   case errc::out_of_range:
     return "out of range";
+  case errc::no_descriptors:
+    return "no descriptors";
   }
   return "unknown";
 }

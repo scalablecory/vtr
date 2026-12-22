@@ -83,34 +83,36 @@ library depends only on `core`, `coro`, `time`, `buffer`, `pools`, `charconv`, `
   stamp only the requests whose bytes they carried); with `Clock = void` it adds nothing
   (`static_assert`ed sizes). Fuzzed by `http_pipeline_fuzz`.
 - `vtr/http/server.hpp`: `http::connection` and `serve_connection` generic over any
-  `io::byte_stream` (the transport adapter concept: simulated streams, io_uring TCP, native
-  TCP) and any `io::timer_service`; `http::serve` is the accept loop over any
+  `io::byte_stream` (the transport adapter concept: simulated streams, io_uring TCP,
+  native TCP) and any `io::timer_service`; `http::serve` is the accept loop over any
   `io::stream_listener`, spawning through any `spawner` (an `exec::task_scope`, the
-  executor). A failed accept ends the loop (stop, closed listener), is retried at once (a
-  peer that aborted) or is waited out for `server_config::accept_backoff` (a resource
-  failure), counted in `accept_errors`; it never spins. Keep-alive, pipelining, HEAD, `Expect: 100-continue`, absolute head and body
-  deadlines (slow senders cannot extend them), idle timeout, graceful lingering close (the
-  input is drained into the connection's own buffer; a connection that finds the
-  connection-buffer pool empty gets 503 and is counted in `no_buffer`), and a
-  connection cap (a connection over it gets 503 with `Retry-After: 1`, written by the accept
-  loop under `server_config::reject_timeout`). A response whose fields overflow the head's
-  512 bytes is answered with 500 and counted in `oversized_heads`; 204 and 304 carry
-  no `Content-Type`. An overlong request target gets 414, an invalid Host 400, and an
-  absolute-form target's authority replaces Host. 204 and 304 responses go without
-  content or framing fields, 205 with `Content-Length: 0`. A handler's final status
-  outside 200 to 599 (a 1xx is interim, and no upgrade is implemented for 101) is answered
-  with 500, counted in `invalid_status`, and the connection closes. Pipelined responses are
-  batched (decision 0052): a buffered response whose next request is already complete in
-  the connection buffer (no body, or all of a Content-Length body) is held and copied in
-  front of the next response, so a run of pipelined requests gets one send
-  (`server_stats::batched`); any other send goes after what is held, and a next response
-  with no room behind it is sent after it in a send of its own. Nothing is held while the
-  server stops, and every end of the next request sends what is held: in front of its
-  response, or in front of its error answer (a head the arena's memory refuses gets its
-  503 in the connection buffer when the response pool is empty), or alone before the
-  close when that request has nothing of its own to send (a streamed response that
-  `abort()`s, or finds no response buffer, before its head). Requirement-level status:
-  `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
+  executor). A failed accept (`io::accept_gate`) ends the loop (stop, closed listener), is
+  retried at once (a peer that aborted), waits for one of the server's connections to end
+  (no descriptor free while some are open; no timer), or is waited out for
+  `server_config::accept_backoff` (memory, or no descriptor with none open), counted in
+  `accept_errors`; it never spins. Keep-alive, pipelining, HEAD, `Expect: 100-continue`,
+  absolute head and body deadlines (slow senders cannot extend them), idle timeout,
+  graceful lingering close (the input is drained into the connection's own buffer; a
+  connection that finds the connection-buffer pool empty gets 503 and is counted in
+  `no_buffer`), and a connection cap (a connection over it gets 503 with `Retry-After: 1`,
+  written by the accept loop under `server_config::reject_timeout`). A response whose
+  fields overflow the head's 512 bytes is answered with 500 and counted in
+  `oversized_heads`; 204 and 304 carry no `Content-Type`. An overlong request target gets
+  414, an invalid Host 400, and an absolute-form target's authority replaces Host. 204 and
+  304 responses go without content or framing fields, 205 with `Content-Length: 0`. A
+  handler's final status outside 200 to 599 (a 1xx is interim, and no upgrade is
+  implemented for 101) is answered with 500, counted in `invalid_status`, and the
+  connection closes. Pipelined responses are batched (decision 0052): a buffered response
+  whose next request is already complete in the connection buffer (no body, or all of a
+  Content-Length body) is held and copied in front of the next response, so a run of
+  pipelined requests gets one send (`server_stats::batched`); any other send goes after
+  what is held, and a next response with no room behind it is sent after it in a send of
+  its own. Nothing is held while the server stops, and every end of the next request sends
+  what is held: in front of its response, or in front of its error answer (a head the
+  arena's memory refuses gets its 503 in the connection buffer when the response pool is
+  empty), or alone before the close when that request has nothing of its own to send (a
+  streamed response that `abort()`s, or finds no response buffer, before its head).
+  Requirement-level status: `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
 Three handler kinds, chosen at compile time (only the chosen one is instantiated; the
 bootable web app's footprint gate forbids the streaming code), and a mixed one that picks

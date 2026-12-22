@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/core/panic.hpp>
+#include <vtr/io/accept_gate.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/web_host/limits_report.hpp>
@@ -260,14 +261,14 @@ namespace detail {
 
 vtr::task<void> report_memory(net::stack& st, exec::executor& ex, io::cancel_token stop) {
   net::legacy::tcp_listener listener = listen_or_panic(st, memory_report_port);
+  io::accept_gate gate; // each connection is closed at once: none is open at a failure
+  std::uint64_t accept_errors = 0;
   while (!stop.requested()) {
     auto accepted = co_await listener.accept(stop);
     if (!accepted) {
-      const auto action = io::after_failed_accept(accepted.error());
-      if (action == io::accept_action::stop)
+      if (!co_await gate.after(accepted.error(), ex, time::milliseconds(100), 0, accept_errors,
+                               stop))
         co_return;
-      if (action == io::accept_action::back_off)
-        co_await io::pause_until(ex, ex.now() + time::milliseconds(100), stop);
       continue;
     }
     accepted->close();

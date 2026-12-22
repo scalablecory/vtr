@@ -338,34 +338,35 @@ Separate library; nothing else depends on it except Linux composition roots.
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment;
 operations in flight growing the table past a chunk and one that cannot get memory failing
 at once; a persistent submission error panicking with its message),
-`uring_descriptor_test` (6 cases: a stream closed with operations in flight keeps its
+`uring_descriptor_test` (7 cases: a stream closed with operations in flight keeps its
 descriptor until their terminal completions, the next socket never shut down by a stale
 linked shutdown; several receives on one socket each ended by close; at once with none; at
-the ring's destruction), `uring_ipv6_test` (the stream, datagram, socket source and stream
-source contracts over ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen
-mapped, the port taken in both families, IPv4 still through them with
-`net.ipv6.bindv6only` set), `uring_tap_netns` (packet contract on a TAP in a namespace,
-the interface deleted under the device, packet and segmentation contracts on the
-segmenting TAP), `uring_echo_examples`, `uring_block_test` (the block contract on a file,
-buffered and with `O_DIRECT` at 4096 bytes, a skip where the file system refuses it;
-writes at the right offset; a file shrunk under it giving a short read, and `RLIMIT_FSIZE`
-half-way through a write giving a short write, both thrown `io_failure` with the lease
-back; refusals, each with its kind: a file under one block, block sizes that are not a
-power of two or under 512, a transfer limit of 0, a character device, a missing file, the
-partial last block, writes when read-only), `uring_exchange_test` (27 cases: decision
-0054's stream contract and its panics over loopback through `tcp_exchange_stream`; an idle
-read holding no buffer; readers holding more buffers than the kernel's ring has slots; a
-read ending `no_buffer_space` at once while the buffer ring is empty and the pool dry, the
-next served once memory comes back; close ending a receive in the kernel, its descriptor
-kept until then; the buffer ring's growth from its pool, what it gives back, a receive
-with no spare taking one, a read ending `no_buffer_space` on a dry pool, ids past one
-block; its refusals and its panic when destroyed with a lease out; bounded SEND length and
-scripted zero, negative and canceled completions on real ring/socket state). Mutations:
-`tests/mutations.json`, each killed but those whose `why` says why they survive (a cancel
-the kernel cuts short only under load; set_ttl's closed check, equivalent because the
-closed handle's EBADF maps to `closed`; a buffer returned between an empty ring and its
-ENOBUFS completion; a slot leaving its descriptor's list after its handler; the buffer
-ring's full-ring and 16-bit id guards, which no case reaches).
+the ring's destruction; an accept with no descriptor free returning `no_descriptors`),
+`uring_ipv6_test` (the stream, datagram, socket source and stream source contracts over
+::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the port taken in
+both families, IPv4 still through them with `net.ipv6.bindv6only` set), `uring_tap_netns`
+(packet contract on a TAP in a namespace, the interface deleted under the device, packet
+and segmentation contracts on the segmenting TAP), `uring_echo_examples`,
+`uring_block_test` (the block contract on a file, buffered and with `O_DIRECT` at 4096
+bytes, a skip where the file system refuses it; writes at the right offset; a file shrunk
+under it giving a short read, and `RLIMIT_FSIZE` half-way through a write giving a short
+write, both thrown `io_failure` with the lease back; refusals, each with its kind: a file
+under one block, block sizes that are not a power of two or under 512, a transfer limit of
+0, a character device, a missing file, the partial last block, writes when read-only),
+`uring_exchange_test` (27 cases: decision 0054's stream contract and its panics over
+loopback through `tcp_exchange_stream`; an idle read holding no buffer; readers holding
+more buffers than the kernel's ring has slots; a read ending `no_buffer_space` at once
+while the buffer ring is empty and the pool dry, the next served once memory comes back;
+close ending a receive in the kernel, its descriptor kept until then; the buffer ring's
+growth from its pool, what it gives back, a receive with no spare taking one, a read
+ending `no_buffer_space` on a dry pool, ids past one block; its refusals and its panic
+when destroyed with a lease out; bounded SEND length and scripted zero, negative and
+canceled completions on real ring/socket state). Mutations: `tests/mutations.json`, each
+killed but those whose `why` says why they survive (a cancel the kernel cuts short only
+under load; set_ttl's closed check, equivalent because the closed handle's EBADF maps to
+`closed`; a buffer returned between an empty ring and its ENOBUFS completion; a slot
+leaving its descriptor's list after its handler; the buffer ring's full-ring and 16-bit id
+guards, which no case reaches).
 
 ## Benchmarks
 

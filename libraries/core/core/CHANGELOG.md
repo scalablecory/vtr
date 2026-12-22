@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added (decision 0124): `errc::no_descriptors` ("no descriptors"), the process or system
+  out of descriptors (EMFILE, ENFILE): a value of an accept, which waits for one of the
+  server's connections to end.
+
 - `vtr::raise` is the throw and nothing else: the weak `vtr_failure_raised` observer it
   briefly called is gone (throw-trace captures in the runtime's `__cxa_throw` instead,
   decision 0105). `core_raise_footprint` holds each instantiation to a copy of its throw.

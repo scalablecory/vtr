@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0124): `serve()`'s accept loop takes its failure path from
+  `io::accept_gate` (`server_stats::accept_gate`): with no descriptor free
+  (`no_descriptors`) and connections open it waits for one to end, with no timer; memory
+  and descriptors with none open keep the counted `accept_backoff`. Each connection's end
+  wakes it (`tests/integration/http_accept_test.cpp`).
 - Changed: a refused coroutine frame fails one connection, not the process (decision 0124):
   `serve()` answers a connection whose task's frame is refused with the busy 503 and
   closes it, closes one a later refusal ends, and counts both in
