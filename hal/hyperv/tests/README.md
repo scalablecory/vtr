@@ -46,6 +46,9 @@ OpenVMM:
   packed; tags; a link that loses, repeats, reorders and damages; every slot, ring and
   lease run out; keepalives, link changes and HALT; and a host that lies about each
   offset, length, count, id and channel, or changes a message after sending it.
+- `hyperv_netvsc_keepalive_test`: the driver's own keepalives: what puts one off and what
+  does not; the answer in time, late, to another question, a failure or missing; no room
+  for it in the ring; and the timer gone after a stop, an end or a destroyed device.
 
 StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
 every packet, reads and writes the guest's memory when it carries a command out, and
@@ -72,7 +75,7 @@ Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference pag
 any moment), `hyperv_netvsc_fuzz` and `hyperv_storvsc_fuzz` (the message parsers, and the
 driver on a port that says anything at any time; StorVSC's also swaps disks, and checks
 that no flush answers for writes to another). On 2026-12-22, two minutes each and two and
-a half for the last: 16.5 million, 34.2 million, 199 thousand and 682 thousand runs, no
+a half for the last: 16.5 million, 34.2 million, 179 thousand and 682 thousand runs, no
 finding.
 
 Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):

@@ -65,10 +65,11 @@ public:
 
   // --- faults --------------------------------------------------------------------------
   std::set<std::uint32_t> mute_nvsp, mute_rndis;       // by the type of the guest's message
-  std::map<std::uint32_t, std::uint32_t> rndis_status; // by object, or 2 for INITIALIZE
+  std::map<std::uint32_t, std::uint32_t> rndis_status; // by object; 2: INITIALIZE, 8: KEEPALIVE
   std::function<void(words&)> edit;                    // every NVSP answer and RNDIS reply
   std::uint32_t send_status = 1;                       // of the completions of what the guest sends
   bool hold_sends = false;                             // completes none until release_sends
+  bool keep_control = false; // answers control messages, but never completes their packets
   bool ignore_filter = false;
   unsigned lose_every = 0, repeat_every = 0, damage_every = 0, swap_every = 0; // frames, 0: none
 
@@ -80,7 +81,8 @@ public:
   std::vector<std::byte> offloads;
   std::uint32_t version = 0, mtu = 1514, capabilities = 0, filter = 0;
   std::array<std::uint32_t, 2> ndis{};
-  std::vector<std::uint32_t> keepalives_answered;
+  std::vector<std::uint32_t> keepalives_answered; // the host's own, by the guest
+  std::vector<std::uint32_t> keepalives_heard;    // the guest's, answered or not: their ids
   bool initialized = false;
   int no_section = 0; // frames that came while the guest had every section
   [[nodiscard]] std::size_t sections_lent() const { return lent_count_; }
@@ -395,6 +397,8 @@ private:
     std::memcpy(message.data(), bytes.data(), message.size() * 4);
     bytes = gather(sending.memory);
     heard.back() = 1000 + message[0];
+    if (message[0] == 8)
+      keepalives_heard.push_back(message[2]);
     if (message[1] != bytes.size())
       violation("an RNDIS message of the wrong length");
     if ((carrier[1] == 0) != (message[0] == 1))
@@ -414,7 +418,8 @@ private:
         return;
       }
     }
-    say(11, 0, packet.transaction, {}, {108, status});
+    if (message[0] == 1 || !keep_control)
+      say(11, 0, packet.transaction, {}, {108, status});
     if (message[0] != 1 && status == 1 && !mute_rndis.contains(message[0]))
       control(message, bytes);
   }
@@ -494,6 +499,10 @@ private:
         offloads.assign(value.begin(), value.end());
       return reply({0x80000005, 16, id, status_for(object)});
     }
+    case 8:
+      if (!initialized || bytes.size() != 12)
+        violation("a KEEPALIVE out of place");
+      return reply({0x80000008, 16, id, status_for(8)});
     case 0x80000008:
       keepalives_answered.push_back(id);
       return;

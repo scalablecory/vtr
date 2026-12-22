@@ -28,6 +28,8 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_netvsc_message_test SOURCES tests/hyperv_netvsc_message_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_netvsc_test SOURCES tests/hyperv_netvsc_test.cpp DEPS hyperv pools)
   vtr_test(NAME hyperv_netvsc_data_test SOURCES tests/hyperv_netvsc_data_test.cpp DEPS hyperv pools)
+  vtr_test(NAME hyperv_netvsc_keepalive_test SOURCES tests/hyperv_netvsc_keepalive_test.cpp
+           DEPS hyperv pools)
   # The storage driver on the simulated storage controller (tests/storvsp_model.hpp).
   vtr_test(NAME hyperv_storvsc_message_test SOURCES tests/hyperv_storvsc_message_test.cpp
            DEPS hyperv)

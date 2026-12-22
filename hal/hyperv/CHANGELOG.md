@@ -14,9 +14,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   channel's memory comes back after a margin, not on proof" and "A completion's
   transaction id is the host's word".
 - NetVSC (decision 0202): the network adapter on VMBus as an `io::packet_device`, over
-  NVSP 6.1 down to 4.0 and RNDIS, with 802.1Q tags and an MTU of up to 9000. New hazards:
-  "A `netvsc` destroyed without `stop()` loses memory" and "Frames nobody receives hold
-  the host's buffers".
+  NVSP 6.1 down to 4.0 and RNDIS, with 802.1Q tags, an MTU of up to 9000, and a keepalive
+  that ends the device when the host no longer answers. New hazards: "A `netvsc` destroyed
+  without `stop()` loses memory" and "Frames nobody receives hold the host's buffers".
 - StorVSC (decision 0203): the synthetic SCSI controller on VMBus, and each disk behind it
   as an `io::block_device`, over protocol versions 6.0 and 5.1. New hazards: "A write that
   failed may have been carried out", "A flush that failed is not made good by the next",

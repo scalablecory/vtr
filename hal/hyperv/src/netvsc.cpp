@@ -34,11 +34,18 @@ netvsc::netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupt
                netvsc_slots slots) noexcept
     : ex_(&executor), bus_(&bus), interrupts_(&interrupts), slots_(slots), channel_(executor) {
   VTR_ASSERT(!slots.sends.empty() && !slots.received.empty() && slots.transfers.size() >= 2);
+  tick_.owner = this;
+  tick_.on_fire = [](exec::timer* timer) noexcept {
+    netvsc* const device = static_cast<tick_timer*>(timer)->owner;
+    device->ticked_ = true; // for the next poll, which reads what has come first
+    device->arm_tick();
+  };
   reset();
 }
 
 netvsc::~netvsc() {
   VTR_ASSERT(waiter_ == nullptr && waits_.empty());
+  unwatch_host();
   if (stage_ == stage::idle)
     return;
   if (receive_gpadl_)
@@ -116,6 +123,7 @@ task<bool> netvsc::start(channel_offer offer, netvsc_memory memory, netvsc_confi
     next = finish(next);
   }
   stage_ = stage::running;
+  watch_host();
   co_return true;
 }
 
@@ -250,6 +258,9 @@ task<netvsc_memory> netvsc::stop() {
   if (stage_ == stage::idle || stage_ == stage::lost)
     co_return netvsc_memory{};
   stage_ = stage::stopping;
+  unwatch_host();
+  if (failed_ && failed_->farewell)
+    failed_.reset(); // the stage alone refuses calls from here on
   drop_received();
   for (goodbye next = goodbye::drain; next != goodbye::done && !failed_ && !channel_.ended();
        next = static_cast<goodbye>(std::to_underlying(next) + 1)) {

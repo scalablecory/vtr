@@ -1,7 +1,7 @@
 # 0202: NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed
 
-- Status: proposed (its deviations from [MS-RNDIS], a, b and d below, are accepted: the
-  decisions of the PC's lead, delegated by the owner on 2026-12-22)
+- Status: proposed (its deviations from [MS-RNDIS] are accepted by the PC's lead, whom the
+  owner told to decide; "what is followed", below, says how)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `hal/hyperv/`
@@ -125,8 +125,9 @@ These input rules are relaxed:
 - the channel that NVSP names for a frame may be any number but 1, the control channel's:
   Hyper-V's firmware sends its frames on 2. The document knows no numbers for channels.
 
-**Three deviations are accepted,** a, b and d. These are the PC's lead's decisions,
-delegated by the owner on 2026-12-22, not the owner's own choice of each.
+**Three deviations are accepted,** a, b and d: the owner, asked on 2026-12-22 to accept
+them, told the PC's lead to decide; accepted by the lead. That covers these three and sets
+no precedent: the standing delegation in `plan/rules.md` leaves protocol deviations out.
 
 - **a. A QUERY without input has InformationBufferOffset 20, not 0** (2.2.4). Its peers:
   Linux, FreeBSD and Hyper-V's firmware send 20, and FreeBSD notes that Hyper-V refuses 0.
@@ -140,7 +141,30 @@ delegated by the owner on 2026-12-22, not the owner's own choice of each.
   would end the link. Its peers: Linux and FreeBSD drop a bad message and go on.
   Microsoft's own firmware (mu_msvm) does not: it treats one as fatal.
 
-**The KeepAliveTimer (3.1.2) is no deviation:** by the same decisions it is to be built.
+**b is extended to the keepalive.** This is wider than what the owner was asked, and was
+decided by the PC's lead on 2026-12-22. The text: "KeepAliveTimer Expiry: The host MUST
+issue a REMOTE_NDIS_RESET_MSG message to the device when this timer expires" (3.1.6), and
+after an answer that is not a success, "the host sends a REMOTE_NDIS_RESET_MSG message"
+(3.1.5.4). Instead the device ends: calls throw `host_timeout` or
+`netvsc_error::refused`, and `stop()` says HALT and closes the channel. The reason is b's:
+closing the channel is the reset, and no peer sends RESET.
+
+**The KeepAliveTimer itself (3.1.2) is followed,** though none of those guests has one:
+
+- After `keepalive_idle` without a message from the host, the driver sends a KEEPALIVE.
+  The document leaves the time to the bus and has 5 s for USB; 5 s is the default. A frame
+  or control message counts, the completion of a packet does not: it is VMBus's, not
+  RNDIS's, and the document speaks of "control or data traffic from the device".
+- The host then has as long again to say something. The document gives no separate time
+  for the answer.
+- While an answer is missing, other traffic keeps the device going, as it resets the
+  timer. A second KEEPALIVE is not sent, since only one request may be outstanding
+  (3.1.4). So a host that never answers one, but sends frames, is given up at the next
+  silence.
+- The time is counted in quarters by one timer, so a received message costs one store and
+  no timer is armed for it. A silence is therefore noticed up to a quarter late.
+- The timer runs from the end of `start`, not from INITIALIZE's answer: until then a
+  request is always outstanding, and each has a bound of its own.
 
 ## Consequences
 
@@ -167,6 +191,6 @@ delegated by the owner on 2026-12-22, not the owner's own choice of each.
 - The packet-device contract suite passes on three kinds of simulated host
   (`hyperv_netvsc_test`), which between them take each side of the table above.
 - `hyperv_netvsc_fuzz` runs the parsers, and the whole driver, against a port that says
-  anything at any time: every lease comes back once. Two minutes, 199,099 runs, no
+  anything at any time: every lease comes back once. Two minutes, 179,462 runs, no
   finding.
 - The sources read, with their revisions, are in decision 0200's list.

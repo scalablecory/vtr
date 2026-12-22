@@ -115,6 +115,7 @@ std::size_t write_rndis_query(std::span<std::byte> out, std::uint32_t request_id
                               rndis_object object) noexcept;
 std::size_t write_rndis_set(std::span<std::byte> out, std::uint32_t request_id, rndis_object object,
                             std::span<const std::byte> value) noexcept;
+std::size_t write_rndis_keepalive(std::span<std::byte> out, std::uint32_t request_id) noexcept;
 std::size_t write_rndis_keepalive_complete(std::span<std::byte> out,
                                            std::uint32_t request_id) noexcept;
 // The header of a frame of `frame_bytes`, which follow it. `tag` is an 802.1Q tag control

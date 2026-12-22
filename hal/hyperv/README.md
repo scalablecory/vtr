@@ -212,11 +212,11 @@ disks and lives on one core, the channel's.
 - `netvsc`: `start` and `stop` throw what `netvsc.hpp` says at each: a `netvsc_error` when
   the adapter's side of the host is at fault, an `error` from the bus and the channel.
   After either, `stop` is what is left to call. Once running, what ends the device (a
-  rescind, a corrupt ring, a HALT) is thrown by every `receive` and `try_transmit` until
-  `stop`, as `io_failure`. Values: a full ring or no free slot, a cancellation, and a
-  frame longer than the lease. Its conversion boundaries are where it calls the channel
-  from `poll` and `try_transmit`, which remember a throw for the next call, and the close
-  in `stop`, which goes on to the next piece of memory.
+  rescind, a corrupt ring, a HALT, a keepalive refused or not answered) is thrown by every
+  `receive` and `try_transmit` until `stop`, as `io_failure`. Values: a full ring or no
+  free slot, a cancellation, and a frame longer than the lease. Its conversion boundaries
+  are where it calls the channel from `poll` and `try_transmit`, which remember a throw
+  for the next call, and the close in `stop`, which goes on to the next piece of memory.
 - `storvsc` and `storvsc_disk`: `start`, `stop`, `find_disks` and `open` throw what
   `storvsc.hpp` says at each, a `storvsc_error` when the controller's side of the host is
   at fault. A disk's requests throw as every `io::block_device`'s do: `io_failure` with
@@ -250,9 +250,11 @@ NetVSC: an MTU of 1500 to 9000, lowered to what the host carries; a receive buff
 most 15 MiB, of which the host uses about 2 KiB for a frame of 1500 bytes; and, unless
 `netvsc_storage` says otherwise, 60 frames being sent, 128 received and not yet taken,
 from at most 64 packets. 64 packets to a poll and 64 messages to a range. Each answer has
-10 s (`reply_timeout`), and each step of `stop` 1 s (`drain_timeout`). `start` and `stop`
-are coroutines over those of `vmbus`; `receive` and `try_transmit` have no frame and
-allocate nothing.
+10 s (`reply_timeout`), and each step of `stop` 1 s (`drain_timeout`). A host that has
+said nothing for 5 s (`keepalive_idle`) is sent a keepalive, and given up after as long
+again; each may take a quarter more. One timer counts that, and wakes an idle core every
+1.25 s. `start` and `stop` are coroutines over those of `vmbus`; `receive` and
+`try_transmit` have no frame and allocate nothing.
 
 StorVSC: 64 requests in flight for all disks of a controller, fewer if the ring is short
 (`geometry().queue_depth`); 256 KiB to a request, or the host's limit; blocks of 512 bytes
@@ -339,7 +341,8 @@ What each test covers is in `tests/README.md`; in short:
   `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (53 cases),
   `hyperv_vmbus_channel_test` (20 cases).
 - NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (20 cases,
-  the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases).
+  the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases),
+  `hyperv_netvsc_keepalive_test` (23 cases).
 - StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30
   cases, the block contract suite among them), `hyperv_storvsc_data_test` (42 cases),
   `hyperv_storvsc_loss_test` (22 cases).

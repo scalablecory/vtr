@@ -147,7 +147,9 @@ vtr::task<void> receiving(machine& all, std::size_t room) {
   all.receiving = false;
 }
 
-vtr::task<void> pause(machine& all) { (void)co_await all.ex.sleep_for(vtr::time::microseconds(5)); }
+vtr::task<void> pause(machine& all, vtr::time::duration span = vtr::time::microseconds(5)) {
+  (void)co_await all.ex.sleep_for(span);
+}
 
 void send(machine& all, std::size_t bytes) {
   vtr::lease frame = all.pool.take(bytes);
@@ -159,8 +161,8 @@ void send(machine& all, std::size_t bytes) {
 }
 
 void one_step(machine& all, cursor& in) {
-  switch (in.byte() % 8) {
-  case 0: { // what is in the receive buffer
+  switch (in.byte() % 16) { // 10 to 15 do nothing
+  case 0: {                 // what is in the receive buffer
     const std::size_t at = in.half() % (8 * 4096);
     const std::uint32_t bytes = in.byte();
     for (std::size_t i = 0; i < bytes; ++i)
@@ -202,6 +204,18 @@ void one_step(machine& all, cursor& in) {
     else if (auto* const channel = all.port.channel(); channel != nullptr && channel->open)
       all.host.set_index(*channel, in.byte() % 2 != 0, in.byte() % 4, in.half());
     return;
+  case 8: { // the host answers keepalives, says no to them, or stops answering
+    const std::uint32_t how = in.byte() % 3;
+    all.port.mute_rndis.clear();
+    if (how == 2)
+      all.port.mute_rndis.insert(8);
+    all.port.rndis_status[8] = how;
+    return;
+  }
+  case 9: { // time without a word, up to 16 s: keepalives go out, and may find no answer
+    all.run(pause(all, vtr::time::milliseconds(in.byte() * 64)));
+    return;
+  }
   default:
     return;
   }

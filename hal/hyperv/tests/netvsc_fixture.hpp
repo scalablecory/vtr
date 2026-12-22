@@ -23,6 +23,7 @@ inline std::string said(hv::netvsc_error code) { return hv::describe(code); }
 struct netvsc_options {
   std::size_t ring_pages = 8, out_pages = 4, receive_pages = 16;
   std::uint16_t mtu = 1500;
+  vtr::time::duration keepalive_idle = vtr::time::seconds(5);
 };
 
 template <std::size_t Sends = 60, std::size_t Received = 128, std::size_t Transfers = 65>
@@ -69,7 +70,8 @@ struct netvsc_fixture : bus_fixture<> {
                      {.vp = 3,
                       .out_ring_bytes = how.out_pages * 4096,
                       .mtu = how.mtu,
-                      .reply_timeout = reply_timeout},
+                      .reply_timeout = reply_timeout,
+                      .keepalive_idle = how.keepalive_idle},
                      token, said));
     return said;
   }
@@ -92,9 +94,13 @@ struct netvsc_fixture : bus_fixture<> {
     }
   }
   // Receives one frame: its content in `got`, and "ok", the value's name or the failure.
+  // Canceled after 30 s: the keepalive's timer would keep a loop going that waits for nothing.
   std::string receive(frame_bytes& got, vtr::io::cancel_token token = {}) {
     std::string said;
-    run_all(receiving(*nic, pool->try_acquire(), token, got, said));
+    vtr::io::linked_cancel_source either(token);
+    const vtr::exec::executor::deadline limit(ex, either.source(),
+                                              ex.now() + vtr::time::seconds(30));
+    run_all(receiving(*nic, pool->try_acquire(), either.token(), got, said));
     return said;
   }
   static void fill(std::span<std::byte> out, std::uint8_t seed) {

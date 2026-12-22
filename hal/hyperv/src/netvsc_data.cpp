@@ -178,6 +178,60 @@ void netvsc::answer_keepalive() noexcept {
     keepalive_.transaction = transaction;
 }
 
+// --- the keepalive ([MS-RNDIS] 3.1.2, 3.1.6) ---------------------------------------------
+// A tick only counts, so that a message costs a store and no timer. A silence is noticed after
+// four whole ticks: keepalive_idle, and up to one tick more.
+
+void netvsc::watch_host() noexcept {
+  ticked_ = heard_ = false;
+  quiet_ = 0;
+  arm_tick();
+}
+void netvsc::unwatch_host() noexcept {
+  ex_->disarm(tick_);
+  ticked_ = false;
+  probe_ = probe::none;
+}
+void netvsc::arm_tick() noexcept {
+  ex_->arm(tick_, ex_->now() + time::nanoseconds(config_.keepalive_idle.ns / 4));
+}
+
+void netvsc::on_tick() noexcept {
+  ticked_ = false;
+  if (std::exchange(heard_, false)) {
+    quiet_ = 0;
+    if (!reply_type_) // one that was never sent, or never delivered, is not needed now
+      probe_ = probe::none;
+    return;
+  }
+  if (++quiet_ < 4)
+    return;
+  quiet_ = 0;
+  if (probe_ == probe::none)
+    probe_ = probe::due;
+  else // where [MS-RNDIS] has a RESET, stop() says HALT and closes (decision 0202)
+    end({.channel = error::host_timeout, .farewell = true});
+}
+
+void netvsc::send_keepalive() noexcept {
+  if (probe_ != probe::due || !settled())
+    return;
+  const std::span<std::byte> area = own_area(request_);
+  const std::size_t bytes = write_rndis_keepalive(area, ++request_id_);
+  const std::uint64_t transaction = next_transaction();
+  switch (send_rndis(transaction, area.first(bytes), {}, {}, true)) {
+  case sent::full:
+    return ask_for_room();
+  case sent::failed:
+    return;
+  case sent::yes:
+    request_ = {.transaction = transaction};
+    reply_type_ = rndis_type::keepalive_complete;
+    probe_ = probe::asked;
+    ++stats_.keepalives;
+  }
+}
+
 // Has the host interrupt when there is room for a packet of the device's own.
 void netvsc::ask_for_room() noexcept {
   constexpr std::size_t longest = 128;
@@ -188,13 +242,14 @@ void netvsc::ask_for_room() noexcept {
 void netvsc::ending::raise() const {
   if (channel)
     vtr::raise<io_failure>(*channel);
-  vtr::raise<io_failure>(netvsc_error::halted);
+  vtr::raise<io_failure>(said);
 }
 
 void netvsc::end(ending why) noexcept {
   if (!failed_)
     failed_ = why;
   link_up_ = false;
+  unwatch_host();
   waits_.wake();
 }
 void netvsc::fail(const failure& why) noexcept {
@@ -240,8 +295,11 @@ bool netvsc::serve() noexcept {
     ++packets;
     handle(*packet);
   }
+  if (ticked_ && packets < packets_per_poll) // else there may be more to read
+    on_tick();
   if (!failed_) {
     answer_keepalive();
+    send_keepalive();
     (void)complete_transfers();
   }
   waits_.wake();
@@ -349,6 +407,7 @@ bool netvsc::on_range(std::uint32_t offset, std::uint32_t bytes, std::uint32_t t
       on_control(offset, length);
       return true;
     }
+    heard_ = true;
     // One slot for a packet stays free, for the completions and control messages behind this.
     if ((stage_ != stage::running && stage_ != stage::starting) ||
         received_count_ == slots_.received.size() || transfers_used_ == slots_.transfers.size()) {
@@ -374,6 +433,7 @@ void netvsc::on_control(std::uint32_t offset, std::uint32_t bytes) noexcept {
     ++stats_.receive_malformed;
     return;
   }
+  heard_ = true;
   switch (message->type) {
   case rndis_type::initialize_complete:
   case rndis_type::query_complete:
@@ -387,6 +447,15 @@ void netvsc::on_control(std::uint32_t offset, std::uint32_t bytes) noexcept {
     reply_.value = std::span(reply_bytes_).first(value.size());
     return;
   }
+  case rndis_type::keepalive_complete:
+    if (reply_type_ != rndis_type::keepalive_complete || message->request_id != request_id_)
+      break;
+    reply_type_.reset();
+    probe_ = probe::none;
+    // A device that is being stopped is told HALT in any case.
+    if (message->status != rndis_success && stage_ == stage::running)
+      end({.said = netvsc_error::refused, .farewell = true});
+    return;
   case rndis_type::indicate_status:
     if (message->status == rndis_media_connect || message->status == rndis_media_disconnect)
       link_up_ = message->status == rndis_media_connect;
@@ -398,7 +467,7 @@ void netvsc::on_control(std::uint32_t offset, std::uint32_t bytes) noexcept {
     keepalive_due_ = true;
     return;
   case rndis_type::halt:
-    return end({.channel = std::nullopt});
+    return end({.said = netvsc_error::halted});
   default:
     break;
   }

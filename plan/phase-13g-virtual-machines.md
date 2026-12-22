@@ -84,7 +84,7 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] The channel carries a packet device (NetVSC, below) and a `block_device` (StorVSC,
         below). Both keep the buffers of packets in flight at a rescind until the channel
         is closed, as no completion for them may come.
-- [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
+- [x] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
       against the simulated host (link faults included). The host's packets are fuzzed.
   - [x] The driver (decision 0202, `hal/hyperv`'s `netvsc.hpp`): NVSP 6.1 to 4.0, the
         RNDIS it needs, 802.1Q tags, an MTU of up to 9000; the contract suite on three
@@ -93,10 +93,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] Three deviations from [MS-RNDIS] are accepted (decision 0202, a, b and d): a
         QUERY's offset of 20, which Hyper-V wants, where the document has 0; no RESET; and
         one bad received message is dropped and the device goes on, where the document
-        wants HALT or RESET. The PC's lead's decisions, delegated by the owner on
-        2026-12-22.
-  - [ ] No KEEPALIVE of our own is sent, which [MS-RNDIS] 3.1.2 asks for. It is to be
-        built, by the same decisions.
+        wants HALT or RESET. The owner, asked on 2026-12-22 to accept them, told the PC's
+        lead to decide; accepted by the lead, who extended "no RESET" to a keepalive that
+        is refused or not answered.
+  - [x] The driver's own KEEPALIVE ([MS-RNDIS] 3.1.2), after 5 s without a word from the
+        host: one that is refused or not answered ends the device
+        (`hyperv_netvsc_keepalive_test`).
   - [ ] No Hyper-V host has run it. The first run ("Hyper-V, on the owner's Windows
         machine", below) answers two questions. Does the switch take a driver that offers
         no send buffer? Linux, FreeBSD and Hyper-V's firmware always offer one; if it is
