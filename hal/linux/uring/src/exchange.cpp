@@ -6,7 +6,6 @@
 #include <linux/io_uring.h>
 #include <new>
 #include <sys/socket.h>
-#include <unistd.h>
 
 namespace vtr::uring::detail {
 
@@ -279,8 +278,7 @@ void close_exchange(exchange_state* st, bool reset) noexcept {
     const ::linger now{.l_onoff = 1, .l_linger = 0};
     (void)::setsockopt(st->fd, SOL_SOCKET, SO_LINGER, &now, sizeof now);
   }
-  st->owner->cancel_fd(st->fd); // the receive and the send end from their completions
-  ::close(st->fd);
+  st->owner->close_fd(st->fd); // the receive and the send end from their completions
   st->fd = -1;
   const bool waits = (st->reader != nullptr && st->recv_slot == nullptr) ||
                      (!st->writes.empty() && st->send_slot == nullptr);

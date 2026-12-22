@@ -36,8 +36,7 @@ io::result<void> set_option(int fd, int level, int name, const T& value) noexcep
 void fd_handle::close() noexcept {
   if (fd_ < 0)
     return;
-  r_->cancel_fd(fd_);
-  ::close(fd_);
+  r_->close_fd(fd_);
   fd_ = -1;
 }
 

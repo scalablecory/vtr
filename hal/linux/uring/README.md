@@ -87,8 +87,12 @@ selects it (the M1 TAP image keeps `tap_device`).
 
 ## Ownership and lifetime
 Each operation owns its lease in a ring slot until the terminal CQE, even if the awaiting
-coroutine is destroyed. Closing a socket cancels its operations. The ring must outlive its
-sockets; destroying the ring waits for outstanding operations.
+coroutine is destroyed. Closing a socket cancels its operations, and the ring keeps its
+descriptor open until the last of them has ended (`ring::close_fd`): the kernel resolves
+some operations' descriptors by number only when it issues them (an SQE whose submission
+was deferred; a linked `IORING_OP_SHUTDOWN`, which an io-wq worker issues after its send
+on kernels such as 6.14), and a number released earlier could be a new socket's by then.
+The ring must outlive its sockets; destroying the ring waits for outstanding operations.
 
 A `tcp_exchange_stream`'s state is allocated with it and freed once the handle is gone
 and its last operation in the kernel ended; a write's bytes stay the writer's and are sent
@@ -351,28 +355,31 @@ distinct from original provider release. Full source storage returns after bindi
 
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment,
 shared optional source-bound READ release/cancel/close/data-discard lifecycle),
-`uring_ipv6_test` (the stream, datagram, socket source and stream source contracts over
-::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the port taken in
-both families, IPv4 still through them with `net.ipv6.bindv6only` set), `uring_tap_netns`
-(packet contract on a TAP in a namespace, the interface deleted under the device, packet
-and segmentation contracts on the segmenting TAP), `uring_echo_examples`, `uring_block_test`
-(the block contract on a file, buffered and with `O_DIRECT` at 4096 bytes, a skip where
-the file system refuses it; writes at the right offset; a file shrunk under it giving a
-short read, and `RLIMIT_FSIZE` half-way through a write giving a short write, both thrown
-`io_failure` with the lease back; refusals, each with its kind: a file under one block,
-block sizes that are not a power of two or under 512, a transfer limit of 0, a character
-device, a missing file, the partial last block, writes when read-only),
-`uring_exchange_test` (26 cases: decision 0054's stream contract and its panics over
-loopback through `tcp_exchange_stream`; an idle read holding no buffer; a read waiting
-while the buffer ring is full and empty and served when a buffer comes back; a read
-canceled while it waits; close ending a receive in the kernel; the buffer ring's growth
-from its pool, what it gives back, a receive with no spare taking one, a read waiting on
-a dry pool, ids past one block; its refusals and its panic when destroyed with a lease
-out; bounded SEND length and scripted zero, negative and canceled completions on
-real ring/socket state). Mutations: `tests/mutations.json`, each killed but
-three whose `why` says why they survive (a cancel the kernel cuts short only under load;
-set_ttl's closed check, equivalent because the closed handle's EBADF maps to `closed`; a
-buffer returned between an empty ring and its ENOBUFS completion).
+`uring_descriptor_test` (5 cases: a stream closed with operations in flight keeps its
+descriptor until their terminal completions, the next socket never shut down by a stale
+linked shutdown; at once with none; at the ring's destruction), `uring_ipv6_test` (the
+stream, datagram, socket source and stream source contracts over ::1 and over IPv4 through
+dual-stack sockets; IPv4 peers seen mapped, the port taken in both families, IPv4 still
+through them with `net.ipv6.bindv6only` set), `uring_tap_netns` (packet contract on a TAP
+in a namespace, the interface deleted under the device, packet and segmentation contracts
+on the segmenting TAP), `uring_echo_examples`, `uring_block_test` (the block contract on a
+file, buffered and with `O_DIRECT` at 4096 bytes, a skip where the file system refuses it;
+writes at the right offset; a file shrunk under it giving a short read, and `RLIMIT_FSIZE`
+half-way through a write giving a short write, both thrown `io_failure` with the lease
+back; refusals, each with its kind: a file under one block, block sizes that are not a
+power of two or under 512, a transfer limit of 0, a character device, a missing file, the
+partial last block, writes when read-only), `uring_exchange_test` (27 cases: decision
+0054's stream contract and its panics over loopback through `tcp_exchange_stream`; an idle
+read holding no buffer; a read waiting while the buffer ring is full and empty and served
+when a buffer comes back; a read canceled while it waits; close ending a receive in the
+kernel, its descriptor kept until then; the buffer ring's growth from its pool, what it
+gives back, a receive with no spare taking one, a read waiting on a dry pool, ids past one
+block; its refusals and its panic when destroyed with a lease out; bounded SEND length and
+scripted zero, negative and canceled completions on real ring/socket state). Mutations:
+`tests/mutations.json`, each killed but three whose `why` says why they survive (a cancel
+the kernel cuts short only under load; set_ttl's closed check, equivalent because the
+closed handle's EBADF maps to `closed`; a buffer returned between an empty ring and its
+ENOBUFS completion).
 
 ## Benchmarks
 
