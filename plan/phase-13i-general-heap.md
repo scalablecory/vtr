@@ -54,12 +54,32 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
 - [ ] No-OS wiring: global `operator new`/`delete` and `malloc`/`free` on every no-OS
       preset. A footprint gate shows an image that allocates nothing carries no heap.
       A test runs a standard container in a QEMU image on each architecture.
-- [ ] Memory-provider contract: `decommit(span)`, a page-size query (4 KiB, 2 MiB,
-      1 GiB) and a huge-backing request, in all three providers (`mmap_provider`, the
-      native page heaps, `faulty_provider` with a refused huge request), with the
-      contract suite extended.
+- [x] Memory-provider contract: `alloc::paging_provider` (`allocators`' `paging.hpp`) adds
+      `decommit(span)`, a page-size query and a huge-backing request, implemented by
+      `mmap_provider` and the opt-in `hugetlb_provider`, by `mapped_provider` over a no-OS
+      platform's `memory()` or the system pages (its decommit keeps the pages and says so,
+      decision 0205 item 11), and by `faulty_provider` (a refused huge request, a refused
+      decommit), all under one `paging_contract`. `paging_qemu`, `a64_paging_qemu` and
+      `kernel_paging_*_qemu` run it on the native maps and check the page tables;
+      `hello_web` is +0 bytes on kvm-x86_64 and qemu-aarch64.
+  - [ ] untested: a real reserved pool (`MAP_HUGETLB` granted, 2 MiB and 1 GiB). The tests
+        script the kernel's side; it needs a machine with `nr_hugepages` set (root).
+  - [ ] The no-OS platforms promise 4 KiB and 2 MiB pages only. A 1 GiB mapping exists
+        where a region covers a whole gibibyte, but nothing asks for one, and on x86-64 a
+        device range mapped inside it breaks it up.
 - [ ] Footprint gate first: the single-core build carries no atomic, no remote list and
       no owner check; the hardened policy adds no field to `none`.
+  - [x] For the page, the component's first code (`libraries/core/gheap/`, `block_page`):
+        `gheap_page_footprint` holds the single-core, unhardened page and its allocate and
+        free to the size of the same written by hand, on both compilers and five no-OS
+        presets; each cost, planted, fails it (`tests/mutations.json`).
+  - [ ] For the heap, when it exists: the segment header's owner field and the pointer
+        lookup of a free, the heap object, the size-class path, and an image of
+        kvm-x86_64-1core that uses the heap with no atomic instruction from it. The page
+        gate cannot show these.
+  - [ ] RV32: `footprint.py`'s atomic check does not know RISC-V's instructions (`amo*`,
+        `lr`, `sc`), so the gate is not registered on qemu-riscv32.
+  - [ ] `gheap_bench` has no recorded numbers: it needs a quiet window.
 - [ ] The heap: 2 MiB segments aligned to the huge page (smaller, configurable, on
       Cortex-M and RV32), 64 KiB pages, the `allocators::buckets` small classes plus
       medium classes to 1 MiB, large blocks in their own segments with a small cache,

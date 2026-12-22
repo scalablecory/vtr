@@ -14,6 +14,7 @@ decision records behind it.
 | [`allocators`](allocators/README.md) | The allocator family: pages, arenas, size-class pools, providers, the `std` adapter |
 | [`arena`](arena/README.md) | The one per-request arena: an inline bump, pages from a buffer pool, larger runs from the heap |
 | [`core-cache`](core-cache/README.md) | Per-core allocation caches; a block freed on another core goes back in batches through `sync`'s rings |
+| [`gheap`](gheap/README.md) | The general heap's page of equal blocks, freed to from any core; the heap itself is not built yet |
 | [`coro`](coro/README.md) | `vtr::task<T>` and where its frames come from; `when_all`; no scheduler |
 | [`sync`](sync/README.md) | One core's `event`, `semaphore`, `mutex` and `channel`; across cores, the rings and `wake_flag` |
 | [`time`](time/README.md) | Clocks, durations, deadlines and the intrusive timer heap; not the `libraries/time/` area |
@@ -37,7 +38,7 @@ decision records behind it.
 core       <- buffer, pools, allocators, core-cache, coro, time, random, telemetry, wide,
               charconv, parse
 buffer     <- pools
-allocators <- coro
+allocators <- coro, gheap
 allocators, buffer, pools <- arena
 sync       <- core-cache
 wide       <- fmath <- linalg
@@ -55,6 +56,6 @@ not a layer.
   empty lease, a null pointer or an error, counted in its statistics; it never blocks
   and never falls back to a general-purpose heap.
 - **Single core unless named.** Nothing here synchronizes except `core-cache`, `sync`'s
-  rings and the `allocators` built for several cores (`VTR_ALLOC_MAX_CPUS`).
+  rings, and `gheap` and the `allocators` built for several cores (`VTR_ALLOC_MAX_CPUS`).
 - **Floating point as written.** `fmath` and `linalg` results are tested against a
   higher-precision reference and must not change with FMA (the `linux-fma` preset).

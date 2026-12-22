@@ -7,8 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `paging.hpp` (decision 0205 item 11): the `paging_provider` concept (`page_sizes`,
   `allocate_huge`, `decommit`), `page_size_set`, and `mapped_provider`, which makes a no-OS
   provider one; `paging_contract` in the provider contract suite. Additions only:
-  `memory_provider` and the existing providers are unchanged. New hazards: a huge run goes
-  back whole; `mapped_provider` believes its `Map`.
+  `memory_provider` and the existing providers are unchanged.
+- Known hazards (README): A huge run goes back whole; `mapped_provider` believes its `Map`.
 - `default_pool`'s allocate is a leaf that saves no registers when the CPU's state exists
   and the bucket's free list holds a block (attaching a thread or borrowing a state is out
   of line); a block carved goes straight to the chunk carver's rounded allocate, whose
