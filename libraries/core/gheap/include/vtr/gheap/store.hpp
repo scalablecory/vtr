@@ -117,6 +117,13 @@ public:
     else
       return map_.find(reinterpret_cast<std::uintptr_t>(base)) == segment_word;
   }
+  // The same by the map's first look and no call: false says to ask owns_segment.
+  [[nodiscard]] bool owns_segment_at_once(const void* base) const noexcept {
+    if constexpr (!Policy::hardening::checks)
+      return true;
+    else
+      return map_.find_at_once(reinterpret_cast<std::uintptr_t>(base)) == segment_word;
+  }
 
   // Whether `address` lies in a segment that is out, or in the first segment_bytes of a large
   // block that is. A large block may end before those do, and what follows it is not ours.

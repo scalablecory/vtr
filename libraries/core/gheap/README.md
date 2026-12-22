@@ -140,7 +140,7 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 - `gheap_page_test` (7 cases), `gheap_heap_test` (9), `gheap_store_test` (13): every policy
   and shape, on both compilers, linux-asan and linux-tsan: blocks whole and apart under
   random churn, refusals at every provider call, the cache, delay and memory target.
-- `gheap_hardening_test` (18): a panic for each check, by name, from every way to give up a
+- `gheap_hardening_test` (19): a panic for each check, by name, from every way to give up a
   block; no link or mark left in a block handed out; and no key drawn twice.
 - `gheap_remote_test` (5) and `gheap_system_test` (14): threads freeing each other's blocks,
   exits, takeover, exiting threads, refusals and whose an address is, under linux-tsan for

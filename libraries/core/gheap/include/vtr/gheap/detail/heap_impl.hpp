@@ -217,11 +217,12 @@ void* heap<Store>::reallocate(void* block, std::size_t bytes, std::size_t align)
 // ---- free
 
 template <class Store>
+template <bool Known>
 VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::place_of(const Store& store,
                                                          const void* block) noexcept
     -> block_place {
   segment_type* const in = segment_type::of(block);
-  if constexpr (hardening::checks)
+  if constexpr (hardening::checks && !Known)
     if (!store.owns_segment(in)) [[unlikely]]
       vtr::panic("gheap: not a block of this heap");
   const std::size_t first = in->first_page[in->page_index(block)];
@@ -239,9 +240,16 @@ VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::place_of(const Store& store,
 }
 
 template <class Store>
+template <bool Known, class Class>
 VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::run_given(const Store& store, const void* block,
-                                                          heap_id<sync> self) noexcept -> slot& {
-  const auto [run, offset] = place_of(store, block);
+                                                          heap_id<sync> self, Class cls) noexcept
+    -> slot& {
+  constexpr bool has_class = hardening::checks && !std::is_same_v<Class, any_class>;
+  constexpr const char* other_size = "gheap: freed with another size than allocated";
+  if constexpr (has_class && !Known)
+    if (segment_type::of(block) == block) [[unlikely]] // a large one
+      vtr::panic(other_size);
+  const auto [run, offset] = place_of<Known>(store, block);
   if constexpr (hardening::checks) {
     const segment_type* const in = segment_type::of(block);
     // Chance alone makes a block of the caller's look free once in 2^32 on a 32-bit target;
@@ -257,21 +265,10 @@ VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::run_given(const Store& store, co
       vtr::panic("gheap: not the start of a block");
     }
   }
+  if constexpr (has_class)
+    if (run.size_class != cls) [[unlikely]]
+      vtr::panic(other_size);
   return run;
-}
-template <class Store>
-VTR_ALLOC_FORCE_INLINE inline auto heap<Store>::run_given(const Store& store, const void* block,
-                                                          heap_id<sync> self,
-                                                          std::size_t cls) noexcept -> slot& {
-  if constexpr (hardening::checks) {
-    if (segment_type::of(block) != block) [[likely]] {
-      slot& run = run_given(store, block, self);
-      if (run.size_class == cls) [[likely]]
-        return run;
-    }
-    vtr::panic("gheap: freed with another size than allocated");
-  }
-  return run_given(store, block, self);
 }
 
 template <class Store>
@@ -293,11 +290,16 @@ void heap<Store>::deallocate_unowned(Store& store, void* block, std::size_t byte
 }
 
 template <class Store>
-void heap<Store>::free_block(void* block) noexcept {
-  free_into(run_given(*store_, block, heap_id<sync>::of(this)), block);
+template <class Class>
+VTR_ALLOC_FORCE_INLINE inline void heap<Store>::free_small(void* block, Class cls) noexcept {
+  if constexpr (hardening::checks)
+    if (!store_->owns_segment_at_once(segment_type::of(block))) [[unlikely]]
+      return free_searched(block, cls);
+  free_into(run_given<true>(*store_, block, heap_id<sync>::of(this), cls), block);
 }
 template <class Store>
-void heap<Store>::free_sized(void* block, std::size_t cls) noexcept {
+template <class Class>
+void heap<Store>::free_searched(void* block, Class cls) noexcept {
   free_into(run_given(*store_, block, heap_id<sync>::of(this), cls), block);
 }
 

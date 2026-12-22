@@ -93,7 +93,7 @@ public:
   // A page of `capacity` blocks of `block_bytes`, a multiple of a link's alignment that holds
   // what the policy writes in a free block. Touches no block.
   constexpr block_page(std::uint32_t block_bytes, std::uint32_t capacity, page_key key) noexcept
-      : capacity_(capacity), block_bytes_(block_bytes), key_(key) {
+      : bytes_(capacity * block_bytes), block_bytes_(block_bytes), key_(key) {
     VTR_ASSERT(block_bytes >= Hardening::link_bytes && block_bytes % alignof(free_link) == 0);
   }
   block_page(const block_page&) = delete;
@@ -145,7 +145,7 @@ public:
 
   // Blocks out, those freed by other heaps and not yet taken back included.
   [[nodiscard]] std::uint32_t used() const noexcept { return used_; }
-  [[nodiscard]] std::uint32_t capacity() const noexcept { return capacity_; }
+  [[nodiscard]] std::uint32_t capacity() const noexcept { return bytes_ / block_bytes_; }
   [[nodiscard]] std::uint32_t block_bytes() const noexcept { return block_bytes_; }
 
   // Whether a hardened page finds in `block`, which is being freed, what only a free block
@@ -161,27 +161,24 @@ public:
 
   // Whether the block `offset` bytes into the page is one of its blocks, and not what is left
   // over behind them. Any thread.
-  [[nodiscard]] bool holds(std::size_t offset) const noexcept {
-    return offset < std::size_t{capacity_} * block_bytes_;
-  }
+  [[nodiscard]] bool holds(std::size_t offset) const noexcept { return offset < bytes_; }
   // Whether it was ever handed out. The owner only.
-  [[nodiscard]] bool ever_used(std::size_t offset) const noexcept {
-    return offset < std::size_t{carved_} * block_bytes_;
-  }
+  [[nodiscard]] bool ever_used(std::size_t offset) const noexcept { return offset < carved_bytes_; }
 
   // Whether the owner's lists are what they should be: each link in one of the blocks, their
   // number what is neither out nor never used. Walks them; for tests.
   [[nodiscard]] bool consistent(const std::byte* blocks) const noexcept {
+    const std::uint32_t carved = carved_bytes_ / block_bytes_;
     std::uint32_t found = 0;
     for (const free_link* list : {free_, local_free_})
       for (const free_link* at = list; at != nullptr; at = Hardening::decode(key_, at->bits)) {
         const auto offset =
             reinterpret_cast<std::uintptr_t>(at) - reinterpret_cast<std::uintptr_t>(blocks);
-        if (offset >= std::size_t{carved_} * block_bytes_ || offset % block_bytes_ != 0 ||
-            !Hardening::marked(key_, at) || ++found > carved_)
+        if (offset >= carved_bytes_ || offset % block_bytes_ != 0 || !Hardening::marked(key_, at) ||
+            ++found > carved)
           return false;
       }
-    return carved_ <= capacity_ && found + used_ == carved_;
+    return carved_bytes_ <= bytes_ && found + used_ == carved;
   }
 
 private:
@@ -225,20 +222,20 @@ private:
         return true;
       }
     }
-    if (free_ == nullptr && carved_ < capacity_) {
-      std::byte* const fresh = blocks + std::size_t{carved_} * block_bytes_;
+    if (free_ == nullptr && carved_bytes_ < bytes_) {
+      std::byte* const fresh = blocks + carved_bytes_;
       free_ = ::new (static_cast<void*>(fresh)) free_link;
       Hardening::link(key_, free_, nullptr);
-      ++carved_;
+      carved_bytes_ += block_bytes_;
     }
     return free_ != nullptr;
   }
 
   free_link* free_ = nullptr;
   free_link* local_free_ = nullptr;
-  std::uint32_t used_ = 0;   // blocks out
-  std::uint32_t carved_ = 0; // blocks ever handed out, the first ones
-  std::uint32_t capacity_;
+  std::uint32_t used_ = 0;         // blocks out
+  std::uint32_t carved_bytes_ = 0; // of the blocks ever handed out, the first ones
+  std::uint32_t bytes_;            // of all its blocks
   std::uint32_t block_bytes_;
   [[no_unique_address]] page_key key_;
   [[no_unique_address]] remote_list<Sync> remote_;

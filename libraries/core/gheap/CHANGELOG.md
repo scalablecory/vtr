@@ -19,6 +19,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   heap.
 - A pointer behind a page's last block panics whichever heap frees it, and `owns()` stays
   fast for foreign addresses however many segments came and went.
+- A request of up to 2 KiB finds its class in a table, and a free calls nothing unless the
+  segment map has to search: a pair of calls takes a third fewer instructions.
 - `gheap_fuzz`: any order of calls, against a model of the blocks that are out.
 - Known hazards (README): Not every misuse is found; A free block's bytes give its page's
   key away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory

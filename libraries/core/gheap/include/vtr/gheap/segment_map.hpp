@@ -49,6 +49,15 @@ public:
       return first.word.load(std::memory_order_relaxed);
     return search(at, base);
   }
+  // Only that first look: `absent` says to call find().
+  [[nodiscard]] VTR_ALLOC_FORCE_INLINE std::uintptr_t
+  find_at_once(std::uintptr_t base) const noexcept {
+    const table at = current();
+    const entry& first = at.entries[hash(base, at.log2)];
+    return first.base.load(std::memory_order_acquire) == base
+               ? first.word.load(std::memory_order_relaxed)
+               : absent;
+  }
 
   // Under the store's lock, as the rest are. `base` is not in the map; `word` is not
   // `absent`. False, with nothing changed, when a larger table is due and `provider` refuses

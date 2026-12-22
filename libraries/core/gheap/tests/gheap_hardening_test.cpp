@@ -234,6 +234,37 @@ TEST_CASE("gheap hardening: every way to give up a block makes the same checks")
   mine.deallocate(block);
 }
 
+TEST_CASE("gheap hardening: a block whose segment the map has to search for is freed, and once") {
+  one_core one;
+  constexpr std::size_t bytes = 4000;
+  std::vector<void*> out;
+  const auto found_at_once = [&] {
+    const auto at = reinterpret_cast<std::uintptr_t>(out.back());
+    return one.store.owns_segment_at_once(
+        reinterpret_cast<const void*>(at - at % one_core::store_type::segment_bytes));
+  };
+  do {
+    out.push_back(one.heap.allocate(bytes));
+    REQUIRE(out.back() != nullptr);
+    REQUIRE(out.size() < 100'000u);
+  } while (found_at_once());
+  void* const block = out.back();
+  out.push_back(one.heap.allocate(bytes)); // so that the page stays
+  REQUIRE(!found_at_once());
+  CHECK_EQ(panic_of([&] { one.heap.deallocate(block, 200, 0); }),
+           "gheap: freed with another size than allocated");
+  const auto free_twice = [&] {
+    one.heap.deallocate(block);
+    one.heap.deallocate(block);
+  };
+  CHECK_EQ(panic_of(free_twice), twice);
+  CHECK_EQ(panic_of([&] { one.heap.deallocate(static_cast<std::byte*>(block) + 16); }),
+           "gheap: not the start of a block");
+  for (std::size_t i = 0; i < out.size(); ++i)
+    i % 2 == 0 ? one.heap.deallocate(out[i]) : one.heap.deallocate(out[i], bytes, 0);
+  CHECK(one.heap.inconsistency() == nullptr);
+}
+
 // A run's bytes are seldom a whole number of blocks, and in what is left over a block of the
 // class would seem to start.
 TEST_CASE("gheap hardening: a pointer past a page's last block panics, whoever gives it") {
