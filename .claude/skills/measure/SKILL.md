@@ -17,14 +17,14 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   in the background) exits, one line every `--every` seconds, instead of repeated calls.
 - Measure through `tools/perf/lock.py run -- CMD`, or run a tool that takes the lock
   itself (`bench/collect.py`, `perf/ab.py`) directly: wrapped in `lock.py run`, it waits
-  on its own parent's lock until `--wait` runs out. It waits for the 1-minute load below `--max-load`
-  (default 1.0) with no compiler or linker running, and exits 75 after `--wait` seconds
-  if the machine does not get quiet. Exit 75 means "try later", not "measure anyway".
-  This threshold checks admission, not continuous load. Record admission, sampled
-  range and release load separately; retain later high samples as observations without
-  treating them as a quiet timing confirmation or a speed claim.
-  When workers keep the load over 1 for an hour, take a comparison (before and after in
-  one run, same load) at `--max-load 2.0`, say so beside the numbers, and leave absolute
+  on its own parent's lock until `--wait` runs out. It waits for the 1-minute load below
+  `--max-load` (default 1.0) with no compiler or linker running, and exits 75 after
+  `--wait` seconds if the machine does not get quiet. Exit 75 means "try later", not
+  "measure anyway". This threshold checks admission, not continuous load. Record
+  admission, sampled range and release load separately; retain later high samples as
+  observations without treating them as a quiet timing confirmation or a speed claim. When
+  workers keep the load over 1 for an hour, take a comparison (before and after in one
+  run, same load) at `--max-load 2.0`, say so beside the numbers, and leave absolute
   figures for a README to a quiet-machine rerun.
 - Don't build while your own measurement runs, and build everything it needs first.
 - **Quiet windows** (the owner, 2026-12-15): the lock checks that the machine is quiet; it
