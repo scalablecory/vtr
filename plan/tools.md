@@ -1935,7 +1935,14 @@ spaces). Ticked items stay as the record.
       - [ ] From the L2 self-review: `footprint.py diff --base` caches its base build
             per revision and preset (six runs rebuilt one base); `mutate.py
             --append-to` takes several mutations sharing one baseline (nine baselines
-            ran for one spec).
+            ran for one spec). The L4 self-review asked for the same base reuse
+            (`--keep-base DIR`).
+      - [ ] From the L4 self-review (2026-12-22): `tools/footprint/callees.py SYMBOL`
+            lists the callees of a symbol that differ between base and branch (the
+            Clang inlining shift showed only by comparing `value<T>`'s sizes by hand);
+            `check.py list --tests` prints a list ready for `check.py test`;
+            `docs_check.py` compares a tick's "(N cases)" with the test file's
+            `TEST_CASE` count.
       - [ ] `tools/repeat.py TEST -n N [--load K]`: a test's failure count over N runs
             under K busy loops, before/after binaries side by side (or `check.py test
             --repeat N`: a one-line pass count and min/median/max time; the /now worker

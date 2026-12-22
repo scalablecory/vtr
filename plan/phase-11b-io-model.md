@@ -413,7 +413,9 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         kvm-x86_64: `respond` +959, `buffered_request` +668, `read_body` +264,
         `send_error` +252) and, in hello_web, the error page (+2065, its cut) and
         `write_time_status` (+1506). One pass moved the reply's teardown out of line and
-        pinned `json::basic_writer::value` out of line (hello_web +38560 before it).
+        pinned `json::basic_writer::value` out of line (hello_web +38560 before it). A
+        footprint gate on one hello_web metrics lambda's size would keep that inlining
+        from coming back unseen.
   - [ ] `detach` refuses a request whose body was gathered into the arena (counted in the
         budget's `refused`, documented in http's README; `take_arena` keeps such a body).
         What would let it carry one: `detach` moving the request's arena into the retained

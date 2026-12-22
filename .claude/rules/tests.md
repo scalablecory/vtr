@@ -188,7 +188,13 @@ Verification names the file. Where a composition's spec holds a library's mutati
 - After a code edit, rerun with `--spec F --since main` (the entries added since main
   and those whose file or oracle changed), one spec per background job, smallest first,
   QEMU-oracle entries last (`--match`); `--since main` over the whole tree selects too
-  many to finish in a tier.
+  many to finish in a tier. Run `--estimate` first: when a spec's shared test files
+  changed, `--since main` selects most of it (9.5 h for http, http2 and web), so a batch
+  closes with `--only branch` plus `--match` on the entries whose quoted lines changed.
+- **A test meant to cross a threshold asserts that its input crosses it** (a head past
+  the headroom, more fields than the inline table, a body past the buffer): a check
+  that the size exceeds the threshold, beside the behavior. Inputs that only seem large
+  leave the path untaken and its mutants alive.
 - `--quiet` prints only what was not killed and the summary: use it for output an agent
   reads. `--estimate` says how long a selection takes; `--indices` prints it without
   running; `--test NAME` selects by oracle; `--only 3-7` a range.

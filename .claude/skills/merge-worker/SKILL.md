@@ -127,7 +127,9 @@ footprint check of a program without a feature names one that links the code it 
 (`nm` first). A brief whose goal step sits behind library changes puts the goal in its own
 worker, or orders it first where it can stand alone. A "bytes gone" target names an image
 that has the shape it describes. A size target names `footprint.py diff --symbols` against
-the merge base: the footprint gates only forbid and require symbols. A "no larger" promise
+the merge base: the footprint gates only forbid and require symbols. A size expectation
+states its basis, or asks only for the bytes and the largest symbols (code that run-time
+paths reach links into every server, cold or not). A "no larger" promise
 names the change it excludes or the bytes it accepts (a catch every spawning server needs
 adds code to each). A batch holds one design item at most: a footprint win-back or a new
 mechanism (multishot accept) beside a large rewrite is its own batch. A brief names only
