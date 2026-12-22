@@ -102,6 +102,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   the end of a batch), and compares the largest changed symbols' callees, before
   tests or mutation entries: on a program that does not opt in (strict pay-for-use means
   zero there; a design that cannot reach zero is the wrong design) and on one that does.
+  The program that does not opt in links the changed code (for a host change, a program
+  on that host without the option, not the minimal image).
   Run `tools/readme_image.py measure --build --check` with that first diff, so a changed
   image size lands in the same commit.
   It is due even when the change is a speed-up measured with `insn.py`. Measure an image
