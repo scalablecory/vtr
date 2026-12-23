@@ -48,7 +48,7 @@ the transfer with `canceled` at the halt, when the core has let go of the buffer
 channel is then pointed at nothing (HCTSIZ and HCDMA cleared), because QEMU's model keeps
 servicing a halted channel's last request. Nothing allocates; each channel owns a 64-byte
 buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside the
-`host` object (18 KiB for 8 channels).
+`host` object (35 KiB: it has room for the 16 channels a core may report).
 
 ## Limits and frames
 
@@ -67,7 +67,9 @@ buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside t
 - With splits: packets of at most 64 bytes; an endpoint whose packet size is no multiple of
   4 moves one packet a transfer (a longer OUT fails with `invalid_argument`); three
   failures of one packet in a row end the transfer; a canceled packet that the hub has is
-  waited for at most `split_drain_microframes` (10 ms).
+  waited for at most `split_drain_microframes` (10 ms). They cost an AArch64 image about
+  4.9 KB of code and 896 bytes in the `host` object (`kernel_usb_kbd_demo` against
+  `kernel_usb_demo`).
 - No coroutine frames: the driver is callback-driven; `usb::submit` is an awaiter.
 
 ## Known hazards
