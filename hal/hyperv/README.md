@@ -145,8 +145,9 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `tests/netvsc_fixture.hpp`, the adapter on it.
 - `include/vtr/hyperv/testing/storvsp_model.hpp`: a SCSI controller with disks on that
   host; `tests/storvsc_fixture.hpp`, the driver on it.
-- `include/vtr/hyperv/testing/blank_disk.hpp`: whether a disk of a test's own machine looks
-  empty, before a demo writes to it. No proof: it reads the first MiB and the last 64 KiB.
+- `include/vtr/hyperv/testing/blank_disk.hpp`: whether a disk of a test's own machine
+  looks empty, before a demo writes to it. No proof: it reads the first MiB and the last
+  64 KiB.
 - `include/vtr/hyperv/testing/detail/vmbus_host_impl.hpp`,
   `include/vtr/hyperv/testing/detail/netvsp_model_impl.hpp`,
   `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of
