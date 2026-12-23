@@ -383,6 +383,11 @@ private:
     needs_repair_ = false;
     set_dirty_flag_ = true;
   }
+  // repair() began: no write until it has finished, and the volume stays marked dirty.
+  void require_repair() noexcept {
+    needs_repair_ = true;
+    set_dirty_flag_ = false;
+  }
 
   // --- the boot region ---------------------------------------------------------------------
   // The boot sector at `base` (0: main, 12: backup), parsed, its region's checksum checked.

@@ -52,8 +52,12 @@ Header-only.
 - `include/vtr/exfat/detail/scan.hpp`: the volume's directory scans
   (`read_system_entries`, `finish_set`, `scan_step`): the root's system entries, entry
   sets decoded, broken sets, entries outside a set and misplaced primaries classified.
+- `include/vtr/exfat/detail/check_impl.hpp`: the checker's passes over the volume, and its
+  marking, cutting and rewriting of one set.
 - `include/vtr/exfat/detail/check_scan.hpp`: `checker::scan`, the checker's walk of one
   directory.
+- `include/vtr/exfat/detail/check_claims.hpp`: which of two entry sets keeps a cluster both
+  claim.
 - `include/vtr/exfat/name.hpp`: UTF-8 and UTF-16 conversion, name validity, the name
   hash, the entry-set, boot-region and up-case table checksums, and the up-case table
   (`upcase_map`, `upcase_reader`).
@@ -114,9 +118,11 @@ be lost, torn or reordered):
    volume sets `needs_repair()`, and every write (`open` with create or truncate, `write`,
    `truncate`, `mkdir`, `remove`, `rename`) fails with `needs_repair` until
    `exfat::repair()` succeeds; reads work throughout. Repair walks the tree as the checker
-   does: of two entry sets reaching one cluster, the one found second in the walk (depth
+   does: of two entry sets that name one file (the same first cluster, lengths and flags,
+   or two directories with one first cluster), the one found second in the walk (depth
    first, in directory order) is deleted whole, so the file keeps exactly one name (which
-   one is not chosen: an application that renamed it looks for both); broken entry sets
+   one is not chosen: an application that renamed it looks for both); of two files that
+   claim one cluster, the one that does not prove it is cut (below); broken entry sets
    and orphan secondary entries are deleted; a chain ending early is cut, a length the
    chain cannot hold or a NameHash that is wrong is rewritten (with the set checksum); a
    length of more clusters than the volume has is cut to the chain, or to the valid data
@@ -130,6 +136,15 @@ be lost, torn or reordered):
    and two files removed, a file that reuses what they freed) keep it so. A clean volume
    whose bitmap calls a cluster of the bitmap, the up-case table or the root free (damage,
    not a power cut) needs repair as well, so the allocator never hands one out.
+8. **Repair decides whose a cluster is before it changes anything.** A power cut leaves no
+   two files on one cluster; damage does. A file proves a cluster when the cluster lies
+   within its valid data length, the bitmap marks every cluster it claims, and its lengths
+   are possible and those of its chain. A file that does not prove a cluster another one
+   claims is cut before it (deleted, when that is its first), so a wrong length costs the
+   files it runs into nothing. When both prove it, or neither does, repair changes nothing
+   and fails with `corrupt`, and `repair_report::undecided` counts such clusters. The
+   bitmap, the up-case table and the root keep theirs against any file. A repair that
+   fails leaves the volume refusing writes and marked dirty, also one mounted clean.
 
 ## Ownership, cancellation, allocation
 
@@ -155,9 +170,9 @@ come from the default pool (the deepest chain is a create in a growing directory
   `invalid_name`); directories up to 256 MiB (6.2.1).
 - The cache holds at least 4 sectors (`static_assert`): an entry set spans up to three.
 - The up-case table needs room for its mappings (`unsupported` when it does not fit).
-- The checker needs a bitmap of `check_bitmap_words(layout)` words (two bits a cluster:
-  reached, and first cluster of an entry) and walks directories to depth
-  `max_check_depth` (32).
+- The checker needs a bitmap of `check_bitmap_words(layout)` words (a bit a cluster:
+  reached), a repair `repair_bitmap_words(layout)` (a second bit: claimed twice); both walk
+  directories to depth `max_check_depth` (32). A repair walks the tree four times.
 - Allocation scans the bitmap from a hint, a bit at a time: a nearly full large volume
   makes it slow.
 
@@ -174,9 +189,13 @@ come from the default pool (the deepest chain is a create in a growing directory
   until repair.
 - **A contiguous file with both lengths past the volume stops a repair** (`corrupt`): it
   has no chain, so nothing says where it ends, and a guess could take the next file's
-  clusters. The volume stays readable and refuses writes. One whose wrong length still
-  fits the volume is taken at its word: it runs into the files after it, whose entries
-  are then deleted as cross-links.
+  clusters. The volume stays readable and refuses writes.
+- **Two files that claim one cluster alike stop a repair** (`corrupt`, point 8), as when a
+  wrong length and valid data length end among allocated clusters: the volume stays
+  readable and refuses writes until one of the files is removed by other means (this
+  library offers none: copy the files off and format).
+- **A wrong length that runs only into free or lost clusters is not cut back**: nothing
+  else claims them, so the file keeps them, with whatever they hold.
 - **Two handles to one file** (or a handle to a removed or renamed file) can corrupt the
   volume; the API does not track open files.
 - **A caller's loop of awaits that complete at once grows the stack** in a debug build:
@@ -206,8 +225,11 @@ TRIM, repair.
 - `exfat_check_test`: the checker finding each kind of damage and `repair()` leaving it
   clean, a benign primary's secondaries kept as its set and other secondaries outside a
   set removed as orphans, an unknown critical primary in the root refused at mount and a
-  critical primary in a subdirectory reported and removed, reads of a corrupt volume.
-- Interop with `mkfs.exfat` and `fsck.exfat -n`, both ways (a skip without exfatprogs).
+  critical primary in a subdirectory reported and removed, reads of a corrupt volume; and
+  whose a cluster is: a wrong length cut and the files it ran into kept, two claims that
+  cannot be told apart leaving the volume as it was.
+- Interop with `mkfs.exfat` and `fsck.exfat -n`, both ways, and `fsck.exfat -n` calling
+  damaged volumes clean after `repair()` (skips without exfatprogs).
 - Crash consistency: a power cut at every write of a workload (every second with 4 KiB
   clusters) with lost, torn and reordered writes, and a rename cut at every write; the
   volume mounts dirty, holds the guarantees above, and `repair()` leaves it clean. Write

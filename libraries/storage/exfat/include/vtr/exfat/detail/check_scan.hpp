@@ -8,6 +8,57 @@
 namespace vtr::exfat {
 
 template <class V>
+auto checker<V>::claim(const entry_info& set, std::uint64_t size, bool possible)
+    -> task<result<std::optional<std::uint32_t>>> {
+  const std::uint32_t most = v.l_.cluster_count, first = set.first_cluster;
+  std::uint64_t count = v.clusters_for(size);
+  if (count > most) {     // more than the volume has: the length is wrong
+    count = most;         // a chain ends before that, and says where
+    if (set.contiguous) { // without one, only the valid data length may
+      ++r.size_mismatches;
+      const std::uint64_t written = v.clusters_for(set.valid);
+      if (written > most) {
+        if (at == pass::look)
+          co_return std::nullopt;
+        co_return std::unexpected(error::corrupt); // a guess could take the next file's
+      }
+      count = written == 0 ? 1 : written;
+    }
+    possible = false;
+  }
+  if (at != pass::look) {
+    auto reach = co_await measure(first, count, set.contiguous);
+    if (!reach)
+      co_return std::unexpected(reach.error());
+    if (at == pass::survey) {
+      if (reach->clusters == 0)
+        co_return std::nullopt;
+      const bool reached = marked(first);
+      if (auto x = co_await survey(first, reach->clusters, set.contiguous); !x)
+        co_return std::unexpected(x.error());
+      if (!set.is_dir() || !enter(first, reached))
+        co_return std::nullopt;
+      co_return reach->clusters;
+    }
+    proof_ = possible && reach->proven ? v.clusters_for(set.valid) : 0;
+  }
+  auto got = co_await clusters(first, count, set.contiguous);
+  if (!got)
+    co_return std::unexpected(got.error());
+  co_return *got;
+}
+
+template <class V>
+task<result<void>> checker<V>::remove_set(const entry_info& set) {
+  if (acting()) {
+    if (auto x = co_await erase(set.slots, set.slot_count); !x)
+      co_return x;
+    ++fixed.sets_removed;
+  }
+  co_return result<void>{};
+}
+
+template <class V>
 task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_check_depth>& stack,
                                     std::size_t& top, std::size_t depth) {
   const layout& geo = v.l_;
@@ -21,7 +72,7 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
   }
   dir_cursor c = v.list(dir);
   typename V::scan_state state;
-  state.stop_on_broken = fix;
+  state.stop_on_broken = acting();
   state.in_root = where.root;
   for (;;) {
     std::uint64_t m = 0;
@@ -46,7 +97,8 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
       break;
     const entry_info set = state.e;
     const name16 units = state.units;
-    bool change = false;
+    bool change = false, gone = false; // the set is to be rewritten; to be deleted
+    bool possible = set.valid <= set.size;
     std::uint64_t size = set.size, valid = set.valid;
     if (!set.hash_ok) {
       ++r.bad_hashes;
@@ -62,63 +114,55 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
       if (set.first_cluster == 0 || set.size == 0 || (set.size & (geo.cluster_bytes - 1)) ||
           set.valid != set.size || set.size > max_dir_bytes) {
         ++r.size_mismatches;
-        if (!fix)
+        if (at == pass::look)
           continue;
         size = set.size > max_dir_bytes ? max_dir_bytes
                                         : set.size & ~std::uint64_t{geo.cluster_bytes - 1};
         valid = size;
         change = true;
-        if (set.first_cluster == 0 || size == 0) {
-          if (auto x = co_await erase(set.slots, set.slot_count); !x)
-            co_return x;
-          ++fixed.sets_removed;
-          continue;
-        }
+        possible = false;
+        gone = set.first_cluster == 0 || size == 0;
       }
     } else {
       ++r.files;
-      if (set.first_cluster == 0) {
-        if (fix && change)
+      if (size == 0 && set.first_cluster != 0) { // an empty file has no cluster (6.3.5)
+        ++r.size_mismatches;
+        change = true;
+      }
+      if (size == 0) {
+        if (acting() && change)
           if (auto x = co_await rewrite(set, units, size, valid); !x)
             co_return x;
         continue;
       }
     }
-    const std::uint64_t n = v.clusters_for(size);
-    std::uint64_t walk = n;
-    if (n > geo.cluster_count) { // more than the volume has: the length is wrong
-      walk = geo.cluster_count;  // a chain ends before that, and says where
-      if (set.contiguous) {      // without one, only the valid data length may
-        ++r.size_mismatches;
-        const std::uint64_t written = v.clusters_for(set.valid);
-        if (written > geo.cluster_count) {
-          if (fix) // where the file ends is not known: a guess could take the next one's
-            co_return std::unexpected(error::corrupt);
-          continue;
-        }
-        walk = written == 0 ? 1 : written;
-      }
+    if (!gone && at != pass::look && second_name(set)) {
+      ++r.cross_links;
+      gone = true;
     }
-    auto got = co_await clusters(set.first_cluster, walk, set.contiguous);
-    if (!got)
-      co_return std::unexpected(got.error());
-    if (*got == 0) { // the first cluster is unusable: this set goes, the other keeps it
-      if (fix) {
-        if (auto x = co_await erase(set.slots, set.slot_count); !x)
-          co_return x;
-        ++fixed.sets_removed;
-      }
+    std::uint32_t kept = 0;
+    if (!gone) {
+      auto got = co_await claim(set, size, possible);
+      if (!got)
+        co_return std::unexpected(got.error());
+      if (!*got)
+        continue;
+      kept = **got;
+    }
+    if (kept == 0) { // the first cluster is unusable, or another set's: this one goes
+      if (auto x = co_await remove_set(set); !x)
+        co_return x;
       continue;
     }
-    if (*got < n) {
-      if (!fix)
+    if (kept < v.clusters_for(size)) {
+      if (at == pass::look)
         continue;
-      size = std::uint64_t{*got} << geo.cluster_shift;
+      size = std::uint64_t{kept} << geo.cluster_shift;
       if (valid > size)
         valid = size;
       change = true;
     }
-    if (fix && change)
+    if (acting() && change)
       if (auto x = co_await rewrite(set, units, size, valid); !x)
         co_return x;
     if (!set.is_dir())

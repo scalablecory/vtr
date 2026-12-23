@@ -106,10 +106,11 @@
   "why": "a truncated chain ends at its new last cluster"
  },
  {
-  "file": "libraries/storage/exfat/include/vtr/exfat/check.hpp",
-  "from": "        ++r.lost_clusters;\n        if (fix) {",
-  "to": "        if (fix) {",
-  "test": "exfat_test",
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "      ++r.lost_clusters;\n",
+  "to": "",
+  "test": "exfat_check_test",
+  "filter": "each kind of damage",
   "why": "the checker counts lost clusters"
  },
  {
@@ -217,8 +218,8 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
-  "from": "      walk = geo.cluster_count;  // a chain",
-  "to": "      walk = n;                  // a chain",
+  "from": "    count = most;         // a chain",
+  "to": "    count = count + 0;    // a chain",
   "test": "exfat_check_test",
   "filter": "length is past the volume",
   "why": "a length of more clusters than the volume has is cut, not taken for a bad first cluster"
@@ -230,5 +231,93 @@
   "test": "exfat_check_test",
   "filter": "length is past the volume",
   "why": "the cluster count of a length within a cluster of 2^64 does not wrap to 0"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "    if (index >= proof_) {",
+  "to": "    if (index >= proof_ && false) {",
+  "test": "exfat_check_test",
+  "filter": "runs into other files, and keeps them",
+  "why": "a set gives up a contested cluster it does not prove"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "index < proof_ && (contested(c) || unseen_))",
+  "to": "index < proof_ && (contested(c) || unseen_) && false)",
+  "test": "exfat_check_test",
+  "filter": "cannot tell whose a cluster is",
+  "why": "a cluster two sets prove is undecided, and stops the repair"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "index < proof_ && (contested(c) || unseen_))",
+  "to": "index < proof_ && contested(c))",
+  "test": "exfat_check_test",
+  "filter": "inside a directory whose cluster another file claims",
+  "why": "a collision in a directory the survey left out is undecided"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "  fixed.undecided += unclaimed();",
+  "to": "  fixed.undecided += unclaimed() & 0u;",
+  "test": "exfat_check_test",
+  "filter": "cannot tell whose a cluster is",
+  "why": "a contested cluster that no set proves is undecided"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "    if (system_)\n",
+  "to": "    if (system_ && false)\n",
+  "test": "exfat_check_test",
+  "filter": "is the one deleted",
+  "why": "the bitmap keeps its cluster against a set that looks sound"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "    v.require_repair();",
+  "to": "    (void)0;",
+  "test": "exfat_check_test",
+  "filter": "cannot tell whose a cluster is",
+  "why": "a volume a repair gave up on takes no writes and stays dirty"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "  if (size == 0) { // no allocation",
+  "to": "  if (size == 0 && false) { // no allocation",
+  "test": "exfat_check_test",
+  "filter": "loses the cluster, not its name",
+  "why": "an empty file is written without a first cluster"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
+  "from": "reach->proven ? v.clusters_for(set.valid) : 0;",
+  "to": "reach->proven ? v.clusters_for(size) : 0;",
+  "test": "exfat_check_test",
+  "filter": "runs into other files, and keeps them",
+  "why": "a set proves no cluster past its valid data length"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
+  "from": "at != pass::look && second_name(set)",
+  "to": "at != pass::look && second_name(set) && false",
+  "test": "exfat_check_test",
+  "filter": "each kind of damage",
+  "why": "two names of one file are not two files that share clusters"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
+  "from": "    out.proven = out.proven && *used;",
+  "to": "    out.proven = out.proven && (*used || true);",
+  "test": "exfat_check_test",
+  "filter": "runs into other files, and keeps them",
+  "why": "a set that claims a cluster the bitmap calls free proves none"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
+  "from": "    if (cluster == anchor) {",
+  "to": "    if (cluster == anchor && false) {",
+  "test": "exfat_check_test",
+  "filter": "ends a chain that loops",
+  "why": "a chain that loops does not contest its own clusters"
  }
 ]
