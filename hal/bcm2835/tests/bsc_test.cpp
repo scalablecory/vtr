@@ -104,6 +104,77 @@ TEST_CASE("bsc: the controller passes the I2C contract over the register model")
   }
 }
 
+namespace {
+using irq_bsc_t = bcm2835::bsc<model_bus, bcm2835::model::vclock, 8, 8, true>;
+
+// The fixture with an interrupt-driven controller, polled only when its line is high or
+// next_due() has come.
+struct irq_fixture : fixture {
+  using controller_type = irq_bsc_t;
+  irq_bsc_t irq_ctl{m.s.bus(), m.clock, board};
+  bcm2835::model::line_run last;
+  time::duration latency{}; // from the line or next_due() to the poll
+  irq_bsc_t& controller() { return irq_ctl; }
+  bool run(task<void> t) {
+    last = bcm2835::model::drive_on_line(
+        irq_ctl, m, [this] { return m.irq(); }, std::move(t), 20000, latency);
+    return last.done;
+  }
+};
+} // namespace
+
+TEST_CASE("bsc: interrupt-driven, it passes the I2C contract and releases its line") {
+  for (const char* name : i2c::testing::case_names) {
+    irq_fixture f;
+    const auto r = i2c::testing::run_case(f, name);
+    if (!r.ok())
+      std::fprintf(stderr, "  i2c contract case %s failed at line %d: %s\n", r.suite_case, r.line,
+                   r.expr);
+    CHECK(r.ok());
+    CHECK_EQ(f.m.violations, 0u);
+    CHECK_EQ(f.last.stuck_high, 0u);
+    CHECK_EQ(f.irq_ctl.missed_restarts(), 0u);
+    CHECK(!f.m.irq());
+  }
+}
+
+TEST_CASE("bsc: interrupts refill and drain a long transfer, and DONE is one more") {
+  irq_fixture f;
+  auto d = f.irq_ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 40), message::write(40), c)));
+  CHECK(c.status.has_value());
+  // The start with 16 bytes, two refills of 13 as the FIFO falls to 3 (the last 11), DONE.
+  CHECK_EQ(f.last.polls, 1u + 2u + 1u);
+  // START, address, 40 bytes and STOP of 10 us clocks: at DONE, not at the bound.
+  CHECK_EQ(f.m.clock.t.ns, (1 + 9 + 40 * 9 + 1) * 10'000);
+  CHECK(f.run(send(*d, filled(f, 40), message::read(40), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(f.last.polls, 1u + 3u + 1u); // at 12, 24 and 36 bytes
+  CHECK_EQ(f.ctl.timeouts() + f.irq_ctl.timeouts(), 0u);
+}
+
+TEST_CASE("bsc: interrupt-driven, a repeated START is queued in time after any write length") {
+  // Every poll comes 4 SCL clocks after what asked for it: 40 us.
+  constexpr std::uint32_t hz = 100'000;
+  for (const auto late : {time::microseconds(0), time::microseconds(40)})
+    for (std::uint32_t n = 1; n <= 40; ++n) {
+      irq_fixture f;
+      f.latency = late;
+      auto d = f.irq_ctl.attach({address::seven(0x50), hz});
+      REQUIRE(d.has_value());
+      i2c::completion c;
+      CHECK(f.run(send(*d, filled(f, n + 2), message::write_read(n, 2), c)));
+      CHECK(c.status.has_value());
+      CHECK_EQ(f.m.restarts, 1u);
+      CHECK_EQ(f.m.stops, 1u);
+      CHECK_EQ(f.irq_ctl.missed_restarts(), 0u);
+      // A few looks for the write's end, not one a byte.
+      CHECK(f.last.polls <= 10u);
+    }
+}
+
 TEST_CASE("bsc: the divider, delays and stretch timeout follow the device's rate") {
   static_assert(bcm2835::bsc_divider(250'000'000, 100'000) == 2500);
   static_assert(bcm2835::bsc_divider(250'000'000, 400'000) == 626); // 625 is odd: up to even

@@ -16,15 +16,28 @@
 // The engine (dma_model): a channel runs while its CS.ACTIVE is set and ENABLE has its
 // bit: it loads the control block at CONBLK_AD (TI, SOURCE_AD, DEST_AD, TXFR_LEN,
 // STRIDE, NEXTCONBK into the registers), moves a 32-bit word every `word_ns` (every
-// `dreq_word_ns` when a DREQ paces it), counting TXFR_LEN down, then loads NEXTCONBK, or
-// at 0 sets END and clears ACTIVE (CONBLK_AD 0). CS written without ACTIVE pauses it
-// (CONBLK_AD and TXFR_LEN hold); RESET clears the channel. An address outside memory and
-// the peripherals is READ_ERROR (DEBUG) and ERROR (CS), the channel stopped.
+// `dreq_word_ns` when a DREQ paces it), counting TXFR_LEN down, sets END, then loads
+// NEXTCONBK, or at 0 clears ACTIVE (CONBLK_AD 0). CS written without ACTIVE pauses it
+// (CONBLK_AD and TXFR_LEN hold, and no control block is fetched); RESET clears the channel.
+// An address outside memory and the peripherals is READ_ERROR (DEBUG) and ERROR (CS), the
+// channel stopped.
+//
+// Interrupts: CS.INT and INT_STATUS's bit are set with END for a block with TI.INTEN; the
+// sources disagree about a block that is not its chain's last (the manual and QEMU say it
+// interrupts, elinux.org's errata page that it does not), so `middle_inten` chooses. An
+// error interrupts when the block loaded has INTEN. line() is the interrupt line: GPU 16
+// to 26 for channels 0 to 10, 27 for 11 to 14 together, high while INT is set.
+//
+// Outstanding writes: with `writes_stuck` a word written to memory does not land. The
+// channel waits for its response (every block here has WAIT_RESP), CS shows
+// WAITING_FOR_OUTSTANDING_WRITES, and END and INT are deferred (the manual, CS bit 28),
+// also after the channel is paused, until land_writes() puts the word in memory.
 // Violations: CONBLK_AD written while active, a control block not 32-byte aligned, a
 // channel started that ENABLE does not have, TDMODE or a TXFR_LEN past 16 bits on a lite
-// channel (7 to 14), a length or address not whole words.
+// channel (7 to 14), a length or address not whole words, a RESET with a write
+// outstanding, and (with VTR_BARRIER_TRACE) a start with no store barrier before it.
 // Faults: stall (nothing moves), read_error_next (the next control block's first word
-// fails), writes_stuck (WAITING_FOR_OUTSTANDING_WRITES never clears).
+// fails), writes_stuck, lose_interrupts (INT is never set).
 #pragma once
 
 #include "bsc_model.hpp" // vclock
@@ -33,6 +46,8 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <utility>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/bcm2835/dma.hpp>
 #include <vtr/core/address.hpp>
 #include <vtr/regs/sim.hpp>
@@ -107,17 +122,23 @@ struct dma_model {
   bool coherent = false;
   fifo_peripheral peripheral;
   std::int64_t word_ns = 10, dreq_word_ns = 1000;
-  bool stall = false, read_error_next = false, writes_stuck = false;
+  bool stall = false, read_error_next = false, writes_stuck = false, lose_interrupts = false,
+       middle_inten = true;
   unsigned violations = 0;
-  std::uint64_t blocks_loaded = 0, words = 0;
+  std::uint64_t blocks_loaded = 0, words = 0, interrupts = 0;
 
   struct channel {
     std::uint32_t cs = 0, conblk = 0, ti = 0, src = 0, dst = 0, len = 0, stride = 0, next = 0,
                   debug = 0;
     time::instant due{};
+    bool late = false; // a write launched and not landed: late_value for late_at
+    std::uint32_t late_at = 0, late_value = 0;
   };
   std::array<channel, 15> ch{};
   std::uint32_t enable = 0;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check start_check;
+#endif
 
   explicit dma_model(coherence_model<Size>& m) : mem(m) {
     for (std::uint32_t c = 0; c < 15; ++c)
@@ -151,7 +172,27 @@ struct dma_model {
   }
   [[nodiscard]] bool running(std::uint32_t c) const noexcept {
     return !stall && (ch[c].cs & dma_regs::cs_active) != 0 && (enable & (1u << c)) != 0 &&
-           (ch[c].cs & dma_regs::cs_error) == 0;
+           (ch[c].cs & dma_regs::cs_error) == 0 && !ch[c].late;
+  }
+  // The level of GPU interrupt `gpu` (16 to 27).
+  [[nodiscard]] bool line(unsigned gpu) const noexcept {
+    bool high = false;
+    for (std::uint32_t c = 0; c < 15; ++c)
+      high = high || (gpu == (c < 11 ? 16u + c : 27u) && (ch[c].cs & dma_regs::cs_int) != 0);
+    return high;
+  }
+  // The stuck writes land, on every channel, and a channel still active goes on.
+  void land_writes() noexcept {
+    writes_stuck = false;
+    for (std::uint32_t c = 0; c < 15; ++c) {
+      channel& k = ch[c];
+      if (!std::exchange(k.late, false))
+        continue;
+      if (std::byte* p = at(k.late_at); p != nullptr)
+        std::memcpy(p, &k.late_value, 4);
+      if ((k.cs & dma_regs::cs_active) != 0)
+        after_word(c);
+    }
   }
 
 private:
@@ -176,7 +217,7 @@ private:
     std::memcpy(&v, p, 4);
     return true;
   }
-  bool write_word(std::uint32_t bus, std::uint32_t v) noexcept {
+  bool write_word(std::uint32_t c, std::uint32_t bus, std::uint32_t v) noexcept {
     if (is_peripheral(bus)) {
       if (bus == peripheral.address && peripheral.got_count < peripheral.got.size())
         peripheral.got[peripheral.got_count++] = v;
@@ -185,13 +226,27 @@ private:
     std::byte* p = at(bus);
     if (p == nullptr)
       return false;
+    if (writes_stuck) {
+      ch[c].late = true;
+      ch[c].late_at = bus;
+      ch[c].late_value = v;
+      return true;
+    }
     std::memcpy(p, &v, 4);
     return true;
   }
 
+  void interrupt(std::uint32_t c) noexcept {
+    if (lose_interrupts)
+      return;
+    ++interrupts;
+    ch[c].cs |= dma_regs::cs_int;
+  }
   void error(std::uint32_t c) noexcept {
     ch[c].debug |= dma_regs::debug_read_error;
-    ch[c].cs |= dma_regs::cs_error;
+    ch[c].cs = (ch[c].cs & ~dma_regs::cs_active) | dma_regs::cs_error;
+    if ((ch[c].ti & dma_regs::ti_inten) != 0)
+      interrupt(c);
   }
 
   bool load_block(std::uint32_t c) noexcept {
@@ -240,7 +295,7 @@ private:
     if (k.len >= 4) {
       std::uint32_t v = 0;
       const bool ok = (k.ti & dma_regs::ti_src_ignore) != 0 || read_word(k.src, v);
-      const bool ok2 = ok && ((k.ti & dma_regs::ti_dest_ignore) != 0 || write_word(k.dst, v));
+      const bool ok2 = ok && ((k.ti & dma_regs::ti_dest_ignore) != 0 || write_word(c, k.dst, v));
       if (!ok2) {
         error(c);
         return;
@@ -252,31 +307,43 @@ private:
         k.dst += 4;
       k.len -= 4;
     }
+    if (!k.late)
+      after_word(c);
+  }
+  // The word has landed: the block's next one, or the block's end.
+  void after_word(std::uint32_t c) noexcept {
+    channel& k = ch[c];
     if (k.len >= 4) {
       k.due = clock.t + time::nanoseconds(pace(c));
       return;
     }
-    // The block is done.
     k.conblk = k.next;
+    k.cs |= dma_regs::cs_end;
+    if ((k.ti & dma_regs::ti_inten) != 0 && (k.conblk == 0 || middle_inten))
+      interrupt(c);
     if (k.conblk != 0) {
       start(c);
       return;
     }
-    k.cs = (k.cs & ~dma_regs::cs_active) | dma_regs::cs_end;
+    k.cs &= ~dma_regs::cs_active;
   }
 
   static std::uint64_t on_read(void* p, space::slot& sl) noexcept {
     auto& m = self(p);
     if (sl.offset == dma_regs::enable)
       return m.enable;
-    if (sl.offset == dma_regs::int_status)
-      return 0;
+    if (sl.offset == dma_regs::int_status) {
+      std::uint32_t v = 0;
+      for (std::uint32_t c = 0; c < 15; ++c)
+        v |= (m.ch[c].cs & dma_regs::cs_int) != 0 ? 1u << c : 0u;
+      return v;
+    }
     const std::uint32_t c = sl.offset / 0x100, r = sl.offset % 0x100;
     channel& k = m.ch[c];
     switch (r) {
     case dma_regs::cs: {
       std::uint32_t v = k.cs;
-      if (m.writes_stuck)
+      if (k.late && (k.cs & dma_regs::cs_wait_writes) != 0) // else it keeps no tally
         v |= dma_regs::cs_waiting_writes;
       if ((k.cs & dma_regs::cs_active) == 0)
         v |= dma_regs::cs_paused;
@@ -315,6 +382,8 @@ private:
     case dma_regs::cs: {
       if ((v & dma_regs::cs_reset) != 0) {
         const std::uint32_t lite = k.debug & dma_regs::debug_lite;
+        if (k.late)
+          ++m.violations; // the flag that says when it lands is gone
         k = {};
         k.debug = lite;
         return;
@@ -326,6 +395,10 @@ private:
       k.cs = (k.cs & ~rw) | (v & rw);
       const bool now = (k.cs & dma_regs::cs_active) != 0;
       if (!was && now) {
+#if defined(VTR_BARRIER_TRACE)
+        if (!m.start_check.ordered())
+          ++m.violations;
+#endif
         if (k.len >= 4 && k.ti != 0)
           k.due = m.clock.t + time::nanoseconds(m.pace(c)); // resumed
         else if (k.conblk != 0)

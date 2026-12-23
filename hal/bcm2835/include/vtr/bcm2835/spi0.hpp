@@ -21,6 +21,14 @@
 //     select is released. A byte left in the receive FIFO then is fault.
 //   - No progress by the bound (twice the bus time plus a slack) is timeout: the FIFOs
 //     cleared, TA off.
+// Interrupts (the last template argument, off by default): the first time poll() has to
+// wait for the bus it sets INTD (DONE: everything sent has been clocked) and INTR (RXR:
+// the receive FIFO three quarters full, 48 bytes in with room to refill) in CS, for the
+// rest of the transaction. Both are levels: poll() clears what raised them, by moving
+// bytes or by ending the transaction, whose CS write has neither bit. The composition polls
+// the driver when the line fires, re-arms the line afterwards, and disables it before it
+// destroys the driver. The bound stays, for a lost interrupt. Between two of them the clock
+// stops rather than lose a byte, so a late poll costs only time.
 // The block does 8-bit words, most significant bit first, all four modes, active-low or
 // active-high chip selects 0 and 1, full duplex; its chip select leads the first clock
 // edge and trails the last by about half a clock, so cs_setup_ns and cs_hold_ns above
@@ -87,7 +95,7 @@ struct spi0_payload {
 };
 } // namespace detail
 
-template <regs::bus B, time::clock Clock, std::size_t Depth = 8>
+template <regs::bus B, time::clock Clock, std::size_t Depth = 8, bool Interrupts = false>
 class spi0 {
   using queue_type = io::op_queue<detail::spi0_payload, Depth>;
   using slot = typename queue_type::slot;
@@ -328,8 +336,16 @@ private:
         return complete(total, extra ? spi::error::fault : spi::error{});
       }
     }
-    if (clock_->now() < deadline_)
+    if (clock_->now() < deadline_) {
+      if constexpr (Interrupts) {
+        constexpr std::uint32_t enables = spi0_regs::cs_intd | spi0_regs::cs_intr;
+        if ((cs_ & enables) == 0) {
+          cs_ |= enables;
+          wr(spi0_regs::cs, cs_ | spi0_regs::cs_ta);
+        }
+      }
       return false;
+    }
     ++timeouts_;
     release();
     return complete(got_, spi::error::timeout);
@@ -337,6 +353,8 @@ private:
 
   // TA off (the chip select released) and the FIFOs cleared.
   void release() noexcept {
+    if constexpr (Interrupts)
+      cs_ &= ~(spi0_regs::cs_intd | spi0_regs::cs_intr);
     wr(spi0_regs::cs, cs_ | spi0_regs::cs_clear_tx | spi0_regs::cs_clear_rx);
     released_[active_->payload.p.config.chip_select] = clock_->now();
   }
@@ -355,7 +373,8 @@ private:
   std::array<bool, spi0_chip_selects> bound_{};
   std::array<time::instant, spi0_chip_selects> released_{time::instant::min(),
                                                          time::instant::min()};
-  std::uint32_t cspol_ = 0, cs_ = 0;
+  std::uint32_t cspol_ = 0;
+  std::uint32_t cs_ = 0; // CS for the active transaction, without TA and the CLEAR bits
   slot* active_ = nullptr;
   io::op_id active_id_{};
   time::instant deadline_{}, idle_until_{};
