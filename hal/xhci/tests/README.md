@@ -5,7 +5,7 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-57 cases. `tests/xhci_test.cpp` and `tests/xhci_error_test.cpp`: 50 over the register
+58 cases. `tests/xhci_test.cpp` and `tests/xhci_error_test.cpp`: 51 over the register
 model `tests/sim_xhci.hpp`, which checks the driver's rings, contexts, commands and data
 toggles against its own reading of xHCI 1.2 and records every violation (a fixture,
 `tests/fixture.hpp`, fails on any).
@@ -14,7 +14,8 @@ toggles against its own reading of xHCI 1.2 and records every violation (a fixtu
   with PSIs; 64-byte contexts; scratchpads; the legacy handoff.
 - The CDC-ECM packet contract at super, high and full speed; frames of every size; ring
   wrap; TRBs across 64 KiB lines; short packets in multi-TRB TDs.
-- Reconfiguration; Evaluate Context; hubs one and two deep with TTs; a HID keyboard.
+- Reconfiguration, also under a waiting read; Evaluate Context; hubs one and two deep with
+  TTs; a HID keyboard.
 - In `xhci_error_test.cpp`: stalls, babble, transaction and buffer errors, cancellation
   races, stray and forged events, event ring wrap, failed commands, the command limit,
   HSE, slot and ring exhaustion, DMA refusal and detach mid-transfer.
