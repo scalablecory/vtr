@@ -15,5 +15,6 @@
   "preset": "kvm-x86_64",
   "why": "a huge entry under the heap's memory is split into 4 KiB ones"
  },
- {"file": "platforms/x86_64-uefi/src/entry.cpp", "from": "  detail::runtime = nullptr;", "to": "  (void)0;", "test": "no_x2apic_halts_qemu", "preset": "kvm-x86_64", "why": "a panic before the firmware's code may execute halts, and does not fault without end"}
+ {"file": "platforms/x86_64-uefi/src/entry.cpp", "from": "  detail::runtime = nullptr;", "to": "  (void)0;", "test": "no_x2apic_halts_qemu", "preset": "kvm-x86_64", "why": "a panic before the firmware's code may execute halts, and does not fault without end"},
+ {"file": "platforms/x86_64-uefi/src/entry.cpp", "from": "  detail::runtime = st->runtime;\n  // Leave", "to": "  // Leave", "test": "reset_qemu", "preset": "kvm-x86_64", "why": "the runtime services are there again once their code may execute"}
 ]

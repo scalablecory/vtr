@@ -41,6 +41,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME tick_demo_qemu IMAGE tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "device irqs 10")
+  # platform::reset(): QEMU's -no-reboot ends the guest with 0 there, finish() with another.
+  vtr_uefi_image(NAME reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME reset_qemu IMAGE reset_demo TIMEOUT 60
+    ARGS --expect-status 0 --forbid "finished with status" EXPECT "reset demo: resetting")
   # Several cores (decision 0037): each with its own executor, timer and interrupts. Not in
   # a single-core build (kvm-x86_64-1core, VTR_MAX_CORES 1).
   if(VTR_MAX_CORES GREATER 1)

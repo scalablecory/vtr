@@ -125,6 +125,14 @@ void print_boot_timing() noexcept {
     asm volatile("hlt");
 }
 
+[[noreturn]] void reset() noexcept {
+  cpu::cli();
+  if (detail::runtime)
+    detail::runtime->reset_system(uefi::runtime_services::cold);
+  for (;;)
+    asm volatile("hlt");
+}
+
 } // namespace vtr::platform
 
 using namespace vtr::platform;

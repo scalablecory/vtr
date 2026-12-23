@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `reset()`: a cold reset through the firmware, which boots the image again (`reset_qemu`,
+  `hyperv_reset_qemu`).
 - A panic before the firmware's code may execute (a CPU without the x2APIC) halts. It
   called ResetSystem, which faulted and panicked without end where no debug-exit port ends
   the guest first, as on Hyper-V (`no_x2apic_halts_qemu`).

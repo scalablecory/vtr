@@ -93,6 +93,13 @@ vtr_qemu_test(NAME hyperv_vmbus_no_device_qemu IMAGE hyperv_vmbus_demo TIMEOUT 6
 # The devices only a real host has (tools/hyperv boots it there).
 vtr_uefi_image(NAME hyperv_devices_demo SOURCES demo/hyperv_devices_demo.cpp
   DEPS x86_64-uefi hyperv allocators buffer)
+# reset_demo for such a host, whose CPU has no x2APIC. There Hyper-V's log shows each reset;
+# hv_run.py's console ends with the first boot.
+vtr_uefi_image(NAME hyperv_reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi hyperv)
+target_compile_definitions(hyperv_reset_demo PRIVATE VTR_DEMO_HYPERV)
+vtr_qemu_test(NAME hyperv_reset_qemu IMAGE hyperv_reset_demo TIMEOUT 60
+  ARGS --cpu ${hv},-x2apic --expect-status 0 --forbid "finished with status"
+  EXPECT "reset demo: resetting")
 
 if(VTR_MAX_CORES GREATER 1)
   vtr_uefi_image(NAME hyperv_smp_demo SOURCES demo/hyperv_smp_demo.cpp DEPS x86_64-uefi hyperv)
