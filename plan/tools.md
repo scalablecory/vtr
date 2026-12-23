@@ -78,6 +78,8 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A0.** `mutate.py --append-batch FILE`: run a list of proposed entries and append
+  the killed ones to their spec. (From the M5 dashboard-gaps self-review, 2026-12-23.)
 - [ ] **A6.** `--append-to` writes the entry's `"preset"` when `-p` is given, and takes
   several mutations in one call over one baseline, building and running each once. (From
   tools batch 5, 2026-12-16: a kvm-x86_64 `hello_web_qemu` entry written without its
@@ -196,8 +198,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A35.** `mutate.py --estimate` does not know the machine's load, and takes an
   oracle it never timed from similar ones: 17 entries, 15 of them `test_mutate_cli.py`'s,
   said 85 s to 4 min and took 10.6 min, beside another worker's builds (load 21; the
-  oracle took 41 s, 16 s alone). Widen the range by the load, or say it. (From the
-  Windows PC's tools batch 2, 2026-12-23.)
+  oracle took 41 s, 16 s alone). Widen the range by the load, or say it. A second case:
+  15 exFAT entries, never timed, are said to take 9 to 81 s and took the Pi worker about
+  2 min (the estimator before A5 said 14 min). (From the Windows PC's tools batches 2 and
+  3, 2026-12-23.)
 
 Done:
 
@@ -389,8 +393,8 @@ Done:
   linux-gcc only, and checks that a test names a target, not that its labels cover each
   file of the build tree its command names. A new QEMU script test without labels, or with
   one missing, is found only when someone runs it in a fresh tree. (From the Windows PC's
-  tools self-review of batch 3, 2026-12-23: no test of the eleven presets configured on
-  the PC, linux-aarch64 and windows-clang included, lacks a target now.)
+  tools self-review of batch 3, 2026-12-23: no test of the thirteen presets configured on
+  the PC lacks a target now.)
 
 Done:
 
@@ -446,6 +450,11 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C0.** A gate runs the `interop-runner` label (40 Docker cases, serial, 921 s on
+  linux-gcc) on linux-gcc only, and only when the QUIC path changed since the merge base
+  (`libraries/net/quic`, `tools/interop`, the qns program): a gate over quic spent about
+  2200 s on it across gcc, clang and asan, which add no evidence about the peers. Also
+  `check.py gate --slowest N`. (From the M5 dashboard-gaps self-review, 2026-12-23.)
 - [ ] **C1.** A gate's standalone step builds less: a header-only library's packaging and
   component-consumer checks without unrelated dependency consumers or their test targets,
   the selected component and dependency targets reported, the test-dependency expansion

@@ -24,6 +24,11 @@
 
 - The mutation entries were written in one go, before any of them ran, because the
   measurement window came between. All but one were killed at the first run.
+- 10 minutes was too short for the closing run of `mutate_mutations.json`'s 37 affected
+  entries (7 to 15 min said). The new limit stopped it cleanly with 13 verdicts, and the
+  command it printed ran the other 24. Without A36 I would have had to ask or guess.
+- The Pi worker's "14 min said, 2 min taken" came from the old estimator: batch 2 is on
+  `tools` only. Tools that every worker runs are worth merging before the batch after.
 - `collect.py --ab-rev` waited 60 s for the machine lock and was refused beside another
   worker's build. The old binary, built before the lock, was then thrown away and built
   again (9 s).
@@ -53,8 +58,8 @@
 - `build --at` keeps no build tree between runs. With a warm ccache core_bench took 9 s;
   with a cold one, an image takes minutes. A kept tree per revision would be faster and
   would need a limit on its disk use.
-- The 300 and 600 steps are B1's numbers. With every test labelled, nothing in the eleven
-  presets reaches them unless someone adds a test without a label.
+- The 300 and 600 steps are B1's numbers. With every test labelled, no whole tree of the
+  thirteen presets is built for a test unless someone adds a test without a label.
 
 ## 6. Scripts and tools
 
