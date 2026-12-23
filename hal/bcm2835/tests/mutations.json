@@ -346,45 +346,436 @@
   "why": "a variable-width entry's bits are MSB-aligned at bit 23"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
-  "from": "    if (mapped_second_)\n      domain_->unmap(active_->payload.second, dir::from_device);",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "  if (mapped_second_)\n    domain_->unmap(active_->payload.second, dir::from_device);",
   "to": "",
   "test": "bcm2835_dma_test",
   "why": "the destination is unmapped (invalidated) after the engine is done"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
-  "from": "    return i * per + (left <= len ? len - left : 0);",
-  "to": "    return (left <= len ? len - left : 0);",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "  return i * per + (left <= len ? len - left : 0);",
+  "to": "  (void)per;\n  return (left <= len ? len - left : 0);",
   "test": "bcm2835_dma_test",
   "why": "bytes moved count the blocks before the current one"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
-  "from": "    if (k == dma_max_polls)\n      ++stuck_writes_;",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "  ++stuck_writes_;",
   "to": "",
   "test": "bcm2835_dma_test",
+  "filter": "is fault, and keeps the leases",
   "why": "writes that never land are counted"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
-  "from": "const std::uint32_t hw = lite_ ? dma_lite_max : dma_full_max;",
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp",
+  "from": "        return true;\n    return false;\n  }",
+  "to": "        return true;\n    return true;\n  }",
+  "test": "bcm2835_dma_test",
+  "filter": "is fault, and keeps the leases",
+  "why": "a stop whose writes never drain does not give the memory back"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp",
+  "from": "dma_regs::cs_int | dma_regs::cs_wait_writes);",
+  "to": "dma_regs::cs_int);",
+  "test": "bcm2835_dma_test",
+  "filter": "is fault, and keeps the leases",
+  "why": "a pause keeps the engine's tally of outstanding writes"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp",
+  "from": "dma_regs::cs_end | dma_regs::cs_int | dma_regs::cs_wait_writes",
+  "to": "dma_regs::cs_end | dma_regs::cs_wait_writes",
+  "test": "bcm2835_dma_test",
+  "filter": "a stopped transfer leaves the line low",
+  "why": "a wedged channel's level line does not fire until its writes land"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp",
+  "from": "wr(dma_regs::cs, dma_regs::cs_end | dma_regs::cs_int); }",
+  "to": "wr(dma_regs::cs, dma_regs::cs_end); }",
+  "test": "bcm2835_dma_test",
+  "filter": "the driver releases the line",
+  "why": "a finished transfer's interrupt is cleared before the line is re-armed"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp",
+  "from": "    barrier::dma_wmb();",
+  "to": "    if (false)\n      barrier::dma_wmb();",
+  "test": "bcm2835_dma_test",
+  "filter": "the driver releases the line",
+  "why": "the control blocks are ordered before the start"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp",
+  "from": "    if (!stop())\n      return false;",
+  "to": "    (void)stop();",
+  "test": "bcm2835_dma_test",
+  "filter": "a new driver refuses a channel with writes out",
+  "why": "a channel an earlier driver left wedged is refused"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "cbs_[cb_count_ - 1].ti |= dma_regs::ti_inten;",
+  "to": "cbs_[0].ti |= dma_regs::ti_inten;",
+  "test": "bcm2835_dma_test",
+  "filter": "the driver releases the line",
+  "why": "the interrupt is the chain's last block's, the one every source agrees about"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "  if constexpr (Interrupts)",
+  "to": "  if constexpr (Interrupts || true)",
+  "test": "bcm2835_dma_test",
+  "filter": "without interrupts no control block asks for one",
+  "why": "a polled channel never raises its line"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "    wedged_ = !engine_.stop();",
+  "to": "    wedged_ = false;",
+  "test": "bcm2835_dma_test",
+  "filter": "destroying the driver stops an abandoned transfer",
+  "why": "the engine does not outlive the driver's transfer"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "    (void)active_->buffer.detach();",
+  "to": "    (void)0;",
+  "test": "bcm2835_dma_test",
+  "filter": "destroying a wedged driver leaks the leases",
+  "why": "a wedged from_peripheral's destination is not released by the destructor"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "    (void)active_->payload.second.detach();",
+  "to": "    (void)0;",
+  "test": "bcm2835_dma_test",
+  "filter": "destroying a wedged driver leaks the leases",
+  "why": "a wedged copy's destination is not released by the destructor"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "  if (!engine_.drained()) {",
+  "to": "  if (!engine_.drained() && false) {",
+  "test": "bcm2835_dma_test",
+  "filter": "a wedged channel looks again by itself",
+  "why": "quarantined leases go back only once the writes have landed"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "  if (!engine_.drained()) {\n    deadline_ = clock_->now() + dma_wedged_recheck;",
+  "to": "  if (!engine_.drained()) {",
+  "test": "bcm2835_dma_test",
+  "filter": "a wedged channel looks again by itself",
+  "why": "a wedged channel is due again later, not at once"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "      if (!fail_next())",
+  "to": "      if (true || !fail_next())",
+  "test": "bcm2835_dma_test",
+  "filter": "a wedged channel refuses queued and new transfers",
+  "why": "transfers behind a wedged one fail instead of waiting for it"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "const std::uint32_t hw = lite() ? dma_lite_max : dma_full_max;",
   "to": "const std::uint32_t hw = dma_full_max;",
   "test": "bcm2835_dma_test",
   "why": "a lite channel's block holds at most TXFR_LEN's 16 bits"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
-  "from": "                 dst_inc ? to + off : to,",
-  "to": "                 to + off,",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "               dst_inc ? to + off : to,",
+  "to": "               dst_inc || true ? to + off : to,",
   "test": "bcm2835_dma_test",
   "why": "a peripheral address stays fixed across chained blocks"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
-  "from": "    if ((cfg_.channel_mask & (1u << cfg_.channel)) == 0)",
-  "to": "    if (false)",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+  "from": "  if ((cfg_.channel_mask & (1u << cfg_.channel)) == 0)",
+  "to": "  if (false)",
   "test": "bcm2835_dma_test",
   "why": "a channel the firmware keeps (not in dma-channel-mask) is refused"
- }
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "      start |= bsc_regs::c_intd | (reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
+  "to": "      start |= (reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
+  "test": "bcm2835_bsc_test",
+  "filter": "interrupts refill and drain",
+  "why": "the end of a transfer interrupts, not the bound"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "(reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
+  "to": "(reading() ? bsc_regs::c_intr : 0u);",
+  "test": "bcm2835_bsc_test",
+  "filter": "interrupts refill and drain",
+  "why": "a write longer than the FIFO is refilled on TXW"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "(reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
+  "to": "(reading() ? 0u : bsc_regs::c_intt);",
+  "test": "bcm2835_bsc_test",
+  "filter": "interrupts refill and drain",
+  "why": "a read longer than the FIFO is drained on RXR"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "18ull * left - 9;",
+  "to": "18ull * left + 9;",
+  "test": "bcm2835_bsc_test",
+  "filter": "a repeated START is queued in time",
+  "why": "the look for a write segment's end comes while its last byte is on the wire"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "wake_for_restart(left != 0 ? left : seg_len());",
+  "to": "wake_for_restart(left != 0 ? left : 16u);",
+  "test": "bcm2835_bsc_test",
+  "filter": "interrupt-driven, it passes",
+  "why": "a segment queued behind another is looked for from its own length"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "      if (active_ != nullptr && wake_.at < deadline_)",
+  "to": "      if (false)",
+  "test": "bcm2835_bsc_test",
+  "filter": "a repeated START is queued in time",
+  "why": "next_due() is the repeated START's time when that comes before the bound"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp",
+  "from": "constexpr std::uint32_t enables = spi0_regs::cs_intd | spi0_regs::cs_intr;",
+  "to": "constexpr std::uint32_t enables = spi0_regs::cs_intr;",
+  "test": "bcm2835_spi_test",
+  "filter": "interrupts refill",
+  "why": "the end of a transaction interrupts, not the bound"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp",
+  "from": "constexpr std::uint32_t enables = spi0_regs::cs_intd | spi0_regs::cs_intr;",
+  "to": "constexpr std::uint32_t enables = spi0_regs::cs_intd;",
+  "test": "bcm2835_spi_test",
+  "filter": "interrupts refill",
+  "why": "the FIFO is refilled at three quarters full, before the clock stops"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp",
+  "from": "      cs_ &= ~(spi0_regs::cs_intd | spi0_regs::cs_intr);",
+  "to": "      (void)0;",
+  "test": "bcm2835_spi_test",
+  "filter": "interrupts refill",
+  "why": "a transaction's end turns its interrupts off"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "(sent_ < words_ ? r::cntl1_txempty_irq : r::cntl1_idle_irq)",
+  "to": "r::cntl1_idle_irq",
+  "test": "bcm2835_aux_spi_test",
+  "filter": "interrupts refill",
+  "why": "the transmit FIFO is refilled when it empties, not when the block goes idle"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "(sent_ < words_ ? r::cntl1_txempty_irq : r::cntl1_idle_irq)",
+  "to": "r::cntl1_txempty_irq",
+  "test": "bcm2835_aux_spi_test",
+  "filter": "interrupt-driven, it passes",
+  "why": "with every word queued an empty transmit FIFO does not hold the line high"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "      wr(aux_spi_regs::cntl1, aux_spi_regs::cntl1_msbf_in);\n    idle();",
+  "to": "      (void)0;\n    idle();",
+  "test": "bcm2835_aux_spi_test",
+  "filter": "interrupt-driven, it passes",
+  "why": "a transaction's end turns its interrupts off"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "sent_ - got_ < aux_spi_fifo",
+  "to": "true",
+  "test": "bcm2835_aux_spi_test",
+  "filter": "a poll that comes late",
+  "why": "no more words are unanswered than the receive FIFO holds"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    park();\n    owned_ = true;",
+  "to": "    owned_ = true;",
+  "test": "bcm2835_gpclk_test",
+  "why": "a running output leaves the pin before its generator changes"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "  void stop() {\n    park();",
+  "to": "  void stop() {",
+  "test": "bcm2835_gpclk_test",
+  "why": "a stop makes the pin an input first"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "  ~clock_output() {\n    park();",
+  "to": "  ~clock_output() {",
+  "test": "bcm2835_gpclk_test",
+  "why": "the destructor makes the pin an input first"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    if (owned_)\n      (void)clocks_->stop(generator());",
+  "to": "    (void)owned_;",
+  "test": "bcm2835_gpclk_test",
+  "why": "the generator does not outlive the output"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    if (!runs()) {",
+  "to": "    if (!runs() && false) {",
+  "test": "bcm2835_gpclk_test",
+  "why": "a generator that never runs is not put on the pin"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "!owned_ && (now.enabled || now.busy)",
+  "to": "false && (now.enabled || now.busy)",
+  "test": "bcm2835_gpclk_test",
+  "why": "a generator somebody else runs is not taken"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    if (!owned_)\n      return;",
+  "to": "    (void)0;",
+  "test": "bcm2835_gpclk_test",
+  "why": "a stop does not touch a generator the output never started"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "mash == 3 ? 3 : mash == 2 ? 1 : 0;",
+  "to": "mash == 3 ? 0 : mash == 2 ? 1 : 0;",
+  "test": "bcm2835_gpclk_test",
+  "why": "the third MASH stage's peak is what is held to 25 MHz"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "(mash == 0 ? gpclk_max_hz : gpclk_mash_max_hz) / 1000)",
+  "to": "gpclk_max_hz / 1000)",
+  "test": "bcm2835_gpclk_test",
+  "why": "MASH has its own, lower limit"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    if (const auto stopped = clocks_->stop(generator()); !stopped)\n      raise_clock(stopped.error());",
+  "to": "    (void)clocks_->stop(generator());",
+  "test": "bcm2835_gpclk_test",
+  "why": "a generator that does not stop is reported and stays the output's"
+ },
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  if (const clock_state now = clocks.state(gen); now.enabled || now.busy)", "to": "  if (const clock_state now = clocks.state(gen); (now.enabled || now.busy) && false)", "test": "bcm2835_pwm_test", "why": "a PWM clock somebody else runs is not taken"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": " / 1000 > pwm_max_hz / 1000)", "to": " / 1000 > pwm_max_hz)", "test": "bcm2835_pwm_test", "why": "a PWM clock past the generator's limit is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  wr(pwm_regs::ctl, 0);\n  (void)clocks_->stop(clocks::pwm);", "to": "  wr(pwm_regs::ctl, 0);", "test": "bcm2835_pwm_test", "why": "the generator is given back stopped"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  wr(pwm_regs::ctl, 0);\n  (void)clocks_->stop(clocks::pwm);", "to": "  (void)clocks_->stop(clocks::pwm);", "test": "bcm2835_pwm_test", "why": "destruction stops the channels"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  if (std::exchange(channels_[index].bound, true))", "to": "  if (std::exchange(channels_[index].bound, true) && false)", "test": "bcm2835_pwm_test", "why": "one channel object per channel"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "    if (now < next_write_)\n      continue;", "to": "    if (now < next_write_ && false)\n      continue;", "test": "bcm2835_pwm_test", "why": "after a write is given up on, the next try waits pwm_retry"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  next_write_ = now + pwm_retry;", "to": "  next_write_ = now + write_gap_;", "test": "bcm2835_pwm_test", "why": "a block that takes no write is not hammered"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  if (now < next_write_)\n    return false;", "to": "  if (now < next_write_ && false)\n    return false;", "test": "bcm2835_pwm_test", "why": "BERR is looked at, and the next write made, only after the synchroniser's time"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  if (write_.tries++ < pwm_write_tries) {", "to": "  if (write_.tries++ < 1) {", "test": "bcm2835_pwm_test", "why": "a write BERR reports is made again, up to pwm_write_tries times"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "    ctl_known_ = false;", "to": "    (void)0;", "test": "bcm2835_pwm_test", "why": "a CTL write given up on is followed by a write of the old value"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "    state.range_known = false;", "to": "    (void)0;", "test": "bcm2835_pwm_test", "why": "RNG is written back after a write of it was given up on"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "    state.duty_known = false;", "to": "    (void)0;", "test": "bcm2835_pwm_test", "why": "DAT is written back after a write of it was given up on"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  state.slot.fail(pwm::error::fault);", "to": "    (void)0;", "test": "bcm2835_pwm_test", "why": "an apply whose write was given up on ends with fault"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "      state.anchored = true;", "to": "      state.anchored = false;", "test": "bcm2835_pwm_test", "why": "after a start the period's end is known: the bound on how late an apply completes"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "    if (state.range > state.longest)", "to": "    if (state.range > state.longest && false)", "test": "bcm2835_pwm_test", "why": "the wait covers the longer of the old and the new period"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  state.pending = ran;", "to": "  state.pending = false;", "test": "bcm2835_pwm_test", "why": "an apply waits for the boundary its registers take effect at"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  if (on(index) && invert != inverted(index)) {", "to": "  if (on(index) && invert != inverted(index) && false) {", "test": "bcm2835_pwm_test", "why": "a polarity change writes POLA"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "    if (!state.duty_known || state.duty != 0)\n      begin_write", "to": "    if ((!state.duty_known || state.duty != 0) && false)\n      begin_write", "test": "bcm2835_pwm_test", "why": "a polarity change goes through a duty of 0"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "    else if (state.pending)\n      wait_boundary(state);\n    else\n      begin_control", "to": "    else if (state.pending && false)\n      wait_boundary(state);\n    else\n      begin_control", "test": "bcm2835_pwm_test", "why": "POLA changes only once the duty of 0 is in effect"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  const bool run = target.enabled || invert; ", "to": "  const bool run = target.enabled; ", "test": "bcm2835_pwm_test", "why": "a channel disabled with inverted polarity is not stopped: what it would put out is not known"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "(!set_duty || (state.duty_known && state.duty <= range)))", "to": "(!set_duty || state.duty_known))", "test": "bcm2835_pwm_test", "why": "RNG goes first only where DAT does not pass it"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  if (state.anchored && state.last_write + write_gap_ < ends) {", "to": "  if (state.anchored) {", "test": "bcm2835_pwm_test", "why": "a write near or past the first period's end is not in effect at that end"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "ticks_time(state.longest) + write_gap_;", "to": "ticks_time(state.longest / 2) + write_gap_;", "test": "bcm2835_pwm_test", "why": "an apply never completes before its waveform is in effect"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  const std::uint32_t others = ctl_ & ~(0xffu << ctl_shift(index));", "to": "  const std::uint32_t others = ctl_ & 0u;", "test": "bcm2835_pwm_test", "why": "the other channel's bits of CTL are kept"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "      each.waiting = each.anchored = false;", "to": "      each.anchored = false;", "test": "bcm2835_pwm_test", "why": "a bad CTL write may have started the other channel anew: its wait begins again"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "        each.last_write = state.last_write;", "to": "        (void)each;", "test": "bcm2835_pwm_test", "why": "the wait that begins again counts from the CTL write that held"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  const bool to_stop = on(index) &&", "to": "  const bool to_stop = false && on(index) &&", "test": "bcm2835_pwm_test", "why": "a channel disabled with normal polarity is stopped"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "now.enabled || now.busy)", "to": "(now.enabled || now.busy) && false)", "test": "bcm2835_pcm_test", "why": "a PCM clock somebody else runs is not taken"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pcm.hpp", "from": "    return mash <= 3 && slack >= time::duration::zero();", "to": "    return mash <= 3;", "test": "bcm2835_pcm_test", "why": "a negative slack is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  if (cfg.channels > 2)", "to": "  if (cfg.channels > 9)", "test": "bcm2835_pcm_test", "why": "more than two channels are unsupported"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "(config_.mash == 0 ? gpclk_max_hz : gpclk_mash_max_hz) / 1000)", "to": "gpclk_max_hz / 1000)", "test": "bcm2835_pcm_test", "why": "a bit clock past MASH's limit is unsupported"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "    if (miss * 1'000'000u >", "to": "    if (false && miss * 1'000'000u >", "test": "bcm2835_pcm_test", "why": "a frame rate the generator misses is unsupported"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  if (std::exchange(open_, true))", "to": "  if (std::exchange(open_, true) && false)", "test": "bcm2835_pcm_test", "why": "one port at a time"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "    (void)clocks_->stop(clocks::pcm); //", "to": "    (void)0; //", "test": "bcm2835_pcm_test", "why": "the generator is given back stopped"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "      ++stats_.faults;\n      return fail_all(i2s::error::fault);", "to": "      ++stats_.faults;", "test": "bcm2835_pcm_test", "why": "a generator that does not stop fails the operation"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "    if (now >= settle_deadline_) {", "to": "    if (now >= settle_deadline_ + time::seconds(1)) {", "test": "bcm2835_pcm_test", "why": "SYNC is waited for no longer than its bound"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "    flip_sync(cs_txclr | cs_rxclr | cs_txerr | cs_rxerr, now);", "to": "    flip_sync(0, now);", "test": "bcm2835_pcm_test", "why": "a stream starts with empty FIFOs"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "    fifo_words_ = static_cast<std::uint32_t>(pushed_);", "to": "    fifo_words_ = 8;", "test": "bcm2835_pcm_test", "why": "a preload that fills the FIFO measures it, and a write is not complete before it played"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  if (empty && tx_dry_)\n    behind = 0;", "to": "  if (empty)\n    behind = 0;", "test": "bcm2835_pcm_test", "why": "a write whose last frame is still playing is not complete"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "      if (tx_on() && (status & cs_txerr) != 0) {", "to": "      if (false) {", "test": "bcm2835_pcm_test", "why": "a FIFO that runs dry while it is filled is seen at the next word"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  if (tx_on() && op != nullptr && (rd(cs) & (cs_txerr | cs_txe)) == cs_txerr)\n", "to": "  if (false && op != nullptr)\n", "test": "bcm2835_pcm_test", "why": "a gap before a write's last word is that write's"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  if (second_due == second_next)\n", "to": "  if (second_due == second_next || true)\n", "test": "bcm2835_pcm_test", "why": "the channels are compared after a gap"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "      if (p.cancel && p.done % layout_.frame_words == 0) {", "to": "      if (p.cancel) {", "test": "bcm2835_pcm_test", "why": "a cancelled write ends after a whole frame"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "    op->payload.discontinuity = true;\n    ++stats_.overruns;", "to": "    ++stats_.overruns;", "test": "bcm2835_pcm_test", "why": "a read after an idle time says that frames were dropped"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "    active_->payload.done -= active_->payload.done % layout_.frame_words;\n", "to": "", "test": "bcm2835_pcm_test", "why": "an overflow within a frame drops the half already taken"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  rx_skip_ = layout_.frame_words == 2 && (status & cs_rxsync) == 0;", "to": "  rx_skip_ = false;", "test": "bcm2835_pcm_test", "why": "a drained FIFO's next word is a first channel"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "    rx_skip_ = true; // a cancel", "to": "    (void)0; // a cancel", "test": "bcm2835_pcm_test", "why": "a read cancelled within a frame leaves the next aligned"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  if (now >= rx_deadline_) {", "to": "  if (now >= rx_deadline_ + time::seconds(1)) {", "test": "bcm2835_pcm_test", "why": "a read with no bit clock ends at its bound"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  if (ring_count_ != 0 && now >= tx_deadline_) {", "to": "  if (ring_count_ != 0 && now >= tx_deadline_ + time::seconds(1)) {", "test": "bcm2835_pcm_test", "why": "a write with no bit clock ends at its bound"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  tx_gap_ = rx_gap_ = true;", "to": "  tx_gap_ = rx_gap_ = false;", "test": "bcm2835_pcm_test", "why": "what follows a failure has a discontinuity"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp", "from": "  const time::instant last = tx_end_ - frames_time(1);", "to": "  const time::instant last = tx_end_ + frames_time(4);", "test": "bcm2835_pcm_test", "why": "a write completes before the silence that follows it"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pcm.hpp", "from": "inline constexpr std::uint32_t pcm_service_words = 16;", "to": "inline constexpr std::uint32_t pcm_service_words = 24;", "test": "bcm2835_pcm_test", "why": "the header's service slack"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pcm_format.hpp", "from": "  if (cfg.format == i2s::format::i2s)\n    out.mode |= mode_fsi;\n", "to": "", "test": "bcm2835_pcm_test", "why": "I2S inverts the frame sync"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pcm_format.hpp", "from": "    out.mode |= mode_clkm | mode_fsm;", "to": "    out.mode |= mode_clkm;", "test": "bcm2835_pcm_test", "why": "a target takes the frame sync"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  return (reinterpret_cast<std::uintptr_t>(all.data()) & (dma_line_bytes - 1)) == 0 &&", "to": "  return", "test": "bcm2835_pl011_dma_test", "why": "memory that does not start on a cache line is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "all.size() % dma_line_bytes == 0 && ", "to": "", "test": "bcm2835_pl011_dma_test", "why": "memory that is not whole lines is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "all.size() >= 2 * dma_line_bytes", "to": "all.size() >= dma_line_bytes", "test": "bcm2835_pl011_dma_test", "why": "a ring or a staging of one line is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pl011_dma.hpp", "from": "    return tx_channel != rx_channel && ", "to": "    return ", "test": "bcm2835_pl011_dma_test", "why": "one channel for both directions is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pl011_dma.hpp", "from": " && rx_priority < 16 &&", "to": " &&", "test": "bcm2835_pl011_dma_test", "why": "a priority the field cannot hold is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pl011_dma.hpp", "from": "tx_dreq < 32 && rx_dreq < 32", "to": "tx_dreq < 32", "test": "bcm2835_pl011_dma_test", "why": "a request the field cannot hold is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pwm.hpp", "from": "return hz != 0 && mash <= 3;", "to": "return hz != 0;", "test": "bcm2835_pwm_test", "why": "valid() refuses what the constructor does"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  if ((config.channel_mask >> config.tx_channel & 1u) == 0 ||\n", "to": "  if (\n", "test": "bcm2835_pl011_dma_test", "why": "a transmit channel that is the firmware's is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    if (stuck && !engine.drained())\n", "to": "    if (stuck && !engine.drained() && false)\n", "test": "bcm2835_pl011_dma_test", "why": "a wedged ring's lease is leaked, not released"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  if (open_)\n    close();\n  const auto end", "to": "  const auto end", "test": "bcm2835_pl011_dma_test", "why": "a device destroyed open stops its channels"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    request(0);\n    if (tx_count_ != 0) {", "to": "    if (tx_count_ != 0) {", "test": "bcm2835_pl011_dma_test", "why": "a stopped UART asks the engine for nothing"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      tx_wedged_ = !tx_.stop();\n      stats_.stuck_writes += tx_wedged_ ? 1 : 0;\n      if", "to": "      (void)tx_.stop();\n      if", "test": "bcm2835_pl011_dma_test", "why": "a stopped transmission whose write is out keeps its words"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      rx_wedged_ = !rx_.stop();\n", "to": "      (void)rx_.stop();\n", "test": "bcm2835_pl011_dma_test", "why": "a stopped ring whose writes are out is wedged"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  if (rx_wedged_)\n    rx_due_ = clock_->now();\n  else\n    start_ring();", "to": "  start_ring();", "test": "bcm2835_pl011_dma_test", "why": "a wedged ring is not started by open()"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    at[i] = fields[i];\n  give(at, direction::to_device);", "to": "    at[i] = fields[i];", "test": "bcm2835_pl011_dma_test", "why": "a control block is cleaned to memory"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    if (lapped()) {", "to": "    if (lapped() && false) {", "test": "bcm2835_pl011_dma_test", "why": "a ring that filled is found"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      ++seen.overruns;\n      restart_ring();", "to": "      restart_ring();", "test": "bcm2835_pl011_dma_test", "why": "a ring that filled is an overrun of the port"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      ++seen.overruns;\n      restart_ring();", "to": "      ++seen.overruns;", "test": "bcm2835_pl011_dma_test", "why": "a ring that filled starts afresh"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    word = rx_unwritten;\n  give(ring_words_, direction::both);", "to": "    word = rx_unwritten;", "test": "bcm2835_pl011_dma_test", "why": "the unwritten marks reach memory before the engine writes over them"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "                  .nextconbk = block});", "to": "                  .nextconbk = 0});", "test": "bcm2835_pl011_dma_test", "why": "the ring goes round"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      rx_due_ = now + pl011_wedged_recheck;\n      return false;", "to": "      (void)now;\n      return false;", "test": "bcm2835_pl011_dma_test", "why": "a wedged ring is looked at again in time"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    rx_wedged_ = false;\n    take(ring_words_, direction::both);\n    start_ring();", "to": "    rx_wedged_ = false;", "test": "bcm2835_pl011_dma_test", "why": "a wedged ring starts afresh once its writes landed"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    if (!full_)\n      sleep();", "to": "    (void)0;", "test": "bcm2835_pl011_dma_test", "why": "a ring that starts late listens to the line again"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  } else if ((rx_.rd(dma_regs::cs) & dma_regs::cs_error) != 0) {", "to": "  } else if (false) {", "test": "bcm2835_pl011_dma_test", "why": "an engine error restarts the ring"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      full_ = word != rx_unwritten && !in.room();", "to": "      full_ = false;", "test": "bcm2835_pl011_dma_test", "why": "a port with no room stops the reading"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "        ++seen.breaks;\n        in.mark_break();", "to": "        ++seen.breaks;", "test": "bcm2835_pl011_dma_test", "why": "a BREAK is found among the bytes"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      } else if ((word & (arm::pl011::dr_fe | arm::pl011::dr_pe)) != 0) {", "to": "      } else if (false) {", "test": "bcm2835_pl011_dma_test", "why": "a character with an error is not a byte"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      for (std::uint32_t& word : part)\n        word = rx_unwritten;", "to": "      (void)0;", "test": "bcm2835_pl011_dma_test", "why": "a line that was read is marked unwritten"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    request(requests_ & ~arm::pl011::dma_rx);\n    regs_.template write<arm::pl011::imsc>(0);\n    awake_ = settling_ = false;\n    rx_due_ = time::instant::max();", "to": "    regs_.template write<arm::pl011::imsc>(0);\n    awake_ = settling_ = false;\n    rx_due_ = time::instant::max();", "test": "bcm2835_pl011_dma_test", "why": "a full port leaves the characters in the UART"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    heard_ = now;\n    rx_due_ = now + config_.poll_every;\n", "to": "    heard_ = now;\n", "test": "bcm2835_pl011_dma_test", "why": "a receiving line is polled"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      sleep();\n      settling_ = true;", "to": "      (void)0;", "test": "bcm2835_pl011_dma_test", "why": "a quiet line is not polled"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    settling_ = false;\n    rx_due_ = time::instant::max();\n  }\n}", "to": "    settling_ = false;\n  }\n}", "test": "bcm2835_pl011_dma_test", "why": "polling ends after the settling poll"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  regs_.template write<arm::pl011::imsc>(arm::pl011::int_receive);\n  awake_ = false;", "to": "  awake_ = false;", "test": "bcm2835_pl011_dma_test", "why": "the UART's interrupts wake a quiet line"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "      settling_ = true; // a word", "to": "      rx_due_ = time::instant::max();\n      return; // a word", "test": "bcm2835_pl011_dma_test", "why": "a word that lands as the line goes quiet is read"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  if (std::exchange(full_, false) && open_ && !rx_wedged_)\n    sleep();", "to": "  (void)std::exchange(full_, false);", "test": "bcm2835_pl011_dma_test", "why": "a port with room again hears the line"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  if (!open_ || tx_count_ != 0)\n    return 0;", "to": "  if (!open_)\n    return 0;", "test": "bcm2835_pl011_dma_test", "why": "the staging words are not written while the engine reads them"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  give(tx_words_.first(count), direction::to_device);\n", "to": "", "test": "bcm2835_pl011_dma_test", "why": "the staging words are cleaned to memory"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "(Interrupts ? dma_regs::ti_inten : 0u)", "to": "0u", "test": "bcm2835_pl011_dma_test", "why": "a transmission's end interrupts"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    tx_.acknowledge();\n", "to": "    (void)0;\n", "test": "bcm2835_pl011_dma_test", "why": "a transmission's interrupt is cleared"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  tx_due_ = clock_->now() + time::nanoseconds(static_cast<std::int64_t>(count) * char_ns_);", "to": "  tx_due_ = time::instant::max();", "test": "bcm2835_pl011_dma_test", "why": "a transmission is looked at when it should have gone"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    tx_wedged_ = !tx_.drained();\n", "to": "    tx_wedged_ = false;\n", "test": "bcm2835_pl011_dma_test", "why": "a wedged transmission keeps its words until its write landed"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  } else if ((status & dma_regs::cs_error) != 0) {", "to": "  } else if (false) {", "test": "bcm2835_pl011_dma_test", "why": "an engine error ends a transmission"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    if (now >= tx_due_)\n      tx_due_ = now + config_.poll_every;", "to": "    (void)now;", "test": "bcm2835_pl011_dma_test", "why": "a held transmitter is polled at poll_every, not at every step"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "    tx_due_ = clock_->now() + pl011_wedged_recheck;\n", "to": "    tx_due_ = time::instant::max();\n", "test": "bcm2835_pl011_dma_test", "why": "a wedged transmission is looked at again in time"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pl011_dma_impl.hpp", "from": "  return tx_count_ == 0 && uart_.drained();", "to": "  return uart_.drained();", "test": "bcm2835_pl011_dma_test", "why": "drained() waits for the staging words"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/pl011_dma.hpp", "from": "ring_words_.size() - 2 * line_words", "to": "2 * ring_words_.size() - 2 * line_words", "test": "bcm2835_pl011_dma_test", "why": "poll() may be service_slack() late, and no later"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp", "from": "  barrier::dma_rmb(); // the", "to": "  // the", "test": "bcm2835_dma_test", "why": "over a coherent domain the status is read before the bytes"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp", "from": "    if (active_ != nullptr)\n      return deadline_;", "to": "    if (active_ != nullptr)\n      return Interrupts ? time::instant::max() : deadline_;", "test": "bcm2835_spi_test", "filter": "its interrupts lost", "why": "the bound is what finds a transfer whose interrupts are lost"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp", "from": "    if (active_ != nullptr)\n      return deadline_;", "to": "    if (active_ != nullptr)\n      return Interrupts ? time::instant::max() : deadline_;", "test": "bcm2835_aux_spi_test", "filter": "its interrupts lost", "why": "the bound is what finds a transfer whose interrupts are lost"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "    if (active_ != nullptr)\n      return deadline_;", "to": "    if (active_ != nullptr)\n      return Interrupts ? time::instant::max() : deadline_;", "test": "bcm2835_bsc_test", "filter": "its interrupts lost", "why": "the bound is what finds a transfer whose interrupts are lost"}
 ]

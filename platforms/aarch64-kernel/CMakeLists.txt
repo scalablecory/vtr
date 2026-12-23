@@ -138,6 +138,16 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "dma: channel 4 of mask 0x7f35, bus address of RAM 0xc0000000, full"
     "dma: 256 bytes copied in one control block"
     "dma: 3072 bytes copied in a chain of 3 control blocks" "bus demo ok")
+  # The same with their interrupts on, and SPI0 with a flash on its bus (QEMU completes a
+  # transfer before SPI0's driver has to wait, so its line is not in this test).
+  vtr_kernel_image(NAME kernel_bus_irq_demo SOURCES demo/bus_irq_demo.cpp
+    DEPS aarch64-kernel bcm2835 i2c spi machine pools)
+  vtr_qemu_test(NAME kernel_bus_irq_raspi3b_qemu IMAGE kernel_bus_irq_demo TIMEOUT 60
+    ARGS ${raspi3b} --device at24c-eeprom,bus=i2c-bus.1,address=0x50,rom-size=256
+    --device w25q80,bus=spi
+    EXPECT "i2c: an EEPROM page written and read back, and the line fired"
+    "spi: flash identity ef 50 14" # QEMU's w25q80 (hw/block/m25p80.c)
+    "dma: 3072 bytes copied in 3 control blocks, and the line fired" "bus irq demo ok")
   # USB (phase 13b, decision 0070): the DWC2 host with QEMU's usb-net on its root port,
   # enumerated and brought up as CDC-ECM; an ARP exchange with the user network's
   # gateway proves both bulk directions, the DMA through dma-ranges and the interrupt.
