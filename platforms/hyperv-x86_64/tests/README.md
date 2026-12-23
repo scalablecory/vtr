@@ -87,6 +87,30 @@ each run; the machine was not quiet):
 | KVM, small answers, 24 connections | 88,998, 87,438 a second | 97,796, 96,382 a second |
 | KVM, the page heap with 20 idle connections | 4,672 KiB | 5,680 KiB |
 
+#### hello-web's large answers
+
+The same route and 16 KiB of send buffer, later that day with less running beside it (the
+load average of the WSL was 2 to 7; one boot each, a value for each run). The first column of
+the table above was the busy machine: the same image then gave 164 to 188 MB/s of HTTP on
+Hyper-V, not 108 to 115.
+
+| MB/s | As it is | With the CPU's AES | And 16 KiB response buffers and TLS records |
+|---|---|---|---|
+| Hyper-V, HTTP | 168, 180, 207 | 173, 200, 202 | 252, 310, 314 |
+| Hyper-V, HTTPS/1.1 | 21, 21 | 142, 144 | 184, 183 |
+| KVM, HTTP | 223, 219, 221 | 223, 220, 218 | 245, 237, 241 |
+| KVM, HTTPS/1.1 | 21, 21, 21 | 157, 157, 157 | 152, 151, 152 |
+| KVM, HTTP/2 | 21, 21, 21 | 156, 154, 156 | 151, 152, 155 |
+| KVM, HTTP/3 | 3.9 | 4.0 | 3.8 |
+
+- **HTTPS** was the portable AES-GCM: nothing told TLS what the CPU can do.
+- **HTTP on Hyper-V** does not wait: the body leaves in writes of 4 KiB, the size of a
+  response buffer, each three frames and a signal to the host. If a write costs the same
+  whatever its size, these rates make that about 11 us, and 3 us for each frame.
+- **HTTP/3** is not held back by the cipher (ChaCha20-Poly1305 is as slow) nor by the client,
+  which was on the CPU for 42% of the time. The cause was not looked for.
+- Windows' `curl.exe` has no HTTP/2, so that is not measured on Hyper-V.
+
 With a transfer each way going on:
 
 | What the host did | What happened |

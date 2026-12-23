@@ -1,0 +1,74 @@
+diff --git a/examples/hello-web/tests/mutations.json b/examples/hello-web/tests/mutations.json
+index b758c630e..3072cd8ae 100644
+--- a/examples/hello-web/tests/mutations.json
++++ b/examples/hello-web/tests/mutations.json
+@@ -588,8 +588,8 @@
+   "test": "hello_web_linux",
+   "why": "with web::ipv6 the Linux host serves IPv6: the routes answer over ::1"},
+  {"file": "platforms/web-host/linux/include/vtr/web/app.hpp",
+-  "from": "          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port}),",
+-  "to": "          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::mapped({}), port}),",
++  "from": "          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port},",
++  "to": "          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::mapped({}), port},",
+   "test": "hello_web_linux",
+   "why": "the dual-stack listener takes the unspecified address, so IPv6 clients reach it as well as IPv4 ones"},
+  {"file": "platforms/web-host/linux/include/vtr/web/app.hpp",
+diff --git a/examples/web-app/linux_sockets.cpp b/examples/web-app/linux_sockets.cpp
+index 7f0a6851e..7493d27e8 100644
+--- a/examples/web-app/linux_sockets.cpp
++++ b/examples/web-app/linux_sockets.cpp
+@@ -101,7 +101,12 @@ int main(int argc, char** argv) {
+     std::fprintf(stderr, "no IPv4 address on %s\n", opt.interface);
+     return 1;
+   }
+-  auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.port});
++  // The HTTP and HTTPS listeners' streams, without Nagle's algorithm: it would hold an
++  // answer's last segment until the client's delayed ACK.
++  constexpr int backlog = 128;
++  const uring::tcp_options at_once{.nodelay = true};
++  auto listener =
++      uring::legacy::listen(ring, {io::ipv4_address::any(), opt.port}, backlog, at_once);
+   uring::udp_options uo;
+   uo.reuse_address = true;
+   uo.multicast_group = mdns::group;
+@@ -116,7 +121,7 @@ int main(int argc, char** argv) {
+ #ifdef VTR_WEB_APP_TLS
+   auto& tls = tls_files::https_server_for<uring::legacy::tcp_listener, web_app::frame_source,
+                                           web_app::host_https_reports>(material);
+-  auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port});
++  auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port}, backlog, at_once);
+   if (!secure) {
+     std::fprintf(stderr, "cannot open the HTTPS socket\n");
+     return 1;
+diff --git a/platforms/web-host/linux/include/vtr/web/app.hpp b/platforms/web-host/linux/include/vtr/web/app.hpp
+index 8c8d90439..b5e0949a5 100644
+--- a/platforms/web-host/linux/include/vtr/web/app.hpp
++++ b/platforms/web-host/linux/include/vtr/web/app.hpp
+@@ -241,18 +241,24 @@ template <bool V6>
+ using served_listener_type =
+     io::legacy_listener<uring::multishot_listener<socket_listener_type<V6>>>;
+ // A served listener on every address of the host, on `port`, queueing at most `limit`
+-// connections.
++// connections. Without Nagle's algorithm, which would hold an answer's last segment until the
++// client's delayed ACK (decision 0022): set here, since io::no_delay finds no option to set on
++// this listener's streams, which take it from the listener.
+ template <bool V6>
+ io::result<served_listener_type<V6>> listen_on(uring::ring& ring, std::uint16_t port,
+                                                std::uint32_t limit) {
++  constexpr int backlog = 128;
++  const uring::tcp_options options{.nodelay = true};
+   return io::legacy_open([&] {
+     if constexpr (V6)
+       return uring::multishot_listener<uring::tcp6_listener>(
+-          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port}),
++          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port},
++                                       backlog, options),
+           limit);
+     else
+       return uring::multishot_listener<uring::tcp_listener>(
+-          uring::tcp_listener::listen(ring, io::ipv4_endpoint{io::ipv4_address::any(), port}),
++          uring::tcp_listener::listen(ring, io::ipv4_endpoint{io::ipv4_address::any(), port},
++                                      backlog, options),
+           limit);
+   });
+ }

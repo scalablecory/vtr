@@ -141,6 +141,30 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         leases one at the first byte, and the ACK that empties it gives it back; a refused
         lease is a new outcome of the write (`no_buffer_space`), with a case in the stream
         contract suite. The receive buffer of 128 KiB could follow at the first data.
+  - [ ] What limits hello-web's large answers, for the Linux lead: found on 2026-12-23
+        (`platforms/hyperv-x86_64/tests/README.md`, "hello-web's large answers"), not fixed.
+        The patches are in `plan/briefs/windows-pc-patches/`.
+    - [ ] TLS and QUIC run portable AES-GCM on every host, since nothing passes them
+          `crypto_features()`: 21 MB/s of HTTPS on KVM, 157 with it. `web-host-crypto.patch`;
+          +256 of `.text` in `hello_web` on kvm-x86_64.
+    - [ ] The silent default behind that: `cpu` is `{}` in the configs of TLS's server and
+          client and of QUIC, and in `ticket_keys`, `aes_gcm` and QUIC's `packet_key`.
+    - [ ] A server on a CPU without AES still prefers AES-GCM: it takes the first suite of
+          its provider's list that the client offers, and does not look at `cpu`. Portable
+          AES-128-GCM seals 16 KiB at 22.8 MB/s, ChaCha20-Poly1305 at 456.
+    - [ ] The Linux process holds an answer's last segment until the client's delayed ACK, up
+          to 48 ms: `io::no_delay` finds no `set_nodelay` on `uring`'s streams and does
+          nothing, without a word. HTTP over loopback: 97 to 155 MB/s, 469 to 488 without
+          Nagle's algorithm. `linux-nodelay.patch`.
+    - [ ] A response buffer and a TLS record of 4 KiB: with 16 KiB, HTTP on Hyper-V goes
+          from 168 to 207 MB/s to 252 to 314. The memory that it costs was not measured.
+    - [ ] HTTP/3 gives 4 MB/s on every host, whatever the cipher. The cause is not known.
+  - [ ] An object from ccache names the source files of the worktree that compiled it: the
+        presets set `hash_dir=false` and nothing maps the source root. A test that matches a
+        path in a trace then fails in another worktree (`coro_exceptions_detached_qemu`,
+        2026-12-23; it passed once its object was compiled with `CCACHE_DISABLE=1`). The
+        presets need `-ffile-prefix-map` for the source root; what reads the paths
+        (`symbolize.py`, the images' name tables) must then expect them mapped.
   - [x] RACK's reordering window adapts to what the host reorders (2026-12-23; decision
         0234; `rfc8985.md` #6; `tcp_test_reordering.cpp`). In a model with a segment in a
         hundred late and none lost, 2 MiB take 710 ms in the mean, and took 2,881; with 1%

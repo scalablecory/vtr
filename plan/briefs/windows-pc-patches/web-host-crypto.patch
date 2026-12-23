@@ -1,0 +1,319 @@
+diff --git a/cmake/vtr-app.cmake b/cmake/vtr-app.cmake
+index d2ae02e59..4e0b07195 100644
+--- a/cmake/vtr-app.cmake
++++ b/cmake/vtr-app.cmake
+@@ -29,6 +29,19 @@
+ # (decision 0112): `n_sim` and the image get the link-local agent (linklocal); the Linux
+ # process gets nothing. (The image's DHCP host asks for broadcast replies because its option
+ # set has web::link_local: uefi_services.hpp's dhcp_host, no compile definition.)
++
++# The machine component a hosted program's TLS asks for the CPU's AES instructions
++# (platforms/web-host's crypto_features.hpp); empty where the crypto library has none. An
++# image has its platform's.
++set(vtr_web_host_cpu_deps "")
++if(NOT VTR_FREESTANDING)
++  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
++    set(vtr_web_host_cpu_deps x86_64)
++  elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
++    set(vtr_web_host_cpu_deps aarch64)
++  endif()
++endif()
++
+ function(vtr_app)
+   cmake_parse_arguments(A "TRACES;EVENT_LOG;DISPLAY;LINK_LOCAL" "NAME" "SOURCES;DEPS;HOSTS"
+     ${ARGN})
+@@ -56,7 +69,7 @@ function(vtr_app)
+       # nothing of it links unless the error page names it).
+       vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
+         DEPS web http dns uring executor pools random random-linux throw-trace-linux
+-        ${linux_log_deps} ${A_DEPS})
++        ${vtr_web_host_cpu_deps} ${linux_log_deps} ${A_DEPS})
+       target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
+       if(A_TRACES AND TARGET ${A_NAME})
+         set_target_properties(${A_NAME} PROPERTIES ENABLE_EXPORTS ON)
+@@ -69,7 +82,7 @@ function(vtr_app)
+     endif()
+     set(deps "")
+     foreach(d IN ITEMS web http dns netstack executor pools simulation throw-trace-linux
+-        ${option_deps} ${A_DEPS})
++        ${vtr_web_host_cpu_deps} ${option_deps} ${A_DEPS})
+       vtr_require(${d})
+       vtr_target_name(${d} dt)
+       list(APPEND deps ${dt})
+diff --git a/design/decisions/0045-crypto-provider-contracts.md b/design/decisions/0045-crypto-provider-contracts.md
+index 947dd49e7..02bafc5c2 100644
+--- a/design/decisions/0045-crypto-provider-contracts.md
++++ b/design/decisions/0045-crypto-provider-contracts.md
+@@ -7,7 +7,7 @@
+ - Governs: `examples/https/`, `hal/aarch64/`, `hal/x86_64/`, `libraries/net/tcp/`,
+   `libraries/security/crypto/`, `libraries/security/tls-stream/`,
+   `libraries/security/tls/`, `libraries/security/x509-crypto/`,
+-  `libraries/security/x509/`, `tools/x509-certs/limbo.py`
++  `libraries/security/x509/`, `platforms/web-host/`, `tools/x509-certs/limbo.py`
+ 
+ ## Context
+ Phase 10 (M4) asks for `crypto`, `x509` and `tls` libraries: established primitives only,
+diff --git a/examples/https/CMakeLists.txt b/examples/https/CMakeLists.txt
+index cf3764654..9d67ca70f 100644
+--- a/examples/https/CMakeLists.txt
++++ b/examples/https/CMakeLists.txt
+@@ -1,17 +1,21 @@
+ # HTTPS (phase 10): the HTTP server and client over tls::stream. The run test is hermetic:
+-# --self-test serves on loopback in the same process and fetches from it.
+-vtr_example(NAME https SOURCES https.cpp DEPS http tls tls-stream uring executor random-linux RUN
+-  ARGS --self-test)
++# --self-test serves on loopback in the same process and fetches from it. The CPU's AES
++# instructions are found as the web hosts find them.
++include(${VTR_ROOT}/cmake/vtr-app.cmake)
++vtr_example(NAME https SOURCES https.cpp DEPS http tls tls-stream uring executor random-linux
++  ${vtr_web_host_cpu_deps} RUN ARGS --self-test)
+ if(TARGET https)
+-  target_include_directories(https PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
++  target_include_directories(https PRIVATE ${VTR_ROOT}/libraries/security/tls/examples
++    ${VTR_ROOT}/platforms/web-host/common/include)
+ endif()
+ # HTTP/2 over TLS (RFC 9113 3.2): the same program, offering "h2" by ALPN first and serving
+ # those connections with the http2 library; the HTTP/1.1 build above links none of it.
+ vtr_example(NAME https_h2 SOURCES https.cpp DEPS http http2 tls tls-stream uring executor
+-  random-linux RUN ARGS --self-test)
++  random-linux ${vtr_web_host_cpu_deps} RUN ARGS --self-test)
+ if(TARGET https_h2)
+   target_compile_definitions(https_h2 PRIVATE HTTPS_H2=1)
+-  target_include_directories(https_h2 PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
++  target_include_directories(https_h2 PRIVATE ${VTR_ROOT}/libraries/security/tls/examples
++    ${VTR_ROOT}/platforms/web-host/common/include)
+ endif()
+ # The simulated twin: the same composition (https_app.hpp) over the native stack on two
+ # simulated hosts, fixed seeds, loss, duplication and reordering.
+diff --git a/examples/https/https.cpp b/examples/https/https.cpp
+index 93c42ea66..919e51a93 100644
+--- a/examples/https/https.cpp
++++ b/examples/https/https.cpp
+@@ -41,6 +41,7 @@
+ #include <vtr/pools/paged_buffer_pool.hpp>
+ #include <vtr/random/getrandom.hpp>
+ #include <vtr/uring/legacy.hpp>
++#include <vtr/web_host/crypto_features.hpp>
+ 
+ using namespace vtr;
+ using bytes = std::vector<std::byte>;
+@@ -205,7 +206,8 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
+   https_app::server_context ctx{.tls = {.random = *server_drbg,
+                                         .clock = tls::clock_ref(clock),
+                                         .certificates = chain,
+-                                        .key = *key},
++                                        .key = *key,
++                                        .cpu = web_host::cpu_crypto_features()},
+                                 .http = {},
+                                 .stats = {},
+                                 .conn_pool = &conn_pool,
+@@ -214,7 +216,8 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
+       .random = *client_drbg,
+       .clock = tls::clock_ref(clock),
+       .authenticator = auth,
+-      .server_name = "server.test"};
++      .server_name = "server.test",
++      .cpu = web_host::cpu_crypto_features()};
+   auto l = uring::legacy::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+   if (!l)
+     return 2;
+@@ -257,7 +260,8 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
+   https_app::server_context ctx{.tls = {.random = *server_drbg,
+                                         .clock = tls::clock_ref(clock),
+                                         .certificates = chain,
+-                                        .key = *key},
++                                        .key = *key,
++                                        .cpu = web_host::cpu_crypto_features()},
+                                 .http = {},
+                                 .stats = {},
+                                 .conn_pool = &conn_pool,
+@@ -265,7 +269,7 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
+   offer_h2(ctx);
+   // --tickets N: N session tickets after each full handshake, for resumption (RFC 8446
+   // 4.6.1), sealed with a key made now from the DRBG.
+-  tls::ticket_keys<> tickets;
++  tls::ticket_keys<> tickets{web_host::cpu_crypto_features()};
+   if (const char* n = option(argc, argv, "--tickets")) {
+     if (!tickets.rotate(*server_drbg))
+       return 2;
+@@ -346,11 +350,12 @@ int run_get(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
+   https_app::auth_t auth(anchors);
+   wall_clock clock;
+   const char* host = option(argc, argv, "--host", "server.test");
+-  const tls::client_config<https_app::provider, https_app::auth_t> cfg{.random = *client_drbg,
+-                                                                       .clock =
+-                                                                           tls::clock_ref(clock),
+-                                                                       .authenticator = auth,
+-                                                                       .server_name = host};
++  const tls::client_config<https_app::provider, https_app::auth_t> cfg{
++      .random = *client_drbg,
++      .clock = tls::clock_ref(clock),
++      .authenticator = auth,
++      .server_name = host,
++      .cpu = web_host::cpu_crypto_features()};
+   const auto port = static_cast<std::uint16_t>(std::atoi(argv[2]));
+   int result = 1;
+   exec::run(ex,
+diff --git a/examples/web-app/cmake/common.cmake b/examples/web-app/cmake/common.cmake
+index 46a6b8fb0..63590b45e 100644
+--- a/examples/web-app/cmake/common.cmake
++++ b/examples/web-app/cmake/common.cmake
+@@ -3,6 +3,9 @@
+ 
+ # The components app.hpp uses on every composition; a build adds its network's.
+ set(web_app_deps http mdns web telemetry executor pools)
++# What the hosted TLS builds add: TLS, and the CPU's features for it (vtr-app.cmake).
++include(${VTR_ROOT}/cmake/vtr-app.cmake)
++set(web_app_tls_deps tls tls-stream ${vtr_web_host_cpu_deps})
+ 
+ # The native-stack images are IPv4 with TCP: none of IPv6 is linked (decision 0043). The
+ # list is netstack's (netstack_ipv6_linked shows its names match).
+diff --git a/examples/web-app/cmake/tls.cmake b/examples/web-app/cmake/tls.cmake
+index 018a5d64f..9de5802b7 100644
+--- a/examples/web-app/cmake/tls.cmake
++++ b/examples/web-app/cmake/tls.cmake
+@@ -69,10 +69,10 @@ if(VTR_FREESTANDING AND VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
+   endif()
+ elseif(NOT VTR_FREESTANDING)
+   vtr_example(NAME web_app_linux_tls SOURCES linux_sockets.cpp
+-    DEPS ${web_app_deps} uring random-linux tls tls-stream log-linux)
++    DEPS ${web_app_deps} uring random-linux ${web_app_tls_deps} log-linux)
+   # As for the plaintext TAP builds: web_app_tap_tls ships without /stats,
+   # web_app_tap_tls_test has it.
+-  set(tap_tls_deps ${web_app_deps} dhcp netstack uring random-linux tls tls-stream)
++  set(tap_tls_deps ${web_app_deps} dhcp netstack uring random-linux ${web_app_tls_deps})
+   vtr_example(NAME web_app_tap_tls SOURCES linux_tap.cpp DEPS ${tap_tls_deps})
+   vtr_example(NAME web_app_tap_tls_test SOURCES linux_tap.cpp DEPS ${tap_tls_deps})
+   # The HTTPS server is the web host's, and so are the credentials read from files
+@@ -114,7 +114,7 @@ elseif(NOT VTR_FREESTANDING)
+   endif()
+   if(TARGET web_app_linux_tls AND VTR_BUILD_TESTS)
+     vtr_test(NAME host_https_reason_test SOURCES tests/host_https_reason_test.cpp
+-      DEPS core pools random tls tls-stream http web log-linux telemetry TIMEOUT 30)
++      DEPS core pools random ${web_app_tls_deps} http web log-linux telemetry TIMEOUT 30)
+     target_include_directories(host_https_reason_test PRIVATE
+       ${VTR_ROOT}/platforms/web-host/common/include)
+     target_compile_definitions(host_https_reason_test PRIVATE VTR_WEB_APP_TLS_TEST)
+diff --git a/examples/web-app/cmake/twins.cmake b/examples/web-app/cmake/twins.cmake
+index 23530ebb5..67205ccc6 100644
+--- a/examples/web-app/cmake/twins.cmake
++++ b/examples/web-app/cmake/twins.cmake
+@@ -42,7 +42,7 @@ endif()
+ # turn while the other's clients are served.
+ vtr_test(NAME m1_sim_https SOURCES ${m1_sim_sources} sim/https.cpp
+   ARGS "m1-sim https fault matrix: clean link" LABELS "m1;sim"
+-  DEPS ${web_app_deps} dhcp netstack virtio simulation random tls tls-stream TIMEOUT 120)
++  DEPS ${web_app_deps} dhcp netstack virtio simulation random ${web_app_tls_deps} TIMEOUT 120)
+ if(TARGET m1_sim_https)
+   # The HTTPS server is the web host's (<vtr/web_host/https.hpp>; decision 0103).
+   target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/hal/virtio/tests
+diff --git a/platforms/web-host/README.md b/platforms/web-host/README.md
+index 308a3c5e0..24e219e1b 100644
+--- a/platforms/web-host/README.md
++++ b/platforms/web-host/README.md
+@@ -421,6 +421,8 @@ an image on this host for a file that calls `run_services` itself.
+ - `common/include/vtr/web/https.hpp`, `h2.hpp`, `h3.hpp`, `mdns.hpp`, `test_services.hpp`,
+   `ntp.hpp`, `ipv6.hpp`, `link_local.hpp`: what an application includes to ask for an
+   option (the host's `run` and its part for the option).
++- `common/include/vtr/web_host/crypto_features.hpp`: `cpu_crypto_features`, the AES
++  instructions this CPU has, which `https_server` and `h3_service` give TLS and QUIC.
+ - `common/include/vtr/web_host/https_h2.hpp`: `web::h2`, `h1_h2` (the HTTP/2 side of
+   `https_server`), `h2_alpn`, `h2_streams`.
+ - `common/include/vtr/web_host/https_h3.hpp`: `web::h3`, `h3_service` (the QUIC endpoint's
+diff --git a/platforms/web-host/common/include/vtr/web_host/crypto_features.hpp b/platforms/web-host/common/include/vtr/web_host/crypto_features.hpp
+new file mode 100644
+index 000000000..70425d524
+--- /dev/null
++++ b/platforms/web-host/common/include/vtr/web_host/crypto_features.hpp
+@@ -0,0 +1,27 @@
++// The instructions the CPU has for the crypto library (decision 0045, item 9), for every web
++// host's TLS and QUIC: the library never probes the CPU and runs portable code unless it is
++// told, and portable AES-GCM is some thirty times slower. CPUID and ID_AA64ISAR0_EL1 can be
++// read by an image and by a Linux process alike, so one function serves every host.
++#pragma once
++
++#include <vtr/crypto/cpu_features.hpp>
++#if defined(__x86_64__)
++#include <vtr/x86_64/crypto_features.hpp>
++#elif defined(__aarch64__)
++#include <vtr/aarch64/crypto_features.hpp>
++#endif
++
++namespace vtr::web_host {
++
++// This CPU's; none on an architecture the crypto library has no instructions for.
++inline crypto::cpu_features cpu_crypto_features() noexcept {
++#if defined(__x86_64__)
++  return x86_64::crypto_features();
++#elif defined(__aarch64__)
++  return aarch64::crypto_features();
++#else
++  return {};
++#endif
++}
++
++} // namespace vtr::web_host
+diff --git a/platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp b/platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp
+index 386684c09..97cb3ec6e 100644
+--- a/platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp
++++ b/platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp
+@@ -31,7 +31,11 @@ https_server<Listener, Frames, Reports, Versions, Provider>::https_server(
+     const web::tls_credentials& credentials, random::entropy_ref entropy, tls::clock_ref clock,
+     time::duration handshake_timeout) noexcept
+     : drbg_(drbg_or_panic(entropy)), signer_(signer_or_panic(credentials)),
+-      tls_cfg_{.random = drbg_, .clock = clock, .certificates = credentials.chain, .key = signer_},
++      tls_cfg_{.random = drbg_,
++               .clock = clock,
++               .certificates = credentials.chain,
++               .key = signer_,
++               .cpu = cpu_crypto_features()},
+       timeout_(handshake_timeout) {
+   if constexpr (!std::is_same_v<Versions, h1_only>)
+     tls_cfg_.alpn = Versions::alpn;
+diff --git a/platforms/web-host/common/include/vtr/web_host/https.hpp b/platforms/web-host/common/include/vtr/web_host/https.hpp
+index 33a35b14d..05ac8d5c1 100644
+--- a/platforms/web-host/common/include/vtr/web_host/https.hpp
++++ b/platforms/web-host/common/include/vtr/web_host/https.hpp
+@@ -54,6 +54,7 @@
+ #include <vtr/telemetry/counters.hpp>
+ #include <vtr/tls/server.hpp>
+ #include <vtr/tls_stream/stream.hpp>
++#include <vtr/web_host/crypto_features.hpp>
+ #include <vtr/web_host/limits.hpp>
+ #include <vtr/web_host/options.hpp>
+ #include <vtr/web_host/reports.hpp>
+diff --git a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
+index 01805a73f..e1cf68ebf 100644
+--- a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
++++ b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
+@@ -37,6 +37,7 @@
+ #include <vtr/quic/tls_adapter.hpp>
+ #include <vtr/telemetry/counters.hpp>
+ #include <vtr/web_host/alt_svc.hpp>
++#include <vtr/web_host/crypto_features.hpp>
+ #include <vtr/web_host/https.hpp>
+ #include <vtr/web_host/options.hpp>
+ 
+@@ -92,8 +93,11 @@ public:
+   h3_service(const web::tls_credentials& credentials, random::entropy_ref entropy,
+              tls::clock_ref clock, unsigned connections) noexcept
+       : drbg_(drbg_or_panic(entropy)), signer_(signer_or_panic(credentials)),
+-        tls_cfg_{
+-            .random = drbg_, .clock = clock, .certificates = credentials.chain, .key = signer_},
++        tls_cfg_{.random = drbg_,
++                 .clock = clock,
++                 .certificates = credentials.chain,
++                 .key = signer_,
++                 .cpu = cpu_crypto_features()},
+         entropy_(entropy), connections_(connections) {
+     tls_cfg_.alpn = h3_alpn;
+     if (connections_ == 0)
+@@ -194,7 +198,7 @@ private:
+   // The slots' block: the slots, then a pointer to each one's connection.
+   [[nodiscard]] std::size_t slots_bytes() const noexcept { return connections_ * slot_bytes; }
+   quic::config quic_config() const noexcept {
+-    quic::config c{.entropy = entropy_, .static_key = static_key_};
++    quic::config c{.entropy = entropy_, .static_key = static_key_, .cpu = cpu_crypto_features()};
+     c.max_streams_bidi = h3_request_streams;
+     c.max_streams_uni = h3_unidirectional_streams;
+     return c;
