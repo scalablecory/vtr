@@ -44,7 +44,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --forbid "vtr::sd::" --forbid "vtr::sdhci::" --forbid "vtr::lan95xx::"
       --require "vtr::dwc2::host<" --require "ecm_device<" --require "vtr::net::stack"
       --require "vtr::platform::")
-    set_tests_properties(rpi_zero_2w_footprint PROPERTIES LABELS "m1;footprint")
+    set_tests_properties(rpi_zero_2w_footprint PROPERTIES
+      LABELS "m1;footprint;build-target:web_app_rpi_zero_2w")
     # DHCP, mDNS, HTTP and ping over usb-net on a tap in a network namespace.
     add_test(NAME m1_rpi_zero_2w COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/examples/web-app/tests/m1_test.py kernel
@@ -55,7 +56,9 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       $<TARGET_FILE_DIR:web_app_rpi_zero_2w>/web_app_rpi_zero_2w.img --shipped
       --board zero2w --dtb ${VTR_DTB_raspi3b})
     set_tests_properties(m1_rpi_zero_2w m1_rpi_zero_2w_shipped PROPERTIES
-      LABELS "netns;m1;qemu" TIMEOUT 240)
+      LABELS "netns;m1;qemu;build-target:raspi3b_dtb" TIMEOUT 240)
+    _vtr_build_target(m1_rpi_zero_2w web_app_rpi_zero_2w_test)
+    _vtr_build_target(m1_rpi_zero_2w_shipped web_app_rpi_zero_2w)
   endif()
 elseif(NOT VTR_FREESTANDING)
   # The board's simulated twin, m1_sim_rpi_zero_2w, is defined beside the other twins

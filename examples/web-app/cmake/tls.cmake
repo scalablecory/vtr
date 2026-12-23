@@ -47,7 +47,8 @@ if(VTR_FREESTANDING AND VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
         --forbid "serve_bulk" --require "vtr::virtio::" --require "stack::on_tcp"
         --forbid "web_host::self_signed" --forbid "vtr::x509::der::writer"
         ${m1_forbid_ipv6})
-      set_tests_properties(m1_footprint_uefi_tls${v} PROPERTIES LABELS "m1;footprint")
+      set_tests_properties(m1_footprint_uefi_tls${v} PROPERTIES
+        LABELS "m1;footprint;build-target:web_app_uefi_tls${v}")
     endforeach()
     # The TLS test image boots, takes a lease, answers mDNS, serves HTTP on 80 and HTTPS on
     # 443 to curl (TLS 1.3, the test root, a chain with an intermediate), both at once and
@@ -56,7 +57,8 @@ if(VTR_FREESTANDING AND VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
     add_test(NAME m1_uefi_https COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       uefi $<TARGET_FILE_DIR:web_app_uefi_tls_test>/web_app_uefi_tls_test.img --https
       --arch ${VTR_UEFI_ARCH})
-    set_tests_properties(m1_uefi_https PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 300)
+    set_tests_properties(m1_uefi_https PROPERTIES
+      LABELS "netns;m1;qemu;build-target:web_app_uefi_tls_test" TIMEOUT 300)
     # The shipped TLS image with the build tree's throwaway credentials: the same, and no
     # /stats on either port.
     if(m1_tls_ca)
@@ -64,7 +66,8 @@ if(VTR_FREESTANDING AND VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
         uefi $<TARGET_FILE_DIR:web_app_uefi_tls>/web_app_uefi_tls.img --https --shipped
         --ca ${m1_tls_ca} --arch ${VTR_UEFI_ARCH})
-      set_tests_properties(m1_uefi_https_shipped PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 300)
+      set_tests_properties(m1_uefi_https_shipped PROPERTIES # the image's build makes the CA too
+        LABELS "netns;m1;qemu;build-target:web_app_uefi_tls" TIMEOUT 300)
     endif()
   endif()
 elseif(NOT VTR_FREESTANDING)
@@ -176,8 +179,10 @@ elseif(NOT VTR_FREESTANDING)
         ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_tap_tls${v}>
         ${m1_require_tls} --require "vtr::net::stack" --require "vtr::dhcp::"
         --forbid "vtr::virtio::" --forbid "serve_bulk" ${m1_forbid_ipv6})
-      set_tests_properties(m1_footprint_tap_tls${v} PROPERTIES LABELS "m1;footprint")
+      set_tests_properties(m1_footprint_tap_tls${v} PROPERTIES
+        LABELS "m1;footprint;build-target:web_app_tap_tls${v}")
     endforeach()
-    set_tests_properties(m1_footprint_linux_tls PROPERTIES LABELS "m1;footprint")
+    set_tests_properties(m1_footprint_linux_tls PROPERTIES
+      LABELS "m1;footprint;build-target:web_app_linux_tls")
   endif()
 endif()

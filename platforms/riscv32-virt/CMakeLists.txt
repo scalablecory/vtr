@@ -111,6 +111,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
       --require "vtr::riscv::" --require "vtr::platform::" --require "vtr::exec::"
       --require "vtr::alloc::")
     set_tests_properties(rv_constrained_footprint PROPERTIES LABELS "footprint")
+    _vtr_build_target(rv_idle_mask_order rv_constrained_demo)
+    _vtr_build_target(rv_constrained_footprint rv_constrained_demo)
   endif()
 elseif(NOT VTR_FREESTANDING)
   # rv_spi_nor_demo's twin: its checks over the register model and the model of a part.

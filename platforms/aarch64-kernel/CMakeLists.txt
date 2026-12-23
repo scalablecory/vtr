@@ -307,7 +307,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     add_test(NAME kernel_pci_demo_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_pci_demo>
       --require "vtr::pci::assigner" --require "vtr::platform::pci_config")
-    set_tests_properties(kernel_pci_footprint kernel_pci_demo_footprint PROPERTIES LABELS "footprint")
+    set_tests_properties(kernel_pci_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_uart_demo")
+    set_tests_properties(kernel_pci_demo_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_pci_demo")
   endif()
 
   # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
@@ -514,7 +517,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --forbid "vtr::x86_64::" --forbid "vtr::uefi::" --forbid "vtr::acpi::"
       --require "vtr::aarch64::" --require "vtr::devicetree::" --require "vtr::platform::"
       --require "vtr::bcm2835::")
-    set_tests_properties(kernel_footprint PROPERTIES LABELS "footprint")
+    set_tests_properties(kernel_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_validate")
   endif()
 elseif(NOT VTR_FREESTANDING)
   # On any host: the board description read from the QEMU machines' trees. board.hpp

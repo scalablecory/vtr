@@ -101,7 +101,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     add_test(NAME a64_footprint COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:a64_boot_smoke> --forbid "vtr::x86_64::" --forbid "vtr::acpi::"
       --require "vtr::aarch64::" --require "vtr::devicetree::" --require "vtr::platform::")
-    set_tests_properties(a64_footprint PROPERTIES LABELS "footprint")
+    set_tests_properties(a64_footprint PROPERTIES LABELS "footprint;build-target:a64_boot_smoke")
   endif()
 
   # The display (decision 0108 item 28): ramfb's GOP framebuffer, drawn on with text_grid,

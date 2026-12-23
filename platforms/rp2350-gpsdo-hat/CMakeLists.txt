@@ -56,6 +56,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       --require "vtr::gpsdo_hat::" --require "vtr::gpsdo::discipline::"
       --require "vtr::rp2350::" --require "vtr::sciosense::" --require "vtr::ti::"
       --require "vtr::nmea::" --require "vtr::hatproto::")
-    set_tests_properties(gpsdo_hat_fw_footprint PROPERTIES LABELS "footprint")
+    set_tests_properties(gpsdo_hat_fw_footprint PROPERTIES
+      LABELS "footprint;build-target:gpsdo_hat_fw")
   endif()
 endif()

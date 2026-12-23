@@ -20,11 +20,13 @@ set_tests_properties(m1_uefi PROPERTIES LABELS "netns;m1;qemu;build-target:web_a
 # service.
 add_test(NAME m1_uefi_shipped COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
   uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --shipped --arch ${VTR_UEFI_ARCH})
-set_tests_properties(m1_uefi_shipped PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
+set_tests_properties(m1_uefi_shipped PROPERTIES
+  LABELS "netns;m1;qemu;build-target:web_app_uefi" TIMEOUT 180)
 # An idle image takes no timer wakeups beyond protocol timers and its 30 s counter dump.
 add_test(NAME m1_uefi_idle COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
   uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --idle --arch ${VTR_UEFI_ARCH})
-set_tests_properties(m1_uefi_idle PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
+set_tests_properties(m1_uefi_idle PROPERTIES
+  LABELS "netns;m1;qemu;build-target:web_app_uefi" TIMEOUT 180)
 # tools/run.py's serve mode: the shipped image booted with a host port forwarded over
 # QEMU's user-mode network, GET / through it, then Ctrl-C stops the guest.
 if(VTR_UEFI_ARCH STREQUAL "x86_64")
@@ -44,7 +46,7 @@ foreach(half 1 2)
     --arch ${VTR_UEFI_ARCH})
 endforeach()
 set_tests_properties(interop_uefi interop_uefi_netem_1 interop_uefi_netem_2 PROPERTIES
-  LABELS "netns;m1;qemu;interop" TIMEOUT 600)
+  LABELS "netns;m1;qemu;interop;build-target:web_app_uefi_test" TIMEOUT 600)
 # M1 footprint gate: the bootable image carries no io_uring code and, as shipped, no
 # test service (the counters still go to the serial console every 30 s). Coroutine
 # frames choose their default-pool bucket at compile time: no out-of-line
@@ -76,6 +78,8 @@ add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/t
   --forbid "vtr::e1000::" ${m1_forbid_tls})
 set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test PROPERTIES
   LABELS "m1;footprint")
+_vtr_build_target(m1_footprint_uefi web_app_uefi)
+_vtr_build_target(m1_footprint_uefi_test web_app_uefi_test)
 # A single-core build (kvm-x86_64-1core): atomics only in the interrupt handoff, none in
 # the allocators or the frame path. The image defines no interrupt hook, so the stubs'
 # `vtr_isr_route` is the weak alias at the dispatch's address
@@ -87,5 +91,6 @@ if(VTR_MAX_CORES EQUAL 1)
     --forbid "vtr_cpu_index" --forbid "alloc::concurrent"
     --alias vtr_isr_route=vtr_isr_dispatch
     --atomics-only-in "^vtr_isr_(dispatch|route)$" --atomics-only-in "interrupt_source::poll")
-  set_tests_properties(m1_footprint_uefi_1core PROPERTIES LABELS "m1;footprint")
+  set_tests_properties(m1_footprint_uefi_1core PROPERTIES
+    LABELS "m1;footprint;build-target:web_app_uefi")
 endif()

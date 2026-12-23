@@ -205,11 +205,16 @@ class Deps(unittest.TestCase):
 class DepsLogs(unittest.TestCase):
     """What a failed `ci.sh deps` leaves: the names of the unit tests that failed, near its
     last line, and a log no other run overwrites. The fake `python3` runs the script named
-    by VTR_FAKE_TESTS in place of the tools' unit tests."""
+    by VTR_FAKE_TESTS in place of the tools' unit tests. ci.sh runs in a repository of the
+    test's own: it says so in the log when the checkout's build tree is out of date."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
+        self.ci = Path(self.dir.name, 'tree', 'tools', 'ci.sh')
+        self.ci.parent.mkdir(parents=True)
+        self.ci.write_text(CI.read_text())
+        subprocess.run(['git', 'init', '-q', str(self.ci.parents[1])], check=True)
         bin_dir = Path(self.dir.name, 'bin')
         bin_dir.mkdir()
         for tool, body in (('cmake', ''), ('python3', 'case "$*" in *"unittest discover"*) '
@@ -226,8 +231,8 @@ class DepsLogs(unittest.TestCase):
         """(exit status, output lines) of a deps whose unit tests are the shell text TESTS."""
         script = Path(self.dir.name, 'tests-%d.sh' % len(tests))
         script.write_text(tests)
-        p = subprocess.run(['sh', str(CI), 'deps'], capture_output=True, text=True, timeout=60,
-                           env=dict(self.env, VTR_FAKE_TESTS=str(script)))
+        p = subprocess.run(['sh', str(self.ci), 'deps'], capture_output=True, text=True,
+                           timeout=60, env=dict(self.env, VTR_FAKE_TESTS=str(script)))
         return p.returncode, p.stdout.splitlines()
 
     def log_of(self, lines):
@@ -271,7 +276,7 @@ class DepsLogs(unittest.TestCase):
         inner = Path(self.dir.name, 'inner.sh')
         inner.write_text('echo "the run beside it"\n')
         _, lines = self.deps('echo before\nVTR_FAKE_TESTS=%s sh %s deps >/dev/null\n'
-                             'echo after\nexit 1\n' % (inner, CI))
+                             'echo after\nexit 1\n' % (inner, self.ci))
         self.assertEqual(self.log_of(lines).read_text(), 'before\nafter\n')
         self.assertEqual((self.logs / 'deps.log').read_text(), 'before\nafter\n')
 

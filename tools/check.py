@@ -3,9 +3,12 @@
 
   tools/check.py build [-p PRESET] [-k] [--lib COMPONENT[,..]] [TARGET[,TARGET...] ...]
                                                      build (configures the preset if needed)
-  tools/check.py test  [-p PRESET] [--timeout S] [--skip-missing] TEST[,TEST...] [FILTER]
-  tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [TEST,...]
-                                                     build what the tests need, run them
+  tools/check.py build [-p PRESET] --all             the whole tree
+  tools/check.py build [-p PRESET] --at REV --out DIR TARGET...   a past revision's binaries
+  tools/check.py test  [-p PRESET[,PRESET]] [--timeout S] TEST[,TEST...] [FILTER]
+  tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [--skip-missing]
+                       [TEST,...]                    build what the tests need, run them
+  tools/check.py test  --repeat N [--load K] [--before DIR] TEST[,TEST...]   flaky or not
   tools/check.py test  --plan [-p PRESET] TEST[,TEST...]   the build steps each needs now
   tools/check.py lint  [--fix] [--all] [--changed [REV]] [FILE ...]
                                                      clang-format + clang-tidy on changed files,
@@ -20,8 +23,9 @@ Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short ex
 first distinct compiler errors, failed checks, or the tail of the output) and the path of
 the full log under build/logs/. A build's line says what ninja did (`N steps` or `up to
 date`), and fails when a dry run still finds a compile or link of a named target out of
-date. The exit status is 0 only if every step passed. The output
-is already short: don't filter it through grep or tail (a filter once hid a failure).
+date. The exit status is 0 only if every step passed; it is 2 when nothing was built or run
+(a refusal, wrong usage) and 1 for a failure. The output is already short: don't filter it
+through grep or tail (a filter once hid a failure).
 
 TEST is a ctest name (`check.py list` finds them), exact; several are separated by commas.
 FILTER is a substring of test-case names (not a glob or regex) for in-tree harness
@@ -38,6 +42,24 @@ are at most 100 characters. `test --plan` prints, per TEST, the build steps `nin
 finds for its targets (a whole tree for a test with none), and the total for them all,
 and builds and runs nothing: a name that would rebuild half the tree shows first. A
 harness run in which no test case ran fails, and so does a test that was skipped.
+
+A whole tree is built only when asked for: `build` without a target needs `--all`, and
+`test` refuses one of over 600 steps for a test with no `build-target:` label unless
+`--full` is given; a build of over 300 steps is said before it starts.
+`test -p A,B` (or `-p no-os`, the five presets without an operating system) prints a line
+per preset, all output for one that fails, and leaves out with a `[skip]` line the tests a
+preset does not register; a TEST that none registers fails.
+`test --repeat N` prints one line per test: how many of N runs passed, their least, median
+and greatest time, and the load; `--load K` keeps K processors busy meanwhile. Every failed
+run's log is kept. `--before DIR` runs the test's command in turn with the files in DIR and
+with this tree's.
+`build --at REV --out DIR` makes those files: it builds TARGETs from REV's sources with
+REV's own CMake files in a temporary worktree, removed at the end however the run ends (one
+killed outright leaves it to the next run), and copies them to DIR with the logs. When REV
+is too old it says so and leaves nothing: it lacks the preset (its presets are listed), or
+its configure or build fails with this machine's tools (the first errors are shown). A
+binary that opens a source file by its compiled-in path does not find it afterwards.
+
 `build -k` keeps going and lists every distinct compiler error (after a move or rename).
 `gate` formats the changed files first (`--no-fix` only checks them): re-read a file it
 reformatted before editing it. It then runs `ci.sh deps` and stops there if that fails,
@@ -50,11 +72,14 @@ A gate of several components ends with a line per component, naming the steps it
 (`tests linux-clang`, `release`, `standalone`). The default preset is linux-gcc.
 """
 import argparse
+import contextlib
 import difflib
 import glob
+import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -92,11 +117,11 @@ def log_path(name):
 KEEP_FAILED = 5
 
 
-def keep_failed(log, now=None):
+def keep_failed(log, now=None, most=KEEP_FAILED):
     """A copy of a failed test's `log` beside it, named for when it ran
     (NAME.failed-YYYYMMDD-HHMMSS.log, a counter added when that exists), so the next run of
     the test, which rewrites `log`, cannot lose a failure that does not repeat (a flaky
-    test's); the oldest copies beyond KEEP_FAILED are removed. The copy's path."""
+    test's); the oldest copies beyond `most` are removed. The copy's path."""
     stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(now))
     base = log[:-len('.log')] if log.endswith('.log') else log
     kept = '%s.failed-%s.log' % (base, stamp)
@@ -110,19 +135,24 @@ def keep_failed(log, now=None):
         m = re.search(r'\.failed-(\d{8}-\d{6})(?:-(\d+))?\.log$', path)
         if m:
             copies.append(((m.group(1), int(m.group(2) or 1)), path))
-    for _, old in sorted(copies)[:-KEEP_FAILED]:
+    for _, old in sorted(copies)[:-most]:
         os.remove(old)
     return kept
 
 
-def run(cmd, log, timeout=None, env=None):
-    """Runs cmd with output to `log`; returns (status, output, seconds)."""
+def run(cmd, log, timeout=None, env=None, cwd=None, contained=False):
+    """Runs cmd (in ROOT unless `cwd`) with output to `log`; returns (status, output,
+    seconds). A run with a time limit (every run of tests has one), or `contained`, leaves
+    no process of its own behind on Linux: past the limit subprocess.run ends only the
+    ctest it started, and the test ran on."""
     start = time.monotonic()
+    contained = (contained or timeout is not None) and sys.platform == 'linux'
+    start_and_wait = contain.run if contained else subprocess.run
     with open(log, 'w') as f:
         f.write('$ ' + ' '.join(cmd) + '\n')
         f.flush()
         try:
-            p = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
+            p = start_and_wait(cmd, cwd=cwd or ROOT, stdout=f, stderr=subprocess.STDOUT,
                                timeout=timeout, env=env)
             status = p.returncode
         except subprocess.TimeoutExpired:
@@ -205,6 +235,8 @@ def drop_foreign_cache(build_dir, source_dir):
 def ensure_configured(preset):
     if configured_here(preset):
         return True
+    print('[note] build/%s is not configured from this checkout: configuring it; what is asked '
+          'of it is then built from nothing' % preset, flush=True)
     cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
     if os.path.exists(cache):
         os.remove(cache)  # another checkout's cache: cmake refuses to reuse it
@@ -449,7 +481,38 @@ def cmd_build(args):
         targets.append(library_target(name))
     if getattr(args, 'lib', None) and not targets:
         return 0
+    if getattr(args, 'at', None) or getattr(args, 'out', None):
+        return build_revision(args, targets)
+    if not targets and not getattr(args, 'all', False):
+        n = (planned_steps(os.path.join(ROOT, 'build', args.preset), None)
+             if configured_here(args.preset) else 'it is not configured here yet')
+        refuse('build -p %s names no target, so it would build the whole tree (%s). Name the '
+               'targets, or build it all'
+               % (args.preset, '%d steps' % n if isinstance(n, int) else n), '--all')
+        return DID_NOT_RUN
     return 0 if build(args.preset, targets, args.keep_going) else 1
+
+
+def build_revision(args, targets):
+    """`build --at REV --out DIR TARGET...` (tools/build_at.py)."""
+    if not (args.at and args.out and targets) or getattr(args, 'all', False):
+        print('[FAIL] --at REV goes with --out DIR and at least one TARGET')
+        return DID_NOT_RUN
+    import build_at  # Linux only (fcntl), as nothing else here is
+    start = time.monotonic()
+    what = 'build %s %s at %s' % (args.preset, ' '.join(targets), args.at)
+    try:
+        files = build_at.build(sys.modules[__name__], args.at, args.preset, targets, args.out,
+                               ROOT)
+    except build_at.Failed as e:
+        print('[FAIL] %s: %s' % (what, e.why))
+        for line in e.excerpt:
+            print('    ' + line)
+        if e.log:
+            print('    log: ' + e.log)
+        return 1
+    print('[ok] %s: %s (%.1f s)' % (what, ' '.join(files), time.monotonic() - start))
+    return 0
 
 
 def find_test(preset, name):
@@ -496,6 +559,9 @@ def test_build_targets(command, props, build_dir):
                 raise ValueError('invalid build-target label: ' + label)
             targets.add(name)
     exe = command[0] if command else ''
+    if os.path.basename(exe).startswith('qemu-'):
+        # CMake put a cross preset's emulator before the test's program (linux-aarch64).
+        exe = next((a for a in command[1:] if a.startswith(build_dir + os.sep)), '')
     if exe.startswith(build_dir + os.sep) and not exe.endswith('.py'):
         targets.add(os.path.basename(exe))
     return targets or None
@@ -515,11 +581,12 @@ def component_test_names(preset, cdir, known):
                                               dirs[n].startswith(cdir + '/'))]
 
 
-def selected_tests(args, preset):
+def selected_tests(args, preset, several=False):
     """(test names, whether a name missing on the preset is skipped) from TEST, --like
     WORD (every test name holding WORD, as `check.py list WORD` shows them) and
     --component-set A,B (every test of those components), in that order, each once; None
-    after printing why when the selection fails."""
+    after printing why when the selection fails. `several`: other presets are tested too, so
+    one without any of the tests is no failure."""
     names = [n for n in (args.test or '').split(',') if n]
     like = getattr(args, 'like', None)
     comps = [c for c in (getattr(args, 'component_set', None) or '').split(',') if c]
@@ -531,7 +598,7 @@ def selected_tests(args, preset):
         known = test_names(preset)
         if like:
             hits = [n for n in known if like.lower() in n.lower()]
-            if not hits:
+            if not hits and not several:
                 print('[FAIL] --like %s: no test of %s holds it' % (like, preset))
                 return None
             names += hits
@@ -553,7 +620,7 @@ def selected_tests(args, preset):
     if like or comps:
         print('test: %d test(s) selected: %s' % (len(names), ', '.join(names[:12]) +
                                                  (' ...' if len(names) > 12 else '')))
-    if not names:
+    if not names and not (several and (like or comps)):
         print('[FAIL] no test to run: give TEST, --like WORD or --component-set A,B')
         return None
     return names, skip
@@ -575,15 +642,134 @@ def skip_missing(preset, names):
     return [n for n in names if n in known]
 
 
+# The steps above which `check.py test` says how much it builds, and above which it does not
+# build a whole tree nobody asked for. Both are plan/tools.md B1's numbers: a no-OS tree is
+# 230 to 320 steps, which is minutes, and linux-gcc's over 2,000, which took up to 31.
+WARN_STEPS = 300
+REFUSE_STEPS = 600
+# The status of a command that neither built nor ran anything: argparse's for wrong usage. A
+# failed build or test is 1, so a caller (mutate.py) can tell them apart.
+DID_NOT_RUN = 2
+
+
+def refuse(why, option):
+    """Prints why nothing was done, and this command with OPTION, which does it."""
+    print('[REFUSED] %s:\n    %s' % (why, shlex.join(
+        ['tools/check.py', sys.argv[1], option] + sys.argv[2:])))
+
+
+def refreshed(preset):
+    """Regenerates build/<preset>'s ninja files if a CMake file changed: until then ninja and
+    ctest know only the old targets and tests. A failure shows in the build that follows."""
+    run(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
+        log_path(preset + '-refresh'))
+
+
+def steps_to_build(preset, targets):
+    """planned_steps, once ninja's only step is not to run CMake first."""
+    build_dir = os.path.join(ROOT, 'build', preset)
+    n = planned_steps(build_dir, targets)
+    if n == 1:
+        refreshed(preset)
+        n = planned_steps(build_dir, targets)
+    return n
+
+
+def may_build(preset, per_test, fresh, full):
+    """Whether `test` goes on to build what PER_TEST ({test: targets, None for the whole
+    tree}) needs; says how much that is when it is much, or the tree is FRESH."""
+    whole = [name for name, targets in per_test.items() if targets is None]
+    n = steps_to_build(preset, None if whole else set().union(*per_test.values()))
+    if isinstance(n, str) or (n <= WARN_STEPS and not fresh):
+        return True  # what stops ninja is the build's to report
+    names = '%s%s' % (', '.join(whole[:6]), ' ...' if len(whole) > 6 else '')
+    if whole and n > REFUSE_STEPS and not full:
+        refuse('%d test(s) name no build target (cmake/README.md, "ctest labels"), so the '
+               'whole %s tree would be built, %d steps: %s. Label them, or build it all'
+               % (len(whole), preset, n, names), '--full')
+        return False
+    print('[note] %s: %d build steps first%s' % (
+        preset, n, ', the whole tree, for ' + names if whole else ''), flush=True)
+    return True
+
+
+# The presets with no operating system under the program (`-p no-os`).
+NO_OS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
+         'qemu-riscv32')
+
+
 def cmd_test(args):
-    preset = args.preset
+    presets = []
+    for name in args.preset.split(','):
+        presets += NO_OS if name == 'no-os' else [name] if name else []
+    presets = list(dict.fromkeys(presets))
+    for option in ('load', 'before'):
+        if getattr(args, option, None) and not getattr(args, 'repeat', None):
+            print('[FAIL] --%s goes with --repeat N' % option)
+            return DID_NOT_RUN
+    if len(presets) == 1:
+        return test_preset(args, presets[0])
+    if not presets:
+        print('[FAIL] -p names no preset')
+        return DID_NOT_RUN
+    if getattr(args, 'before', None):
+        print("[FAIL] --before holds one preset's binaries; give one preset")
+        return DID_NOT_RUN
+    return test_presets(args, presets)
+
+
+def test_presets(args, presets):
+    """`test -p A,B`: one line per preset, with all its output when it fails. A preset is
+    asked only for the tests it registers; a TEST that none registers fails."""
+    statuses, found = [], set()
+    for preset in presets:
+        start = time.monotonic()
+        if not ensure_configured(preset):
+            statuses.append(1)
+            continue
+        refreshed(preset)
+        text, ran = io.StringIO(), []
+        with contextlib.redirect_stdout(text):
+            status = test_preset(args, preset, ran)
+        found.update(ran)
+        lines = text.getvalue().splitlines()
+        if status == 0 and not getattr(args, 'plan', False):
+            lines = [l for l in lines if l.startswith(('[skip]', '[note]', '[ok] repeat'))]
+        for line in lines:
+            print(line)
+        if ran and status != DID_NOT_RUN:
+            print('[%s] %s: %d test(s) (%.1f s)' % ('FAIL' if status else 'ok', preset,
+                                                    len(ran), time.monotonic() - start),
+                  flush=True)
+        statuses.append(status)
+    missing = [n for n in dict.fromkeys((args.test or '').split(',')) if n and n not in found]
+    if not any(statuses) and (missing or not found):
+        print('[FAIL] on none of %s: %s' % (', '.join(presets), ', '.join(missing) or
+                                            'any test asked for'))
+        return 1
+    return 1 if 1 in statuses else max(statuses)
+
+
+def test_preset(args, preset, several=None):
+    """Builds what the tests need and runs them on one preset; the exit status. `several`,
+    a list, when other presets are tested too: it gets the tests this one registers."""
+    fresh = not configured_here(preset)
     if not ensure_configured(preset):
         return 1
-    picked = selected_tests(args, preset)
+    picked = selected_tests(args, preset, several is not None)
     if picked is None:
         return 1
     names, skip = picked
-    if skip:
+    if several is not None:
+        known = set(test_names(preset))
+        absent = [n for n in names if n not in known]
+        names = [n for n in names if n in known]
+        several += names
+        if absent or not names:
+            print('[skip] not tests of %s: %s' % (preset, ', '.join(absent) or 'all'))
+        if not names:
+            return 0
+    elif skip:
         names = skip_missing(preset, names)
         if not names:
             print('[FAIL] none of the tests exist on %s' % preset)
@@ -609,11 +795,15 @@ def cmd_test(args):
     targets = set().union(*(t for t in per_test.values() if t is not None))
     if getattr(args, 'plan', False):
         return print_plan(build_dir, per_test)
-    if (whole_tree or targets) and not build(preset, [] if whole_tree else sorted(targets)):
-        return 1
+    if whole_tree or targets:
+        if not may_build(preset, per_test, fresh, getattr(args, 'full', False)):
+            return DID_NOT_RUN
+        if not build(preset, [] if whole_tree else sorted(targets)):
+            return 1
     status = 0
+    run_test = repeat_one_test if getattr(args, 'repeat', None) else run_one_test
     for name, (command, props) in infos:
-        status |= run_one_test(args, preset, build_dir, name, command, props)
+        status |= run_test(args, preset, build_dir, name, command, props)
     return status
 
 
@@ -651,46 +841,107 @@ def print_plan(build_dir, per_test):
     return status
 
 
-def run_one_test(args, preset, build_dir, name, command, props):
+def test_command(args, preset, build_dir, name, command, props):
+    """(command, environment or None, seconds it may take) of a run of ctest test NAME; None
+    after saying that FILTER does not apply to it."""
     exe = command[0] if command else ''
     is_binary = exe.startswith(build_dir + os.sep) and not exe.endswith('.py')
     timeout = args.timeout or float(props.get('TIMEOUT', 600)) * 2
-    log = log_path('%s-test-%s' % (preset, name))
-    if args.filter is not None:
-        if not is_binary:
-            print('[FAIL] %s is not a test binary; FILTER only applies to harness tests' % name)
-            return 1
-        cmd = [exe, args.filter]
-    else:
+    if args.filter is None:
         # -V: the harness's own summary reaches the log even when the test passes, so
         # cases skipped inside a passing binary are seen. (ctest's --timeout cannot raise a
         # TIMEOUT property, which every vtr_test sets: --timeout here only shortens a run.)
-        cmd = ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V']
-    env = None
-    if is_binary and args.filter is not None and props.get('ENVIRONMENT'):
-        env = dict(os.environ)
-        for kv in props['ENVIRONMENT']:
-            k, _, v = kv.partition('=')
-            env[k] = v
+        return ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V'], None, timeout
+    if not is_binary:
+        print('[FAIL] %s is not a test binary; FILTER only applies to harness tests' % name)
+        return None
+    return [exe, args.filter], test_environment(props), timeout
+
+
+def test_environment(props):
+    """The environment with the test's ENVIRONMENT property, for a run without ctest; None
+    when it has none."""
+    pairs = props.get('ENVIRONMENT')
+    return dict(os.environ, **dict(kv.partition('=')[::2] for kv in pairs)) if pairs else None
+
+
+def outcome(st, out, direct, skip_status=77):
+    """'ok', 'fail' or 'skip' of a test's run. ctest's exit status counts a skipped test, or
+    a binary with some cases skipped, as passed: it is not. `direct`: the test ran without
+    ctest, so its own status can say that it was skipped."""
+    if st == 0 and re.search(r'\*\*\*Skipped|\btests? skipped|, \d+ skipped$|^SKIPPED: ', out,
+                             re.M):
+        return 'skip'
+    if st == skip_status and direct:
+        return 'skip'
+    return 'ok' if st == 0 else 'fail'
+
+
+def run_one_test(args, preset, build_dir, name, command, props):
+    planned = test_command(args, preset, build_dir, name, command, props)
+    if planned is None:
+        return 1
+    cmd, env, timeout = planned
+    log = log_path('%s-test-%s' % (preset, name))
     st, out, secs = run(cmd, log, timeout=timeout, env=env)
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
-    if st == 0 and re.search(r'\*\*\*Skipped|\btests? skipped|, \d+ skipped$|^SKIPPED: ', out,
-                             re.M):
-        # ctest's exit status counts a skipped test, or a binary with some cases skipped,
-        # as passed: report it as not passed.
-        report(False, what + ': SKIPPED (whole or in part), not passed', secs, log,
-               [l.strip() for l in out.splitlines() if 'skipped' in l.lower()][:5])
-        return 1
-    if st == 77 and args.filter is not None:
-        report(False, what + ': every matching case was SKIPPED', secs, log, test_excerpt(out))
-        return 1
-    if st == 0:
+    got = outcome(st, out, args.filter is not None)
+    if got == 'ok':
         s = summary_line(out)
         report(True, what + (': ' + s if s else ''), secs, log)
         return 0
-    report(False, what, secs, keep_failed(log), test_excerpt(out))
+    if got == 'fail':
+        report(False, what, secs, keep_failed(log), test_excerpt(out))
+    elif st == 0:
+        report(False, what + ': SKIPPED (whole or in part), not passed', secs, log,
+               [l.strip() for l in out.splitlines() if 'skipped' in l.lower()][:5])
+    else:
+        report(False, what + ': every matching case was SKIPPED', secs, log, test_excerpt(out))
     return 1
+
+
+def repeat_one_test(args, preset, build_dir, name, command, props):
+    """`test --repeat N`: run_one_test's run N times, one line for all of them
+    (tools/repeat_test.py). With --before DIR both sides run the test's command without
+    ctest, once with DIR's files and once with the build tree's."""
+    planned = test_command(args, preset, build_dir, name, command, props)
+    if planned is None:
+        return 1
+    cmd, env, timeout = planned
+    commands, cwd, skip_status, direct = [('', cmd)], None, 77, args.filter is not None
+    if args.before:
+        only = repeat_test.ctest_only(props)
+        try:
+            if only:
+                raise ValueError('ctest judges it by %s, and --before runs it without' % only)
+            now = cmd if direct else command
+            commands = [('before', repeat_test.before_command(now, build_dir, args.before)),
+                        ('now', now)]
+        except ValueError as e:
+            print('[FAIL] --before: %s: %s' % (name, e))
+            return 1
+        env, cwd, direct = test_environment(props), props.get('WORKING_DIRECTORY'), True
+        skip_status = int(props.get('SKIP_RETURN_CODE') or 77)
+
+    def side(label, cmd):
+        log = log_path('%s-test-%s%s' % (preset, name, '-' + label if label else ''))
+
+        def once():
+            st, out, secs = run(cmd, log, timeout=timeout, env=env, cwd=cwd)
+            return outcome(st, out, direct, skip_status), secs, log, test_excerpt(out)
+        return label, once
+    status = 0
+    for label, ok, text, failed in repeat_test.repeat(
+            [side(*c) for c in commands], args.repeat, args.load or 0,
+            lambda log: os.path.relpath(keep_failed(log, most=max(args.repeat, KEEP_FAILED)),
+                                        ROOT)):
+        print('[%s] repeat %s %s%s: %s' % ('ok' if ok else 'FAIL', preset, name,
+                                          ' (%s)' % label if label else '', text))
+        for line in failed:
+            print('    ' + line)
+        status |= not ok
+    return int(status)
 
 
 def changed_files(base=None):
@@ -958,7 +1209,9 @@ import cmake_tests  # noqa: E402  test names without a configure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
+import repeat_test  # noqa: E402  `test --repeat`
 import rewrap  # noqa: E402  the comment refill lint names (tools/lint/)
+from mutate import contain  # noqa: E402  a run that leaves no process behind (tools/mutate/)
 from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033
@@ -1397,7 +1650,28 @@ def list_test_names(preset):
             'test names read from the CMake files: build/%s is not configured here' % preset)
     except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
         return [], ('test names need a configure here (tools/cmake_tests.py: %s); run '
-                    'tools/check.py build -p %s' % (str(e)[:160], preset))
+                    'cmake --preset %s' % (str(e)[:160], preset))
+
+
+def test_marks(preset):
+    """{test: '  (builds ...)'} of the preset's tests that build more than a program: an
+    image, or, naming no target, the whole tree. Empty when it is not configured here."""
+    build_dir = os.path.join(ROOT, 'build', preset)
+    if not configured_here(preset):
+        return {}
+    p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
+                       capture_output=True, text=True)
+    marks = {}
+    for t in json.loads(p.stdout).get('tests', []) if p.returncode == 0 else []:
+        props = {q['name']: q.get('value') for q in t.get('properties', [])}
+        command = t.get('command', [])
+        # Without a command the executable is not built yet: a program (ctest_file_command).
+        if command and test_build_targets(command, props, build_dir) is None:
+            marks[t['name']] = '  (builds the whole tree: it names no target)'
+        elif any(a.startswith(build_dir) and a.endswith(('.img', '.efi', '.elf'))
+                 for a in command):
+            marks[t['name']] = '  (builds an image)'
+    return marks
 
 
 def exact_match(kind, name, text):
@@ -1441,9 +1715,10 @@ def cmd_list(args):
             out('comp', '%s  %s  target vtr::%s  include %s  namespace %s' % (
                 name, cdir, name, ', '.join('vtr/%s/' % i for i in incs) or '-', ns))
     names, note = list_test_names(args.preset)
+    marks = test_marks(args.preset)
     for n in names:
         if hit('test', n):
-            out('test', n)
+            out('test', n + marks.get(n, ''))
     files = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
                            text=True).stdout.split()
     for f in files:
@@ -1465,6 +1740,13 @@ def cmd_list(args):
     return 0 if shown else 1
 
 
+def positive(text):
+    value = int(text)
+    if value < 1:
+        raise ValueError(text)
+    return value
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1477,9 +1759,30 @@ def main():
     b.add_argument('--lib', metavar='COMPONENT[,COMPONENT]',
                    help="these components' libraries (vtr_<name>), as probe.py --link reads "
                    'them')
+    b.add_argument('--all', action='store_true',
+                   help='build the whole tree: without it a build that names no target is '
+                   'refused')
+    b.add_argument('--at', metavar='REV',
+                   help="build the targets from REV's sources in a temporary worktree and "
+                   'copy them to --out; this tree and its build/ are left alone')
+    b.add_argument('--out', metavar='DIR', help='where --at puts the files and its logs')
     b.add_argument('targets', nargs='*')
     t = sub.add_parser('test')
-    t.add_argument('-p', '--preset', default='linux-gcc')
+    t.add_argument('-p', '--preset', '--presets', default='linux-gcc',
+                   metavar='PRESET[,PRESET]',
+                   help='several run in turn, one line each; no-os stands for ' +
+                   ', '.join(NO_OS))
+    t.add_argument('--full', action='store_true',
+                   help='build the whole tree, however large, for a test that names no build '
+                   'target')
+    t.add_argument('--repeat', type=positive, metavar='N',
+                   help='run each test N times: one line with the passes, times and load; '
+                   'every failed run is kept')
+    t.add_argument('--load', type=positive, metavar='K',
+                   help='with --repeat: keep K processors busy meanwhile')
+    t.add_argument('--before', metavar='DIR',
+                   help='with --repeat: also run it with the files `build --at REV --out '
+                   "DIR` left in DIR, in turn with this tree's")
     t.add_argument('--timeout', type=float, default=None,
                    help='stop after this many seconds (default: twice the test\'s ctest '
                    'TIMEOUT); it shortens a run, it cannot raise the ctest TIMEOUT')

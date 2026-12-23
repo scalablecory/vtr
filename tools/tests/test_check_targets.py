@@ -19,6 +19,7 @@ class ScriptBuildTargets(unittest.TestCase):
         args = argparse.Namespace(preset='linux-asan', test=','.join(infos), filter=None)
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'find_test', side_effect=lambda _, n: infos[n]), \
+                patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True) as build, \
                 patch.object(check, 'run_one_test', return_value=0), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -39,6 +40,13 @@ class ScriptBuildTargets(unittest.TestCase):
             {'LABELS': ['build-target:contour_wav', 'build-target:helper']})})
         self.assertEqual(result, 0)
         build.assert_called_once_with('linux-asan', ['contour_wav', 'helper', 'wav_test'])
+
+    def test_a_program_run_by_an_emulator_builds_the_program(self):
+        exe = str(Path(check.ROOT) / 'build/linux-asan/m1_sim')
+        result, build = self.run_plan({'m1_sim_accept': (
+            ['/usr/bin/qemu-aarch64', '-L', '/usr/aarch64-linux-gnu', exe, 'a case'], {})})
+        self.assertEqual(result, 0)
+        build.assert_called_once_with('linux-asan', ['m1_sim'])
 
     def test_legacy_script_still_builds_whole_tree(self):
         result, build = self.run_plan({'qemu': (['qemu_run.py', '--image', 'app.img'], {})})

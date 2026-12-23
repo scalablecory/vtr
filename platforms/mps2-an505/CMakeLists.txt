@@ -56,6 +56,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       --forbid "free_list_heap" --forbid "malloc" --no-init-array
       --require "vtr::cortex_m::" --require "vtr::platform::" --require "vtr::exec::"
       --require "vtr::alloc::")
-    set_tests_properties(cm_constrained_footprint PROPERTIES LABELS "footprint")
+    set_tests_properties(cm_constrained_footprint PROPERTIES
+      LABELS "footprint;build-target:cm_constrained_demo")
   endif()
 endif()

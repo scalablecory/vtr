@@ -80,48 +80,6 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 - [ ] **A0.** `mutate.py --append-batch FILE`: run a list of proposed entries and append
   the killed ones to their spec. (From the M5 dashboard-gaps self-review, 2026-12-23.)
-- [ ] **A1.** `mutate.py --since` selects by what changed at the line or function, not by
-  file: entries added, entries whose quoted line or enclosing function changed, and
-  entries whose oracle lost an assertion or was removed; not those whose shared test file
-  only gained cases, nor those whose oracle includes a changed header the mutant is not
-  in. Named selections for it (`--only rewritten`, `--only changed`, `--by-line`). (From
-  the mDNS and IPv6 self-review, 2026-12-23: 85 of 90 log entries, 77 min, against 14
-  entries, 48 s; also HTTP/3 follow-ups, 2026-12-22: `--only branch` missed five
-  rewritten entries; charconv callers, 2026-12-15: `integer.hpp`, in every oracle,
-  reselected about 4.5 h; tools batch 5, 2026-12-15: 235 entries, about 5.3 h, about an
-  hour by mutated file; 12g (g) object and frame pools, 2026-12-17: all 95 http and 30
-  web-app entries for a type rename in the tests; arena review fixes, 2026-12-17: about
-  four hours, select the functions a branch changed; 0114 steps 5–6, 2026-12-17: `--only
-  changed`, the entries in files the branch changed.)
-- [ ] **A2.** A large `--since` selection says so before it runs: the entry count and the
-  estimated time first, a warning when most of it comes from changed oracles rather than
-  changed entries, and a refusal past a limit without `--yes`. (From the hello-web
-  directions self-review, 2026-12-15: 136 entries, about 2.8 h, because `hello.cpp` is in
-  every oracle; also 12g /now JSON, 2026-12-16: 186 selected, 4 the branch's.)
-- [ ] **A3.** Every selected mutant, over all selected specs, is compiled before any
-  baseline or oracle runs, and the run stops on one that does not build unless
-  `--keep-going`; `--check --compile` does it for every entry without running oracles.
-  Check first how far the compile pass (on in every run since 2026-12-15) already goes.
-  (From the mDNS and IPv6 self-review, 2026-12-23; also L1/L3, 2026-12-22: an INVALID
-  entry surfaced only at its spec's turn; 12g (i4), 2026-12-17; 12g small-pools,
-  2026-12-17.)
-- [ ] **A4.** `--skip-proven`: entries killed at the same code (the mutated file and the
-  oracle's inputs unchanged) are not run again; `--only new` skips entries already run in
-  this tree (or takes `--last N`). (From the one-tls-server self-review, 2026-12-22: 10
-  of a closing run's 11.7 minutes re-proved such entries; also 12g metrics, 2026-12-17:
-  one added entry reran 17, about 23 minutes.)
-- [ ] **A5.** `--estimate` from measured costs: build time from the spec's last run,
-  per-preset baseline, build and mutant costs, cached and cold apart, baseline builds not
-  counted twice, `cmd` oracles from their last measured time, a range rather than one
-  number. Resolve a registered wrapper's actual command before classifying it (TAP
-  command oracles are not QEMU boots). Extend `--estimate`; no new command. (From the 12g
-  (e) IPv6/mDNS self-review, 2026-12-15; also M5 trace-lifetime, 2026-12-19: T2's
-  Linux/cxxabi/trace estimates were 16/32/66 minutes for actual 35.46/119.89/115.33 s;
-  counted-parts, 2026-12-20: uring/arena/pools 36/54/32 minutes for 112.795/195.695/
-  222.906 s, core 72 entries 58 minutes for 398.837 s; ordinary SEND, 2026-12-20: six
-  "image" entries were `uring_tap_netns` wrappers, their 32-entry group 253.33 s; tools
-  batch 5, 2026-12-15: about 6 min said for a 30-entry run of 30 s oracles, 35 min for
-  202; the Windows PC's StorVSC notes, 2026-12-22: `tools/mutate/estimate.py`.)
 - [ ] **A6.** `--append-to` writes the entry's `"preset"` when `-p` is given, and takes
   several mutations in one call over one baseline, building and running each once. (From
   tools batch 5, 2026-12-16: a kvm-x86_64 `hello_web_qemu` entry written without its
@@ -237,9 +195,50 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A34.** A shared fixture helper for the `tools/tests/test_mutate_*.py` files that
   copies the tool into a temporary repository and, on timeout, terminates the run before
   killing it. (From the mutate-lock tools self-review, 2026-12-15.)
+- [ ] **A35.** `mutate.py --estimate` does not know the machine's load, and takes an
+  oracle it never timed from similar ones: 17 entries, 15 of them `test_mutate_cli.py`'s,
+  said 85 s to 4 min and took 10.6 min, beside another worker's builds (load 21; the
+  oracle took 41 s, 16 s alone). Widen the range by the load, or say it. A second case:
+  15 exFAT entries, never timed, are said to take 9 to 81 s and took the Pi worker about
+  2 min (the estimator before A5 said 14 min). (From the Windows PC's tools batches 2 and
+  3, 2026-12-23.)
 
 Done:
 
+- [x] **A36.** `mutate.py` keeps its 10-minute limit in the run, not only in the estimate:
+  without `--yes` it starts no oracle after 10 minutes, keeps the verdicts it has, says
+  how many entries are left and prints the command that goes on with them (exit 3). The
+  17 entries of A35 ran 10.6 minutes past an estimate that had let them start. (The
+  Windows PC's lead, 2026-12-23.)
+- [x] **A1.** `mutate.py --since` selects by what a change can affect, not by file, and
+  says per reason how many entries it selected and how many it left out; `--all-inputs`
+  also runs those whose test is built from a changed file elsewhere (6af3c2a04,
+  2026-12-23; the rules are in `tools/mutate/reasons.py`). Checked on the 20 recorded
+  verdicts that changed in this repository (`tools/mutate/replay.py`): `--since` selects
+  19, one only because the entry itself was edited, and `--all-inputs` the last. The log
+  spec of the mDNS branch: 9 of its 85 old entries, where all ran. hello-web stays large
+  (326 of 377), since its program is in every oracle. A narrower `--by-line`, the quoted
+  line or its function, was measured and left out: it selects 11 of the 20.
+- [x] **A2.** A run says its entries and cost first, and when most of them come from a
+  changed oracle or build; over 10 minutes at the low end it needs `--yes` (f57e75547,
+  2026-12-23).
+- [x] **A3.** Every selected mutant of all specs is compiled before the first oracle, and
+  one that does not build stops the run unless `--keep-going` (f57e75547, 2026-12-23).
+  Before, the pass ran spec by spec and the run went on.
+- [x] **A4.** `mutate.py --skip-proven` leaves out the entries an earlier run in this tree
+  passed at the same entry, code, build, tools and environment, and counts them
+  (9fcef3522, 6743ad10b, 2026-12-23; `tools/mutate/proven.py` says what a proof covers and
+  what not). A stopped run keeps its verdicts, so the same command goes on there; with
+  `--only new` it is the "already run in this tree" that was asked for. Four core entries:
+  5.2 s, then 1.3 s.
+- [x] **A5.** `mutate.py --estimate` gives a range from measured times: each oracle's
+  baseline, build and mutants, the compile checks and the tool's own part, else similar
+  oracles, else a guess, and how many entries rest on which; a wrapper of a program is no
+  image (f57e75547, 6743ad10b, 2026-12-23). Measured on the PC: three unit-test entries
+  11 to 33 s, took 13.0; a host and a Windows entry 16 to 42 s, 21.0; four host entries 5
+  to 8 s, 5.2; three QEMU entries 10 to 16 s, 11.8. Never timed, the last two said 14 s
+  and 51 s at least and took 6.2 and 12.4: the guesses' low ends are lower since. A35 is
+  the miss that is left.
 - [x] `tools/mutate.py --cmd CMD` and a `"cmd"` field, so a tool's unit tests can be the
   oracle; INVALID for a mutant that does not compile, no test run, all skipped, timeout.
 - [x] `mutate.py --check --compile`, a per-entry `preset`, flushed output, `--union`
@@ -294,6 +293,11 @@ Done:
 - [x] A `needs_patch` entry runs on the working tree until its patch exists
   (2026-12-15).
 - [x] A script mutant's timeout scaled from its oracle's baseline (2026-12-15).
+- [x] Nothing an oracle started outlives it: `mutate.py` ends every process below it when
+  it ends, at its time limit, and when the run is stopped or killed, and a stopped run
+  says how many entries have a verdict (2026-12-23; `tools/mutate/contain.py`,
+  `tools/tests/test_mutate_contain.py`). A timed-out test had kept a browser open through
+  another worker's measurement (batch 1's self-review, 2026-12-23).
 - [x] `--test NAME` (2026-12-15).
 - [x] `--check-spec --changed`, the specs a branch touched (e2ad0f152); it answers the
   13j Block devices self-review's `--check-spec --since main` (2026-12-14).
@@ -305,34 +309,6 @@ Done:
 
 ## B. check.py test, build and list
 
-- [ ] **B1.** `check.py test` and `build` do not fall back to a whole tree unless asked:
-  `test` names the unlabelled tests that force one and refuses (or warns above about 300
-  steps, refuses above about 600 without `--full`), naming what pulled the tree in;
-  `build -p PRESET` with no target refuses without `--all`; `--component-set` warns
-  before planning a whole preset; an unconfigured preset is said, with how much it will
-  build; `check.py list` marks image-building tests; `test` and `gate` build only what the
-  selected tests depend on. `test --plan` already shows the fallback. (From the 12d
-  HTTPS-on-host self-review, 2026-12-14; also the workers' self-reviews, 2026-12-13: a
-  one-driver worker built 2706 targets, 939 s, and the whole clang tree, 1841 s, for 5
-  tests; 12d web router fixes and URI and arenas, 2026-12-14; 12d throw-capture,
-  2026-12-14: 17 minutes lost to a whole linux-clang build; 12g log, 2026-12-15:
-  `log_refused_*` built 838 steps; 12g (i2), 2026-12-16; 12g small-pools and (f) paged
-  pools, 2026-12-17: 1,771 steps for netstack's set; cold-prerequisite, M5
-  trace-lifetime and no-GC probe, 2026-12-19; 11b app buffer waits, 2026-12-21: an
-  unlabelled composition test pulled in 546 s.)
-- [ ] **B2.** `check.py test NAME --repeat N [--load K]`: a one-line pass count,
-  min/median/max time and the load, every failed run kept (`keep_failed`), before and
-  after binaries side by side; QEMU tests included. (From the Windows PC's 13g and 13i
-  self-reviews, 2026-12-22; also the load-failures self-review, 2026-12-13: a loop runner
-  keeping every run's log and the load; tools batch 5, 2026-12-15: the hello_web_qemu
-  flake hunt wrote its own loop; 0114 step 3, 2026-12-17; the host HTTPS handshake
-  self-review, 2026-12-21: the /now worker ran shell loops.)
-- [ ] **B3.** `check.py test` over several presets in one call (`-p A,B`, or `--presets
-  no-os` for the five no-OS presets), one line each, a component's tests on each preset
-  without those it does not register. (From the Windows PC's NetVSC, VMBus, heap and shim
-  self-reviews, 2026-12-22; also tools batch 5, 2026-12-15: 13j T6 ran
-  `throw_causes_qemu` preset by preset, and io-prototype step 2b; 11b app buffer waits,
-  2026-12-21.)
 - [ ] **B4.** What a header change reaches, before a build: `check.py affected-tests
   HEADER -p PRESET`, `test --dependents NAME` (the tests of every component linking it),
   and `check.py includers HEADER` (targets and build steps per preset); a census of what
@@ -406,15 +382,6 @@ Done:
 - [ ] **B21.** `check.py build` warns when a source changes while it builds (a baseline
   built under an edit is not a baseline). (From the 12g (c) no-MMU region self-review,
   2026-12-17.)
-- [ ] **B22.** Build a past revision's binaries without touching the worktree:
-  `check.py build --at REV --out DIR` in a scratch worktree with the current harness,
-  used by `insn.py --base REV` (or `--base-rev`), `bench/collect.py --ab --base REV` and
-  repeat counts' "before" side (tools/tree_at.py and tools/bench/at_commit.py were the
-  names asked). (From the 13j E7 self-review, 2026-12-14; also request bodies stream,
-  2026-12-15; tools batch 5, 2026-12-15: five worktrees set up by hand, the http
-  regression four more; io-prototype step 4, 2026-12-16; buffer ring growth,
-  2026-12-18; `default_pool` give-back, 2026-12-17; the host HTTPS handshake
-  self-review, 2026-12-21.)
 - [ ] **B23.** An explicit-executable Ninja build-check probe: given an installed
   executable, its resolved path and full version, the owned fixture's dry-run explanation
   and the build-check verdict, without installing or choosing a tool. (From the cold
@@ -422,12 +389,49 @@ Done:
 - [ ] **B24.** `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a
   change in ninja's wording fails loudly. (From the 13h split-tooling self-review,
   2026-12-14.)
-- [ ] **B25.** `tools/check.py`'s `run` calls `subprocess.run` with a timeout, which ends
-  only the child, not its process group: end the group, as `mutate.py` now does for its
-  oracle. (From the Windows PC's tools self-review, 2026-12-23.)
+- [ ] **B26.** `tools/tests/build_target_labels.py --check` runs in `ci.sh deps` on
+  linux-gcc only, and checks that a test names a target, not that its labels cover each
+  file of the build tree its command names. A new QEMU script test without labels, or with
+  one missing, is found only when someone runs it in a fresh tree. (From the Windows PC's
+  tools self-review of batch 3, 2026-12-23: no test of the thirteen presets configured on
+  the PC lacks a target now.)
 
 Done:
 
+- [x] **B1.** `check.py test` and `build` build a whole tree only when asked. Every test of
+  the Linux and no-OS presets names its targets (before, 87 of kvm-x86_64's 258 did not);
+  `test` announces over 300 steps and refuses a whole tree of over 600 without `--full`,
+  naming the tests that need it; `build` without a target needs `--all`; an unconfigured
+  preset is said, with its steps; `check.py list` marks image-building tests. A refusal
+  exits 2, which `mutate.py` never counts as a kill. (2026-12-23;
+  `tools/tests/test_check_ask.py`.) (From the 12d HTTPS-on-host self-review, 2026-12-14;
+  also the workers' self-reviews, 2026-12-13: a one-driver worker built 2706 targets,
+  939 s, and the whole clang tree, 1841 s, for 5 tests; 12d web router fixes, URI and
+  arenas and throw-capture, 2026-12-14; 12g log, 2026-12-15; 12g (i2), 2026-12-16; 12g
+  small-pools and (f) paged pools, 2026-12-17; cold-prerequisite, M5 trace-lifetime and
+  no-GC probe, 2026-12-19; 11b app buffer waits, 2026-12-21.)
+- [x] **B2.** `check.py test NAME --repeat N [--load K] [--before DIR]`: one line with the
+  passes, min/median/max time and the load, every failed run kept, a past revision's
+  binaries in turn with this tree's; QEMU tests included. (2026-12-23;
+  `tools/tests/test_check_repeat.py`.) (From the Windows PC's 13g and 13i self-reviews,
+  2026-12-22; also the load-failures self-review, 2026-12-13; tools batch 5, 2026-12-15;
+  0114 step 3, 2026-12-17; the host HTTPS handshake self-review, 2026-12-21.)
+- [x] **B3.** `check.py test` over several presets in one call (`-p A,B`, `-p no-os`), one
+  line each, without the tests a preset does not register. (2026-12-23;
+  `tools/tests/test_check_ask.py`.) (From the Windows PC's NetVSC, VMBus, heap and shim
+  self-reviews, 2026-12-22; also tools batch 5, 2026-12-15; 11b app buffer waits,
+  2026-12-21.)
+- [x] **B22.** `check.py build --at REV --out DIR TARGET...` builds a past revision's
+  binaries in a temporary worktree, for `test --before DIR`, `insn.py --base-rev REV` and
+  `bench/collect.py --ab-rev REV NAME`. (2026-12-23; `tools/tests/test_build_at.py`.)
+  (From the 13j E7 self-review, 2026-12-14; also request bodies stream and tools batch 5,
+  2026-12-15; io-prototype step 4, 2026-12-16; `default_pool` give-back, 2026-12-17;
+  buffer ring growth, 2026-12-18; the host HTTPS handshake self-review, 2026-12-21.)
+- [x] **B25.** A test that `tools/check.py` runs past its time limit ends with all it
+  started, as does what a finished one left behind (Linux: `tools/mutate/contain.py`, for
+  every run with a limit; builds have none). Before, only ctest ended and the test ran
+  on. (2026-12-23; `tools/tests/test_check_run.py`.) (From the Windows PC's tools
+  self-review, 2026-12-23.)
 - [x] `check.py build` takes comma-separated targets (`tools/tests/test_check_build.py`).
 - [x] `check.py build`'s still-dirty check covers custom steps (7e342825f).
 - [x] `check.py list --exact NAME` (2026-12-14).
@@ -536,6 +540,9 @@ Done:
   12d HTTPS-on-host self-review, 2026-12-14; also web minimal-API research, 2026-12-13.)
 - [ ] **C17.** The gate code moves out of `tools/check.py` into its own module the next
   time it changes. (From the mutate-lock tools self-review, 2026-12-15.)
+- [ ] **C18.** A command that `tools/check.py` stops at its time limit (`run`) leaves its
+  children alive: only the process it started is killed. `tools/mutate/contain.py` ends
+  them all. (From the refusals, stage logs and fuzz campaign self-review, 2026-12-23.)
 
 Done:
 
@@ -768,21 +775,22 @@ Done:
 - [ ] **E16.** `ci.sh build-test linux-clang` took 1770 s, near the outer tier's budget on
   its own (linux-gcc 1028 s): find what makes clang's build twice as slow and shrink it.
   (From the 13j T4 interposition self-review, 2026-12-14.)
-- [ ] **E17.** test_ci_sh's `DepsLogs` cases read the checkout's build tree: after a merge
-  made `hal/dwc2/CMakeLists.txt` newer than `build/linux-gcc/vtr-manifest.json`, the
-  reconfigure note landed in the fixture's log and both cases failed
-  (`test_a_failed_log_survives_the_runs_after_it`,
-  `test_a_run_beside_a_failing_one_leaves_its_log_whole`); they passed once deps had
-  run. Give them a fixture tree (`.claude/rules/tools.md`). (The lead, merging `tools`,
-  2026-12-23.)
-- [ ] **E18.** test_screenshots_dashboard's
-  `test_a_log_stream_that_ends_is_stale_whatever_it_showed` failed once in the full
-  discovery run under a worker's build load (it waited 20 s where it expects its 2 s
-  bound), and passed alone (1.6 s): E4's fix still has a load-dependent path. (The lead,
-  merging `tools`, 2026-12-23.)
 
 Done:
 
+- [x] **E17.** test_ci_sh's `DepsLogs` cases run `ci.sh` in a repository of their own. In
+  the checkout, a CMake file newer than `build/linux-gcc/vtr-manifest.json` (a merge) put
+  the reconfigure note in the fixture's log and failed two of them; with a file made
+  newer, the old cases failed 2 of 20 and the new ones pass. (2026-12-23;
+  `tools/tests/test_ci_sh.py`.) (The lead, merging `tools`, 2026-12-23.)
+- [x] **E18.** test_screenshots_dashboard's case of a log stream that ends does not depend
+  on the load. The stand-in ended `/log` 0.2 s after its lines; a page seen with every
+  panel filled inside that gap passed the first wait, drove its traffic and waited the
+  second one's 20 s. `/stability` is now answered only once the browser has asked for
+  `/log` again, so no look can find the page filled; with the gap made 1 s the old case
+  failed at once. Its browser cases ran through E4's relay on the PC. (2026-12-23;
+  `tools/tests/test_screenshots_dashboard.py`, `screenshots_mutations.json` there.) (The
+  lead, merging `tools`, 2026-12-23.)
 - [x] `tools/cmake_tests.py` takes a toolchain that sets `CMAKE_SYSTEM_NAME` as
   cross-compiling, as CMake does: a freshly configured linux-aarch64 tree failed `ci.sh
   deps` with 44 host-only tests counted (c9b4af913, 2026-12-23).
@@ -1364,6 +1372,15 @@ Done:
 
 Done:
 
+- [x] **M11.** `cmake_tests.py` sets `CMAKE_CROSSCOMPILING` as CMake does, when the
+  toolchain file names the system. Without it the reading of linux-aarch64 had 44 tests
+  that ctest does not (`coro_frames`, the ngtcp2 runs), and `ci.sh deps` and every gate
+  failed in a worktree where that preset is configured. (2026-12-23;
+  `tools/tests/test_cmake_tests.py`, `tools/tests/cmake_tests_mutations.json`.) (From the
+  Windows PC's 12k worker, 2026-12-23.)
+  - [ ] The comparison with ctest still covers only the presets that are configured in the
+    tree: a preset nobody has configured can disagree unseen. All eleven agreed on
+    2026-12-23.
 - [x] `cmake_tests.py` names the missing and duplicate tests when counts differ, and keeps
   empty list items as CMake does (2026-12-14).
   - [ ] `web_refused_expect`'s item 0 (`"compiles"`, a workaround) may now be `""`, with

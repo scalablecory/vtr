@@ -110,7 +110,8 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND CMAKE_SYSTEM_PROCESSOR STREQUAL 
       ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:crypto_aes_gcm_guaranteed_test> --forbid "portable_" --forbid "clmul32"
       --require "x86_ctr")
-    set_tests_properties(crypto_footprint_aes_guaranteed PROPERTIES LABELS footprint TIMEOUT 60)
+    set_tests_properties(crypto_footprint_aes_guaranteed PROPERTIES
+      LABELS "footprint;build-target:crypto_aes_gcm_guaranteed_test" TIMEOUT 60)
   endif()
 endif()
 vtr_fuzz(NAME crypto_aead_fuzz SOURCES fuzz/aead_fuzz.cpp DEPS crypto CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
@@ -127,5 +128,6 @@ if(TARGET crypto_tls_keys_example AND VTR_BUILD_TESTS)
     --forbid "p384_params" --forbid "ed25519" --forbid "rsa_p" --forbid "rsa_public_op"
     --forbid "chacha20" --forbid "aes" --require "x25519" --require "p256_params"
     --require "hmac_drbg")
-  set_tests_properties(crypto_footprint_tls_minimal PROPERTIES LABELS footprint TIMEOUT 60)
+  set_tests_properties(crypto_footprint_tls_minimal PROPERTIES
+    LABELS "footprint;build-target:crypto_tls_keys_example" TIMEOUT 60)
 endif()
