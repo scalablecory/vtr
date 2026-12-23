@@ -12,6 +12,11 @@ vtr_fuzz(NAME virtio_used_ring_fuzz SOURCES fuzz/used_ring_fuzz.cpp DEPS virtio 
 if(TARGET virtio_used_ring_fuzz)
   target_include_directories(virtio_used_ring_fuzz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 endif()
+vtr_fuzz(NAME virtio_pci_fuzz SOURCES fuzz/pci_fuzz.cpp DEPS virtio
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/pci_corpus)
+if(TARGET virtio_pci_fuzz)
+  target_include_directories(virtio_pci_fuzz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+endif()
 vtr_benchmark(NAME virtio_bench SOURCES benchmarks/virtio_bench.cpp DEPS virtio netstack)
 if(TARGET virtio_bench)
   target_include_directories(virtio_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)

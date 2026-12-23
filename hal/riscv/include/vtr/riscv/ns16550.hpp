@@ -42,14 +42,21 @@ public:
     r_.template write<ier_dlm>(0);
     r_.template write<fcr>(fcr_enable_and_clear);
   }
-  // True if the character went into the transmitter.
+  // Whether the transmitter takes a character now, and the write for a caller that knows it
+  // does: for a writer with a wait of its own (a console's machine::serial_line).
+  [[nodiscard]] bool room() noexcept {
+    return r_.template read<lsr>().template get<thr_empty>() != 0;
+  }
+  void send(char byte) noexcept { r_.template write<thr_dll>(static_cast<std::uint8_t>(byte)); }
+  // Waits for room, for each character anew. True if the character went into the
+  // transmitter.
   bool put(char c) noexcept {
-    for (unsigned i = 0; !(r_.template read<lsr>().template get<thr_empty>()); ++i)
+    for (unsigned i = 0; !room(); ++i)
       if (i == max_polls) {
         ++dropped_;
         return false;
       }
-    r_.template write<thr_dll>(static_cast<std::uint8_t>(c));
+    send(c);
     return true;
   }
   [[nodiscard]] std::uint32_t dropped() const noexcept { return dropped_; }

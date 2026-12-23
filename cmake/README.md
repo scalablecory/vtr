@@ -96,7 +96,9 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | `VTR_DTB_<name>` | `vtr_dtb` | a compiled tree's path; `platforms/aarch64-kernel` makes `raspi3b`, `raspi4b`, `zcu102`, so a board directory calls `vtr_require(aarch64-kernel)` first |
 | `VTR_MAX_CORES` | `x86_64-freestanding.cmake` (16; the `kvm-x86_64-1core` preset sets 1) | the core count an image supports |
 | `VTR_TEST_TIME_SCALE` | `vtr.cmake` | 20 under an emulator, 3 under ASan, else 1; a hand-written `add_test` multiplies its own `TIMEOUT` |
-| `VTR_URING_RUNS` | `vtr.cmake` | false under qemu-user (no io_uring); tests that need a ring are not registered |
+| `VTR_URING_RUNS` | `vtr.cmake` | false under qemu-user and on Windows (no io_uring); tests that need a ring are not registered |
+| `VTR_WINDOWS_VC_ROOT`, `VTR_WINDOWS_SDK_ROOT`, `VTR_WINDOWS_SDK_VERSION` | `windows-x86_64.cmake`, unless the user or the environment does | where Microsoft's compiler tools and the Windows SDK are on this machine (decision 0210) |
+| `VTR_WINDOWS_PLUGIN` | `windows-x86_64.cmake` | the compiler plugin it builds from `toolchains/catch_on_stack.cpp` and every compile loads (decision 0210 item 9; needs LLVM 20's development headers) |
 | `Python3_EXECUTABLE`, `Python3::Interpreter` | `vtr.cmake`, its one `find_package(Python3)` | the interpreter for generators and script tests; no other file finds it again (`check.py lint`: `find-python`) |
 | `VTR_NETSTACK_IPV6_SYMBOLS` (global property) | `netstack` | the symbols the web app's footprint gates forbid in IPv4-only builds |
 
@@ -105,9 +107,11 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | Key | Holds |
 |---|---|
 | `areas` | the library areas under `libraries/` |
-| `hal_backends` | the `hal/` directories that hold several components (`linux`) |
+| `hal_backends` | the `hal/` directories that hold several components (`linux`, `windows`) |
 | `components.portable`, `.driver` | built in every profile, and linked whole into the freestanding link probe |
 | `components.hosted` | built only in hosted profiles |
+| `components.windows` | the components a Windows build has (decision 0210), of any kind; a component joins when its tests pass there |
+| `windows_unported_tests` | the test programs of those components that do not compile for Windows, each with its reason: a Windows build has no such test |
 | `components.native` | machine and platform components (`KIND machine` and `platform`, and the board directories): in a hosted build only their host tests; in a freestanding one, those of the profile |
 | `freestanding.<profile>` | the profile's `platform` and the `components` it builds |
 | `footprint` | the exceptions of the footprint gates: `shared` implementations counted as their contract's component, `untracked` components |

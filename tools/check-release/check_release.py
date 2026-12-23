@@ -43,7 +43,8 @@ README declarations (one line each, anywhere in the file):
       Untrusted input needs a fuzz target: the library's own vtr_fuzz, or the targets the
       line names in backticks (`netstack_input_fuzz`), each a registered <name>_replay test.
   Footprint gate: `<ctest name>` [, `<ctest name>` ...]
-      Only the backticked names are read; other text on the line is ignored.
+      Only the backticked names are read; other text on the line is ignored. A component
+      in hal/windows/ writes `none (why)`: its programs have no symbol table to check.
 A gate may be registered in another preset (the image gates are kvm-x86_64 tests).
 Prints one line per component with what fails, the remedy of each failing scan, and one
 line of counts; exit status 1 if anything fails.
@@ -65,9 +66,10 @@ import registry  # noqa: E402  cmake/registry.json's header sets
 
 KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 # The presets whose tests a README or a footprint gate may name; together they register
-# every test (linux-fuzz the replay tests' fuzz-built twins, the rest the image tests).
-PRESETS = ('linux-gcc', 'linux-fuzz', 'kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel',
-           'qemu-cortex-m', 'qemu-riscv32')
+# every test (linux-fuzz the replay tests' fuzz-built twins, windows-clang the Windows
+# backends', the rest the image tests).
+PRESETS = ('linux-gcc', 'linux-fuzz', 'windows-clang', 'kvm-x86_64', 'qemu-aarch64',
+           'qemu-aarch64-kernel', 'qemu-cortex-m', 'qemu-riscv32')
 RATCHET = ROOT / 'tools' / 'check-release' / 'ratchet.json'
 EXEMPLARS = ROOT / '.claude' / 'skills' / 'new-library' / 'exemplars.md'
 
@@ -218,7 +220,8 @@ def check(comp, tests):
         # The field's value is its backticked test names; any prose around them (a
         # parenthetical) is ignored, so it cannot break the parse (review C-G11).
         names = re.findall(r'`([\w-]+)`', g.group(1))
-        if not names:
+        windows = d.parts[-3:-1] == ('hal', 'windows')
+        if not names and not (windows and g.group(1).startswith('none (')):
             missing.append('README "Footprint gate:" names no test in backticks')
         for name in names:
             if name not in tests:

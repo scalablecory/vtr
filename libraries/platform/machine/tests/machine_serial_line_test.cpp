@@ -1,17 +1,18 @@
-// The serial line (src/serial_line.hpp) on a modelled UART: a 16-byte FIFO that empties at a
-// baud rate, and a far end that stops taking characters. The model's clock moves only when
-// the line looks at it or pauses, so each wait has an exact length.
-#include "../src/serial_line.hpp"
-
+// The serial line on a modelled UART: room for one character, sent at a baud rate, and a far
+// end that stops taking them. The model's clock moves only when the line looks at it or
+// pauses, so each wait has an exact length.
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vtr/machine/serial_line.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using x86_64::detail::serial_stall_ticks;
 
 namespace {
+
+constexpr std::uint64_t ticks_a_second = 3'000'000'000;
+constexpr std::uint64_t stall = ticks_a_second / 10;
 
 struct uart_model {
   std::string wire;          // what the far end took
@@ -40,9 +41,10 @@ struct model_port {
   bool room() noexcept { return at->room(); }
   void send(std::uint8_t c) noexcept { at->send(c); }
   std::uint64_t ticks() noexcept { return at->now; }
+  std::uint64_t stall_ticks() noexcept { return stall; }
   void pause() noexcept { at->now += 100; }
 };
-using line = x86_64::detail::serial_line<model_port>;
+using line = machine::serial_line<model_port>;
 
 void put(line& out, std::string_view text) {
   for (const char c : text)
@@ -62,15 +64,36 @@ TEST_CASE("serial: text goes out in order, with a carriage return before each ne
 
 TEST_CASE("serial: a slow UART loses nothing, however long the text") {
   uart_model uart;
-  uart.each = 3'000'000'000 / 1200 * 10; // 1200 baud, a hundredth of the usual, at 3 GHz
+  uart.each = ticks_a_second / 9600 * 10; // 9,600 baud, ten bits a character
   line out{model_port{&uart}};
-  std::string sent;
-  for (int i = 0; i < 40; ++i) {
+  const std::string text(4096, 'a'); // 4.3 s of it, where one stall is 0.1 s
+  CHECK_EQ(out.begin(), 0u);
+  put(out, text);
+  CHECK(uart.wire == text);
+  CHECK(uart.now > 40 * stall);
+  CHECK_EQ(out.begin(), 0u);
+}
+
+TEST_CASE("serial: a far end that takes a little now and then holds one text for one wait") {
+  uart_model uart;
+  uart.each = stall / 5 * 2;
+  line out{model_port{&uart}};
+  CHECK_EQ(out.begin(), 0u);
+  put(out, std::string(4096, 'a')); // 0.4 stalls each: the first at once, then two waits
+  CHECK_EQ(uart.wire.size(), 3u);
+  CHECK(uart.now >= stall);
+  CHECK(uart.now < stall + stall / 16);
+}
+
+TEST_CASE("serial: each text has a wait of its own") {
+  uart_model uart;
+  uart.each = stall / 5 * 2;
+  line out{model_port{&uart}};
+  for (int i = 0; i < 20; ++i) {
     CHECK_EQ(out.begin(), 0u);
-    put(out, "a line of text, longer than the FIFO\n");
-    sent += "a line of text, longer than the FIFO\r\n";
+    put(out, "ab");
   }
-  CHECK(uart.wire == sent);
+  CHECK_EQ(uart.wire.size(), 40u);
 }
 
 TEST_CASE("serial: a port that takes nothing costs one wait, then one look for each text") {
@@ -80,8 +103,8 @@ TEST_CASE("serial: a port that takes nothing costs one wait, then one look for e
   uart.taken = false;
   const std::uint64_t from = uart.now;
   put(out, "cdefgh\n");
-  CHECK(uart.now - from >= serial_stall_ticks);
-  CHECK(uart.now - from < serial_stall_ticks + 10'000); // one wait, not one for each
+  CHECK(uart.now - from >= stall);
+  CHECK(uart.now - from < stall + 10'000); // one wait, not one for each
 
   const std::uint64_t looks = uart.looks;
   for (int text = 0; text < 100; ++text) {
@@ -142,14 +165,14 @@ TEST_CASE("serial: a panic waits for a stalled port once more, and is heard if i
   put(out, "x");
   std::uint64_t from = uart.now;
   out.try_again();
-  CHECK(uart.now - from >= serial_stall_ticks);
-  CHECK(uart.now - from < serial_stall_ticks + 10'000);
+  CHECK(uart.now - from >= stall);
+  CHECK(uart.now - from < stall + 10'000);
   CHECK_EQ(out.begin(), 0u);
 
   from = uart.now;
-  uart.back_at = uart.now + serial_stall_ticks / 2; // the far end is back within the wait
+  uart.back_at = uart.now + stall / 2; // the far end is back within the wait
   out.try_again();
-  CHECK(uart.now - from < serial_stall_ticks);
+  CHECK(uart.now - from < stall);
   CHECK_EQ(out.begin(), 1u);
   put(out, "panic");
   CHECK(uart.wire == "panic");

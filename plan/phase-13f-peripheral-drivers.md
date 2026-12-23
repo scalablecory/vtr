@@ -34,6 +34,14 @@ item's section before starting it.
 The gaps of 13b's driver items that no composition needs (moved 2026-12-13, Claude
 under the delegation; each item's history is in the 13b file):
 
+- [x] A console whose peer stops reading does not stop the image, on the PL011, the
+      Cadence UART, the BCM2835 mini UART, the CMSDK UART and the NS16550:
+      `machine::serial_line`, from `hal/x86_64`, with a bound for each text (100 ms, and
+      a 64th of it for each character sent). Shown with a reader that stops on QEMU for
+      the Cadence, CMSDK and NS16550 consoles and COM1 (`*console_stall*_qemu`).
+      - [ ] Untested: the wait on a PL011 or a mini UART that takes nothing. QEMU's models
+            hold the CPU in the write, so only a board can show it (a PL011 with CTS flow
+            control held off, a clock switched off).
 - [ ] SDHOST, the BCM2835's other SD controller (the card is on the Arasan SDHCI in
       every composition).
 - [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today).
@@ -230,9 +238,9 @@ QEMU models the blocks of the first six items; the last has register models.
         a capability list that loops and mapped an MSI-X table past its BAR; `mask_msi`
         could write the command register; `enumerate` took a retry for a function; the
         config fuzzer's own space hid the capability walks. Fixed, with tests.
-  - [ ] virtio's PCI transport takes a structure at any offset in its BAR: an odd one is
-        an unaligned MMIO access, a fault on Arm. Refuse what is not aligned as VIRTIO
-        1.2 4.1.4 requires.
+  - [x] virtio's PCI transport takes a structure only at an offset, and with a notify
+        multiplier, that VIRTIO 1.2 4.1.4 allows; it passes over any other and refuses a
+        device with no usable one (`virtio_pci_test.cpp`, `virtio_pci_fuzz`).
   - [x] The PCIe link state in the... (done: plan/done/phase-13f-peripheral-drivers.md)
 - [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
 
@@ -264,19 +272,48 @@ QEMU models the blocks of the first six items; the last has register models.
         adversarial review): `init` takes the register window's size and refuses or
         passes over what the capability registers place outside it (`xhci_caps_test.cpp`,
         `xhci_caps_fuzz`). The event ring's and the USB descriptors' parsing had no gap.
-  - [ ] An expired bound's leftovers: a controller that does not halt within `halt_limit`,
-        or fails Disable Slot, may still write to buffers whose transfers the driver has
-        completed (`halt_timeouts` counts the first; the second is only a
-        `command_failures`). Say so in the README's hazards, or keep the leases.
+  - [x] An expired bound's leftovers: a controller that does not halt within `halt_limit`
+        keeps the leases, rings and contexts it was given until it has halted (`wedged()`,
+        as decision 0215 item 4 for the BCM2835's DMA engine), then `init()` works again; a
+        Disable Slot or Stop Endpoint whose completion code does not prove that DMA stopped
+        halts the controller (`xhci_quarantine_test.cpp`).
+    - [x] Stop Endpoint's Context State error, compared with Linux as a reference
+          (`xhci_handle_cmd_stop_ep`; commits fd9d55d190c0 and 42b758137601), which
+          contradicted the first table twice: some controllers start an endpoint
+          milliseconds after its doorbell, so neither Stopped nor Running says what
+          becomes of the buffer. Stop Endpoint is sent again, paced and bounded, and then
+          the controller is halted (`xhci_restart_test.cpp`).
+    - [ ] The README's table compared with the text of xHCI 1.2, 4.6.4 and 4.6.9, which
+          could not be read, and with VL805 and RP1 (phase 15), of which nothing was
+          found in Linux's handler or in those commits.
+  - [ ] The per-port and per-slot tables sized from the controller instead of `max_ports`
+        and `limits`. Until then `ports_left_out()` counts the root ports past the 32nd,
+        and the demo prints them (no QEMU controller has that many).
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
-- [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below
-      starts here.
+- [x] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below
+      starts here. `libraries/storage/spi-nor` over any `spi::device`, `hal/sifive` for
+      the controller of QEMU's `sifive_u`, and `rv_spi_nor_sifive_u_qemu`, which checks
+      the flash's file after the run.
+  - [ ] Every page is copied through a buffer of the driver's, because `spi::message` takes
+        a command and its data in one lease. `spi::message` to carry a few command bytes
+        inline, before a write or a read of the caller's lease; then the driver and its
+        README's "What the copy costs" follow. `spi` is not this phase's to change alone:
+        its other controllers take the same message.
+  - [ ] JESD216 read against `sfdp.hpp`: the fields' meanings are Linux's reading of it.
+  - [ ] On hardware (phase 15): the lists under "To verify on hardware" in the READMEs of
+        `spi-nor` and `hal/sifive`.
 - [ ] Raw flash and a power-loss-safe filesystem for it, compatible with littlefs. These
       are the storage for M3's constrained targets, which have flash and no block
       device. The flash contract has three implementations: memory with power cuts, 13f's
       SPI NOR on QEMU, and RP2350 QSPI against its model. A decision record comes first
       (gap review GAP-7).
+  - [x] The contract and its suite (`libraries/storage/flash`, decision 0218), and two
+        implementations that pass it: memory with power cuts, and `spi-nor`.
+  - [ ] RP2350 QSPI as a `flash::device`, against its model. Decision 0218 stays a proposal
+        until it passes the suite.
+  - [ ] The filesystem. Its tests take the wide damage of a power cut (`flash`'s
+        `cut_damage`), not only the operation's own range.
 
 ## Measurement
 

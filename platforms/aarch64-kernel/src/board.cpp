@@ -37,8 +37,9 @@ slot<bcm2835::rng<bus>> rng;
 // armctrl line -> sink line + 1 (0: not bound).
 std::uint8_t bound[bcm2835::armctrl_lines] = {};
 
-bool put_mini(char c) noexcept { return mini_uart.p->put(c); }
-bool put_cadence(char c) noexcept { return cdns_uart.p->put(c); }
+template <auto& Uart>
+constexpr aarch64::board_console console_on{+[]() noexcept { return Uart.p->room(); },
+                                            +[](char c) noexcept { Uart.p->send(c); }};
 
 volatile void* map(std::uint64_t base, std::uint64_t size) noexcept {
   return base ? aarch64::map_mmio(phys_addr{base}, size) : nullptr;
@@ -106,14 +107,14 @@ void console_setup() noexcept {
     if (map(d.console_base, 0x40) && map(d.console_aux, 8)) {
       mini_uart.make(bus(d.console_aux), bus(d.console_base)); // the AUX block, then the UART
       if (mini_uart.p->init(d.console_clock_hz ? d.console_clock_hz : 250'000'000, console_baud))
-        aarch64::console_init(&put_mini);
+        aarch64::console_init(console_on<mini_uart>);
     }
     break;
   case board::console_kind::cadence:
     if (map(d.console_base, 0x1000)) {
       cdns_uart.make(bus(d.console_base));
       if (cdns_uart.p->init(d.console_clock_hz ? d.console_clock_hz : 100'000'000, console_baud))
-        aarch64::console_init(&put_cadence);
+        aarch64::console_init(console_on<cdns_uart>);
     }
     break;
   case board::console_kind::none:

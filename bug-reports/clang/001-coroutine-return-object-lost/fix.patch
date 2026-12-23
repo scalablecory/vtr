@@ -1,0 +1,76 @@
+diff --git a/clang/lib/CodeGen/CGCoroutine.cpp b/clang/lib/CodeGen/CGCoroutine.cpp
+index 2f1625191..7dbd95fdc 100644
+--- a/clang/lib/CodeGen/CGCoroutine.cpp
++++ b/clang/lib/CodeGen/CGCoroutine.cpp
+@@ -755,6 +755,14 @@ struct GetReturnObjectManager {
+     }
+   }
+
++  // The ramp function loads the return value after the coroutine may have
++  // completed and freed its frame, so its alloca must stay on the stack.
++  void KeepReturnValueOutsideFrame() {
++    if (auto *AI = dyn_cast<llvm::AllocaInst>(CGF.ReturnValue.getBasePointer()))
++      AI->setMetadata(llvm::LLVMContext::MD_coro_outside_frame,
++                      llvm::MDNode::get(CGF.getLLVMContext(), {}));
++  }
++
+   Address EmitDirectReturnObjectCleanup() {
+     if (!DirectEmit || !CGF.ReturnValue.isValid())
+       return Address::invalid();
+@@ -800,6 +808,7 @@ struct GetReturnObjectManager {
+       // otherwise the call to get_return_object wouldn't be in front
+       // of initial_suspend.
+       if (CGF.ReturnValue.isValid()) {
++        KeepReturnValueOutsideFrame();
+         auto ActiveFlag = EmitDirectReturnObjectCleanup();
+         CGF.EmitAnyExprToMem(S.getReturnValue(), CGF.ReturnValue,
+                              S.getReturnValue()->getType().getQualifiers(),
+@@ -880,9 +889,7 @@ struct GetReturnObjectManager {
+     Builder.CreateCondBr(InRamp, ConvBB, AfterConvBB);
+
+     CGF.EmitBlock(ConvBB);
+-    if (auto *AI = dyn_cast<llvm::AllocaInst>(CGF.ReturnValue.getBasePointer()))
+-      AI->setMetadata(llvm::LLVMContext::MD_coro_outside_frame,
+-                      llvm::MDNode::get(CGF.getLLVMContext(), {}));
++    KeepReturnValueOutsideFrame();
+     CGF.EmitAnyExprToMem(S.getReturnValue(), CGF.ReturnValue,
+                          S.getReturnValue()->getType().getQualifiers(),
+                          /*IsInit*/ true);
+diff --git a/clang/test/CodeGenCoroutines/coro-gro6.cpp b/clang/test/CodeGenCoroutines/coro-gro6.cpp
+new file mode 100644
+index 000000000..f9be14186
+--- /dev/null
++++ b/clang/test/CodeGenCoroutines/coro-gro6.cpp
+@@ -0,0 +1,32 @@
++// Test that the return value alloca does not enter the coroutine frame when
++// get_return_object returns the coroutine's return type. In the Microsoft ABI a
++// member function returns even a small class through a hidden pointer, so the
++// alloca escapes.
++// RUN: %clang_cc1 -std=c++20 -triple=x86_64-pc-windows-msvc -emit-llvm -o - %s -disable-llvm-passes | FileCheck %s
++// RUN: %clang_cc1 -std=c++20 -triple=x86_64-pc-windows-msvc -emit-llvm -o - %s | FileCheck %s --check-prefix=SPLIT
++
++#include "Inputs/coroutine.h"
++
++struct object {
++  struct promise_type {
++    object get_return_object();
++    std::suspend_never initial_suspend() { return {}; }
++    std::suspend_never final_suspend() noexcept { return {}; }
++    void return_void() {}
++    void unhandled_exception() {}
++  };
++  int value;
++};
++
++// CHECK-LABEL: define {{.*}} i32 @"?f@@YA?AUobject@@XZ"()
++// CHECK: %[[Retval:.+]] = alloca %struct.object, align 4, !coro.outside.frame
++// CHECK: call void @"?get_return_object@promise_type@object@@QEAA?AU2@XZ"({{.*}} sret(%struct.object) {{.*}} %[[Retval]])
++
++// The caller gets the object from the stack, not from the freed frame.
++// SPLIT-LABEL: define {{.*}} i32 @"?f@@YA?AUobject@@XZ"()
++// SPLIT: %[[Retval:.+]] = alloca %struct.object, align 4
++// SPLIT: call void @"?get_return_object@promise_type@object@@QEAA?AU2@XZ"({{.*}} sret(%struct.object) {{.*}} %[[Retval]])
++// SPLIT: %[[GEP:.+]] = getelementptr {{.*}}, ptr %[[Retval]], {{.*}} 0{{$}}
++// SPLIT-NEXT: %[[Val:.+]] = load i32, ptr %[[GEP]], align 4
++// SPLIT-NEXT: ret i32 %[[Val]]
++object f() { co_return; }

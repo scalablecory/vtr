@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The `host.hpp` contract allows a controller driver to complete a transfer as `closed`
+  with an empty lease, when its controller cannot be shown to have stopped (`hal/xhci`).
+  Hazard: class drivers lend their own members to the controller. No code change.
 - `cdc_ecm.hpp` and `testing/sim_host.hpp` keep the declarations and their contracts;
   the member functions' bodies moved, unchanged, into `detail/cdc_ecm_impl.hpp` and
   `testing/detail/sim_host_impl.hpp`, which they include. No change in behaviour or API.

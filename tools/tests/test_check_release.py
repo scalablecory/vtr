@@ -140,6 +140,28 @@ class HeaderSet(unittest.TestCase):
         self.assertEqual(names.get('web-host'), 'header-set')
 
 
+class FootprintGate(unittest.TestCase):
+    """The README's "Footprint gate:" line of a component with a CMakeLists.txt."""
+
+    def gate_findings(self, where, line):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {where + '/CMakeLists.txt': 'project(x VERSION 0.1.0)\n',
+                           where + '/README.md': 'Footprint gate: %s\n' % line}) / where
+            found = check_release.check({'name': 'x', 'dir': str(d), 'kind': 'hosted'}, {'gate_a'})
+            return [f for f in found if 'ootprint' in f]
+
+    def test_only_a_windows_component_may_have_none_and_says_why(self):
+        unnamed = ['README "Footprint gate:" names no test in backticks']
+        self.assertEqual(self.gate_findings('hal/windows/x', 'none (no symbol table)'), [])
+        self.assertEqual(self.gate_findings('hal/windows/x', 'none'), unnamed)
+        self.assertEqual(self.gate_findings('hal/linux/x', 'none (no symbol table)'), unnamed)
+
+    def test_a_named_gate_is_a_registered_test_there_too(self):
+        self.assertEqual(self.gate_findings('hal/windows/x', '`gate_a`'), [])
+        self.assertEqual(self.gate_findings('hal/windows/x', '`gate_b`'),
+                         ['footprint gate gate_b (not a registered test)'])
+
+
 class Identifiers(unittest.TestCase):
     def find(self, text, **kw):
         with tempfile.TemporaryDirectory() as tmp:

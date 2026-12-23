@@ -57,7 +57,8 @@ Footprint gate: `a64_footprint`
   exception stack.
 - `src/smp.cpp`: `start_cores`, by PSCI CPU_ON or a spin-table release, each core brought
   from EL2 to EL1.
-- `src/console.cpp`: the PL011 console.
+- `src/console.cpp`: the console, on a PL011 or a board's UART (`board_console`), over
+  `machine::serial_line`.
 - `src/cache.cpp`: data cache clean and invalidate by address (non-coherent DMA, cores
   started with caches off).
 - `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
@@ -106,6 +107,11 @@ syndrome and the registers, then panics.
   of faulting again forever.
 - `identity_dma` and `noncoherent_dma` translate only addresses below `stack_window`: a
   buffer on a started core's stack is refused as unaddressable (`a64_dma_qemu`).
+- A console that takes nothing loses text. `print` and `write` wait once for a UART held
+  by flow control or without its clock, 100 ms, and then drop text at one look at it each,
+  until it takes some again; a line then says how many characters were lost. A panic waits
+  once more. The bounds are `libraries/platform/machine`'s. Under QEMU the PL011 and the
+  mini UART hold the CPU themselves while nobody reads: the image cannot help it.
 - An SPI outside the core's share is ended and counted (`interrupt_counts::foreign`).
 - Without FEAT_RNG `cpu_entropy` fails and a composition stops at start-up (no fallback
   to virtio-rng or EFI_RNG_PROTOCOL yet; decision 0036's open items).
@@ -159,7 +165,8 @@ More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core en
   its guards) and `aarch64_crypto_features_test` (the ID register mapping, and on
   `linux-aarch64` the register read against `getauxval`). The GIC and PL011 are tested
   in `hal/arm`'s `arm_test` (the console's `write_some` there as `put_some`). A stalled
-  serial reader is not shown on QEMU: its PL011 blocks the CPU's thread in the write.
+  serial reader is shown on the Cadence UART (`kernel_console_stall_zcu102_qemu`), not on
+  the PL011: QEMU's blocks the CPU's thread in the write.
 - Booted on `qemu-aarch64-kernel` (raspi3b, raspi4b, virt, xlnx-zcu102): SMP start on
   all four cores, also at EL2, the doorbells and cache coherence (`kernel_smp_*_qemu`,
   `kernel_doorbell_*_qemu`, `kernel_coherence_*_qemu`).

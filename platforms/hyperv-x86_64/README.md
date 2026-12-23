@@ -78,10 +78,10 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hell
   port takes nothing the image waits once, 50 to 300 ms, and then drops text until it
   takes some again; a line says how much was lost. On Hyper-V that is a pipe whose reader
   is connected and does not read; one that nobody has connected to takes everything, and
-  discards it. A reader that takes a little within each such wait is waited for every
-  time, so a dump of the counters can hold the single core for many seconds.
-- **A TCP segment that finds the ring full is dropped**, and sent again by TCP, as on the
-  other devices (`netvsc.send_full`).
+  discards it. A reader that takes a little now and then holds the single core for that
+  wait at each text, and a 64th of it more for each character that it takes.
+- **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as
+  on the other devices (`netvsc.send_full`).
 
 ## Not supported
 

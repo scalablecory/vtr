@@ -1,4 +1,4 @@
-// The PL011 serial console; formatting is vtr/core/printf.hpp's.
+// The serial console, on a PL011 or a board's UART; formatting is vtr/core/printf.hpp's.
 #include "core_setup.hpp"
 
 #include <atomic>
@@ -6,6 +6,7 @@
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/arm/pl011.hpp>
 #include <vtr/core/printf.hpp>
+#include <vtr/machine/serial_line.hpp>
 
 namespace vtr::aarch64 {
 namespace detail {
@@ -55,22 +56,31 @@ private:
 namespace {
 using uart_type = arm::pl011::uart<regs::mmio_bus<>>;
 alignas(uart_type) std::byte uart_storage[sizeof(uart_type)];
-uart_type* uart = nullptr;   // nullptr until console_init: output goes nowhere
-console_put board = nullptr; // a board's UART, when the console is not a PL011
+uart_type* uart = nullptr; // nullptr until console_init: output goes nowhere
+board_console board{};     // a board's UART, when the console is not a PL011
+
+// Called only once one of the two is there: until then nothing is put on the line.
+struct uart_port {
+  static bool room() noexcept { return board.room ? board.room() : uart->room(); }
+  static void send(std::uint8_t c) noexcept {
+    if (board.room)
+      board.send(static_cast<char>(c));
+    else
+      uart->send(static_cast<char>(c));
+  }
+  static std::uint64_t ticks() noexcept { return cpu::counter(); }
+  static std::uint64_t stall_ticks() noexcept { // 100 ms
+    const std::uint64_t hz = cpu::counter_hz(); // 0 if the firmware set none: setup panics
+    return hz ? hz / 10 : 10'000'000;
+  }
+  static void pause() noexcept { asm volatile("yield"); }
+};
+constinit machine::serial_line<uart_port> line;
 
 struct serial_sink {
   void operator()(char c) noexcept {
-    if (board) {
-      if (c == '\n')
-        board('\r');
-      board(c);
-      return;
-    }
-    if (!uart)
-      return;
-    if (c == '\n')
-      uart->put('\r');
-    uart->put(c);
+    if (board.room || uart)
+      line.put(c);
   }
 };
 
@@ -84,18 +94,35 @@ bool paced_line_open = false;
   paced_line_open = false;
   print("\n");
 }
+
+// Says what a stall lost, now that the UART takes text again: print finds no stall then.
+[[gnu::noinline]] void tell_lost(std::uint64_t lost) noexcept {
+  print("\nvtr: console: %llu characters lost\n", static_cast<unsigned long long>(lost));
+  line.not_told(lost);
+}
+void begin_text() noexcept {
+  if (const std::uint64_t lost = line.begin()) [[unlikely]]
+    tell_lost(lost);
+  if (paced_line_open)
+    end_paced_line();
+}
+
+// uart::put_some on a board's UART.
+std::size_t board_some(const char* str, std::size_t n) noexcept {
+  std::size_t i = 0;
+  for (; i < n && board.room(); ++i)
+    board.send(str[i]);
+  return i;
+}
 } // namespace
+
+void console_try_again() noexcept { line.try_again(); }
 
 std::size_t write_some(const char* str, std::size_t n) noexcept {
   [[maybe_unused]] const console_hold hold;
-  if (board || !uart) { // a board's UART has no form that does not wait; no UART: nowhere
-    serial_sink s;
-    for (std::size_t i = 0; i < n; ++i)
-      if (str[i] != '\r')
-        s(str[i]);
+  if (!board.room && !uart)
     return n;
-  }
-  const std::size_t took = uart->put_some(str, n);
+  const std::size_t took = board.room ? board_some(str, n) : uart->put_some(str, n);
   if (took != 0)
     paced_line_open = str[took - 1] != '\n';
   return took;
@@ -105,16 +132,15 @@ bool paced_line_unfinished() noexcept { return paced_line_open; }
 void console_init(std::uint64_t pl011) noexcept {
   if (!pl011)
     return;
-  board = nullptr;
+  board = {};
   uart = new (uart_storage) uart_type(regs::mmio_bus<>(static_cast<std::uintptr_t>(pl011)));
   uart->init();
 }
-void console_init(console_put put) noexcept { board = put; }
+void console_init(board_console console) noexcept { board = console; }
 
 void write(const char* str, std::size_t n) noexcept {
   [[maybe_unused]] const console_hold hold;
-  if (paced_line_open)
-    end_paced_line();
+  begin_text();
   serial_sink s;
   for (std::size_t i = 0; i < n; ++i)
     s(str[i]);
@@ -127,8 +153,7 @@ void write(const char* str) noexcept {
 }
 void vprint(const char* fmt, va_list ap) noexcept {
   [[maybe_unused]] const console_hold hold;
-  if (paced_line_open)
-    end_paced_line();
+  begin_text();
   serial_sink s;
   vprintf_to(s, fmt, ap);
 }

@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Passes its tests on Windows (decision 0210); the library is unchanged.
 - Breaking (decision 0096 item 15): `clock` requires `now()` to be `noexcept`; its comment
   says reading a clock has no failure (moved from async-io's `timer.hpp`). Every clock in
   the tree already was; the no-OS platforms' clocks now run the clock contract on QEMU

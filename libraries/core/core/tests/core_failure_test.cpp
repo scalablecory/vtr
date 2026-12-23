@@ -56,7 +56,10 @@ constexpr bool all_kinds = (vtr::failure_kind<K> && ...);
 static_assert(all_kinds<vtr::io_failure, vtr::connection_failure, vtr::protocol_failure,
                         vtr::malformed_data, vtr::authentication_failure, vtr::state_conflict,
                         vtr::invalid_argument, vtr::out_of_space>);
-static_assert(sizeof(vtr::io_failure) <= 32 && sizeof(vtr::io_failure) <= 3 * sizeof(void*));
+static_assert(sizeof(vtr::io_failure) <= sizeof(std::exception) + 2 * sizeof(void*));
+#if defined(__GLIBCXX__) // the library of every no-OS image, whose exception slots are sized for it
+static_assert(sizeof(vtr::io_failure) <= 32);
+#endif
 static_assert(std::is_nothrow_copy_constructible_v<vtr::state_conflict>);
 static_assert(std::is_base_of_v<std::exception, vtr::failure>);
 // The root is never thrown on its own: only its kinds are constructible.

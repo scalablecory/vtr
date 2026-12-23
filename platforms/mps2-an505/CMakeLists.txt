@@ -34,7 +34,14 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   vtr_mcu_image(NAME cm_frames_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
   target_compile_definitions(cm_frames_demo PRIVATE VTR_DEMO_FRAMES)
   vtr_qemu_test(NAME cm_frames_qemu IMAGE cm_frames_demo TIMEOUT 60
-    ARGS --expect-status 35 EXPECT "vtr panic: coroutine frame allocation failed")
+    ARGS --expect-status 35 EXPECT "awaiting a chain of"
+      "vtr panic: exception escaped the detached task exec::run .*out_of_space")
+  # A console that nobody reads for 3 s, twice, as x86_64-uefi's console_stall_qemu.
+  vtr_mcu_image(NAME cm_console_stall_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/console_stall_demo.cpp DEPS mps2-an505)
+  vtr_qemu_test(NAME cm_console_stall_qemu IMAGE cm_console_stall_demo TIMEOUT 60
+    ARGS --pause-after "nobody reads now" --expect-status 35 --forbid "FAILED"
+    EXPECT "vtr: console: [0-9]+ characters lost" "console stall: ok")
   # Costs timed in the guest (TCG: comparable between runs, not a real M33's).
   vtr_mcu_image(NAME cm_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS mps2-an505)
   vtr_qemu_test(NAME cm_runtime_bench_qemu IMAGE cm_runtime_bench TIMEOUT 120

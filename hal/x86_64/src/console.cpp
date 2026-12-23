@@ -1,8 +1,8 @@
 // COM1 serial console; formatting is vtr/core/printf.hpp's, shared with the other machines.
 #include "core_setup.hpp"
-#include "serial_line.hpp"
 
 #include <vtr/core/printf.hpp>
+#include <vtr/machine/serial_line.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 #if VTR_MAX_CORES > 1
 #include <atomic>
@@ -79,9 +79,12 @@ struct com1_port {
   static bool room() noexcept { return cpu::inb(com1 + 5) & 0x20; } // LSR.THRE
   static void send(std::uint8_t c) noexcept { cpu::outb(com1, c); }
   static std::uint64_t ticks() noexcept { return cpu::rdtsc(); }
+  // 100 ms at 3 GHz, 50 to 300 ms from 6 GHz to 1: the console is used before the counter's
+  // frequency is known.
+  static std::uint64_t stall_ticks() noexcept { return 300'000'000; }
   static void pause() noexcept { cpu::pause(); }
 };
-constinit detail::serial_line<com1_port> line;
+constinit machine::serial_line<com1_port> line;
 
 struct serial_sink {
   void operator()(char c) noexcept { line.put(c); }

@@ -49,14 +49,21 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
                         "exception while reporting one; halted")
   # A panic outside a trap, without semihosting: reported once, then halted.
   vtr_qemu_test(NAME rv_frames_halt_qemu IMAGE rv_frames_demo TIMEOUT 60
-    ARGS --halts EXPECT "vtr panic: coroutine frame allocation failed"
+    ARGS --halts EXPECT "vtr panic: exception escaped the detached task exec::run .*out_of_space"
                         "exit without a semihosting host; halted")
   vtr_qemu_test(NAME rv_smp2_qemu IMAGE rv_constrained_demo TIMEOUT 60
     ARGS --smp 2 EXPECT "interrupt handoff: 10 of 10 delivered" "constrained demo ok")
   vtr_mcu_image(NAME rv_frames_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
   target_compile_definitions(rv_frames_demo PRIVATE VTR_DEMO_FRAMES)
   vtr_qemu_test(NAME rv_frames_qemu IMAGE rv_frames_demo TIMEOUT 60
-    ARGS --expect-status 35 EXPECT "vtr panic: coroutine frame allocation failed")
+    ARGS --expect-status 35 EXPECT "awaiting a chain of"
+      "vtr panic: exception escaped the detached task exec::run .*out_of_space")
+  # A console that nobody reads for 3 s, twice, as x86_64-uefi's console_stall_qemu.
+  vtr_mcu_image(NAME rv_console_stall_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/console_stall_demo.cpp DEPS riscv32-virt)
+  vtr_qemu_test(NAME rv_console_stall_qemu IMAGE rv_console_stall_demo TIMEOUT 60
+    ARGS --pause-after "nobody reads now" --expect-status 35 --forbid "FAILED"
+    EXPECT "vtr: console: [0-9]+ characters lost" "console stall: ok")
   # A device line through the PLIC: the goldfish RTC's alarm, masked until serviced.
   vtr_mcu_image(NAME rv_plic_demo SOURCES demo/plic_demo.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_plic_qemu IMAGE rv_plic_demo TIMEOUT 60
@@ -69,6 +76,19 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   target_compile_definitions(rv_plic_overlap_demo PRIVATE VTR_DEMO_OVERLAP)
   vtr_qemu_test(NAME rv_plic_overlap_qemu IMAGE rv_plic_overlap_demo TIMEOUT 60
     ARGS --expect-status 35 EXPECT "vtr panic: plic: device lines overlap the software lines")
+  # The SPI NOR driver on QEMU's sifive_u, whose first SPI controller has a flash part. The
+  # board is this one image's: it compiles the platform's sources for it, with a console
+  # through semihosting, in place of linking the library.
+  vtr_mcu_image(NAME rv_spi_nor_demo SOURCES demo/spi_nor_demo.cpp src/startup.cpp src/runtime.cpp
+      src/semihosting_console.cpp
+    DEPS core time coro executor pools riscv regs sifive spi-nor)
+  target_include_directories(rv_spi_nor_demo PRIVATE include)
+  target_compile_definitions(rv_spi_nor_demo PRIVATE VTR_RV_BOARD_SIFIVE_U)
+  vtr_qemu_test(NAME rv_spi_nor_sifive_u_qemu IMAGE rv_spi_nor_demo TIMEOUT 60
+    ARGS --machine sifive_u --flash-check 32
+    EXPECT "flash: part 9d 70 19, 32768 KiB, erased by 4096" "flash: 0x10000 .* ok"
+           "flash: 0x1235000 .* ok" "flash demo ok")
+  set_property(TEST rv_spi_nor_sifive_u_qemu APPEND PROPERTY LABELS "build-target:rv_spi_nor_demo")
   # Costs timed in the guest (TCG: comparable between runs, not a real Hazard3's).
   vtr_mcu_image(NAME rv_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_runtime_bench_qemu IMAGE rv_runtime_bench TIMEOUT 120
@@ -91,5 +111,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
       --require "vtr::riscv::" --require "vtr::platform::" --require "vtr::exec::"
       --require "vtr::alloc::")
     set_tests_properties(rv_constrained_footprint PROPERTIES LABELS "footprint")
+  endif()
+elseif(NOT VTR_FREESTANDING)
+  # rv_spi_nor_demo's twin: its checks over the register model and the model of a part.
+  vtr_test(NAME rv_spi_nor_sim SOURCES sim/sim_spi_nor.cpp LABELS "sim"
+    DEPS sifive spi-nor executor coro pools)
+  if(TARGET rv_spi_nor_sim)
+    target_include_directories(rv_spi_nor_sim PRIVATE demo)
   endif()
 endif()

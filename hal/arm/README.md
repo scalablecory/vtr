@@ -59,10 +59,11 @@ port is left as it was. Values: the byte count, 0 at the BREAK, `canceled`, and
 and overrun errors are counted, never thrown (line-rate input, item 4.3).
 
 ## Bounded waits
-The console's transmit wait (`max_polls`), the busy wait in `open` before the line is
-reprogrammed (`max_polls`), `service`'s receive and transmit loops
-(`max_service_bytes`). The BREAK does not wait: a transmitter still busy when it is due
-is counted once in `drain_waits` and looked at again at the next poll (kicked).
+`put`'s wait for room (`max_polls`, for each character; `room` and `send` do not wait, and
+the console has a bound of its own over them, `machine::serial_line`), the busy wait in
+`open` before the line is reprogrammed (`max_polls`), `service`'s receive and transmit
+loops (`max_service_bytes`). The BREAK does not wait: a transmitter still busy when it is
+due is counted once in `drain_waits` and looked at again at the next poll (kicked).
 
 ## Known hazards
 - The console (`hal/aarch64` `console_init`) and a `port` on the same PL011 both write

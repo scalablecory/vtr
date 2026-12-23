@@ -82,6 +82,10 @@ simulated registers.
   masked for longer than one wrap, a pass is lost and the clock falls behind by a whole
   period. Nothing in the profile masks for that long; the fault and panic paths do not
   return.
+- **A console that takes nothing loses text.** `print` and `write` wait once for the UART,
+  100 ms, and then drop text at one look at it each, until it takes some again; a line
+  then says how many characters were lost. A fault's report and a panic wait once more
+  each. The bounds are `libraries/platform/machine`'s.
 
 ## Not supported
 
@@ -109,6 +113,8 @@ simulated registers.
     all returned.
   - `cm_overflow_qemu`: a runaway recursion stops at MSPLIM and is reported.
   - `cm_frames_qemu`: a frame the pools cannot hold panics.
+  - `cm_console_stall_qemu`: a console that nobody reads costs one wait, then says what
+    was lost.
   - `unwind_frames_qemu`: the register save and restore under C++ throws, a raise, a
     forced unwind and a backtrace (`vtr::unwind`'s README);
     `tools/tests/test_unwind_restore.py` checks the restore switches sp last.

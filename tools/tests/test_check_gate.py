@@ -222,6 +222,21 @@ class Standalone(unittest.TestCase):
                          ['standalone configure tcp', 'standalone build tcp',
                           'standalone tests tcp'])
 
+    def test_a_windows_component_builds_its_own_library_with_the_windows_toolchain(self):
+        steps = check.standalone_steps('a-b', 'hal/windows/a-b', 'b')
+        self.assertEqual([label for label, _ in steps], ['configure', 'build'])
+        configure, build = [cmd for _, cmd in steps]
+        self.assertTrue(any(a.startswith('-DCMAKE_TOOLCHAIN_FILE=')
+                            and a.endswith('windows-x86_64.cmake') for a in configure))
+        self.assertFalse(any('g++' in a for a in configure))
+        self.assertEqual(build[-2:], ['--target', 'vtr_a_b'])
+
+    def test_any_other_component_builds_everything_with_gcc(self):
+        steps = dict(check.standalone_steps('uring', 'hal/linux/uring', 'b'))
+        self.assertIn('-DCMAKE_CXX_COMPILER=/usr/bin/g++-14', steps['configure'])
+        self.assertEqual(steps['build'], ['cmake', '--build', 'b'])
+        self.assertIn('ctest', steps['tests'])
+
     def test_steps_left_out_do_not_run(self):
         ok, out, script = self.run_component(None, steps=('release',))
         self.assertEqual([c.args[0] for c in script.call_args_list], ['release tcp'])

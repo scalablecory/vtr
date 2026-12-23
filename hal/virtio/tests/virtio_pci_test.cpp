@@ -3,6 +3,7 @@
 // device's. (The transport's other cases are in virtio_test.cpp.)
 #include "pci_function.hpp"
 
+#include <initializer_list>
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/pci_transport.hpp>
 
@@ -41,4 +42,113 @@ TEST_CASE("virtio: the PCI transport does not map an MSI-X table that ends past 
   CHECK_EQ(t.map_failures(), 1u);
   CHECK(!t.set_msix(0, vtr::dma_addr{0xfee00000}, 0x30));
   CHECK_EQ(fn.cfg[0xcc / 4] >> 31, 0u); // MSI-X left disabled
+}
+
+namespace {
+// Puts one structure of `type` (1 common, 2 notify, 3 ISR, 4 device) at `offset` in the
+// function's list, in the place of the good one; `extra` is the notify multiplier.
+void place(one_function& fn, std::uint8_t type, std::uint32_t offset, std::uint32_t extra = 4) {
+  static constexpr std::uint8_t at[] = {0x40, 0x54, 0x68, 0x7c, 0xcc};
+  fn.virtio_cap(at[type - 1], at[type], type, 0, offset, 0x100, type == 2 ? extra : 0);
+}
+bool probes(one_function& fn) {
+  mappings.clear();
+  pci::device<one_function> dev(fn, {0, 3, 0});
+  virtio::pci_transport t;
+  return t.probe(dev, pc_bridge, &map_bar0);
+}
+} // namespace
+
+TEST_CASE("virtio: the PCI transport refuses a common configuration off a 4-byte boundary") {
+  for (const std::uint32_t odd : {1u, 2u, 3u}) {
+    one_function fn;
+    minimal_function(fn);
+    place(fn, 1, odd);
+    CHECK(!probes(fn));
+    CHECK(!mapped_at(odd));
+  }
+  one_function fn;
+  minimal_function(fn);
+  place(fn, 1, 4);
+  CHECK(probes(fn));
+}
+
+TEST_CASE("virtio: the PCI transport refuses a notification structure at an odd offset") {
+  one_function fn;
+  minimal_function(fn);
+  place(fn, 2, 0x1001);
+  CHECK(!probes(fn));
+  CHECK(!mapped_at(0x1001));
+  place(fn, 2, 0x1002); // 2-byte aligned: enough for a 16-bit kick
+  CHECK(probes(fn));
+}
+
+TEST_CASE("virtio: the PCI transport refuses a notify multiplier the specification forbids") {
+  one_function fn;
+  minimal_function(fn);
+  for (const std::uint32_t bad : {1u, 3u, 6u, 0xffffffffu}) {
+    place(fn, 2, 0x1000, bad);
+    CHECK(!probes(fn));
+  }
+  for (const std::uint32_t good : {0u, 2u, 4u, 0x1000u, 0x80000000u}) {
+    place(fn, 2, 0x1000, good);
+    CHECK(probes(fn));
+  }
+}
+
+TEST_CASE("virtio: the PCI transport takes an ISR byte at any offset") {
+  for (const std::uint32_t off : {0x2001u, 0x2002u, 0x2003u}) {
+    one_function fn;
+    minimal_function(fn);
+    place(fn, 3, off);
+    CHECK(probes(fn));
+    CHECK(mapped_at(off));
+  }
+}
+
+TEST_CASE("virtio: the PCI transport refuses a device configuration off a 4-byte boundary") {
+  for (const std::uint32_t off : {0x2101u, 0x2102u, 0x2103u}) {
+    one_function fn;
+    minimal_function(fn);
+    place(fn, 4, off);
+    CHECK(!probes(fn)); // not used as if it had none, every field reading 0
+    CHECK(!mapped_at(off));
+  }
+  one_function fn; // a device type without one
+  minimal_function(fn);
+  fn.virtio_cap(0x68, 0xcc, 3, 0, 0x2000, 0x10);
+  CHECK(probes(fn));
+}
+
+TEST_CASE("virtio: the PCI transport takes the aligned one of two structures of a type") {
+  // The misplaced one comes first, or last.
+  for (const std::uint8_t type : std::initializer_list<std::uint8_t>{1, 2, 4})
+    for (const bool first : {true, false}) {
+      one_function fn;
+      minimal_function(fn);
+      const std::uint32_t good = 0x3000, bad = 0x3201;
+      place(fn, type, first ? bad : good);
+      fn.cfg[0x34 / 4] = first ? 0x40 : 0xa0;
+      if (first) { // the other after the last
+        fn.virtio_cap(0x7c, 0xa0, 4, 0, type == 4 ? bad : 0x2100, 0x100);
+        fn.virtio_cap(0xa0, 0xcc, type, 0, good, 0x100, type == 2 ? 4 : 0);
+      } else { // before the first
+        fn.virtio_cap(0xa0, 0x40, type, 0, bad, 0x100, type == 2 ? 4 : 0);
+      }
+      CHECK(probes(fn));
+      CHECK(mapped_at(good));
+      CHECK(!mapped_at(bad));
+    }
+}
+
+TEST_CASE("virtio: a misplaced structure the PCI transport does not use refuses nothing") {
+  // PCI access, shared memory, vendor data.
+  for (const std::uint8_t type : std::initializer_list<std::uint8_t>{5, 8, 9}) {
+    one_function fn;
+    minimal_function(fn);
+    fn.virtio_cap(0x7c, 0xa0, 4, 0, 0x2100, 0x100);
+    fn.virtio_cap(0xa0, 0xcc, type, 0, 0x3001, 0x100, 3);
+    CHECK(probes(fn));
+    CHECK(!mapped_at(0x3001));
+  }
 }

@@ -105,6 +105,7 @@ std::size_t strlen(const char* s) noexcept {
 
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
   vtr::platform::disable_interrupts();
+  vtr::platform::console_try_again();
   vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);
   vtr::platform::finish(1);
 }

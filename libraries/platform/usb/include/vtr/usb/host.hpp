@@ -35,7 +35,12 @@
 //  - no_buffer_space: the DMA domain refused the buffer;
 //  - canceled: `token` was canceled; closed: the controller shut down.
 // The lease comes back in `buffer` with every completion: on success its active region
-// grew by the bytes read (IN).
+// grew by the bytes read (IN). One exception: a controller that cannot be shown to have
+// stopped may still write to it, so the transfer completes as `closed` with `buffer`
+// empty, and the controller's driver keeps the lease until it has stopped, for good if
+// the driver is destroyed first (hal/xhci's "Quarantine"). A class driver that lends its
+// own members (cdc::ecm_device, hid::keyboard) must therefore outlive that: with such a
+// controller it has static storage.
 //
 // submit(t) never completes inline: the controller calls `t.on_complete(t)` from its
 // poll(), after which it no longer touches `t` (the callback may submit it again). At

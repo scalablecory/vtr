@@ -55,8 +55,11 @@ Footprint gate: `kernel_xhci_footprint`
 - `include/vtr/xhci/detail/xhci_events.hpp`: the bodies of the event ring's reader, the
   event handlers and the teardown.
 - `tests/sim_xhci.hpp`: the register model over host memory with `usb::testing`
-  functions on its ports and behind `hub_model`s, and `host_dma`, a coherent DMA domain
-  that checks every controller access against live mappings.
+  functions on its ports and behind `hub_model`s.
+- `tests/host_dma.hpp`: its coherent DMA domain, which checks every controller access
+  against live mappings.
+- `tests/late_start.hpp`: its fault of an endpoint that starts later than its doorbell,
+  written from Linux's description.
 - `tests/caps_model.hpp`: a register window whose layout the test or the fuzzer writes,
   counting accesses outside it.
 
@@ -66,6 +69,48 @@ A transfer's lease is mapped when its TD is queued and unmapped when the TD ende
 event, or the stop of a canceled TD, or the slot's Disable Slot); the completion (from
 `poll()`) hands it back. A canceled TD completes after Stop Endpoint, when the
 controller no longer touches its buffer; one whose event came first delivers its data.
+
+A buffer goes back only when the controller is done with it. What ends that:
+
+| Who gives the buffer up | Proof | Anything else | Source |
+|---|---|---|---|
+| The TD's transfer event | an event naming one of the TD's TRBs that ends the TD (Stopped events do not count) | | S |
+| Stop Endpoint (4.6.9) | Success; Slot Not Enabled or Endpoint Not Enabled (there is no such endpoint) | halts the controller, but for Context State below | S; the halt: C |
+| ... Context State, the endpoint's context says Halted | that: Reset Endpoint follows | | S, L |
+| ... Context State, it says Error | that: Set TR Dequeue Pointer follows | | S |
+| ... Context State, it says Stopped | once an event has shown that the endpoint ran after this TD's doorbell | Stop Endpoint again | L: it may start later |
+| ... Context State, it says Running | no | Stop Endpoint again | L: the stop came before the start |
+| ... Context State, it says Disabled or a reserved value | no | Stop Endpoint again | C: contradicts what was configured |
+| Disable Slot (4.6.4) | Success; Slot Not Enabled | halts the controller | S; the halt: C |
+| Halting the controller (`shutdown()`, a host error, the command limit, `stop_limit`) | USBSTS.HCHalted reads 1 (a read of all ones is a device that left the bus, no proof) | the driver is `wedged()` | S; all ones: C |
+
+Sources:
+- **S**, the specification, xHCI 1.2, from memory: its text could not be read for this
+  table.
+- **L**, what Linux records of real controllers (`drivers/usb/host/xhci-ring.c`,
+  `xhci_handle_cmd_stop_ep`; commits fd9d55d190c0 and 42b758137601), read as a reference
+  and not copied. After a doorbell the context may say Stopped for some milliseconds, a
+  Stop Endpoint fails meanwhile, and the endpoint then runs. The controllers named are
+  NEC's uPD720200 and ASMedia's ASM3142; nothing was found on the VL805 or RP1.
+- **C**, this driver's own caution.
+
+"Again" is every `stop_recheck` (1 ms), through `poll()` and `next_due()`, for at most
+`stop_limit` (100 ms) after the first failure; then the controller is halted. (Linux takes
+an endpoint still Stopped by then as stopped.) Until then the transfer does not complete
+and keeps its buffer, and other endpoints and commands go on. A disconnect ends the wait
+by Disable Slot, `shutdown()` by the halt, and a lost completion falls under the command
+limit.
+
+A `wedged()` driver completes its transfers as `closed`; one whose buffer was mapped comes
+back without its lease. The leases, the rings and the contexts stay as they are, mapped.
+`poll()` looks again (`next_due()` says when: `wedged_recheck`, 1 ms) and gives everything
+back once the controller has halted; until then `init()` refuses with `halt_timeout`, after
+it `init()` brings the controller up again and the devices are enumerated anew. Destroying
+a wedged driver leaks its leases, so what they came from, the class drivers that lend their
+own members (`usb::cdc::ecm_device`, `usb::hid::keyboard`) and the `host` object, whose
+members the rings and contexts are, need static storage. The header's comment has the
+contract ("Quarantine").
+
 Nothing allocates: the `host` object holds the controller's memory in one 4 KiB-aligned
 block mapped once (`map_static`): the event ring (256 TRBs), DCBAA, ERST, the command ring
 (32 TRBs), the input context, a device context per slot and a transfer ring of 64 TRBs per
@@ -77,12 +122,17 @@ endpoint in use (`limits<8, 24, 8>`: about 104 KiB with 8 scratchpad pages).
   (each device's EP0 included), and the scratchpad pages the controller may ask for
   (more fails `init` with `no_memory`). Past them a transfer fails with
   `no_buffer_space` (`no_slot`, `no_ring`).
+- `max_ports` (32) root ports. A controller may have up to 255: those past the 32nd are
+  not powered and a device on one is never seen; `ports_left_out()` counts them.
 - A transfer of at most 1 MiB (16 TRBs of 64 KiB); a bulk or interrupt IN asks for whole
   packets of its lease's room up to that, an OUT longer fails with `invalid_argument`.
 - One TD per endpoint and one command at a time; a command that does not complete within
   `command_limit` (5 s) is fatal.
 - Init's waits at most `reset_limit` (1 s) each by the clock given to `init` (and
-  `wait_polls` reads, for a clock that does not move); the halt at shutdown `halt_limit`.
+  `wait_polls` reads, for a clock that does not move); a halt `halt_limit` (100 ms), the
+  destructor's too.
+- Bounds no interrupt announces (`command_limit`, a wedged controller's next look) are
+  seen by `poll()`; a composition that does not poll in its loop wakes at `next_due()`.
 - An interrupt IN on xHCI waits until the device sends: it never completes with
   `timed_out` (the controller does not report NAKs); a reader cancels it.
 - Registers: `init` takes the window's size (the BAR's) and accesses nothing past it. A
@@ -99,6 +149,13 @@ endpoint in use (`limits<8, 24, 8>`: about 104 KiB with 8 scratchpad pages).
   legacy support or several event ring segments: those paths have the model only.
 - A TD canceled while the controller does not answer the stop holds its lease until the
   command limit halts the controller (5 s), then completes with `closed`.
+- A controller that never halts keeps its buffers for good: a pool is short by up to one
+  buffer per endpoint, and only a reset of the machine or the device brings USB back.
+- Which completion codes prove that DMA stopped is the driver's cautious reading, not a
+  quotation: any code the list above does not name halts the controller, at the price of
+  every device on it. The section numbers are those of xHCI 1.2; the codes were checked
+  against QEMU's model (Slot Not Enabled for a Disable Slot of a disabled slot), and a
+  comparison with the sections' text and with hardware is open (phase 15).
 - The driver parses the control traffic it carries (configuration and hub descriptors,
   setup packets) to follow the device's state; a device whose configuration descriptor
   does not parse makes SET_INTERFACE reconfigure every endpoint (correct, slower).
@@ -110,13 +167,15 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 58 cases, 51 of them over the register model `tests/sim_xhci.hpp`, which
+- `xhci_test`: 89 cases, 80 of them over the register model `tests/sim_xhci.hpp`, which
   records every violation of xHCI 1.2 by the driver's rings, contexts, commands and
   toggles: bring-up and its refusals, enumeration at every speed, the CDC-ECM packet
   contract, ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard,
   and (in `xhci_error_test.cpp`) every error, cancellation race, forged event and
-  exhaustion; `xhci_caps_test.cpp` puts each register set and extended capability at and
-  past the end of the register window.
+  exhaustion; `xhci_quarantine_test.cpp` has a controller that does not halt and writes
+  late, and Disable Slot and Stop Endpoint failing; `xhci_restart_test.cpp` has an
+  endpoint that starts late, or never, under Stop Endpoint; `xhci_caps_test.cpp` puts each
+  register set and extended capability at and past the end of the register window.
 - `xhci_event_fuzz`: hostile transfer, command and port events with transfers in flight.
 - `xhci_caps_fuzz`: hostile capability registers and extended capabilities, through
   init, the port calls, a poll and shutdown: no access leaves the register window.

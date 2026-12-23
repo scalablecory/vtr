@@ -1,0 +1,426 @@
+[
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  BOOL value = report ? TRUE : FALSE;",
+  "to": "  BOOL value = report ? TRUE : TRUE;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a port unreachable ends a receive only on a socket that asked for it",
+  "preset": "windows-clang",
+  "why": "every socket is told of refusals, so any peer can slow a server"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  BOOL value = report ? TRUE : FALSE;",
+  "to": "  BOOL value = report ? FALSE : FALSE;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a port unreachable ends a receive only on a socket that asked for it",
+  "preset": "windows-clang",
+  "why": "a socket that asked for refusals never hears of one"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0)",
+  "to": "  while (false)",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a port destroyed with operations in flight waits for Windows to end them",
+  "preset": "windows-clang",
+  "why": "the port and its slots go while Windows may still write into the buffers"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  if (s.payload.ready || s.payload.owner == nullptr)",
+  "to": "  if (s.payload.owner == nullptr)",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a cancel or close after an operation ended does not change its result",
+  "preset": "windows-clang",
+  "why": "Windows is asked to cancel an operation that it no longer has"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  ++stats_.cancels;",
+  "to": "  if (++stats_.cancels != 0)\n    return;",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: an abandoned receive keeps its buffer until Windows lets go",
+  "preset": "windows-clang",
+  "why": "an abandoned operation is not canceled and holds its buffer for good"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  const bool took = (in_flight_ != 0 || packets_due_ != 0) && take(0);",
+  "to": "  const bool took = take(0);",
+  "test": "iocp_port_test",
+  "filter": "iocp: poll asks Windows only while it holds operations",
+  "preset": "windows-clang",
+  "why": "an idle poll makes a system call"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    due.QuadPart = -(left / 100 + 1);",
+  "to": "    due.QuadPart = -(left / 1000 + 1);",
+  "test": "iocp_port_test",
+  "filter": "iocp: wait ends at its deadline, never before, and within a system tick",
+  "preset": "windows-clang",
+  "why": "a wait ends before its deadline"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  if (deadline != armed_) {",
+  "to": "  if (deadline > armed_ || armed_ == time::instant::max()) {",
+  "test": "iocp_port_test",
+  "filter": "iocp: a completion ends a wait before its deadline, and the next deadline holds",
+  "preset": "windows-clang",
+  "why": "a deadline earlier than the armed one is not armed: the wait lasts until the old one"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "std::min(left.ns / 1'000'000 + 1, longest)",
+  "to": "std::min(left.ns / 1'000'000'000, longest)",
+  "test": "iocp_port_test",
+  "filter": "iocp: without the high-resolution timer wait still ends after its deadline",
+  "preset": "windows-clang",
+  "why": "without the timer a wait shorter than a second spins"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  if (timer == wait_timer::high_resolution)",
+  "to": "  if (timer == wait_timer::high_resolution && false)",
+  "test": "iocp_port_test",
+  "filter": "iocp: wait ends at its deadline, never before, and within a system tick",
+  "preset": "windows-clang",
+  "why": "every port waits by the system tick"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "      s->payload.socket_closed = true;",
+  "to": "      s->payload.socket_closed = false;",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: closing a socket ends each of its operations as closed, the leases back",
+  "preset": "windows-clang",
+  "why": "an operation ended by its socket's close says canceled"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    (void)::CancelIoEx(reinterpret_cast<HANDLE>(socket_), nullptr);",
+  "to": "",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a stream closed with a send waiting for the peer gives its buffer back",
+  "preset": "windows-clang",
+  "why": "a closed stream's send goes on until the peer reads it, and holds the buffer"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    s->payload.owner = this;",
+  "to": "    (void)s;",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a stream moved with a read in flight takes it along",
+  "preset": "windows-clang",
+  "why": "an operation in flight points at the socket's old place after a move"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  port_->closed();",
+  "to": "",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: closing a socket fires descriptor_freed",
+  "preset": "windows-clang",
+  "why": "a loop that waits for a free descriptor is never woken"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  freed_.reset();",
+  "to": "",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: closing a socket fires descriptor_freed",
+  "preset": "windows-clang",
+  "why": "after the first close every later wait for a descriptor ends at once: a spin"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  if (freed) // an accept",
+  "to": "  if (freed && false) // an accept",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: an accept that closes the socket it had opened fires descriptor_freed",
+  "preset": "windows-clang",
+  "why": "the descriptor an abandoned accept gives back wakes nobody"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "opened && s.payload.accepted == no_socket;",
+  "to": "opened;",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: an accept that closes the socket it had opened fires descriptor_freed",
+  "preset": "windows-clang",
+  "why": "an accept whose stream keeps the descriptor wakes a wait for a free one"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "side::open : side::lost);",
+  "to": "side::open : side::open);",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a send canceled while Windows sends it closes the write side",
+  "preset": "windows-clang",
+  "why": "bytes follow a send of which an unknown part went out"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "    return s.payload.shutdown_after && result >= 0 ? failed(WSAENOTSOCK) : result;",
+  "to": "    return result;",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a shutdown write whose stream closes before the shutdown throws closed",
+  "preset": "windows-clang",
+  "why": "a write that never shut down says it did"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (s.payload.shutdown_after && ::shutdown(",
+  "to": "  if (false && ::shutdown(",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a shutdown write abandoned after Windows took it still shuts down",
+  "preset": "windows-clang",
+  "why": "the peer of a shutdown write sees no end of stream"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (result >= 0 && listener == nullptr)",
+  "to": "  if (listener == nullptr)\n    return result;\n  if (false)",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a listener closed after a connection came ends the accept as closed too",
+  "preset": "windows-clang",
+  "why": "a closed listener still gives a stream, without the listener's properties"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (result < 0 || s.state == io::slot_state::abandoned) {",
+  "to": "  if (result < 0) {",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: an accept abandoned after its connection came closes the connection",
+  "preset": "windows-clang",
+  "why": "a connection nobody took stays open"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (result < 0 || s.state == io::slot_state::abandoned) {",
+  "to": "  if (s.state == io::slot_state::abandoned) {",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: a listener closed under an accept ends it with the value closed",
+  "preset": "windows-clang",
+  "why": "an accept that failed leaks the socket it had opened"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "    if (!set_option(accepted, SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT, from) ||",
+  "to": "    if ((false && from == 0) ||",
+  "test": "iocp_port_test",
+  "filter": "iocp: an IPv4 client reaches an IPv6 listener and is seen mapped",
+  "preset": "windows-clang",
+  "why": "an accepted stream does not know its peer"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "      if (result >= 0 && slot.payload.owner != nullptr &&",
+  "to": "      if (result < 0 && slot.payload.owner != nullptr &&",
+  "test": "iocp_port_test",
+  "filter": "iocp: an IPv4 client reaches an IPv6 listener and is seen mapped",
+  "preset": "windows-clang",
+  "why": "a connected stream does not know its peer and cannot shut down"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "        (s.payload.nodelay && !set_option(accepted, IPPROTO_TCP, TCP_NODELAY, on)))",
+  "to": "        (false && !set_option(accepted, IPPROTO_TCP, TCP_NODELAY, on)))",
+  "test": "iocp_port_test",
+  "filter": "iocp: TCP_NODELAY is the application's choice, off by default",
+  "preset": "windows-clang",
+  "why": "a listener's nodelay does not reach its streams"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  raise_unless(set_option(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, on));",
+  "to": "",
+  "test": "iocp_port_test",
+  "filter": "iocp: a port taken throws address_in_use and leaves no socket open",
+  "preset": "windows-clang",
+  "expect": "survives",
+  "why": "the option matters for a wildcard listener whose port another program binds on one address; the tests stay on loopback, where Windows refuses the second bind without it"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "o.reuse_address ? SO_REUSEADDR : SO_EXCLUSIVEADDRUSE",
+  "to": "o.reuse_address ? SO_EXCLUSIVEADDRUSE : SO_EXCLUSIVEADDRUSE",
+  "test": "iocp_port_test",
+  "filter": "iocp: UDP sockets share a port only when both ask for it",
+  "preset": "windows-clang",
+  "why": "reuse_address does nothing"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (::WSAGetLastError() == WSAEACCES)",
+  "to": "  if (::WSAGetLastError() == WSAEACCES + 1)",
+  "test": "iocp_port_test",
+  "filter": "iocp: UDP sockets share a port only when both ask for it",
+  "preset": "windows-clang",
+  "why": "a port held exclusively is reported as an I/O failure"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (ep.port() == 0) // Windows otherwise hands out ports in order",
+  "to": "  if (false)",
+  "test": "iocp_contract_test",
+  "filter": "iocp: socket source contract: successive ports follow no stride",
+  "preset": "windows-clang",
+  "why": "a resolver's next source port is the last one plus one"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (ok && v6)",
+  "to": "  if (ok && v6 && false)",
+  "test": "iocp_port_test",
+  "filter": "iocp: a datagram carries its source and the address it was sent to",
+  "preset": "windows-clang",
+  "why": "an IPv6 datagram's destination is unspecified"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "        found = io::ipv6_address::mapped(v4);",
+  "to": "        (void)v4;",
+  "test": "iocp_port_test",
+  "filter": "iocp: an IPv4 datagram reaches an IPv6 socket with mapped addresses",
+  "preset": "windows-clang",
+  "why": "an IPv4 datagram's destination on a dual-stack socket is unspecified"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "IPPROTO_IPV6, IPV6_V6ONLY, off)",
+  "to": "IPPROTO_IPV6, IPV6_V6ONLY, off + 1)",
+  "test": "iocp_port_test",
+  "filter": "iocp: an IPv4 client reaches an IPv6 listener and is seen mapped",
+  "preset": "windows-clang",
+  "why": "an IPv6 socket refuses IPv4 peers"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "    return failed(WSAECONNREFUSED);",
+  "to": "    return failed(WSAECONNRESET);",
+  "test": "iocp_contract_test",
+  "filter": "iocp: datagram contract: a port unreachable is a value on the next receive, once",
+  "preset": "windows-clang",
+  "why": "a port unreachable, which any host can forge, throws"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "    native_of(s).datagram.header.dwFlags |= MSG_TRUNC;",
+  "to": "    native_of(s).datagram.header.dwFlags &= ~static_cast<DWORD>(MSG_TRUNC);",
+  "test": "iocp_contract_test",
+  "filter": "iocp: datagram contract: a datagram larger than the buffer is truncated",
+  "preset": "windows-clang",
+  "why": "a datagram cut short passes for a whole one"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (spare.empty())",
+  "to": "  if (false)",
+  "test": "iocp_contract_test",
+  "filter": "iocp: stream contract: a read into a full lease and a write after shutdown throw",
+  "preset": "windows-clang",
+  "why": "a read into a full lease reads as end of stream"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "::linger{1, 0}",
+  "to": "::linger{0, 0}",
+  "test": "iocp_contract_test",
+  "filter": "iocp: stream contract: an abort gives the peer a reset, not EOF",
+  "preset": "windows-clang",
+  "why": "an aborted stream ends like a finished one"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "ttl == 0 ? DWORD{1} : hops",
+  "to": "hops",
+  "test": "iocp_port_test",
+  "filter": "iocp: set_ttl sets the hops of unicast and multicast datagrams; 0 restores them",
+  "preset": "windows-clang",
+  "why": "restoring the defaults lets multicast leave the link"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    take_ready(); // a source",
+  "to": "    if (false)\n      take_ready(); // a source",
+  "test": "iocp_port_test",
+  "filter": "iocp: a packet source that always has something does not starve a socket",
+  "preset": "windows-clang",
+  "why": "a busy I/O ring starves the port's sockets"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  passing_ = std::exchange(sources_, nullptr);\n  while (passing_ != nullptr) {\n    packet_source& source = *passing_;\n    passing_ = source.next;",
+  "to": "  passing_ = std::exchange(sources_, nullptr);\n  while (passing_ != nullptr || (passing_ = std::exchange(sources_, nullptr)) != nullptr) {\n    packet_source& source = *passing_;\n    passing_ = source.next;\n    if (++stats_.timer_arms > 100)\n      break;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a packet source is asked once per pass, and only when it asked to be",
+  "preset": "windows-clang",
+  "why": "a source that asks again within its pass keeps the thread"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  for (packet_source** list : {&sources_, &passing_})",
+  "to": "  for (packet_source** list : {&sources_})",
+  "test": "iocp_port_test",
+  "filter": "iocp: a packet source withdrawn during a pass is not asked again",
+  "preset": "windows-clang",
+  "why": "a source destroyed by another one's completion is still called"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    deadline = std::min(deadline, source_deadline_);",
+  "to": "    deadline = std::min(deadline, time::instant::max());",
+  "test": "iocp_port_test",
+  "filter": "iocp: a wait ends by a packet source's deadline, and the next wait forgets it",
+  "preset": "windows-clang",
+  "why": "a source's deadline passes while the port sleeps"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    source_deadline_ = time::instant::max();",
+  "to": "    (void)source_deadline_;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a wait ends by a packet source's deadline, and the next wait forgets it",
+  "preset": "windows-clang",
+  "why": "a deadline that has passed ends every later wait at once: a spin"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "constexpr int port_tries = 8;",
+  "to": "constexpr int port_tries = 1;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "a bind that Windows refuses for no lasting reason fails its caller"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "any_port ? port_tries : 1",
+  "to": "any_port ? port_tries : port_tries",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "a named port that is taken is asked for again at once, in vain"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "code != WSAENOBUFS && code != WSAEADDRINUSE",
+  "to": "code != WSAENOBUFS",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "one of the two codes of a passing refusal is final"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "to_native(E{}), true);",
+  "to": "to_native(E{}), false);",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "an outgoing connection's bind is not tried again"
+ }
+]

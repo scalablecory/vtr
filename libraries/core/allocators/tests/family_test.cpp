@@ -11,19 +11,19 @@
 #include <vtr/testing/testing.hpp>
 
 #include <atomic>
-#include <cstdlib>
 #include <cstring>
-#include <malloc.h>
 #include <map>
 #include <memory>
 #include <memory_resource>
 #include <mutex>
+#include <new>
 #include <random>
 #include <set>
-#include <sys/wait.h>
 #include <thread>
-#include <unistd.h>
 #include <vector>
+#if defined(__GLIBC__)
+#include <malloc.h> // malloc_usable_size
+#endif
 
 using namespace vtr::alloc;
 
@@ -43,8 +43,7 @@ struct counting {
     if (fail)
       return nullptr;
     const std::size_t a = resolve_alignment(n, align);
-    // free() needs no alignment back, so blocks of any alignment share deallocate.
-    void* p = std::aligned_alloc(a, (n + a - 1) / a * a + (n == 0 ? a : 0));
+    void* p = ::operator new(n, std::align_val_t{a}, std::nothrow);
     ++live;
     ++allocations;
     bytes += n;
@@ -58,12 +57,14 @@ struct counting {
     {
       std::lock_guard g(m);
       auto it = held.find(p);
-      if (it == held.end() || it->second != std::pair{n, resolve_alignment(n, align)})
-        ++mismatches;
-      else
-        held.erase(it);
+      const std::size_t a = resolve_alignment(n, align);
+      if (it == held.end() || it->second != std::pair{n, a}) {
+        ++mismatches; // and leaked: the size or alignment it was allocated with is not known
+        return;
+      }
+      held.erase(it);
+      ::operator delete(p, std::align_val_t{a});
     }
-    std::free(p);
   }
 };
 
@@ -519,7 +520,7 @@ struct allocates_at_exit {
   bool* ok = nullptr;
   bool* after_hook = nullptr;
   ~allocates_at_exit() {
-    // Destroyed after the pool's thread-exit hook, which was constructed later.
+    // Where the pool's thread-exit hook was constructed later, destroyed after it.
     *after_hook = vtr::alloc::detail::tls_exited;
     void* p = default_pool::allocate(64);
     void* q = cpu_bump::allocate(64);
@@ -543,7 +544,13 @@ TEST_CASE("family: allocation in a thread-local destructor after the pool's exit
     at_exit().after_hook = &after_hook;
     at_exit().got = default_pool::allocate(64);
   }).join();
+#if defined(_WIN32)
+  // Windows constructs a program's namespace-scope thread-locals as the thread starts, so
+  // the hook outlives every function-local one: the pool's own state serves this destructor.
+  CHECK(!after_hook);
+#else
   CHECK(after_hook); // the borrowed-state path ran
+#endif
   CHECK(ok);
 }
 
@@ -830,7 +837,9 @@ TEST_CASE("family: from_std over std::allocator does not over-allocate") {
     void* p = s.allocate(n);
     REQUIRE(p);
     CHECK(aligned_to(p, natural_alignment(n)));
+#if defined(__GLIBC__) // elsewhere the system does not say how large a block it gave
     CHECK(malloc_usable_size(p) < n + 48);
+#endif
     s.deallocate(p, n);
   }
 }

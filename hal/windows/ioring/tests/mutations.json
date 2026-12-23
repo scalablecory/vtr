@@ -1,0 +1,218 @@
+[
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  while (in_flight() != 0) {",
+  "to": "  while (false) {",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a ring destroyed with a read under way ends it before the buffer is free",
+  "preset": "windows-clang",
+  "why": "the ring closes with a read in Windows' hands, which writes the buffer later"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  if (!f.supported(made, IORING_OP_READ) || !f.supported(made, IORING_OP_WRITE) ||",
+  "to": "  if (!f.supported(made, IORING_OP_READ) ||",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a Windows whose rings do not write files is refused when the ring is made",
+  "preset": "windows-clang",
+  "why": "a ring of interface version 1 or 2 is made, and its first write fails"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  if (!f.complete())",
+  "to": "  if (false && !f.complete())",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a Windows without I/O rings, or without the version asked for, is refused when the ring is made",
+  "preset": "windows-clang",
+  "why": "a Windows without I/O rings ends the program in a call through a null pointer"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  } catch (const vtr::failure&) {\n    close();",
+  "to": "  } catch (const vtr::failure&) {",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a Windows whose rings do not write files is refused when the ring is made",
+  "preset": "windows-clang",
+  "why": "a ring that is refused leaks its handles"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  if (options.entries == 0 || options.entries > 65536)",
+  "to": "  if (options.entries > 65536)",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: refuses a queue of no entries or too many",
+  "preset": "windows-clang",
+  "why": "a queue of no entries is asked for, and Windows rounds it up unseen"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  return expected_ + cancelable_ + 2 <= completions_ && make_room();",
+  "to": "  return expected_ + 1 <= completions_ && make_room();",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: full queues refuse the next operation at once and serve again after",
+  "preset": "windows-clang",
+  "why": "operations take the places their cancels need, and a full ring cannot be ended"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "    if (std::exchange(slot.payload.cancelable, false))\n      --cancelable_;",
+  "to": "    slot.payload.cancelable = false;",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: full queues refuse the next operation at once and serve again after",
+  "preset": "windows-clang",
+  "why": "the places kept for cancels are never given back, and the ring fills up for good"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  slot.payload.cancelable = false;\n  --cancelable_;\n  ++stats_.cancels;\n  ++queued_;",
+  "to": "  --cancelable_;\n  ++stats_.cancels;\n  ++queued_;",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a read canceled and then closed is asked to end once",
+  "preset": "windows-clang",
+  "why": "one operation gives its cancel's place back twice, and the count wraps"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  if (passing_shortage(code))\n    return false;",
+  "to": "  if (false && passing_shortage(code))\n    return false;",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a submission Windows has no memory for is tried again, without a spin",
+  "preset": "windows-clang",
+  "why": "a passing shortage of memory ends the program"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "    if (blocking)\n      ::Sleep(1);",
+  "to": "    if (false)\n      ::Sleep(1);",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a submission Windows has no memory for is tried again, without a spin",
+  "preset": "windows-clang",
+  "why": "the loop spins while Windows is short of memory"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  if (packet_asked_ && ::NtCancelWaitCompletionPacket(packet_, TRUE) >= 0)\n    port_.packet_withdrawn();",
+  "to": "",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a port goes on after a ring that waited on it is gone",
+  "preset": "windows-clang",
+  "why": "a ring that is gone leaves its packet to come, and the port asks Windows on every poll"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  ::SetEvent(self.event_);",
+  "to": "  (void)self.event_;",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a flush that ends while the loop sleeps wakes it",
+  "preset": "windows-clang",
+  "why": "a sleeping loop does not learn that a flush has ended"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "    if (start_flush(slot))\n      return;\n    result = -std::int64_t{ERROR_NO_SYSTEM_RESOURCES};",
+  "to": "    if (start_flush(slot))\n      return;",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a flush Windows has no thread for fails at once with no_buffer_space",
+  "preset": "windows-clang",
+  "why": "a write that could not be flushed is reported as durable"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  if (p.flush_after && result == std::int64_t{p.wanted}) {",
+  "to": "  if (false) {",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a durable write is flushed when cached and written through when unbuffered",
+  "preset": "windows-clang",
+  "why": "a durable write to a cached file is only in the cache"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "                          through ? FILE_WRITE_FLAGS_WRITE_THROUGH : FILE_WRITE_FLAGS_NONE,",
+  "to": "                          through ? FILE_WRITE_FLAGS_NONE : FILE_WRITE_FLAGS_NONE,",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a durable write is flushed when cached and written through when unbuffered",
+  "preset": "windows-clang",
+  "why": "a durable write to an unbuffered file is only in the disk's cache"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  for (op_slot* s = next; s != nullptr; s = s->payload.file_next)\n    ring_->cancel(*s);",
+  "to": "",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: closing a file ends its reads as closed, and its handle after the last",
+  "preset": "windows-clang",
+  "why": "a closed file's operations are not canceled"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  if (next == nullptr) {\n    ::CloseHandle(file);\n    return;\n  }",
+  "to": "  ::CloseHandle(file);\n  if (next == nullptr)\n    return;",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: closing a file ends its reads as closed, and its handle after the last",
+  "preset": "windows-clang",
+  "why": "a request that is still queued names a closed handle, or another file's"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  if (p.owner == nullptr && p.file_next == nullptr && p.file_prev == nullptr)\n    ::CloseHandle(p.file);",
+  "to": "",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: closing a file ends its reads as closed, and its handle after the last",
+  "preset": "windows-clang",
+  "why": "a file closed with operations under way leaks its handle"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  ops_ = std::exchange(other.ops_, nullptr);",
+  "to": "  other.ops_ = nullptr;",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a file moved with reads under way takes them along",
+  "preset": "windows-clang",
+  "why": "a moved file forgets its operations, and its close does not end them"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  if (slot.result != std::int64_t{slot.payload.wanted})\n    return {std::unexpected(io::error::io_failure), std::move(slot.buffer)};\n  slot.buffer.commit(slot.payload.wanted);",
+  "to": "  slot.buffer.commit(slot.payload.wanted);",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a file that shrank under it gives a short read: io_failure thrown, the lease back in its pool",
+  "preset": "windows-clang",
+  "why": "a short read hands out bytes the disk never gave"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  return request.lba * request.geometry.block_size;",
+  "to": "  return request.lba * 512;",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a write lands at its block's offset",
+  "preset": "windows-clang",
+  "why": "a block of another size than 512 bytes is written at the wrong place"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  if (request.geometry.read_only) { // nothing",
+  "to": "  if (false) { // nothing",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a read-only file refuses writes and has nothing to flush",
+  "preset": "windows-clang",
+  "why": "a read-only file's flush fails: Windows refuses it"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  if (::GetFileType(file) != FILE_TYPE_DISK || ::GetFileSizeEx(file, &bytes) == 0)",
+  "to": "  if (::GetFileSizeEx(file, &bytes) == 0 && ::GetFileType(file) == FILE_TYPE_DISK)",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: refuses bad options, small files, and what is not a file",
+  "preset": "windows-clang",
+  "why": "a device is refused for its size, as if it were a small file"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "      --packets_due_;\n",
+  "to": "",
+  "test": "ioring_ring_test",
+  "filter": "ioring ring: a port goes on after a ring's packet came",
+  "preset": "windows-clang",
+  "why": "the port expects a packet that has come, and asks Windows on every poll"
+ }
+]
