@@ -35,7 +35,7 @@ runs again. A skipped test is recorded as skipped (and listed), not as passed.
 
 usage: run.py inner COMPONENT[,...] [--budget S]       (300 s)
        run.py outer|last-line [--budget S] [--only STAGE,...]   (1200 s, 3600 s)
-       run.py status [outer|last-line]                what is left at this tree
+       run.py status [outer|last-line] [--only STAGE,...]    what is left at this tree
        run.py ctest PRESET     the preset's tests by its selection (PRESETS), all of them
                                and not only what changed: `ci.sh build-test`'s test run.
                                Fails when the selection matches no test. When every
@@ -43,9 +43,11 @@ usage: run.py inner COMPONENT[,...] [--budget S]       (300 s)
                                one that passes is reported as "load timeout (passed alone
                                in N s)" and does not fail the run; one that fails alone
                                does.
-Exit: 0 everything in the tier has passed at this tree; 1 a unit failed; 3 work is left
-(the deadline came first; run again).
+       run.py --help           this text (an unknown option or stage starts nothing)
+Exit: 0 everything in the tier has passed at this tree; 1 a unit failed; 2 a usage
+error; 3 work is left (the deadline came first; run again).
 """
+import argparse
 import concurrent.futures
 import hashlib
 import json
@@ -891,8 +893,19 @@ def inner(components, budget):
     rc, late = run_cmd(['ninja', '-C', bdir] + sorted(targets), log, dl.left())
     print('ci: [%s] build %d targets (%.0f s)' % ('left' if late else 'FAIL' if rc else 'ok',
                                                  len(targets), time.monotonic() - t0))
+    failed = ['format'] if bad else []
+
+    def last_line(left=''):
+        """inner's verdict: the steps that failed, by name, or the one LEFT unfinished."""
+        said = ['failed: ' + ', '.join(failed)] if failed else []
+        said += ['unfinished: ' + left] if left else []
+        print('ci: inner %s %s (%.0f s); log: %s' % (
+            ','.join(components), '; '.join(said) or 'passed', time.monotonic() - start, log))
+
     if rc or late:
-        print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + os.path.relpath(log, ROOT))
+        print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + log)
+        failed += [] if late else ['build']
+        last_line('build' if late else '')
         return 1
     lst = os.path.join(STATE, 'inner.tests')
     os.makedirs(STATE, exist_ok=True)
@@ -909,15 +922,16 @@ def inner(components, budget):
         print('ci: [left] test %d tests (%.0f s): the 5-minute limit came first%s; tests over a '
               'minute are defects to shrink\n    log: %s' % (
                   len(names), time.monotonic() - t0, ': ' + summary[-1].strip() if summary else '',
-                  os.path.relpath(log, ROOT)))
+                  log))
+        last_line('test')
         return 3
     print('ci: [%s] test %d tests (%.0f s)%s' % ('FAIL' if rc else 'ok', len(names), time.monotonic() - t0,
                                                 ': ' + summary[-1].strip() if summary else ''))
     if rc:
-        print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + os.path.relpath(log, ROOT))
-    total = time.monotonic() - start
-    print('ci: inner %s %s (%.0f s)' % (','.join(components), 'failed' if rc or bad else 'passed', total))
-    return 1 if rc or bad else 0
+        print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + log)
+        failed.append('test')
+    last_line()
+    return 1 if failed else 0
 
 
 def as_result(r, log=None):
@@ -937,28 +951,63 @@ def as_result(r, log=None):
     return Result('FAIL', str(r))
 
 
+class Usage(argparse.ArgumentParser):
+    """The command line's parser: --help prints this file's comment. A usage error exits 2
+    with the usage lines, before any stage starts."""
+
+    def format_help(self):
+        return __doc__
+
+    def format_usage(self):
+        return __doc__[__doc__.index('usage: run.py'):__doc__.index('Exit: 0')]
+
+
+def parse(argv):
+    """(mode, name, budget, stages) of a command line without its --scope: `name` is the
+    components, preset or tier the mode names; `budget` None when not given; `stages` the
+    tier's stage names --only keeps, None for `inner` and `ctest`. Everything it does not
+    know, in any position, is a usage error: an option once started the outer tier."""
+    ap = Usage(prog='run.py', allow_abbrev=False)
+    ap.add_argument('mode', nargs='?', default='outer',
+                    choices=['inner', 'outer', 'last-line', 'status', 'ctest'])
+    ap.add_argument('name', nargs='?')
+    ap.add_argument('--budget', type=float)
+    ap.add_argument('--only')
+    a = ap.parse_args(argv)
+    if a.mode in ('inner', 'ctest'):
+        if not a.name:
+            ap.error('%s needs a %s' % (a.mode, 'component' if a.mode == 'inner' else 'preset'))
+        if a.only is not None or (a.mode == 'ctest' and a.budget is not None):
+            ap.error('%s takes no %s' % (a.mode, '--only' if a.only is not None else '--budget'))
+        return a.mode, a.name, a.budget, None
+    if a.mode in TIERS and a.name:
+        ap.error('unexpected argument %s' % a.name)
+    tier = a.mode if a.mode in TIERS else a.name or 'last-line'
+    if tier not in TIERS:
+        ap.error('no tier %s: outer or last-line' % tier)
+    names = TIERS[tier][0]
+    if a.only is not None:
+        only = a.only.split(',')
+        unknown = [n for n in only if n not in names]
+        if unknown:  # an empty selection would report that every stage has passed
+            ap.error('no stage %s in %s: %s' % (', '.join(unknown), tier, ', '.join(names)))
+        names = [n for n in names if n in only]
+    return a.mode, tier, a.budget, names
+
+
 def main():
     args = scope.configure(sys.argv[1:])
+    mode, name, budget, names = parse(args)
     scope.announce()
-    mode = args[0] if args and not args[0].startswith('-') else 'outer'
     if mode == 'inner':
         if scope.CURRENT != 'full':
             sys.exit('--scope m5 is supported for outer, last-line, status and ctest')
-        if len(args) < 2:
-            sys.exit('usage: run.py inner COMPONENT[,COMPONENT...]')
-        budget = float(args[args.index('--budget') + 1]) if '--budget' in args else 300
-        return inner(args[1].split(','), budget)
+        return inner(name.split(','), 300 if budget is None else budget)
     if mode == 'ctest':
-        if len(args) != 2:
-            sys.exit('usage: run.py ctest PRESET')
-        return run_ctest(args[1])
-    tier = mode if mode in TIERS else (args[1] if mode == 'status' and len(args) > 1 else 'last-line')
-    if tier not in TIERS:
-        sys.exit(__doc__)
-    names, budget = TIERS[tier]
-    budget = float(args[args.index('--budget') + 1]) if '--budget' in args else budget
-    only = set(args[args.index('--only') + 1].split(',')) if '--only' in args else None
-    stages = [(n, STAGES[n]) for n in names if only is None or n in only]
+        return run_ctest(name)
+    tier = name
+    budget = TIERS[tier][1] if budget is None else budget
+    stages = [(n, STAGES[n]) for n in names]
     if mode == 'status':
         pending = 0
         for name, fn in stages:
@@ -974,35 +1023,49 @@ def main():
         return 0 if not pending else 3
     start = time.monotonic()
     dl = Deadline(budget)
-    failed = left = 0
+    failed, left = [], []
     for name, fn in stages:
         if dl.left() < MIN_START:
             print('ci: [left] %s (not started: the budget is spent)' % name)
-            left += 1
+            left.append(name)
             continue
         t = time.monotonic()
         r = as_result(fn(dl, False))
         secs = time.monotonic() - t
         label = {'ok': 'ok', 'clean': 'ok', 'FAIL': 'FAIL', 'left': 'left'}[r.state]
-        print('ci: [%s] %s (%.0f s)%s' % (label, name, secs, (': ' + r.note) if r.note else ''))
+        print('ci: [%s] %s (%.0f s)%s%s' % (label, name, secs, (': ' + r.note) if r.note else '',
+                                            '; log: ' + r.log if r.log and label == 'ok' else ''))
         for l in r.detail:
             print('    ' + l)
         if r.log and r.state in ('FAIL', 'left'):
-            print('    log: ' + os.path.relpath(r.log, ROOT))
+            print('    log: ' + r.log)
         sys.stdout.flush()
-        failed += r.state == 'FAIL'
-        left += r.state == 'left'
-    total = time.monotonic() - start
-    load = open('/proc/loadavg').read().split()[:3]
+        if r.state == 'FAIL':
+            failed.append(name)
+        elif r.state == 'left':
+            left.append(name)
+    with open('/proc/loadavg') as f:
+        load = ' '.join(f.read().split()[:3])
+    print('ci: %s (%.0f s, load %s)' % (
+        verdict(failed, left, None if names == TIERS[tier][0] else names),
+        time.monotonic() - start, load))
+    return 1 if failed else 3 if left else 0
+
+
+def verdict(failed, left, selected=None):
+    """A tier's last line: the stages that failed and those left at the deadline, by name;
+    or that every one passed (of a tier's, or only those --only SELECTED)."""
+    said = []
     if failed:
-        print('ci: %d stages failed (%.0f s, load %s)' % (failed, total, ' '.join(load)))
-        return 1
+        said.append('%d stages failed: %s' % (len(failed), ', '.join(failed)))
     if left:
-        print('ci: budget spent with %d stages left; run again to continue (%.0f s, load %s)'
-              % (left, total, ' '.join(load)))
-        return 3
-    print('ci: every stage has passed at this tree (%.0f s, load %s)' % (total, ' '.join(load)))
-    return 0
+        said.append('budget spent with %d stages left: %s; run again to continue'
+                    % (len(left), ', '.join(left)))
+    if said:
+        return '; '.join(said)
+    if selected is not None:
+        return 'every stage selected has passed at this tree: ' + ', '.join(selected)
+    return 'every stage has passed at this tree'
 
 
 if __name__ == '__main__':

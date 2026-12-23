@@ -1116,9 +1116,15 @@ def print_coverage(table, needle=''):
 
 
 def main(argv):
+    if '--help' in argv or '-h' in argv:
+        print(__doc__)
+        return 0
     checks = CHECKS
     if '--checks' in argv:
         i = argv.index('--checks')
+        if i + 1 == len(argv):
+            print('[FAIL] --checks needs names; the checks: ' + ', '.join(CHECKS))
+            return 2
         checks = tuple(argv[i + 1].split(','))
         unknown = [c for c in checks if c not in CHECKS]
         if unknown:
@@ -1126,6 +1132,16 @@ def main(argv):
                                                               ', '.join(CHECKS)))
             return 2
         argv = argv[:i] + argv[i + 2:]
+    # The mode leads; an option anywhere else would be taken for a file, or ignored.
+    modes = ('--prune', '--record', '--coverage', '--all')
+    mode, rest = (argv[0], argv[1:]) if argv[:1] and argv[0] in modes else ('', argv)
+    wrong = [a for a in rest if a.startswith('-')]
+    if mode in ('--prune', '--all'):
+        wrong = rest  # neither takes a file
+    if wrong:
+        print('[FAIL] unexpected argument %s%s (source_lint.py --help)' % (
+            ' '.join(wrong), ' after ' + mode if mode else ''))
+        return 2
     if argv[:1] == ['--prune']:
         return prune()
     if argv[:1] == ['--record'] and len(argv) > 1:

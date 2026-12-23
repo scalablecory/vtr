@@ -1,8 +1,10 @@
 """TCP metadata collector fixtures own their processes and output directories."""
+import fcntl
 import importlib.util
 import os
 from pathlib import Path
 import select
+import signal
 import subprocess
 import sys
 import unittest
@@ -14,28 +16,62 @@ tcp_control = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tcp_control)
 
 
+# Bounds a broken run alone; no test waits it out or passes because of it.
+WAIT = 60
+# A collector that ends well once told to stop. It takes the signal between its writes, as
+# tcpdump does: a Python handler that ran inside the first print's flush would print into
+# the same buffer, which is an error, and exit 1.
+COLLECTOR = '''
+import signal, sys
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGINT])
+print("listening on any, link-type LINUX_SLL2 (Linux cooked v2), snapshot length 60 bytes",
+      file=sys.stderr, flush=True)
+signal.sigwait([signal.SIGINT])
+print("4096 packets captured\\n3 packets dropped by kernel", file=sys.stderr, flush=True)
+'''
+
+
+def signal_on_write(child):
+    """Has the kernel send CHILD a SIGINT during its every write to stderr, the earliest a
+    parent that reads the readiness line can stop it."""
+    fd = child.stderr.fileno()
+    fcntl.fcntl(fd, fcntl.F_SETOWN, child.pid)
+    fcntl.fcntl(fd, fcntl.F_SETSIG, signal.SIGINT)
+    fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_ASYNC)
+
+
 class Capture(unittest.TestCase):
     def test_successful_collector_reaps_and_reports_packet_cap_and_kernel_drops(self):
+        self.stop_a_good_collector(lambda child: None)
+
+    def test_a_stop_that_lands_in_the_readiness_write_ends_the_collector_well(self):
+        self.stop_a_good_collector(signal_on_write)
+
+    def stop_a_good_collector(self, prepare):
         children = []
         real_popen = subprocess.Popen
 
         def launch(command, **kwargs):
-            script = ('import signal,sys\n'
-                      'def finish(signum,frame):\n'
-                      ' print("4096 packets captured\\n3 packets dropped by kernel",'
-                      'file=sys.stderr,flush=True)\n'
-                      ' sys.exit(0)\n'
-                      'signal.signal(signal.SIGINT,finish)\n'
-                      'print("listening on any, link-type LINUX_SLL2 (Linux cooked v2), '
-                      'snapshot length 60 bytes",file=sys.stderr,flush=True)\n'
-                      'signal.pause()\n')
-            child = real_popen([sys.executable, '-c', script], **kwargs)
+            self.assertEqual(command[command.index('-s') + 1], '60')  # as COLLECTOR says
+            child = real_popen([sys.executable, '-c', COLLECTOR], **kwargs)
             children.append(child)
+            told = []
+            send, communicate = child.send_signal, child.communicate
+
+            def checked_communicate(timeout):
+                # One that nobody told to stop never ends: no need to wait and see.
+                if not told and prepare is not signal_on_write:
+                    raise subprocess.TimeoutExpired(child.args, timeout)
+                return communicate(timeout=timeout)
+
+            child.send_signal = lambda number: (told.append(number), send(number))
+            child.communicate = checked_communicate
+            prepare(child)
             return child
 
         try:
             with mock.patch.object(tcp_control.subprocess, 'Popen', launch):
-                capture = tcp_control.Capture(443, families=(4,))
+                capture = tcp_control.Capture(443, families=(4,), wait=WAIT)
             self.assertTrue(capture.children[0]['ready'])
             text = capture.stop()
             self.assertEqual(children[0].returncode, 0)
@@ -49,7 +85,7 @@ class Capture(unittest.TestCase):
                         child.kill()
                     except ProcessLookupError:
                         pass
-                child.wait(timeout=3)
+                child.wait(timeout=WAIT)
 
     def test_command_contract_retention_and_cleanup(self):
         children, commands = [], []
@@ -92,7 +128,7 @@ class Capture(unittest.TestCase):
             child.communicate = first_stop_timeout
             os.close(write_fd)
             try:
-                self.assertTrue(select.select([read_fd], [], [], 3)[0])
+                self.assertTrue(select.select([read_fd], [], [], WAIT)[0])
                 self.assertEqual(os.read(read_fd, 1), b'R')
             finally:
                 os.close(read_fd)
@@ -100,7 +136,7 @@ class Capture(unittest.TestCase):
 
         try:
             with mock.patch.object(tcp_control.subprocess, 'Popen', launch):
-                capture = tcp_control.Capture(8443)
+                capture = tcp_control.Capture(8443, wait=WAIT)
             text = capture.stop()
             self.assertTrue(all(child.returncode is not None for child in children))
             self.assertIsNotNone(capture.problem())
@@ -135,7 +171,7 @@ class Capture(unittest.TestCase):
                         child.kill()
                     except ProcessLookupError:
                         pass
-                child.wait(timeout=3)
+                child.wait(timeout=WAIT)
 
     def test_start_failure_is_reported_without_preventing_the_caller(self):
         with mock.patch.object(tcp_control.subprocess, 'Popen',
@@ -153,7 +189,7 @@ class Capture(unittest.TestCase):
                               **kwargs)
 
         with mock.patch.object(tcp_control.subprocess, 'Popen', launch):
-            capture = tcp_control.Capture(443, families=(4,))
+            capture = tcp_control.Capture(443, families=(4,), wait=WAIT)
         self.assertIn('readiness/profile unknown', capture.problem())
         self.assertIn('exit 2', capture.problem())
 

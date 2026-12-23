@@ -425,17 +425,25 @@ TEST_CASE("tcp: a " "long case") {
 
 def main():
     args = sys.argv[1:]
+    if '--help' in args or '-h' in args:
+        print(__doc__)
+        return 0
     if args == ['--self-test']:
         return self_test()
     if args == ['--prune']:
         return prune()
-    if args[:2] == ['--prune', '--paths']:
+    if args == ['--record']:
+        return record()
+    pruning = args[:2] == ['--prune', '--paths']
+    wrong = [a for a in args[2 if pruning else 0:] if a.startswith('-')]
+    if wrong:  # they would be taken for files
+        print('[FAIL] unexpected argument %s (size_check.py --help)' % ' '.join(wrong))
+        return 2
+    if pruning:
         if len(args) == 2:
             print('[FAIL] --prune --paths needs at least one path')
             return 2
         return prune(only=args[2:])
-    if args == ['--record']:
-        return record()
     tracked = tracked_sources()
     paths = args or tracked
     failures = check(paths) + ([] if args else missing(tracked))

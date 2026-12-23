@@ -145,10 +145,12 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `tests/netvsc_fixture.hpp`, the adapter on it.
 - `include/vtr/hyperv/testing/storvsp_model.hpp`: a SCSI controller with disks on that
   host; `tests/storvsc_fixture.hpp`, the driver on it.
+- `include/vtr/hyperv/testing/blank_disk.hpp`: whether a disk of a test's own machine looks
+  empty, before a demo writes to it. No proof: it reads the first MiB and the last 64 KiB.
 - `include/vtr/hyperv/testing/detail/vmbus_host_impl.hpp`,
   `include/vtr/hyperv/testing/detail/netvsp_model_impl.hpp`,
-  `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of the
-  last three.
+  `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of
+  the simulated host, the port and the controller.
 - `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`,
   `tests/storvsc_mutations.json`, `tests/time_sync_mutations.json`: the mutations the
   tests kill.
@@ -382,7 +384,7 @@ What each test covers is in `tests/README.md`; in short:
   `hyperv_netvsc_keepalive_test` (23 cases).
 - StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30
   cases, the block contract suite among them), `hyperv_storvsc_data_test` (42 cases),
-  `hyperv_storvsc_loss_test` (22 cases).
+  `hyperv_storvsc_loss_test` (22 cases), `hyperv_blank_disk_test` (11 cases).
 - The time service there: `hyperv_time_sync_test` (14 cases).
 - Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`, `hyperv_netvsc_fuzz`,
   `hyperv_storvsc_fuzz`, `hyperv_time_sync_fuzz`.

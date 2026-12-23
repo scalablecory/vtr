@@ -213,5 +213,26 @@ no other work), `tools/bench/collect.py --runs 5 tls_bench`, fastest median of f
 | AES-256-GCM (portable) | 1,492 | 2,982 |
 | ChaCha20-Poly1305 | 69.1 | 138.0 |
 
-The portable AES is about 17 times slower than ChaCha20-Poly1305 here. The handshake has
-no benchmark.
+The portable AES is about 17 times slower than ChaCha20-Poly1305 here.
+
+The suites with the CPU's AES instructions, and the handshakes. 2026-12-23, AMD Ryzen 9
+5950X (32 hardware threads, not pinned) under WSL2, another machine than the one above;
+linux-clang (clang 20, optimized), under the measurement lock on a quiet machine (1-minute
+load 0.46 to 1.02, the benchmark's own), `tools/bench/collect.py --runs 5`, fastest median
+of five. Browser processes were alive on the Windows side, outside WSL's load average:
+differences under about 3% are not shown.
+
+| Suite | seal (µs) | seal and open (µs) |
+|---|---|---|
+| AES-128-GCM (CPU) | 3.41 | 6.81 |
+| AES-256-GCM (CPU) | 3.92 | 7.82 |
+| AES-128-GCM (portable) | 658 | 1,320 |
+| AES-256-GCM (portable) | 876 | 1,754 |
+| ChaCha20-Poly1305 | 35.1 | 70.1 |
+
+| Handshake, one side's work | µs |
+|---|---|
+| full, server (signs with ECDSA P-256) | 532 |
+| full, client | 1,106 |
+| resumed, server | 320 |
+| resumed, client | 298 |

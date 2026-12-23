@@ -3,7 +3,8 @@
 
     tools/indexes.py check [NAME...]   # fails when an index differs from its sources
     tools/indexes.py write [NAME...]   # rewrites the generated part of each index
-    tools/indexes.py open REPORT       # a review's ids, each with its state and place
+    tools/indexes.py open REPORT       # a review's ids (a file's or a directory's), each
+                                       # with its state and place
     tools/indexes.py diff REV          # the review ids whose state differs from REV's
 
 NAME is `reviews`, `compliance` or `decisions` (all three when none is named). Each index
@@ -25,12 +26,12 @@ reviews (plan/reviews/README.md): one row per report (`*.md`, or a directory's
   A prefix belongs to one report. An id is the prefix, capital letters, then a number
   (`C-NTP2`, `P9V6-16`); `SF-01` and `SF-1` are one id. The report's findings are the
   ids that lead a heading, a table row, a list item or a bold paragraph in it. The plan
-  (`plan/phase-*.md`, `plan/upkeep.md`, `plan/tools.md`, `plan/done/*.md`, `plan/adhoc/*.md`) cites an id in
-  a checkbox item's own text (its sub-items are items of their own), in any of the forms
-  `X-1`, `X-01`, `X-1 to 12`, `X-1 to X-12`, `X-1..11`, `X-7, -8`, `X-5, 7, 10`. A
-  finding is fixed when a ticked item cites it and no unticked item does; open when an
-  unticked item cites it (placed there) or no ticked item does (not cited). Prose,
-  "done" beside an id, and history do not count.
+  (`plan/phase-*.md`, `plan/upkeep.md`, `plan/tools.md`, `plan/done/*.md`,
+  `plan/adhoc/*.md`) cites an id in a checkbox item's own text (its sub-items are items of
+  their own), in any of the forms `X-1`, `X-01`, `X-1 to 12`, `X-1 to X-12`, `X-1..11`,
+  `X-7, -8`, `X-5, 7, 10`. A finding is fixed when a ticked item cites it and no unticked
+  item does; open when an unticked item cites it (placed there) or no ticked item does
+  (not cited). Prose, "done" beside an id, and history do not count.
 
 `diff REV` reads plan/ at commit REV (`git archive`) and prints each id whose state
 there (a place, `not cited` or `fixed`) differs from the working tree's, one line each,
@@ -430,7 +431,13 @@ def main(argv=None):
         if len(a.names) != 1:
             ap.error('give one report, e.g. 2026-12-11-p9-tcp.md')
         rel = a.names[0].split('plan/reviews/')[-1]
-        prefixes, _, _, ids, state = review_state(ROOT, rel)
+        if os.path.isdir(os.path.join(ROOT, REVIEWS, rel)):
+            rel = os.path.join(rel, 'README.md')
+        try:
+            _, _, _, ids, state = review_state(ROOT, rel)
+        except (OSError, ValueError) as e:
+            print('indexes: open: %s' % e)
+            return 1
         for key in sorted(ids):
             print('%s: %s' % (ids[key], state.get(key, 'fixed')))
         print('indexes: %s: %d ids, %d open' % (rel, len(ids), len(state)))

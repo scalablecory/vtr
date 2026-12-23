@@ -25,7 +25,9 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   observations without treating them as a quiet timing confirmation or a speed claim. When
   workers keep the load over 1 for an hour, take a comparison (before and after in one
   run, same load) at `--max-load 2.0`, say so beside the numbers, and leave absolute
-  figures for a README to a quiet-machine rerun.
+  figures for a README to a quiet-machine rerun. Under WSL2, the Windows side's processes
+  are load the lock does not see: look at them before a window, and treat a difference
+  under about 3% as not shown.
 - Don't build while your own measurement runs, and build everything it needs first.
 - **Quiet windows** (the owner, 2026-12-15): the lock checks that the machine is quiet; it
   does not make it quiet, and builds never yield to it. The lead makes the machine quiet
