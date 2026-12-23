@@ -206,6 +206,22 @@ void counter_block(std::byte out[16], const std::byte nonce[12], std::uint32_t c
 
 // --- Portable GHASH ---------------------------------------------------------------------
 
+// Reduces a 256-bit carry-less product of two u128 (x3 most significant) to the GHASH
+// product: shift left by one (the bit-reflected representation), then reduce modulo
+// x^128 + x^7 + x^2 + x + 1 (Gueron and Kounavis, "Intel Carry-Less Multiplication
+// Instruction and its Usage for Computing the GCM Mode", algorithm 5).
+u128 ghash_reduce(std::uint64_t x3, std::uint64_t x2, std::uint64_t x1, std::uint64_t x0) noexcept {
+  x3 = (x3 << 1) | (x2 >> 63);
+  x2 = (x2 << 1) | (x1 >> 63);
+  x1 = (x1 << 1) | (x0 >> 63);
+  x0 <<= 1;
+  const std::uint64_t d = x1 ^ (x0 << 63) ^ (x0 << 62) ^ (x0 << 57);
+  const std::uint64_t e1 = d >> 1, e0 = (x0 >> 1) | (d << 63);
+  const std::uint64_t f1 = d >> 2, f0 = (x0 >> 2) | (d << 62);
+  const std::uint64_t g1 = d >> 7, g0 = (x0 >> 7) | (d << 57);
+  return {x3 ^ d ^ e1 ^ f1 ^ g1, x2 ^ x0 ^ e0 ^ f0 ^ g0};
+}
+
 // The carry-less product of two 32-bit values. Each operand is split into four with
 // every fourth bit kept, so each integer product sums at most 8 terms per position and
 // its count (below 16) cannot carry into the next position of the same class: the low

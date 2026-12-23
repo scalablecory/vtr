@@ -1,4 +1,9 @@
 [
+ {"file": "tools/size/size_check.py", "why": "size: an unknown option counts as a file", "from": "    if wrong:  # they would be taken for files", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_source_lint.py"},
+ {"file": "tools/size/size_check.py", "why": "size: --help counts as a file", "from": "    if '--help' in args or '-h' in args:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_source_lint.py"},
+ {"file": "tools/lint/source_lint.py", "why": "an unknown option counts as a file", "from": "    if wrong:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_source_lint.py"},
+ {"file": "tools/lint/source_lint.py", "why": "--prune rewrites the ratchet whatever follows it", "from": "    if mode in ('--prune', '--all'):\n        wrong = rest", "to": "    if False:\n        wrong = rest", "cmd": "python3 -m unittest -q -f tools/tests/test_source_lint.py"},
+ {"file": "tools/lint/source_lint.py", "why": "--help counts as a file", "from": "    if '--help' in argv or '-h' in argv:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_source_lint.py"},
  {"file": "tools/size/size_check.py", "why": "B3: an unlisted outlier passes", "from": "            failures.append((path, line, '%s %s: %d lines, over the limit of %d' % (\n                kind, key, size, limit)))", "to": "            pass", "cmd": "python3 -m unittest -q -f tools/tests/test_source_lint.py"},
  {"file": "tools/size/size_check.py", "why": "B3: a listed outlier may grow", "from": "        elif size > allowed:", "to": "        elif False:", "cmd": "python3 -m unittest -q -f tools/tests/test_source_lint.py"},
  {"file": "tools/size/size_check.py", "why": "B3: an entry back under the limit is not stale", "from": "            if _owner(key) == path and key not in seen:", "to": "            if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_source_lint.py"},

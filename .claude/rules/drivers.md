@@ -60,6 +60,13 @@ as a coroutine's local or by-value parameter.
 - Read the commit messages behind the peer's failure handling (`git log -S`, or a search
   for the message's name), not only the code.
 
+## Demos that write
+
+- A demo or check that writes to a medium (a disk, a stick, a card) writes only to one
+  that carries an explicit mark, never concluding from emptiness alone. The decision is
+  a tested function, tested on a medium it must leave alone, and its comment says what
+  it cannot see.
+
 ## Register models
 
 - A device model used by tests is `<dev>_model` in the component's `tests/` (as

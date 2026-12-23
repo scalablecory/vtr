@@ -1,6 +1,7 @@
 // Prefix integers (RFC 7541 5.1, C.1) at both widths, the Huffman code both ways
 // (Appendix B, C.4.1) with its padding and EOS errors, and string literals with the
 // prefixes QPACK uses (RFC 9204 4.1.2).
+#include "../fuzz/huffman_reference.hpp"
 #include <vtr/field_coding/huffman.hpp>
 #include <vtr/field_coding/integer.hpp>
 #include <vtr/testing/testing.hpp>
@@ -126,6 +127,53 @@ TEST_CASE("field-coding Huffman: every symbol both ways, and the padding and EOS
   CHECK_EQ(*r, 1u);
   CHECK_EQ(o[0], '0');
   CHECK_EQ(*fc::huffman_decode({}, o), 0u);
+}
+
+TEST_CASE("field-coding Huffman: decodes and refuses what a decoder without tables does") {
+  auto same = [](const std::vector<std::byte>& in) {
+    std::vector<char> out(in.size() * 8 / 5 + 1);
+    const auto got = fc::huffman_decode(in, out);
+    const auto expected = fc::testing::reference_decode(in);
+    return got.has_value() == expected.has_value() &&
+           (!got || std::string_view(out.data(), *got) == *expected);
+  };
+  // Every input of one and of two octets: each padding after each short code.
+  bool all = true;
+  for (unsigned a = 0; a < 256; ++a) {
+    all = all && same({static_cast<std::byte>(a)});
+    for (unsigned b = 0; b < 256; ++b)
+      all = all && same({static_cast<std::byte>(a), static_cast<std::byte>(b)});
+  }
+  CHECK(all);
+  // Two symbols, the second at each place among short codes: across the edge of the 64 bits
+  // held, a long code after short ones and the reverse.
+  bool placed = true;
+  for (int c = 0; c < 256; ++c)
+    for (std::size_t before = 0; before < 14; ++before) {
+      const std::string text =
+          std::string(before, 'a') + static_cast<char>(c) + std::string(before, '0') + '\\';
+      std::vector<std::byte> in(fc::huffman_size(text));
+      fc::huffman_encode(text, in.data());
+      placed = placed && same(in);
+      in.back() ^= std::byte{1}; // the last bit of the padding, or of the last code
+      placed = placed && same(in);
+      in.pop_back(); // cut short
+      placed = placed && same(in);
+    }
+  CHECK(placed);
+}
+
+TEST_CASE("field-coding Huffman: writes nothing past an exact-size output that is too short") {
+  const std::string text = "aaaaaaaa\\\\aaaaaaaa"; // codes of 5 and of 19 bits
+  std::vector<std::byte> in(fc::huffman_size(text));
+  fc::huffman_encode(text, in.data());
+  for (std::size_t size = 0; size <= text.size(); ++size) {
+    std::vector<char> out(size);
+    const auto n = fc::huffman_decode(in, out);
+    REQUIRE(n.has_value());
+    CHECK_EQ(*n, text.size());
+    CHECK(std::string_view(out.data(), size) == text.substr(0, size));
+  }
 }
 
 TEST_CASE("field-coding literals: the H bit sits above each prefix, and reading finds the octets") {

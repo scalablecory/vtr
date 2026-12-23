@@ -1,8 +1,9 @@
 # crypto tests
 
-The evidence behind the Verification summary in `../README.md`. The mutations run so far
-are listed in prose under "Mutations not in mutations.json" below: they have not yet been
-written as `tools/mutate.py` specs.
+The evidence behind the Verification summary in `../README.md`. The mutations of the
+accelerated AES-GCM paths are in `mutations.json`. The older ones are listed in prose
+under "Mutations not in mutations.json" below: they have not yet been written as
+`tools/mutate.py` specs.
 
 Vectors are in `tests/vectors/`: the CAVP `.rsp` files as published and Wycheproof JSON
 converted with `tools/crypto-vectors/wycheproof.py`. The CAVP files are NIST's, in the
@@ -38,7 +39,13 @@ decrypt files' sections with 96-bit IVs and 128-bit tags (750 each, the decrypt 
 forged tags refused and nothing written); the Wycheproof AES-GCM cases the types can
 express (133 of 316); a 1,000-byte message against pyca/cryptography; GHASH against
 SP 800-38D's bitwise algorithm; the two paths against each other on 300 random inputs; in
-place, every flipped bit, wrong sizes; path selection only with both features.
+place, every flipped bit, wrong sizes; path selection only with both features. Text of 0
+to 300 octets with 300 to 0 of additional data, and additional data alone, under both key
+sizes, apart and in place, against the portable path and a SHA-256 of pyca/cryptography's
+outputs: every edge of the groups of four blocks. A seal and an open on stacks of their
+own, searched afterwards for the key stream, the round keys and H to H^4: evidence for GCC
+14 at -Og and Clang 20 at -O2, the builds that run it, not a guarantee for others (not
+under the sanitizers, which move locals).
 
 ## crypto_ct_test and crypto_ct_planted
 

@@ -13,7 +13,8 @@ when its name appears nowhere else in the module, as a name or in a string (an
 out. The length rule holds for added lines only, since 347 lines of the tree were longer
 when it came; a file given by name is checked whole. A long line in a docstring or `#`
 comment paragraph that `tools/lint/rewrap.py` can shorten is reported with the command
-that refills it.
+that refills it. A file under `tools/` that starts with `#!` must be executable, since the
+documents run the tools by path.
 """
 import ast
 import importlib.util
@@ -111,6 +112,9 @@ def check(files, base=None, root=ROOT):
         with open(os.path.join(root, f), encoding='utf-8', errors='replace') as fh:
             text = fh.read()
         added = added_lines(f, base, root) if base else None
+        if (f.startswith('tools/') and text.startswith('#!')
+                and not os.access(os.path.join(root, f), os.X_OK)):
+            out.append((f, 1, 'has a #! line and is not executable: chmod +x %s' % f))
         out += [(f, line, why) for line, why in problems(f, text, added)]
     return out
 

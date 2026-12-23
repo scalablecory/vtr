@@ -1,0 +1,24 @@
+# Core
+Each finding: place; what; why and where; change; gain (a reasoned estimate unless it says "measured in the tree"); confidence; effort (S under a day, M days, L a week or more). Nothing here was run. Paths are the repository's at 397aa2bd4.
+
+**WR-C1. A division for every buffer given back.** `libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp:78-81`, `libraries/core/pools/include/vtr/pools/buffer_pool.hpp:161-166`. The release path does `%` and `/` by a run-time stride (32-bit in the paged pool, 64-bit in the other). Hot: every frame and every I/O buffer. The general heap already has the answer (`starts_block`: multiply by the stride's modular inverse, which checks exactness and gives the index). Gain: about 20 to 40 cycles a release on older cores, fewer on recent ones. Certain from the code. S.
+
+**WR-C2. Free-list node inside the buffer, and no batch call.** `libraries/core/pools/include/vtr/pools/buffer_pool.hpp:78`. Taking a buffer reads its first line, which a device may just have written or which is long cold; a NIC refill takes N buffers by N calls, each with three statistic updates. Hot with receive. Add `acquire(span<lease>)`; keep the free indexes in a side array. Gain: up to one cache miss a frame. Likely. M.
+
+**WR-C3. Giving pages back walks every free run.** `libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp:189`. `give_back` takes all order stacks and walks them before it asks whether the chunk is the current one or already the spare. Under the lock. Test the cheap conditions first; keep a free-page count per chunk instead of recounting. Warm: only when a page run is freed. Certain. S.
+
+**WR-C4. The pool unlinks by walking a global free list.** `libraries/core/allocators/include/vtr/allocators/pool.hpp:263`. Giving a slab back visits every free block. The general heap (`gheap`) keeps a free list per page, so it gives a page back in constant time: the better design is not the one coroutine frames use. Make `default_pool` a thin face of the page-local design. Phase 13i merges the page heaps, not this. Gain: bounded worst-case frees. Certain (cost), a guess (how often). L.
+
+**WR-C5. Shared lines in cross-core structures.** `libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp:60` (the chunk's owner, read by remote frees, beside counters written by each local call; all chunk headers also fall in the same L1 set), and `gheap`'s page slots, whose remote list head shares a line with the owner's free list. Only matters with many cores and cross-core frees. Split owner and remote fields onto their own lines. Likely. S.
+
+**WR-C6. About eleven allocators.** `core-cache`, `default_pool`, chunk heap, `gheap`, free-list heap, arenas, pools and others overlap; `core-cache` seems superseded by the pool's own inbox. Each is good; the sum is hard to reason about. Retire `core-cache` after checking its users. M.
+
+**WR-C7. Square root by integer Newton at run time.** `libraries/core/fmath/include/vtr/fmath/fmath.hpp:98`. The 128-bit integer method is right for constant evaluation; at run time `sqrtsd`/`fsqrt` gives the same correctly rounded bits. Use the hardware behind `if !consteval`. Used by `hypot`, Cholesky, quantiles: warm at best. Gain: over 100 cycles to about 20 a call. Certain. S.
+
+**WR-C8. Integers one digit per step; doubles through big decimals.** `libraries/core/charconv/include/vtr/charconv/integer.hpp:89-94`. Decision 0109 chose size over speed for doubles, and plan item 12d (faster double algorithms) covers that. Integers are different: two digits a step from a 200-byte table, with the length computed first, writes straight into the output, needs no reversal, and lets several numbers of one format run side by side. Three integer writers exist (here, JSON, `pointer.cpp`); keep one. Warm: heads, logs, JSON. Gain: about 2x on 5- to 10-digit values. Likely. S.
+
+**WR-C9. A full fence per message on cross-core rings.** `libraries/core/sync/include/vtr/sync/rings.hpp:241`. `should_ring` is a sequentially consistent fence each call; it is needed for the sleep race, but once per batch. Offer push-many, or document "push all, then ask once" as the normal form. Warm (multicore only). Likely. S.
+
+**WR-C10. The executor reads the clock every pass.** `libraries/io/executor/include/vtr/exec/executor.hpp:108`: even with no timer armed. On images that is `rdtsc` and a multiply; on Windows it is a call and divisions (H6). Skip it when the heap is empty and share one reading across the pass. S. Certain; small.
+
+Excellent: `arena` (inline bump, checked rewind); the intrusive pairing heap; the log record (typed fields, formatted at drain, drops reported where the gap is); the parse library's seam iterator; the unwinder that is testable at compile time; the exhaustive interleaving checker used on the rings.

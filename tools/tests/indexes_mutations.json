@@ -61,5 +61,14 @@
    "cmd": "python3 -m unittest -q tools/tests/test_indexes.py -k Diff"},
   {"file": "tools/indexes.py", "why": "diff of a bad revision exits 0",
    "from": "            print('indexes: diff: %s' % e)\n            return 1", "to": "            print('indexes: diff: %s' % e)\n            return 0",
-   "cmd": "python3 -m unittest -q tools/tests/test_indexes.py -k Diff"}
+   "cmd": "python3 -m unittest -q tools/tests/test_indexes.py -k Diff"},
+  {"file": "tools/indexes.py", "why": "open crashes on a review that is a directory",
+   "from": "        if os.path.isdir(os.path.join(ROOT, REVIEWS, rel)):", "to": "        if False:",
+   "cmd": "python3 -m unittest -q tools/tests/test_indexes.py -k Open"},
+  {"file": "tools/indexes.py", "why": "open of a missing report is a traceback",
+   "from": "        except (OSError, ValueError) as e:", "to": "        except ValueError as e:",
+   "cmd": "python3 -m unittest -q tools/tests/test_indexes.py -k Open"},
+  {"file": "tools/indexes.py", "why": "open of a missing report exits 0",
+   "from": "            print('indexes: open: %s' % e)\n            return 1", "to": "            print('indexes: open: %s' % e)\n            return 0",
+   "cmd": "python3 -m unittest -q tools/tests/test_indexes.py -k Open"}
 ]

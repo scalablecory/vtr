@@ -1,6 +1,7 @@
 """tools/lint/source_lint.py: the source checks of `check.py lint` (phase 13h B3, B4, B9,
 B14, B15, B16) and the ratchet that holds their backlog. Every test works on text in memory
 or in a temporary directory: no git, no build, no subprocess."""
+import contextlib
 import io
 import json
 import pathlib
@@ -8,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'lint'))
 import cxx  # noqa: E402
@@ -674,6 +676,68 @@ class AwaitOperand(unittest.TestCase):
         self.assertEqual(len(self.check('  r = co_await g() && b;\n  r = co_await g() && c;\n',
                                         ratchet)), 1)
         self.assertEqual(len(self.check('  r = co_await g();\n', ratchet)), 1)
+
+
+class CommandLine(unittest.TestCase):
+    """An option neither checker knows is refused, not counted as a file; each function
+    main() hands work to records its call."""
+
+    def lint(self, *argv):
+        out, calls = io.StringIO(), []
+        names = ('run', 'prune', 'record', 'record_files', 'print_coverage', 'coverage',
+                 'tracked_files')
+        with contextlib.ExitStack() as stack:
+            for name in names:
+                stack.enter_context(mock.patch.object(
+                    sl, name, lambda *a, _n=name, **k: calls.append(_n) or []))
+            stack.enter_context(redirect_stdout(out))
+            return sl.main(list(argv)), calls, out.getvalue()
+
+    def size(self, *argv):
+        out, calls = io.StringIO(), []
+        with contextlib.ExitStack() as stack:
+            for name in ('check', 'missing', 'prune', 'record', 'self_test',
+                         'tracked_sources'):
+                stack.enter_context(mock.patch.object(
+                    size_check, name, lambda *a, _n=name, **k: calls.append(_n) or []))
+            stack.enter_context(mock.patch.object(sys, 'argv', ['size_check.py', *argv]))
+            stack.enter_context(redirect_stdout(out))
+            return size_check.main(), calls, out.getvalue()
+
+    def test_help_in_any_position_prints_the_usage(self):
+        for main in (self.lint, self.size):
+            for argv in (['--help'], ['a.cpp', '-h'], ['--prune', '--help'],
+                         ['--record', '--help']):
+                status, calls, out = main(*argv)
+                self.assertEqual((status, calls), (0, []), argv)
+                self.assertIn(' --prune ', out)
+
+    def test_an_unknown_option_is_refused_and_nothing_is_checked_or_written(self):
+        for argv in (['--bogus'], ['a.cpp', '--bogus'], ['a.cpp', '--all'],
+                     ['--all', '--bogus'], ['--prune', '--bogus'], ['--prune', 'a.cpp'],
+                     ['--record', '--bogus'], ['--coverage', '--bogus'], ['--checks']):
+            status, calls, out = self.lint(*argv)
+            self.assertEqual((status, calls), (2, []), argv)
+            self.assertIn('[FAIL]', out)
+        for argv in (['--bogus'], ['a.cpp', '--bogus'], ['--prune', '--bogus'],
+                     ['--prune', '--paths', 'a/', '--bogus'], ['--record', 'a.cpp']):
+            status, calls, out = self.size(*argv)
+            self.assertEqual((status, calls), (2, []), argv)
+            self.assertIn('[FAIL] unexpected argument', out)
+
+    def test_known_modes_still_run(self):
+        for argv, calls in ((['a.cpp'], ['run']), (['--all'], ['tracked_files', 'run']),
+                            (['--checks', 'size', 'a.cpp'], ['run']), (['--prune'], ['prune']),
+                            (['--record', 'a.cpp'], ['record_files']),
+                            (['--record', '--checks', 'size'], ['record']),
+                            (['--coverage', 'tcp'],
+                             ['tracked_files', 'coverage', 'print_coverage'])):
+            self.assertEqual(self.lint(*argv)[1], calls, argv)
+        for argv, calls in ((['a.cpp'], ['tracked_sources', 'check']),
+                            ([], ['tracked_sources', 'check', 'missing']),
+                            (['--prune'], ['prune']), (['--record'], ['record']),
+                            (['--self-test'], ['self_test'])):
+            self.assertEqual(self.size(*argv)[1], calls, argv)
 
 
 class Whole(unittest.TestCase):

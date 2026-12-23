@@ -74,6 +74,9 @@ records a violation if a command's data changed or was released before that:
   taken away, whoever hears of it, or when the controller is stopped, rescinded or timed
   out; writes, flushes and forced writes in flight across that; the loss told once, to
   someone who hears it; and nothing told when nothing was lost.
+- `hyperv_blank_disk_test`: which disks a demo takes for blank, with blocks of 512 and 4096
+  bytes: not one with a file system's superblock at byte 1024, with data only at 64 KiB or
+  only in its last block, whose reads fail or come short, or that is too small to judge.
 
 Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference page),
 `hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at

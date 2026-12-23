@@ -3,6 +3,7 @@ preset. A fake `cmake` first on PATH fails each configure at once, so nothing bu
 logs go to a temporary directory (VTR_CI_LOGS)."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -92,6 +93,26 @@ class Usage(unittest.TestCase):
         self.assertEqual(lines[-1], 'under GitHub Actions) to stream the output instead.')
         self.assertFalse(self.calls.exists(), 'a run started')
 
+    def test_help_after_a_stage_prints_the_usage_and_starts_nothing(self):
+        for args in (['deps', '--help'], ['compliance', '-h'],
+                     ['build-test', 'fake', '--help']):
+            p = self.run_ci(*args)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn('CI entry point.', p.stdout)
+            self.assertFalse(self.calls.exists(), 'a run started: %s' % args)
+
+    def test_a_stage_refuses_an_argument_it_would_ignore(self):
+        for args in (['deps', '--bogus'], ['compliance', 'tcp']):
+            p = self.run_ci(*args)
+            self.assertEqual(p.returncode, 2, p.stdout)
+            self.assertIn('ci: %s takes no argument: %s' % tuple(args), p.stderr)
+            self.assertFalse(self.calls.exists(), 'a run started: %s' % args)
+
+    def test_a_tier_and_its_arguments_go_to_the_runner(self):
+        p = self.run_ci('outer', '--help')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.calls.read_text(), 'tools/ci/run.py outer --help\n')
+
 
 class LoadTimeout(unittest.TestCase):
     """A preset whose ctest run passed after a QEMU test passed alone shows the load
@@ -116,7 +137,9 @@ class LoadTimeout(unittest.TestCase):
                                capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         lines = p.stdout.splitlines()
-        self.assertRegex(lines[0], r'^ci: \[ok\] build-test fake \(\d+ s\)$')
+        self.assertRegex(lines[0], r'^ci: \[ok\] build-test fake \(\d+ s\); log: '
+                                   + re.escape(os.path.join(tmp, 'logs', 'build-test_fake.log'))
+                                   + '$')
         self.assertEqual(lines[1:], ['    load timeout (passed alone in 41 s): rpi_3b_sd_qemu'])
 
 
@@ -177,6 +200,94 @@ class Deps(unittest.TestCase):
         calls = self.calls.read_text().splitlines()
         self.assertIn('tools/compliance/compliance.py check', calls)
         self.assertNotIn('tools/decisions.py check', calls)
+
+
+class DepsLogs(unittest.TestCase):
+    """What a failed `ci.sh deps` leaves: the names of the unit tests that failed, near its
+    last line, and a log no other run overwrites. The fake `python3` runs the script named
+    by VTR_FAKE_TESTS in place of the tools' unit tests."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        bin_dir = Path(self.dir.name, 'bin')
+        bin_dir.mkdir()
+        for tool, body in (('cmake', ''), ('python3', 'case "$*" in *"unittest discover"*) '
+                                           'exec sh "$VTR_FAKE_TESTS" ;; esac\n')):
+            (bin_dir / tool).write_text('#!/bin/sh\n' + body)
+            (bin_dir / tool).chmod(0o755)
+        self.logs = Path(self.dir.name, 'logs')
+        self.env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']),
+                        VTR_CI_LOGS=str(self.logs))
+        for k in ('VTR_CI_VERBOSE', 'GITHUB_ACTIONS'):
+            self.env.pop(k, None)
+
+    def deps(self, tests):
+        """(exit status, output lines) of a deps whose unit tests are the shell text TESTS."""
+        script = Path(self.dir.name, 'tests-%d.sh' % len(tests))
+        script.write_text(tests)
+        p = subprocess.run(['sh', str(CI), 'deps'], capture_output=True, text=True, timeout=60,
+                           env=dict(self.env, VTR_FAKE_TESTS=str(script)))
+        return p.returncode, p.stdout.splitlines()
+
+    def log_of(self, lines):
+        """The log a run's output names."""
+        return Path(re.search(r'log: (/\S+)$', '\n'.join(lines), re.M)[1])
+
+    def test_the_failed_tests_are_named_in_the_last_lines(self):
+        status, lines = self.deps(
+            'echo "FAIL: test_x (test_a.A.test_x) (argv=(1, 2))"\n'
+            'echo "FAIL: test_x (test_a.A.test_x) (argv=(3, 4))"\n'
+            'echo "ERROR: test_y (test_b.B.test_y)"\necho "Some doc (of.a test)"\n'
+            'for i in 1 2 3 4 5 6 7 8 9; do echo "filler $i"; done\nexit 1\n')
+        self.assertEqual(status, 1)
+        # A gate shows only the last 12 lines, and a tier the last 6.
+        self.assertEqual(lines[-2], '    failed tests: test_a.A.test_x; test_b.B.test_y')
+        self.assertIn('    FAIL: test_x (test_a.A.test_x) (argv=(1, 2))', lines)
+
+    def test_many_failed_tests_are_counted_past_five(self):
+        _, lines = self.deps('for i in 1 2 3 4 5 6 7; do echo "FAIL: t$i (m.C.t$i)"; done\n'
+                             'exit 1\n')
+        self.assertEqual(lines[-2], '    failed tests: m.C.t1; m.C.t2; m.C.t3; m.C.t4; '
+                                    'm.C.t5; and 2 more')
+
+    def test_a_failure_with_no_unit_test_names_none(self):
+        _, lines = self.deps('echo "ERROR: no build"\nexit 1\n')
+        self.assertNotIn('failed tests', '\n'.join(lines))
+
+    def test_a_failed_log_survives_the_runs_after_it(self):
+        _, lines = self.deps('echo "the only record"\nexit 1\n')
+        failed = self.log_of(lines)
+        self.assertEqual((self.logs / 'deps.log').read_text(), 'the only record\n')
+        status, lines = self.deps('echo passed\n')
+        self.assertEqual((status, len(lines)), (0, 1))
+        self.assertEqual(self.log_of(lines), self.logs / 'deps.log')
+        self.assertEqual((self.logs / 'deps.log').read_text(), 'passed\n')
+        self.deps('echo "failed again"\nexit 1\n')
+        self.assertEqual(failed.read_text(), 'the only record\n')
+
+    def test_a_run_beside_a_failing_one_leaves_its_log_whole(self):
+        """The second run starts and ends while the first's unit tests run."""
+        inner = Path(self.dir.name, 'inner.sh')
+        inner.write_text('echo "the run beside it"\n')
+        _, lines = self.deps('echo before\nVTR_FAKE_TESTS=%s sh %s deps >/dev/null\n'
+                             'echo after\nexit 1\n' % (inner, CI))
+        self.assertEqual(self.log_of(lines).read_text(), 'before\nafter\n')
+        self.assertEqual((self.logs / 'deps.log').read_text(), 'before\nafter\n')
+
+    def test_old_failed_logs_are_dropped_and_other_stages_kept(self):
+        runs = self.logs / 'runs'
+        runs.mkdir(parents=True)
+        for i in range(25):
+            for name in ('deps', 'deps-extra'):
+                log = runs / ('%s-20200101-0000%02d-1.log' % (name, i))
+                log.write_text('old\n')
+                os.utime(log, (i, i))
+        self.deps('exit 1\n')
+        left = sorted(p.name for p in runs.glob('deps-2*'))
+        self.assertEqual(len(left), 20)
+        self.assertEqual(left[0], 'deps-20200101-000006-1.log')
+        self.assertEqual(len(list(runs.glob('deps-extra-*'))), 25)
 
 
 if __name__ == '__main__':

@@ -58,11 +58,33 @@ constexpr canonical make_canonical() {
 constexpr canonical huff = make_canonical();
 static_assert(huff.valid, "the HPACK Huffman code is canonical");
 
+// The symbol whose code starts the next 8 bits, and that code's length; 0 when the code is
+// longer. The printable characters that fields are mostly made of have codes of 5 to 8 bits.
+struct short_code {
+  std::uint8_t sym, length;
+};
+struct short_codes {
+  short_code at[256]{};
+};
+
+constexpr short_codes make_short_codes() {
+  short_codes table;
+  for (std::uint16_t s = 0; s < 256; ++s) {
+    const huffman_code h = huffman_table[s];
+    if (h.bits <= 8)
+      for (std::uint32_t rest = 0; rest < 1u << (8 - h.bits); ++rest)
+        table.at[h.code << (8 - h.bits) | rest] = {static_cast<std::uint8_t>(s), h.bits};
+  }
+  return table;
+}
+
+constexpr short_codes short_huff = make_short_codes();
+
 } // namespace
 
 std::expected<std::size_t, error> huffman_decode(std::span<const std::byte> in,
                                                  std::span<char> out) noexcept {
-  std::uint64_t acc = 0; // the low `bits` bits are unread input
+  std::uint64_t acc = 0; // the low `bits` bits are unread input, those above are spent
   int bits = 0;
   std::size_t i = 0, o = 0;
   for (;;) {
@@ -70,8 +92,21 @@ std::expected<std::size_t, error> huffman_decode(std::span<const std::byte> in,
       acc = (acc << 8) | static_cast<std::uint8_t>(in[i++]);
       bits += 8;
     }
-    if (bits == 0)
+    // Short codes, until fewer than 8 bits are left or a longer code comes.
+    while (bits >= 8) {
+      const short_code next = short_huff.at[static_cast<std::uint8_t>(acc >> (bits - 8))];
+      if (next.length == 0)
+        break;
+      if (o < out.size())
+        out[o] = static_cast<char>(next.sym);
+      ++o;
+      bits -= next.length;
+    }
+    if (bits == 0 && i == in.size())
       break;
+    if (bits < 30 && i < in.size())
+      continue; // the longest code has 30 bits
+    // A longer code, or the last bits: a code of under 8 bits, or padding.
     const std::uint64_t v =
         bits >= 32 ? (acc >> (bits - 32)) & 0xffffffffu : (acc << (32 - bits)) & 0xffffffffu;
     int len = 0;
@@ -85,8 +120,8 @@ std::expected<std::size_t, error> huffman_decode(std::span<const std::byte> in,
       }
     }
     if (len == 0) {
-      // No whole code is left (the input is exhausted: with more than 56 bits a code of at
-      // most 30 always matches). What remains is padding: under 8 bits, all ones (5.2).
+      // No whole code is left (the input is exhausted: in 30 bits or more a code always
+      // matches). What remains is padding: under 8 bits, all ones (5.2).
       if (bits > 7)
         return std::unexpected(error::huffman);
       const std::uint64_t mask = (std::uint64_t{1} << bits) - 1;
@@ -102,7 +137,6 @@ std::expected<std::size_t, error> huffman_decode(std::span<const std::byte> in,
       out[o] = static_cast<char>(s);
     ++o;
     bits -= len;
-    acc &= bits == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1;
   }
   return o;
 }
