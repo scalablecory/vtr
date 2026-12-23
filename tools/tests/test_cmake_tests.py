@@ -172,6 +172,22 @@ class WindowsPreset(unittest.TestCase):
         self.assertEqual(self.names('set(CMAKE_SYSTEM_NAME Windows)\n'), ['win'])
         self.assertEqual(self.names('set(CMAKE_SYSTEM_NAME Generic)\n'), ['other'])
 
+    def test_a_toolchain_that_names_the_hosts_system_cross_compiles(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
+                {'name': 'p', 'toolchainFile': '${sourceDir}/t.cmake'},
+                {'name': 'native'}]}))
+            Path(d, 't.cmake').write_text('set(CMAKE_SYSTEM_NAME Linux)\n')
+            Path(d, 'CMakeLists.txt').write_text(
+                'if(CMAKE_CROSSCOMPILING)\n  add_test(NAME cross COMMAND x)\nelse()\n'
+                '  add_test(NAME native COMMAND x)\nendif()\n'
+                'if(CMAKE_SYSTEM_NAME STREQUAL "Linux")\n  add_test(NAME linux COMMAND x)\n'
+                'endif()\n')
+            self.assertEqual(ct.test_names('p', d), ['cross', 'linux'])
+            self.assertEqual(ct.test_names('native', d), ['native', 'linux'])
+            Path(d, 't.cmake').write_text('set(SOMETHING_ELSE 1)\n')
+            self.assertEqual(ct.test_names('p', d), ['native', 'linux'])
+
     def test_the_tools_paths_need_not_exist_on_this_machine(self):
         self.assertEqual(self.names(
             'if(NOT VTR_WINDOWS_VC_ROOT OR NOT VTR_WINDOWS_SDK_ROOT OR\n'
