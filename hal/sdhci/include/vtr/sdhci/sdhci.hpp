@@ -36,6 +36,8 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <type_traits>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/io/error.hpp>
@@ -118,7 +120,25 @@ inline constexpr std::uint32_t cap_base_clock_shift = 8, cap_base_clock_mask_v3 
 // Host Controller Version (high half of 0xfc), Specification Version Number.
 inline constexpr std::uint32_t version_shift = 16, version_mask = 0xff;
 inline constexpr std::uint32_t spec_v3 = 2; // 3.00
+// Only with an sdio_slot: the card interrupt's flag, which follows the card and which no
+// write clears (2.2.17), and the command and R5 flags of a CMD53 that moves no data. The
+// last two are mirrored in libraries/storage/sdio/include/vtr/sdio/protocol.hpp
+// (cmd::io_rw_extended, flag::failures): change both.
+inline constexpr std::uint32_t int_card = 1u << 8;
+inline constexpr std::uint8_t sdio_transfer = 53;
+inline constexpr std::uint32_t sdio_failures = 1u << 11 | 1u << 9 | 1u << 8;
 } // namespace bits
+
+// The registers of a controller with an SDIO card: host<sdio_slot<B>> is a host<B> that is
+// also an sdio::host_controller (libraries/storage/sdio, decision 0219). It has the card's
+// interrupt, takes blocks of any size, and ends a CMD53 that the card refuses in its R5 at
+// the response. A host<B> has none of it.
+template <regs::bus B>
+struct sdio_slot : B {
+  using sdio_card = void; // what host looks for
+  constexpr sdio_slot() noexcept = default;
+  constexpr sdio_slot(B registers) noexcept : B(registers) {}
+};
 
 enum class init_error : std::uint8_t {
   reset_timeout, // the software reset did not finish
@@ -144,6 +164,8 @@ struct host_stats {
 template <regs::bus B>
 class host {
 public:
+  static constexpr bool takes_sdio = requires { typename B::sdio_card; };
+
   host() noexcept = default;
   host(const host&) = delete;
   host& operator=(const host&) = delete;
@@ -184,8 +206,18 @@ public:
   // line would otherwise stay up), and so is anything pending with no request running.
   bool poll() noexcept;
 
-  // Fails every request with closed and stops the controller's clock.
+  // Fails every request with closed and stops the controller's clock. An armed interrupt
+  // function is called, so that its waiter finds the host shut down.
   void shutdown() noexcept;
+
+  // --- sdio::host_controller, with an sdio_slot ------------------------------------------
+  // Has poll() call `fn` once, when the card holds its interrupt (at once if it does), or
+  // when the host is not running. The flag is off again before the call, so a level the
+  // card still holds does not keep the interrupt line up.
+  void arm_card_interrupt(void (*fn)(void* context) noexcept, void* context) noexcept
+    requires takes_sdio;
+  void disarm_card_interrupt() noexcept
+    requires takes_sdio;
 
 private:
   enum class phase : std::uint8_t { inhibit, command, data, busy };
@@ -208,6 +240,10 @@ private:
   // request (3.10). Bounded.
   void line_reset(bool dat) noexcept;
   bool reset(std::uint32_t which) noexcept;
+
+  // Disarms the card interrupt and calls its function; false: none was armed.
+  bool call_card_waiter() noexcept
+    requires takes_sdio;
 
   void finish(io::result<void> s) noexcept {
     sd::request* r = std::exchange(cur_, nullptr);
@@ -232,6 +268,14 @@ private:
   time::instant inhibit_since_{};
   host_stats stats_{};
   bool ready_ = false, removed_ = false, waiting_ = false;
+
+  // Who waits for the card's interrupt; no fn: nobody, and its flag is off.
+  struct card_waiter {
+    void (*fn)(void*) noexcept = nullptr;
+    void* context = nullptr;
+  };
+  struct no_card_waiter {};
+  [[no_unique_address]] std::conditional_t<takes_sdio, card_waiter, no_card_waiter> card_waiter_{};
 };
 
 } // namespace vtr::sdhci

@@ -95,9 +95,15 @@ bool host<B>::poll() noexcept {
       r->on_complete(*r);
       any = true;
     }
+    if constexpr (takes_sdio)
+      any |= call_card_waiter();
     return any;
   }
   bool any = false;
+  if constexpr (takes_sdio) {
+    if (r_.template read<reg::interrupt_status>().raw() & bits::int_card)
+      any = call_card_waiter();
+  }
   const std::uint32_t ev = r_.template read<reg::interrupt_status>().raw() &
                            (bits::int_card_insert | bits::int_card_remove);
   if (ev) {
@@ -124,7 +130,42 @@ bool host<B>::poll() noexcept {
 }
 
 template <regs::bus B>
+void host<B>::arm_card_interrupt(void (*fn)(void*) noexcept, void* context) noexcept
+  requires takes_sdio
+{
+  card_waiter_ = {fn, context};
+  if (!ready_)
+    return;
+  r_.template write<reg::interrupt_enable>(bits::int_used | bits::int_card);
+  r_.template write<reg::signal_enable>(bits::int_used | bits::int_card);
+}
+
+template <regs::bus B>
+void host<B>::disarm_card_interrupt() noexcept
+  requires takes_sdio
+{
+  if (std::exchange(card_waiter_, {}).fn == nullptr || !ready_)
+    return;
+  r_.template write<reg::signal_enable>(bits::int_used);
+  r_.template write<reg::interrupt_enable>(bits::int_used); // the flag goes with it (2.2.19)
+}
+
+template <regs::bus B>
+bool host<B>::call_card_waiter() noexcept
+  requires takes_sdio
+{
+  const card_waiter waiter = card_waiter_;
+  if (waiter.fn == nullptr)
+    return false;
+  disarm_card_interrupt();
+  waiter.fn(waiter.context);
+  return true;
+}
+
+template <regs::bus B>
 void host<B>::shutdown() noexcept {
+  if constexpr (takes_sdio)
+    (void)call_card_waiter();
   if (!ready_)
     return;
   if (cur_ != nullptr) {
@@ -166,6 +207,10 @@ bool host<B>::step() noexcept {
     return issue(r);
   const std::uint32_t st = r_.template read<reg::interrupt_status>().raw();
   if (st & bits::err_all) {
+    if constexpr (takes_sdio) { // the data failed before poll() saw the answer: keep that
+      if (phase_ == phase::command && (st & bits::int_cmd_complete) && !(st & bits::err_cmd))
+        read_response(r);
+    }
     r_.template write<reg::interrupt_status>(
         st &
         (bits::err_all | bits::int_error | bits::int_cmd_complete | bits::int_transfer_complete));
@@ -185,6 +230,13 @@ bool host<B>::step() noexcept {
       return false;
     r_.template write<reg::interrupt_status>(bits::int_cmd_complete);
     read_response(r);
+    if constexpr (takes_sdio) {
+      if (r.cmd.index == bits::sdio_transfer && (r.response[0] & bits::sdio_failures) != 0) {
+        line_reset(true); // the card sends and takes no data, which the controller waits for
+        finish(std::unexpected(io::error::io_failure));
+        return true;
+      }
+    }
     if (r.data != sd::data_direction::none)
       phase_ = phase::data;
     else if (r.cmd.response == sd::response_type::r1b)
@@ -198,7 +250,10 @@ bool host<B>::step() noexcept {
       auto out = r.buffer.append(r.block_size);
       for (std::uint32_t i = 0; i < r.block_size; i += 4) {
         const std::uint32_t w = r_.template read<reg::data>().raw();
-        std::memcpy(out.data() + i, &w, 4);
+        if constexpr (takes_sdio)
+          std::memcpy(out.data() + i, &w, std::min(r.block_size - i, 4u));
+        else
+          std::memcpy(out.data() + i, &w, 4);
       }
       ++moved_;
       ++stats_.data_blocks;
@@ -209,7 +264,12 @@ bool host<B>::step() noexcept {
       const std::byte* in = r.buffer.bytes().data() + std::size_t{moved_} * r.block_size;
       for (std::uint32_t i = 0; i < r.block_size; i += 4) {
         std::uint32_t w;
-        std::memcpy(&w, in + i, 4);
+        if constexpr (takes_sdio) {
+          w = 0;
+          std::memcpy(&w, in + i, std::min(r.block_size - i, 4u));
+        } else {
+          std::memcpy(&w, in + i, 4);
+        }
         r_.template write<reg::data>(w);
       }
       ++moved_;
@@ -256,7 +316,7 @@ bool host<B>::issue(sd::request& r) noexcept {
   const bool has_data = r.data != sd::data_direction::none;
   const std::uint64_t bytes = sd::data_bytes(r);
   if (has_data && (r.blocks == 0 || r.blocks > 0xffff || r.block_size == 0 || r.block_size > 2048 ||
-                   r.block_size % 4 != 0 ||
+                   (!takes_sdio && r.block_size % 4 != 0) ||
                    (r.data == sd::data_direction::read && r.buffer.tailroom() < bytes) ||
                    (r.data == sd::data_direction::write && r.buffer.size() != bytes))) {
     finish(std::unexpected(io::error::invalid_argument));

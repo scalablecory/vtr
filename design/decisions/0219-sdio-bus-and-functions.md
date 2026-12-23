@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-23
 - Phase: 13f
-- Governs: `libraries/storage/sd/`, `hal/sdhci/`
+- Governs: `libraries/storage/sdio/`, `libraries/storage/sd/`, `hal/sdhci/`
 
 ## Context
 Phase 13f asks for the SDIO bus and function protocol. Its first user is the Wi-Fi chip of
@@ -56,17 +56,26 @@ was lost after the card had acted.
 ## Decision
 - **1. Two layers.** The arguments of CMD5, 52 and 53, the flags of R5, the CCCR, the FBR
   and the walk through a CIS are functions without I/O, tested and fuzzed alone. A bus
-  over a controller and a timer comes on top, and hands out functions 1 to 7.
+  over a controller and a timer comes on top, and hands out functions 1 to 7. Both are a
+  component of their own, `libraries/storage/sdio`, which uses `sd`'s requests and
+  controller concept.
 - **2. The controller side is opt-in.** `sdhci::host` takes a compile-time option, off by
   default; an image with a memory card stays byte for byte as it is (a footprint diff
   shows it). The option adds the card interrupt, any block size from 1 to 512, and item 5.
+  It is a marker around the register bus (`sdio_slot`), not a second template parameter,
+  which would change the symbol names of every memory card's host.
 - **3. Starting the bus:** reset the I/O side by CMD52 (CMD0 does not: S3), CMD0, CMD5
   with 0, then CMD5 with the voltage until the card is ready, for at most 1 s (S1), CMD3,
   CMD7. Then the CCCR, the bus width together with the card's pull-up on DAT3 off (needed
   before any CMD53: S5), and each function's CIS.
   - A combo card's memory is left alone. Default speed only, at most 25 MHz.
   - A card is refused as `unsupported` with no I/O function, no 3.3 V, or a mandatory
-    tuple missing.
+    tuple missing: CISTPL_MANFID in the card's chain, CISTPL_FUNCID and CISTPL_FUNCE in a
+    function's (table 16-2). A function whose chain is empty is not there (6.12), and the
+    start goes on. A card that names no clock gets that of its speed class.
+  - Item 6's question needs a selected card. Before CMD7 the whole start is tried again
+    instead, at most 3 times in all; a card that was left between CMD3 and CMD7 takes
+    neither CMD52 nor CMD5, so it is selected first.
 - **4. A transfer** is a function, an address, a fixed or counting mode and a lease.
   - The bus splits it: whole blocks, up to 511 in a command, where the card can (SMB); the
     rest in byte mode, up to 512 or the function's own largest size (S7). It moves exactly

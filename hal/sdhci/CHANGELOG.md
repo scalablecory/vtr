@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `sdio_slot` (decision 0219): the card interrupt, blocks of any size and a CMD53 that
+  ends at a refusing R5, for `sdio::bus`. A host without it is unchanged.
 - The bodies of `host` move to `detail/sdhci_impl.hpp` (a pure move: `sdhci.hpp` keeps
   the declarations and their contracts).
 - 13j E8 Block devices: the tests and the example take `sd::card`'s thrown failures

@@ -38,7 +38,7 @@ namespace m1_sim {
 using model_bus = dwc2::testing::sim_dwc2::space::bus_type;
 using host_t = dwc2::host<model_bus, dwc2::testing::host_dma>;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-using sd_host_t = sdhci::host<sdhci::testing::sim_sdhci::space::bus_type>;
+using sd_host_t = sdhci::host<sdhci::testing::sim_sdhci<>::space::bus_type>;
 using sd_reader_t = web_app::rpi::sd_reader<sd_host_t>;
 // The SD card's group, as the image's platform_counters adds it (rpi.cpp).
 struct sd_counters {
@@ -227,7 +227,7 @@ struct app_host {
     return o;
   }
   sd::testing::sim_card sc{card_options()};
-  sdhci::testing::sim_sdhci sdev{sc};
+  sdhci::testing::sim_sdhci<> sdev{sc};
   sd_host_t sdhc;
   sd_reader_t sd{sdhc, own_ex};
 #endif

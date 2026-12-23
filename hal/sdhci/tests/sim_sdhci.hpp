@@ -23,6 +23,13 @@
 // command (R2: 136 bits, no index check; R3: no CRC or index check; R1b: busy); a block
 // size other than 512 for a memory card.
 //
+// With an SDIO card in the slot (sim_sdhci<sdio::testing::sim_io_card>): blocks of 1
+// to 512 bytes, whose last word is read with a value of its own in its spare bytes; a CMD53
+// that the card refuses in R5 leaves the DAT line active, with no data and no timeout; and
+// the card interrupt (2.2.17, bit 8), which is the card's level and not a latch: a write
+// does not clear it, its status enable drops it, and with four data lines it is there only
+// while the SD clock runs and no data moves.
+//
 // Written from the SD Host Controller specification; it encodes the same reading of the
 // specification as the driver, so QEMU's sdhci (raspi3b, sdhci-pci: kernel_sd_raspi3b_qemu)
 // is the independent check, and in phase 15 a Pi.
@@ -30,6 +37,8 @@
 
 #include <array>
 #include <cstring>
+#include <span>
+#include <type_traits>
 #include <vector>
 #include <vtr/regs/sim.hpp>
 #include <vtr/sd/testing/sim_card.hpp>
@@ -45,12 +54,17 @@ struct sim_options {
   bool inhibit_sticks = false; // Command Inhibit (CMD) never clears
 };
 
+// See the header comment.
+template <class Card = sd::testing::sim_card>
 class sim_sdhci {
+  using self = sim_sdhci;
+
 public:
   using space = regs::sim_space<20>;
   using options = sim_options;
+  static constexpr bool memory_card = std::is_same_v<Card, sd::testing::sim_card>;
 
-  explicit sim_sdhci(sd::testing::sim_card& c, options o = {}) : card_(&c), o_(o) { declare(); }
+  explicit sim_sdhci(Card& card, options o = {}) : card_(&card), o_(o) { declare(); }
   sim_sdhci(const sim_sdhci&) = delete;
   sim_sdhci& operator=(const sim_sdhci&) = delete;
 
@@ -100,8 +114,8 @@ public:
       if (buf_ready_ || done_blocks_ == want_blocks_)
         return false;
       bool crc = false;
-      std::array<std::byte, 512> b{};
-      if (!inserted || !card_->read_block(b, crc)) {
+      buf_.fill(std::byte{0xe7}); // what the spare bytes of the last word hold
+      if (!inserted || !card_->read_block(std::span(buf_).first(size_), crc)) {
         end_data(bits::err_data_timeout);
         return true;
       }
@@ -109,7 +123,6 @@ public:
         end_data(bits::err_data_crc);
         return true;
       }
-      std::memcpy(buf_.data(), b.data(), 512);
       at_ = 0;
       buf_ready_ = true;
       latch(bits::int_buffer_read);
@@ -120,7 +133,7 @@ public:
       return false;
     buf_full_ = false;
     bool crc = false;
-    if (!inserted || !card_->write_block(std::span<const std::byte>(buf_.data(), 512), crc)) {
+    if (!inserted || !card_->write_block(std::span<const std::byte>(buf_).first(size_), crc)) {
       end_data(bits::err_data_timeout);
       return true;
     }
@@ -145,7 +158,20 @@ private:
     std::uint32_t v = static_cast<std::uint32_t>(s.peek(reg::interrupt_status::offset));
     if (v & bits::err_all)
       v |= bits::int_error;
+    if (card_interrupt())
+      v |= bits::int_card;
     return v;
+  }
+  // The card interrupt's flag: the card's level where the controller looks at it.
+  bool card_interrupt() const noexcept {
+    if constexpr (memory_card) {
+      return false;
+    } else {
+      const auto cc = static_cast<std::uint32_t>(s.peek(reg::clock_control::offset));
+      const bool looks = !four_bit() || ((cc & bits::cc_sd_enable) != 0 && !dat_active_);
+      return (s.peek(reg::interrupt_enable::offset) & bits::int_card) != 0 && inserted && looks &&
+             card_->interrupt();
+    }
   }
   void latch(std::uint32_t b) noexcept {
     s.raise(reg::interrupt_status::offset, b & s.peek(reg::interrupt_enable::offset));
@@ -172,10 +198,10 @@ private:
   }
 
   static std::uint64_t on_status(void* ctx, space::slot&) noexcept {
-    return static_cast<sim_sdhci*>(ctx)->status();
+    return static_cast<self*>(ctx)->status();
   }
   static std::uint64_t on_present(void* ctx, space::slot&) noexcept {
-    auto& m = *static_cast<sim_sdhci*>(ctx);
+    auto& m = *static_cast<self*>(ctx);
     std::uint32_t v = 0;
     if (m.pending_cmd_ || m.o_.inhibit_sticks)
       v |= bits::ps_cmd_inhibit;
@@ -188,12 +214,12 @@ private:
     return v;
   }
   static void on_block(void* ctx, space::slot&, std::uint64_t) noexcept {
-    auto& m = *static_cast<sim_sdhci*>(ctx);
+    auto& m = *static_cast<self*>(ctx);
     if (m.dat_active_)
       m.violations.push_back("Block Size or Count written during a transfer");
   }
   static void on_clock(void* ctx, space::slot& sl, std::uint64_t w) noexcept {
-    auto& m = *static_cast<sim_sdhci*>(ctx);
+    auto& m = *static_cast<self*>(ctx);
     if (w & (bits::reset_all | bits::reset_cmd | bits::reset_dat)) {
       ++m.resets;
       if (w & bits::reset_all)
@@ -223,7 +249,7 @@ private:
   }
 
   static void on_command(void* ctx, space::slot& sl, std::uint64_t w) noexcept {
-    auto& m = *static_cast<sim_sdhci*>(ctx);
+    auto& m = *static_cast<self*>(ctx);
     const auto c = static_cast<std::uint32_t>(w);
     const bool data = (c & bits::cmd_data_present) != 0;
     const auto rt = c & (3u << 16);
@@ -243,6 +269,27 @@ private:
     ++m.commands;
   }
 
+  // What the command's response is (4.9; SDIO 4.2 and 5) and so how it must be programmed.
+  sd::response_type fitting(std::uint8_t index) const {
+    if (index == sd::cmd::go_idle_state)
+      return sd::response_type::none;
+    if constexpr (memory_card) {
+      const bool app = card_->app_pending();
+      if (index == sd::cmd::all_send_cid || index == sd::cmd::send_csd)
+        return sd::response_type::r2;
+      if (app && index == sd::cmd::sd_send_op_cond)
+        return sd::response_type::r3;
+      if (!app && (index == sd::cmd::select_card || index == sd::cmd::stop_transmission))
+        return sd::response_type::r1b;
+    } else {
+      if (index == 5) // R4, which has no CRC and no index either
+        return sd::response_type::r3;
+      if (index == sd::cmd::select_card)
+        return sd::response_type::r1b;
+    }
+    return sd::response_type::r1;
+  }
+
   void run_command() {
     const std::uint32_t c = cmd_;
     const auto index = static_cast<std::uint8_t>((c >> bits::cmd_index_shift) & 0x3f);
@@ -250,17 +297,7 @@ private:
     const bool crc_check = (c & bits::cmd_crc_check) != 0;
     const bool index_check = (c & bits::cmd_index_check) != 0;
     const bool data = (c & bits::cmd_data_present) != 0;
-    const bool app = card_->app_pending();
-    // What the command's response is (4.9) and so how it must be programmed.
-    sd::response_type want = sd::response_type::r1;
-    if (index == sd::cmd::go_idle_state)
-      want = sd::response_type::none;
-    else if (index == sd::cmd::all_send_cid || index == sd::cmd::send_csd)
-      want = sd::response_type::r2;
-    else if (app && index == sd::cmd::sd_send_op_cond)
-      want = sd::response_type::r3;
-    else if (!app && (index == sd::cmd::select_card || index == sd::cmd::stop_transmission))
-      want = sd::response_type::r1b;
+    const sd::response_type want = fitting(index);
     const std::uint32_t want_rt = want == sd::response_type::none  ? bits::cmd_resp_none
                                   : want == sd::response_type::r2  ? bits::cmd_resp_136
                                   : want == sd::response_type::r1b ? bits::cmd_resp_48_busy
@@ -272,8 +309,13 @@ private:
     if (want == sd::response_type::r2 && index_check)
       violations.push_back("R2 with an index check (it has no index)");
     const auto blk = static_cast<std::uint32_t>(s.peek(reg::block::offset));
-    if (data && (blk & 0xfff) != 512)
+    size_ = memory_card ? 512 : blk & 0xfff;
+    if (data && memory_card && (blk & 0xfff) != 512)
       violations.push_back("a block size other than 512 for a memory card");
+    if (data && (size_ == 0 || size_ > 512)) {
+      violations.push_back("a block size of 0, or over 512");
+      size_ = 512;
+    }
     if (!inserted) {
       latch(bits::err_cmd_timeout);
       return;
@@ -306,8 +348,16 @@ private:
     }
     if (!data)
       return;
-    if (rep.words[0] & sd::status::errors) // the card refused it: no data follows
+    // The card refused it: no data follows. Without an SDIO card's data the controller still
+    // waits for some (its data timeout is far longer than a test's), the DAT line held.
+    const std::uint32_t refusals = memory_card ? sd::status::errors : bits::sdio_failures;
+    if (rep.words[0] & refusals) {
+      dat_active_ = !memory_card;
+      reading_ = true;
+      buf_ready_ = false;
+      done_blocks_ = want_blocks_ = 0;
       return;
+    }
     reading_ = (c & bits::tm_read) != 0;
     want_blocks_ = (c & bits::tm_block_count_enable) ? (blk >> 16) : 1;
     if (!(c & bits::tm_multi_block))
@@ -322,7 +372,7 @@ private:
   }
 
   static std::uint64_t on_data_read(void* ctx, space::slot&) noexcept {
-    auto& m = *static_cast<sim_sdhci*>(ctx);
+    auto& m = *static_cast<self*>(ctx);
     if (!m.dat_active_ || !m.reading_ || !m.buf_ready_) {
       m.violations.push_back("the buffer read when Buffer Read Enable is clear");
       return 0;
@@ -330,7 +380,7 @@ private:
     std::uint32_t v;
     std::memcpy(&v, m.buf_.data() + m.at_, 4);
     m.at_ += 4;
-    if (m.at_ == 512) {
+    if (m.at_ >= m.size_) {
       m.buf_ready_ = false;
       ++m.blocks;
       if (++m.done_blocks_ == m.want_blocks_ || m.ends_early()) {
@@ -341,7 +391,7 @@ private:
     return v;
   }
   static void on_data_write(void* ctx, space::slot&, std::uint64_t w) noexcept {
-    auto& m = *static_cast<sim_sdhci*>(ctx);
+    auto& m = *static_cast<self*>(ctx);
     if (!m.dat_active_ || m.reading_ || !m.buf_ready_) {
       m.violations.push_back("the buffer written when Buffer Write Enable is clear");
       return;
@@ -349,7 +399,7 @@ private:
     const auto v = static_cast<std::uint32_t>(w);
     std::memcpy(m.buf_.data() + m.at_, &v, 4);
     m.at_ += 4;
-    if (m.at_ == 512) {
+    if (m.at_ >= m.size_) {
       m.buf_ready_ = false;
       m.buf_full_ = true;
     }
@@ -367,8 +417,9 @@ private:
     latch(err);
   }
 
-  sd::testing::sim_card* card_;
+  Card* card_;
   options o_;
+  std::uint32_t size_ = 512; // the running transfer's block size
   std::uint32_t cmd_ = 0;
   bool pending_cmd_ = false, busy_end_ = false, dat_active_ = false, reading_ = false;
   bool buf_ready_ = false, buf_full_ = false;

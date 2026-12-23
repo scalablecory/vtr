@@ -5,9 +5,10 @@ Status: experimental (0.1.0). Decision 0080.
 A driver for an SD Host Controller (SD Host Controller Simplified Specification 4.20) as
 an `sd::host_controller` (`libraries/storage/sd`): the Arasan controller of the
 BCM2835/6/7 (the "EMMC" block of the Raspberry Pi 1 to 3, Zero and Zero 2 W), QEMU's
-`raspi3b`, and QEMU's `sdhci-pci`. `sd::card` runs over it as a block device. It uses
-programmed I/O through the buffer data port; it is not an SDMA or ADMA driver and does
-not do SDIO or UHS signalling.
+`raspi3b`, and QEMU's `sdhci-pci`. `sd::card` runs over it as a block device, and with its
+SDIO option `sdio::bus` (`libraries/storage/sdio`, decision 0219). It uses programmed I/O
+through the buffer data port; it is not an SDMA or ADMA driver and does not do UHS
+signalling.
 
 - Software reset, 3.3 V bus power, the version 3 10-bit and version 2 power-of-two clock
   dividers, 1- and 4-bit bus; every wait bounded.
@@ -18,24 +19,28 @@ not do SDIO or UHS signalling.
   of the CMD and DAT lines; cancellation the same way.
 - Only 32-bit register accesses (the BCM2835 drops narrower writes); card detect, or a
   slot without it.
+- For an SDIO card, `host<sdio_slot<Bus>>`: the card's interrupt, blocks of any size, and
+  a CMD53 the card refuses ended at its response. A `host<Bus>` has none of it, in code or
+  in fields.
 
-API: `vtr/sdhci/sdhci.hpp` (`host`, `options`, `host_stats`, `init_error`); the contracts
-are in its comments. The composition binds the controller's interrupt and calls `poll()`
-when it fires (all status enables and signal enables are on, so a level line asserts
-while anything is pending).
+API: `vtr/sdhci/sdhci.hpp` (`host`, `sdio_slot`, `options`, `host_stats`, `init_error`);
+the contracts are in its comments. The composition binds the controller's interrupt and
+calls `poll()` when it fires (all status enables and signal enables are on, so a level
+line asserts while anything is pending).
 
 Untrusted input: the controller's interrupt status while a request runs, fuzzed by `sdhci_status_fuzz`
 Footprint gate: `sdhci_footprint`
 
 ## Files
 
-- `include/vtr/sdhci/sdhci.hpp`: register words and bits, `host`, `options`,
+- `include/vtr/sdhci/sdhci.hpp`: register words and bits, `host`, `sdio_slot`, `options`,
   `host_stats`, `init_error`.
 - `include/vtr/sdhci/detail/sdhci_impl.hpp`: the bodies of `host`'s operations (init,
   the clock and bus width, poll and its request steps, the line resets).
 - `tests/sim_sdhci.hpp`: the register model over `regs::sim_space` with an
-  `sd::testing::sim_card` in its slot; it checks the controller's rules (no command while
-  inhibited, no data port access without buffer ready, 32-bit accesses, resets).
+  `sd::testing::sim_card` or an `sdio::testing::sim_io_card` in its slot; it checks the
+  controller's rules (no command while inhibited, no data port access without buffer
+  ready, 32-bit accesses, resets).
 
 ## Ownership, cancellation, allocation
 
@@ -44,6 +49,10 @@ reads append to it a block at a time, writes take blocks from its active region.
 canceled request is completed at once with `canceled` after the CMD and DAT lines are
 reset (the controller holds no reference to memory: programmed I/O). `submit` only
 queues; completions run from `poll()` or `shutdown()`, never inline. Nothing allocates.
+
+With an `sdio_slot`, an armed interrupt function is called once, from `poll()`, or from
+`shutdown()` and `init()`, which end a wait; its context must stay valid until the call or
+until it is disarmed.
 
 ### Errors
 
@@ -75,13 +84,17 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
 - With `card_detect_broken` (the BCM2835), a removed card is found only as a command
   timeout (`timed_out`), not as `not_connected`.
 - The register model encodes the same reading of the specification as the driver; QEMU
-  (`rpi_3b_sd_qemu`) is the independent check, a Pi in phase 15.
+  (`rpi_3b_sd_qemu`) is the independent check, a Pi in phase 15. For the SDIO option there
+  is none yet: QEMU has no SDIO card and never raises the card interrupt.
+- That the BCM2835's block drops the card interrupt with its status enable, and ignores
+  the spare bytes of a block's last word, is assumed from the standard; its manual does
+  not say so.
 
 ## Not supported
 
 SDMA and ADMA2, high-speed and UHS modes (1.8 V signalling, tuning, the preset values),
-SDIO interrupts, auto CMD12 and CMD23, the version 4 register set (64-bit addressing,
-host version 4 enable), eMMC boot partitions, more than one slot.
+SDIO read wait and interrupts between blocks, auto CMD12 and CMD23, the version 4 register
+set (64-bit addressing, host version 4 enable), eMMC boot partitions, more than one slot.
 
 ## Verification
 
@@ -90,6 +103,9 @@ host version 4 enable), eMMC boot partitions, more than one slot.
   broken: initialization, both clock dividers, the block contract for SDHC and SDSC
   cards, multi-block transfers, every error mapping, cancellation, the bounded inhibit
   wait, the interrupt line, shutdown and the requests after it.
+- `sdhci_sdio_test` (the same presets): the SDIO bus over the driver with its SDIO option
+  and the same model: a card started, frames of any size, the interrupt, a refused CMD53,
+  lost and damaged commands, shutdown.
 - `sdhci_status_fuzz`: hostile status bits while requests run.
 - QEMU raspi3b: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu`.
 

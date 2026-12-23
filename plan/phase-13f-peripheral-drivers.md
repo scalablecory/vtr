@@ -297,8 +297,18 @@ QEMU models the blocks of the first six items; the last has register models.
         it comes, given back after its Disable Slot (`xhci_pages_test.cpp`). QEMU's
         controller asks for no scratchpads and has fewer than 32 ports: scratchpads and
         the ports past 32 have the model only.
-- [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
-      SDIO simplified specification.
+- [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
+      simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
+      option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.
+      After a command without an answer the bus asks the card what became of it, and
+      repeats only what is safe for certain (`sdio_fault_test.cpp`).
+  - [ ] No independent check: QEMU has no SDIO card and its controller never raises the
+        card interrupt. The models and the drivers share one reading of the specification.
+  - [ ] High speed (50 MHz), the 1.8 V modes and DMA for SDIO blocks.
+  - [ ] No image selects the bus yet: 13k item 19 (Wi-Fi) is its first user, and measures
+        its size in an image.
+  - [ ] On hardware (phase 15): 0219's "To verify on hardware", the Arasan's card
+        interrupt and the chip's own answers among it.
 - [x] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below
       starts here. `libraries/storage/spi-nor` over any `spi::device`, `hal/sifive` for
       the controller of QEMU's `sifive_u`, and `rv_spi_nor_sifive_u_qemu`, which checks

@@ -20,6 +20,13 @@ refuse or any controller or card rule broken.
   `end_transfer_after`); the DAT line reset after a canceled read (the model's
   `dat_busy()`).
 
+## sdhci_sdio_test
+
+`tests/sdhci_sdio_test.cpp`: `sdio::bus` over the driver with its SDIO option, over the
+same register model with the simulated SDIO card in its slot. The model gives the spare
+bytes of a block's last word a value no card sent, does not let a write clear the card
+interrupt, and has the interrupt in 4-bit mode only with the clock on and no data moving.
+
 ## sdhci_status_fuzz
 
 Raises hostile status bits while requests run.

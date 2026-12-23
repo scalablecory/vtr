@@ -17,10 +17,10 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using sdhci::testing::sim_sdhci;
 
 namespace {
 
+using sim_sdhci = sdhci::testing::sim_sdhci<>;
 using model_bus = sim_sdhci::space::bus_type;
 using driver = sdhci::host<model_bus>;
 using card_t = sd::card<driver, exec::executor>;

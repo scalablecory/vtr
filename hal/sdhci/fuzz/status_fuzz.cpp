@@ -12,7 +12,7 @@
 using namespace vtr;
 
 namespace {
-using drv_t = sdhci::host<sdhci::testing::sim_sdhci::space::bus_type>;
+using drv_t = sdhci::host<sdhci::testing::sim_sdhci<>::space::bus_type>;
 struct waiter : sd::request {
   bool done = false;
 };

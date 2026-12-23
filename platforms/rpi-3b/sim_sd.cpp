@@ -40,7 +40,7 @@ void print(const char* fmt, ...) noexcept {
 // The controllers, each with its model and the image's way to start it. Both clocks are the
 // tree's.
 struct arasan {
-  using model = sdhci::testing::sim_sdhci;
+  using model = sdhci::testing::sim_sdhci<>;
   using host = sdhci::host<model::space::bus_type>;
   static void start(host& hc, model& dev, time::clock_ref clock, bool card_in) {
     dev.inserted = card_in;
