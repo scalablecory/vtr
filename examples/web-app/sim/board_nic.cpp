@@ -54,11 +54,11 @@ app_host::app_host(network& n, std::uint64_t seed)
   secure.emplace(*net::legacy::tcp_listen(*st, 443));
 #endif
   e.h = this;
-  a.emplace(e);
-  route_arenas(a->arena_pages, heap);
+  service.emplace(e);
+  route_arenas(service->arena_pages, heap);
   // As the images do: the address reaches the responder from the DHCP host, not a poll.
-  adapter->on_change([](void* p) noexcept { static_cast<app_host*>(p)->a->address_changed(); },
-                     this);
+  adapter->on_change(
+      [](void* p) noexcept { static_cast<app_host*>(p)->service->address_changed(); }, this);
 }
 
 bool app_host::step() {
@@ -69,7 +69,7 @@ bool app_host::step() {
   if (auto up = nic.link_changed()) {
     ++link_events;
     dhcp->link_changed(*up);
-    a->responder.link_changed(*up);
+    service->responder.link_changed(*up);
     progress = true;
   }
   return progress;
@@ -147,6 +147,6 @@ task<void> bridge_in(app_host& h, io::cancel_token stop) {
 task<void> run_app(app_host& h, io::cancel_token stop) {
   h.ex->spawn(net::receive_loop(*h.st, h.nic, h.rx_pool, stop));
   h.ex->spawn(bridge_in(h, stop));
-  co_await h.a->run(stop);
+  co_await h.service->run(stop);
 }
 } // namespace m1_sim

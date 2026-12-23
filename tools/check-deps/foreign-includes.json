@@ -15,7 +15,6 @@
     "examples/web-app/cmake/twins.cmake -> hal/sdhci/tests",
     "examples/web-app/cmake/twins.cmake -> hal/virtio/tests",
     "hal/cadence/CMakeLists.txt -> libraries/net/phy/tests",
-    "hal/rp2350/tests/uart_test.cpp -> hal/arm/tests/pl011_model.hpp",
     "libraries/net/quic/CMakeLists.txt -> libraries/security/tls/examples",
     "libraries/net/quic/tests/tls_test.cpp -> libraries/security/tls/tests/harness.hpp",
     "libraries/security/tls-stream/CMakeLists.txt -> libraries/security/tls/examples",

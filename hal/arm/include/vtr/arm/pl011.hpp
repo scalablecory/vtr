@@ -34,6 +34,9 @@ struct imsc : regs::reg<0x038, std::uint32_t, regs::access::rw> {};
 struct ris : regs::reg<0x03c, std::uint32_t, regs::access::ro> {};
 struct mis : regs::reg<0x040, std::uint32_t, regs::access::ro> {};
 struct icr : regs::reg<0x044, std::uint32_t, regs::access::wo> {};
+struct dmacr : regs::reg<0x048, std::uint32_t, regs::access::rw> {};
+// DMACR: the receive and the transmit FIFO's requests to a DMA engine.
+inline constexpr std::uint32_t dma_rx = 1u << 0, dma_tx = 1u << 1;
 // Interrupt bits (IMSC, RIS, MIS, ICR): receive, transmit, receive timeout, and the line
 // errors.
 inline constexpr std::uint32_t int_rx = 1u << 4, int_tx = 1u << 5, int_rt = 1u << 6,

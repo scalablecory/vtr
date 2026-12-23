@@ -2,6 +2,14 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `pl011::port` takes the device that moves its bytes as its last template argument
+  (`uart<B>` by default, as before), built in place with `std::in_place`; the PL011's
+  DMACR is in `pl011.hpp`. `hal/bcm2835`'s `pl011_dma.hpp` is such a device (decision
+  0215).
+- The PL011's register model is `vtr/arm/testing/pl011_model.hpp` (from `tests/`).
+
 ## 0.1.0
 
 - `uart::put_some`: the bytes the transmit FIFO has room for now, without waiting (the

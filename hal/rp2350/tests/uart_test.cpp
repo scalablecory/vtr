@@ -1,11 +1,11 @@
 // The UARTs: hal/arm's PL011 port on the RP2350's clk_peri against hal/arm's PL011 model
 // (12.1: a PL011 r1p5), the pins, and the receiver's UART switch against the GPIO model.
-#include "../../arm/tests/pl011_model.hpp"
 #include "gpio_bus.hpp"
 #include "models.hpp"
 #include <cstdint>
 #include <string_view>
 #include <vector>
+#include <vtr/arm/testing/pl011_model.hpp>
 #include <vtr/rp2350/rp2350.hpp>
 #include <vtr/rp2350/uart.hpp>
 #include <vtr/testing/testing.hpp>

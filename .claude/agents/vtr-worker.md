@@ -168,11 +168,12 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   Use `build-target:TARGET` for a consumed binary and `build-nothing` when the
   script needs no compiled artifact.
 - Build a changed header template on linux-gcc and linux-clang both at its first build:
-  their warnings differ. A new or changed library (every library reaches the 32-bit link
-  probe) is also built on a 32-bit preset (`qemu-cortex-m`, `qemu-riscv32`, through
-  `vtr_freestanding_probe`) at its first build. A test that takes memory from
-  `alloc::pages` also runs on linux-asan at its first build (there the pages are
-  `::operator new`, with no chunk alignment). Include indirect paged-pool benchmark
+  their warnings differ. A new or changed library is also built on a 32-bit preset
+  (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first build;
+  a header-only template is built there only if a file in `tests/freestanding/`
+  instantiates it: check, and add the instantiation when none does. A test that takes
+  memory from `alloc::pages` also runs on linux-asan at its first build (there the pages
+  are `::operator new`, with no chunk alignment). Include indirect paged-pool benchmark
   fixtures and their accounting getters in this check before artifact freeze. Unsupported
   backend gauges are reported as unavailable, never zero. A panic test returns right after
   the call that must panic. Before the first gate, run every test
@@ -281,7 +282,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   contradictory artifact, tool-version or validation claims as current facts.
 - Tick what landed, and record each gap as an unticked sub-item, as
   `.claude/rules/plan.md` says ("When work lands"). Findings you leave open are unticked
-  sub-items too, under the brief's anchor line when it gives one. In an item with several
+  sub-items too, under the brief's anchor line when it gives one (an anchor is an item's
+  first line, quoted: `tools/plan.py find` locates it). In an item with several
   parts, tick each part and list its gaps as it lands. After ticking review ids, or an
   item that cites one, run `tools/indexes.py write reviews` before the first gate or
   metadata handoff, including documents-only dispositions. Finish with
@@ -316,13 +318,16 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Run a new fuzz target for real at its first commit, not at the close-out:
   `tools/fuzz/campaign.py --seconds 120 --jobs 1 TARGET`. Its first run in a worktree
   builds the whole linux-fuzz tree (about 30 minutes), and its merge drops hand-written
-  seeds: check that they are still in the corpus. Run `ci.sh deps` alone: a concurrent run
-  overwrites `build/ci-logs/deps.log`, and a failure's only record with it. A script that
-  runs gates exits with their status. A new component's item list includes its linux-asan
-  test. After an edit to a component's `CMakeLists.txt`, or a commit that removes a name,
-  build the component's whole set once (`check.py test --component-set NAME`, or
-  `check.py build -k`, examples included) before the commit. A closing mutation run is the
-  whole spec, unless the last run's seconds per entry show it does not fit the tier.
+  seeds: check that they are still in the corpus. Review specs
+  (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
+  are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a
+  concurrent run overwrites `build/ci-logs/deps.log`, and a failure's only record with it.
+  A script that runs gates exits with their status. A new component's item list includes
+  its linux-asan test. After an edit to a component's `CMakeLists.txt`, or a commit that
+  removes a name, build the component's whole set once
+  (`check.py test --component-set NAME`, or `check.py build -k`, examples included) before
+  the commit. A closing mutation run is the whole spec, unless the last run's seconds per
+  entry show it does not fit the tier.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
   a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
   public header runs that library's gate before its item is ticked. In a sweep, gate only

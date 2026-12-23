@@ -48,6 +48,7 @@ architectures use the system QEMU on `PATH`.
 | `--device D`, `--blockdev B` | an extra QEMU `-device` or `-blockdev` (repeatable) |
 | `--sd-pattern MIB` | a kernel image's SD card of MIB MiB (a power of two), a pattern per block |
 | `--input TEXT`, `--input-after RE` | text typed into the console (backslash escapes), once the output matches RE |
+| `--pause-after RE`, `--pause-seconds S` | stop reading the console for S seconds (3) after each line that matches: its pipe fills, and the serial port takes nothing more |
 | `--monitor` | the QEMU monitor multiplexed on the console (`\x01c` switches) |
 | `--screendump-after RE`, `--pixel X,Y,RRGGBB` | save the display once RE matches, then check pixels |
 | `--screen-text` | with `--screendump-after`: the whole screendump must equal `screen_text.py`'s rendering of the serial log's `screen:` lines (a text_grid screen) |

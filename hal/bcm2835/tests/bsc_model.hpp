@@ -14,6 +14,10 @@
 //   byte only when the receive FIFO has room.
 // - C written with I2CEN clear stops a transfer at once (no STOP: the bus is left as it
 //   is); CLEAR empties the FIFOs.
+// - TXW needs a write under way, fewer than 4 bytes in the FIFO and bytes of the transfer
+//   not written to it yet (the manual: 0 with "sufficient data to send", and cleared by
+//   writing enough "to complete the transfer"). The interrupt line (irq()) is the level of
+//   DONE, TXW and RXR under INTD, INTT and INTR.
 // The model counts what the hardware would not accept (violations): a FIFO written full
 // or read empty, ST without I2CEN, an odd or zero CDIV, FEDL or REDL above CDIV / 2.
 // Faults for the tests: stall (no progress at all), fail_next (the next transfer
@@ -135,10 +139,20 @@ private:
     v |= !rx.empty() ? r::s_rxd : 0u;
     v |= rx.full() ? r::s_rxf : 0u;
     v |= rx.count >= 12 ? r::s_rxr : 0u;
-    v |= (st & r::s_ta) != 0 && !read && tx.count < 4 ? r::s_txw : 0u;
+    v |= (st & r::s_ta) != 0 && !read && tx.count < 4 && counter > tx.count ? r::s_txw : 0u;
     return v;
   }
 
+public:
+  [[nodiscard]] bool irq() const noexcept {
+    namespace r = bsc_regs;
+    const std::uint32_t v = status();
+    return ((c & r::c_intd) != 0 && (v & r::s_done) != 0) ||
+           ((c & r::c_intt) != 0 && (v & r::s_txw) != 0) ||
+           ((c & r::c_intr) != 0 && (v & r::s_rxr) != 0);
+  }
+
+private:
   static std::uint64_t on_read(void* p, space::slot& sl) noexcept {
     auto& m = self(p);
     namespace r = bsc_regs;

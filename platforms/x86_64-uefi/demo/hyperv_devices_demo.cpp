@@ -226,7 +226,12 @@ task<void> storage(guest& g) {
           continue;
         if (!later)
           later.emplace(*g.controller, hyperv::scsi_address{.lun = found[i]});
-        co_await examine(*later, true);
+        if (later->address().lun == found[i]) {
+          co_await examine(*later, true);
+        } else { // a second one, or a DVD drive: looked at once
+          hyperv::storvsc_disk other(*g.controller, {.lun = found[i]});
+          co_await examine(other, false);
+        }
       }
     }
     boot_answers = co_await answers(g, boot, boot_answers);

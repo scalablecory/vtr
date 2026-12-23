@@ -10,7 +10,7 @@ TEST_CASE("m1-sim rpi: USB bring-up finds the CDC-ECM function as the image does
   sim_world w(c);
   w.app->own_ex.spawn(w.app->bring_up());
   w.run_for(seconds(10));
-  REQUIRE(w.app->usb_up);
+  REQUIRE(w.app->brought_up);
   CHECK(w.app->c.nic.mac() == app_host::function_mac());
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
   // The LAN9514's function on the hub's port 1 (address 2), its receiver and transmitter on.
@@ -74,7 +74,7 @@ TEST_CASE("m1-sim rpi: a USB loss is recovered: the link goes and comes back, cl
   const auto& sup = w.app->c.sup.stats();
   const unsigned events = w.app->link_changes();
   const auto reboots = w.app->dhcp->stats().reboots;
-  const auto reprobes = w.app->a->responder.stats().reprobes;
+  const auto reprobes = w.app->service->responder.stats().reprobes;
   w.app->unplug_function();
   w.run_for(seconds(5)); // away for longer than an attempt waits for it
   CHECK(!w.app->c.nic.ready());
@@ -89,7 +89,7 @@ TEST_CASE("m1-sim rpi: a USB loss is recovered: the link goes and comes back, cl
   CHECK(w.app->c.nic.mac() == app_host::function_mac()); // the stack's address still
   // The link's return reached DHCP (the lease confirmed) and mDNS (probed again).
   CHECK_EQ(w.app->dhcp->stats().reboots, reboots + 1);
-  CHECK(w.app->a->responder.stats().reprobes > reprobes);
+  CHECK(w.app->service->responder.stats().reprobes > reprobes);
   // Clients are served again.
   std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
   w.run_for(minutes(3));
@@ -110,7 +110,7 @@ TEST_CASE("m1-sim rpi: an empty SD slot is reported and the image comes up all t
   sd_card_inserted = true;
   w.app->own_ex.spawn(w.app->bring_up());
   w.run_for(seconds(10));
-  REQUIRE(w.app->usb_up);
+  REQUIRE(w.app->brought_up);
   CHECK(!w.app->sd.present());
   CHECK(serial.find("sd: no card") != std::string::npos);
   std::string stats = "\n";
@@ -118,7 +118,7 @@ TEST_CASE("m1-sim rpi: an empty SD slot is reported and the image comes up all t
       [](void* s, std::string_view v) noexcept { static_cast<std::string*>(s)->append(v); },
       &stats};
   w.app->build_stack(*w.n);
-  w.app->a->counters(sink);
+  w.app->service->counters(sink);
   CHECK(stats.find("\nsd.present 0 gauge\n") != std::string::npos);
   CHECK(stats.find("\nsd.blocks_read 0\n") != std::string::npos);
   CHECK(w.app->device_clean());

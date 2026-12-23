@@ -436,6 +436,36 @@ TEST_CASE("a rescind fails the device; frames being sent come back only after th
   }
 }
 
+TEST_CASE("the device says whether it runs, and what ended it until it is stopped") {
+  netvsc_fixture<> f;
+  const auto why = [&]() -> std::string {
+    try {
+      f.nic->check();
+    } catch (const vtr::io_failure& failure) {
+      return failure.what();
+    }
+    return "nothing";
+  };
+  CHECK(!f.nic->running());
+  CHECK_EQ(why(), std::string("nothing"));
+  REQUIRE(f.start() == ok);
+  CHECK(f.nic->running());
+  CHECK_EQ(why(), std::string("nothing"));
+  f.port.say_rndis({3, 12, 0}); // the host's HALT
+  f.pass(time::milliseconds(1));
+  CHECK(!f.nic->running());
+  CHECK_EQ(why(), said(netvsc_error::halted));
+  CHECK_EQ(f.stop(), ok);
+  CHECK(!f.nic->running());
+  CHECK_EQ(why(), std::string("nothing"));
+  REQUIRE(f.start() == ok);
+  CHECK(f.nic->running());
+  f.host.rescind(f.port.device);
+  f.pass(time::milliseconds(1));
+  CHECK(!f.nic->running());
+  CHECK_EQ(why(), said(error::channel_ended));
+}
+
 TEST_CASE("a rescind while the device starts ends the start") {
   netvsc_fixture<> f;
   f.port.mute_nvsp = {101};

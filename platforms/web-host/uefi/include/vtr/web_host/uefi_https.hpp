@@ -54,15 +54,17 @@ inline platform::entropy& image_entropy() noexcept {
 // The image's TLS server over `credentials` (which must live as the image), its connections'
 // frames from `Frames`, its handshakes reported to `Reports`, the versions over TLS
 // `Versions` (web_host::tls_versions), its listeners `Listener` (dual-stack with
-// web::ipv6); built at the first call, panicking when the entropy fails or the key is not
-// the leaf's (web_host::https_server). Called once per image.
+// web::ipv6), its TLS provider `Provider` (web_host::tls_provider_for); built at the first
+// call, panicking when the entropy fails or the key is not the leaf's
+// (web_host::https_server). Called once per image.
 template <class Frames = alloc::default_pool, class Reports = web_host::no_reports,
-          class Versions = web_host::h1_only, class Listener = net::legacy::tcp_listener>
-web_host::https_server<Listener, Frames, Reports, Versions>&
+          class Versions = web_host::h1_only, class Listener = net::legacy::tcp_listener,
+          class Provider = web_host::tls_provider>
+web_host::https_server<Listener, Frames, Reports, Versions, Provider>&
 https_server_for(machine& running, const tls_credentials& credentials) noexcept {
   // The server reads the clock: it lives as the image.
   static web_host::uptime_clock<exec::executor> clock{&running.ex}; // since power-on
-  static web_host::https_server<Listener, Frames, Reports, Versions> server(
+  static web_host::https_server<Listener, Frames, Reports, Versions, Provider> server(
       credentials, random::entropy_ref(image_entropy()), tls::clock_ref(clock));
   return server;
 }
@@ -98,9 +100,10 @@ public:
   using reports_type = reports_of<Context>;
   using listener_type = typename Context::listener_type; // both families with web::ipv6
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
-  using server_type = web_host::https_server<listener_type, typename Context::frames_type,
-                                             reports_type, versions_type>;
   static constexpr bool h3 = Context::template has<web::h3>;
+  using provider_type = web_host::tls_provider_for<h3>; // shared with QUIC's with web::h3
+  using server_type = web_host::https_server<listener_type, typename Context::frames_type,
+                                             reports_type, versions_type, provider_type>;
   using h3_type = typename h3_side_of<Context>::type; // with web::h3: the image's h3_side
 
   // The option's credentials must live as the image (run's argument does).
@@ -109,9 +112,9 @@ public:
         listener_(
             Context::listen(context.running.stack, context.template option<option_type>().port)),
         identity_(identity_of(context)),
-        server_(
-            &https_server_for<typename Context::frames_type, reports_type, versions_type,
-                              listener_type>(context.running, credentials_of(context, identity_))),
+        server_(&https_server_for<typename Context::frames_type, reports_type, versions_type,
+                                  listener_type, provider_type>(
+            context.running, credentials_of(context, identity_))),
         h3_(h3_side_of<Context>::make(context, credentials_of(context, identity_))) {
     server_->limit_connections(context.connections);
     if constexpr (self_signed)

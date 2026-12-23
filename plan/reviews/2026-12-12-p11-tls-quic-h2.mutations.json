@@ -14,24 +14,25 @@
   "why": "P11T: a ticket over Ticket bytes is not copied"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
   "from": "      if (!w.ok())\n        return std::unexpected(alert::internal_error);\n      std::span<std::byte> msg = out_.first(w.size());",
   "to": "      std::span<std::byte> msg = out_.first(w.size());",
   "test": "tls_quic_test,quic_tls_test",
   "why": "P11T: a QUIC-mode message that does not fit scratch fails instead of going out truncated"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
-  "from": "          if (!this->quic_.handler->peer_parameters(e.data))\n            return std::unexpected(alert::internal_error);",
+  "file": "libraries/security/tls/include/vtr/tls/detail/client_impl.hpp",
+  "from": "        if (!this->quic_.handler->peer_parameters(e.data))\n          return std::unexpected(alert::internal_error);",
   "to": "          (void)this->quic_.handler->peer_parameters(e.data);",
   "test": "tls_quic_test,quic_tls_test",
   "why": "P11T: a client whose handler refuses the server's parameters fails"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "    if (l == quic_level::application)\n      return std::unexpected(alert::internal_error);",
-  "to": "    if (false)\n      return std::unexpected(alert::internal_error);",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "  if (level == quic_level::application)\n    return std::unexpected(alert::internal_error);",
+  "to": "  if (false)\n    return std::unexpected(alert::internal_error);",
   "test": "tls_quic_test",
-  "why": "P11T: no third key change (defensive)"
+  "why": "P11T: no third key change (defensive: TLS changes keys after application in no state, so no test reaches the line)",
+  "expect": "survives"
  }
 ]

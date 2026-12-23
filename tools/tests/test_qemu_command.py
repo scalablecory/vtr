@@ -3,7 +3,9 @@ the disk the image is on."""
 import contextlib
 import io
 from pathlib import Path
+import re
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -48,6 +50,13 @@ class BootDisk(unittest.TestCase):
                       '-device scsi-hd,drive=esp,bootindex=0', cmd)
         self.assertNotIn('virtio-blk', cmd)
 
+    def test_the_debug_exit_port_can_be_left_out(self):
+        with mock.patch.object(qemu_run, 'qemu_binary', lambda name: name):
+            without = qemu_run.qemu_command('esp.img', 'vars.fd', semihosting=False)
+        port = 'isa-debug-exit,iobase=0xf4,iosize=0x04'
+        self.assertIn('-device ' + port, self.command('esp.img'))
+        self.assertNotIn(port, without)
+
     def converted(self, failing):
         """vhdx_of with commands that fail when they name `failing`; the commands run."""
         ran = []
@@ -72,6 +81,20 @@ class BootDisk(unittest.TestCase):
         with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
             qemu_run.main(['--image', 'x', '--arch', 'aarch64', '--vhdx'])
         self.assertIn('--vhdx is for x86-64', said.getvalue())
+
+
+class ConsoleReader(unittest.TestCase):
+    def test_a_pause_comes_after_each_line_that_matches_and_no_other(self):
+        guest = qemu_run.Guest.__new__(qemu_run.Guest)
+        guest.proc = mock.Mock(stdout=io.BytesIO(b'one\nstop here\ntwo\nstop here\n'))
+        guest.lock, guest.output, guest.echo = threading.Lock(), '', False
+        guest.pause_after, guest.pause_seconds = re.compile('stop'), 2.5
+        had = []
+        with mock.patch.object(qemu_run.time, 'sleep',
+                               lambda seconds: had.append((seconds, guest.output))):
+            guest._read()
+        self.assertEqual(had, [(2.5, 'one\nstop here\n'),
+                               (2.5, 'one\nstop here\ntwo\nstop here\n')])
 
 
 if __name__ == '__main__':

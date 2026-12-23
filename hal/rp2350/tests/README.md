@@ -70,7 +70,7 @@ SDA freed in five pulses, or not in nine; SCL held low idle and mid-transfer.
 
 ## rp2350_uart_test
 
-Uses `hal/arm`'s PL011 model (`hal/arm/tests/pl011_model.hpp`, the r1p5's 32-entry
+Uses `hal/arm`'s PL011 model (`vtr/arm/testing/pl011_model.hpp`, the r1p5's 32-entry
 FIFOs): the divisors from clk_peri, both ports moving bytes to their peers, a rate
 refused; the pins; the switch's rules against the GPIO model, the order of TX and
 UART_SEL changes read from the model's pin transition log.

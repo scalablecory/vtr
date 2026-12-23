@@ -110,6 +110,24 @@ TEST_CASE("quic tls: a TLS 1.3 handshake with a certificate, then 100 KB each wa
   CHECK_EQ(h.client.statistics().lost_packets, 0u);
 }
 
+TEST_CASE("quic tls: over with_quic_option the session's machine is the TCP server's type, "
+          "and the handshake and a transfer complete") {
+  using shared = tls::with_quic_option<tls::default_provider>;
+  using session = tls_server_session<shared, p256_signer>;
+  CHECK((std::is_same_v<std::remove_cvref_t<decltype(std::declval<session&>().machine())>,
+                        tls::server<shared, p256_signer>>));
+  // A client takes the provider as QUIC only (with_quic over it).
+  CHECK(tls::is_quic<tls_client_session<shared>::provider>);
+  harness h;
+  tls_pair<shared> t;
+  t.attach(h);
+  REQUIRE(h.handshake());
+  CHECK(t.s->machine().over_quic());
+  CHECK_EQ(std::string(t.s->machine().alpn()), "h3");
+  CHECK_EQ(h.server.peer_parameters().initial_max_streams_bidi, h.ccfg->max_streams_bidi);
+  CHECK(exchange(h, 20'000, 20'000, time::seconds(30)));
+}
+
 TEST_CASE("quic tls: each TLS 1.3 suite keys the packets") {
   {
     harness h;

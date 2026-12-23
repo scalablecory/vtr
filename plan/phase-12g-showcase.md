@@ -191,6 +191,16 @@ line), each part's absence still proven by a footprint gate.
         - [x] In the next event-log GIF retake (the lead's quiet window): retaken
           2026-12-16 at load 0.56, "vtr.local advertises 192.168.100.79 and 1 more
           (192.168.100.79 added)" on the display.
+        - [ ] The line does not give the whole set: "and N more" and "(2 addresses
+          added)" hide addresses (the owner wants the "total list of advertised
+          addresses", 2026-12-15, and wants this fixed, 2026-12-22, in
+          `plan/adhoc/anti-monkeys-paw.md`). The 100-column fit was an agent's
+          addition. After every change the log shows every address now advertised, in
+          full. In the way: a log record's text is 64 bytes (`log::text_capacity`), less
+          than two long IPv6 addresses. Claude's reading: one record per address, or
+          the set over several records, is a suggestion only. Tests that expect the
+          short forms: `events_twin_test.cpp`, `twin_test.cpp` and `twin_ipv6.cpp` in
+          `examples/hello-web/sim/`; the README of `platforms/web-host/`.
     - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
@@ -1017,7 +1027,12 @@ line), each part's absence still proven by a footprint gate.
             source found through DHCPv6's server; its mutation (DHCPv6's servers dropped
             from the NTP part's list) killed there, where `hello_web_qemu` lets it
             survive.
-      - [ ] HTTP/3 listeners per family, with (d)'s HTTP/3.
+      - [ ] HTTP/3 over both families, as decision 0108 items 14 and 29 have it (one
+            dual-stack socket under `web::ipv6`, which `host_h3.hpp` binds), untested
+            over IPv6. Claude's reading: this replaced "HTTP/3 listeners per family", an
+            agent's wording against the accepted decision; the gap is a request over
+            HTTP/3 to the IPv6 address and Alt-Svc on an IPv6 connection, in the twin and
+            `hello_web_qemu`.
       - [x] The UEFI lease resolver's report to the event log is tested hosted: the
             resolver moved to the common `lease_resolver.hpp` (over any host), and
             `hello_web_lease_resolver` kills its report mutant, no longer an expected

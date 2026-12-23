@@ -244,6 +244,10 @@ void netvsc::ending::raise() const {
     vtr::raise<io_failure>(*channel);
   vtr::raise<io_failure>(said);
 }
+void netvsc::check() const {
+  if (failed_)
+    failed_->raise();
+}
 
 void netvsc::end(ending why) noexcept {
   if (!failed_)

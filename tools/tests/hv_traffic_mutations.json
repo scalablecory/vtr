@@ -1,0 +1,11 @@
+[
+ {"file": "tools/hyperv/hv_traffic.py", "from": "    if address not in SWITCH:", "to": "    if not address.is_private:", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "another machine of this network is sent the traffic"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "ipaddress.ip_address(found[-1])", "to": "ipaddress.ip_address(found[0])", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "an address the image no longer has is asked"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "'-q', '-sS', '--noproxy', '*', *options", "to": "'-sS', '--noproxy', '*', *options", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "the user's curl configuration applies"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "'-q', '-sS', '--noproxy', '*', *options", "to": "'-q', '-sS', *options", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "the traffic goes through a proxy"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "    if not 0 < seconds <= CALL_SECONDS_MAX:", "to": "    if not 0 <= seconds:", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "a call without an end: curl takes 0 for none"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "        if not self.alive():\n            sys.exit(", "to": "        if not self.alive():\n            print(", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "the address is asked when another machine may have it"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "bool(body) and body == pattern(len(body))", "to": "bool(body)", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "bytes that are wrong pass"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "counted > 0 and sent == str(counted)", "to": "counted > 0", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "bytes that were lost pass"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "    return good == codes == count", "to": "    return good == count", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "an answer that is no 200 passes"}
+]

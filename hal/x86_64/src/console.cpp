@@ -1,5 +1,6 @@
 // COM1 serial console; formatting is vtr/core/printf.hpp's, shared with the other machines.
 #include "core_setup.hpp"
+#include "serial_line.hpp"
 
 #include <vtr/core/printf.hpp>
 #include <vtr/x86_64/x86_64.hpp>
@@ -74,17 +75,16 @@ void serial_init() noexcept {
   cpu::outb(com1 + 4, 0x03); // DTR, RTS
   serial_ready = true;
 }
-void put(char c) noexcept {
-  for (int spin = 0; !(cpu::inb(com1 + 5) & 0x20) && spin < 100000; ++spin)
-    cpu::pause();
-  cpu::outb(com1, static_cast<std::uint8_t>(c));
-}
+struct com1_port {
+  static bool room() noexcept { return cpu::inb(com1 + 5) & 0x20; } // LSR.THRE
+  static void send(std::uint8_t c) noexcept { cpu::outb(com1, c); }
+  static std::uint64_t ticks() noexcept { return cpu::rdtsc(); }
+  static void pause() noexcept { cpu::pause(); }
+};
+constinit detail::serial_line<com1_port> line;
+
 struct serial_sink {
-  void operator()(char c) noexcept {
-    if (c == '\n')
-      put('\r');
-    put(c);
-  }
+  void operator()(char c) noexcept { line.put(c); }
 };
 
 // A line write_some began and has not finished: set and cleared by write_some; write and
@@ -100,9 +100,23 @@ std::uint8_t fifo_depth = 0;
   paced_line_open = false;
   print("\n");
 }
+
+// Says what a stall lost, now that the port takes text again: print finds no stall then.
+[[gnu::noinline]] void tell_lost(std::uint64_t lost) noexcept {
+  print("\nvtr: console: %llu characters lost\n", static_cast<unsigned long long>(lost));
+  line.not_told(lost);
+}
+void begin_text() noexcept {
+  if (const std::uint64_t lost = line.begin()) [[unlikely]]
+    tell_lost(lost);
+  if (paced_line_open)
+    end_paced_line();
+}
 } // namespace
 
 void console_init() noexcept { serial_init(); }
+
+void console_try_again() noexcept { line.try_again(); }
 
 std::size_t write_some(const char* str, std::size_t n) noexcept {
   if (!serial_ready)
@@ -124,8 +138,7 @@ void write(const char* str, std::size_t n) noexcept {
   if (!serial_ready)
     serial_init();
   [[maybe_unused]] const console_hold hold;
-  if (paced_line_open)
-    end_paced_line();
+  begin_text();
   serial_sink s;
   for (std::size_t i = 0; i < n; ++i)
     s(str[i]);
@@ -140,8 +153,7 @@ void vprint(const char* fmt, va_list ap) noexcept {
   if (!serial_ready)
     serial_init();
   [[maybe_unused]] const console_hold hold;
-  if (paced_line_open)
-    end_paced_line();
+  begin_text();
   serial_sink s;
   vprintf_to(s, fmt, ap);
 }

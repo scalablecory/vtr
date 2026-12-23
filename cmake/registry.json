@@ -36,7 +36,7 @@
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1"],
     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
-               "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat"],
+               "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64"],
     "windows": ["allocators", "allocators-windows", "async-io", "buffer", "coro", "core", "dhcp", "dns", "executor", "http", "http2", "iocp", "ioring", "ntp", "quic", "rio", "time", "tls", "tls-stream"]
   },
   "windows_unported_tests": {
@@ -45,10 +45,9 @@
     "http_request_parser_test": "lists its corpus with dirent.h",
     "dns_connect_test": "vtr/dns/connect.hpp asserts a frame layout the Microsoft ABI does not give",
     "dns_connect_dual_test": "as dns_connect_test",
-    "dns_connect_trace_test": "as dns_connect_test, and throw-trace's capture reads libstdc++'s exception_ptr"
-  },
+    "dns_connect_trace_test": "as dns_connect_test, and throw-trace's capture reads libstdc++'s exception_ptr"  },
   "freestanding": {
-    "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi"]},
+    "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "hyperv-x86_64"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
     "aarch64-kernel": {"platform": "aarch64-kernel", "components": ["aarch64", "aarch64-kernel", "rpi-3b", "rpi-zero-2w"]},
     "arm": {"platform": "mps2-an505", "components": ["cortex_m", "mps2-an505", "rp2350-gpsdo-hat"]},

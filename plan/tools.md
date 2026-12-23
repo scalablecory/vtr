@@ -26,6 +26,30 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the one-tls-server self-review (2026-12-22):
+  - [ ] `decisions.py renumber OLD NEW`: the record, its citations and the index (by hand,
+    about 15 edits over 20 files).
+  - [ ] `mutate.py --skip-proven`: skip entries killed at the same code (10 of a closing
+    run's 11.7 minutes re-proved such entries).
+  - [ ] A probe-coverage listing: which libraries `tests/freestanding/` instantiates.
+  - [ ] `footprint.py diff` over several witnesses with the base built once (six serial
+    diffs, about 4 minutes each).
+
+- [ ] Two `ci.sh deps` tool tests fail under load (load 7.5, a 338 s deps run,
+  2026-12-22) and pass alone: test_screenshots_dashboard's "a log stream that ends is
+  stale whatever it showed" (its 2 s fill wait) and test_tcp_control's "successful
+  collector reaps and reports packet cap and kernel drops" (1 != 0). Neither may depend on
+  wall-clock time.
+
+- [ ] From the test-suites research self-review (2026-12-22):
+  - [ ] A script, tools/research/repo_facts.py: one line per repository (canonical name,
+        licence
+    with the LICENSE file as fallback, last release, last commit) on GitHub, GitLab and
+    Codeberg.
+  - [ ] Backticked ctest names in `research/` checked to exist (`docs_check.py` or
+    `compliance.py cases`); four were wrong from memory.
+  - [ ] An inventory of the tests that run an external suite or peer.
+
 - [ ] From the HTTP/3 follow-ups self-review (2026-12-22):
   - [ ] `mutate.py` takes several specs in one run, and `--only rewritten` selects older
     entries whose `from` lines the branch rewrote (`--only branch` missed five).

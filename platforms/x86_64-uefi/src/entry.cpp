@@ -125,6 +125,14 @@ void print_boot_timing() noexcept {
     asm volatile("hlt");
 }
 
+[[noreturn]] void reset() noexcept {
+  cpu::cli();
+  if (detail::runtime)
+    detail::runtime->reset_system(uefi::runtime_services::cold);
+  for (;;)
+    asm volatile("hlt");
+}
+
 } // namespace vtr::platform
 
 using namespace vtr::platform;
@@ -196,6 +204,9 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image,
         detail::boot.low_page = p;
     }
   });
+  // Our page tables make the firmware's code not executable until allow_execute below: a panic
+  // in between halts, as calling ResetSystem would fault, and panic, again and again.
+  detail::runtime = nullptr;
   x86_64::setup_cpu(ram_end, {reinterpret_cast<std::uint64_t>(__text_start),
                               reinterpret_cast<std::uint64_t>(__rodata_start),
                               reinterpret_cast<std::uint64_t>(__data_start)});
@@ -211,6 +222,7 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image,
     if (d.type == uefi::runtime_services_code)
       x86_64::allow_execute(d.physical_start, d.pages);
   });
+  detail::runtime = st->runtime;
   // Leave the firmware's stack (`m` stays readable: boot-services memory is not reused).
   // The call pushes the return address, so the callee starts with rsp = 8 mod 16 as the
   // ABI requires.

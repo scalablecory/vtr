@@ -2,12 +2,15 @@
 // ENABLES, written from the BCM2835 ARM Peripherals manual, 2.3, and its errata (the
 // corrected STAT layout), with the bus in virtual time and spi::sim::target register
 // models on CE0 to CE2. What it reads into the manual:
-// - With ENABLES' bit and CNTL0.ENABLE set, the oldest transmit entry shifts: its width
+// - With ENABLES' bit and CNTL0.ENABLE set, the oldest transmit entry leaves its FIFO (so
+//   four more fit behind it: "at that time the interface will still be busy") and shifts: its width
 //   from bits 28:24 (VAR_WIDTH), its bits MSB-aligned at bit 23, one clock a bit at
 //   core / (2 * (SPEED + 1)); what came in is queued right-aligned (4 entries each way).
 // - The chip select whose CS bit is 0 is asserted at the start of an entry if it was not;
 //   it is released after an entry written through IO, kept after one through TXHOLD.
 // - BUSY while an entry shifts.
+// - The interrupt line (irq(), AUX_IRQ's bit) is the level of the conditions CNTL1 enables:
+//   the transmit FIFO empty (7), and nothing queued or shifting (6).
 // Violations: a FIFO written full or read empty; a word received into a full receive
 // FIFO (the manual does not say the block waits, so the model loses it, as the
 // conservative reading Linux's driver also takes); CNTL0 changed while busy; a CS pattern
@@ -88,6 +91,10 @@ struct aux_spi_model {
   }
   [[nodiscard]] bool enabled() const noexcept {
     return (aux.peek(aux_spi_regs::enables) & (which == 2 ? 4u : 2u)) != 0;
+  }
+  [[nodiscard]] bool irq() const noexcept {
+    return ((cntl1 & aux_spi_regs::cntl1_txempty_irq) != 0 && tx.empty()) ||
+           ((cntl1 & aux_spi_regs::cntl1_idle_irq) != 0 && tx.empty() && !shifting);
   }
 
   unsigned which;
@@ -202,7 +209,7 @@ private:
         (cntl0 & r::cntl0_var_width) == 0 || (cntl0 & r::cntl0_msbf_out) == 0 ||
         (cntl1 & r::cntl1_msbf_in) == 0)
       ++violations;
-    entry = tx.w[tx.head];
+    entry = tx.pop(&entry_holds);
     entry_bits = (entry >> r::width_shift) & 31u;
     if (entry_bits == 0 || entry_bits > 24)
       ++violations;
@@ -224,8 +231,6 @@ private:
   }
   void end_entry() noexcept {
     shifting = false;
-    bool hold = false;
-    (void)tx.pop(&hold);
     const std::uint32_t bits = entry_bits == 0 || entry_bits > 24 ? 8 : entry_bits;
     const std::uint32_t mask = (1u << bits) - 1u;
     const std::uint32_t out = (entry >> (24u - bits)) & mask;
@@ -241,7 +246,7 @@ private:
       extra = false;
       rx.push(0);
     }
-    if (!hold)
+    if (!entry_holds)
       release();
     maybe_shift();
   }
@@ -255,6 +260,7 @@ private:
 
 private:
   bool shifting = false, stalling = false, extra = false;
+  bool entry_holds = false; // the entry shifting came through TXHOLD
   std::uint32_t entry = 0, entry_bits = 0, moved = 0;
   time::instant due{};
 };

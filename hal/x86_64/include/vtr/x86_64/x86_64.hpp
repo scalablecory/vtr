@@ -24,6 +24,11 @@
 namespace vtr::x86_64 {
 
 // --- serial console (COM1) -------------------------------------------------------------
+// write and print wait for the UART, and lose nothing on one that sends. Where the far end
+// takes nothing (a virtual machine's console on a pipe nobody reads), the first of them waits
+// 50 to 300 ms (src/serial_line.hpp), and gives its text up; each one after that looks at the
+// port once and drops its text, until a look finds room. Then a line says how many characters
+// were lost.
 void console_init() noexcept;
 void write(const char* s, std::size_t n) noexcept;
 void write(const char* s) noexcept;
@@ -42,6 +47,9 @@ std::size_t vformat(char* out, std::size_t n, const char* fmt, va_list ap) noexc
 // print end it first with a newline, so their text starts on a line of its own and the writer finds
 // its line cut (paced_line_unfinished false).
 std::size_t write_some(const char* text, std::size_t size) noexcept;
+// For a panic, before its report: a console that takes nothing is waited for once more, as
+// long as the first time. No wait otherwise.
+void console_try_again() noexcept;
 // True while a line write_some began has not ended (the comment above).
 bool paced_line_unfinished() noexcept;
 // The time a full transmit FIFO takes to empty: 16 bytes at the console's 115,200 baud, ten

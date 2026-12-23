@@ -53,8 +53,8 @@ template <class Https, class Reports, class Versions, bool V6, bool H3 = false>
 class secure_server {
 public:
   static constexpr bool self_signed = Https::self_signed;
-  using server_type =
-      web_host::https_server<served_listener_type<V6>, alloc::default_pool, Reports, Versions>;
+  using server_type = web_host::https_server<served_listener_type<V6>, alloc::default_pool, Reports,
+                                             Versions, web_host::tls_provider_for<H3>>;
   using h3_type = typename h3_side_of<V6, H3>::type;
 
   // The https option (its credentials) and the mdns one, if any, must outlive the server;

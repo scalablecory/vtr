@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `print` and `write` wait once for a serial port that takes nothing, then drop text and say
+  how much, where each byte waited for up to 100,000 reads of the port. New:
+  `console_try_again`, for a panic. New hazard: "A console that nobody empties loses text".
+- `find_hypervisor_leaves` asks a Hyper-V that has no KVM leaves twice, not 256 times.
 - KVM's CPUID leaves are found wherever the hypervisor puts them (`hypervisor.hpp`,
   `kvm_features`): with any of QEMU's `hv-*` properties on they move, and the TSC
   frequency and the MSI extended destination ids silently fell back. `reported_tsc_hz`

@@ -1,0 +1,140 @@
+# What vtr is meant to be
+
+The owner's intent for the project, refined from what they have said; sources are at the
+end. Rules and scope are elsewhere (`plan/rules.md`, `PLAN.md`).
+
+*Refined 2026-12-22 from the owner's answers. Confirmed in conversation so far: which of
+arenas, pools and heaps to use where. The rest of the wording is unconfirmed; the owner's
+own words are under Sources.*
+
+## What it is
+
+- **A collection of libraries that compose together.** This is the core of the
+  architecture. Each library stands alone, and an application is made by combining them.
+- **It can boot with no operating system.** That is one of its features.
+- **A study in building with agents.**
+
+The owner pictures themselves using it. They don't picture others building anything
+serious on it, because it can't be verified to the extent they would want. The quality bar
+is still production grade (`plan/rules.md`).
+
+**Showcases** show the project doing something real. hello-web is the first and the
+current face: the culmination of a highly complex integration, meant to impress someone
+seeing it for the first time. It will be one of several: others are planned around audio
+processing, color processing and a GPSDO, which is what those libraries are for.
+
+## Memory
+
+- **Allocation succeeds until the machine runs out of memory.** This is true of allocation
+  in general, not only of pools.
+- **A pool grows to its peak use.** With one request at a time, the first warms the pools
+  and the rest reuse the same allocations. With 100 at once, the pool holds 100
+  coroutines.
+- **A pool may keep that memory.** A peak that was needed once may be needed again. A
+  limit on its free list can stop a burst from leaving it at a ridiculous size, and it can
+  shrink when the system is short of memory.
+- **Arenas, pools and heaps are balanced,** each used where it is the right one: an arena
+  for what dies together, such as one request's data; a pool for things of one size that
+  are reused constantly, such as coroutines and I/O buffers; a heap for the rest.
+- **A failed allocation means the system is already in a bad place.** The system is
+  configured so that it does not happen, by limiting the work that is let in. Little
+  effort goes into surviving it: even a 503 may need memory and fail to send. What matters
+  is that the failure is predictable and can be diagnosed.
+
+## Limits
+
+A limit is looked at carefully before anything is built to cope with it. The right ones
+are the common knobs of existing servers. In an HTTP server:
+
+- the receive buffer size, which TCP turns into backpressure on the peer;
+- the total size of the headers received, which bounds what must be buffered (for HTTP/2's
+  HPACK, for example);
+- the number of connections and of concurrent requests, configured to suit the hardware.
+
+These bound the work, and so the memory. They are set at run time and can go as high as
+the machine allows. The minutiae of buffer pools are not where to think about limits.
+Content is processed as a stream, not buffered without bound.
+
+Some limits need two levels, soft and hard. With 1,000 concurrent requests configured,
+number 1,001 might get an error response, and at 1,200 the server might stop accepting
+connections. If nobody configures a limit, there is none, and an overloaded application is
+expected to run out of memory and crash.
+
+## One concept over many ways of doing I/O
+
+Packets with no OS, TAP, Linux sockets, io_uring's registered buffers, IOCP and Registered
+I/O all work differently. They decompose into one shared concept that covers all of them,
+so that what is built on top is written once.
+
+The concept names what every platform has in some form, and each platform makes it as
+special as it needs to be. An "I/O buffer pool" is registered memory on io_uring and
+Windows Registered I/O; on IOCP and with no OS it is an ordinary pool, which the code
+would probably want anyway. That is how one API and high performance are both met, rather
+than traded against each other.
+
+New APIs aim to be best in class. They learn from existing ones, the project's own
+included, without having to look like them.
+
+## Protocols in two layers
+
+A protocol library has a layer with no I/O in it, and a layer composed on top that joins
+it to I/O. The first makes thorough testing trivial, and leaves the project free to
+experiment with I/O APIs without touching the protocol. Behaviour is tested against real
+peers, such as curl.
+
+## Async code
+
+What the owner looks at first: where it allocates, how large the coroutine object is, and
+whether error handling is simple.
+
+## Performance
+
+- Comparable to or better than modern high-performance frameworks (tokio, for example),
+  not only old established web servers.
+- Latency and throughput both, at low, middle and high load and in overload, with
+  percentiles (P50, P75, P99 and so on).
+- Instructions are shaved where a profile points, not everywhere.
+
+## Paying only for what is used
+
+This is the C++ principle, and it is mostly about CPU time: an abstraction resolved at
+compile time is preferred to one resolved at run time. Memory left in a warm pool is not a
+cost in this sense. Fast paths stay inlinable; slow ones, such as an arena taking a new
+page, can live in a `.cpp`.
+
+## Usable by people
+
+Things are made actually usable by people, and the hello-web showcase should shine.
+
+- Logs are informative and pleasant to read. The mDNS line, for example, lists the
+  addresses being advertised, because that is what someone reading it needs.
+- Examples and screenshots make plain what the feature does for the person looking.
+
+## Turned down
+
+- Waiting for a free buffer, slot or frame: a workaround for a fixed size (decision 0124).
+- A share of memory as a limit: it can't balance the whole system.
+- Connection tables sized at compile time.
+- Response fields declared on the route: they belong to the handler and its response.
+- A type-erased allocator anywhere but behind a PMR adapter.
+
+## What would disappoint
+
+- **Where the owner has leaned in the most:** I/O, protocol, allocation and async
+  patterns, and the performance of I/O and protocols. They know these areas deeply and
+  would be most disappointed to see them wrong. The risk is an instruction followed in a
+  way they did not mean.
+- **Where they have not leaned in:** those parts may be further off, in ways they would
+  never find out. They will probably not lean in, and would look closely only at a
+  specific concern. Agents have to bring the attention to detail there that the owner
+  brings elsewhere.
+
+## Sources
+
+The owner's answers of 2026-12-22, in full: `plan/adhoc/anti-monkeys-paw.md`. Earlier
+directions: `plan/rules.md` (arenas, streaming, connection counts, real peers, the share
+of memory), `plan/adhoc/gap-review.md` (one way to do I/O, best-in-class APIs),
+`plan/phase-13i-general-heap.md` (pools without a ceiling), `plan/phase-12g-showcase.md`
+(what is shown), `plan/phase-12h-showcase-performance.md` (connection tables),
+`plan/phase-12d-application-libraries.md` (response fields) and decision 0040
+(allocators).
