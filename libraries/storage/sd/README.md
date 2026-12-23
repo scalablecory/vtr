@@ -5,8 +5,9 @@ Status: experimental (0.1.0). Decision 0080.
 SD memory cards as block devices: the card's initialization, identification and data
 transfer commands (SD Physical Layer Simplified Specification 9.10), and
 `sd::card<Host, Timers>`, an `io::block_device` over any SD host controller. The
-controllers are drivers in `hal/` (`hal/sdhci`); this library names no register. It is
-not an SDIO, MMC or eMMC driver and runs cards at default speed only.
+controllers are drivers in `hal/` (`hal/sdhci`, `hal/bcm2835`'s `sdhost.hpp`); this
+library names no register. It is not an SDIO, MMC or eMMC driver and runs cards at default
+speed only.
 
 - Command set, response types, R1 card status bits and states, OCR bits.
 - CSD versions 1 and 2 (capacity, maximum transfer rate) and CID parsing.

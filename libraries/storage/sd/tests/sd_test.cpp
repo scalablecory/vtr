@@ -487,6 +487,19 @@ TEST_CASE("sd: a card that stops answering mid-use fails with timed_out") {
   CHECK(c.status.error() == io::error::timed_out);
 }
 
+TEST_CASE("sd: a card gone from a slot without card detect fails every later request the same") {
+  fixture f;
+  REQUIRE(f.up);
+  f.sc.removed = true;
+  for (int i = 0; i < 3; ++i) { // from the second on, the card is looked for again first
+    last_thrown = thrown::none;
+    auto c = f.read(1);
+    REQUIRE(!c.status.has_value());
+    CHECK(c.status.error() == io::error::timed_out);
+    CHECK(last_thrown == thrown::io_failure);
+  }
+}
+
 TEST_CASE("sd: a controller that loses a block and reports success fails the read") {
   fixture f;
   REQUIRE(f.up);

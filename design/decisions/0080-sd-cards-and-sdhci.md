@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-12
 - Phase: 13b
-- Governs: `examples/web-app/`, `hal/sdhci/`, `libraries/storage/sd/`,
+- Governs: `examples/web-app/`, `hal/bcm2835/`, `hal/sdhci/`, `libraries/storage/sd/`,
   `platforms/aarch64-kernel/`, `platforms/rpi-3b/`
 
 ## Context
@@ -59,6 +59,10 @@ Where the card protocol lives:
 - The 3B's card is served by the Arasan SDHCI: the composition sets GPIO 48 to 53 to
   ALT3, as the `mmc` overlay does. SDHOST is not written now; the phase item stays
   `partial: SDHOST` until a board needs it (one whose card is only on SDHOST).
+  Changed 2026-12-23: SDHOST is written (`hal/bcm2835`'s `sdhost.hpp`, a second
+  `sd::host_controller`, programmed I/O), because an image that wants both the card and
+  Wi-Fi needs the Arasan block for the Wi-Fi chip. The web application's card stays on the
+  Arasan block.
 
 ## Consequences
 - One controller driver covers raspi3b now and sdhci-pci, the Pi 4's EMMC2 and the

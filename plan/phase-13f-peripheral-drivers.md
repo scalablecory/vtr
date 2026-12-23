@@ -42,8 +42,14 @@ under the delegation; each item's history is in the 13b file):
       - [ ] Untested: the wait on a PL011 or a mini UART that takes nothing. QEMU's models
             hold the CPU in the write, so only a board can show it (a PL011 with CTS flow
             control held off, a clock switched off).
-- [ ] SDHOST, the BCM2835's other SD controller (the card is on the Arasan SDHCI in
-      every composition).
+- [x] SDHOST, the BCM2835's other SD controller, by programmed I/O (`hal/bcm2835`'s
+      `sdhost.hpp`, decision 0080): `bcm2835_sdhost_test` over a register model, and the
+      card read, checked and written on QEMU (`rpi_3b_sdhost_qemu`) and in the twin. The web
+      application's card stays on the Arasan SDHCI.
+      - [ ] SDHOST by DMA (DREQ 13): the block does not pace the last words of a transfer
+            (Linux moves them by the processor), and QEMU models no DREQ.
+      - [ ] Untested: SDHOST on a board. Its README's "To verify on hardware" has the
+            list, a full FIFO first.
 - [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today).
 - [ ] SD speed modes above default speed (CMD6 switch, high speed; UHS where a model
       can stand for the signalling), and an `sdhci-pci` composition on `q35` or `virt`.

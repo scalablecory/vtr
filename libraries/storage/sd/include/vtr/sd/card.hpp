@@ -170,7 +170,9 @@ private:
   task<io::result<void>> finish_transfer(io::result<void> r, bool multi, bool write,
                                          io::cancel_token stop);
 
-  task<io::result<void>> identify(io::cancel_token stop);
+  // `silent` is the error for a slot that answers neither CMD8 nor ACMD41: unsupported at
+  // init() (an MMC card does that), timed_out where a card had answered before.
+  task<io::result<void>> identify(io::error silent, io::cancel_token stop);
 
   H* h_;
   T* timers_;

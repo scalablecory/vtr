@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `rpi_3b_sdhost`: the SD card demo on SDHOST, the chip's other SD controller, with
+  `rpi_3b_sdhost_qemu` and a case each in its twin `rpi_3b_sd_sim`.
 - README: a `Names: images ...` line (a board platform has no target or include).
 - The LAN9514 build (`web_app_rpi_3b_lan`) recovers after a USB loss: the USB supervisor
   over the LAN95xx device, behind `hub_path` with the LAN95xx's function finder

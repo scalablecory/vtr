@@ -1,4 +1,5 @@
 [
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "co_await identify(io::error::timed_out, stop);", "to": "co_await identify(io::error::unsupported, stop);", "test": "sd_test", "filter": "gone from a slot without card detect", "why": "a slot gone silent after a card answered there is timed_out, not an MMC card's unsupported"},
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
   "from": "const std::uint32_t arg = ocr::voltage_window | (info_.version2 ? ocr::ccs : 0);",

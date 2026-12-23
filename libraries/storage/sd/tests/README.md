@@ -15,7 +15,8 @@ each on `include/vtr/sd/card.hpp` and killed by `sd_test` with the filter given.
   timeout, removal, a controller that never completes, cancellation.
 - Error bits in a CMD13 during and after programming; CMD55 without APP_CMD and a
   version 1 card's ILLEGAL_COMMAND; R6 status bits; a refused init; a failed read's
-  lease; a card pulled and put back with and without card detect.
+  lease; a card pulled and put back with and without card detect; a card gone from a
+  slot without card detect, every later request failing the same way.
 
 ## Other runs of the card driver
 
