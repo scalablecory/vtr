@@ -109,8 +109,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         passes the three checks that [MS-RNDIS] asks for and no other guest makes: the
         channel of a message (3.1.5), and the reserved words of a PACKET (2.2.14) and of
         the INITIALIZE reply (2.2.9).
-  - [ ] Those runs received one or two frames each. Received traffic in quantity, tags, a
-        larger MTU and NVSP versions below 6.1 have not been seen on a real host.
+  - [x] Traffic in quantity there, by the composition's image (2026-12-22): 984,000 frames
+        received in one run, none dropped or malformed, each byte of the transfers right
+        (`platforms/hyperv-x86_64/tests/README.md`).
+  - [ ] Tags, a larger MTU and NVSP versions below 6.1 have not been seen on a real host.
   - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
         are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
         against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
@@ -155,11 +157,25 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         Microsoft's, a yearly audit. The PC's lead's decision, delegated by the owner on
         2026-12-22.
 - [ ] A `hyperv-x86_64` composition of the M1 application:
-  - on QEMU/KVM with the enlightenments and VMBus, as far as QEMU models them (its
-    network on virtio-net until a real host exists);
-  - its simulated twin, with NetVSC over the simulated host, in ctest with fixed seeds
-    and link faults;
-  - its footprint gate.
+  - [x] on QEMU/KVM with the enlightenments and VMBus, as far as QEMU models them, its
+        network virtio-net's (`m1_hyperv`, `m1_hyperv_shipped` from a VHDX,
+        `m1_hyperv_no_bus`, and four boots refused by name);
+  - [x] its simulated twin, with NetVSC over the simulated host, in ctest with fixed seeds
+        and link faults (`m1_sim_hyperv`, and `m1_sim_hyperv_host` for what a host does to
+        the devices);
+  - [x] its footprint gate (`hyperv_x86_64_footprint`).
+  - [x] On a real Hyper-V (Windows build 26300, 2026-12-22) it serves over NetVSC, keeps its
+        connections through a disconnected switch and a suspended VM, and resets itself
+        after an adapter is replaced (decision 0207).
+  - [ ] Not seen on a real host: an adapter that comes back with its own address, and what
+        the boot after a reset prints. Both wait for the runner in `tools/hyperv/`, whose
+        changes the owner has to install (its README lists them). A channel that the host
+        keeps, and a host that falls silent, cannot be provoked there; the twin has them.
+  - [ ] An adapter replaced by another costs a minute and a boot, because the stack keeps
+        the address it was built with (decision 0207, alternative h). On Hyper-V that is
+        what removing and adding an adapter always does.
+  - [ ] That `hyperv.cpp` waits and resets after an end has no automatic test: QEMU offers
+        no adapter that could end. The wait and each end have theirs in the twin.
 
 ## Windows I/O backends (from phase 11c)
 

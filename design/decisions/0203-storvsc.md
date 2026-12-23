@@ -4,7 +4,7 @@
   2026-12-22; rule i, on the block contract, waits for the owner)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `hal/hyperv/`
+- Governs: `examples/web-app/`, `hal/hyperv/`
 
 ## Context
 

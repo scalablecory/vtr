@@ -4,7 +4,7 @@
   owner told to decide; "what is followed", below, says how)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `hal/hyperv/`
+- Governs: `examples/web-app/`, `hal/hyperv/`
 
 ## Context
 
@@ -182,8 +182,10 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
 - An idle link for 65 s: 9 keepalives, each answered. The adapter also outlived 20 s of the
   VM's suspension.
 - Nothing malformed, unexpected or falsely called invalid: the three checks that no other
-  guest makes refused nothing. One or two frames were received in a run, so for received
-  frames this says little.
+  guest makes refused nothing. The composition's image (decision 0207) received 984,000
+  frames in one run and 1.9 million in another, and the same holds there. None was dropped,
+  and each byte of the transfers was right.
+- No keepalive while frames come and go; one each 5 to 10 s once they stop.
 - The host repeats our transaction id in its completions of NVSP's set-up, of RNDIS
   control messages and of frames, and our request id in the replies to INITIALIZE, QUERY
   and KEEPALIVE. The driver relies on both. Dynamic Memory does not (decision 0201).
@@ -205,10 +207,10 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
   frame that can be waiting.
 - The driver and the simulated host come from one reading of the sources, so a shared
   mistake would pass every test. Only a real host can show it. One has cleared the
-  keepalive and the missing send buffer. The checks no guest makes have met few received
-  frames there: `stats().receive_malformed` counts what they refuse.
-- Revisit when the driver has carried an application's traffic on a real host (the send
-  buffer, offloads), or on several cores (subchannels).
+  keepalive, the missing send buffer and the checks that no other guest makes.
+- Revisit when someone needs more than one core sends without offloads (the send buffer,
+  offloads: the driver has carried an application's traffic on a real host, and nothing
+  there asked for either), or on several cores (subchannels).
 
 ## Evidence
 
