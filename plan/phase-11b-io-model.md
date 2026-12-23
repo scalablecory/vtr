@@ -301,7 +301,9 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
           descriptor, not at close()", async_io_test's accept-gate case for a wake token.
       - [ ] No loop-level case: no test drives `accept_loop` through EMFILE with a
             connection whose close is deferred, so `descriptor_wake`'s choice of the
-            listener's token is not proven by a mutant.
+            listener's token is not proven by a mutant; and with uring's listeners now
+            waking on `descriptor_freed()`, http's `connection_ended()` call has no
+            oracle (`libraries/net/http/tests/mutations.json`, an expected survivor).
 - [x] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
       `frame_allocate` throws `out_of_space` (`no_space`) from the coroutine's call; the
       detached starter's frame is taken without a throw, and `executor::spawn`,
