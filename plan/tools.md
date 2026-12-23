@@ -1328,6 +1328,15 @@ Done:
 
 Done:
 
+- [x] **M11.** `cmake_tests.py` sets `CMAKE_CROSSCOMPILING` as CMake does, when the
+  toolchain file names the system. Without it the reading of linux-aarch64 had 44 tests
+  that ctest does not (`coro_frames`, the ngtcp2 runs), and `ci.sh deps` and every gate
+  failed in a worktree where that preset is configured. (2026-12-23;
+  `tools/tests/test_cmake_tests.py`, `tools/tests/cmake_tests_mutations.json`.) (From the
+  Windows PC's 12k worker, 2026-12-23.)
+  - [ ] The comparison with ctest still covers only the presets that are configured in the
+    tree: a preset nobody has configured can disagree unseen. All eleven agreed on
+    2026-12-23.
 - [x] `cmake_tests.py` names the missing and duplicate tests when counts differ, and keeps
   empty list items as CMake does (2026-12-14).
   - [ ] `web_refused_expect`'s item 0 (`"compiles"`, a workaround) may now be `""`, with

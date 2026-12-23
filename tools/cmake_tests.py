@@ -898,14 +898,20 @@ def interpret(preset='linux-gcc', root=ROOT):
     variables = {
         'CMAKE_SOURCE_DIR': root, 'CMAKE_CURRENT_SOURCE_DIR': root, 'PROJECT_SOURCE_DIR': root,
         'CMAKE_BINARY_DIR': os.path.join(root, 'build', preset),
-        'CMAKE_SYSTEM_NAME': 'Linux', 'CMAKE_HOST_SYSTEM_NAME': 'Linux',
-        'CMAKE_SYSTEM_PROCESSOR': platform.machine(), 'CMAKE_COMMAND': 'cmake',
+        'CMAKE_HOST_SYSTEM_NAME': 'Linux', 'CMAKE_SYSTEM_PROCESSOR': platform.machine(),
+        'CMAKE_COMMAND': 'cmake',
     }
     it = Interp(variables, root)
     it.cache.update(MACHINE_PATHS)
     it.cache.update(cache)
     if toolchain:
         it.run_file(toolchain, new_scope=False)
+    # project() does the rest: a toolchain file that names the system cross-compiles, also
+    # for this machine's own system (linux-aarch64).
+    if it.lookup('CMAKE_SYSTEM_NAME'):
+        it.scope['CMAKE_CROSSCOMPILING'] = 'TRUE'
+    else:
+        it.scope['CMAKE_SYSTEM_NAME'] = 'Linux'
     if it.lookup('CMAKE_SYSTEM_NAME') == 'Windows':
         it.scope['WIN32'] = '1'  # project() sets it
     it.run_file(os.path.join(root, 'CMakeLists.txt'), new_scope=True)
