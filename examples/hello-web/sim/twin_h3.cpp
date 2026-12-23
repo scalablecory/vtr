@@ -2,8 +2,10 @@
 // simulated web host, its pages fetched over QUIC on UDP 443 (TLS 1.3 with ALPN "h3",
 // the self-signed leaf accepted by its key's pin, as twin_https.cpp's clients do) by
 // http3::testing::client on host 4, with fixed seeds and link faults; the Alt-Svc each TCP
-// port announces; the awaited, pulling and streaming routes over HTTP/3; and a refused
-// allocation answered at once.
+// port announces, over IPv4 and over IPv6; HTTP/3 at the SLAAC address a router's
+// advertisement gives (ipv6_link.hpp) on the same dual-stack socket as at the IPv4 one
+// (decision 0108 items 14 and 29); the awaited, pulling and streaming routes over HTTP/3;
+// and a refused allocation answered at once.
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -11,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/sha2.hpp>
@@ -26,6 +29,8 @@
 #include <vtr/web_host/self_signed.hpp>
 #include <vtr/x509/certificate.hpp>
 
+#include "ipv6_link.hpp"
+#include "read_all.hpp"
 #include "tls_client.hpp"
 #include "twin.hpp"
 
@@ -104,11 +109,21 @@ struct fetched {
   bool ended = false;     // the driver's run returned
 };
 
-// Runs `app` over a fresh QUIC connection from the client host to the application's port
-// 443 until it closes or `stop`.
+// Runs `app` over a fresh QUIC connection from the client host to `to` (the application's
+// port 443, an io::ipv4_endpoint or an io::ipv6_endpoint, over a socket of that family)
+// until it closes or `stop`.
+template <class Endpoint>
 task<void> fetch(net::stack& from, exec::executor& ex, quic_client& side,
-                 http3::testing::client& app, io::cancel_token stop, fetched* out) {
-  auto bound = net::legacy::udp_bind(from, 0);
+                 http3::testing::client& app, Endpoint to, io::cancel_token stop,
+                 fetched* out) {
+  constexpr bool v6 = std::is_same_v<Endpoint, io::ipv6_endpoint>;
+  using socket = std::conditional_t<v6, net::legacy::udp6_socket, socket_type>;
+  auto bound = [&] {
+    if constexpr (v6)
+      return net::legacy::udp6_bind(from, 0);
+    else
+      return net::legacy::udp_bind(from, 0);
+  }();
   if (!bound) {
     out->ended = true;
     co_return;
@@ -117,11 +132,27 @@ task<void> fetch(net::stack& from, exec::executor& ex, quic_client& side,
   quic::connection conn(storage->memory());
   client_session tls(side.tls_cfg);
   quic::driver_stats stats;
-  quic::driver<socket_type, exec::executor> driver(*bound, ex, side.datagrams, stats);
-  if (conn.connect(side.config(), tls, quic::to_path(io::ipv4_endpoint{addr(2), 443}), ex.now()))
+  quic::driver<socket, exec::executor> driver(*bound, ex, side.datagrams, stats);
+  if (conn.connect(side.config(), tls, quic::to_path(to), ex.now()))
     co_await driver.run(conn, app, stop);
   out->connected = conn.handshake_confirmed() || app.closed();
   out->ended = true;
+}
+
+// GET `path` over plain HTTP on `to` (tls_client.hpp's get, over either family).
+template <class Endpoint>
+task<void> get_plain(net::stack& client, buffer_pool& pool, Endpoint to, std::string path,
+                     hello_tls::reply* out) {
+  auto s = co_await hello_tls::connect_to(client, to);
+  if (!s)
+    co_return;
+  if (!(co_await io::write_all(*s, hello_tls::request_of(pool, path), {},
+                               io::write_option::flush))
+           .status)
+    co_return;
+  std::string text;
+  co_await hello_twin::read_all(*s, pool, &text);
+  hello_tls::parse_reply(text, out);
 }
 
 using exchange = http3::testing::exchange;
@@ -147,14 +178,30 @@ struct h3_twin : hello_twin::twin {
   }
   // `requests` over one QUIC connection, each to its end; the exchanges as they ended.
   std::deque<exchange> fetch_all(std::deque<exchange> requests, duration limit = seconds(60)) {
+    return fetch_all_to(io::ipv4_endpoint{addr(2), 443}, std::move(requests), limit);
+  }
+  // As fetch_all, to `to`.
+  template <class Endpoint>
+  std::deque<exchange> fetch_all_to(Endpoint to, std::deque<exchange> requests,
+                                    duration limit = seconds(60)) {
     http3::testing::client app;
     app.requests = std::move(requests);
     fetched seen;
-    sim.ex.spawn(fetch(sim.hosts[2]->net, sim.ex, client, app, stop.token(), &seen));
+    sim.ex.spawn(fetch(sim.hosts[2]->net, sim.ex, client, app, to, stop.token(), &seen));
     REQUIRE(sim.run_until([&] { return seen.ended; }, limit));
     return std::move(app.requests);
   }
+  // A router advertising the twin's prefix (ipv6_link.hpp), the client host given an
+  // address on it: the application's SLAAC address once it has formed (at most 30 s).
+  io::ipv6_address advertise() {
+    REQUIRE(sim.hosts[2]->net.add_ipv6_address(hello_twin::on_prefix(4)));
+    router.emplace(sim.seg);
+    sim.ex.spawn(router->run(sim.ex, stop.token()));
+    REQUIRE(sim.run_until([&] { return env.ipv6->global() != io::ipv6_address{}; }, seconds(30)));
+    return env.ipv6->global();
+  }
   quic_client client;
+  std::optional<hello_twin::ipv6_router> router; // advertise's
 };
 
 } // namespace
@@ -225,6 +272,52 @@ TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h
   CHECK_EQ(secure.code, 200);
   CHECK(secure.head.find("\r\nAlt-Svc: h3=\":443\"; ma=86400\r\n") != std::string::npos);
   CHECK(secure.head.find("h2=") == std::string::npos);
+}
+
+TEST_CASE("hello-web h3 twin: with web::ipv6 one dual-stack socket answers HTTP/3 at the SLAAC "
+          "address") {
+  h3_twin host;
+  const io::ipv6_address slaac = host.advertise();
+  const auto got = host.fetch_all_to(io::ipv6_endpoint{slaac, 443}, {get("/"), get("/items/2")});
+  REQUIRE(got.size() == 2);
+  CHECK_EQ(got[0].status, 200u);
+  CHECK_EQ(got[0].response_body, "Hello from vtr!\n"sv);
+  CHECK_EQ(got[1].status, 200u);
+  CHECK_EQ(got[1].response_body, R"({"id":2,"name":"ship"})"sv);
+  // And at the IPv4 address on the same socket, after it.
+  const auto over4 = host.fetch_all({get("/")});
+  REQUIRE(over4.size() == 1);
+  CHECK_EQ(over4[0].status, 200u);
+  CHECK_EQ(host.env.h3->connections, 2u);
+  CHECK_EQ(host.env.h3->responses, 3u);
+}
+
+TEST_CASE("hello-web h3 twin: an IPv6 TCP connection is told of HTTP/3 by Alt-Svc on both "
+          "ports") {
+  h3_twin host;
+  const io::ipv6_address slaac = host.advertise();
+  fixed_buffer_pool<4096, 8> pool;
+  hello_tls::reply plain;
+  REQUIRE(host.sim.run(
+      get_plain(host.sim.hosts[2]->net, pool, io::ipv6_endpoint{slaac, 80}, "/", &plain),
+      seconds(120)));
+  CHECK_EQ(plain.code, 200);
+  CHECK(plain.head.find("\r\nAlt-Svc: h3=\":443\"; ma=86400, h2=\":443\"; ma=86400\r\n") !=
+        std::string::npos);
+  using tls_side_type = hello_tls::client_tls<pinned, web_host::uptime_clock<exec::executor>>;
+  tls_side_type tls_side(host.sim.ex, pinned{});
+  tls_side.auth.pin = std::string(host.env.identity->pin());
+  hello_tls::reply secure;
+  REQUIRE(host.sim.run(hello_tls::get_secure(host.sim.hosts[2]->net, pool, tls_side,
+                                             io::ipv6_endpoint{slaac, 443}, "/", &secure),
+                       seconds(120)));
+  CHECK(secure.handshake);
+  CHECK_EQ(secure.code, 200);
+  CHECK(secure.head.find("\r\nAlt-Svc: h3=\":443\"; ma=86400\r\n") != std::string::npos);
+  // The answer HTTP/3 then gives at that address.
+  const auto got = host.fetch_all_to(io::ipv6_endpoint{slaac, 443}, {get("/")});
+  REQUIRE(got.size() == 1);
+  CHECK_EQ(got[0].status, 200u);
 }
 
 TEST_CASE("hello-web h3 twin: a POST past the stream's credit is pulled as it arrives, one past "

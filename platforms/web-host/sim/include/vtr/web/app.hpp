@@ -45,6 +45,7 @@
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/arena_pages.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
+#include <vtr/web_host/listed_resolver.hpp>
 #include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reported_resolver.hpp>
@@ -106,8 +107,21 @@ using connector_type =
 inline constexpr std::size_t log_records = 256;
 } // namespace sim_host
 
-// What an application's handler names to fetch from another web server (fetch.hpp).
+namespace sim_host {
+// With web::ipv6, the fetcher's resolver: over dual-stack sockets, asking the environment's
+// DNS server (mapped) and DHCPv6's at each lookup (web_host::listed_resolver), AAAA as well
+// as A, its answers reported through the same hook.
+using resolver6_type = dns::resolver<net::legacy::udp6_socket_source, exec::executor, 4>;
+using fetch6_resolver_type = web_host::listed_resolver<resolver6_type, web_host::dns_hook>;
+using connector6_type =
+    dns::connector<fetch6_resolver_type, net::legacy::tcp6_stream_source, exec::executor>;
+} // namespace sim_host
+
+// What an application's handler names to fetch from another web server (fetch.hpp): without
+// web::ipv6 `fetcher`, over IPv4; with it `fetcher6`, which asks AAAA and A and connects
+// over either family (web_host::fetcher_of_set refuses the other pairings).
 using fetcher = basic_fetcher<sim_host::connector_type, exec::executor>;
+using fetcher6 = basic_fetcher<sim_host::connector6_type, exec::executor>;
 // The error page an application opts into by passing one among its state (errors.hpp,
 // decision 0105): its trace named by the test process's exported symbols.
 using error_page = basic_error_page<web_host::hosted_symbols>;
@@ -233,6 +247,49 @@ struct fetch_parts {
   connector_type connector;
   fetcher fetch;
 };
+// With web::ipv6, the fetcher6 and what it stands on: the resolver over the host's
+// dual-stack UDP, asking the servers `servers` lists at each lookup, the connector over its
+// dual-stack TCP, the client's own pool.
+struct fetch6_parts {
+  explicit fetch6_parts(environment& env)
+      : home(&env), sockets(net::udp6_socket_source{env.stack}),
+        streams(net::tcp6_stream_source{env.stack}),
+        resolver(sockets, *env.ex, resolver_pool, dns::config{.seed = env.seed}),
+        reported(resolver, &servers<web_host::ipv6_view>, this),
+        connector(reported, streams, *env.ex), fetch(connector, *env.ex, client_pool) {}
+  // The listed resolver reads the servers at each lookup: nothing to follow.
+  void follow(const environment& /*env*/) noexcept {}
+  // The IPv6 part's view, whose DHCPv6 DNS servers `servers` lists (set by the bundle).
+  void use_ipv6(const web_host::ipv6_view& from) noexcept { view = &from; }
+  // The DNS servers now (web_host::server_list_fn): the environment's, mapped, then
+  // DHCPv6's. A template so that `View` (web_host::ipv6_view, declared here, defined by
+  // <vtr/web_host/ipv6_option.hpp>, which web::ipv6's part includes) is complete where it
+  // is instantiated.
+  template <class View>
+  static std::size_t servers(const void* self,
+                             std::span<io::ipv6_address, web_host::max_listed_servers> out) noexcept {
+    const auto* built = static_cast<const fetch6_parts*>(self);
+    std::size_t count = 0;
+    if (built->home->dns_server != io::ipv4_address{})
+      out[count++] = io::ipv6_address::mapped(built->home->dns_server);
+    if (const View* from = built->view; from != nullptr)
+      for (const auto& server : from->dns_servers())
+        if (count < out.size())
+          out[count++] = server;
+    return count;
+  }
+
+  environment* home; // the one run built this on
+  const web_host::ipv6_view* view = nullptr;
+  fixed_buffer_pool<2048, 8> resolver_pool;
+  fixed_buffer_pool<8192, 16> client_pool; // two per get: request and response
+  net::legacy::udp6_socket_source sockets;
+  net::legacy::tcp6_stream_source streams;
+  resolver6_type resolver;
+  fetch6_resolver_type reported; // the event log's DNS hook, set by the bundle
+  connector6_type connector;
+  fetcher6 fetch;
+};
 // No fetcher: the table takes none.
 struct no_fetch_parts {
   explicit no_fetch_parts(environment&) noexcept {}
@@ -318,10 +375,17 @@ void report_to(Part& part, const Reports& reports) noexcept {
 template <class Api, class... Options, class... State>
 struct bundle<Api, std::tuple<Options...>, State...> {
   using clock_type = web_host::clock_for<Options...>;
-  using application_type =
-      web_host::application<Api, fetcher, clock_type, web_host::view_for<Options...>, State...>;
-  using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
   using context_type = part_context<Options...>;
+  // fetcher6 with web::ipv6, fetcher without (fetcher_of_set refuses the other pairings).
+  using fetcher_type =
+      typename web_host::fetcher_of_set<Api, fetcher, fetcher6,
+                                        context_type::template has<ipv6>>::type;
+  using application_type = web_host::application<Api, fetcher_type, clock_type,
+                                                 web_host::view_for<Options...>, State...>;
+  using parts_type =
+      std::conditional_t<!application_type::fetches, no_fetch_parts,
+                         std::conditional_t<std::is_same_v<fetcher_type, fetcher6>, fetch6_parts,
+                                            fetch_parts>>;
   using log_option = web_host::event_log_of<Options...>;
   using events_type = typename events_of<log_option, context_type>::type;
   static constexpr bool secure = context_type::secure;
@@ -360,6 +424,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
       // The IPv6 part's view to the parts that read it, and its changes to those that watch.
       auto& watch = part<ipv6>();
       std::apply([&](auto&... each) { (use_ipv6(each, watch.view()), ...); }, options_parts);
+      use_ipv6(parts, watch.view()); // the fetcher6's resolver lists DHCPv6's servers
       watch.watch(&ipv6_changed, this);
     }
     if constexpr (context_type::template has<link_local>) // its addresses, as the lease's

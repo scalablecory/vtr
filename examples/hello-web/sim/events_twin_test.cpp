@@ -46,7 +46,8 @@ std::string_view plain_selection() { return "plain"; }
 std::string_view fetch_selection(web::fetcher&) { return "fetch"; }
 
 // One upstream connection: the request read to its blank line, then a 200 with a Date
-// field and no body; then the connection held until the client closes it.
+// field and no body; then the connection held until the client closes it. Mirrored over
+// IPv6 in events6_twin_test.cpp: change both.
 task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool,
                                io::cancel_token stop) {
   std::string seen;

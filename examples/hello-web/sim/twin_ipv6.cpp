@@ -39,7 +39,7 @@ namespace {
 using mdns_resolver = dns::resolver<net::legacy::udp6_socket_source, exec::executor, 4>;
 
 // GET `path` from `to` (Connection: close), the response read to its end: the status code
-// (0: no response) and the body.
+// (0: no response) and the body. Mirrored in events6_twin_test.cpp: change both.
 task<void> get(net::stack& client, buffer_pool& pool, io::ipv6_endpoint to, std::string path,
                int* code, std::string* body) {
   net::legacy::tcp6_stream_source streams(net::tcp6_stream_source{&client});

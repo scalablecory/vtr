@@ -28,15 +28,21 @@ for the server's life, the router over them with the NTP clock bound after them 
 `web::metrics` (`view_for`: the hooks a handler reads the stability record and the
 counters through, set by the host once its parts are built; decision 0116 amendment A1),
 and `web::fetcher` bound last only when a route takes one (`web::binds_state`), and the
-server's settings. An unselected fetcher is replaced by `no_fetcher` before forming
-the concrete application type and constructor pointer, so even retained constructor
-symbols name no resolver or client. Selected fetchers keep their concrete type.
-Each host names `web::fetcher` as
-`web::basic_fetcher` over its own resolver, connector and timers. With `web::ntp` (below)
-the NTP clock, `web::wall_clock`, is the Date source on every host, and no Date is sent
-until it is set. Without it the Linux host passes its realtime clock as the last state
-object (`linux_host::realtime_clock`, a `web::date_source`), so responses carry Date; the
-UEFI and simulated hosts have none and send no Date.
+server's settings. An unselected fetcher is replaced by `no_fetcher` before forming the
+concrete application type and constructor pointer, so even retained constructor symbols
+name no resolver or client. Selected fetchers keep their concrete type. Each host names
+`web::fetcher` as `web::basic_fetcher` over its own resolver, connector and timers. A
+handler names `web::fetcher` in an application without `web::ipv6` and `web::fetcher6` in
+one with it: on the UEFI and simulated hosts `web::fetcher6` is a second type, its
+resolver asking AAAA and A over a dual-stack socket from the lease's server (mapped) and
+DHCPv6's (`listed_resolver`), its `dns::connector` over dual-stack TCP, so an image
+without `web::ipv6` holds none of it; `web_host::fetcher_of_set` refuses `web::fetcher6`
+without `web::ipv6`, and `web::fetcher` with it, at compile time. On Linux both names are
+one type (below). With `web::ntp` (below) the NTP clock, `web::wall_clock`, is the Date
+source on every host, and no Date is sent until it is set. Without it the Linux host
+passes its realtime clock as the last state object (`linux_host::realtime_clock`, a
+`web::date_source`), so responses carry Date; the UEFI and simulated hosts have none and
+send no Date.
 
 Each host also names `web::error_page`, the error page an application opts into by passing
 it among its state (decision 0105): on the Linux and simulated hosts over
@@ -138,14 +144,14 @@ in its self-signed certificate.
 ### IPv6
 
 With `web::ipv6` the native stack has an IPv6 address table (`web::ipv6::addresses`; none
-without it) and an RFC 7217 stable secret drawn from entropy (per boot on UEFI, which keeps
-no storage; from the environment's seed in the twin). The part (`native_ipv6`) runs the
-stateless DHCPv6 client (`dhcp6::client`, RFC 8415 18.2.6, its mode from the router's
+without it) and an RFC 7217 stable secret drawn from entropy (per boot on UEFI, which
+keeps no storage; from the environment's seed in the twin). The part (`native_ipv6`) runs
+the stateless DHCPv6 client (`dhcp6::client`, RFC 8415 18.2.6, its mode from the router's
 M and O flags) and reads the usable addresses and DHCPv6's DNS servers once a second (the
-stack has no hook for an address change): each change is logged (`IPv6 address`, `DHCPv6
-DNS server`), printed on the UEFI console, and passed to the parts that read it
-(`use_ipv6`: the NTP part's servers, the status line) or watch it (`ipv6_changed`: the mDNS
-responder, which probes and announces again with its AAAA set). The HTTP and HTTPS
+stack has no hook for an address change): each change is logged (`IPv6 address`,
+`DHCPv6 DNS server`), printed on the UEFI console, and passed to the parts that read it
+(`use_ipv6`: the NTP part's servers, the status line) or watch it (`ipv6_changed`: the
+mDNS responder, which probes and announces again with its AAAA set). The HTTP and HTTPS
 listeners are dual-stack (`tcp6_listen`), one per port, IPv4 clients seen as mapped
 addresses. The NTP part's resolver asks over a dual-stack socket the lease's server
 (mapped) and DHCPv6's (`listed_resolver`), and its pool takes AAAA records before A
@@ -156,13 +162,13 @@ On Linux the OS owns the addresses and the routes; `web::ipv6` makes the listene
 dual-stack (above) and moves NTP and fetches to IPv6 too (decision 0108 item 33). The
 resolvers then ask every `nameserver` of /etc/resolv.conf in order, an IPv4 one at its
 mapped address over the dual-stack sockets (link-local ones skipped), and the NTP pool
-takes AAAA records before A. The fetcher is dual-stack on every Linux run, since
-`web::fetcher`'s type cannot depend on the options: its lookups (`fetch_resolver`) ask
-AAAA only with `web::ipv6`, and its `dns::connector` races them as RFC 8305 says: both
-lookups at once, the addresses sorted with the families interleaved, IPv6 first, a new
-attempt every 250 ms while earlier ones are still out, the first connection winning (dns's
-README).
-Without `web::ipv6` both stay on IPv4: resolv.conf's IPv4 servers, A records alone.
+takes AAAA records before A. The fetcher is dual-stack on every Linux run (`web::fetcher6`
+is `web::fetcher` there), the kernel's sockets costing it nothing: its lookups
+(`fetch_resolver`) ask AAAA only with `web::ipv6`, and its `dns::connector` races them as
+RFC 8305 says: both lookups at once, the addresses sorted with the families interleaved,
+IPv6 first, a new attempt every 250 ms while earlier ones are still out, the first
+connection winning (dns's README). Without `web::ipv6` both stay on IPv4: resolv.conf's
+IPv4 servers, A records alone.
 
 ### IPv4 link-local addresses
 
@@ -624,9 +630,8 @@ the image's life.
   IPv6 default route alone (an IPv6-only host names it with `--interface`); the
   self-signed leaf naming the interface's addresses (it names the loopback ones and
   `<label>.local`).
-- With `web::ipv6`: the fetcher's resolver (A records over IPv4 alone), DHCPv6
-  address leases (the client takes only DNS servers in the hosts' sets), and a stable
-  secret kept across boots.
+- With `web::ipv6`: DHCPv6 address leases (the client takes only DNS servers in the hosts'
+  sets), and a stable secret kept across boots.
 - With `web::h3`: one TLS server instance for both transports (QUIC's `tls_server_session`
   instantiates `tls::server` over its own provider, a second copy of the handshake code).
   HTTP/3's datagram buffers and request streams in the boot report's worst case (its
