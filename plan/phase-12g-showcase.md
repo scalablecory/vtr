@@ -1437,9 +1437,13 @@ line), each part's absence still proven by a footprint gate.
           (`fill_requests` on all three hosts). The twin: a field line without a colon
           counted in HTTP/1.1's row; a refusal at a limit of 4 in the unknown row
           (`sim/twin_limits.cpp`); the fill from both servers' counters.
-          - [ ] HTTP/2's `bad_requests` is shown only by the fill's unit case (counters
-            set by hand): no twin case sends an HTTP/2 field list over the limits or a
-            stream error and reads it back from `/metrics`.
+          - [x] HTTP/2's `bad_requests` from a real exchange: a twin case
+            (`sim/twin_https.cpp`, through `sim/h2_frames.hpp`) sends, on one TLS
+            connection, a GET whose 90 fields come to more than `max_header_list_size`
+            (answered 431) and a HEADERS frame written by hand with an upper-case field
+            name (RST_STREAM(PROTOCOL_ERROR)), and reads `"bad_requests":2` in `/metrics`'
+            HTTP/2 row, its status classes 0 (neither reached the handler). 2 mutations
+            killed (each addend of the row's sum).
       - [x] DHCP and mDNS events in `/metrics`: a `dhcp` object from the DHCPv4 client's
         counters on UEFI (the only host that runs one) and an `mdns` object from the
         responder's with `web::mdns` on all three hosts (`fill_dhcp`, `fill_mdns` in
