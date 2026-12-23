@@ -242,10 +242,27 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
       refuses). Mutations in `libraries/io/async-io/tests/mutations.json` (one capping
       the table at 1024 slots, which `hello_web_many_linux` kills) and
       `hal/linux/uring/tests/mutations.json`.
-  - [ ] Multishot accept (`IORING_ACCEPT_MULTISHOT`) is not built: each accept is still
-        one request. The accept loop's timed pause on op-slot exhaustion is gone anyway
-        (the table grows; only memory refuses a slot).
-  - [ ] One shared accept loop instead of six hand-written ones (http's `serve_with`,
+  - [x] Multishot accept (`IORING_ACCEPT_MULTISHOT`): `uring::multishot_listener`
+        (`multishot.hpp`, `src/multishot.cpp`) keeps one request, its slot pending across
+        completions (`op_table_base::more`, a stale id counted), rearmed when the kernel
+        ends it (no F_MORE: EMFILE, a cancel); connections no accept waits for are queued,
+        bounded by the limit given (the Linux host's connection limit), and past it, or
+        with the queue's memory refused, closed and counted at once (`multishot_stats`).
+        The Linux host's HTTP and HTTPS listeners use it (`listen_on`); the native stack,
+        the simulator and UEFI link none of it (their footprints unchanged). Tests:
+        `uring_multishot_test` (11 cases), two in `async_io_test`; the listener contract
+        (`vtr/io/testing/listener_contract.hpp`) over uring's plain and multishot
+        listeners and the native stack's. Mutations in `hal/linux/uring/tests/mutations.json`
+        and `libraries/io/async-io/tests/mutations.json`.
+    - [ ] No benchmark numbers for `multishot_listener` itself (the 20% per connection in
+          the uring README is the earlier probe's).
+    - [ ] Every uring program pays for the deferred-close wake: on linux-gcc
+          hello_minimal `ring::ring` +50 bytes (the `freed_` source), `ring::reap` +86
+          (the F_MORE check), `ring::close_now` +40.
+    - [ ] The queue holds up to the connection limit besides the connections served, so
+          the host's descriptor reservation (`reserve_descriptors`) no longer keeps EMFILE
+          from accept; the request then ends and is rearmed after a descriptor's close.
+  - [x] One shared accept loop instead of six hand-written ones (http's `serve_with`,
         http2's server, web-host `bulk.hpp`, `detail/https_server.hpp` twice, the UEFI
         host, `examples/https/https_app.hpp`). Landed: their failure path is one,
         `io::accept_gate` (`accept_gate.hpp`), each loop's failure branch one awaited
@@ -256,20 +273,37 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         ENOMEM/ENOBUFS do (decision 0124 item 3). `bulk.hpp`'s and `https_app.hpp`'s
         spawns go through `http::spawn_started`, a refused frame closing and counting the
         connection (`bulk_stats::frame_refusals`, `refused`). Tests:
-        `async_io_accept_gate_test.cpp` (7 cases in `async_io_test`),
+        `async_io_accept_gate_test.cpp` (8 cases in `async_io_test`),
         `http_accept_integration_test` (EMFILE on real io_uring sockets: the loop waits,
         the backlog's connection is served once one ends, one error counted).
-    - [ ] Admission stays in each loop (the 503 write, the HTTPS budget, the slots): the
-          six differ there, so they are six loops sharing one failure path, not one
-          loop. One loop needs an admission policy concept first, with its footprint
-          measured; do it with multishot accept, its only caller, as a batch of its own.
-          Multishot keeps one operation slot alive across several completions, which
-          the op table and the per-descriptor lists (one final completion per slot) do
-          not yet allow, and the listener needs a queue, bounded by the connection
-          limit, for connections accepted before anyone asks for them.
-    - [ ] A connection whose descriptor close is deferred (operations still in the
-          kernel) wakes the loop before its descriptor is free; the loop then waits for
-          the next end, which an idle connection's timeout bounds.
+    - [x] Admission is a policy: `io::accept_loop` (`accept_loop.hpp`) is the one loop,
+          over an `accept_policy` (`admit` takes the stream or refuses it) or a
+          `replying_policy` (a refusal's reply written under its timeout first): http's
+          serve (the busy 503), http2's server, web-host's `bulk.hpp` and both
+          `https_server` loops (the HTTPS budget), and `examples/https` (the slots). The
+          policies are trivially copyable and `admit` is always inlined, loops awaited at
+          their call sites so their frames are elided. Tests: http_failure_test's busy
+          503 cases, host_https_reason_test's two frame-refusal cases, https_sim's "a
+          connection with no slot free is closed at once and counted",
+          http_accept_integration_test (EMFILE). Footprint against 898629775 (.text):
+          kvm-x86_64 hello_minimal -80, hello_web_events -48, hello_web -64; qemu-aarch64
+          hello_minimal +0 (.rodata +8).
+      - [ ] linux-gcc grows: hello_minimal .text +992, hello_web_events +1280 (both with
+            the multishot listener the host now uses); the loop alone was +384 and +448,
+            GCC at -Og keeping the admission lease's move and reset out of line on the
+            admitted path (`accept_loop`'s resume 2635 bytes against `serve_with`'s 2327).
+    - [x] A connection whose descriptor close is deferred (operations still in the
+          kernel) no longer wakes the loop early: `ring::descriptor_freed()` fires at each
+          close the ring makes, the deferred one included, and `accept_loop` waits on the
+          listener's `descriptor_freed()` where it has one (`io::descriptor_wake`; the
+          native stack and the simulator keep the connection's end). Tests:
+          uring_descriptor_test "descriptor_freed fires when a deferred close closes the
+          descriptor, not at close()", async_io_test's accept-gate case for a wake token.
+      - [ ] No loop-level case: no test drives `accept_loop` through EMFILE with a
+            connection whose close is deferred, so `descriptor_wake`'s choice of the
+            listener's token is not proven by a mutant; and with uring's listeners now
+            waking on `descriptor_freed()`, http's `connection_ended()` call has no
+            oracle (`libraries/net/http/tests/mutations.json`, an expected survivor).
 - [x] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
       `frame_allocate` throws `out_of_space` (`no_space`) from the coroutine's call; the
       detached starter's frame is taken without a throw, and `executor::spawn`,

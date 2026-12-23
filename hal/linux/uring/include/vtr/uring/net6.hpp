@@ -86,6 +86,12 @@ public:
   // The bound address (unspecified for a wildcard bind) and port.
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept;
   void close() noexcept { h_.close(); }
+  // As tcp_listener's.
+  [[nodiscard]] io::cancel_token descriptor_freed() noexcept {
+    return h_.owner().descriptor_freed();
+  }
+  [[nodiscard]] int fd() const noexcept { return h_.fd(); }
+  [[nodiscard]] ring& owner() const noexcept { return h_.owner(); }
 
 private:
   fd_handle h_;

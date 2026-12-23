@@ -252,6 +252,41 @@ TEST_CASE("uring: a stream closed with two operations in flight keeps its descri
   CHECK(!open_fd(old));
 }
 
+namespace {
+// Counts descriptor_freed() firings, registering again after each (it runs once).
+struct freed_counter : io::cancel_registration {
+  uring::ring* ring = nullptr;
+  int fired = 0;
+  void arm() { VTR_ASSERT(ring->descriptor_freed().register_callback(*this, &on_fire)); }
+  static void on_fire(io::cancel_registration* self) noexcept {
+    ++static_cast<freed_counter*>(self)->fired;
+  }
+  ~freed_counter() { unregister(); }
+};
+} // namespace
+
+TEST_CASE("uring: descriptor_freed fires when a deferred close closes the descriptor, not at "
+          "close()") {
+  uring::ring r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  closing_pair p;
+  start_shutdown_write(r, p, pool);
+  freed_counter freed;
+  freed.ring = &r;
+  freed.arm();
+  p.server.close();
+  CHECK(open_fd(p.old));
+  CHECK_EQ(freed.fired, 0); // the number is still taken: a waiting accept would fail again
+  for (int i = 0; i < 200 && r.table().in_use() != 0; ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK(!open_fd(p.old));
+  CHECK_EQ(freed.fired, 1);
+  freed.arm();
+  p.client.close(); // nothing in flight: closed, and fired, at once
+  CHECK_EQ(freed.fired, 2);
+}
+
 TEST_CASE("uring: a stream closed with nothing in flight closes its descriptor at once") {
   uring::ring r;
   REQUIRE(r.init().has_value());
