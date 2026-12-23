@@ -6,10 +6,10 @@
 // writes spaced and repeated on BERR, and given up; who owns the clock.
 #include "bus_drive.hpp"
 #include "pwm_model.hpp"
+#include "routed_bus.hpp"
 #include "thrown_by.hpp"
 
 #include <cstdio>
-#include <optional>
 #include <vtr/bcm2835/pwm.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/pwm/testing/contract.hpp>
@@ -28,32 +28,7 @@ namespace clocks = bcm2835::clocks;
 
 namespace {
 
-// One bus type for the clock manager and the block, as on the board.
-using model_bus = pwm_model::space::bus_type;
-
-// The clock manager behind the block's bus type: the two models have spaces of different
-// sizes, so the driver's cprman reads the clock model through this.
-class routed_bus {
-public:
-  routed_bus() noexcept = default;
-  explicit routed_bus(model_bus block) noexcept : block_(block) {}
-  explicit routed_bus(cprman_model::space::bus_type clocks) noexcept : clocks_(clocks) {}
-  template <class T>
-  T read(std::uint32_t off) noexcept {
-    return clocks_ ? clocks_->template read<T>(off) : block_->template read<T>(off);
-  }
-  template <class T>
-  void write(std::uint32_t off, T value) noexcept {
-    if (clocks_)
-      clocks_->template write<T>(off, value);
-    else
-      block_->template write<T>(off, value);
-  }
-
-private:
-  std::optional<model_bus> block_;
-  std::optional<cprman_model::space::bus_type> clocks_;
-};
+using routed_bus = bcm2835::model::routed_bus<pwm_model::space>;
 static_assert(regs::bus<routed_bus>);
 
 using block_t = bcm2835::pwm_block<routed_bus, bcm2835::model::vclock>;
@@ -63,8 +38,8 @@ struct fixture {
   using controller_type = block_t;
   cprman_model clock_regs;
   pwm_model regs{clock_regs};
-  bcm2835::cprman<routed_bus> clk{routed_bus(clock_regs.s.bus()), 19'200'000};
-  block_t block{routed_bus(regs.window.bus()), clk, regs.clock};
+  bcm2835::cprman<routed_bus> clk{routed_bus(clock_regs), 19'200'000};
+  block_t block{routed_bus(regs.window), clk, regs.clock};
   block_t& controller() { return block; }
   bool run(task<void> t) { return drive(block, regs, std::move(t)); }
   time::instant now() { return regs.clock.t; }
@@ -129,8 +104,8 @@ TEST_CASE("bcm2835 pwm: it passes the PWM contract, whenever RNG and DAT take ef
 TEST_CASE("bcm2835 pwm: the clock is the block's from construction to destruction") {
   cprman_model clock_regs;
   pwm_model regs(clock_regs);
-  bcm2835::cprman<routed_bus> clk(routed_bus(clock_regs.s.bus()), 19'200'000);
-  const routed_bus bus(regs.window.bus());
+  bcm2835::cprman<routed_bus> clk(routed_bus(clock_regs), 19'200'000);
+  const routed_bus bus(regs.window);
   using vtr::invalid_argument;
   CHECK(thrown_by<invalid_argument>([&] { block_t(bus, clk, regs.clock, {.hz = 1'000}); }) ==
         bcm2835::error::bad_rate);

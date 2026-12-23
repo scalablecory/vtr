@@ -21,8 +21,9 @@
 // What is owned, and until when:
 //   the pin        from construction to destruction. While stopped it is an input.
 //   the generator  from a start() to the next stop() or to destruction. A generator that
-//                  runs before the first start() belongs to somebody else (the firmware
-//                  clocks the Pi 3's Wi-Fi from GP2 on GPIO 43), and start() refuses it.
+//                  runs before the first start() belongs to somebody else (the Pi 3B's
+//                  device tree gives GP2 on GPIO 43 to its Bluetooth chip's UART), and
+//                  start() refuses it.
 //   the rate       until the next start() or stop(). A source whose own rate changes
 //                  carries the output with it.
 // A generator that does not stop within cprman_max_polls polls leaves the pin an input, so
