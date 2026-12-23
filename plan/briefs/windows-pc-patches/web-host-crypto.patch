@@ -276,10 +276,10 @@ index 5bb0881f4..3c738b7ed 100644
    "from": "    requires requires(const Router& r) { r.unix_time(); }",
    "to": "    requires(false && requires(const Router& r) { r.unix_time(); })",
 diff --git a/platforms/web-host/README.md b/platforms/web-host/README.md
-index 308a3c5e0..24e219e1b 100644
+index f14991ec8..596616c83 100644
 --- a/platforms/web-host/README.md
 +++ b/platforms/web-host/README.md
-@@ -421,6 +421,8 @@ an image on this host for a file that calls `run_services` itself.
+@@ -423,6 +423,8 @@ an image on this host for a file that calls `run_services` itself.
  - `common/include/vtr/web/https.hpp`, `h2.hpp`, `h3.hpp`, `mdns.hpp`, `test_services.hpp`,
    `ntp.hpp`, `ipv6.hpp`, `link_local.hpp`: what an application includes to ask for an
    option (the host's `run` and its part for the option).
@@ -381,7 +381,7 @@ index 33a35b14d..29cb862e4 100644
      if constexpr (!std::is_same_v<Versions, h1_only>)
        versions_.report(emit);
 diff --git a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
-index 01805a73f..e1cf68ebf 100644
+index e7f9283a6..0408ec1de 100644
 --- a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
 +++ b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
 @@ -37,6 +37,7 @@
@@ -392,7 +392,7 @@ index 01805a73f..e1cf68ebf 100644
  #include <vtr/web_host/https.hpp>
  #include <vtr/web_host/options.hpp>
  
-@@ -92,8 +93,11 @@ public:
+@@ -101,8 +102,11 @@ public:
    h3_service(const web::tls_credentials& credentials, random::entropy_ref entropy,
               tls::clock_ref clock, unsigned connections) noexcept
        : drbg_(drbg_or_panic(entropy)), signer_(signer_or_panic(credentials)),
@@ -406,8 +406,8 @@ index 01805a73f..e1cf68ebf 100644
          entropy_(entropy), connections_(connections) {
      tls_cfg_.alpn = h3_alpn;
      if (connections_ == 0)
-@@ -194,7 +198,7 @@ private:
-   // The slots' block: the slots, then a pointer to each one's connection.
+@@ -210,7 +214,7 @@ private:
+   // of closed connections (trivially destructible: nothing ends them).
    [[nodiscard]] std::size_t slots_bytes() const noexcept { return connections_ * slot_bytes; }
    quic::config quic_config() const noexcept {
 -    quic::config c{.entropy = entropy_, .static_key = static_key_};

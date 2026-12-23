@@ -517,10 +517,9 @@ static_assert(io::stream_listener<tcp6_listener>);
 // --- the stack ----------------------------------------------------------------------------------
 class stack {
 public:
-  // Transmits one frame (the lease's active region), taking ownership. `segment_size`, not
-  // 0 only for a device with segmentation offload (capabilities().tso_max_frame): the
-  // frame is a TCP segment to cut into segments of that many payload bytes
-  // (io::segmenting_packet_device).
+  // Transmits one frame (the lease's active region), taking ownership. `segment_size`, not 0 only
+  // for a device with segmentation offload (capabilities().tso_max_frame): the frame is a TCP
+  // segment to cut into segments of that many payload bytes (io::segmenting_packet_device).
   using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame,
                                            std::uint32_t segment_size) noexcept;
 
@@ -552,9 +551,8 @@ public:
   // connection's output at a time; a pool with no frame free means ordinary frames. Call
   // before or after attach; `large` outlives the stack's use of it.
   void use_segmentation(buffer_pool& large) noexcept { tso_pool_ = &large; }
-  // One received frame.
-  // `l4_checksum_ok`: the device vouches for this frame's TCP/UDP checksum (virtio
-  // DATA_VALID, or NEEDS_CSUM for a frame from the same host whose checksum was never
+  // One received frame. `l4_checksum_ok`: the device vouches for this frame's TCP/UDP checksum
+  // (virtio DATA_VALID, or NEEDS_CSUM for a frame from the same host whose checksum was never
   // computed); the IPv4 header checksum is still verified.
   void input(vtr::lease frame, bool l4_checksum_ok = false) noexcept;
 
@@ -581,6 +579,11 @@ public:
   void set_interface_mtu(std::uint16_t mtu) noexcept;
   [[nodiscard]] std::uint16_t interface_mtu() const noexcept { return caps_.mtu; }
   [[nodiscard]] io::mac_address mac() const noexcept { return cfg_.mac; }
+  // The device has another hardware address: the stack keeps its IP addresses, connections and
+  // groups, and tells the link, for IPv6 in announce_ipv6(), which follows. Without an IPv4
+  // address by now (dhcp::client::set_mac comes first), IPv4 connections are reset.
+  void set_mac(io::mac_address mac) noexcept;
+  void announce_ipv6() noexcept;
   // This stack's share of the ephemeral ports (stack_config::flow_share, flow_shares).
   [[nodiscard]] std::uint8_t flow_share() const noexcept { return cfg_.flow_share; }
   [[nodiscard]] std::uint8_t flow_shares() const noexcept { return cfg_.flow_shares; }
@@ -652,10 +655,9 @@ public:
   [[nodiscard]] std::uint16_t ipv6_link_mtu() noexcept;
   // The path MTU estimate to `dst` (RFC 8201); 0 without IPv6.
   [[nodiscard]] std::uint16_t ipv6_path_mtu(const io::ipv6_address& dst) noexcept;
-  // An address with lifetimes (a DHCPv6 lease, RFC 8415 18.2.10.1): added tentative, DAD
-  // checking it, or, if it is already ours, its lifetimes updated. False without IPv6, for a
-  // link-local, multicast or unspecified address, an address SLAAC made or DAD refused, or
-  // a full table.
+  // An address with lifetimes (a DHCPv6 lease, RFC 8415 18.2.10.1): added tentative, DAD checking
+  // it, or, if it is already ours, its lifetimes updated. False without IPv6, for a link-local,
+  // multicast or unspecified address, an address SLAAC made or DAD refused, or a full table.
   bool set_ipv6_address(const io::ipv6_address& a, std::uint8_t prefix_length,
                         time::instant preferred_until, time::instant valid_until) noexcept;
   // Removes an address added by add_ipv6_address or set_ipv6_address (not the link-local).
@@ -672,11 +674,11 @@ public:
   // (capacity minus 20 header bytes). Without it, fragments are dropped and counted.
   void enable_reassembly(buffer_pool& pool) noexcept { reasm_pool_ = &pool; }
 
-  // Sockets. A UDP socket on `port` (0: an ephemeral one, RFC 6056) takes datagrams from
-  // every source; one connected to `peer` takes only those from its address and port, and
-  // ahead of an unconnected socket on the same port, so sockets may share a port with
-  // different peers (a resolver's queries to several servers, a client beside a server).
-  // ICMP errors go to the socket whose datagram they quote.
+  // Sockets. A UDP socket on `port` (0: an ephemeral one, RFC 6056) takes datagrams from every
+  // source; one connected to `peer` takes only those from its address and port, and ahead of an
+  // unconnected socket on the same port, so sockets may share a port with different peers (a
+  // resolver's queries to several servers, a client beside a server). ICMP errors go to the socket
+  // whose datagram they quote.
   // Throws: state_conflict (address_in_use) for the port (and peer) taken, or for port 0
   // with no ephemeral port free; out_of_space (no_space) when every UDP slot of the
   // stack_limits is taken (a configuration limit, not one to wait out).
@@ -953,9 +955,8 @@ protected:
   // stack's own).
   void destroy_tcp_tables() noexcept;
   void destroy_reasm_table() noexcept;
-  // An IPv6 stack's tables, at the start of `run`, and its own configuration
-  // (protocol_stack's constructor); its tables destroyed (protocol_stack's destructor,
-  // before the stack's own).
+  // An IPv6 stack's tables, at the start of `run`, and its own configuration (protocol_stack's
+  // constructor); its tables destroyed (protocol_stack's destructor, before the stack's own).
   void set_ipv6(std::byte* run, const ipv6_config& v6cfg) noexcept;
   void destroy_v6_tables() noexcept;
 
@@ -1048,11 +1049,10 @@ private:
   // or a reassembly lease), rate limited; checks the RFC 1122 3.2.2 rules itself.
   void send_icmp_error(std::uint8_t type, std::uint8_t code, const ip::parsed& pk) noexcept;
   bool icmp_token(time::instant now) noexcept;
-  // IGMP (stack_igmp.cpp): a message to `dst` with TTL 1, Router Alert and TOS 0xc0; an
-  // IGMPv3 report of one record per group (igmp::records_per_report at most); one IS_IN
-  // record of the recorded queried sources; a query; the timers; the compatibility mode
-  // (re)computed from them, a change cancelling what is pending (RFC 3376 7.2.1); the
-  // earliest timer, into igmp::state::due.
+  // IGMP (stack_igmp.cpp): a message to `dst` with TTL 1, Router Alert and TOS 0xc0; an IGMPv3
+  // report of one record per group (igmp::records_per_report at most); one IS_IN record of the
+  // recorded queried sources; a query; the timers; the compatibility mode (re)computed from them, a
+  // change cancelling what is pending (RFC 3376 7.2.1); the earliest timer, into igmp::state::due.
   void igmp_send(std::span<const std::byte> msg, io::ipv4_address dst) noexcept;
   void igmp_report(std::span<const io::ipv4_address> groups, std::uint8_t record_type) noexcept;
   void igmp_report_sources(io::ipv4_address group) noexcept;

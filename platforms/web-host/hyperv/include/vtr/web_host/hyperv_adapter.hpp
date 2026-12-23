@@ -5,10 +5,10 @@
 // the memory that the host lets go of, and the adapter offered then is started, each cause
 // said on the console and counted.
 //
-// Two ends it cannot recover from, which keep() returns: the host does not let go of a
-// channel that it still offers, so its memory and the device are lost; and the adapter that
-// came back has another address than the one the stack was built with. Decision 0207 says what
-// an image does then (hyperv_boot.hpp's reset_after).
+// One end it cannot recover from, which keep() returns: the host does not let go of a channel
+// that it still offers, so its memory and the device are lost. Decision 0207 says what an
+// image does then (hyperv_boot.hpp's reset_after). The adapter that comes back may be another,
+// with another hardware address: hyperv_boot.hpp's link_watch passes that on.
 #pragma once
 
 #include <algorithm>
@@ -59,10 +59,9 @@ private:
 
 // How an attempt, or the adapter's service, ended.
 enum class adapter_end : std::uint8_t {
-  started,       // start(): frames go
-  canceled,      // the adapter is stopped, its memory back
-  channel_kept,  // the host did not let go of the channel
-  other_address, // the adapter is stopped; it has another address than the stack
+  started,      // start(): frames go
+  canceled,     // the adapter is stopped, its memory back
+  channel_kept, // the host did not let go of the channel
 };
 
 // How much memory carries an adapter's frames. The adapter's own records are as many as that
@@ -95,7 +94,7 @@ public:
   adapter(const adapter&) = delete;
   adapter& operator=(const adapter&) = delete;
 
-  // Starts the first adapter offered, however long that takes. Never other_address.
+  // Starts the first adapter offered, however long that takes.
   vtr::task<adapter_end> start(vtr::io::cancel_token stop) {
     while (!stop.requested()) {
       const auto offer =
@@ -118,11 +117,10 @@ public:
     co_return adapter_end::canceled;
   }
 
-  // Feeds `stack`, attached to `nic` and built with its address, from the started adapter,
-  // and starts it again whenever it ends.
+  // Feeds `stack`, attached to `nic`, from the started adapter, and starts it again whenever it
+  // ends. The stack hears of another hardware address from the owner's link_watch.
   vtr::task<adapter_end> keep(vtr::net::stack& stack, vtr::buffer_pool& rx_pool,
                               vtr::io::cancel_token stop) {
-    const vtr::io::mac_address address = nic.mac();
     for (;;) {
       co_await receive(stack, rx_pool, stop);
       const bool asked = stop.requested();
@@ -137,11 +135,6 @@ public:
       const adapter_end again = co_await start(stop);
       if (again != adapter_end::started)
         co_return again;
-      if (nic.mac() != address) {
-        print_("network: the adapter came back with another address\n");
-        const bool stopped = co_await let_go();
-        co_return stopped ? adapter_end::other_address : adapter_end::channel_kept;
-      }
       ++recoveries_;
     }
   }

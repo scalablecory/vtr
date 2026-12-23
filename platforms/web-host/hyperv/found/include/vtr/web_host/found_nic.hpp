@@ -7,8 +7,8 @@
 // The choice is made once and costs a packet nothing: the stack calls the device it was given
 // through the function pointer every image has, and each device has a run loop of its own.
 //
-// Where the adapter cannot be recovered (the host keeps its channel, or another address came
-// back) the image says so and resets the machine after a minute (decision 0207).
+// Where the adapter cannot be recovered (the host keeps its channel) the image says so and
+// resets the machine after a minute (decision 0207).
 #pragma once
 
 #include <type_traits>
@@ -93,8 +93,10 @@ private:
   template <class M>
   struct tell_machine {
     M* machine;
-    bool operator()(bool up) const noexcept {
+    bool operator()(bool up, io::mac_address address) const noexcept {
       platform::print("link %s\n", up ? "up" : "down");
+      if (up && hyperv_guest::take_address(machine->stack, machine->dhcp, address))
+        machine->stack.announce_ipv6();
       machine->dhcp.link_changed(up);
       detail::tell_link(up);
       return true;

@@ -1,11 +1,11 @@
 diff --git a/libraries/net/quic/CHANGELOG.md b/libraries/net/quic/CHANGELOG.md
-index 623129d00..1d3c1aae9 100644
+index f05cab5fc..3feb46371 100644
 --- a/libraries/net/quic/CHANGELOG.md
 +++ b/libraries/net/quic/CHANGELOG.md
-@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
- 
- ## Unreleased
- 
+@@ -19,6 +19,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
+   `endpoint_stats::retired` and `closed_replies`. Found by h3spec, whose failing
+   handshakes held every slot of `quic_hq` for three PTOs each. The closing states moved to
+   `src/closing.cpp`. New hazard: **Slots of closed connections**.
 +- The stream and CRYPTO rings are copied in at most two pieces, not byte by byte.
  - `tls_server_session<P, Signer>` runs over `P` itself when it is
    `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
@@ -82,7 +82,7 @@ index 795a6197b..6a94433a2 100644
    return n;
  }
 diff --git a/libraries/net/quic/tests/mutations.json b/libraries/net/quic/tests/mutations.json
-index 9600ab60c..10b5275a3 100644
+index 0cf20ddaf..afbf6678e 100644
 --- a/libraries/net/quic/tests/mutations.json
 +++ b/libraries/net/quic/tests/mutations.json
 @@ -1,4 +1,20 @@

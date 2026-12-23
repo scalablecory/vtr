@@ -1,0 +1,235 @@
+// dhcp_test: the client against a server whose lease time, T1 or T2 are too short to work
+// with: how soon it renews, what a lease of a few seconds is worth, and that no such value
+// makes it ask without a pause.
+#include <vtr/net/testing/sim_network.hpp>
+
+#include <vtr/dhcp/dhcp.hpp>
+#include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include <algorithm>
+#include <optional>
+#include <vector>
+
+using namespace vtr;
+using namespace vtr::time;
+using net::testing::addr;
+
+namespace {
+struct lease_times {
+  std::uint32_t lease = 120;
+  std::optional<std::uint32_t> t1, t2; // sent when set, zero too
+};
+
+// Grants 10.0.0.50 to whoever asks, for `times`.
+struct timed_server {
+  lease_times times;
+  std::vector<instant> discovers, requests; // when each arrived; renewals are requests
+  io::cancel_source stop;
+
+  std::uint32_t write_reply(std::span<std::byte> out, const dhcp::message& to) const {
+    std::ranges::fill(out.first(300), std::byte{});
+    out[0] = std::byte{2};
+    out[1] = std::byte{1};
+    out[2] = std::byte{6};
+    store_be32(out.data() + 4, to.xid);
+    store_be32(out.data() + 16, addr(50).value);
+    std::memcpy(out.data() + 28, to.chaddr.bytes.data(), to.chaddr.bytes.size());
+    store_be32(out.data() + 236, dhcp::magic_cookie);
+    const bool offer = to.type == dhcp::message_type::discover;
+    std::byte* at = out.data() + 240;
+    *at++ = std::byte{53};
+    *at++ = std::byte{1};
+    *at++ = static_cast<std::byte>(offer ? dhcp::message_type::offer : dhcp::message_type::ack);
+    const auto number = [&at](std::uint8_t code, std::uint32_t value) {
+      *at++ = std::byte{code};
+      *at++ = std::byte{4};
+      store_be32(at, value);
+      at += 4;
+    };
+    number(54, addr(1).value);
+    number(51, times.lease);
+    if (times.t1)
+      number(58, *times.t1);
+    if (times.t2)
+      number(59, *times.t2);
+    *at = std::byte{255};
+    return 300;
+  }
+};
+
+task<void> serve(net::stack& st, timed_server& server) {
+  auto socket = st.udp_bind(dhcp::server_port);
+  fixed_buffer_pool<2048, 8> pool;
+  while (!server.stop.requested()) {
+    auto got = co_await socket.receive_from(pool.try_acquire(), server.stop.token());
+    if (!got.status)
+      co_return;
+    const auto message = dhcp::parse(got.buffer.bytes());
+    if (!message)
+      continue;
+    if (message->type == dhcp::message_type::discover)
+      server.discovers.push_back(st.now());
+    else if (message->type == dhcp::message_type::request)
+      server.requests.push_back(st.now());
+    else
+      continue;
+    lease out = pool.try_acquire();
+    out.commit(server.write_reply(out.spare(), *message));
+    (void)co_await socket.send_to(std::move(out),
+                                  {io::ipv4_address::broadcast(), dhcp::client_port});
+  }
+}
+
+// The stack's adapter, counting the leases it is given: one that is taken back in the same
+// step is not seen from outside.
+struct counting_host : net::dhcp_host_adapter {
+  using dhcp_host_adapter::dhcp_host_adapter;
+  unsigned binds = 0;
+  void bind(const dhcp::lease_info& lease) noexcept {
+    ++binds;
+    dhcp_host_adapter::bind(lease);
+  }
+};
+
+// The server at 10.0.0.1 and a running client on a host without an address.
+struct lease_world {
+  explicit lease_world(lease_times times) {
+    server.times = times;
+    network.ex.spawn(serve(server_host.net, server));
+    network.ex.spawn(client.run(stop.token()));
+  }
+  lease_world(const lease_world&) = delete;
+  lease_world& operator=(const lease_world&) = delete;
+  ~lease_world() {
+    stop.request_cancel();
+    run(seconds(1));
+    server.stop.request_cancel();
+    run(milliseconds(10));
+  }
+  void run(duration time) {
+    (void)network.run_until([] { return false; }, time);
+  }
+  // Runs until the server has `count` requests; false if it takes longer than `limit`.
+  bool requests(std::size_t count, duration limit) {
+    return network.run_until([&] { return server.requests.size() >= count; }, limit);
+  }
+  // From the last request but one to the last: T1, when an ACK answered the first of them.
+  [[nodiscard]] duration last_wait() const {
+    return server.requests.back() - server.requests[server.requests.size() - 2];
+  }
+  [[nodiscard]] bool configured() const { return client_host.net.interface().configured(); }
+
+  net::testing::sim_network network{7};
+  net::testing::sim_host& server_host = network.add_host(1);
+  net::testing::sim_host& client_host = network.add_host(2, false);
+  timed_server server;
+  fixed_buffer_pool<2048, 8> pool;
+  net::legacy::udp_socket socket = *net::legacy::udp_bind(client_host.net, dhcp::client_port);
+  counting_host host{client_host.net};
+  io::cancel_source stop;
+  dhcp::client<net::legacy::udp_socket, exec::executor, counting_host> client{
+      socket, network.ex, host, client_host.net.mac(), pool, {.seed = random::key{0x6468, 0x6370}}};
+};
+
+// The wait before the client's first renewal, and before its second.
+struct renewal_waits {
+  duration first{}, second{};
+};
+renewal_waits waits_for(lease_times times) {
+  lease_world world(times);
+  renewal_waits waits;
+  REQUIRE(world.requests(2, seconds(4000)));
+  waits.first = world.last_wait();
+  REQUIRE(world.requests(3, seconds(4000)));
+  waits.second = world.last_wait();
+  return waits;
+}
+
+// `wait` is half of the lease, within its fuzz of 1/32 and a little for the network.
+bool is_default_t1(duration wait, std::uint32_t lease) {
+  const duration half{seconds(lease).ns / 2};
+  const duration fuzz{seconds(lease).ns / 32 + milliseconds(50).ns};
+  return wait >= half - fuzz && wait <= half + fuzz;
+}
+} // namespace
+
+TEST_CASE("dhcp: a T1 under the least renewal wait is not taken, so no server makes the client "
+          "renew without a pause (RFC 2131 4.4.5)") {
+  // The order of T1, T2 and the lease is right in each.
+  for (const lease_times times :
+       {lease_times{120, 0, 105}, lease_times{120, 1, 105}, lease_times{120, 1, 2},
+        lease_times{3600, 59, 3150}, lease_times{20, 1, 17}}) {
+    const renewal_waits waits = waits_for(times);
+    CHECK(is_default_t1(waits.first, times.lease));
+    CHECK(is_default_t1(waits.second, times.lease));
+  }
+}
+
+TEST_CASE("dhcp: a T1 of the least renewal wait, or of half a short lease, is taken as sent") {
+  const renewal_waits long_lease = waits_for({3600, 60, 3150});
+  CHECK(long_lease.first >= seconds(60) - milliseconds(50));
+  CHECK(long_lease.first <= seconds(60) + milliseconds(50));
+  const renewal_waits short_lease = waits_for({40, 20, 35});
+  CHECK(short_lease.first >= seconds(20) - milliseconds(50));
+  CHECK(short_lease.first <= seconds(20) + milliseconds(50));
+}
+
+TEST_CASE("dhcp: a lease that runs out while its address is probed is not used, and the client "
+          "starts over at the probe's pace") {
+  lease_world world({.lease = 1, .t1 = {}, .t2 = {}});
+  world.run(seconds(60));
+  CHECK_EQ(world.host.binds, 0u);
+  CHECK(world.client.stats().expirations >= 5u);
+  // Three probes and the wait for late answers take at least 4 s.
+  CHECK(world.server.discovers.size() <= 16u);
+  CHECK(world.server.requests.size() <= 16u);
+}
+
+TEST_CASE("dhcp: a bound client given a lease of a few seconds renews at half of it and keeps "
+          "its address") {
+  lease_world world({.lease = 20, .t1 = {}, .t2 = {}});
+  REQUIRE(world.requests(2, seconds(60)));
+  world.server.times.lease = 2;
+  REQUIRE(world.requests(3, seconds(60)));
+  const std::size_t before = world.server.requests.size();
+  bool kept = true;
+  (void)world.network.run_until(
+      [&] {
+        kept &= world.configured();
+        return !kept;
+      },
+      seconds(20));
+  CHECK(kept);
+  const std::size_t renewals = world.server.requests.size() - before;
+  CHECK(renewals >= 17u);
+  CHECK(renewals <= 22u);
+}
+
+TEST_CASE("dhcp: an ACK with a lease of zero is no lease: the client asks again with its "
+          "back-off") {
+  lease_world world({.lease = 0, .t1 = {}, .t2 = {}});
+  world.run(seconds(200));
+  CHECK(!world.configured());
+  CHECK_EQ(world.client.stats().acks, 0u);
+  // Four requests, 4 s to 32 s apart, for each DISCOVER.
+  CHECK(world.server.discovers.size() >= 3u);
+  CHECK(world.server.discovers.size() <= 5u);
+  CHECK(world.server.requests.size() <= 4 * world.server.discovers.size());
+}
+
+TEST_CASE("dhcp: a renewal answered with a lease of zero leaves the lease that was granted, to "
+          "its end") {
+  lease_world world({.lease = 120, .t1 = {}, .t2 = {}});
+  REQUIRE(world.requests(1, seconds(60)));
+  world.server.times.lease = 0;
+  const instant granted = world.server.requests.back();
+  REQUIRE(world.network.run_until([&] { return world.configured(); }, seconds(60)));
+  REQUIRE(world.network.run_until([&] { return !world.configured(); }, seconds(200)));
+  const duration held = world.network.ex.now() - granted;
+  CHECK(held >= seconds(119));
+  CHECK(held <= seconds(121));
+  CHECK_EQ(world.client.stats().expirations, 1u);
+  CHECK(world.server.requests.size() <= 4u); // at T1 and T2, with the least wait between
+}

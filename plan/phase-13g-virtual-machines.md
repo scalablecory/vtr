@@ -159,10 +159,11 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     - [ ] A response buffer and a TLS record of 4 KiB: with 16 KiB, HTTP on Hyper-V goes
           from 168 to 207 MB/s to 252 to 314. The memory that it costs was not measured.
     - [ ] HTTP/3 gives 4 MB/s, whatever the cipher: a stream has at most its send ring of 8
-          KiB on its way for each delayed ACK of the client. With 32 KiB, 13.9 MB/s on KVM,
-          where the Python client is the limit. `h3-send-ring.patch`; it costs 1,536 KiB more
-          with HTTP/3's four connections, which is the Linux lead's to weigh. An upload has
-          the same limit in the receive ring, which the patch leaves at 8 KiB.
+          KiB on its way for each delayed ACK of the client. With a ring of 32 KiB lent
+          to a long answer, 14.1 MB/s on Hyper-V (3.5 before), where the Python client is the
+          limit, and 32 KiB more held afterwards: `h3-send-ring.patch`, whose README also says
+          how the response buffers above could grow the same way. An upload has the same
+          limit in the receive ring, which the patch leaves at 8 KiB.
     - [ ] QUIC copies its rings byte by byte, with a division for each: some 60% of the
           instructions of the Linux process during large HTTP/3 answers.
           `quic-ring-copy.patch`.
@@ -251,16 +252,21 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         the devices);
   - [x] its footprint gate (`hyperv_x86_64_footprint`).
   - [x] On a real Hyper-V (Windows build 26300, 2026-12-22) it serves over NetVSC, keeps its
-        connections through a disconnected switch and a suspended VM, and resets itself
-        after an adapter is replaced (decision 0207).
+        connections through a disconnected switch and a suspended VM, and reset itself
+        after an adapter was replaced (decision 0207; it no longer has to).
   - [x] Also there: an adapter that comes back with its own address costs no connection, the
         boot after the image's own reset serves, and with two cores it serves on one
         (`platforms/hyperv-x86_64/tests/README.md`).
   - [ ] Not seen on a real host: a channel that the host keeps, and a host that falls
         silent. Neither can be provoked there; the twin has them.
-  - [ ] An adapter replaced by another costs a minute and a boot, because the stack keeps
-        the address it was built with (decision 0207, alternative h). On Hyper-V that is
-        what removing and adding an adapter always does.
+  - [x] An adapter replaced by another is served on with a lease of its own, no reset
+        (2026-12-23; decision 0207, item 8; `stack::set_mac`, `dhcp::client::set_mac`). On
+        the real host: 12.1 s without an answer, where it was a minute and a boot.
+        `hello_web_hyperv` +800 bytes of `.text`, `hello_web` +0.
+  - [ ] A lease that ends by a NAK or by its time leaves the stack's IPv4 connections open:
+        they may go on from an address that is no longer the machine's once there is
+        another lease. Found by reading `dhcp_impl.hpp` (`lose_lease`), not shown by a test;
+        it is every composition's, not Hyper-V's alone.
   - [x] The twin runs what the image does from an end of the adapter to the reset (the
         cause, the minute, one reset: `serve_to_end` and `reset_after`,
         `m1_sim_hyperv_host`). `hyperv.cpp` hands it `platform::reset`, which only the

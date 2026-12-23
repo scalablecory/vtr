@@ -94,7 +94,7 @@ public:
   // The stack on the adapter, and what keeps both running until stop().
   void attach() {
     vtr::net::attach_device(on_->net, network.nic);
-    watch_.emplace(network, count_link{&link_changes});
+    watch_.emplace(network, count_link{&link_changes, &on_->net});
     launch(bridge_in(), bridge_end_);
     launch(hv_guest::keep_or_reset(
                *ex_, network, on_->net, on_->rx, &print_hyperv, [out = &resets] { ++*out; },
@@ -166,10 +166,17 @@ public:
   std::uint64_t frames_in = 0, frames_out = 0; // over the bridge
 
 private:
+  // Another adapter's address goes to the stack, as in the image; the host's IPv4 address is
+  // not a lease, so there is no DHCP client to tell.
   struct count_link {
     unsigned* changes;
-    bool operator()(bool) const noexcept {
+    vtr::net::stack* stack;
+    bool operator()(bool up, vtr::io::mac_address address) const noexcept {
       ++*changes;
+      if (up && address != stack->mac()) {
+        stack->set_mac(address);
+        stack->announce_ipv6();
+      }
       return true;
     }
   };

@@ -1059,8 +1059,7 @@ TEST_CASE("dhcp: a renewal that changes nothing keeps the ARP cache and sends no
   // Review P9A-8: every ACK reconfigured the stack, which cleared the neighbours and
   // announced the address again (RFC 5227 2.3 is for a new address).
   setup s;
-  s.script.t1 = 10; // renewals 10 s apart, well inside the neighbour entry's lifetime
-  s.script.t2 = 100;
+  s.script.lease_seconds = 20; // renewals 10 s apart, inside the neighbour entry's lifetime
   REQUIRE(binds_and_renews(s));
   auto& st = s.n.hosts[1]->net;
   CHECK_EQ(s.script.renewals, 2u);
@@ -1321,7 +1320,7 @@ TEST_CASE(
 
 TEST_CASE("dhcp: every message carries our MAC in chaddr and no flag but BROADCAST (RFC 2131 2)") {
   setup s;
-  s.script.t1 = 10; // renewals too
+  s.script.lease_seconds = 20; // renewals too
   bool ok = false;
   REQUIRE(s.n.run(scenario(
       s, [](setup& st, setup::client_type&) { return st.script.renewals >= 1; }, seconds(60),
@@ -1355,7 +1354,7 @@ TEST_CASE("dhcp: the SELECTING REQUEST names server and offer, and keeps secs (R
 TEST_CASE("dhcp: every DISCOVER and REQUEST asks for the same parameters (RFC 2131 4.4.1)") {
   setup s;
   s.script.ignore_discovers = 1;
-  s.script.t1 = 10;
+  s.script.lease_seconds = 20;
   bool ok = false;
   REQUIRE(s.n.run(scenario(
       s, [](setup& st, setup::client_type&) { return st.script.renewals >= 1; }, seconds(60),

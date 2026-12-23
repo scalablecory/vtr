@@ -4,10 +4,11 @@ Changes that the Windows PC's work (phase 13g) needs in components it was asked 
 edit. They are the Linux lead's to apply, from the repository's root with
 `git apply plan/briefs/windows-pc-patches/NAME.patch`; delete each once it has landed.
 
-Apply them in this order. All eight applied so, one after the other, to the `windows` branch
-with `hyperv` merged (2026-12-23). Each applies alone too, but for the last, which needs
-`quic-ring-copy.patch`, and for `upper-layers.patch`, whose `holds_in_child` with a time
-limit comes with the `windows` branch.
+Apply them in this order. All nine applied so, one after the other, to the `windows` branch
+with `hyperv` (786b6ca7f) and its main merged (2026-12-23). Each applies alone too, but for
+`h3-send-ring.patch`, which needs `web-host-crypto.patch` and `quic-ring-copy.patch`.
+`upper-layers.patch` and `web-no-traces.patch` need the `windows` branch: the first for
+`holds_in_child` with a time limit, the second for its test.
 
 - `web-includes.patch`: main's `web_version_refused_0` to `_2` fail on every preset since
   `hpack.hpp` includes `field-coding`, which `web`'s hand-written include list lacks. With
@@ -22,7 +23,8 @@ limit comes with the `windows` branch.
 - `linux-nodelay.patch`: the Linux process's HTTP and HTTPS listeners without Nagle's
   algorithm.
 - `quic-ring-copy.patch`: QUIC's rings copied in at most two pieces, not byte by byte.
-- `h3-send-ring.patch`: HTTP/3 answers three times as fast, for more memory.
+- `h3-send-ring.patch`: HTTP/3's long answers three to four times as fast, in send rings lent
+  for as long as they last.
 - `web-no-traces.patch`, added after those eight and independent of them: the error page
   says "trace: none (not kept on this system)" on Windows, where it said "never thrown,
   or its record overwritten". It needs the `windows` branch. No other system's page or
@@ -152,26 +154,81 @@ by 1 ms, 2 with its timer; RFC 9000's default maximum is 25). Every round carrie
 whatever the delay. Neither the congestion window, the cipher, datagrams sent singly nor the
 client's flow control sets this rate.
 
-The patch gives `connection_storage` a send ring of its own size, and `h3_storage` one of 32
-KiB; the receive ring stays 8 KiB. 4 MiB answers to aioquic, MB/s, one run each, load average
-1.8 to 2.6, `web-host-crypto.patch` in all:
+The patch lets a stream's send ring grow. `quic::config::send_rings` names a `buffer_pool`
+of larger rings (null: nothing is lent). A stream borrows one when
+
+- the write before it does not fit its own ring,
+- a whole ring of it has been acknowledged, so the answer is long and the client is there, and
+- less than a packet waits to be sent, so the ring holds it back and not the congestion
+  window or the client's credit.
+
+The bytes in the ring move once, 8 KiB at most. The stream gives the ring back when it ends,
+a connection when it is reset. A dry pool leaves the stream its own ring. `h3_service` has a
+`paged_buffer_pool` of 32 KiB rings, which holds nothing until an answer is that long and
+grows to its peak use.
+
+4 MiB answers to aioquic, MB/s, one run each, `web-host-crypto.patch` in all:
 
 | Client's ACK delay | 1 ms | 3 ms | 8 ms |
 |---|---|---|---|
+| Hyper-V, 8 KiB (load average 1.1) | 3.5 | 1.8 | 0.9 |
+| Hyper-V, this patch (load average 6.7) | 14.1 | 8.0 | 3.5 |
 | Linux process, 8 KiB | 4.2 | 2.0 | 0.9 |
-| Linux process, 32 KiB | 13.6 | 9.1 | 3.8 |
-| Linux process, 64 KiB | 13.9 | 14.5 | 7.4 |
+| Linux process, 32 KiB for every stream | 13.6 | 9.1 | 3.8 |
+| Linux process, 64 KiB for every stream | 13.9 | 14.5 | 7.4 |
 | KVM, 8 KiB | 4.0 | 2.0 | |
-| KVM, 32 KiB | 13.9 | 8.6 | |
+| KVM, 32 KiB for every stream | 13.9 | 8.6 | |
 
-At 13.6 to 14.5 the client, which is Python, is on the CPU for all of the time, so the
-server's own limit is not known. HTTP/3 was not measured on Hyper-V.
+The rows with a ring for every stream are an earlier form of the patch, which held 1,536 KiB
+more at rest; the Linux process and KVM were not measured again. At 13.6 to 14.5 the client,
+which is Python, is on the CPU for all of the time, so the server's own limit is not known.
+On Hyper-V the datagrams went through `tools/hyperv/relay.py`.
 
-**It costs memory, for the Linux lead to weigh:** each of a connection's 16 streams has a
-ring, so `hello_web`'s four connections take 2,970 KiB, not 1,434 (its `limits:` line). They
-are taken in one block while HTTP/3 is served, idle or not. Rings lent to the streams that
-have something to send would cost less, and are a larger change.
+What it costs:
 
-It passed what `quic-ring-copy.patch` lists. The new case of `quic_connection_test` checks
-that the send ring alone bounds what is on its way, and its mutation entry is killed. No test
-fails when `h3_storage` goes back to 8 KiB.
+- Memory: on Hyper-V the page heap held 2,744 KiB at rest and 2,776 after each of the three
+  rates. The `limits:` line counts the worst case, a long answer on each of a connection's
+  eight request streams: 2,461 KiB for HTTP/3, 1,434 before.
+- `hello_web` on kvm-x86_64: +1,612 bytes of code and constants, +32 of data. A program with
+  QUIC and no pool pays for the test of the pointer, and about 40 bytes a stream.
+
+It passed: seven of QUIC's and HTTP/3's test programs and `hello_web_h3_twin` on linux-gcc,
+six of these on linux-clang and four on `linux-asan`; `quic_interop` on linux-clang; lint and
+release of `quic`; and with all eight patches applied, `hello_web_qemu` on kvm-x86_64 and
+`ci.sh deps`. Its six mutation entries are killed. Not run: `quic`'s whole gate, the 32-bit
+presets, and fuzzing beyond the replay. The measurements above are from before main's
+records of closed connections, which `slot_bytes` counts too; with them merged, the tests
+on linux-gcc and linux-clang, the image, lint, release and `ci.sh deps` were run again and
+passed, `quic_interop` and `linux-asan` were not.
+
+**Asked of the Linux lead:** no test fails when `h3_service` leaves `send_rings` out; the
+pool is not among `/metrics`' pools; 32 KiB is a constant, and should be a field of
+`web::h3`, as INTENT.md wants limits set at run time. The receive ring, which limits
+uploads in the same way, stays 8 KiB: it is the client's credit, so it can grow only by
+raising MAX_STREAM_DATA with it.
+
+With this a stream's own ring could also be smaller than 8 KiB, which would give memory back
+at rest: `connection_storage` holds 16 for each connection. Not tried.
+
+### The same for HTTP/1.1 and HTTP/2
+
+Their 4 KiB response buffer wants the same answer. Each full buffer is a write of its own,
+which on Hyper-V is three frames and a signal to the host. With 16 KiB for every response
+and TLS record, HTTP there went from 168 to 207 MB/s to 252 to 314, and HTTPS/1.1 from 142 to
+184; on KVM HTTP gained a tenth and HTTPS nothing.
+
+One mechanism can serve all three: a second pool in each host, of 32 KiB buffers, for
+answers that prove long. The rule is the same, "one buffer of the usual size is full and
+gone, and there is more", and so are its ends: back to the pool with the answer, and a dry
+pool means the usual buffer. HTTP/3 needs nothing new for it: `send_rings` takes any
+`buffer_pool`, so the host passes the shared one. Not built, because it changes `http`,
+`http2`, `tls-stream` and every host:
+
+- `http`: the response takes its next buffer in `server_response.hpp` from `resp_pool`; after
+  its first full one it would ask the second pool first. No acknowledgement is needed as a
+  sign that the client is there: `send` returns only when TCP took the bytes.
+- `http2`: the same where a response takes a further buffer, cut into frames of at most the
+  client's SETTINGS_MAX_FRAME_SIZE (16 KiB by default) and its windows.
+- TLS: the record buffers are arrays in each connection's slot (`tls_out_size` and
+  `tls_plain_size` in `web_host/https.hpp`), so a larger write still leaves in records of
+  4 KiB. They would have to be a lease that can be exchanged between two records.
