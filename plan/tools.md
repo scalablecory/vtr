@@ -26,6 +26,13 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the HTTP/3 follow-ups self-review (2026-12-22):
+  - [ ] `mutate.py` takes several specs in one run, and `--only rewritten` selects older
+    entries whose `from` lines the branch rewrote (`--only branch` missed five).
+  - [ ] `footprint.py` reports unsized .rodata contributions per input section (4.6 KB of
+    hello_web's growth had no symbol).
+  - [ ] `compliance.py` says when a cited test file is not yet tracked by git.
+
 - [ ] From the accept-loop batch self-review (2026-12-22):
   - [ ] `check.py gate` rebuilds a component's standalone tree only when its own or a
     dependency's CMake files changed (http and http2 rebuilt standalone, 327 s, when only

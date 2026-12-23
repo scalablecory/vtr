@@ -155,6 +155,10 @@ baseline run's log shows: read the log before choosing.
 - A test loop that takes from a pool until it is empty asserts a bound on what it holds
   (a panic past N leases): under a growing pool, or a mutant that stops refusing, it
   otherwise runs until memory is gone.
+- A mutant that leaves a parameter unused fails under `-Werror` (INVALID): mutate the
+  use, not the line that is the parameter's only use, or cast it to void in the `to`.
+- A guard with a second guard doing the same job survives alone: mutate both together,
+  or name the one oracle that tells them apart.
 - A mutation of a `json::fields` entry changes the key string, not the member pointer
   (a renamed member breaks a compile-time check: INVALID).
 - A `static_assert` states the invariant's bound (`<=`), not today's value (`==`): an

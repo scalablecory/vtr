@@ -215,6 +215,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `run_in_background`, one job per command, its output to a file, under no timeout
   shorter than its `--estimate`; act on its completion notice. A foreground command the
   harness moves to the background is the same: end the turn and act on the notice.
+  Text that ends a turn does not reach the lead; only the final report
+  (`SubagentHandback`) does, so a report is sent once, when nothing is running.
   Submit a potentially yielding launch separately from follow-up captures. Where the
   runtime supports an initial wait, allow up to 30 seconds for verified warm short
   commands; collect terminal results and continue serially in the same turn.
@@ -369,7 +371,9 @@ Merge main into your branch (main gains checks and conventions while you work), 
 - a composition's mutation spec with `--only branch`, not `--since main` (an edit to a
   shared test changes most entries' oracle, so `--since` selects them all);
   this shortcut applies to the composition spec, not affected library or runtime
-  specs, whose closing selection is `--since main` as `tests.md` requires;
+  specs, whose closing selection is `--since main` as `tests.md` requires; `--only
+  branch` leaves out older entries whose `from` lines the branch rewrote: run those too
+  (`--match`);
 - grep again for every API you removed or renamed.
 
 ## Your report
