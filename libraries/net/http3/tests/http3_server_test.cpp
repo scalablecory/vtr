@@ -6,7 +6,9 @@
 // over a lossy, reordering link from fixed seeds.
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http3/server.hpp>
 #include <vtr/http3/testing/client.hpp>
@@ -21,7 +23,9 @@ namespace h3 = vtr::http3;
 
 namespace {
 
-using storage = quic::connection_storage<32, 8192, 4096, 64>;
+// Each stream's receive ring, which is its flow-control window (connection_storage).
+constexpr std::size_t stream_window = 8192;
+using storage = quic::connection_storage<32, stream_window, 4096, 64>;
 using socket_t = sim::legacy::datagram_socket;
 
 struct fixture {
@@ -86,9 +90,8 @@ struct server_side {
   }
 };
 
-template <class Handler>
-task<void> serve(h3::server<socket_t, exec::executor, Handler>& s, quic::endpoint& ep,
-                 io::cancel_token stop, bool& ended) {
+template <class Server>
+task<void> serve(Server& s, quic::endpoint& ep, io::cancel_token stop, bool& ended) {
   co_await s.serve(ep, stop);
   ended = true;
 }
@@ -102,8 +105,9 @@ task<void> fetch(fixture& f, socket_t& sock, quic::connection& c, quic::testing:
   done = true;
 }
 
-// One server with `Handler` and one client, run until the client's requests are done.
-template <class Handler>
+// One server with `Handler` (its tasks' frames from `Frames`) and one client, run until the
+// client's requests are done.
+template <class Handler, class Frames = alloc::default_pool>
 struct scenario {
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
                     std::uint64_t seed = 1, h3::server_config cfg = {})
@@ -111,7 +115,8 @@ struct scenario {
         ep(quic::endpoint_config{.connection = fx.qcfg(), .tls = {srv.get(), &server_side::make}},
            srv->slots),
         ss(*socket_t::bind(fx.net, fx.server_ep)), cs(*socket_t::bind(fx.net, fx.client_ep)),
-        server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats),
+        server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats,
+               frames),
         cmem(std::make_unique<storage>()), client(cmem->memory()) {
     fx.ex.spawn(serve(server, ep, fx.stop.token(), served));
   }
@@ -128,7 +133,8 @@ struct scenario {
   socket_t ss, cs;
   h3::server_stats stats{};
   quic::driver_stats dstats{};
-  h3::server<socket_t, exec::executor, Handler> server;
+  Frames frames{};
+  h3::server<socket_t, exec::executor, Handler, Frames> server;
   std::unique_ptr<storage> cmem;
   quic::connection client;
   quic::testing::fake_tls ctls{{.seed = 3}};
@@ -246,7 +252,7 @@ struct pulling_handler {
 
 } // namespace
 
-TEST_CASE("http3 server: a pulling handler reads the gathered body through streamed_body") {
+TEST_CASE("http3 server: a pulling handler reads a declared body through streamed_body") {
   pulling_handler h;
   scenario<pulling_handler> sc(h);
   h3::testing::exchange x = get("/up");
@@ -258,6 +264,127 @@ TEST_CASE("http3 server: a pulling handler reads the gathered body through strea
   CHECK(h.had_stream);
   CHECK_EQ(h.pulled, 3000u);
   CHECK_EQ(sc.app.requests[0].response_body.size(), 3000u);
+}
+
+namespace {
+
+// Pulling piece by piece: the octets and pieces read, how much of its request the client
+// still held when the first piece came, and how the body ended. With `stall`, it waits for
+// its stop after the first piece; with `answer_at_once`, it answers before reading.
+struct piece_handler {
+  static constexpr bool pulls_body = true;
+  const h3::testing::client* app = nullptr;
+  exec::executor* ex = nullptr;
+  bool stall = false, answer_at_once = false;
+  std::size_t pulled = 0, pieces = 0, unsent_at_first = 0;
+  std::optional<io::error> failed;
+  vtr::task<void> operator()(const http::request& rq, http::response& rs) {
+    http::body_stream* body = answer_at_once ? nullptr : rq.streamed_body();
+    while (body != nullptr) {
+      auto piece = co_await body->read();
+      if (!piece) {
+        failed = piece.error();
+        break;
+      }
+      if (piece->empty())
+        break;
+      if (pieces++ == 0)
+        unsent_at_first = app->unsent();
+      pulled += piece->size();
+      if (stall) {
+        co_await io::pause_until(*ex, ex->now() + time::seconds(3600), rq.stop());
+        break;
+      }
+    }
+    (void)rs.write(std::to_string(pulled));
+  }
+};
+
+h3::testing::exchange post(std::size_t size) {
+  h3::testing::exchange x = get("/up");
+  x.method = "POST";
+  x.body = std::string(size, 'b');
+  return x;
+}
+
+} // namespace
+
+TEST_CASE("http3 server: a pulled body past the stream's credit is read as it arrives") {
+  piece_handler h;
+  scenario<piece_handler> sc(h);
+  h.app = &sc.app;
+  const std::size_t size = 40000;
+  REQUIRE(size > 4 * stream_window); // the client cannot send it without more credit
+  sc.app.requests.push_back(post(size));
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].status, 200u);
+  CHECK_EQ(sc.app.requests[0].response_body, std::to_string(size));
+  CHECK_EQ(h.pulled, size);
+  CHECK(h.pieces > 1);
+  CHECK(h.unsent_at_first > 0); // the first piece came while the client still held the rest
+  CHECK(!h.failed);
+}
+
+TEST_CASE("http3 server: a handler that stops reading its body holds the client back") {
+  piece_handler h;
+  h.stall = true;
+  scenario<piece_handler> sc(h);
+  h.app = &sc.app;
+  h.ex = &sc.fx.ex;
+  const std::size_t size = 64000;
+  sc.app.close_when_done = false;
+  sc.app.requests.push_back(post(size));
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return h.pieces == 1; }));
+  // A second's sends and acknowledgments: the window the read left open, no more.
+  (void)sc.fx.run_until([] { return false; }, time::seconds(1));
+  CHECK_EQ(h.pieces, 1u);
+  CHECK(sc.app.unsent() > size - 4 * stream_window);
+  CHECK(!sc.app.requests[0].done);
+  sc.fx.stop.request_cancel(); // the handler's stop ends it
+  REQUIRE(sc.fx.run_until([&] { return sc.served; }));
+  CHECK_EQ(sc.server.running(), 0u);
+}
+
+TEST_CASE("http3 server: a pulled body past max_body is answered 413") {
+  piece_handler h;
+  h3::server_config cfg{};
+  cfg.protocol.max_body = 1000;
+  scenario<piece_handler> sc(h, {.latency = time::milliseconds(5)}, 1, cfg);
+  h.app = &sc.app;
+  sc.app.requests.push_back(post(3000));
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].status, 413u);
+  CHECK(h.failed == io::error::invalid_argument);
+  CHECK_EQ(sc.stats.oversized_bodies, 1u);
+}
+
+TEST_CASE("http3 server: a pulled body that stops arriving is answered 408") {
+  piece_handler h;
+  h3::server_config cfg{};
+  cfg.read_timeout = time::milliseconds(200);
+  scenario<piece_handler> sc(h, {.latency = time::milliseconds(5)}, 1, cfg);
+  h.app = &sc.app;
+  h3::testing::exchange x = post(100);
+  x.open_ended = true; // its stream's end never comes
+  sc.app.requests.push_back(x);
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].status, 408u);
+  CHECK_EQ(h.pulled, 100u);
+  CHECK(h.failed == io::error::timed_out);
+  CHECK_EQ(sc.stats.read_timeouts, 1u);
+}
+
+TEST_CASE("http3 server: an answer before the body is read stops the client sending it") {
+  piece_handler h;
+  h.answer_at_once = true;
+  scenario<piece_handler> sc(h);
+  h.app = &sc.app;
+  sc.app.requests.push_back(post(40000));
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].status, 200u);
+  CHECK_EQ(sc.app.requests[0].response_body, std::string("0"));
+  CHECK_EQ(sc.app.requests[0].stop_code, h3::code(h3::error_code::no_error));
 }
 
 namespace {
@@ -382,6 +509,63 @@ TEST_CASE("http3 server: a mixed handler streams the requests it claims, awaits 
 
 namespace {
 
+// Mixed, not pulling: an awaited request's body as the handler got it (its size), a
+// streamed one's read through the reader.
+struct mixed_body_handler {
+  std::size_t calls = 0;
+  vtr::task<void> operator()(const http::request& rq, http::response& rs) {
+    ++calls;
+    (void)rs.write(std::to_string(rq.body.size()));
+    co_return;
+  }
+  bool streams(const http::request_head& head) const noexcept {
+    return head.target.starts_with("/events");
+  }
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out) {
+    (void)head;
+    std::size_t n = 0;
+    for (;;) {
+      auto piece = co_await body.read();
+      if (!piece || piece->empty())
+        break;
+      n += piece->size();
+    }
+    (void)co_await out.write(std::to_string(n));
+    (void)co_await out.finish();
+  }
+};
+
+} // namespace
+
+TEST_CASE("http3 server: a mixed handler's awaited request is gathered, its streamed one pulled") {
+  mixed_body_handler h;
+  scenario<mixed_body_handler> sc(h);
+  h3::testing::exchange awaited = post(20000), streamed = post(20000);
+  streamed.path = "/events";
+  sc.app.requests.push_back(awaited);
+  sc.app.requests.push_back(streamed);
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].response_body, std::string("20000")); // whole, in rq.body
+  CHECK_EQ(sc.app.requests[1].response_body, std::string("20000"));
+  CHECK_EQ(h.calls, 1u);
+  CHECK_EQ(sc.stats.requests, 2u); // the gathered one counted once
+}
+
+TEST_CASE("http3 server: a gathered body past max_body is answered 413 without the handler") {
+  mixed_body_handler h;
+  h3::server_config cfg{};
+  cfg.protocol.max_body = 1000;
+  scenario<mixed_body_handler> sc(h, {.latency = time::milliseconds(5)}, 1, cfg);
+  sc.app.requests.push_back(post(3000));
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].status, 413u);
+  CHECK_EQ(h.calls, 0u);
+  CHECK_EQ(sc.stats.protocol_answers, 1u);
+}
+
+namespace {
+
 struct thrown : std::exception {
   const char* what() const noexcept override { return "thrown"; }
 };
@@ -464,6 +648,28 @@ std::vector<vtr::lease> drain(buffer_pool& pool) {
 
 } // namespace
 
+TEST_CASE("http3 server: a request its connection answers itself counts in protocol_answers") {
+  buffered_handler h;
+  scenario<buffered_handler> sc(h);
+  h3::testing::exchange big = get("/big");
+  const std::string value(17000, 'v');
+  REQUIRE(value.size() > h3::config{}.max_field_section_size);
+  big.fields = {{"x-big", value}};
+  sc.app.requests.push_back(get("/"));
+  sc.app.requests.push_back(big);
+  sc.app.close_when_done = false; // counted while the connection lives, not at its end
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done && sc.app.requests[1].done; }));
+  const std::uint64_t turns = sc.dstats.turns;
+  // Later turns (the client's acknowledgments) add nothing more.
+  REQUIRE(sc.fx.run_until([&] { return sc.dstats.turns > turns + 1; }));
+  CHECK_EQ(sc.app.requests[0].status, 200u);
+  CHECK_EQ(sc.app.requests[1].status, 431u);
+  CHECK_EQ(sc.server.sessions(), 1u);
+  CHECK_EQ(sc.stats.requests, 1u); // the handler saw the first alone
+  CHECK_EQ(sc.stats.protocol_answers, 1u);
+}
+
 TEST_CASE("http3 server: no response buffer is answered 503 at once, buffered") {
   buffered_handler h;
   scenario<buffered_handler> sc(h);
@@ -487,6 +693,34 @@ TEST_CASE("http3 server: no response buffer is answered 503 at once, awaited") {
   CHECK_EQ(h.started, 0u); // never called
   CHECK_EQ(sc.stats.no_response_buffer, 1u);
   CHECK_EQ(sc.server.running(), 0u);
+}
+
+TEST_CASE("http3 server: a handler task's frame refused is answered 503 at once, the next "
+          "served") {
+  awaited_handler h{nullptr, time::milliseconds(1)};
+  scenario<awaited_handler, testing::counting_frames> sc(h);
+  h.ex = &sc.fx.ex;
+  sc.frames.refusals = 1; // the first task's frame
+  const std::size_t responses_free = sc.fx.responses.available();
+  sc.app.requests.push_back(get("/a"));
+  sc.app.close_when_done = false;
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }));
+  CHECK_EQ(sc.app.requests[0].status, 503u);
+  CHECK_EQ(h.started, 0u); // never called
+  CHECK_EQ(sc.stats.no_frame, 1u);
+  CHECK_EQ(sc.frames.refused, 1u);
+  CHECK_EQ(sc.server.running(), 0u);
+  CHECK_EQ(sc.fx.responses.available(), responses_free); // its response buffer went back
+  // The next request, on the same connection, has its frame and its answer.
+  sc.app.requests.push_back(get("/b"));
+  sc.app.close_when_done = true;
+  REQUIRE(sc.fx.run_until([&] { return sc.fetched; }));
+  CHECK_EQ(sc.app.requests[1].status, 200u);
+  CHECK_EQ(sc.app.requests[1].response_body, std::string("/b"));
+  CHECK_EQ(sc.stats.no_frame, 1u);
+  CHECK_EQ(sc.frames.allocations, 1u);
+  CHECK_EQ(sc.frames.in_use(), 0u);
 }
 
 namespace {

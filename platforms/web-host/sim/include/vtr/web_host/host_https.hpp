@@ -8,13 +8,15 @@
 // the stack's address when `run` is called (the environment's `identity`), with web::ipv6
 // reissued naming the usable IPv6 addresses too after each change, and with web::mdns
 // reissued naming the label a conflict made the responder take (named). With web::h2 in
-// the set the server offers HTTP/2 by ALPN.
+// the set the server offers HTTP/2 by ALPN, and without web::h3 announces it on the
+// environment's port by Alt-Svc (web_host::serve_announcing_h2).
 #pragma once
 
 #include <optional>
 #include <type_traits>
 #include <utility>
 #include <vtr/web/app.hpp>
+#include <vtr/web_host/alt_svc.hpp>
 #include <vtr/web_host/https.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/self_signed.hpp>
@@ -111,6 +113,10 @@ public:
       co_await h3_.serve(server_, plain, *listener_, *env_->ex, *env_->ex, conn_pool, resp_pool,
                          router, cfg, stats, env_->stop, vtr::default_frames, memory);
       h3_.socket.reset();
+    } else if constexpr (Context::template has<web::h2>) {
+      co_await web_host::serve_announcing_h2(server_, plain, *listener_, *env_->ex, *env_->ex,
+                                             conn_pool, resp_pool, router, cfg, stats, env_->stop,
+                                             vtr::default_frames, memory);
     } else {
       co_await server_.serve(plain, *listener_, *env_->ex, *env_->ex, conn_pool, resp_pool, router,
                              cfg, stats, env_->stop, vtr::default_frames, memory);
@@ -129,6 +135,11 @@ public:
   }
   // With web::h3: its side (the service's counters, the UDP socket, the datagrams' pool).
   [[nodiscard]] h3_type& h3_part() noexcept
+    requires h3
+  {
+    return h3_;
+  }
+  [[nodiscard]] const h3_type& h3_part() const noexcept
     requires h3
   {
     return h3_;

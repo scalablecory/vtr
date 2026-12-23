@@ -13,6 +13,7 @@
 #include <vtr/quic/tls_adapter.hpp>
 
 #include "credentials.hpp"
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/quic/testing/fake_tls.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -399,6 +400,166 @@ TEST_CASE("quic adapter: a TLS 1.3 handshake (the TLS library) and an exchange o
                            .loss = 0.08,
                            .duplicate = 0.05},
                           seed, 30'000));
+}
+
+namespace {
+
+using spare_pool = fixed_buffer_pool<2048, 4>;
+
+task<void> serve_from(fixture& f, sim::legacy::datagram_socket& s, endpoint& ep, server_app& app,
+                      buffer_pool& pool, driver_stats& st) {
+  driver_t d(s, f.ex, pool, st);
+  co_await d.serve(ep, app, f.stop.token());
+}
+
+// Runs what is ready, due and delivered, at most `steps` rounds and `limit` of virtual time:
+// true when nothing is left before the limit (the driver is suspended on something that has
+// not happened), false when a round limit or the time limit ended it.
+bool settle(fixture& f, int steps, time::duration limit) {
+  const auto end = f.w.now() + limit;
+  for (int i = 0; i < steps; ++i) {
+    bool progress = f.ex.fire_timers() > 0;
+    progress |= f.ex.run_ready(64) > 0;
+    progress |= f.w.poll();
+    if (progress)
+      continue;
+    const auto d = std::min(f.ex.next_timer(), f.w.next_event());
+    if (d == time::instant::max() || d > end)
+      return true;
+    f.w.wait(d);
+  }
+  return false;
+}
+
+// Sends 1200 bytes that are no QUIC packet the endpoint knows, from `s` to the server.
+task<void> send_junk(fixture& f, sim::legacy::datagram_socket& s) {
+  vtr::lease junk = f.pool.try_acquire();
+  REQUIRE(!junk.empty());
+  junk.append(1200)[0] = std::byte{0xc0};
+  (void)co_await s.send_to(std::move(junk), f.server_ep);
+}
+
+task<void> client_on_failing(fixture& f, io::testing::failing_datagram_socket& s, connection& c,
+                             fake_tls& tls, const config& cfg, client_app& app, buffer_pool& pool,
+                             driver_stats& st) {
+  driver<io::testing::failing_datagram_socket, exec::executor> d(s, f.ex, pool, st);
+  if (c.connect(cfg, tls, to_path(f.server_ep), f.ex.now()))
+    co_await d.run(c, app, f.stop.token());
+}
+
+} // namespace
+
+TEST_CASE("quic adapter: an empty datagram pool drops and counts each datagram, and the "
+          "driver waits on the next receive, not a timer") {
+  fixture f({.latency = time::milliseconds(5)}, 11);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::legacy::datagram_socket::bind(f.net, f.client_ep);
+  REQUIRE(ss.has_value());
+  REQUIRE(cs.has_value());
+  // The server's pool holds one buffer when the driver starts: its reserve.
+  spare_pool pool;
+  std::vector<vtr::lease> held;
+  for (int i = 0; i < 3; ++i) {
+    held.push_back(pool.try_acquire());
+    REQUIRE(!held.back().empty());
+  }
+  const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
+  auto srv = std::make_unique<server_side>();
+  endpoint ep(endpoint_config{.connection = cfg,
+                              .tls = {&srv->tls,
+                                      +[](void* p, std::size_t) noexcept -> tls_session* {
+                                        return static_cast<fake_tls*>(p);
+                                      }}},
+              srv->slots);
+  server_app sapp;
+  driver_stats sst, cst;
+  f.ex.spawn(serve_from(f, *ss, ep, sapp, pool, sst));
+  const time::instant started = f.w.now();
+  REQUIRE(settle(f, 1000, time::seconds(10)));
+  CHECK_EQ(pool.available(), 0U); // the reserve is lent to the receive
+  CHECK_EQ(f.ex.armed_timers(), 0U);
+  // Five datagrams while the pool stays empty: each dropped and counted, none waited out.
+  for (int i = 0; i < 5; ++i) {
+    f.ex.spawn(send_junk(f, *cs));
+    REQUIRE(settle(f, 1000, time::seconds(10)));
+    CHECK_EQ(sst.no_buffer, static_cast<std::uint64_t>(i + 1));
+    CHECK_EQ(f.ex.armed_timers(), 0U);
+  }
+  CHECK_EQ(sst.datagrams_in, 0U);
+  CHECK_EQ(sst.socket_errors, 0U);
+  CHECK(f.w.now() - started < time::milliseconds(100)); // five deliveries, no back-off
+  CHECK_EQ(pool.available(), 0U);
+  // With buffers again, a client's handshake and exchange complete: the Initial that met
+  // the empty pool is dropped too, and QUIC sends it again.
+  held.clear();
+  auto cs2 = sim::legacy::datagram_socket::bind(
+      f.net, io::ipv4_endpoint{io::ipv4_address::from_octets(10, 0, 0, 2), 50002});
+  REQUIRE(cs2.has_value());
+  auto cst_mem = std::make_unique<storage>();
+  connection client(cst_mem->memory());
+  fake_tls ctls({.seed = 3});
+  client_app capp;
+  capp.up.assign(3000, std::byte{9});
+  bool done = false;
+  f.ex.spawn(run_client(f, *cs2, client, ctls, cfg, capp, cst, done));
+  REQUIRE(f.run_until([&] { return capp.fin; }, time::seconds(60)));
+  CHECK_EQ(sst.no_buffer, 6U);
+  CHECK(sapp.got == capp.up);
+  CHECK(f.shutdown());
+}
+
+TEST_CASE("quic adapter: a send refused for want of space is dropped without a wait, a "
+          "failed receive still waits") {
+  fixture f({.latency = time::milliseconds(5)}, 12);
+  io::testing::failing_datagram_socket s{.err = io::error::no_buffer_space};
+  const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
+  auto mem = std::make_unique<storage>();
+  connection client(mem->memory());
+  fake_tls ctls({.seed = 3});
+  client_app capp;
+  driver_stats st;
+  f.ex.spawn(client_on_failing(f, s, client, ctls, cfg, capp, f.pool, st));
+  // The first turn, before any time passes: the Initial's send is refused and counted, and
+  // the receive is posted at once (a wait after the send would leave it for later).
+  (void)f.ex.run_ready(64);
+  CHECK_EQ(s.sends, 1U);
+  CHECK_EQ(st.no_buffer, 1U);
+  CHECK_EQ(s.receives, 1U);
+  CHECK_EQ(st.socket_errors, 1U);
+  // A refused receive is a failure: its back-off (1 ms doubling to 1 s) bounds the turns.
+  (void)settle(f, 100000, time::seconds(10));
+  CHECK_EQ(st.no_buffer, s.sends);
+  CHECK_EQ(st.socket_errors, s.receives);
+  CHECK(s.receives < 40);
+  CHECK(f.shutdown());
+}
+
+TEST_CASE("quic adapter: with no buffer at all, a send stays with the connection and the wait "
+          "lasts until the connection's timer") {
+  fixture f({.latency = time::milliseconds(5)}, 13);
+  io::testing::failing_datagram_socket s{.err = io::error::io_failure};
+  spare_pool pool;
+  std::vector<vtr::lease> held;
+  for (int i = 0; i < 4; ++i) {
+    held.push_back(pool.try_acquire());
+    REQUIRE(!held.back().empty());
+  }
+  const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
+  auto mem = std::make_unique<storage>();
+  connection client(mem->memory());
+  fake_tls ctls({.seed = 3});
+  client_app capp;
+  driver_stats st;
+  f.ex.spawn(client_on_failing(f, s, client, ctls, cfg, capp, pool, st));
+  // Before any time passes: the send found no buffer and the wait none either, both counted,
+  // neither waited out; the wait is on the connection's timer, not a back-off.
+  (void)f.ex.run_ready(64);
+  CHECK_EQ(st.no_buffer, 2U);
+  CHECK_EQ(s.sends, 0U);
+  CHECK_EQ(s.receives, 0U);
+  CHECK_EQ(f.ex.armed_timers(), 1U);
+  CHECK(f.ex.next_timer() == client.next_timeout());
+  CHECK(f.shutdown());
 }
 
 TEST_CASE("quic adapter: path addresses convert both ways") {

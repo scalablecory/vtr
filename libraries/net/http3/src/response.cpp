@@ -50,8 +50,14 @@ void server_connection::flush_all() noexcept {
 }
 
 // A request whose response is all with QUIC, whose input is read (or refused) and which
-// the caller has released needs no record.
+// the caller has released needs no record. A pulled body not read to its end is refused
+// then (STOP_SENDING H3_NO_ERROR, 4.1.2).
 void server_connection::maybe_retire(stream_record& s) noexcept {
+  if (s.at == stream_record::phase::answered && !s.claimed && s.pulled && !s.fin_read &&
+      !s.stopped && !s.gone) {
+    (void)quic_->stop_sending(s.id, code(error_code::no_error));
+    s.stopped = true;
+  }
   if (s.at == stream_record::phase::answered && !s.claimed && s.out.empty() &&
       (s.fin_read || s.stopped))
     remove(&s);
@@ -71,12 +77,26 @@ void server_connection::stream_error(stream_record& s, error_code e) noexcept {
   if (!s.fin_read)
     (void)quic_->stop_sending(s.id, code(e));
   (void)quic_->reset_stream(s.id, code(e));
+  if (s.claimed) { // the caller's still: kept, gone, until release()
+    s.out.release();
+    s.out_fin = false;
+    s.stopped = true;
+    s.gone = true;
+    s.at = stream_record::phase::answered;
+    return;
+  }
   remove(&s);
 }
 
 // An answer without the caller: the status and no content; the rest of the request is
-// refused with STOP_SENDING H3_NO_ERROR (4.1.2). False when the record is gone.
+// refused with STOP_SENDING H3_NO_ERROR (4.1.2). False when the record is gone. A claimed
+// (pulled) request's trailers that cannot be read reset the stream instead: its response
+// is the caller's.
 bool server_connection::answer_here(stream_record& s, std::uint16_t status) noexcept {
+  if (s.claimed) {
+    stream_error(s, status == 503 ? error_code::internal_error : error_code::excessive_load);
+    return false;
+  }
   ++stats_.answered_here;
   if (s.section_unread && cfg_.qpack_max_table_capacity != 0) {
     std::byte out[qpack::decoder::max_instruction_size];
@@ -195,7 +215,7 @@ bool server_connection::respond(quic::stream_id stream, std::uint16_t status,
                                 std::span<const http::field> fields,
                                 std::span<const std::byte> body) noexcept {
   stream_record* s = find(stream);
-  if (s == nullptr || s->at != stream_record::phase::offered || s->gone || closed_)
+  if (s == nullptr || !s->unanswered() || s->gone || closed_)
     return false;
   if (!encode_response(*s, status, fields, body, s->head_request)) {
     stream_error(*s, error_code::internal_error);
@@ -211,7 +231,7 @@ bool server_connection::respond_head(quic::stream_id stream, std::uint16_t statu
                                      std::span<const http::field> fields,
                                      std::uint64_t content_length, bool end) noexcept {
   stream_record* s = find(stream);
-  if (s == nullptr || s->at != stream_record::phase::offered || s->gone || closed_)
+  if (s == nullptr || !s->unanswered() || s->gone || closed_)
     return false;
   if (!encode_head(*s, status, fields, content_length, 0))
     return false;
@@ -286,6 +306,7 @@ void server_connection::abandon(quic::stream_id stream, error_code e) noexcept {
   stream_record* s = find(stream);
   if (s == nullptr)
     return;
+  s->claimed = false; // released: stream_error removes it
   if (s->gone || closed_)
     remove(s);
   else

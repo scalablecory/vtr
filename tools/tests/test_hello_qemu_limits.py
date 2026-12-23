@@ -13,9 +13,9 @@ SPEC = importlib.util.spec_from_file_location(
     'hello_limits_fixture', ROOT / 'examples/hello-web/tests/hello_qemu_test.py')
 hello = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(hello)
-LIMITS = ('limits: 32 connections, request head 8192 bytes; at worst 17106 KiB '
+LIMITS = ('limits: 32 connections, request head 8192 bytes; at worst 17618 KiB '
           '(tables of 48 TCP connections 144 KiB, TCP buffers 6912 KiB, HTTP 896 KiB, '
-          'bodies 8192 KiB, TLS 962 KiB) of 215 MiB of RAM\n')
+          'bodies 8192 KiB, TLS 962 KiB, HTTP/3 512 KiB) of 215 MiB of RAM\n')
 
 
 class Checked(BaseException):
@@ -71,7 +71,8 @@ class HelloLimits(unittest.TestCase):
                     'ready: vtr.local serving HTTP and HTTPS at 10 ms since power-on\n'))
 
     def test_profile_presence_and_absence_ignore_probe_selection(self):
-        plain = LIMITS.replace('17106', '16144').replace('TLS 962', 'TLS 0')
+        plain = (LIMITS.replace('17618', '16144').replace('TLS 962', 'TLS 0')
+                 .replace(', HTTP/3 512 KiB', ''))
         for profile in (False, True):
             for probes in (False, True):
                 for text, has_tls in ((LIMITS, True), (plain, False)):
@@ -83,9 +84,17 @@ class HelloLimits(unittest.TestCase):
                             'power-on\n')
                         self.assertEqual(problem is None, profile == has_tls)
 
+    def test_https_image_without_http3_slots_is_refused(self):
+        # hello.cpp selects web::h3 with web::https: an HTTPS line without HTTP/3's part.
+        no_h3 = LIMITS.replace(', HTTP/3 512 KiB', '').replace('17618', '17106')
+        with redirect_stdout(io.StringIO()):
+            self.assertIsNone(hello.check_limits_line(LIMITS, True))
+            self.assertIsNotNone(hello.check_limits_line(no_h3, True))
+
     def test_resource_checks_remain_enforced(self):
         for old, new in (('32 connections', '31 connections'), ('8192 bytes', '4096 bytes'),
-                         ('48 TCP', '31 TCP'), ('17106', '17116'), ('6912', '6911'),
-                         ('896', '895'), ('8192 KiB', '8191 KiB'), ('215 MiB', '1 MiB')):
+                         ('48 TCP', '31 TCP'), ('17618', '17628'), ('6912', '6911'),
+                         ('896', '895'), ('8192 KiB', '8191 KiB'), ('215 MiB', '1 MiB'),
+                         ('HTTP/3 512', 'HTTP/3 0')):
             with self.subTest(resource=old), redirect_stdout(io.StringIO()):
                 self.assertIsNotNone(hello.check_limits_line(LIMITS.replace(old, new), True))

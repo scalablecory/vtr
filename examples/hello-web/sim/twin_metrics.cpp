@@ -61,8 +61,11 @@ TEST_CASE("hello-web twin: /metrics answers the server's, the router's, the TLS 
                       R"("bad_request":0,"refused":0,"failures":0\},)"
                       R"("requests":\{"http1":\{"1xx":0,"2xx":1,"3xx":0,"4xx":1,"5xx":0,)"
                       R"("bad_requests":0\},"http2":\{"1xx":0,"2xx":0,"3xx":0,"4xx":0,)"
-                      R"("5xx":0,"bad_requests":0\},"unknown":\{"refused":0\}\},)"
+                      R"("5xx":0,"bad_requests":0\},"http3":\{"1xx":0,"2xx":0,"3xx":0,)"
+                      R"("4xx":0,"5xx":0,"bad_requests":0\},"unknown":\{"refused":0\}\},)"
                       R"("tls":\{"handshakes":0,"failures":0,"slot_refusals":0\},)"
+                      R"("h3":\{"connections":0,"refused_connections":0,"refused_requests":0,)"
+                      R"("slot_refusals":0,"no_datagram_buffer":0\},)"
                       R"("ip":\{"rx_frames":\d+,"tx_frames":\d+,"rx_dropped":\d+,)"
                       R"("tx_dropped":\d+,"bad_ip":0,"fragments_dropped":0,"icmp_echo":0\},)"
                       R"("tcp":\{"segments_in":\d+,"segments_out":\d+,"retransmissions":\d+,)"
@@ -174,7 +177,9 @@ TEST_CASE("hello-web twin: the request counter files each version and status cla
   answer(1, 599);
   answer(2, 100);
   answer(2, 200);
-  answer(3, 301); // a later version counts as HTTP/2's row
+  answer(2, 301);
+  answer(3, 201); // HTTP/3's row
+  answer(4, 503); // a later version counts as HTTP/3's
   answer(2, 404);
   answer(1, 99);  // under 100: 1xx
   answer(1, 600); // over 599: 5xx
@@ -195,6 +200,12 @@ TEST_CASE("hello-web twin: the request counter files each version and status cla
   CHECK_EQ(two.c3xx, 1u);
   CHECK_EQ(two.c4xx, 1u);
   CHECK_EQ(two.c5xx, 1u);
+  const auto& three = out.requests->http3;
+  CHECK_EQ(three.c1xx, 0u);
+  CHECK_EQ(three.c2xx, 1u);
+  CHECK_EQ(three.c3xx, 0u);
+  CHECK_EQ(three.c4xx, 0u);
+  CHECK_EQ(three.c5xx, 1u);
 }
 
 TEST_CASE("hello-web twin: the requests the servers refused themselves are filed by version, "
@@ -338,7 +349,8 @@ TEST_CASE("hello-web twin: a request the parser refuses counts in HTTP/1.1's bad
   CHECK(reply.starts_with("HTTP/1.1 400 "));
   const std::string after = t.request("/metrics").body;
   CHECK(has(after, R"("requests":\{"http1":\{[^{}]*"bad_requests":1\},"http2":\{[^{}]*)"
-                   R"("bad_requests":0\},"unknown":\{"refused":0\}\},)"));
+                   R"("bad_requests":0\},"http3":\{[^{}]*"bad_requests":0\},)"
+                   R"("unknown":\{"refused":0\}\},)"));
   CHECK_EQ(member(after, "bad_requests"), 1.0); // the http object's total, the same refusal
 }
 

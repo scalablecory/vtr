@@ -1,12 +1,13 @@
 // What a native-stack host's configured limits imply at worst (decision 0113 item 15): the
-// connection limit (web::connection_limit) and the request head's limit (http's max_head,
-// request line and fields) bound memory, and pools grow on demand up to what they ask, so a
-// host reports the memory every connection would hold at once beside the RAM present. A
-// handler's coroutine frames and what it allocates from the request's arena are not
-// counted: their sizes are the compiler's and the handler's, known to no constant. The
-// UEFI host prints it at boot (uefi_services.hpp, print_limits); an overcommitted
-// configuration is reported, not refused (0113 item 15: memory is taken as connections come,
-// and a refusal is back-pressure: a SYN dropped, a 503).
+// connection limit (web::connection_limit) and the request head's limit (http's max_head, request
+// line and fields) bound memory, and pools grow on demand up to what they ask, so a host reports
+// the memory every connection would hold at once beside the RAM present. A handler's coroutine
+// frames and what it allocates from the request's arena are not counted: their sizes are the
+// compiler's and the handler's, known to no constant. With web::h3 the UEFI host prints its QUIC
+// connections' slots beside this report and adds them to the worst case (print_limits' second
+// overload). The UEFI host prints it at boot (uefi_services.hpp, print_limits); an overcommitted
+// configuration is reported, not refused (0113 item 15: memory is taken as connections come, and a
+// refusal is back-pressure: a SYN dropped, a 503).
 #pragma once
 
 #include <cstddef>

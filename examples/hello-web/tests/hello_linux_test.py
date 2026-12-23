@@ -291,9 +291,9 @@ def check_time():
             report['system'].get('steps') != 1 or
             [s.get('server') for s in report.get('sources', [])] != ['127.0.0.1:123']):
         return 'GET /ntp as JSON: %r' % ((status, vary, doc),)
-    # /metrics (decision 0116 amendment A1): the server's, the router's and the TLS part's
-    # counters and the mDNS responder's; the kernel owns TCP/IP and DHCP, so no ip, tcp or
-    # dhcp object.
+    # /metrics (decision 0116 amendment A1): the server's, the router's, the TLS part's and HTTP/3's
+    # counters and the mDNS responder's; the kernel owns TCP/IP and DHCP, so no ip, tcp or dhcp
+    # object.
     status, doc, _ = get(8080, '/metrics', accept='application/json')
     try:
         counters = json.loads(doc)
@@ -309,6 +309,9 @@ def check_time():
             counters['requests']['http1'].get('bad_requests') != 0 or
             counters['requests']['http2'].get('bad_requests') != 0 or
             counters['requests'].get('unknown') != {'refused': 0} or
+            # HTTP/3's own row and its service's counters (amendment A6).
+            counters['requests'].get('http3', {}).get('bad_requests') != 0 or
+            counters.get('h3', {}).get('slot_refusals') != 0 or
             'handshakes' not in counters.get('tls', {}) or
             'probes' not in counters.get('mdns', {}) or
             'ip' in counters or 'tcp' in counters or 'dhcp' in counters):

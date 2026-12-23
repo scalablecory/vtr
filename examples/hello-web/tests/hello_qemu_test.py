@@ -419,13 +419,17 @@ def check_dashboard(addr, tls):
     # /metrics (amendment A1): the native stack's counters too, and the TLS part's, the
     # handshakes counting this one over HTTPS; the DHCP client's, with the lease it holds
     # acknowledged; the mDNS responder's, with its name probed and announced; the requests
-    # by version and status class, with this test's earlier 200s over HTTP/1.1.
+    # by version and status class, with this test's earlier 200s over HTTP/1.1; HTTP/3's
+    # row and its service's counters, its slots served (amendment A6).
     got = _get(addr, '/metrics', tls, {'Accept': 'application/json'})
     found = re.match(r'\{"uptime_s":[0-9.e+-]+,"http":\{"connections":(\d+),.*"requests":(\d+),'
                      r'.*"routes":\{[^{}]*\},"requests":\{"http1":\{"1xx":0,"2xx":[1-9]\d*,'
                      r'"3xx":\d+,"4xx":\d+,"5xx":\d+,"bad_requests":0\},"http2":\{[^{}]*'
-                     r'"bad_requests":0\},"unknown":\{"refused":0\}\},'
-                     r'"tls":\{"handshakes":(\d+),.*\},"ip":\{"rx_frames":'
+                     r'"bad_requests":0\},"http3":\{[^{}]*"bad_requests":0\},'
+                     r'"unknown":\{"refused":0\}\},'
+                     r'"tls":\{"handshakes":(\d+),[^{}]*\},'
+                     r'"h3":\{"connections":\d+,[^{}]*"slot_refusals":0,[^{}]*\},'
+                     r'"ip":\{"rx_frames":'
                      r'[1-9]\d*,.*\},"tcp":\{"segments_in":[1-9]\d*,.*\},'
                      r'"dhcp":\{"discovers":[1-9]\d*,"offers":[1-9]\d*,"requests":[1-9]\d*,'
                      r'"acks":[1-9]\d*,[^{}]*\},"mdns":\{"queries":\d+,[^{}]*"probes":[1-9]\d*,'
@@ -706,20 +710,20 @@ def check_ready_lines(console, name):
 LIMITS_LINE = re.compile(
     r'^limits: (\d+) connections, request head (\d+) bytes; at worst (\d+) KiB \(tables of '
     r'(\d+) TCP connections (\d+) KiB, TCP buffers (\d+) KiB, HTTP (\d+) KiB, bodies (\d+) KiB, '
-    r'TLS (\d+) KiB\) of (\d+) MiB of RAM$', re.M)
+    r'TLS (\d+) KiB(?:, HTTP/3 (\d+) KiB)?\) of (\d+) MiB of RAM$', re.M)
 
 
 def check_limits_line(console, secure):
     """Why CONSOLE's limits line is not the default limit's (32 connections, an 8192-byte
     head) with a worst case that is its parts' sum, within the RAM present, each connection's
-    pulled body counted (hello.cpp's POST /items) and TLS slots exactly when SECURE (HTTPS
-    served), or None."""
+    pulled body counted (hello.cpp's POST /items) and TLS and HTTP/3 slots exactly when
+    SECURE (HTTPS served; hello.cpp selects web::h3 with web::https), or None."""
     lines = LIMITS_LINE.findall(console)
     if len(lines) != 1:
         return 'limits lines: %d, wanted one' % len(lines)
-    (connections, head, total, tcp_connections, tables, tcp_buffers, http, bodies, tls,
-     ram_mib) = (int(v) for v in lines[0])
-    parts = tables + tcp_buffers + http + bodies + tls
+    (connections, head, total, tcp_connections, tables, tcp_buffers, http, bodies, tls, h3,
+     ram_mib) = (int(v or 0) for v in lines[0])  # no HTTP/3 part: a set without web::h3
+    parts = tables + tcp_buffers + http + bodies + tls + h3
     problems = []
     if (connections, head) != (32, 8192):
         problems.append('%d connections and a %d-byte head, wanted 32 and 8192' %
@@ -727,7 +731,7 @@ def check_limits_line(console, secure):
     if tcp_connections < connections:
         problems.append('%d TCP connections, under the limit' % tcp_connections)
     # Each part rounds up to a KiB on its own; so does the total.
-    if not parts - 5 <= total <= parts:
+    if not parts - 6 <= total <= parts:
         problems.append('a worst case of %d KiB from parts of %d KiB' % (total, parts))
     # Each connection's TCP buffers (128 KiB and 16 KiB), its HTTP buffers and head (28 KiB).
     if tcp_buffers != tcp_connections * 144 or http != connections * 28:
@@ -738,6 +742,8 @@ def check_limits_line(console, secure):
         problems.append('bodies %d KiB, wanted %d' % (bodies, connections * 256))
     if (tls > 0) != bool(secure):
         problems.append('TLS %d KiB with HTTPS %s' % (tls, 'on' if secure else 'off'))
+    if (h3 > 0) != bool(secure):
+        problems.append('HTTP/3 %d KiB with HTTPS %s' % (h3, 'on' if secure else 'off'))
     if ram_mib == 0 or total > ram_mib * 1024:
         problems.append('%d KiB at worst of %d MiB of RAM, reported as within it' %
                         (total, ram_mib))

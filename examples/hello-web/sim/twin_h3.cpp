@@ -182,6 +182,31 @@ TEST_CASE("hello-web h3 twin: one table answers over HTTP/3, pages, JSON and /me
   CHECK_EQ(host.client.auth.accepted, 1u);
 }
 
+TEST_CASE("hello-web h3 twin: /metrics counts HTTP/3's answers in their own row, its refusals "
+          "and its service's counters") {
+  h3_twin host;
+  // A 200, a 404 and a field section past HTTP/3's limit, which the connection answers 431
+  // itself.
+  exchange big = get("/");
+  const std::string value(17000, 'v');
+  REQUIRE(value.size() > http3::config{}.max_field_section_size);
+  big.fields = {{"x-big", value}};
+  const auto first = host.fetch_all({get("/"), get("/items/7"), big});
+  REQUIRE(first.size() == 3);
+  CHECK_EQ(first[0].status, 200u);
+  CHECK_EQ(first[1].status, 404u);
+  CHECK_EQ(first[2].status, 431u);
+  const auto doc = host.fetch_all({get("/metrics")});
+  REQUIRE(doc[0].status == 200u);
+  const std::string& body = doc[0].response_body;
+  CHECK(body.find(R"("http2":{"1xx":0,"2xx":0,"3xx":0,"4xx":0,"5xx":0,"bad_requests":0},)"
+                  R"("http3":{"1xx":0,"2xx":1,"3xx":0,"4xx":1,"5xx":0,"bad_requests":1},)") !=
+        std::string::npos);
+  CHECK(body.find(R"("h3":{"connections":2,"refused_connections":0,"refused_requests":0,)"
+                  R"("slot_refusals":0,"no_datagram_buffer":0})") != std::string::npos);
+  CHECK_EQ(host.env.h3->protocol_answers, 1u);
+}
+
 TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h3 alone") {
   h3_twin host;
   const auto plain = host.request("/");
@@ -200,6 +225,29 @@ TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h
   CHECK_EQ(secure.code, 200);
   CHECK(secure.head.find("\r\nAlt-Svc: h3=\":443\"; ma=86400\r\n") != std::string::npos);
   CHECK(secure.head.find("h2=") == std::string::npos);
+}
+
+TEST_CASE("hello-web h3 twin: a POST past the stream's credit is pulled as it arrives, one past "
+          "max_body is 413") {
+  h3_twin host;
+  // JSON whitespace pads the item past the QUIC stream's window (h3_storage's ring, 8192),
+  // which the client can only fill as the route's reads extend its credit.
+  exchange posted = get("/items");
+  posted.method = "POST";
+  posted.fields = {{"content-type", "application/json"}};
+  posted.body = R"({"name":"rope")" + std::string(20000, ' ') + "}";
+  REQUIRE(posted.body.size() > 2 * 8192);
+  exchange too_large = posted;
+  too_large.body = R"({"name":"rope")" + std::string(70000, ' ') + "}";
+  REQUIRE(too_large.body.size() > http::limits{}.max_body);
+  const auto got = host.fetch_all({posted});
+  REQUIRE(got.size() == 1);
+  CHECK_EQ(got[0].status, 201u);
+  CHECK_EQ(got[0].response_body, R"({"id":3,"name":"rope"})"sv);
+  const auto refused = host.fetch_all({too_large});
+  CHECK_EQ(refused[0].status, 413u);
+  CHECK_EQ(host.env.h3->oversized_bodies, 1u);
+  CHECK_EQ(host.env.h3->requests, 2u);
 }
 
 TEST_CASE("hello-web h3 twin: the awaited, pulling and streaming routes run over HTTP/3") {

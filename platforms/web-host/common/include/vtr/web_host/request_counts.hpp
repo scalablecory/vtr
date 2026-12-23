@@ -1,11 +1,11 @@
 // Requests by HTTP version and status class for /metrics (decision 0116 amendment A1):
 // `request_counter<Events>` is a web_host::request_events (request_log.hpp) that counts each
-// answered request by its head's `version_major` (1, or 2 from http2) and its status's class
-// (1xx to 5xx), then passes the report on to the event log's `Events` (void: no event log).
-// A request whose handler threw counts as 5xx, the 500 the server answers. A host with
-// web::metrics serves its handler through logged_handler over a request_counter (with or
-// without web::event_log); without the option it builds a no_request_counter, which holds
-// nothing and leaves the handler as the event log has it, so none of this is compiled.
+// answered request by its head's `version_major` (1, 2 from http2, 3 from http3) and its status's
+// class (1xx to 5xx), then passes the report on to the event log's `Events` (void: no event log). A
+// request whose handler threw counts as 5xx, the 500 the server answers. A host with web::metrics
+// serves its handler through logged_handler over a request_counter (with or without
+// web::event_log); without the option it builds a no_request_counter, which holds nothing and
+// leaves the handler as the event log has it, so none of this is compiled.
 //
 // What it cannot see: answers the server makes itself (a request the parser refuses, a
 // connection refused at the limit), which fill_requests adds from the servers' counters
@@ -23,15 +23,16 @@
 
 namespace vtr::web_host {
 
-// The counts: one row per HTTP version (index 0 HTTP/1.x, 1 HTTP/2), one column per status
-// class (index 0 for 1xx to 4 for 5xx).
+// The counts: one row per HTTP version (index 0 HTTP/1.x, 1 HTTP/2, 2 HTTP/3), one column
+// per status class (index 0 for 1xx to 4 for 5xx).
 struct request_counts {
-  std::array<std::array<std::uint64_t, 5>, 2> by_version{};
+  std::array<std::array<std::uint64_t, 5>, 3> by_version{};
 
-  // Counts one answer of `status` over HTTP `version_major`: a version over 1 is HTTP/2's
-  // row; a status under 100 is 1xx's column and one over 599 5xx's (servers write neither).
+  // Counts one answer of `status` over HTTP `version_major`: 2 is HTTP/2's row, 3 and over
+  // HTTP/3's, under 2 HTTP/1.x's; a status under 100 is 1xx's column and one over 599 5xx's
+  // (servers write neither).
   void count(std::uint8_t version_major, std::uint16_t status) noexcept {
-    const std::size_t row = version_major >= 2 ? 1 : 0;
+    const std::size_t row = version_major >= 3 ? 2 : (version_major == 2 ? 1 : 0);
     std::size_t column = status / 100;
     column = column < 1 ? 0 : (column > 5 ? 4 : column - 1);
     ++by_version[row][column];
@@ -113,7 +114,8 @@ Pointer served_events(no_request_counter& /*counter*/, Pointer events) noexcept 
 // own refusals (amendment A5): HTTP/1.1's are `server`'s parse refusals (every connection
 // without an HTTP/2 preface reaches the HTTP/1 parser), HTTP/2's `h2`'s 431s and stream
 // errors (H2: http2::server_stats, with web::h2; none without), and the connections
-// `server` refused at the limit before reading a byte, whose version is unknown.
+// `server` refused at the limit before reading a byte, whose version is unknown. HTTP/3's
+// row has its counts; its refusals are fill_h3's (metrics_fill.hpp, amendment A6).
 template <class Metrics, class H2 = void>
 void fill_requests(Metrics& out, const request_counts& counts, const http::server_stats& server,
                    const H2* h2 = nullptr) noexcept {
@@ -132,6 +134,7 @@ void fill_requests(Metrics& out, const request_counts& counts, const http::serve
   if constexpr (!std::is_void_v<H2>)
     if (h2 != nullptr)
       out.requests->http2.bad_requests = h2->too_large + h2->protocol.stream_errors;
+  out.requests->http3 = row(2);
   out.requests->unknown.refused = server.rejected_connections;
 }
 

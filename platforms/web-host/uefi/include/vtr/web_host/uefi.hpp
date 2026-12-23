@@ -426,5 +426,9 @@ void print_ready(const char* hostname, bool https) noexcept;
 // past it. Reported, not refused: memory is taken as connections come, and past it a
 // connection is refused as back-pressure (a SYN dropped, a 503).
 void print_limits(web_host::limits_report report) noexcept;
+// The same with web::h3: its QUIC connections' slots (`h3_bytes`) are a part of their own
+// and of the worst case (decision 0116 amendment A6). Apart so a set without web::h3 links
+// none of it.
+void print_limits(web_host::limits_report report, std::uint64_t h3_bytes) noexcept;
 
 } // namespace vtr::web::uefi_host

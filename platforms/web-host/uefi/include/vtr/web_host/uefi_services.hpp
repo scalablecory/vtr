@@ -54,6 +54,7 @@ namespace vtr::web {
 struct mdns;       // <vtr/web/mdns.hpp>
 struct ipv6;       // <vtr/web/ipv6.hpp>
 struct link_local; // <vtr/web/link_local.hpp>
+struct h3;         // <vtr/web/h3.hpp>
 } // namespace vtr::web
 
 namespace vtr::web_host {
@@ -174,6 +175,7 @@ public:
   static constexpr bool has = context_type::template has<O>;
   static constexpr bool secure = context_type::secure;
   static constexpr bool metered = has<web::metrics>;
+  static constexpr bool h3_served = has<web::h3>; // with web::https, which it needs
   using listener_type = typename context_type::listener_type;
   // The stack links what default_limits and the options' needs ask (IPv6 with web::ipv6);
   // its tables, at run time, hold the connection limit and the options' own connections.
@@ -232,7 +234,10 @@ public:
       std::get<part_type<mdns>>(parts_).watch_names(&https_part::named,
                                                     &std::get<https_part>(parts_));
     }
-    print_limits(limits_report());
+    if constexpr (h3_served)
+      print_limits(limits_report(), h3_bytes());
+    else
+      print_limits(limits_report());
   }
   option_services(const option_services&) = delete;
   option_services& operator=(const option_services&) = delete;
@@ -288,6 +293,14 @@ public:
       return alloc::page_bytes << alloc::page_order(bytes, net::stack::table_align);
     });
   }
+  // With web::h3: the memory its QUIC connections' slots hold while it serves, at worst
+  // with the rest (decision 0116 amendment A6), what the constructor prints beside the report.
+  [[nodiscard]] std::uint64_t h3_bytes() const noexcept
+    requires h3_served
+  {
+    const auto& h3 = std::get<part_type<typename context_type::https_type>>(parts_).h3_part();
+    return std::uint64_t{h3.service.connections()} * h3.service.slot_bytes;
+  }
   [[nodiscard]] frames_type& frames() noexcept {
     if constexpr (owns_frames)
       return frames_;
@@ -324,6 +337,10 @@ private:
       else
         web_host::fill_requests(out, self->counter_.counts(), self->stats_);
       web_host::fill_tls(out, https.stats());
+      if constexpr (h3_served)
+        web_host::fill_h3(
+            out,
+            std::get<part_type<typename context_type::https_type>>(self->parts_).h3_part().service);
     } else {
       web_host::fill_requests(out, self->counter_.counts(), self->stats_);
     }

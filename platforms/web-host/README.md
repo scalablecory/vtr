@@ -76,7 +76,7 @@ options from the state.
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own; on Linux the run refuses to start (exit 1, the reason on stderr) without the right to listen on them | all |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::stability{}` (with `ntp`) | `<vtr/web/stability.hpp>` | the NTP service keeps each slew's offset as a phase sample and ADEV, MDEV and TDEV over eight octave averaging times (decision 0116), which `web::stability_json` answers through the host view | all |
-| `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler), the TLS part's with `https`, and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), the mDNS responder's with `mdns`, and the memory gauges (amendment A3: the page heap's pages where the build has one, the default pool's chunks, each of the host's buffer pools, listed once at start in a `pool_registry` only this option builds, and the request arenas), which `web::metrics_json` answers through the host view | all |
+| `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler; HTTP/3's in a row of its own, amendment A6), the TLS part's with `https`, HTTP/3's service's with `h3` (`fill_h3`), and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), the mDNS responder's with `mdns`, and the memory gauges (amendment A3: the page heap's pages where the build has one, the default pool's chunks, each of the host's buffer pools, listed once at start in a `pool_registry` only this option builds, and the request arenas), which `web::metrics_json` answers through the host view | all |
 | `web::event_log{}` (`event_log_at<level>`) | `<vtr/web/log.hpp>` | logs each request, DNS answer, TLS handshake, lease and carrier change (below) | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
@@ -199,14 +199,16 @@ Where it is set:
   (`web::run<api>(store{}, web::connection_limit{256})`); the image reads no start-up
   options, so the call is the configuration. At boot the image prints its limits and the
   memory they imply at worst, beside the RAM the firmware's map gave:
-  `limits: 32 connections, request head 8192 bytes; at worst ... KiB (tables of 48 TCP connections ... KiB, TCP buffers ... KiB, HTTP ... KiB, bodies ... KiB, TLS ... KiB) of ... MiB of RAM`,
+  `limits: 32 connections, request head 8192 bytes; at worst ... KiB (tables of 48 TCP connections ... KiB, TCP buffers ... KiB, HTTP ... KiB, bodies ... KiB, TLS ... KiB, HTTP/3 ... KiB) of ... MiB of RAM`,
   and a second line when the worst case is past the RAM. Such a configuration is reported,
   not refused: memory is taken as connections come, and past what it holds a connection is
   refused as back-pressure (a SYN dropped or answered with a cookie, a 503). "bodies" is
   each connection's body pulled whole at http's `max_body` (an application whose router
   has a body route), four times over (`pulled_body_bytes`: a chunked body's span doubles
-  and leaves its copies in the arena). Not counted, since no constant bounds them: a
-  handler's coroutine frames and what it allocates from the request's arena.
+  and leaves its copies in the arena). "HTTP/3", printed only with web::h3, is its QUIC
+  connection slots (`h3_service::slot_bytes` each). Not counted, since no constant bounds
+  them: a handler's coroutine frames and what it allocates from the request's arena, and
+  HTTP/3's datagram buffers and request streams.
 - Linux: the same option; the kernel owns the TCP tables. `hello_web_services_linux` (the
   plain server) and `hello_web_events_linux` (the HTTPS budget) hold a limit's connections
   and see the next answered 503; `hello_web_many_linux` does so with 1200, past the 1024
@@ -294,7 +296,8 @@ refused. The most one connection held is `h2.buffers_peak`. Its connection stora
 With `web::h3{}` (decision 0125 item 8; `https_h3.hpp`, `h3_service`, `h3_side`) the HTTPS
 part also binds UDP at its port (dual-stack with `web::ipv6`) and serves the same handler
 there with `http3::server` over `quic::driver`, ALPN `h3`, on the same credentials (a
-self-signed leaf's reissue included), under one `when_all` with the TCP server. Its
+self-signed leaf's reissue included), under one `when_all` with the TCP server, with the
+host's `server_name`, `limits.max_body` (413 past it) and `body_timeout` (408). Its
 `.connections` slots (`h3_storage` each, `h3_service::slot_bytes`) are one block taken
 from the request arenas' memory while it serves: a refused block leaves HTTP/3 unserved
 and unannounced and counts `slot_refusals`. Its datagrams come from a `paged_buffer_pool`
@@ -303,11 +306,13 @@ response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108 item 17;
 `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s `always_fields`):
 TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port every TLS
 alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself
-nothing. A host without `web::h3` announces nothing, so a client is never sent to a
-version it does not serve. Each host specializes `h3_side_of` in its `host_h3.hpp`: the
-simulated host's binds the stack's UDP and seeds from the environment, Linux's binds an
-io_uring socket (`--https-port`) and prints `serving on h3://...`, UEFI's is a static over
-the image's entropy that panics when the port cannot be bound.
+nothing. A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the
+plain port alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces
+nothing, so a client is never sent to a version it does not serve. Each host specializes
+`h3_side_of` in its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds
+from the environment, Linux's binds an io_uring socket (`--https-port`) and prints
+`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
+port cannot be bound.
 
 ### The event log
 
@@ -411,7 +416,8 @@ an image on this host for a file that calls `run_services` itself.
   slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
   TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
 - `common/include/vtr/web_host/alt_svc.hpp`: `alt_svc` (the prepared Alt-Svc sets),
-  `announced_handler` (a handler with them as its `always_fields`).
+  `announced_handler` (a handler with them as its `always_fields`), `h2_alt_svc` and
+  `serve_announcing_h2` (a host with `web::h2` and no `web::h3`).
 - `linux/include/vtr/web_host/host_h3.hpp`, `sim/.../host_h3.hpp`,
   `uefi/.../host_h3.hpp`: each host's HTTP/3 side (`h3_side_of`) and `web::h3`'s part.
 - `common/include/vtr/web_host/self_signed.hpp`: `self_signed` (the key, the two
@@ -457,8 +463,8 @@ an image on this host for a file that calls `run_services` itself.
   `web::clock_stability`, `web::stability_point`, `web::stability_json` (decision 0116).
 - `common/include/vtr/web/metrics.hpp`: `web::metrics` (the option), `web::server_metrics`
   and its objects, `web::metrics_json` (decision 0116 amendment A1).
-- `common/include/vtr/web_host/metrics_fill.hpp`: `fill_http`, `fill_tls`, `fill_stack`,
-  `fill_dhcp`, `fill_mdns`, what each host's metrics hook calls.
+- `common/include/vtr/web_host/metrics_fill.hpp`: `fill_http`, `fill_tls`, `fill_h3`,
+  `fill_stack`, `fill_dhcp`, `fill_mdns`, what each host's metrics hook calls.
 - `common/include/vtr/web_host/request_counts.hpp`: `request_counter`, the request events
   that count answers by HTTP version and status class for `web::metrics`, and
   `fill_requests`.
@@ -620,12 +626,8 @@ the image's life.
   secret kept across boots.
 - With `web::h3`: one TLS server instance for both transports (QUIC's `tls_server_session`
   instantiates `tls::server` over its own provider, a second copy of the handshake code).
-  Without it: `Alt-Svc` from a host with `web::h2` alone (it announces nothing). HTTP/3's
-  connections and slots in the boot report's worst case, its requests counted apart from
-  HTTP/2's in `/metrics` (`request_counter` counts every version from 2 in the `http2`
-  row), and its counters there (`h3_service::stats()` is reachable through the HTTPS
-  part). QUIC's driver waits on an empty datagram pool (1 ms doubling to 1 s) rather than
-  answering at once (decision 0124; the pool is paged, so it is empty only out of memory).
+  HTTP/3's datagram buffers and request streams in the boot report's worst case (its
+  slots are there).
 - TLS session tickets, and on Linux a route table's credentials from files (the
   application gives them, or none: self-signed).
 - A self-signed certificate naming more than one mDNS label (the one answered for now, not
@@ -700,7 +702,8 @@ the image's life.
   `hello_web_linux` and `hello_web_qemu` (aioquic over HTTP/3 pinning the key, the
   dashboard and `/metrics` included, both Alt-Svc values, a client following Alt-Svc from
   HTTP/2); `hello_web_footprint_h3` requires it, `hello_minimal_footprint_no_h3` and
-  `hello_web_footprint_given_credentials` forbid it.
+  `hello_web_footprint_given_credentials` forbid it. `hello_web_events_h2_twin`: a host
+  with `web::h2` and no `web::h3` announces `h2` on the plain port, nothing on HTTPS.
 - Options: `hello_web_twin`'s `sim/twin_mdns.cpp` (vtr.local by query, DNS-SD's
   `_http._tcp` and `_https._tcp`, another name unanswered, a lossy link) and
   `hello_web_qemu` (the ready line, resolved and browsed through the namespace);
