@@ -278,6 +278,28 @@ not leaned into:
 > provided for by agents, somehow. I would only look deep at them if a specific concern
 > needed me to.
 
+Asked what should settle a disagreement between agents in an area the owner doesn't know,
+with "measurement first, then what the best existing projects do, and only then come to you"
+proposed: "i agree with your #2" (2026-12-22).
+
+## Tried: can an agent write the owner's checklist for an area?
+
+The idea: for an area the owner will not look at, an agent writes the few checks an expert
+makes first, and the reviewer applies them. Tested on async code, where the owner's own list
+is known (allocation, coroutine size, simple error handling) and was withheld. Three runs
+each, 2026-12-22:
+
+| The agent was given | Allocation | Coroutine size | Simple error handling |
+|---|---|---|---|
+| the area and web search | 0 of 3 | 0 of 3 | 0 of 3 |
+| the same, and `INTENT.md` without its async section | 2 of 3 | 0 of 3 | 0 of 3 |
+
+The lists were sound but of another kind: ways the code can break (dangling references, who
+joins a spawned coroutine, touching an awaiter after publishing it), where the owner looks
+at cost and simplicity. The prompt told agents to leave out what any reviewer would check,
+which may have hidden error handling. Not built: such a list would find bugs, which
+`adversarial-review` does already, and would pass for the owner's judgment.
+
 ## Open questions
 
 - `INTENT.md`: the wording not yet confirmed in conversation.

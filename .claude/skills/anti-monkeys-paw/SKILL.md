@@ -56,6 +56,9 @@ both, the work last; it is told to write step 1 first.
 - **A finding that stands after your rebuttal, or a question the user's words don't
   answer**: ask the user. Quote what they said, say what they would get, recommend one
   option. Ask only this kind; settle the rest yourself.
+- **A technical disagreement between agents** in an area the user has not spoken on: settle
+  it by measurement; where that can't decide, by what the best existing projects do; only
+  then ask the user. What the user *wants* is never settled this way.
 - **A choice under "Decided without the user"**: pass it on to them in your report, in
   plain words, with the alternative. It blocks nothing and is not a question; it is how
   they learn of what they would otherwise never see.
