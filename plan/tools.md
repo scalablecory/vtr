@@ -717,15 +717,6 @@ Done:
 
 ## E. ci.sh, tiers and the deps stage
 
-- [ ] **E1.** `tools/ci/run.py --help` prints its usage without starting stages, and
-  unsupported options are refused before a default tier is chosen; `main` reads a first
-  argument that starts with `-` as `outer`, and an option after a tier (`tools/ci.sh
-  outer --help`) is ignored the same way. `tools/ci.sh --help` alone prints usage; the
-  tiers and `status` it passes to `run.py` need the same refusal. `source_lint.py` and
-  `size_check.py` count an unsupported help flag as a filename. Prove each with fixtures
-  that detect stage execution. (From the Tidy reporting self-review, 2026-12-19; also
-  upkeep's help probes, 2026-12-19; seen again 2026-12-21: `--help` ran the full outer
-  tier for 1201 s.)
 - [ ] **E2.** `ci.sh deps` skips its build-manifest stages when the diff has no code or
   CMake, and needs no configure for the dependency check: `cmake_tests.py` reads each
   component's `KIND` and `DEPS` from `vtr_library(...)`, so `check_deps.py` needs no
@@ -781,6 +772,16 @@ Done:
 
 Done:
 
+- [x] **E1.** `tools/ci/run.py` and `tools/ci.sh` print their usage for `--help` in any
+  position and refuse, with exit 2 and before any stage, an option, mode or extra argument
+  they do not know. So do two forms nobody had filed: `run.py nightly` ran the last line,
+  and `outer --only TYPO` said every stage had passed. `source_lint.py` and
+  `size_check.py` refuse an unknown option instead of counting it as a file, and
+  `source_lint.py --prune` whatever follows it. (2026-12-23; `tools/tests/test_ci_run.py`,
+  `test_ci_sh.py` and `test_source_lint.py` there, with `tools/tests/ci_run_mutations.json`,
+  `ci_sh_mutations.json` and `source_lint_mutations.json`.) (From the Tidy reporting
+  self-review, 2026-12-19; also upkeep's help probes, 2026-12-19; 2026-12-21: `--help` ran
+  the full outer tier for 1201 s.)
 - [x] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
   `cmake/registry.json` and configures again (80 s once, then 8 s).
 - [x] `ci.sh build-test` runs `run.py ctest`, which fails on an empty selection
@@ -983,6 +984,10 @@ Done:
 - [ ] **G20.** The unused import `tools/lint/py_lint.py` will refuse when its file next
   changes: `json` in `tools/coverage/coverage.py` (the other one named, `os` in
   `tools/tests/test_check_gate.py`, is gone). (From tools batch 5, 2026-12-15.)
+- [ ] **G21.** `tools/release/package_test.py NAME` refuses a name that is no released
+  library: a misspelt one, or `--help`, deletes `build/packages`' installed prefix, checks
+  nothing and prints "packages: all 0 installed and consumed" with exit 0. (Read in its
+  `main` while doing E1, 2026-12-23.)
 
 Done:
 

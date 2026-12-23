@@ -43,5 +43,14 @@
   "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
  {"file": "tools/ci.sh", "why": "the usage prints the shell code after the comment block",
   "from": "print; next } NR > 1 { exit }'", "to": "print; next }'",
-  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"}
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "--help after a stage runs the stage",
+  "from": "      case \"$arg\" in -h|--help) usage; exit 0 ;; esac", "to": "      true",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "a stage runs, ignoring an argument it does not take",
+  "from": "    if [ \"$1\" != build-test ] && [ $# -gt 1 ]; then", "to": "    if false; then",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "a tier's own options are refused before the runner sees them",
+  "from": "  inner|outer|last-line|status) ;;\n", "to": "",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_sh.py"}
 ]

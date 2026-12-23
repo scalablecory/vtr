@@ -92,6 +92,26 @@ class Usage(unittest.TestCase):
         self.assertEqual(lines[-1], 'under GitHub Actions) to stream the output instead.')
         self.assertFalse(self.calls.exists(), 'a run started')
 
+    def test_help_after_a_stage_prints_the_usage_and_starts_nothing(self):
+        for args in (['deps', '--help'], ['compliance', '-h'],
+                     ['build-test', 'fake', '--help']):
+            p = self.run_ci(*args)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn('CI entry point.', p.stdout)
+            self.assertFalse(self.calls.exists(), 'a run started: %s' % args)
+
+    def test_a_stage_refuses_an_argument_it_would_ignore(self):
+        for args in (['deps', '--bogus'], ['compliance', 'tcp']):
+            p = self.run_ci(*args)
+            self.assertEqual(p.returncode, 2, p.stdout)
+            self.assertIn('ci: %s takes no argument: %s' % tuple(args), p.stderr)
+            self.assertFalse(self.calls.exists(), 'a run started: %s' % args)
+
+    def test_a_tier_and_its_arguments_go_to_the_runner(self):
+        p = self.run_ci('outer', '--help')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.calls.read_text(), 'tools/ci/run.py outer --help\n')
+
 
 class LoadTimeout(unittest.TestCase):
     """A preset whose ctest run passed after a QEMU test passed alone shows the load

@@ -299,8 +299,22 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
+# --help after a stage prints the usage too, and an argument a stage does not take is
+# refused: ignoring it would run the stage. run.py does the same for the tiers.
 case "$1" in
-  -h|--help|help) usage ;;
+  -h|--help|help) usage; exit 0 ;;
+  inner|outer|last-line|status) ;;
+  *)
+    for arg in "$@"; do
+      case "$arg" in -h|--help) usage; exit 0 ;; esac
+    done
+    if [ "$1" != build-test ] && [ $# -gt 1 ]; then
+      echo "ci: $1 takes no argument: $2 (tools/ci.sh --help)" >&2
+      exit 2
+    fi ;;
+esac
+
+case "$1" in
   build-test)
     shift
     build_test "$@" ;;
