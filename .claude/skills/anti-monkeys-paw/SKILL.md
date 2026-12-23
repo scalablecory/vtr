@@ -56,6 +56,9 @@ both, the work last; it is told to write step 1 first.
 - **A finding that stands after your rebuttal, or a question the user's words don't
   answer**: ask the user. Quote what they said, say what they would get, recommend one
   option. Ask only this kind; settle the rest yourself.
+- **A choice under "Decided without the user"**: pass it on to them in your report, in
+  plain words, with the alternative. It blocks nothing and is not a question; it is how
+  they learn of what they would otherwise never see.
 - **A reading marked as an agent's addition**: correct the record where it stands, whether
   or not the work changes.
 

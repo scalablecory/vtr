@@ -37,10 +37,11 @@ No roadmap item overlaps. No hook: the owner chose the two points above.
       `.claude/skills/anti-monkeys-paw/intent-file.md` (the rules for `INTENT.md`).
 - [x] `INTENT.md`, drafted from the record, then rewritten from the owner's answers (below).
 - [x] The backtest, below: 44 reviews and 16 plain ones over eight cases.
-- [ ] The owner confirms the wording of `INTENT.md`, and each guess is confirmed or struck.
-- [ ] A backtest pass with the final agent: its text changed on 2026-12-22, after the runs
-      below, to accept refined statements and to question a limit rather than assume that it
-      should go.
+- [x] The reviewer reports what was decided without the user, because the owner fears that
+      the parts they have not looked at are off "in ways i will never know".
+- [ ] The owner confirms the wording of `INTENT.md`.
+- [x] A backtest pass after the agent's later changes: partial: P3, P4 and C3 were not run on
+      the final text.
 
 ## Decisions
 
@@ -91,6 +92,17 @@ What it shows:
   the owner said: "the mdns finding is actually one i want fixed but haven't mentioned yet.
   it's a great catch" (2026-12-22). The plain prompt had raised it too.
 - A review took 99 s and about $2 at list price, twice a plain prompt.
+
+**After the owner's answers on intent** the agent's text changed again, and 17 more reviews
+ran (not in the table):
+- All eight cases once, with "Decided without the user" added and the question about limits
+  softened. Verdicts held. On P1 the finding asked for the waiting to be made reliable, not
+  whether it should exist, so the softer question was a step back.
+- With the final text ("Settle whether the machinery should exist before how well it
+  works"): P1 for the owner's reason 3 of 3, P2 2 of 3 (the third asked mainly for a wake-up
+  that works), C1, C2 and C4 `serves` with no finding. P3, P4 and C3 were not run on it.
+- "Decided without the user" found, in decision 0124, that tables filled from the network
+  (ARP) would lose their ceilings too, so that strangers' traffic decides their size.
 
 What it does not show: a rate. It is eight cases, picked by the author; P1 and P2 shaped the
 design, and the agent's text changed twice between runs (P4's "serves" with a finding; a
@@ -193,12 +205,47 @@ for, who uses it, which goal wins when two conflict, and whether three guesses h
 > It is the project's current face, but it is intended to only be one of several eventual
 > showcases.
 
+Later the same day, asked what a pool does after its peak, how much care running out of
+memory deserves, whether the mDNS line stands for something broader, and what would
+disappoint them:
+
+> it's OK for some pools to simply hold on to memory. if the peak was needed once, it may be
+> needed again.
+>
+> the pool can have a 'freelist limit' essentially a cap to prevent bursts from growing it
+> to ridiculous size.
+>
+> the pool can have a way to react to system memory pressure and shrink, too.
+>
+> arenas, pools, and heaps should all be balanced, ensuring they are used in the right
+> places.
+>
+> if malloc() fails we're in a bad place. simply returning a 503 response might take up
+> additional memory and fail to send still. so, not too much effort should be placed on
+> this. mostly, predictable diagnostics/troubleshooting. the system should generally be
+> configured so that malloc() won't fail because not enough requests will happen etc.
+>
+> the mDNS line example should be interpreted from the standpoint of making things actually
+> usable by people, and making the hello-web showcase shine. this means informative logs
+> with good UX.
+>
+> the most disappointed I could be is in the parts of the project I've leaned into the
+> heaviest already: I/O patterns and performance, protocol patterns and performance,
+> allocation patterns, async patterns. These are areas I have extremely high domain
+> knowledge and expertise in. I am concerned that my instructions may be interpreted
+> through a monkey's paw. at the same time, i am afraid that the parts i haven't leaned into
+> might be off even further in ways i will never know.
+
 ## Open questions
 
-- `INTENT.md`: does its wording hold, and which of its two guesses?
-- Pools after a peak: "A pool is intended to grow to its peak usage" (above), while
-  `plan/rules.md` says of 2026-12-16 "An idle image holds what it uses, not its peak" and
-  decision 0113 keeps one spare slab and gives the rest back. Which is meant after a burst?
+- `INTENT.md`: does its wording hold?
+- For the lead: `plan/rules.md` ("An idle image holds what it uses, not its peak") and
+  decision 0113 (one spare slab, the rest given back) are stricter than the owner's answer
+  above, which lets a pool keep its peak, with a free-list limit and shrinking under memory
+  pressure as options.
+- For the lead: under 0124, what bounds the tables that network traffic fills, such as ARP?
+- For the lead: how much work on answering a 503 when memory is out (decision 0124 and what
+  follows from it) is still wanted, given "not too much effort should be placed on this".
 - For the lead, since this branch may not edit the roadmap: the back-pressure wording is
   still in decision 0113 and in phases 12g and 12h.
 

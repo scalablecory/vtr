@@ -14,9 +14,11 @@ run (the working rules or memory), and anything true of one task only.
 2. **What they want of it,** by subject. For each, the principle, the reason, and the
    user's own example where they gave one: an example settles cases a principle leaves open.
 3. **Turned down.** What the user refused or had undone, and why.
-4. **Guesses to confirm.** The few things an agent believes they want and they have not
-   said (the reviewer calls these readings). Confirmed, a guess moves up; struck, it goes.
-5. **Sources.** Where the user's own words are, so that a statement can be traced.
+4. **What would disappoint.** Where they care or know the most, and where they have hardly
+   looked: the second needs choices reported to them, not only instructions followed.
+5. **Guesses to confirm,** if any. What an agent believes they want and they have not said
+   (the reviewer calls these readings). Confirmed, a guess moves up; struck, it goes.
+6. **Sources.** Where the user's own words are, so that a statement can be traced.
 
 ## Refined, then confirmed
 

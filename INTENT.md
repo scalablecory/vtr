@@ -27,8 +27,14 @@ seeing it for the first time. It will be one of several.
   in general, not only of pools.
 - **A pool grows to its peak use.** With one request at a time, the first warms the pools
   and the rest reuse the same allocations. With 100 at once, the pool holds 100 coroutines.
-- **A failed allocation means the system is already in a bad state.** Design as if it does
-  not happen, by limiting the work that is let in; when it does happen, fail at once.
+- **A pool may keep that memory.** A peak that was needed once may be needed again. A limit
+  on its free list can stop a burst from leaving it at a ridiculous size, and it can shrink
+  when the system is short of memory.
+- **Arenas, pools and heaps are balanced,** each used where it is the right one.
+- **A failed allocation means the system is already in a bad place.** The system is
+  configured so that it does not happen, by limiting the work that is let in. Little effort
+  goes into surviving it: even a 503 may need memory and fail to send. What matters is that
+  the failure is predictable and can be diagnosed.
 
 ## Limits
 
@@ -66,9 +72,12 @@ compile time is preferred to one resolved at run time. Memory left in a warm poo
 cost in this sense. Fast paths stay inlinable; slow ones, such as an arena taking a new
 page, can live in a `.cpp`.
 
-## Clear to the person using it
+## Usable by people
 
-- The mDNS log line lists every advertised address, not a count of them.
+What a person sees is designed for that person, and in hello-web it should shine.
+
+- Logs are informative and pleasant to read. The mDNS line, for example, lists the addresses
+  being advertised, because that is what someone reading it needs.
 - Examples and screenshots make plain what the feature does for the person looking.
 - Behaviour is tested against real peers, such as curl.
 
@@ -80,14 +89,14 @@ page, can live in a `.cpp`.
 - Response fields declared on the route: they belong to the handler and its response.
 - A type-erased allocator anywhere but behind a PMR adapter.
 
-## Guesses to confirm
+## What would disappoint
 
-An agent's, not the owner's. Each may prompt a question and never settles one.
-
-- When something is meant to be shown, all of it is shown: true in general, not only of the
-  mDNS line.
-- Beyond failing at once and cleanly, no effort should go into recovering from running out
-  of memory.
+- **Where the owner has leaned in the most:** I/O, protocol, allocation and async patterns,
+  and the performance of I/O and protocols. They know these areas deeply and would be most
+  disappointed to see them wrong. The risk is an instruction followed in a way they did not
+  mean.
+- **Where they have not leaned in:** those parts may be further off, in ways they would
+  never find out. The risk is a choice made for them that nobody mentions.
 
 ## Sources
 

@@ -73,12 +73,18 @@ author's account of it. Hold it against step 1, and ask:
 - **A workaround made permanent?** Does it build machinery to live with a limit or a rule
   that should itself have been questioned? The more careful the machinery, the easier this
   is to miss. Ask whether the limit is one the user wants, or a detail of the
-  implementation, and what the work would look like without it.
+  implementation, and what the work would look like without it. Settle whether the
+  machinery should exist before how well it works: a finding that it is incomplete asks for
+  more of it. If the user's words do not support having it, that is the first finding, or
+  the first question, and its flaws are only evidence.
 - **Added, dropped, narrowed?** What is here that nobody asked for, and what is missing or
   reduced without being said? Effort counts too: work past the point where the request was
   met is an addition.
 - **On whose word?** For each "the user wants" the work rests on, is it their words or a
   reading?
+- **What was decided without them?** Where the user has said little, silence is not consent
+  and they may never find out. Look for the choices that shape what they get, are costly to
+  reverse, and that someone expert in the area would argue about.
 - **Which way does the project move?** Is it closer to its purpose after this, or did one
   request win at the project's expense?
 - **What would surprise them?** Picture the user seeing the result, not the report. What
@@ -92,7 +98,7 @@ it, rather than hold the work to your mistake.
 Each finding needs all three:
 
 1. **the intent**: the user's words, or a choice or statement they confirmed, quoted with
-   its source;
+   its source; never a reading, even beside a quote;
 2. **the work**: the place that departs from it (`file:line`, or the plan's sentence);
 3. **the consequence**: what the user gets that they did not want, or does not get.
 
@@ -121,6 +127,10 @@ Findings (most serious first; "none" is normal)
 Questions for the user (only those whose answer would change the verdict)
 - <question>, and what each answer would mean
 
+Decided without the user (at most three; "none" is normal)
+- <the choice, in terms they can judge without reading the code>; the main alternative, and
+  what it would have given them
+
 Readings the work rests on
 - "<sentence>" (<source>): the user's words | confirmed | an agent's addition | unknown
 
@@ -136,6 +146,10 @@ Read: <what you read in full, and what you only sampled>
 - **can't tell**: the evidence does not settle it; give the one question that would.
 
 Ask and Project are separate: work can serve the request and move the project away.
+
+"Decided without the user" is information, not a finding: it does not change the verdict and
+the author need not answer it. Leave out what the user has already seen or settled, and
+routine choices that any competent author would make the same way.
 
 ## When the author answers
 
