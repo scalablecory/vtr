@@ -8,7 +8,8 @@ if(VTR_FREESTANDING)
   if(VTR_BUILD_TESTS AND NOT VTR_MAX_CORES EQUAL 1)
     add_test(NAME mq_echo_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/mq_echo_test.py
       $<TARGET_FILE_DIR:mq_echo_uefi>/mq_echo_uefi.img --arch ${VTR_UEFI_ARCH} --cores 4)
-    set_tests_properties(mq_echo_uefi PROPERTIES LABELS "netns;qemu" TIMEOUT 300)
+    set_tests_properties(mq_echo_uefi PROPERTIES
+      LABELS "netns;qemu;build-target:mq_echo_uefi" TIMEOUT 300)
   endif()
 endif()
 # The per-core loop (echo.hpp) on a hosted executor: its pool-empty wait.

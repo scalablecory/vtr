@@ -92,6 +92,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --require "vtr::sd::card<" --require "vtr::net::stack" --require "vtr::platform::")
     set_tests_properties(rpi_3b_footprint rpi_3b_lan_footprint PROPERTIES
       LABELS "m1;footprint")
+    _vtr_build_target(rpi_3b_footprint web_app_rpi_3b)
+    _vtr_build_target(rpi_3b_lan_footprint web_app_rpi_3b_lan)
     # DHCP, mDNS, HTTP and ping over usb-net behind a usb-hub, on a tap in a namespace.
     add_test(NAME m1_rpi_3b COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/examples/web-app/tests/m1_test.py kernel
@@ -102,7 +104,9 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       $<TARGET_FILE_DIR:web_app_rpi_3b>/web_app_rpi_3b.img --shipped
       --board 3b --dtb ${VTR_DTB_raspi3b})
     set_tests_properties(m1_rpi_3b m1_rpi_3b_shipped PROPERTIES
-      LABELS "netns;m1;qemu" TIMEOUT 240)
+      LABELS "netns;m1;qemu;build-target:raspi3b_dtb" TIMEOUT 240)
+    _vtr_build_target(m1_rpi_3b web_app_rpi_3b_test)
+    _vtr_build_target(m1_rpi_3b_shipped web_app_rpi_3b)
   endif()
 elseif(NOT VTR_FREESTANDING)
   # The board's simulated twin, m1_sim_rpi_3b, is defined beside the other twins

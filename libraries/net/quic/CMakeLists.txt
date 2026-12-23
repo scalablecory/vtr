@@ -85,7 +85,8 @@ if(VTR_BUILD_TESTS)
       add_test(NAME ${app}_no_quic_footprint COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:${app}>
         --forbid "vtr::quic::")
-      set_tests_properties(${app}_no_quic_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+      set_tests_properties(${app}_no_quic_footprint PROPERTIES
+        LABELS "footprint;build-target:${app}" TIMEOUT 60)
     endif()
   endforeach()
 endif()

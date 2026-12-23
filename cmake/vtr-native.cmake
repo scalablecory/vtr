@@ -224,18 +224,19 @@ function(vtr_qemu_test)
     COMMAND ${symbolize} ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/test-runner/qemu_run.py
             --arch ${VTR_UEFI_ARCH} --timeout ${guest_timeout}
             --image ${image} ${expect_args} ${A_ARGS})
-  set(labels qemu)
-  # A kernel image on a board without our device tree needs only its image built
-  # (tools/check.py builds the build-target, not the whole tree).
-  if(VTR_UEFI_ARCH STREQUAL "aarch64-kernel" AND NOT "--dtb" IN_LIST A_ARGS)
-    list(APPEND labels build-target:${A_IMAGE})
-  endif()
-  # On the default board, its device tree too (VTR_KERNEL_DEFAULT_TARGETS).
+  # What the run reads from the build tree (tools/check.py builds these, not the whole
+  # tree): the image, and the device tree that ARGS names (vtr_dtb's <n>.dtb is target
+  # <n>_dtb's) or the default board's.
+  set(labels qemu build-target:${A_IMAGE})
   if(default_board)
-    list(APPEND labels build-target:${A_IMAGE})
-    foreach(t IN LISTS VTR_KERNEL_DEFAULT_TARGETS)
-      list(APPEND labels build-target:${t})
-    endforeach()
+    set(dtb_targets ${VTR_KERNEL_DEFAULT_TARGETS})
+  else()
+    set(dtb_targets ${A_ARGS})
+    list(FILTER dtb_targets INCLUDE REGEX "[.]dtb$")
+    list(TRANSFORM dtb_targets REPLACE "^.*/([^/]*)[.]dtb$" "\\1_dtb")
   endif()
+  foreach(t IN LISTS dtb_targets)
+    list(APPEND labels build-target:${t})
+  endforeach()
   set_tests_properties(${A_NAME} PROPERTIES TIMEOUT ${A_TIMEOUT} LABELS "${labels}")
 endfunction()

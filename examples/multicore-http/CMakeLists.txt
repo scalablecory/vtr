@@ -12,5 +12,6 @@ if(TARGET multicore_http AND VTR_BUILD_TESTS)
   add_test(NAME multicore_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:multicore_http>
     --require "uring::doorbell" --require "pin_this_thread")
-  set_tests_properties(multicore_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+  set_tests_properties(multicore_footprint PROPERTIES
+    LABELS "footprint;build-target:multicore_http" TIMEOUT 60)
 endif()

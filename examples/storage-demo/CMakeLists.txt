@@ -16,7 +16,8 @@ if(VTR_FREESTANDING)
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_test.py
       $<TARGET_FILE_DIR:storage_demo_uefi>/storage_demo_uefi.img --arch ${VTR_UEFI_ARCH}
       --timeout ${guest_timeout})
-    set_tests_properties(storage_demo_uefi PROPERTIES LABELS "qemu;storage" TIMEOUT ${timeout}
+    set_tests_properties(storage_demo_uefi PROPERTIES
+      LABELS "qemu;storage;build-target:storage_demo_uefi" TIMEOUT ${timeout}
       SKIP_RETURN_CODE 77)
   endif()
 endif()

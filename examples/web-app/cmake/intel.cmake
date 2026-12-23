@@ -25,6 +25,8 @@ if(VTR_FREESTANDING AND VTR_UEFI_ARCH STREQUAL "x86_64")
         --arch x86_64 --nic ${nic})
       set_tests_properties(m1_uefi_${nic} m1_uefi_${nic}_shipped PROPERTIES
         LABELS "netns;m1;qemu" TIMEOUT 240)
+      _vtr_build_target(m1_uefi_${nic} web_app_uefi_${nic}_test)
+      _vtr_build_target(m1_uefi_${nic}_shipped web_app_uefi_${nic})
     endforeach()
     # Strict pay-for-use across NICs: each image runs on the UEFI web host (its
     # uefi_host:: code), carries its own driver and neither the other chip nor virtio-net;
@@ -48,6 +50,8 @@ if(VTR_FREESTANDING AND VTR_UEFI_ARCH STREQUAL "x86_64")
         --require "${nic}_chip" --require "serve_bulk" --require "uefi_host::" ${m1_forbid_tls})
       set_tests_properties(m1_footprint_uefi_${nic} m1_footprint_uefi_${nic}_test PROPERTIES
         LABELS "m1;footprint")
+      _vtr_build_target(m1_footprint_uefi_${nic} web_app_uefi_${nic})
+      _vtr_build_target(m1_footprint_uefi_${nic}_test web_app_uefi_${nic}_test)
     endforeach()
   endif()
 elseif(NOT VTR_FREESTANDING)

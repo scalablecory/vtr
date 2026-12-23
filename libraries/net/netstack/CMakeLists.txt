@@ -113,4 +113,8 @@ if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:netstack_test> ${require})
   set_tests_properties(netstack_udp_only netstack_all_protocols PROPERTIES LABELS footprint
     TIMEOUT 60)
+  _vtr_build_target(netstack_echo_linked netstack_ipv4_test)
+  _vtr_build_target(netstack_ipv6_linked netstack_ipv6_test)
+  _vtr_build_target(netstack_udp_only netstack_example)
+  _vtr_build_target(netstack_all_protocols netstack_test)
 endif()

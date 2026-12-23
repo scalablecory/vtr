@@ -397,7 +397,8 @@ if(TARGET tcp_differential_test)
     ${VTR_ROOT}/tools/netns/run_in_netns.py --tap vtrtap0 --addr 10.0.0.1/24
     --addr6 fd00::1/64 -- ${CMAKE_CROSSCOMPILING_EMULATOR}
     $<TARGET_FILE:tcp_differential_test>)
-  set_tests_properties(tcp_differential_netns PROPERTIES LABELS netns TIMEOUT 300)
+  set_tests_properties(tcp_differential_netns PROPERTIES
+    LABELS "netns;build-target:tcp_differential_test" TIMEOUT 300)
 endif()
 # http's handler boundary (decision 0096 item 19) on the native stack over the simulator
 # and on io_uring sockets: a 500 before the head, a TCP reset after it.
