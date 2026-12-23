@@ -246,7 +246,7 @@ void host<B, Dma, A>::snoop(slot& s, endpoint& e, const usb::transfer& t,
       return;
     const int me = s.index;
     doom([&](const slot& c) { return c.where.parent == me && c.where.parent_port == port; });
-    if (reset)
+    if (reset && !s.doomed) // (a hub that left before this event was read)
       expect_behind(s, me, port);
   }
 }

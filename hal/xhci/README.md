@@ -177,14 +177,15 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 98 cases, 89 of them over the register model `tests/sim_xhci.hpp`, which
+- `xhci_test`: 101 cases, 92 of them over the register model `tests/sim_xhci.hpp`, which
   records every violation of xHCI 1.2 by the driver's rings, contexts, commands and
   toggles: bring-up and its refusals, enumeration at every speed, the CDC-ECM packet
   contract, ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard,
   and (in `xhci_error_test.cpp`) every error, cancellation race and forged event;
   `xhci_pages_test.cpp` has the pages taken, refused and given back, 127 devices, 255 root
-  ports and 1023 scratchpads; `xhci_quarantine_test.cpp` has a controller that does not
-  halt and writes late, and Disable Slot and Stop Endpoint failing;
+  ports and 1023 scratchpads; `xhci_hub_loss_test.cpp` has a hub that leaves while a
+  device behind it is enumerated; `xhci_quarantine_test.cpp` has a controller that does
+  not halt and writes late, and Disable Slot and Stop Endpoint failing;
   `xhci_restart_test.cpp` has an endpoint that starts late, or never, under Stop Endpoint;
   `xhci_caps_test.cpp` puts each register set and extended capability at and past the end
   of the register window.

@@ -545,6 +545,8 @@ void host<B, Dma, A>::doom(F which, io::error why) noexcept {
         ++stats_.port_losses;
         if (s->address != 0 && addr_[s->address] == s->index + 1)
           addr_[s->address] = 0;
+        if (pending_.where.parent == s->index)
+          pending_ = attach{}; // the device expected behind this hub cannot be reached
         more = true;
       }
     }

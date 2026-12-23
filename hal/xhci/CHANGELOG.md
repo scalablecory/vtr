@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a hub that left between its port's reset and the first transfer to the device
+  behind it left the driver with the index of a record that was gone. The next port
+  change then crashed the driver or, when the device had taken that record itself, found
+  it as its own parent. Such a transfer now fails with `not_connected`.
 - Breaking: `limits` and `max_ports` are gone. `host<Bus, Dma, Allocator>` takes its
   memory from a page allocator (`alloc::pages` by default) as the controller and the
   devices ask: as many scratchpads as it wants (up to 1023), every root port (255; 32

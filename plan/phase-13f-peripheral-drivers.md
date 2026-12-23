@@ -297,6 +297,14 @@ QEMU models the blocks of the first six items; the last has register models.
         it comes, given back after its Disable Slot (`xhci_pages_test.cpp`). QEMU's
         controller asks for no scratchpads and has fewer than 32 ports: scratchpads and
         the ports past 32 have the model only.
+    - [x] SXP-01: a hub that left while a device behind it was being enumerated crashed
+          the driver, which kept the index of the hub's record
+          (`xhci_hub_loss_test.cpp`).
+    - [ ] SXP-02: an endpoint that the Configure Endpoint command did not drop loses its
+          ring when its last transfer ends before the command does.
+    - [ ] SXP-03: an endpoint whose reconfiguration is refused loses the ring its old
+          context still points at.
+    - [ ] SXP-09: a wedged driver sends one more command.
 - [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
       simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.

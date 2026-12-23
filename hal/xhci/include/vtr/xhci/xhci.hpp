@@ -626,7 +626,12 @@ private:
   // When every endpoint that waits to send Stop Endpoint again may: max() while none does.
   time::instant stop_due_ = time::instant::max();
   attach pending_{};
-  std::array<slot*, usb::max_address> slots_{};           // the first slots_en_ in use; null: none
+  // The first slots_en_ in use; null: none. Who holds an index of it, and what ends that:
+  // addr_ and pending_.where.parent, when the device is doomed; another record's
+  // where.parent, when it is released (that record is doomed with it); cmd_.slot, when the
+  // command completes, before which the record is not released. So a new device that takes
+  // the index is not taken for the old one.
+  std::array<slot*, usb::max_address> slots_{};
   std::array<std::uint8_t, usb::max_address + 1> addr_{}; // slots_ index + 1, by USB address
   usb::transfer_queue q_;
   host_stats stats_{};

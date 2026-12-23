@@ -5,8 +5,9 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-98 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`, `tests/xhci_pages_test.cpp`,
-`tests/xhci_quarantine_test.cpp` and `tests/xhci_restart_test.cpp`: 89 over the register
+101 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
+`tests/xhci_pages_test.cpp`, `tests/xhci_hub_loss_test.cpp`,
+`tests/xhci_quarantine_test.cpp` and `tests/xhci_restart_test.cpp`: 92 over the register
 model `tests/sim_xhci.hpp`, which checks the driver's rings, contexts, commands and data
 toggles against its own reading of xHCI 1.2 and records every violation. A fixture,
 `tests/fixture.hpp`, fails on any, and on a page still held once the driver is gone.
@@ -27,6 +28,9 @@ toggles against its own reading of xHCI 1.2 and records every violation. A fixtu
   of a device; a controller's slots used up; 127 devices; a device on each of 255 root
   ports; 0, 1, 31 and 1023 scratchpads; `init` without pages at each step; a controller of
   32 address bits at 4 GiB.
+- In `xhci_hub_loss_test.cpp`: a hub that leaves between its port's reset and the first
+  transfer to the device behind it, with its record free, taken by that device, or not yet
+  released.
 - In `xhci_quarantine_test.cpp`: a controller that does not halt (after `shutdown()`, a
   host error, the command limit, a failed command, the destructor) and writes late into
   memory that is still its own; the look that finds it halted, `init()` before and after,
