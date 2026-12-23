@@ -11,19 +11,22 @@ native stack), and an optional `lease_store`. A host that declares
 address, decision 0112) has the BROADCAST flag set in what the client sends while it
 returns true; any other host's messages leave it clear.
 
-States: INIT, SELECTING, REQUESTING, address probe (RFC 5227 2.1.1: a random wait up to
-1 s, three ARP probes 1-2 s apart, 2 s for late answers; DECLINE on conflict, 10 s
-back-off, 60 s after ten conflicts), BOUND, RENEWING (unicast to the server at T1), REBINDING
+States: INIT, SELECTING, REQUESTING, address probe (RFC 5227 2.1.1: a random wait up to 1
+s, three ARP probes 1-2 s apart, 2 s for late answers; DECLINE on conflict, 10 s back-off,
+60 s after ten conflicts), BOUND, RENEWING (unicast to the server at T1), REBINDING
 (broadcast at T2), expiry (interface unconfigured, back to INIT), and INIT-REBOOT /
 REBOOTING (RFC 2131 3.2) to confirm a known address. Retransmission backs off
 exponentially from 4 s to 64 s with +/-1 s jitter. NAKs restart from INIT. Transaction IDs
-and jitter come from a generator keyed by `config::seed` (no default). T1 and T2 default to
-0.5 and 0.875 of the lease with a random fuzz, and server values out of order are
-replaced by the defaults. `address_lost()` (wired to the stack's address-lost hook with
-`net::report_address_loss`) drops a lease another host took and starts over.
-Requirement-level status: `research/protocols/compliance/rfc2131.md`, `rfc2132.md`,
-`rfc3396.md`, `rfc3442.md`, `rfc3927.md` (the BROADCAST flag a link-local host asks for)
-and `rfc5227.md`.
+and jitter come from a generator keyed by `config::seed` (no default). T1 and T2 default
+to 0.5 and 0.875 of the lease with a random fuzz, and server values out of order are
+replaced by the defaults, as is a T1 under `least_renewal_wait` (60 s) or, for a lease
+shorter than 120 s, under half of it. A lease of a few seconds is taken as sent and
+renewed at half of it; one that runs out before its address is probed is not used; one of
+0 s is no lease, and its ACK is ignored. `address_lost()` (wired to the stack's
+address-lost hook with `net::report_address_loss`) drops a lease another host took and
+starts over. Requirement-level status: `research/protocols/compliance/rfc2131.md`,
+`rfc2132.md`, `rfc3396.md`, `rfc3442.md`, `rfc3927.md` (the BROADCAST flag a link-local
+host asks for) and `rfc5227.md`.
 
 - **Options:** every option is read as the concatenation of its instances, across the
   options field, `file` and `sname` in that order (RFC 3396). The lease carries the
@@ -56,6 +59,11 @@ and `rfc5227.md`.
 - **Link state:** `link_changed(up)` from the composition. Link loss keeps the lease; link
   return confirms it with INIT-REBOOT (NAK: back to INIT; no answer: the running lease is
   kept, RFC 2131 3.2) or, without a lease, restarts discovery at once.
+- **Another hardware address:** `set_mac(mac)`, for a device that was replaced. A server
+  knows a client by it, so the lease belongs to the old one: it is given up inside the
+  call, and discovery starts at once. It neither asks with INIT-REBOOT, which a server
+  without a record of the client leaves unanswered (RFC 2131 4.3.2), nor wishes for the
+  old address, which stays allocated to the old identity (4.3.1).
 - **Stop:** `run(token)` returns when the token is canceled. Holding a lease, it sends
   DHCPRELEASE (unless `release_on_stop` is false), keeps the address for
   `release_linger` (100 ms) so the unicast can resolve, then unbinds.
@@ -101,12 +109,15 @@ value. No allocation.
 `tests/dhcp_test.cpp`: a scripted server on a simulated segment, covering bind and
 renewal, silence with backoff, NAK, address conflict and DECLINE, lease expiry after
 server loss, RELEASE on stop, INIT-REBOOT from storage (ACK and NAK), link return (ACK,
-NAK, silence), and option overload. `fuzz/message_fuzz.cpp` (`dhcp_message_fuzz`) fuzzes
-the parser and a build/parse round trip, seeded from `fuzz/corpus/`. The TAP integration
-test in `examples/web-app` takes a lease from dnsmasq.
+NAK, silence), and option overload. `tests/dhcp_readdress_test.cpp`: another hardware
+address, before a run and while bound, with a server that keeps records and is silent to a
+client it does not know, or sends it a NAK. `tests/dhcp_lease_times_test.cpp`: T1 and
+leases too short to work with, zero included. `fuzz/message_fuzz.cpp`
+(`dhcp_message_fuzz`) fuzzes the parser and a build/parse round trip, seeded from
+`fuzz/corpus/`. The TAP integration test in `examples/web-app` takes a lease from dnsmasq.
 Buffer bounds: "the longest message build writes is max_request_size", "build into a
-buffer shorter than max_request_size writes nothing" and "a pool of buffers too short
-for a message sends nothing, paced". Mutations: `tests/mutations.json`
+buffer shorter than max_request_size writes nothing" and "a pool of buffers too short for
+a message sends nothing, paced". Mutations: `tests/mutations.json`
 (`tools/mutate.py --spec`), each killed.
 
 ## Benchmarks

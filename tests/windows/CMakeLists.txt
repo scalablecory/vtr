@@ -1,19 +1,20 @@
 # The layers above the sockets over Windows' completion port.
 #
 # Programs written for io_uring, compiled from their own files without a change:
-# include/ gives `vtr::uring`'s names to `vtr::iocp`. Their --self-test serves and fetches
+# include/ gives `vtr::uring`'s names to `vtr::iocp`, and `getrandom_source` to
+# random-windows. Their --self-test serves and fetches
 # on loopback in one process: HTTP/1.1, HTTP over TLS, and HTTP/2 over TLS.
 set(iocp_tests ${VTR_ROOT}/hal/windows/iocp/tests)
 function(over_iocp target)
   if(TARGET ${target})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
       ${VTR_ROOT}/hal/linux/uring/include)
-    target_link_libraries(${target} PRIVATE bcrypt)
   endif()
 endfunction()
 function(program_over_iocp name source)
-  vtr_example(NAME ${name} SOURCES ${VTR_ROOT}/${source} entropy.cpp
-    ${iocp_tests}/loopback_only.cpp DEPS iocp executor pools random ${ARGN} RUN ARGS --self-test)
+  vtr_example(NAME ${name} SOURCES ${VTR_ROOT}/${source}
+    ${iocp_tests}/loopback_only.cpp DEPS iocp executor pools random-windows ${ARGN}
+    RUN ARGS --self-test)
   over_iocp(${name})
 endfunction()
 program_over_iocp(iocp_http_client examples/hosted-http-client/client.cpp http)
@@ -30,6 +31,10 @@ vtr_test(NAME iocp_http_failure_test SOURCES
   DEPS http netstack executor simulation iocp)
 over_iocp(iocp_http_failure_test)
 
+vtr_test(NAME windows_error_page_test SOURCES error_page_test.cpp DEPS web executor simulation)
+if(TARGET windows_error_page_test)
+  target_link_libraries(windows_error_page_test PRIVATE vtr::throw-trace-capture)
+endif()
 vtr_test(NAME iocp_layers_test SOURCES layers_test.cpp ${iocp_tests}/loopback_only.cpp
   DEPS dns ntp dhcp executor pools iocp)
 vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp ${iocp_tests}/loopback_only.cpp

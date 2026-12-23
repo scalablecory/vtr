@@ -1,5 +1,6 @@
 // The wide test suite. Included by wide_test.cpp (the target's native limb) and
 // wide32_test.cpp (VTR_WIDE_LIMB_BITS=32), so both limb sizes pass the same cases.
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <vtr/testing/testing.hpp>
@@ -52,6 +53,42 @@ UInt<128> from_u128(u128 v) {
   return (UInt<128>(static_cast<std::uint64_t>(v >> 64)) << 64) |
          UInt<128>(static_cast<std::uint64_t>(v));
 }
+
+// What the compiler makes of __int128. On Windows it calls its runtime library for these
+// three, which that system does not have, so they are written out there.
+#ifdef _WIN32
+u128 quotient(u128 a, u128 b) {
+  u128 q = 0, r = 0;
+  for (int i = 127; i >= 0; --i) {
+    const bool over = (r >> 127) != 0; // the shift below drops this bit, so r exceeds b
+    r = (r << 1) | ((a >> i) & 1);
+    if (over || r >= b) {
+      r -= b;
+      q |= static_cast<u128>(1) << i;
+    }
+  }
+  return q;
+}
+i128 quotient(i128 a, i128 b) {
+  const auto size = [](i128 v) { return v < 0 ? -static_cast<u128>(v) : static_cast<u128>(v); };
+  const u128 q = quotient(size(a), size(b));
+  return static_cast<i128>((a < 0) != (b < 0) ? -q : q);
+}
+double nearest(u128 v) {
+  int shift = 0;
+  bool dropped = false; // kept in the last bit, below what a double rounds at
+  for (; (v >> 64) != 0; ++shift) {
+    dropped |= (v & 1) != 0;
+    v >>= 1;
+  }
+  return std::ldexp(static_cast<double>(static_cast<std::uint64_t>(v) | (dropped ? 1 : 0)), shift);
+}
+#else
+u128 quotient(u128 a, u128 b) { return a / b; }
+i128 quotient(i128 a, i128 b) { return a / b; }
+double nearest(u128 v) { return static_cast<double>(v); }
+#endif
+
 template <std::size_t B>
 UInt<B> random_wide(rng& r, bool edgy) {
   UInt<B> v;
@@ -112,8 +149,9 @@ TEST_CASE(WIDE_SUITE ": 128-bit add, sub, mul, div, mod and shifts match __int12
     REQUIRE(to_u128(wa + wb) == a + b);
     REQUIRE(to_u128(wa - wb) == a - b);
     REQUIRE(to_u128(wa * wb) == a * b);
-    REQUIRE(to_u128(wa / wb) == a / b);
-    REQUIRE(to_u128(wa % wb) == a % b);
+    const u128 q = quotient(a, b);
+    REQUIRE(to_u128(wa / wb) == q);
+    REQUIRE(to_u128(wa % wb) == a - q * b);
     const unsigned s = static_cast<unsigned>(r.next() % 128);
     REQUIRE(to_u128(wa << s) == a << s);
     REQUIRE(to_u128(wa >> s) == a >> s);
@@ -132,8 +170,9 @@ TEST_CASE(WIDE_SUITE ": signed 128-bit ops match __int128") {
     if (b == 0 || (b == -1 && a == static_cast<i128>(static_cast<u128>(1) << 127)))
       b = 7;
     const Int<128> wa(from_u128(static_cast<u128>(a))), wb(from_u128(static_cast<u128>(b)));
-    REQUIRE(static_cast<i128>(to_u128((wa / wb).u)) == a / b);
-    REQUIRE(static_cast<i128>(to_u128((wa % wb).u)) == a % b);
+    const i128 q = quotient(a, b);
+    REQUIRE(static_cast<i128>(to_u128((wa / wb).u)) == q);
+    REQUIRE(static_cast<i128>(to_u128((wa % wb).u)) == a - q * b);
     REQUIRE(static_cast<i128>(to_u128((wa * wb).u)) ==
             static_cast<i128>(static_cast<u128>(a) * static_cast<u128>(b)));
     REQUIRE((wa < wb) == (a < b));
@@ -222,7 +261,7 @@ TEST_CASE(WIDE_SUITE ": to_double rounds to nearest even") {
   rng r{6};
   for (int i = 0; i < 20000; ++i) {
     const u128 a = ((static_cast<u128>(r.edgy()) << 64) | r.edgy()) >> (r.next() % 128);
-    REQUIRE(from_u128(a).to_double() == static_cast<double>(a));
+    REQUIRE(from_u128(a).to_double() == nearest(a));
   }
   // Above 128 bits: 2^200 + 2^147 is a tie (rounds to even, down); one more ulp-bit
   // below breaks the tie upward.

@@ -1,127 +1,3 @@
---- a/libraries/net/dhcp/tests/dhcp_test.cpp
-+++ b/libraries/net/dhcp/tests/dhcp_test.cpp
-@@ -13,10 +13,9 @@
- #include <vtr/io/testing/failing.hpp>
- #include <vtr/net/host_adapters.hpp>
- #include <vtr/net/legacy.hpp>
-+#include <vtr/testing/panics.hpp>
- #include <vtr/testing/testing.hpp>
-
--#include <sys/wait.h>
--#include <unistd.h>
- #include <vector>
-
- using namespace vtr;
-@@ -524,10 +523,7 @@
-   // Every buffer is held for a minute: sends and receives fail. A receive failure used to
-   // end the attempt at once, so the DISCOVER loop never suspended. Run in a child bounded
-   // by an alarm, so a spin fails the test instead of hanging it.
--  const ::pid_t pid = ::fork();
--  REQUIRE(pid >= 0);
--  if (pid == 0) {
--    ::alarm(20);
-+  CHECK(vtr::testing::holds_in_child([] {
-     setup s;
-     std::vector<lease> held;
-     for (lease l = s.pool.try_acquire(); !l.empty(); l = s.pool.try_acquire())
-@@ -548,12 +544,8 @@
-     // Backoff 4, 8, 16, 32 s (+/- 1 s): about five attempts in the minute, each waited out.
-     const bool paced = discovers_starved >= 3 && discovers_starved <= 8 && no_buffer >= 3 &&
-                        no_buffer <= discovers_starved;
--    vtr::testing::exit_child(ran && ok && paced ? 0 : 1);
--  }
--  int status = 0;
--  REQUIRE(::waitpid(pid, &status, 0) == pid);
--  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
--  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-+    return ran && ok && paced;
-+  }));
- }
-
- namespace {
-@@ -567,10 +559,7 @@
- } // namespace
-
- TEST_CASE("dhcp: a failing socket paces retries instead of spinning") {
--  const ::pid_t pid = ::fork();
--  REQUIRE(pid >= 0);
--  if (pid == 0) {
--    ::alarm(20);
-+  CHECK(vtr::testing::holds_in_child([] {
-     setup s;
-     failing_socket sock;
-     net::dhcp_host_adapter host(s.n.hosts[1]->net);
-@@ -585,12 +574,8 @@
-     (void)s.n.run_until([] { return false; }, milliseconds(10));
-     const bool paced = st.discovers >= 3 && st.discovers <= 8 && st.receive_errors >= 3 &&
-                        st.receive_errors <= st.discovers && sock.receives == st.receive_errors;
--    vtr::testing::exit_child(paced ? 0 : 1);
--  }
--  int status = 0;
--  REQUIRE(::waitpid(pid, &status, 0) == pid);
--  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
--  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-+    return paced;
-+  }));
- }
-
- // --- lease life: renewal, expiry, release and stored leases ------------------------------
-@@ -1170,10 +1155,7 @@
- TEST_CASE("dhcp: a pool of buffers too short for a message sends nothing, paced") {
-   // The client passed a pool lease's spare() to build, whose size nothing compared with
-   // what build writes. Bounded by an alarm, so a spin fails instead of hanging.
--  const ::pid_t pid = ::fork();
--  REQUIRE(pid >= 0);
--  if (pid == 0) {
--    ::alarm(20);
-+  CHECK(vtr::testing::holds_in_child([] {
-     setup s;
-     fixed_buffer_pool<256, 8> small; // shorter than max_request_size
-     failing_socket sock;
-@@ -1190,12 +1172,8 @@
-     (void)s.n.run_until([] { return false; }, milliseconds(10));
-     const bool ok = sock.sends == 0 && st.discovers >= 3 && st.discovers <= 8 &&
-                     st.send_short_buffer == st.discovers;
--    vtr::testing::exit_child(ok ? 0 : 1);
--  }
--  int status = 0;
--  REQUIRE(::waitpid(pid, &status, 0) == pid);
--  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
--  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-+    return ok;
-+  }));
- }
-
- // --- address probing (RFC 5227) ----------------------------------------------------------
---- a/libraries/net/dns/include/vtr/dns/detail/race.hpp
-+++ b/libraries/net/dns/include/vtr/dns/detail/race.hpp
-@@ -38,12 +38,16 @@
- // then wakes the group. Its frame comes from where frame.hpp says (the connector's
- // `Frames`, as a member coroutine of a frame_allocator_owner).
- struct race_child {
--  struct promise_type : async_linked, ::vtr::detail::frame_allocation {
-+  // The link, in a base of its own: with two empty bases before it, the Microsoft ABI would
-+  // not put it first.
-+  struct linked : async_linked {
-     // The group's address plus async_end_tag; set by race_start before the child runs.
-     unsigned char* link = nullptr;
-     race_group& group() const noexcept {
-       return *reinterpret_cast<race_group*>(link - async_end_tag);
-     }
-+  };
-+  struct promise_type : linked, ::vtr::detail::frame_allocation {
-     race_child get_return_object() noexcept {
-       return {std::coroutine_handle<promise_type>::from_promise(*this)};
-     }
-@@ -71,7 +75,7 @@
-   std::coroutine_handle<promise_type> handle;
- };
- // The link is where the walk reads a header's continuation (async_frame.hpp).
--static_assert(offsetof(race_child::promise_type, link) == offsetof(async_frame, continuation));
-+static_assert(offsetof(race_child::linked, link) == offsetof(async_frame, continuation));
- static_assert(alignof(race_child::promise_type) <= 2 * sizeof(void*));
- static_assert(alignof(race_group) > async_end_tag);
-
 --- a/libraries/net/http/tests/http_request_parser_test.cpp
 +++ b/libraries/net/http/tests/http_request_parser_test.cpp
 @@ -5,7 +5,7 @@
@@ -181,19 +57,21 @@
  #include <vtr/testing/testing.hpp>
 
  using namespace vtr;
-@@ -1602,10 +1601,7 @@
+@@ -1601,11 +1600,8 @@
+ }
 
  TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
-   // A spin on one core: in a forked child bounded by an alarm, it fails, not hangs.
+-  // A spin on one core: in a forked child bounded by an alarm, it fails, not hangs.
 -  const ::pid_t pid = ::fork();
 -  REQUIRE(pid >= 0);
 -  if (pid == 0) {
 -    ::alarm(20);
-+  CHECK(vtr::testing::holds_in_child([] {
++  // A spin on one core: in a child with 20 s to run, it fails, not hangs.
++  const auto waits = [] {
      bool ok = true;
      {
        fixture f;
-@@ -1615,12 +1611,8 @@
+@@ -1615,12 +1611,9 @@
        (void)f.run_until([&] { return f.w.now() >= instant{seconds(10).ns}; }, seconds(11));
        ok &= l.accepts >= 90 && l.accepts <= 110 && f.stats.accept_errors == l.accepts;
      }
@@ -204,7 +82,8 @@
 -  CHECK(!WIFSIGNALED(status)); // SIGALRM: the accept loop spun
 -  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 +    return ok;
-+  }));
++  };
++  CHECK(vtr::testing::holds_in_child(waits, 20));
  }
 
  namespace {
@@ -215,7 +94,8 @@
        }
        if (e.kind == event_kind::stream_opened) {
 -        auto* free = std::find_if(p.streams.begin(), p.streams.end(),
+-                                  [](const request_state& s) { return !s.live; });
 +        auto free = std::find_if(p.streams.begin(), p.streams.end(),
-                                   [](const request_state& s) { return !s.live; });
++                                 [](const request_state& s) { return !s.live; });
          if (free == p.streams.end()) {
            // Every request slot is busy: refuse the stream explicitly (review P11T-12).

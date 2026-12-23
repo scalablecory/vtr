@@ -35,7 +35,8 @@ is queued on the port.
 
 - **1. One port, one thread, no executor.** `iocp::port` is an
   `io::blocking_event_source`. The executor takes it as it takes a ring, and a program
-  without an executor drives it alone. Nothing wakes it from another thread yet.
+  without an executor drives it alone. Another thread wakes it only through
+  a doorbell (decision 0214).
 - **2. All that Windows touches lives in the operation's slot.** The lease, the
   OVERLAPPED, the datagram's message and addresses, and an accept's addresses are in
   `op_payload`, in a table whose slots do not move. A slot is freed by its one terminal
@@ -99,8 +100,6 @@ What the port promises, and what ends each promise (the tests are cases of
 
 - A refused connection takes two seconds: Windows tries three times. A deadline or a
   cancel ends it at once.
-- A program that needs to wake the port from another thread waits for a doorbell, which
-  `PostQueuedCompletionStatus` would make small.
 - Every operation that ends inside its call waits for the next poll. Continuing inline with
   a budget could save that pass; it is a later experiment, against numbers.
 - Item 4's refusal, item 9's fall-back on an old Windows and an accept without a free

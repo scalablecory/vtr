@@ -134,8 +134,10 @@ constexpr std::uint32_t buffer_count = 12;
 // A file of 256 blocks of 4 KiB on a ring; the block contract's fixture.
 struct file_fixture {
   using device_type = block_file;
-  explicit file_fixture(const block_options& o = {}, const ring_options& ro = {})
-      : scratch(256 * 4096), files(events, ro), dev(block_file::open(files, scratch.path(), o)) {}
+  explicit file_fixture(const block_options& o = {}, const ring_options& ro = {},
+                        const std::string& folder = {})
+      : scratch(256 * 4096, folder), files(events, ro),
+        dev(block_file::open(files, scratch.path(), o)) {}
   iocp::port events;
   scratch_file scratch;
   ring files;

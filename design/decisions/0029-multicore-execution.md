@@ -5,7 +5,8 @@
 - Date: 2026-12-08
 - Phase: 7
 - Governs: `examples/multicore-http/`, `examples/multiqueue-http/`,
-  `hal/linux/topology-linux/`, `hal/linux/uring/`, `libraries/core/allocators/`,
+  `hal/linux/topology-linux/`, `hal/linux/uring/`, `hal/windows/iocp/`,
+  `libraries/core/allocators/`,
   `libraries/core/core-cache/`, `libraries/core/sync/`, `libraries/core/telemetry/`,
   `libraries/io/executor/`, `libraries/net/netstack/`
 

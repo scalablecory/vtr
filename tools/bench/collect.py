@@ -45,12 +45,14 @@ def parse(out):
 
 def resolve(args, build):
     """[(label, path)] for the binaries named: a word holding '/' is a path, others are
-    names under `build`; with no names, every *_bench there. Exits on one not found."""
-    built = sorted(p for p in build.glob('*/*_bench') if p.is_file() and os.access(p, os.X_OK))
+    names under `build`; with no names, every *_bench there. A Windows preset's end in
+    `.exe`, which a name leaves out. Exits on one not found."""
+    built = sorted(p for pattern in ('*/*_bench', '*/*_bench.exe') for p in build.glob(pattern)
+                   if p.is_file() and os.access(p, os.X_OK))
     if not args:
         if not built:
             sys.exit('no benchmark binaries under %s (build the preset first)' % build)
-        return [(p.name, p) for p in built]
+        return [(p.name.removesuffix('.exe'), p) for p in built]
     out, missing = [], []
     for arg in args:
         if '/' in arg:
@@ -60,7 +62,7 @@ def resolve(args, build):
             else:
                 missing.append(arg)
             continue
-        hits = [p for p in built if p.name == arg]
+        hits = [p for p in built if p.name.removesuffix('.exe') == arg]
         if hits:
             out.extend((arg, p) for p in hits)
         else:

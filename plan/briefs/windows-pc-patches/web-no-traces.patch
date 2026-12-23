@@ -1,0 +1,24 @@
+--- a/libraries/net/web/src/error_page.cpp
++++ b/libraries/net/web/src/error_page.cpp
+@@ -208,7 +208,10 @@
+ void write_trace(page& p, const throw_trace::record* trace, const throw_trace::record* above,
+                  page_symbols symbols, bool marked) noexcept {
+   if (trace == nullptr) {
+-    p.raw("trace: none (never thrown, or its record overwritten)\n");
++    if constexpr (throw_trace::captures)
++      p.raw("trace: none (never thrown, or its record overwritten)\n");
++    else
++      p.raw("trace: none (not kept on this system)\n");
+     return;
+   }
+   p.raw("trace (the throw first):\n");
+--- a/tests/windows/error_page_test.cpp
++++ b/tests/windows/error_page_test.cpp
+@@ -128,6 +128,7 @@
+   CHECK(first < second);
+   CHECK(second < third);
+   CHECK(!page.contains("(the throw first)"));
++  CHECK(!page.contains("never thrown"));
+   CHECK(!page.contains("caused by: a type"));
+ }
+

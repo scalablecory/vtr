@@ -187,6 +187,12 @@ TEST_CASE("acpi: processor_ids lists each enabled id once, the boot core's first
   std::uint32_t two[2] = {};
   CHECK_EQ(t.processor_ids(two, 0), 2u); // stops when full
   CHECK_EQ(two[1], 1u);
+  // Room for the boot core alone: nothing is written past it.
+  constexpr std::uint32_t untouched = 0xfeedu;
+  std::uint32_t guarded[2] = {untouched, untouched};
+  CHECK_EQ(t.processor_ids(std::span(guarded).first(1), 0), 1u);
+  CHECK_EQ(guarded[0], 0u);
+  CHECK_EQ(guarded[1], untouched);
 }
 
 TEST_CASE("acpi: an RSDP length past mapped memory is rejected, not read") {

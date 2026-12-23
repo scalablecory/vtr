@@ -13,6 +13,11 @@ using io::testing::caught;
 using io::testing::caught_from;
 using io::testing::thrown;
 
+namespace vtr::iocp::testing {
+// The next `count` sockets are refused with `error`: iocp's tests/loopback_only.cpp.
+void refuse_sockets(int count, int error) noexcept;
+} // namespace vtr::iocp::testing
+
 namespace {
 // The real functions, back in place when it goes out of scope.
 struct replaced {
@@ -48,6 +53,27 @@ task<void> record(Op make, outcome_of* out) {
   out->done = true;
 }
 } // namespace
+
+namespace {
+// What the first engine of a program throws when its first socket is refused with `error`.
+caught first_engine(iocp::port& p, int error) {
+  const replaced calls;
+  rio::functions() = {}; // as before the first engine
+  iocp::testing::refuse_sockets(1, error);
+  return caught_from([&] { const rio::engine on(p, roomy()); });
+}
+} // namespace
+
+TEST_CASE("rio: a Windows without Registered I/O is refused as unsupported") {
+  iocp::port p;
+  CHECK(first_engine(p, WSAEINVAL) == (caught{thrown::invalid_argument, vtr::errc::unsupported}));
+}
+
+TEST_CASE("rio: a first engine without a socket to be had says that, not unsupported") {
+  iocp::port p;
+  CHECK(first_engine(p, WSAEMFILE) == (caught{thrown::out_of_space, vtr::errc::no_descriptors}));
+  CHECK(first_engine(p, WSAENOBUFS) == no_room);
+}
 
 TEST_CASE("rio: memory or a queue that Windows refuses is thrown, with nothing kept") {
   iocp::port p;

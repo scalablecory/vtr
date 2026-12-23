@@ -210,6 +210,8 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
   (item 5) none was refused by the same load.
 - NVSP 6.0, 5, 4, 2 (0x30002) and 1 (2), each proposed as the newest by a probe that is not
   kept (2026-12-23): agreed, the link up, a frame sent, and all memory back at `stop`.
+- The host can deliver a later frame to Windows before earlier ones, though the ring is
+  first in, first out (2026-12-23). A transport must take reordering without loss for normal.
 - No keepalive while frames come and go; one each 5 to 10 s once they stop.
 - The host repeats our transaction id in its completions of NVSP's set-up, of RNDIS
   control messages and of frames, and our request id in the replies to INITIALIZE, QUERY

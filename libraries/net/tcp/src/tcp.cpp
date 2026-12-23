@@ -317,6 +317,7 @@ void connection::open_active(seq iss, time::instant now, std::uint32_t ts_offset
   data_seq_ = iss + 1;
 #if VTR_TCP_RACK
   rack_fack_ = rack_end_seq_ = tlp_end_ = iss; // modular compares: from the ISS
+  reo_round_end_ = rxt_begin_ = rxt_next_ = iss;
 #endif
   ws_offered_ = cfg_.window_scaling;
 #if VTR_TCP_TIMESTAMPS
@@ -344,6 +345,7 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now,
   data_seq_ = iss + 1;
 #if VTR_TCP_RACK
   rack_fack_ = rack_end_seq_ = tlp_end_ = iss;
+  reo_round_end_ = rxt_begin_ = rxt_next_ = iss;
 #endif
   irs_ = syn.sequence;
   rcv_nxt_ = syn.sequence + 1;

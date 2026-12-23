@@ -139,7 +139,7 @@ struct ending {
   task<void> operator()(web_app::hyperv::adapter_end end) const {
     host->ended = end;
     co_await web_app::hyperv::reset_after(
-        host->own_ex, &print, end, [out = &host->resets] { ++*out; }, stop);
+        host->own_ex, &print, [out = &host->resets] { ++*out; }, stop);
   }
 };
 } // namespace

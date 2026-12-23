@@ -2,6 +2,7 @@
 // port makes about a buffer, a socket or a write side, and what ends it.
 #include "fixtures.hpp"
 
+#include <memory>
 #include <optional>
 #include <vtr/io/testing/thrown.hpp>
 
@@ -190,6 +191,49 @@ TEST_CASE("iocp: a port destroyed with operations in flight waits for Windows to
   // The table would give the leases back in any case; a delivered end shows the wait.
   CHECK(waited.threw == closed_throw);
   CHECK_EQ(pool.available(), 4u);
+}
+
+namespace {
+task<void> accept_one(iocp::port& p, tcp_listener& listener, bool* ended_closed) {
+  (void)p;
+  try {
+    const auto s = co_await listener.accept();
+    *ended_closed = !s && s.error() == io::error::closed;
+  } catch (const vtr::failure& failed) {
+    *ended_closed = failed.code() == vtr::errc::closed;
+  }
+}
+// As a server holds them: the listener goes first.
+struct server {
+  port events;
+  tcp_listener listener = tcp_listener::listen(events, loopback<ipv4_endpoint>());
+};
+} // namespace
+
+TEST_CASE("iocp: an owner destroyed with an accept in flight ends it, and the port goes") {
+  bool detached_ended = false;
+  {
+    server s; // the accepting coroutine is on its own
+    start_detached(accept_one(s.events, s.listener, &detached_ended));
+    CHECK_EQ(s.events.in_flight(), 1u);
+  }
+  CHECK(detached_ended);
+  bool owned_ended = false;
+  {
+    server s; // the owner's coroutine goes before the listener
+    auto accepting = accept_one(s.events, s.listener, &owned_ended);
+    accepting.handle().resume();
+    CHECK_EQ(s.events.in_flight(), 1u);
+  }
+  CHECK(!owned_ended);
+  bool outlived = false;
+  {
+    auto s = std::make_unique<server>(); // the coroutine goes after both
+    auto accepting = accept_one(s->events, s->listener, &outlived);
+    accepting.handle().resume();
+    s.reset();
+    CHECK(outlived);
+  }
 }
 
 TEST_CASE("iocp: closing a socket ends each of its operations as closed, the leases back") {

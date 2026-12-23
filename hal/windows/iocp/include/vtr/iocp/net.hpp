@@ -205,9 +205,9 @@ using tcp6_listener = basic_tcp_listener<io::ipv6_endpoint>;
 // Active open through ConnectEx. Values: canceled, no_buffer_space.
 // Throws: connection_failure (connection_refused, timed_out, network_unreachable,
 // host_unreachable, connection_reset); invalid_argument (address_unavailable); out_of_space
-// or state_conflict (address_in_use) when Windows finds no port of ours; io_failure for the
-// rest. Windows tries a refused connection three times, so connection_refused takes
-// about two seconds.
+// when Windows finds no port of ours in several tries; state_conflict (address_in_use) when
+// the one it found was last used with this peer moments ago; io_failure for the rest. Windows
+// tries a refused connection three times, so connection_refused takes about two seconds.
 vtr::task<io::outcome<tcp_stream>> connect(port& on, io::ipv4_endpoint to,
                                            io::cancel_token token = {}, tcp_options options = {});
 vtr::task<io::outcome<tcp6_stream>> connect(port& on, io::ipv6_endpoint to,
@@ -249,10 +249,13 @@ struct udp_options {
   bool broadcast = false;     // SO_BROADCAST
   // Multicast (when multicast_group is not any): join the group on the interface with the
   // address multicast_interface, which multicast sends also leave by (any: Windows chooses
-  // both), and set the TTL and loopback of multicast sends.
+  // both), and set the TTL of multicast sends.
   io::ipv4_address multicast_group{};
   io::ipv4_address multicast_interface{};
   std::uint8_t multicast_ttl = 1;
+  // Whether this socket receives what this machine sends to the group, by any program. On
+  // Linux the option is the sender's: there, false keeps its sends from the machine's own
+  // receivers; here they get them all the same.
   bool multicast_loop = true;
   bool registered_io = false; // as tcp_options': for vtr::rio's datagram socket
   // Receives end with what ICMP said of earlier datagrams, whichever peer they went to

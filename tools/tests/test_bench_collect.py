@@ -66,6 +66,15 @@ class Collect(unittest.TestCase):
         self.assertIn('| `tcp_bench` | send | 20.0 |\n', out)
         self.assertIn('| `http_bench` | parse | 12.5 |\n', out)
 
+    def test_a_windows_presets_binaries_are_named_without_exe(self):
+        self.bench('build/windows-clang/vtr/rio/rio_bench.exe', [('send', 3.0)])
+        self.bench('build/windows-clang/vtr/iocp/iocp_bench.exe', [('post', 4.0)])
+        for names, others in ((['rio_bench'], False), ([], True)):
+            code, out = self.run_main('--preset', 'windows-clang', '--runs', '1', *names)
+            self.assertEqual(code, 0, out)
+            self.assertIn('| `rio_bench` | send | 3.0 |\n', out)
+            self.assertEqual('| `iocp_bench` | post | 4.0 |\n' in out, others)
+
     def test_a_base_copy_and_the_build_stay_two_rows(self):
         base = self.bench('saved/json_bench', [('parse', 40.0)])
         self.built('json_bench', [('parse', 30.0)])

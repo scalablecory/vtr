@@ -1,0 +1,108 @@
+diff --git a/libraries/net/quic/CHANGELOG.md b/libraries/net/quic/CHANGELOG.md
+index f05cab5fc..3feb46371 100644
+--- a/libraries/net/quic/CHANGELOG.md
++++ b/libraries/net/quic/CHANGELOG.md
+@@ -19,6 +19,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
+   `endpoint_stats::retired` and `closed_replies`. Found by h3spec, whose failing
+   handshakes held every slot of `quic_hq` for three PTOs each. The closing states moved to
+   `src/closing.cpp`. New hazard: **Slots of closed connections**.
++- The stream and CRYPTO rings are copied in at most two pieces, not byte by byte.
+ - `tls_server_session<P, Signer>` runs over `P` itself when it is
+   `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
+   with the same provider shares the session's `tls::server` type.
+diff --git a/libraries/net/quic/src/buffers.cpp b/libraries/net/quic/src/buffers.cpp
+index 795a6197b..6a94433a2 100644
+--- a/libraries/net/quic/src/buffers.cpp
++++ b/libraries/net/quic/src/buffers.cpp
+@@ -4,10 +4,34 @@
+ 
+ namespace vtr::quic::detail {
+ 
++namespace {
++
++// Copies between a ring of `cap` bytes, from stream offset `off` on, and memory outside it: in
++// two pieces where the ring wraps. At most `cap` bytes, and `cap` is not zero unless none.
++void copy_to_ring(std::byte* mem, std::uint32_t cap, std::uint64_t off,
++                  std::span<const std::byte> from) noexcept {
++  if (from.empty())
++    return;
++  const auto at = static_cast<std::size_t>(off % cap);
++  const std::size_t first = std::min(from.size(), cap - at);
++  std::copy_n(from.data(), first, mem + at);
++  std::copy_n(from.data() + first, from.size() - first, mem);
++}
++void copy_from_ring(const std::byte* mem, std::uint32_t cap, std::uint64_t off,
++                    std::span<std::byte> to) noexcept {
++  if (to.empty())
++    return;
++  const auto at = static_cast<std::size_t>(off % cap);
++  const std::size_t first = std::min(to.size(), cap - at);
++  std::copy_n(mem + at, first, to.data());
++  std::copy_n(mem, to.size() - first, to.data() + first);
++}
++
++} // namespace
++
+ std::size_t send_buffer::write(std::span<const std::byte> d) noexcept {
+   const std::size_t n = d.size() < room() ? d.size() : room();
+-  for (std::size_t i = 0; i < n; ++i)
+-    mem[(end + i) % cap] = d[i];
++  copy_to_ring(mem, cap, end, d.first(n));
+   end += n;
+   return n;
+ }
+@@ -84,8 +108,7 @@ void send_buffer::on_lost(std::uint64_t lo, std::uint64_t hi) noexcept {
+ }
+ 
+ void send_buffer::copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept {
+-  for (std::size_t i = 0; i < dst.size(); ++i)
+-    dst[i] = mem[(off + i) % cap];
++  copy_from_ring(mem, cap, off, dst);
+ }
+ 
+ recv_buffer::insert_result recv_buffer::insert(std::uint64_t off,
+@@ -104,8 +127,7 @@ recv_buffer::insert_result recv_buffer::insert(std::uint64_t off,
+   }
+   if (!have.add(off, end))
+     return insert_result::no_room;
+-  for (std::size_t i = skip; i < d.size(); ++i)
+-    mem[(off + (i - skip)) % cap] = d[i];
++  copy_to_ring(mem, cap, off, d.subspan(skip));
+   return insert_result::ok;
+ }
+ 
+@@ -129,8 +151,7 @@ void recv_buffer::skip(std::size_t n) noexcept {
+ 
+ std::size_t recv_buffer::consume(std::span<std::byte> dst) noexcept {
+   const std::size_t n = std::min(contiguous(), dst.size());
+-  for (std::size_t i = 0; i < n; ++i)
+-    dst[i] = mem[(read + i) % cap];
++  copy_from_ring(mem, cap, read, dst.first(n));
+   skip(n);
+   return n;
+ }
+diff --git a/libraries/net/quic/tests/mutations.json b/libraries/net/quic/tests/mutations.json
+index 0cf20ddaf..afbf6678e 100644
+--- a/libraries/net/quic/tests/mutations.json
++++ b/libraries/net/quic/tests/mutations.json
+@@ -1,4 +1,20 @@
+ [
++ {
++  "file": "libraries/net/quic/src/buffers.cpp",
++  "from": "  std::copy_n(from.data() + first, from.size() - first, mem);",
++  "to": "  std::copy_n(from.data() + first, 0 * (from.size() - first), mem);",
++  "test": "quic_connection_test",
++  "why": "what is written past the ring's end does not wrap to its start",
++  "filter": "quic streams: a 100 KB transfer each way with FIN, over a clean link"
++ },
++ {
++  "file": "libraries/net/quic/src/buffers.cpp",
++  "from": "  std::copy_n(mem, to.size() - first, to.data() + first);",
++  "to": "  std::copy_n(mem, 0 * (to.size() - first), to.data() + first);",
++  "test": "quic_connection_test",
++  "why": "what is read past the ring's end does not come from its start",
++  "filter": "quic streams: a 100 KB transfer each way with FIN, over a clean link"
++ },
+  {
+   "file": "libraries/net/quic/include/vtr/quic/tls.hpp",
+   "from": "    return violation ? transport_error::protocol_violation : crypto_alert(alert);",

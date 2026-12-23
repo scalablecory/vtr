@@ -13,8 +13,11 @@
 // coroutine never continues inside the call and a stream that is always ready does not keep
 // the thread from its other work.
 //
-// Lifetime: a port outlives its sockets, and closing a socket cancels its operations.
-// Destroying the port blocks until Windows has finished with the buffers of the last ones.
+// Lifetime: before a port is destroyed, each of its sockets is closed or destroyed, or has
+// no operation in flight. A coroutine that waits in connect or accept holds such a socket.
+// Closing a socket cancels its operations, and destroying the port then blocks until Windows
+// has finished with their buffers, and delivers their ends. A socket that is still open with
+// an operation is a panic: that operation may never end.
 //
 // No Windows header is included here: Windows' types are held as sized storage, checked in
 // src/native.hpp.
@@ -145,7 +148,8 @@ public:
 
   // blocking_event_source. wait() returns as long after `deadline` as timer() says, never
   // before it unless something completed or an earlier deadline's timer fired. With nothing
-  // in flight and no deadline it blocks for good: nothing else can end it.
+  // in flight and no deadline it blocks for good: only a doorbell being waited on
+  // (vtr/iocp/doorbell.hpp) lets another thread end it.
   bool poll() noexcept;
   void wait(time::instant deadline) noexcept;
   [[nodiscard]] wait_timer timer() const noexcept {

@@ -81,7 +81,10 @@ inline constexpr std::size_t largest_registration = 0xffff'ffff;
 class registered_pool : public vtr::buffer_pool {
 public:
   static constexpr std::size_t first_region = std::size_t{64} << 10;
-  static constexpr std::size_t largest_region = std::size_t{64} << 20;
+  // A region is registered on the loop's thread, which serves nobody meanwhile, so growth
+  // stops doubling here. Not less: half of it would still take a whole chunk of the page
+  // heap, and commit twice what it holds. The README has the times.
+  static constexpr std::size_t largest_region = std::size_t{2} << 20;
 
   // Buffers of `buffer_size` bytes, above 0. A refusal goes to `why`. Both references
   // outlive the pool.

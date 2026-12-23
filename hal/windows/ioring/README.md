@@ -12,6 +12,7 @@ no directory operations.
 - `ring`: the queues, their submission in one call per pass of the port, and cancellation.
 - `block_file` (`io::block_device`): reads, writes, flush and durable writes, through the
   system cache or past it.
+- Registered memory: a pool's memory named once to the ring, which transfers then use.
 
 API: `vtr/ioring/ring.hpp` (`ring`, `ring_options`), `vtr/ioring/block.hpp` (`block_file`,
 `block_options`). Example: `examples/ioring_copy.cpp`.
@@ -31,7 +32,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 - `include/vtr/ioring/block.hpp`: `block_file`, `file_handle` (a file and its operations
   under way), and the operations' policies.
 - `src/system.hpp`: Windows' ring functions, found when the first ring is made.
-- `src/ring.cpp`: the queues, the completions, the flushes and the ring's end.
+- `src/ring.cpp`: the queues, registered memory, the completions, the flushes and the
+  ring's end.
 - `src/block.cpp`: opening, the operations, and a file's close.
 
 ## Ownership, cancellation, allocation
@@ -42,9 +44,10 @@ test.
 
 A cancel (a token, or destroying the awaiter) asks Windows, and the operation still
 completes, from a later pass of the port. A transfer from a disk usually ends with its
-result all the same: the disk does not give it back. A flush cannot be canceled. Closing a
-file ends its operations as `closed`, or with the result that came first, and Windows'
-handle is closed after the last. A file may be moved with operations under way.
+result all the same: the disk does not give it back. A network file's does. A flush cannot
+be canceled. Closing a file ends its operations as `closed`, or with the result that came
+first, and Windows' handle is closed after the last. A file may be moved with operations
+under way.
 
 **The ring's destructor blocks** until every operation has ended, since Windows goes on
 writing into the buffers of a ring that is closed. The port outlives its rings, and a ring
@@ -55,13 +58,22 @@ fixed size: at most `ring::entries()` transfers are under way, for all its files
 and each keeps a place for its own cancel. One more fails at once with `no_buffer_space`.
 The operations are awaiters with no frame.
 
+**Registered memory** (`ring::register_memory`) outlives the ring, and Windows keeps it in
+RAM as long. Any memory will do: the array under a `buffer_pool`, or a region that rio's
+engine registered too. A transfer uses the registration when its whole buffer lies in one
+region; every other buffer works as before. The list of regions comes from the heap.
+`registered_bytes()` and the counters `registered` and `refusals` say what became of it.
+
 ### Errors
 
 - `ring`'s constructor throws `invalid_argument` (`invalid_argument` for a queue size out
   of range, `unsupported` for a Windows without rings that write) and `io_failure`.
+- `ring::register_memory` throws `std::bad_alloc`, with nothing registered. A refusal by
+  Windows is no error: the memory is used unregistered.
 - `block_file::open` throws `invalid_argument` (`invalid_argument` for options it refuses
-  or a file smaller than a block, `unsupported` for what is not a file on a disk) and
-  `io_failure`, the file closed first.
+  or a file smaller than a block, `unsupported` for what is not a file on a disk, and for
+  `direct` on a network share), `state_conflict` (`read_only`: a write-protected volume,
+  unless the file is opened `read_only`) and `io_failure`, the file closed first.
 - Reads, writes and flushes throw `invalid_argument` (a request outside the geometry),
   `state_conflict` (`read_only`; `closed`: a file closed before or during the operation),
   `out_of_space` (`no_space`) and `io_failure`, a short transfer included. Values: the
@@ -81,11 +93,17 @@ its blocks hold the old bytes, the new ones or some of each. The file stays usab
   may hold it longer.
 - **Writing a part of a file that was never written holds the thread**: Windows writes the
   zeros before it first. Fill the file before.
+- **A refused registration holds the thread** until the transfers under way in registered
+  memory have ended. A process held there cannot be ended either, not by Task Manager: a
+  probe whose transfer never ended stayed until the machine restarts. The files here end
+  each transfer in time, but a pipe or another device may not, so transfer nothing else in
+  registered memory. Register a pool's memory before the first transfer.
 
 ## Not supported
 
 - Creating, growing and naming files.
-- Registered buffers and files: in rehearsal they made little difference (decision 0212).
+- Taking memory back before the ring's end, and registered files (decision 0212).
+- A pool that registers memory as it grows, as rio's does.
 - A pass that submits part of what is queued.
 
 ## Verification
@@ -94,16 +112,21 @@ All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on fil
 their own in the user's temporary folder. Mutations: `tests/mutations.json`; those of the
 port's side are in iocp's.
 
-- `ioring_block_test` (11 cases): the block contract of `vtr/io/testing/`, cached and
-  unbuffered; offsets, durable writes, short reads, refusals, and flushes beside the loop.
+- `ioring_block_test` (15 cases): the block contract of `vtr/io/testing/`, cached,
+  unbuffered and on a network file; offsets, durable writes, short reads, refusals, a full
+  disk, a write-protected volume, a network file's cancel, and flushes beside the loop.
+  The network and write-protected files are WSL's, so those three cases are skipped where
+  the program does not start from WSL's file system.
 - `ioring_ring_test` (19 cases): the promises of decision 0212, full queues, and a wait
   shared with sockets. They read a pipe, whose reads stay under way for as long as the
   test wants.
+- `ioring_registered_test` (8 cases): the block contract with registered buffers, which
+  buffers count as registered, regions added beside transfers, and refusals.
 - **By injection only**: a Windows without I/O rings, one short of memory for a
-  submission, and one with no thread for a flush. Versions 1 and 2 are real rings, asked
-  for by number.
-- **Not tested**: a full disk, a write-protected volume, a network file, and a disk's
-  cancel (the disk of the test machine never granted one).
+  submission, one that registers no memory, and one with no thread for a flush. Versions 1
+  and 2 are real rings, asked for by number.
+- **Not tested**: a file server other than WSL's, a power cut after a durable write, and a
+  local disk's cancel (the disk of the test machine never granted one).
 
 ## Benchmarks
 
@@ -121,3 +144,21 @@ Nanoseconds for a transfer of 4 KiB, median of 5 runs, range in brackets:
 | cached read, 32 under way | 4,143 (4,075-4,541) | 3,806 (3,775-3,860) |
 
 The ring saves 2 to 8% with many transfers under way, and costs 3% with one.
+
+**Registered buffers show no gain here.** 2026-12-23, the same machine, 32 under way, WSL's
+load at most 0.58, Windows' CPU use before each run at most 4.8%:
+
+| | completion port | `ioring` | `ioring`, registered buffers |
+|---|---|---|---|
+| unbuffered write | 7,966 (7,814-10,975) | 7,547 (7,404-13,300) | 7,561 (7,270-15,470) |
+| cached read | 4,106 (4,054-5,259) | 3,826 (3,790-5,827) | 3,987 (3,935-5,012) |
+
+Unbuffered reads have no numbers from a quiet machine that compare the three. With other
+work on the machine (load 6 to 7) their medians were 7,166, 7,313 and 6,821, closer than the
+runs of one case.
+
+**A file just made is slow to read unbuffered.** For about a second (0.5 to 1.2 s) after the
+file was made, this machine served such reads one at a time: 85 to 100 us each with 32
+under way, against 7 us afterwards. The ring, registered buffers and plain overlapped calls
+on a completion port are all the same in this, and flushing the file does not help. Why is
+not known. The benchmark waits three seconds first.

@@ -292,8 +292,16 @@ std::optional<outgoing> connection::output_new_data(seq end, std::uint32_t burst
     cc_.on_idle(cfg_.initial_window * mss_);
   // Limited transmit (RFC 3042, RFC 5681 3.2): the first two duplicate ACKs each let
   // one new segment out beyond cwnd, without changing it.
-  const std::uint32_t limited =
+  std::uint32_t limited =
       !in_recovery_ && dup_acks_ < 3 && snd_nxt_ == snd_max_ ? dup_acks_ * mss_ : 0;
+#if VTR_TCP_RACK
+  // While RACK waits for a hole that may only be late, more than two may come: then every
+  // SACKed byte, which has left the network, lets a new one in (RFC 4653's extended limited
+  // transmit). Without it nothing would be in flight when the wait ends, and one more loss
+  // would take a timeout to repair.
+  if (!in_recovery_ && snd_nxt_ == snd_max_ && rack_only(snd_una_))
+    limited = std::max(limited, sacked_above(snd_una_));
+#endif
   const std::uint32_t in_flight = static_cast<std::uint32_t>(snd_nxt_ - snd_una_);
   const std::uint32_t usable =
       std::min(snd_wnd_, std::max(cc_.window() + limited, probe ? in_flight + mss_ : 0u));

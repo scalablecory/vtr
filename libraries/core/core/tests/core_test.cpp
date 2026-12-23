@@ -1,3 +1,4 @@
+#include <ctime>
 #include <type_traits>
 #include <vtr/core/address.hpp>
 #include <vtr/core/endian.hpp>
@@ -97,6 +98,42 @@ TEST_CASE("core: intrusive queue knows its members and removes any of them") {
   CHECK_EQ(q.pop()->v, 4);
   CHECK(q.empty());
   CHECK(!d.queued());
+}
+
+#ifdef _WIN32
+TEST_CASE("core: a panic asks its hook whether to print, and aborts either way") {
+  using vtr::testing::panics_with;
+  const auto [plain, plain_text] = panics_with([] { vtr::panic("no hook"); });
+  CHECK(plain);
+  CHECK(plain_text.contains("vtr panic: no hook ("));
+  const auto [printed, printed_text] = panics_with([] {
+    vtr::panic_hook = [](const char*, const char*, unsigned) noexcept { return true; };
+    vtr::panic("last words");
+  });
+  CHECK(printed);
+  CHECK(printed_text.contains("vtr panic: last words ("));
+  const auto [silent, silent_text] = panics_with([] {
+    vtr::panic_hook = [](const char* message, const char* file, unsigned line) noexcept {
+      std::fprintf(stderr, "hook: %s %d %d\n", message, file[0] != '\0', line != 0);
+      return false;
+    };
+    vtr::panic("last words");
+  });
+  CHECK(silent);
+  CHECK_EQ(silent_text, std::string("hook: last words 1 1\r\n"));
+}
+#endif
+
+TEST_CASE("core: the harness ends a child that runs past its limit, and it does not hold") {
+  CHECK(vtr::testing::holds_in_child([] { return true; }, 20));
+  CHECK(!vtr::testing::holds_in_child(
+      [] {
+        const std::time_t start = std::time(nullptr);
+        while (std::time(nullptr) - start < 5) { // bounded, should the limit not work
+        }
+        return true;
+      },
+      1));
 }
 
 TEST_CASE("core: pushing an element already in a queue panics") {

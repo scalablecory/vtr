@@ -417,6 +417,26 @@ TEST_CASE("rio: a datagram names its source and the address it was sent to") {
   CHECK(info.destination == io::ipv6_address::mapped(v4.address()));
 }
 
+TEST_CASE("rio: a multicast datagram arrives with the group as its destination") {
+  two_ports t;
+  static constexpr auto group = io::ipv4_address::from_octets(239, 255, 77, 7);
+  const iocp::udp_options member{.multicast_group = group,
+                                 .multicast_interface = loopback<ipv4_endpoint>().address()};
+  auto from = rio::udp_socket::bind(t.on, loopback<ipv4_endpoint>(), depth(1), member);
+  auto to = rio::udp_socket::bind(t.on, loopback<ipv4_endpoint>(), depth(4), member);
+  io::datagram_info<ipv4_endpoint> got;
+  auto exchange = [](two_ports& on, rio::udp_socket& a, rio::udp_socket& b,
+                     io::datagram_info<ipv4_endpoint>* out) -> task<void> {
+    (void)co_await a.send_to(letter(on.pool, 10, 0), {group, b.local_endpoint().port()});
+    auto received = co_await b.receive_from(on.pool.try_acquire());
+    if (received.status)
+      *out = *received.status;
+  };
+  REQUIRE(drive(t.own, exchange(t, from, to, &got)));
+  CHECK(got.source == from.local_endpoint());
+  CHECK(got.destination == group);
+}
+
 TEST_CASE("rio: a flood of refused sends gives each its value, and the receives come back") {
   iocp::port p;
   rio::engine on(p, roomy());

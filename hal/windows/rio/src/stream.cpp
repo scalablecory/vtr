@@ -38,15 +38,20 @@ struct stream_state final : socket_state {
 
   iocp::socket_handle socket;
   io::lease_read* reader = nullptr; // the outstanding read while it waits
-  vtr::lease receiving;             // the buffer Windows fills; empty when nobody will read
-  vtr::lease queued;                // received bytes that no read has taken yet
-  io::write_list writes;            // pending writes in issue order
+  vtr::lease receiving; // the buffer Windows fills; empty for the slot, or when nobody will read
+  vtr::lease queued;    // received bytes that no read has taken yet
+  vtr::lease slot;      // where receives wait, the stream's for good; empty without one
+  RIO_BUF slot_at{};    // the same, as Windows takes it
+  std::uint32_t in_slot = 0; // received bytes there that no read has taken yet
+  io::write_list writes;     // pending writes in issue order
   std::array<piece, max_sends> pieces;
   std::uint32_t sends = 0;     // how many of them may be busy
   std::uint32_t busy = 0;      // how many are
   io::error read_failure{};    // the reads after what is queued end with it
   io::error write_failure{};   // a send failed: the pending and later writes end with it
   bool receive_posted = false; // Windows holds a receive
+  bool flowing = false;        // the next receive goes into a buffer: the last filled a slot
+  bool paused = false;         // the last receive left room in its buffer: a write ends the flow
   bool read_canceled = false;  // the outstanding read's cancel was asked for
   bool ended_by_peer = false;  // the peer's end arrived, after what is queued
   bool shut = false;           // the end of the stream was sent
@@ -59,7 +64,10 @@ struct stream_state final : socket_state {
   void cut() noexcept override;
 
   void close_socket() noexcept;
+  bool take_slot(std::uint32_t size);
+  bool receive_into(RIO_BUF into) noexcept;
   bool post_receive() noexcept;
+  bool empty_slot() noexcept;
   std::coroutine_handle<> serve_reader() noexcept;
   void received(std::int32_t status, std::uint32_t bytes) noexcept;
   void close(bool reset) noexcept;
@@ -97,7 +105,7 @@ void stream_state::cut() noexcept {
 void stream_state::close(bool reset) noexcept {
   if (std::exchange(closed, true))
     return;
-  const bool unread = !queued.empty();
+  const bool unread = !queued.empty() || in_slot != 0;
   queued.reset();
   if (reader != nullptr || !writes.empty())
     on->due(*this);
@@ -114,14 +122,10 @@ void stream_state::close(bool reset) noexcept {
   }
   if (!ended_by_peer && !receive_posted) {
     // Nobody reads these bytes: only whether some arrive, or the end, matters.
-    RIO_BUF into = part(on->unread(), on->unread().bytes().data(), engine::unread_bytes);
-    if (functions().RIOReceive(requests(), &into, 1, 0, reinterpret_cast<void*>(receive_id)) ==
-        FALSE) {
+    if (!receive_into(part(on->unread(), on->unread().bytes().data(), engine::unread_bytes))) {
       close_socket();
       return;
     }
-    receive_posted = true;
-    on->started(*this);
   }
   on->begin_closing(*this);
   close_when_answered();
@@ -137,22 +141,54 @@ void stream_state::close_when_answered() noexcept {
 
 // --- reading ------------------------------------------------------------------------------
 
-// Hands Windows a buffer to fill. False when there is none, or the connection is gone
-// (read_failure says so then).
-bool stream_state::post_receive() noexcept {
-  vtr::lease buffer = on->buffers().try_acquire();
-  if (buffer.empty())
+// Gives the stream a slot of `size` bytes. False when the engine has none to give. Throws:
+// std::bad_alloc.
+bool stream_state::take_slot(std::uint32_t size) {
+  registered_pool& pool = on->slots(size);
+  slot = pool.try_acquire();
+  if (slot.empty())
     return false;
-  const auto spare = buffer.spare();
-  RIO_BUF into = part(*on->regions().region_of(spare), spare.data(), spare.size());
-  if (functions().RIOReceive(requests(), &into, 1, 0, reinterpret_cast<void*>(receive_id)) ==
-      FALSE) {
+  const auto spare = slot.spare();
+  slot_at = part(*pool.region_of(spare), spare.data(), spare.size());
+  return true;
+}
+
+// Hands Windows memory to receive into. False when the connection is gone.
+bool stream_state::receive_into(RIO_BUF into) noexcept {
+  if (functions().RIOReceive(requests(), &into, 1, 0, reinterpret_cast<void*>(receive_id)) == FALSE)
+    return false;
+  receive_posted = true;
+  on->started(*this);
+  return true;
+}
+
+// Has Windows receive into the slot, or into a buffer where that is too small. False when
+// there is none, or the connection is gone (read_failure says so then).
+bool stream_state::post_receive() noexcept {
+  RIO_BUF into = slot_at;
+  vtr::lease buffer;
+  if (slot.empty() || flowing) {
+    buffer = on->buffers().try_acquire();
+    if (buffer.empty())
+      return false;
+    const auto spare = buffer.spare();
+    into = part(*on->regions().region_of(spare), spare.data(), spare.size());
+  }
+  if (!receive_into(into)) {
     read_failure = last_error();
     return false;
   }
   receiving = std::move(buffer);
-  receive_posted = true;
-  on->started(*this);
+  return true;
+}
+
+// Moves what is in the slot to `queued`. False when there is no buffer for it.
+bool stream_state::empty_slot() noexcept {
+  queued = on->buffers().try_acquire();
+  if (queued.empty())
+    return false;
+  const std::uint32_t size = std::exchange(in_slot, 0);
+  std::memcpy(queued.append(size).data(), slot.spare().data(), size);
   return true;
 }
 
@@ -167,8 +203,11 @@ std::coroutine_handle<> stream_state::serve_reader() noexcept {
     waiter = op->end(io::error::closed);
   } else if (read_canceled) {
     waiter = op->end(io::error::canceled); // what came stays queued
-  } else if (!queued.empty()) {
+  } else if (!queued.empty() || (in_slot != 0 && empty_slot())) {
     waiter = op->deliver(std::move(queued));
+  } else if (in_slot != 0) { // it stays there for the next read
+    ++on->counts().no_buffer;
+    waiter = op->end(io::error::no_buffer_space);
   } else if (ended_by_peer) {
     waiter = op->deliver({});
   } else if (read_failure != io::error{}) {
@@ -195,6 +234,12 @@ void stream_state::received(std::int32_t status, std::uint32_t bytes) noexcept {
     if (read_failure == io::error{})
       read_failure = iocp::from_win32(static_cast<std::uint32_t>(status));
   } else if (!closed) {
+    flowing = bytes >= slot_at.Length;
+    paused = bytes < buffer.tailroom();
+    if (buffer.empty()) {
+      in_slot = bytes;
+      return;
+    }
     buffer.commit(bytes);
     queued = std::move(buffer);
   }
@@ -384,6 +429,11 @@ io::outcome<stream_state*> open_stream(engine& on, iocp::native_socket socket,
     io::raise_failure(io::error::invalid_argument);
   auto state = std::make_unique<stream_state>(on);
   state->is_connection = true;
+  // One as large as a buffer would save nothing.
+  constexpr auto unit = static_cast<std::uint32_t>(vtr::buffer_pool::alignment);
+  if (options.slot_bytes != 0 && options.slot_bytes < on.options().buffer_size &&
+      !state->take_slot((options.slot_bytes + unit - 1) / unit * unit))
+    return std::unexpected(io::error::no_buffer_space);
   if (!on.open_queue(*state, socket, 1, options.sends)) {
     const std::uint32_t why = on.last_refusal().windows_error;
     const io::error code = why != 0 ? iocp::from_win32(why) : io::error::no_buffer_space;
@@ -450,6 +500,8 @@ void stream_write_ops::issue(stream_state& state, io::lent_write& op) noexcept {
     (void)op.end(refused);
     return;
   }
+  if (state.paused)
+    state.flowing = false; // an answer to all that came: the next bytes may be long in coming
   state.shut_asked = op.option() == io::write_option::flush_and_shutdown_write;
   state.writes.push_back(op);
   state.send_more();

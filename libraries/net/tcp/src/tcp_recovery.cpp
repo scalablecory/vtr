@@ -93,6 +93,8 @@ std::pair<seq, std::uint32_t> connection::next_hole(seq rxt_mark,
 #if VTR_TCP_RACK
     if (rack_on() && rack_lost(x, now))
       return true;
+    if (rack_only(x))
+      return false;
 #else
     (void)now;
 #endif
@@ -121,6 +123,12 @@ std::pair<seq, std::uint32_t> connection::next_hole(seq rxt_mark,
 void connection::enter_recovery() noexcept {
   // Limited transmit's segments are not counted (RFC 5681 3.2 step 2).
   cc_.on_triple_dup_ack(dup_acks_ > 0 ? flight_at_dup_ : flight(), mss_);
+#if VTR_TCP_RACK
+  // The window opens by the three segments whose duplicate ACKs brought recovery (RFC 5681
+  // 3.2 step 3). After RACK's wait more have left the network, and it opens by them all.
+  if (const std::uint32_t left = sacked_above(snd_una_); rack_only(snd_una_) && left > 3u * mss_)
+    cc_.on_dup_ack_in_recovery(left - 3u * mss_, max_snd_wnd_);
+#endif
   in_recovery_ = true;
   recover_ = snd_max_;
   retransmit_one_ = true;
@@ -132,6 +140,7 @@ void connection::enter_recovery() noexcept {
   // cut here already.
   tlp_deadline_ = time::instant::max();
   tlp_out_ = tlp_now_ = false;
+  rxt_begin_ = snd_una_;
 #endif
   ++stats_.fast_retransmits;
 }
@@ -256,34 +265,69 @@ void connection::rack_on_ack(const segment& s, seq old_una, time::instant now) n
     }
   }
   std::copy(out, out + kept, xmit_);
-  xmit_count_ = kept;
+  xmit_count_ = static_cast<std::uint8_t>(kept);
+}
+
+void connection::rack_adapt(const segment& s, seq old_una) noexcept {
+  // RFC 8985 6.2 step 4, and what step 3 cannot see: a segment that is late, but later than
+  // the window allows, is resent before it arrives, and step 3 looks only at segments never
+  // resent. The peer reports the second copy (a D-SACK, RFC 2883 4: a first block below the
+  // ACK or inside the second). Both copies of what fast recovery resent arrived, so the
+  // first was late and not lost: reordering, as in step 3 (decision 0234). A probe's copy
+  // or one sent after a timeout says nothing of the kind: a timer sent it, not RACK.
+  const seq a = s.acknowledgment;
+  const seq una = old_una < a ? a : old_una;
+  const bool round_over = una >= reo_round_end_;
+  if (round_over)
+    reo_round_end_ = una; // kept near SND.UNA: comparisons are modular
+  bool late = false;
+  if (s.sack_count > 0) {
+    const auto& b = s.sack[0];
+    const bool twice =
+        b.end <= a || (s.sack_count > 1 && s.sack[1].begin <= b.begin && b.end <= s.sack[1].end);
+    late = twice && b.begin < b.end && b.begin >= rxt_begin_ && b.end <= rxt_next_ &&
+           b.end != tlp_end_;
+  }
+  if (late)
+    rack_reordering_ = true;
+  if (late && round_over) {
+    // Once a round trip, and kept for 16 recoveries that see no more of it.
+    reo_round_end_ = snd_max_;
+    if (reo_mult_ < 255)
+      ++reo_mult_;
+    reo_persist_ = 16;
+  } else if (old_una < recover_ && a >= recover_ && reo_persist_ > 0 && --reo_persist_ == 0) {
+    reo_mult_ = 1;
+  }
 }
 
 time::duration connection::rack_reo_wnd() const noexcept {
   // RFC 8985 6.2 step 4: no reordering window in recovery until reordering has been seen;
-  // else a quarter of the least RTT, at most SRTT. (Its other case, DupThresh segments
-  // SACKed, is IsLost at SND.UNA, which has started recovery by then. No adaptive
-  // multiplier: the window does not grow with D-SACKs.)
+  // else a quarter of the least RTT, times what D-SACKs made of the multiplier, at most
+  // SRTT. (Its other case, DupThresh segments SACKed, is IsLost at SND.UNA, which has
+  // started recovery by then.)
   if (!rack_reordering_ && in_recovery_)
     return {};
-  // (RFC 8985 caps it at SRTT, which a quarter of the least RTT never exceeds.)
   const time::duration base = rack_min_rtt_ == time::duration::max() ? srtt_ : rack_min_rtt_;
-  return base / 4;
+  return std::min(time::duration{base.ns * reo_mult_ / 4}, srtt_);
+}
+
+const connection::xmit_record* connection::rack_record(seq x) const noexcept {
+  for (unsigned i = 0; i < xmit_count_; ++i)
+    if (!(x < xmit_[i].begin) && x < xmit_[i].end)
+      return &xmit_[i];
+  return nullptr;
 }
 
 bool connection::rack_lost(seq x, time::instant now) const noexcept {
   if (rack_xmit_ts_ == time::instant::min())
     return false;
-  for (unsigned i = 0; i < xmit_count_; ++i) {
-    const xmit_record& r = xmit_[i];
-    if (x < r.begin || !(x < r.end))
-      continue;
-    // Step 5: sent before the latest delivered transmission, and outstanding for longer
-    // than its RTT and the reordering window.
-    const bool before = r.at < rack_xmit_ts_ || (r.at == rack_xmit_ts_ && r.end < rack_end_seq_);
-    return before && !(now < r.at + rack_rtt_ + rack_reo_wnd());
-  }
-  return false;
+  // Step 5: sent before the latest delivered transmission, and outstanding for longer than
+  // its RTT and the reordering window.
+  const xmit_record* r = rack_record(x);
+  return r != nullptr &&
+         (r->at < rack_xmit_ts_ || (r->at == rack_xmit_ts_ && r->end < rack_end_seq_)) &&
+         !(now < r->at + rack_rtt_ + rack_reo_wnd());
 }
 
 void connection::rack_arm(time::instant now) noexcept {

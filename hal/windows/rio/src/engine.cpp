@@ -12,15 +12,20 @@
 namespace vtr::rio {
 
 namespace {
-// Fills functions(). Throws: invalid_argument (unsupported) without Registered I/O.
+// Fills functions(). Throws: invalid_argument (unsupported) without Registered I/O;
+// out_of_space when there is no socket to ask for it with.
 void find_functions() {
   RIO_EXTENSION_FUNCTION_TABLE& found = functions();
   if (found.cbSize != 0)
     return;
   const SOCKET socket = ::WSASocketW(AF_INET, SOCK_DGRAM, 0, nullptr, 0,
                                      WSA_FLAG_REGISTERED_IO | WSA_FLAG_NO_HANDLE_INHERIT);
-  if (socket == INVALID_SOCKET)
+  if (socket == INVALID_SOCKET) {
+    const io::error code = iocp::from_win32(static_cast<std::uint32_t>(::WSAGetLastError()));
+    if (code == io::error::no_descriptors || code == io::error::no_buffer_space)
+      io::raise_failure(code);
     vtr::raise<vtr::invalid_argument>(io::error::unsupported);
+  }
   RIO_EXTENSION_FUNCTION_TABLE table{};
   GUID id = WSAID_MULTIPLE_RIO;
   DWORD size = 0;
@@ -109,6 +114,8 @@ engine::~engine() {
     if (!collect())
       ::SwitchToThread();
   }
+  for (const registered_pool* each : slots_)
+    delete each;
   port_.withdraw(*notice_);
   functions().RIOCloseCompletionQueue(static_cast<RIO_CQ>(queue_));
   if (!notified_) {
@@ -118,6 +125,15 @@ engine::~engine() {
   // The packet was asked for with a request outstanding, and that request has ended, so
   // the packet is on its way. The notice frees itself when the port takes it.
   notice_->self = nullptr;
+}
+
+registered_pool& engine::slots(std::uint32_t size) {
+  for (registered_pool* each : slots_)
+    if (each->buffer_size() == size)
+      return *each;
+  slots_.reserve(slots_.size() + 1);
+  slots_.push_back(new registered_pool(size, account_, refused_));
+  return *slots_.back();
 }
 
 // Resets the closing connection that has waited longest. False when there is none.

@@ -59,8 +59,8 @@ bool bind_socket(native_socket socket, const socket_address& at) noexcept {
 constexpr int port_tries = 8;
 
 // Throws: state_conflict (address_in_use), also when another program holds the port
-// exclusively (WSAEACCES); invalid_argument (address_unavailable); out_of_space when no port
-// is free; io_failure.
+// exclusively (WSAEACCES); invalid_argument (address_unavailable); out_of_space when Windows
+// finds none for any_port in every try; io_failure.
 void bind_or_raise(native_socket socket, const socket_address& at, bool any_port) {
   for (int tries = any_port ? port_tries : 1; tries > 0; --tries) {
     if (bind_socket(socket, at))
@@ -69,7 +69,10 @@ void bind_or_raise(native_socket socket, const socket_address& at, bool any_port
     if (code != WSAENOBUFS && code != WSAEADDRINUSE)
       break;
   }
-  if (::WSAGetLastError() == WSAEACCES)
+  const int code = ::WSAGetLastError();
+  if (any_port && code == WSAEADDRINUSE) // no port that the caller named is in use
+    io::raise_failure(io::error::no_buffer_space);
+  if (code == WSAEACCES)
     io::raise_failure(io::error::address_in_use);
   raise_last();
 }

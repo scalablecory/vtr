@@ -289,6 +289,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   and fragment reassembly.
 - `src/stack_frames.cpp`: frames out: IPv4 and Ethernet headers, ARP resolution, address
   configuration and conflicts.
+- `src/stack_readdress.cpp`, `src/stack_readdress6.cpp`: `set_mac` and `announce_ipv6`,
+  another hardware address under a running stack; linked only by a call of them.
 - `src/stack_protocols.cpp`: input above IPv4: ICMP, path MTU discovery, UDP delivery,
   TCP segments and resets.
 - `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
@@ -606,11 +608,12 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   retain their original initialization.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
-  (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits (every
-  table and slot inside its run, between guard bytes), and the connection chunks grown,
-  given back and refused, through the stack and alone, a stale handle resolving to
-  nothing, and the chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the
-  connections' buffers leased, returned and refused (`tests/netstack_buffers_test.cpp`).
+  (`tests/netstack_igmp_test.cpp`), address defense, another hardware address
+  (`tests/netstack_readdress_test.cpp`), the tables' run and its limits (every table and
+  slot inside its run, between guard bytes), and the connection chunks grown, given back
+  and refused, through the stack and alone, a stale handle resolving to nothing, and the
+  chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the connections' buffers leased,
+  returned and refused (`tests/netstack_buffers_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in

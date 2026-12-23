@@ -169,8 +169,10 @@ public:
       for (unsigned i = 0; i < n; ++i)
         if (out[i] == id)
           return true;
+      if (n == out.size())
+        return false;
       out[n++] = id;
-      return n < out.size();
+      return true;
     });
     return n;
   }
