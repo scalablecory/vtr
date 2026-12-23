@@ -150,5 +150,18 @@ Per-test evidence is in `tests/README.md`; mutations in `tests/mutations.json`.
 
 ## Benchmarks
 
-`tls_stream_bench`. No numbers are recorded yet; they go in this section, with the
-machine and its load.
+`tls_stream_bench`: the record path of a server over `tls::with_quic_option<P>` against
+one over `P` (decision 0217's acceptance condition), the server receiving and writing, at
+16 KiB and 256 bytes per write. First numbers (2026-12-23, clang 20.1.2 linux-clang build,
+Intel i7-4810MQ pinned to CPU 2, under `tools/perf/lock.py`, median of 9 runs, load 0.73
+to 0.86; `--iterations 2000` at 16 KiB, 20000 at 256 B; each run includes one handshake),
+in ns/op:
+
+| The server | `P` | `with_quic_option<P>` |
+|---|---|---|
+| receives 16 KiB | 1,750,603 | 1,748,069 |
+| writes 16 KiB | 1,758,116 | 1,741,543 |
+| receives 256 B | 40,327 | 40,293 |
+| writes 256 B | 40,220 | 40,099 |
+
+The portable AES-128-GCM dominates: about 107 ns a byte at 16 KiB.

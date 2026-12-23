@@ -117,6 +117,9 @@ struct options {
   std::uint32_t arena_page_bytes = web_host::default_arena_page_bytes;
   // The resolvers' timeout (dns::config::timeout; --dns-timeout-ms); 0: its default.
   std::uint32_t dns_timeout_ms = 0;
+  // HTTP/3's connections at once (web::h3::connections; --h3-connections); 0: the
+  // application's.
+  unsigned h3_connections = 0;
 };
 inline options settings;
 

@@ -297,6 +297,7 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
     return head_result::malformed;
   }
   std::size_t count = 0, cookies = 0, cookie_bytes = 0;
+  bool has_host = false;
   for (std::size_t i = at; i < lines.size(); ++i) {
     const qpack::field_line& x = lines[i];
     if (pseudo(x.name) || !detail::valid_name(x.name) || !detail::valid_value(x.value) ||
@@ -311,8 +312,9 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
       s.has_content_length = true;
       s.content_length = v;
     } else if (x.name == "host") {
-      if (!host.empty() && host != x.value)
+      if (has_host && host != x.value)
         return head_result::malformed;
+      has_host = true;
       host = x.value;
     }
     if (x.name == "cookie") {
@@ -322,8 +324,14 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
     }
     fields[count++] = {x.name, x.value};
   }
-  if (has_authority && !host.empty() && host != authority)
+  if (has_authority && has_host && host != authority)
     return head_result::malformed; // 8.3.1 of RFC 9113, as 4.3.1 here: they must agree
+  // 4.3.1: a scheme whose authority is mandatory (http, https) names it by :authority or
+  // Host, and whichever is present is not empty.
+  if (method != "CONNECT" && (scheme == "http" || scheme == "https") &&
+      ((!has_authority && !has_host) || (has_authority && authority.empty()) ||
+       (has_host && host.empty())))
+    return head_result::malformed;
   // The joined Cookie, into the arena (the copy below copies the view's bytes again).
   if (cookies > 1) {
     auto* joined = static_cast<char*>(s.arena.allocate(cookie_bytes, 1));

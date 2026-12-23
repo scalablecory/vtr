@@ -78,10 +78,12 @@ TSAN = '^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux)_
 # labelled uring) and the namespace tests re-exec host tools.
 # A label regex matches whole labels (^...$): every test also carries build-target:<target>
 # (cmake/vtr.cmake), and a target's name may contain a label's word (core_example).
+# Tests labelled "interop-runner" (the QUIC interop runner's cases, decision 0221: Docker,
+# one at a time) run in the last line's interop-runner stage alone, on linux-gcc.
 PRESETS = [
-    ('linux-gcc', ['-LE', '^(long|quiet)$']),
-    ('linux-asan', ['-LE', '^(long|quiet)$']),
-    ('linux-clang', ['-LE', '^quiet$']),
+    ('linux-gcc', ['-LE', '^(long|quiet|interop-runner)$']),
+    ('linux-asan', ['-LE', '^(long|quiet|interop-runner)$']),
+    ('linux-clang', ['-LE', '^(quiet|interop-runner)$']),
     # The tests that start threads (std::thread in their sources). Until 2026-12-12 this
     # was `-L tsan`, a label no test carried: the stage built for fifteen minutes and
     # ran nothing.
@@ -96,7 +98,8 @@ PRESETS = [
     ('linux-aarch64', ['-LE', '^(long|netns|example|uring|quiet)$']),
 ]
 # A preset PRESETS does not list (linux-fuzz, linux-coverage) runs all but these.
-DEFAULT_SELECT = ['-LE', '^(long|quiet)$']
+DEFAULT_SELECT = ['-LE', '^(long|quiet|interop-runner)$']
+INTEROP_RUNNER = ['-L', '^interop-runner$']
 
 
 def selection(preset):
@@ -808,6 +811,8 @@ STAGES = dict([
     ('packages', tree_stage('packages', tree_fingerprint)),
     ('standalone', stage_standalone),
     ('fuzz', stage_fuzz),
+    ('interop-runner',
+     lambda dl, dry: stage_preset('linux-gcc', scope.selection(INTEROP_RUNNER), dl, dry)),
 ] + [(p, preset_stage(p)) for p, _ in PRESETS])
 
 # The tiers (the owner, 2026-12-12). Each runs its stages in order, in priority, until its
@@ -817,7 +822,7 @@ OUTER = ['format', 'regenerate', 'deps', 'compliance', 'linux-gcc', 'linux-clang
          'linux-tsan', 'linux-fma', 'kvm-x86_64']
 LAST_LINE = OUTER + ['linux-asan', 'fuzz', 'boot-netns', 'kvm-x86_64-1core', 'qemu-aarch64',
                      'qemu-aarch64-kernel', 'qemu-cortex-m', 'qemu-riscv32', 'linux-aarch64',
-                     'release', 'packages', 'standalone']
+                     'release', 'packages', 'standalone', 'interop-runner']
 TIERS = {'outer': (OUTER, 1200), 'last-line': (LAST_LINE, 3600)}
 assert set(LAST_LINE) == set(STAGES)
 

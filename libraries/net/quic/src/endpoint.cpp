@@ -20,8 +20,64 @@ void address_bytes(crypto::hmac<crypto::sha256>& m, const path_address& a) noexc
 
 } // namespace
 
-endpoint::endpoint(const endpoint_config& cfg, std::span<connection* const> slots) noexcept
-    : cfg_(cfg), slots_(slots) {}
+endpoint::endpoint(const endpoint_config& cfg, std::span<connection* const> slots,
+                   std::span<closed_connection> closed) noexcept
+    : cfg_(cfg), slots_(slots), closed_(closed) {}
+
+closed_connection* endpoint::closed_for(std::span<const std::byte> dcid, instant now) noexcept {
+  for (auto& k : closed_) {
+    if (now >= k.until)
+      continue;
+    for (std::size_t i = 0; i < k.cid_count; ++i)
+      if (k.cids[i] == dcid)
+        return &k;
+  }
+  return nullptr;
+}
+
+std::size_t endpoint::answer_closed(closed_connection& k, std::size_t size,
+                                    const path_address& from, std::span<std::byte> reply) noexcept {
+  // 10.2.1: from an address the connection never validated, discarded.
+  if (k.size == 0 || !(from == k.peer))
+    return 0;
+  k.received += size;
+  // Like the connection's own closing state: an answer at the 1st, 2nd, 4th, ... datagram.
+  if (++k.arrived < k.answered)
+    return 0;
+  k.answered = k.arrived * 2;
+  // 10.2.1: without the keys, never more than three times what arrived.
+  if (k.sent + k.size > 3 * k.received || reply.size() < k.size)
+    return 0;
+  std::copy_n(k.datagram.begin(), k.size, reply.begin());
+  k.sent += k.size;
+  ++stats_.closed_replies;
+  return k.size;
+}
+
+std::size_t endpoint::retire_closing(instant now) noexcept {
+  closed_connection* record = nullptr;
+  for (auto& k : closed_)
+    if (record == nullptr && now >= k.until)
+      record = &k;
+  std::size_t slot = slots_.size();
+  for (std::size_t i = 0; i < slots_.size(); ++i) {
+    const conn_state st = slots_[i]->state();
+    if ((st == conn_state::closing || st == conn_state::draining) &&
+        (slot == slots_.size() || slots_[i]->next_timeout() < slots_[slot]->next_timeout()))
+      slot = i;
+  }
+  if (record == nullptr || slot == slots_.size())
+    return slots_.size();
+  connection& c = *slots_[slot];
+  closed_connection& k = *record;
+  k = closed_connection{};
+  k.cid_count = static_cast<std::uint8_t>(c.routing_cids(k.cids));
+  k.peer = c.peer_address();
+  k.until = c.next_timeout();
+  k.size = static_cast<std::uint16_t>(c.closing_datagram(k.datagram, now));
+  ++stats_.retired;
+  return slot;
+}
 
 std::size_t endpoint::make_token(const path_address& client, std::span<const std::byte> odcid,
                                  std::span<const std::byte> scid, instant now,
@@ -136,6 +192,10 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
       return out;
     }
   }
+  if (closed_connection* k = closed_for(h.dcid, now)) {
+    out.reply = answer_closed(*k, d.size(), from, reply);
+    return out;
+  }
   if (h.type == packet_type::one_rtt) {
     out.reply = stateless_reset(d, h.dcid, now, reply);
     return out;
@@ -194,6 +254,10 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
   for (std::size_t i = 0; i < slots_.size() && slot == slots_.size(); ++i)
     if (slots_[i]->state() == conn_state::idle || slots_[i]->state() == conn_state::closed)
       slot = i;
+  // Next, the slot of a connection that has closed (its record answers for it), before
+  // ending a live handshake.
+  if (slot == slots_.size())
+    slot = retire_closing(now);
   if (slot == slots_.size() && info.address_validated) {
     // A validated client takes the slot of a handshake whose address never was: the only
     // kind a spoofed Initial can make.
