@@ -512,6 +512,10 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(p.stdout.count('[INVALID]'), 1)
         self.assertIn('2 mutant(s), 1 built, 1 did not', p.stdout)
         self.assertNotIn('baseline', p.stdout)  # no oracle ran
+        self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(2)'}, cmd='false'))
+        p = self.run_tool('--spec', self.spec, '--check', '--compile')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn('baseline', p.stdout)  # nor when every mutant builds
 
     def test_compile_drops_the_broken_mutant_before_the_run(self):
         mod = Path(self.dir.name, 'm.py')
