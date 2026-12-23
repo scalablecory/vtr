@@ -43,8 +43,15 @@
   },
   {
     "file": "tools/hyperv/relay.py",
-    "from": "        if not self.alive():",
-    "to": "        if False:",
+    "from": "        for made in self.sockets:\n            made.close()",
+    "to": "        for made in self.sockets:\n            pass",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "a front that was closed keeps its descriptors"
+  },
+  {
+    "file": "tools/hyperv/relay.py",
+    "from": "            if self.closing or not self.alive():",
+    "to": "            if self.closing:",
     "cmd": "python3 tools/tests/test_hv_relay.py",
     "why": "a client reaches an address of a VM that is gone"
   },

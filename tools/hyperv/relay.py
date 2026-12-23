@@ -13,6 +13,7 @@ import socket
 import struct
 import subprocess
 import threading
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 WINDOWS = '/mnt/c/Windows'  # a Windows program needs a folder that Windows has
@@ -69,16 +70,22 @@ class Front:
     def __init__(self, command, seconds, address, alive, to=None):
         self.command, self.seconds, self.alive = command, seconds, alive
         self.address, self.to = address, to or address
-        self.started = []
+        self.started, self.sockets, self.threads = [], [], []
+        self.closing = False
         self.lock = threading.Lock()
 
+    def thread(self, what, *args):
+        made = threading.Thread(target=what, args=args, daemon=True)
+        self.threads.append(made)
+        made.start()
+
     def relay(self, protocol, port, **streams):
-        if not self.alive():
-            raise ConnectionError('the run is over')
-        made = subprocess.Popen(
-            [*self.command, str(self.seconds), protocol, self.to, str(port)], cwd=WINDOWS,
-            **streams)
         with self.lock:
+            if self.closing or not self.alive():
+                raise ConnectionError('the run is over')
+            made = subprocess.Popen(
+                [*self.command, str(self.seconds), protocol, self.to, str(port)], cwd=WINDOWS,
+                **streams)
             self.started.append(made)
         return made
 
@@ -86,6 +93,7 @@ class Front:
         found = socket.getaddrinfo(self.address, port, type=kind)[0]
         made = socket.socket(found[0], kind)
         made.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sockets.append(made)
         made.bind(found[4])
         return made
 
@@ -94,42 +102,65 @@ class Front:
         listener.listen(64)
 
         def serve():
-            while True:
-                client, _ = listener.accept()
+            while not self.closing:
+                try:
+                    client, _ = listener.accept()
+                except OSError:  # close() ended the wait, or there is no descriptor left
+                    time.sleep(0.05)
+                    continue
                 with client:
                     try:
                         self.relay('tcp', port, stdin=client, stdout=client)
                     except OSError:
                         pass  # the client sees its connection close
-        threading.Thread(target=serve, daemon=True).start()
+        self.thread(serve)
 
     def udp(self, port):
         server = self.socket(socket.SOCK_DGRAM, port)
         relays = {}
 
         def back(client, made):
-            while (data := unframed(made.stdout)) is not None:
-                server.sendto(data, client)
+            with made.stdout:
+                while (data := unframed(made.stdout)) is not None:
+                    if not self.closing:
+                        server.sendto(data, client)
 
         def serve():
             while True:
                 data, client = server.recvfrom(DATAGRAM_MAX)
+                if self.closing:
+                    break
                 try:
                     if client not in relays or relays[client].poll() is not None:
                         relays[client] = self.relay('udp', port, stdin=subprocess.PIPE,
                                                     stdout=subprocess.PIPE)
-                        threading.Thread(target=back, args=(client, relays[client]),
-                                         daemon=True).start()
+                        self.thread(back, client, relays[client])
                     relays[client].stdin.write(framed(data))
                     relays[client].stdin.flush()
                 except OSError:
                     pass  # a datagram lost
-        threading.Thread(target=serve, daemon=True).start()
+        self.thread(serve)
 
     def close(self):
-        """Ends every relay that this started."""
+        """Ends every relay that this started, and stops serving."""
         with self.lock:
-            for made in self.started:
-                if made.poll() is None:
-                    made.kill()
-                made.wait()
+            self.closing = True
+        for made in self.sockets:
+            try:
+                made.shutdown(socket.SHUT_RDWR)  # ends its thread's wait
+            except OSError:
+                pass  # said of one that is not connected, and done all the same
+        for made in self.started:
+            if made.poll() is None:
+                made.kill()
+            made.wait()
+        for made in self.threads:
+            made.join()
+        for made in self.sockets:
+            made.close()
+        for made in self.started:
+            if made.stdin:
+                try:
+                    made.stdin.close()
+                except OSError:
+                    pass  # it had something left for a relay that is gone

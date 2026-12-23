@@ -48,13 +48,13 @@ LOG_LINES = (r' I ntp  time from the host: \S+Z, not synchronized$',
 
 
 class Machine:
-    """A run, its console as a file, and the front that leads to it."""
+    """A run, its console as a file, and the fronts that lead to it, one for each address."""
 
     def __init__(self, args):
         self.args = args
         self.program = relay.build(ROOT / 'build' / 'relay')
         self.run = hv_traffic.Run(args)
-        self.front = None
+        self.fronts = []
         self.console = None
 
     def follow(self):
@@ -71,12 +71,12 @@ class Machine:
         return address
 
     def lead(self, address, to=None):
-        self.front = relay.Front([str(self.program)], self.args.seconds, address, self.run.alive,
-                                 to)
+        front = relay.Front([str(self.program)], self.args.seconds, address, self.run.alive, to)
+        self.fronts.append(front)
         for port in (80, 443):
-            self.front.tcp(port)
+            front.tcp(port)
         for port in (443, 5353):
-            self.front.udp(port)
+            front.udp(port)
 
     def interface(self, address):
         """The index of Windows' interface to the Default Switch."""
@@ -252,8 +252,8 @@ def main(argv=None):
     try:
         good = {'serve': serve, 'events': events}[args.mode](machine, machine.follow())
     finally:
-        if machine.front:
-            machine.front.close()
+        for front in machine.fronts:
+            front.close()
         # The VM goes when its time is up. Its console, the pictures' names, the runner's words.
         print('--- the run\n' + plain(machine.run.process.communicate()[0]))
     return 0 if good else 1

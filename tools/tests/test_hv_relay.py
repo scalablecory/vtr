@@ -2,10 +2,12 @@
 what tools/hyperv/hv_hello.py asks of Windows."""
 import importlib.util
 import io
+import os
 from pathlib import Path
 import socket
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -86,6 +88,24 @@ class Front(unittest.TestCase):
         with socket.create_connection(('127.0.0.1', port), timeout=10) as client:
             self.assertEqual(client.recv(9), b'')
         self.assertEqual(self.front.started, [])
+
+    def test_closing_ends_the_relays_and_leaves_no_descriptor(self):
+        held = len(os.listdir('/proc/self/fd'))
+        stream, datagram = self.port(socket.SOCK_STREAM), self.port(socket.SOCK_DGRAM)
+        self.front.tcp(stream)
+        self.front.udp(datagram)
+        with socket.create_connection(('127.0.0.1', stream), timeout=10) as client, \
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
+            other.settimeout(10)
+            other.sendto(b'x', ('127.0.0.1', datagram))
+            other.recv(99)
+            client.settimeout(10)
+            while len(self.front.started) < 2:
+                time.sleep(0.01)
+            self.front.close()
+            self.assertEqual(client.recv(9), b'')
+        self.assertTrue(all(made.returncode is not None for made in self.front.started))
+        self.assertEqual(len(os.listdir('/proc/self/fd')), held)
 
     def test_a_datagram_cut_short_is_none(self):
         self.assertEqual(relay.framed(b'abc'), b'\x03\x00abc')
