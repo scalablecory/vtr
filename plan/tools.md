@@ -789,6 +789,13 @@ Done:
     - [ ] The `interop-runner` stage still passes with all 40 cases skipped (it says so
       in its note). Decision 0221 has a missing image skip; whether a last line whose
       only interop work skipped may pass is the owner's call, so it was left.
+    - [ ] `HEADER_ONLY` is matched as text in the component's `CMakeLists.txt` (a comment
+      naming it would exempt a library): a `compiled` field in `vtr-manifest.json`,
+      the next time `cmake/vtr.cmake` changes for another reason.
+    - [ ] A dry explanation (`run.py status --explain standalone`, or a probe script):
+      for each pending library, the target it will build or why it counts as
+      header-only, from the configured trees, building nothing. (From the E19
+      self-review, 2026-12-23.)
 - [ ] **E2.** `ci.sh deps` skips its build-manifest stages when the diff has no code or
   CMake, and needs no configure for the dependency check: `cmake_tests.py` reads each
   component's `KIND` and `DEPS` from `vtr_library(...)`, so `check_deps.py` needs no
