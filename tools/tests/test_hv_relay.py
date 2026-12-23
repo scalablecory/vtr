@@ -155,5 +155,30 @@ class Windows(unittest.TestCase):
             ran.assert_not_called()
 
 
+class Limits(unittest.TestCase):
+    def problems(self, answers, now, silent_max=15, failed_max=5):
+        """What `answers`, (time, right) each, are found to be at `now`."""
+        seen = hv_hello.Answers(['HTTP/1.1'], 100)
+        for at, right in answers:
+            seen.add('HTTP/1.1', right, at)
+        return seen.problems(now, silent_max, failed_max)
+
+    def test_a_silence_counts_wherever_it_lies(self):
+        self.assertEqual(self.problems([(101, True), (116, True), (120, True)], 121), [])
+        for answers, now in (([(101, True), (116.5, True), (117, True)], 118),  # between two
+                             ([(115.5, True), (116, True)], 117),               # at the start
+                             ([(101, True), (103, False)], 116.5)):             # at the end
+            self.assertEqual(self.problems(answers, now),
+                             ['HTTP/1.1: no answer for 15.5 s, over 15'])
+
+    def test_failures_count_though_answers_come_between(self):
+        turns = [(101 + n, n % 2 == 0) for n in range(13)]  # 6 of them failed
+        self.assertEqual(self.problems(turns, 114), ['HTTP/1.1: 6 failed, over 5'])
+        self.assertEqual(self.problems(turns, 114, failed_max=6), [])
+
+    def test_a_protocol_that_was_never_answered_is_wrong_in_a_short_run_too(self):
+        self.assertEqual(self.problems([(101, False)], 102), ['HTTP/1.1: never answered'])
+
+
 if __name__ == '__main__':
     unittest.main()

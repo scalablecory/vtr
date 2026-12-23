@@ -362,7 +362,7 @@ TEST_CASE("a write completed after a flush was asked for is not covered by it") 
 
 // --- disks and controllers that change or go away ---------------------------------------
 
-TEST_CASE("a rescind with writes in flight fails them, and their data comes back after it") {
+TEST_CASE("a rescind with writes in flight fails them; their data comes back if the host says so") {
   for (const bool answers : {true, false}) {
     const auto f = ready();
     f->host.answers_rescinded = answers;
@@ -380,7 +380,15 @@ TEST_CASE("a rescind with writes in flight fails them, and their data comes back
     CHECK_EQ(f->data.out(), std::size_t{4}); // the host may still read it
     CHECK_EQ(f->write(0, 1, 1), said(errc::not_connected));
     CHECK_EQ(f->stop(), ok);
-    CHECK_EQ(f->data.out(), std::size_t{0});
+    CHECK(f->returned.empty() == !answers);
+    f->lost = answers ? 0 : 4; // a host that says nothing keeps them
+    CHECK_EQ(f->data.out(), f->lost);
+    // Either way the controller starts again when it comes back.
+    f->port.hold = false;
+    f->host.add(f->port.device);
+    f->pass(moment);
+    CHECK_EQ(f->ready(), ok);
+    CHECK_EQ(f->write(0, 1, 1), ok);
   }
 }
 TEST_CASE("a corrupt ring fails what is in flight and keeps its data until the stop") {

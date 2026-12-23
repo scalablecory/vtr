@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-rio VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME rio KIND hosted DEPS iocp async-io pools allocators
+  SOURCES src/engine.cpp src/stream.cpp src/datagram.cpp src/registered_pool.cpp)
+foreach(name IN ITEMS contract datagram failure growth stream)
+  vtr_test(NAME rio_${name}_test DEPS rio coro
+    SOURCES tests/rio_${name}_test.cpp ../iocp/tests/loopback_only.cpp)
+endforeach()
+vtr_example(NAME rio_echo SOURCES examples/rio_echo.cpp ../iocp/tests/loopback_only.cpp
+  DEPS rio coro RUN)
+vtr_benchmark(NAME rio_bench SOURCES benchmarks/rio_bench.cpp ../iocp/tests/loopback_only.cpp
+  DEPS rio coro)

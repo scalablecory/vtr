@@ -74,15 +74,23 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         reconnect (`hyperv_vmbus_demo`), a rescind with a channel in use and another offer
         after it (`hyperv_devices_demo`), a VM suspended for 20 s, and a reset. It refused a
         message whose input crossed a page, which is fixed (`hyperv_test`).
-  - [ ] Versions 5.0 to 5.3 and 4.1, and hosts that are late or silent, have run against
-        the simulated host only, which was written from the same notes as the driver.
+  - [x] Versions 5.3 to 4.0 on that host (2026-12-23), each proposed alone by a probe that
+        is not kept: agreed, an adapter opened, used and closed, and an unload (decision
+        0201, "Evidence").
+  - [ ] Hosts that are late or silent have run against the simulated host only, which was
+        written from the same notes as the driver. This PC cannot show it: its host answers
+        within milliseconds, and nothing in the runner makes it stop.
   - [x] A device removed while its channel was busy, on the same host, by a probe that is
         not kept, three times (decision 0201, item 4). The host answered each GPADL_TEARDOWN
         posted after the rescind within 2 ms or so, and wrote nothing to the rings or the
         receive buffer in the 12 s after it, though 60 frames were in flight.
-  - [ ] As that host does answer, the bus could post the teardown after a rescind too and
-        take the answer as proof, with `rescind_linger` left for a host that is silent.
-        Decision 0201, item 4, says why it does not today; its first ground has fallen.
+  - [x] After a rescind too the bus posts the teardown and takes memory back only on the
+        host's answer, 1 s after the rescind at the earliest, which OpenVMM needs
+        (`hyperv_vmbus_test`). A silent host keeps the memory for good, and the device can
+        come back all the same (decision 0201, item 4).
+  - [x] Offers and shared memory beyond the caller's slots get pages of the bus's own
+        (`hyperv_vmbus_growth_test`), so none is dropped while there is memory. An offer that
+        is dropped is said on the console (`m1_sim_hyperv_host`).
   - [x] The channel carries a packet device (NetVSC, below) and a `block_device` (StorVSC,
         below). Both keep the buffers of packets in flight at a rescind until the channel
         is closed, as no completion for them may come.
@@ -111,11 +119,20 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         received in one run, none dropped or malformed. The bytes sent were compared with
         what they should be, those received only counted
         (`platforms/hyperv-x86_64/tests/README.md`).
-  - [ ] The content of what is received there, end to end: the test image's discard counts
-        bytes and nothing in it echoes them. The stack verified each segment's TCP
-        checksum, which is all that speaks for the content.
-  - [ ] Tagged frames, a larger MTU and NVSP versions below 6.1 have not been seen on a real
-        host. Its port can be made a trunk (`tools/hyperv`), but nothing here sends a tag.
+  - [x] The slots for frames are as many as the ring and the receive buffer can need, set at
+        the start (`netvsc_slots::most`), and the sizes of both are the adapter's settings
+        (`adapter_config`; `hyperv_netvsc_test`, `m1_sim_hyperv_host`). On the real host 60
+        send slots had been too few: 282 frames refused under load, now none.
+  - [x] The content of what is received there, end to end (2026-12-23): 256 MiB of random
+        bytes came back from the test image's echo service as they were sent
+        (`hv_traffic.py echo`; `m1_sim_hyperv_host` has the service in the twin).
+  - [ ] During that echo TCP sent 1,545 segments again, and about 120 under two bulk
+        transfers with no frame refused or dropped by the driver. Why is not known.
+  - [x] NVSP versions 6.0 to 1 on that host (2026-12-23), each proposed as the newest by a
+        probe that is not kept (decision 0202, "On a real host").
+  - [ ] Tagged frames and a larger MTU have not been seen on a real host. This PC cannot
+        show it: the port can be made a trunk (`tools/hyperv`), but nothing on the Default
+        Switch sends a tag, and its adapter says an MTU of 1500.
   - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
         are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
         against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
@@ -143,7 +160,9 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         cache); whether a command that the host itself reports as timed out (adapter status
         0x09, 0x0b) is over, as the driver assumes; and what a disk says that was swapped,
         as only 28/00 and 3F/03 are taken for another disk. That host refuses to swap an
-        attached disk's file, and to attach a read-only one (2026-12-22).
+        attached disk's file, and to attach a read-only one (2026-12-22). This PC cannot
+        show the rest: it has no second host to migrate to, and its disks have a cache and
+        do not time out.
   - [ ] A disk that grows while it is attached is not noticed: the real host said nothing
         until another device was added, and the driver has the size of the last `open()`.
   - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
@@ -157,7 +176,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         on a SCSI disk (`hyperv_vhdx_qemu`), and the steps on Hyper-V
         (`platforms/x86_64-uefi/README.md`).
   - [ ] A Hyper-V host has booted the file (Windows build 26300, 2026-12-22), in a VM that a
-        script made. The README's steps by hand have not been followed there.
+        script made. The README's steps by hand have not been followed there: they need a
+        person at Hyper-V's own tools, and here only the runner's script may use them.
   - [x] The image stays unsigned until it has to run where Secure Boot cannot be turned
         off (decision 0204, item 5): a signature needs an account, a key and, for
         Microsoft's, a yearly audit. The PC's lead's decision, delegated by the owner on
@@ -185,8 +205,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         cause, the minute, one reset: `serve_to_end` and `reset_after`,
         `m1_sim_hyperv_host`). `hyperv.cpp` hands it `platform::reset`, which only the
         real host has seen called there.
-  - [ ] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, in a quiet
-        window.
+  - [x] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, from a quiet
+        window (`platforms/hyperv-x86_64/README.md`, "Benchmarks", 2026-12-22).
 - [ ] hello-web on Hyper-V. The owner's direction (2026-12-22): "hello-web needs to support
       Hyper-V to the same degree it supports KVM/QEMU. this means display log."
   - [x] The firmware's framebuffer on a Generation 2 VM (Windows build 26300): 1024x768,
@@ -202,16 +222,16 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         is unknown, so it is refused there.
     - [x] The event log names the host as the source of that reading, and the RTC elsewhere
           (`platforms/web-host/common/include/vtr/web_host/event_log.hpp`).
-  - [ ] The real host: each of hello-web's features seen there, or named as not seen.
+  - [x] The real host: each of hello-web's features seen there, or named as not seen.
     - [x] All but the picture (`tools/hyperv/hv_hello.py`, 2026-12-22, Windows build 26300;
           the table is in `platforms/hyperv-x86_64/tests/README.md`): HTTP/1.1, HTTP/2,
           HTTP/3, mDNS and the live log, an adapter that comes back or is replaced under
           load, a console that stalls. Named as not seen, for want of a router or a rival:
           SLAAC, DHCPv6, link-local IPv4, a name that is taken.
-    - [ ] The log on the display, in colour, at boot and after traffic.
-  - [ ] The runner's `screenshot` keeps Hyper-V's picture, which has four bytes more than its
-        pixels; `hv_run.py` has to find out what they are. Written, and tried on no Hyper-V
-        until `runner_check.ps1` has run and the owner has installed it.
+    - [x] The log on the display, in colour, at boot and after traffic, in Hyper-V's own
+          pictures of the screen (2026-12-22).
+  - [x] The runner's `screenshot` keeps Hyper-V's picture, and `hv_run.py` makes a PNG file of
+        it: the whole length in four bytes, then the pixels (`tools/hyperv/README.md`).
 
 ## Windows I/O backends (from phase 11c)
 
@@ -221,12 +241,100 @@ with clang and the Microsoft ABI, and tested in a Windows VM the owner provides,
 Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08).
 
 - From phase 11c (2026-12-17):
-  - [ ] The Windows toolchain: clang with the Microsoft ABI, the second standard library,
-        Wine for development and testing here; the owner's VM, the authority, in phase
-        15. It needs a decision record. Then IOCP (GAP-32; moved here from phase 14).
-  - [ ] Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the probe
-        in the gap review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a
-        file".
+  - [x] The Windows toolchain (2026-12-22, decision 0210): Clang 20 with the Microsoft ABI
+        and Microsoft's library, the `windows-clang` preset, built from WSL2. Tests run on
+        Windows itself, on the owner's PC, which stands in for Wine and for the VM. `core`,
+        `coro`, `executor`, `allocators`, `async-io`, `buffer` and `time` pass there, with
+        the new `allocators-windows`. Clang 20 misplaces a caught object, and the object a
+        coroutine returns, when it compiles for Windows; a compiler plugin prevents both
+        (decision 0210 item 9).
+    - [ ] `pools` in the registry's Windows list: `pools_test.cpp` forks. With
+          `vtr::testing::panics` in place of its `dies`, as in `time_test.cpp`, all 45 cases
+          of its three test programs pass on Windows (tried 2026-12-22; the change waits in
+          `plan/briefs/windows-pc-patches/pools.patch`).
+    - [ ] The last-line tier's `standalone` stage (`tools/ci/run.py`) compiles nothing: it
+          looks for a target named `tcp`, and the target is `vtr_tcp`. Run on `tcp` alone it
+          reports success with no object file built (2026-12-22).
+  - [x] IOCP (GAP-32; moved here from phase 14; 2026-12-22, decision 0211):
+        `hal/windows/iocp`, TCP streams and listeners, UDP sockets, deadlines and the clock
+        over a completion port. Each passes the shared contracts over IPv4 and IPv6, on
+        Windows.
+    - [x] `iocp_bench` and `iocp_wait_bench` have their first numbers (2026-12-22, quiet
+          machine; `hal/windows/iocp/README.md`).
+    - [ ] The exchange stream contract does not run over it: iocp has no native exchange
+          stream (uring has one). It could run through `byte_stream_as_stream`.
+    - [ ] Another thread cannot wake the port: a doorbell over
+          `PostQueuedCompletionStatus`, the counterpart of uring's (decision 0029).
+    - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
+          layered socket provider, an accept without a free descriptor, multicast, a gather
+          over 1 GiB, a wildcard port held against another program.
+    - [ ] Random UDP ports are uneven: with seven ports that follow Windows' reserved
+          ranges, 6% of 4,000 binds got one of them (2026-12-23). A resolver could choose
+          its source port itself, from entropy.
+    - [ ] Each outgoing TCP connection holds a local port of its own until its TIME_WAIT
+          ends, out of 16,384. `SO_REUSE_UNICASTPORT`, which Windows documents for
+          `ConnectEx`, shared none in a probe: 3,000 connections to two peers took 3,000
+          ports. Whether it shares once ports run out is not known.
+    - [x] The upper layers over it (this phase's exit criteria; 2026-12-22), no library
+          edited: the tests of http, http2, tls, tls-stream, quic, dns, ntp and dhcp pass on
+          Windows (but for those below), and `tests/windows/` runs each layer over iocp's
+          sockets on loopback, also under a flood of port unreachables. iocp now reports
+          those only when asked: Windows' default let one client delay an NTP or QUIC
+          server's answers to the others by seconds.
+      - [ ] Six test programs do not compile there (`windows_unported_tests` in
+            `cmake/registry.json`), nor does `libraries/net/quic/examples/hq.cpp`: `fork`,
+            `dirent.h`, and in dns and quic one line each that only libstdc++ or the Itanium
+            ABI accepts. `vtr/dns/connect.hpp` (Happy Eyeballs) is therefore unusable on
+            Windows until its `detail/race.hpp` changes. All but `dns_connect_trace_test`
+            wait in `plan/briefs/windows-pc-patches/upper-layers.patch`.
+      - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
+            after each `connection_refused`, which any peer can cause on a socket that
+            reports them. A refusal needs no wait: each is reported once.
+      - [ ] No Windows entropy component: `tests/windows/entropy.cpp` stands in for one
+            (`random-linux`'s counterpart).
+      - [ ] `tls_interop`, `https_interop` and the other tests against openssl, curl and
+            h2spec do not run against the Windows programs, and two RFC 8448 checks of
+            `tls_trace_test` are skipped there without libcrypto.
+  - [x] Windows I/O rings (GAP-34; 2026-12-22, decision 0212): `hal/windows/ioring`, files as
+        block devices on a ring that the completion port's loop serves. It passes the shared
+        block contract on Windows, cached and unbuffered.
+    - [x] `ioring_bench` has its first numbers (2026-12-22, quiet machine;
+          `hal/windows/ioring/README.md`): 2 to 8% saved with 32 transfers under way.
+    - [ ] A ring's size is fixed when it is made, 256 transfers unless the program says
+          otherwise, and one more is refused with `no_buffer_space`. `INTENT.md` ("Limits")
+          wants no limit that nobody set. Windows cannot enlarge a ring, so transfers past
+          its size would wait in the ring's own list, or in a further ring.
+    - [ ] A ring takes no registered buffers, where `INTENT.md` ("One concept over many ways
+          of doing I/O") has registered memory behind the I/O buffer pool. Measured only in a
+          rehearsal: 8% saved on unbuffered reads, 16% on writes (decision 0212 item 9).
+    - [ ] Not tested, because this machine cannot produce it: a Windows before 11 22H2 (its
+          refusal is tested by asking for interface versions 1 and 2), a full disk, a disk
+          that grants a cancel, a power cut after a durable write.
+  - [x] Registered I/O (GAP-33; 2026-12-22, decision 0213): `hal/windows/rio`, TCP streams and
+        UDP sockets over registered memory on the completion port's loop. Both pass the shared
+        contracts over IPv4 and IPv6, on Windows, over loopback only. The probe in the gap
+        review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a file", ran:
+        one region registers with Registered I/O and with an I/O ring.
+    - [x] `rio_bench` has its first numbers (2026-12-22, quiet machine;
+          `hal/windows/rio/README.md`): TCP exchanges save 11 to 22%, bulk TCP 2%, UDP bursts
+          40%, so it is an option for busy servers with many small exchanges.
+    - [x] Its memory and its completion queue grow with use, and its limits are optional
+          (2026-12-23; `INTENT.md`, "Memory" and "Limits").
+    - [ ] What growth costs is not measured: the first read or write past the buffers there
+          are registers a region, at most 64 MiB, on the loop's thread.
+    - [ ] One run of `rio_datagram_test` failed and printed nothing, not even its summary
+          (2026-12-23 00:58, after the usual 0.29 s, the first of a set of repeats beside
+          three other test programs). Windows logged no crash for it, though it does log
+          crashes here, and the exit code was not kept. The two causes found since fail with
+          a message, and it did not come back in 5 repeats. Should it: keep the exit code.
+    - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
+          before its peer's end, and that the close avoids it, is measured on loopback.
+    - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
+          Windows without Registered I/O, loss on the way, a multicast datagram's destination.
+    - [ ] A file's blocks into a socket without a copy: one region can serve both, but the
+          ring takes no registered buffers yet (decision 0212 item 9).
+    - [ ] An idle connection with a read waiting holds a whole buffer. A receive of one byte
+          first would hold 64 bytes, for one more request per message; not built.
 - [ ] A Windows web host (the owner, 2026-12-23: "a windows web host should be added with
       iocp/rio work"): `hello.cpp`, unchanged, as a Windows program
       (`plan/adhoc/app-host-proposal.md`, "The Windows host"). The first five sub-items

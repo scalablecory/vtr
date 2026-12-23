@@ -92,7 +92,7 @@ struct child_awaiter {
                               .promise()
                               .state();
       if (!s.failure)
-        s.failure.swap(failure);
+        swap(s.failure, failure); // the library's own, by argument-dependent lookup
     }
   }
 };

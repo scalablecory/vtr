@@ -1,14 +1,14 @@
 // A Hyper-V image's network adapter, shared by the images that use one (the M1 application's
 // hyperv.cpp, the web host's found_nic.hpp) and by their simulated twins: NetVSC (hal/hyperv,
 // decision 0202) started, and started again whenever the host ends it. A silent host, a HALT,
-// a broken ring and an adapter taken away all end the device: it is stopped, which gets its
-// memory back, and the adapter offered then is started, each cause said on the console and
-// counted.
+// a broken ring and an adapter taken away all end the device: it is stopped, which gets back
+// the memory that the host lets go of, and the adapter offered then is started, each cause
+// said on the console and counted.
 //
-// Two ends it cannot recover from, which keep() returns: the host does not let go of the
-// channel, so its memory and the device are lost; and the adapter that came back has another
-// address than the one the stack was built with. Decision 0207 says what an image does then
-// (hyperv_boot.hpp's reset_after).
+// Two ends it cannot recover from, which keep() returns: the host does not let go of a
+// channel that it still offers, so its memory and the device are lost; and the adapter that
+// came back has another address than the one the stack was built with. Decision 0207 says what
+// an image does then (hyperv_boot.hpp's reset_after).
 #pragma once
 
 #include <algorithm>
@@ -18,6 +18,7 @@
 #include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/hyperv/netvsc.hpp>
@@ -64,17 +65,33 @@ enum class adapter_end : std::uint8_t {
   other_address, // the adapter is stopped; it has another address than the stack
 };
 
-// `Memory` gives whole pages to share with the host: `lease take(std::size_t pages)
-// noexcept`, page aligned, empty when there are none. A copy is kept.
+// How much memory carries an adapter's frames. The adapter's own records are as many as that
+// memory can need (netvsc_slots::most).
+struct adapter_config {
+  std::size_t ring_pages = hyperv_guest::ring_pages; // of each of the two, header page included
+  std::size_t receive_pages = 256; // the host makes a part of about 2 KiB for each frame
+  // The adapter panics on what this refuses: less than the driver works with, or more than the
+  // host takes.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return ring_pages >= 2 && ring_pages <= vtr::hyperv::gpadl_pages_max / 2 &&
+           receive_pages >= 1 &&
+           receive_pages <= vtr::hyperv::netvsc_receive_buffer_max / page_bytes;
+  }
+};
+
+// `Memory` gives whole pages to share with the host, and for the adapter's records: `lease
+// take(std::size_t pages) noexcept`, page aligned, empty when there are none. A copy is kept.
 template <class Memory>
 class adapter {
 public:
   // All outlive the object. `vp` is this core's.
   adapter(vtr::exec::executor& executor, vtr::hyperv::vmbus& bus,
           vtr::hyperv::vmbus_interrupts& interrupts, std::uint32_t vp, Memory memory,
-          print_fn print) noexcept
-      : nic(executor, bus, interrupts, slots_), ex_(&executor), bus_(&bus), vp_(vp),
-        source_(memory), print_(print) {}
+          print_fn print, adapter_config config = {}) noexcept
+      : nic(executor, bus, interrupts), ex_(&executor), bus_(&bus), vp_(vp), source_(memory),
+        print_(print), config_(config) {
+    VTR_ASSERT(config.valid());
+  }
   adapter(const adapter&) = delete;
   adapter& operator=(const adapter&) = delete;
 
@@ -129,8 +146,19 @@ public:
     }
   }
 
+  // Says so if the bus dropped offers since the last call: an adapter may be behind one.
+  void say_dropped_offers() noexcept {
+    const std::uint64_t dropped = bus_->offers_dropped();
+    if (dropped == offers_dropped_)
+      return;
+    offers_dropped_ = dropped;
+    print_("vmbus: no memory for the host's offers: %llu dropped\n",
+           static_cast<unsigned long long>(dropped));
+  }
+
   // For the event loop, after the device: takes the receive loop off a device that ended.
   bool poll() noexcept {
+    say_dropped_offers();
     if (receiving_ == nullptr || nic.running())
       return false;
     std::exchange(receiving_, nullptr)->request_cancel();
@@ -164,27 +192,29 @@ public:
   }
 
 private:
-  static constexpr std::size_t receive_pages = 256; // about 500 frames
-  static constexpr std::size_t sends = 60;
-  static constexpr std::size_t work_pages =
-      (vtr::hyperv::netvsc_work_bytes(sends) + page_bytes - 1) / page_bytes;
+  [[nodiscard]] vtr::hyperv::netvsc_slots slots() const noexcept {
+    return vtr::hyperv::netvsc_slots::most(config_.ring_pages * page_bytes,
+                                           config_.receive_pages * page_bytes);
+  }
 
   // What stop() gave back is used again; what the host or the bus kept is taken anew.
   bool fill_memory() noexcept {
-    if (memory_.rings.empty())
-      memory_.rings = source_.take(2 * ring_pages);
-    if (memory_.receive_buffer.empty())
-      memory_.receive_buffer = source_.take(receive_pages);
-    if (memory_.work.empty())
-      memory_.work = source_.take(work_pages);
-    return !memory_.rings.empty() && !memory_.receive_buffer.empty() && !memory_.work.empty();
+    const auto fill = [this](vtr::lease& part, std::size_t bytes) noexcept {
+      if (part.empty())
+        part = source_.take((bytes + page_bytes - 1) / page_bytes);
+      return !part.empty();
+    };
+    return fill(memory_.rings, 2 * config_.ring_pages * page_bytes) &&
+           fill(memory_.receive_buffer, config_.receive_pages * page_bytes) &&
+           fill(memory_.work, slots().work_bytes()) &&
+           fill(memory_.records, slots().record_bytes());
   }
 
   vtr::task<bool> attempt(vtr::hyperv::channel_offer offer, vtr::io::cancel_token stop) {
     try {
-      const bool up =
-          co_await nic.start(offer, std::exchange(memory_, {}),
-                             {.vp = vp_, .out_ring_bytes = ring_pages * page_bytes}, stop);
+      const bool up = co_await nic.start(
+          offer, std::exchange(memory_, {}),
+          {.vp = vp_, .out_ring_bytes = config_.ring_pages * page_bytes, .slots = slots()}, stop);
       if (up) {
         started_ = ex_->now();
         const auto mac = nic.mac().bytes;
@@ -230,8 +260,6 @@ private:
     }
   }
 
-  vtr::hyperv::netvsc_storage<sends> slots_; // the device's: before it
-
 public:
   vtr::hyperv::netvsc nic; // polled by the event loop
 
@@ -241,10 +269,12 @@ private:
   std::uint32_t vp_;
   [[no_unique_address]] Memory source_;
   print_fn print_;
+  adapter_config config_;
   vtr::hyperv::netvsc_memory memory_;           // while the device is stopped
   vtr::io::cancel_source* receiving_ = nullptr; // the receive loop's, while it runs
   vtr::time::instant started_{};
   retry_pause pause_;
+  std::uint64_t offers_dropped_ = 0; // of the bus's, those said
   std::uint64_t losses_ = 0, recoveries_ = 0, failed_starts_ = 0, no_memory_ = 0;
 };
 

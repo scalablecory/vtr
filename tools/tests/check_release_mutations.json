@@ -1,4 +1,10 @@
 [
+  {"file": "tools/check-release/check_release.py", "why": "any component may have no footprint gate",
+   "from": "        windows = d.parts[-3:-1] == ('hal', 'windows')", "to": "        windows = True",
+   "cmd": "python3 -m unittest -q tools/tests/test_check_release.py"},
+  {"file": "tools/check-release/check_release.py", "why": "a Windows component need not say why it has none",
+   "from": "g.group(1).startswith('none (')", "to": "g.group(1).startswith('none')",
+   "cmd": "python3 -m unittest -q tools/tests/test_check_release.py"},
   {"file": "tools/check-release/readme_checks.py", "why": "B2: an unnamed file passes",
    "from": "    out = [('files', 'does not name ' + f) for f in files\n           if not",
    "to": "    out = [('files', 'does not name ' + f) for f in files\n           if False and not",

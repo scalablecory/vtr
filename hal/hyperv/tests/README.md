@@ -24,11 +24,13 @@ VMBus:
   host that refuses, is late, answers twice, never answers or has no buffers; a
   cancellation and a rescind at each of 60 moments of an open and close; unloading;
   messages about nothing the bus has, and random ones. Rescinds, on a host that then
-  answers nothing and on one that does: memory at every stage of its sharing, ten
-  withdrawals and re-offers, a device that still writes to the rings, late answers once
-  the channel id and the slots are used again, and a disconnect meanwhile. The host checks
-  the guest as it goes: no message out of turn, and no shared page released before the
-  host let go of it.
+  answers, late or before its device is done, and on one that does not: memory at every
+  stage of its sharing, ten withdrawals and re-offers, a device that still writes to the
+  rings, late answers once the channel id and the slots are used again, and a disconnect
+  meanwhile. The host checks the guest as it goes: no message out of turn, and no shared
+  page released before the host let go of it.
+- `hyperv_vmbus_growth_test`: offers and shared memory beyond the caller's slots, over three
+  pages of the bus's own; no slots of the caller's at all; and no memory for more.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for
   space at once; completions that answer nothing; ids checked by an `io::op_table`; the
   end of a channel seen from its own core and another; corrupt rings; the Dynamic Memory
@@ -42,8 +44,9 @@ OpenVMM:
   copies of their exact size; the description and `errc` of the adapter's errors.
 - `hyperv_netvsc_test`: the packet-device contract suite on three kinds of host; each step
   of starting refused, answered wrongly, late or never, or canceled, and which memory
-  `stop` returns after it; the MTU; stopping, with frames in flight both ways; rescinds; a
-  host that does not let go; a device destroyed while it runs.
+  `stop` returns after it; the MTU; as many slots as the memory can need; stopping, with
+  frames in flight both ways; rescinds; a host that does not let go; a device destroyed
+  while it runs.
 - `hyperv_netvsc_data_test`: frames wherever they lie in memory and however they are
   packed; tags; a link that loses, repeats, reorders and damages; every slot, ring and
   lease run out; keepalives, link changes and HALT; and a host that lies about each

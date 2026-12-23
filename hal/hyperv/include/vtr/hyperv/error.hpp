@@ -51,7 +51,7 @@ enum class error : std::uint16_t {
   offer_gone,        // rescinded, or from an earlier connection
   channel_in_use,    // the offer or the channel object is already open
   channel_ended,     // rescinded or closed
-  too_many_shares,   // every gpadl_slot is taken
+  too_many_shares,   // every gpadl_slot is taken, and there is no memory for more
   bad_shared_memory, // not whole, aligned pages, too few, or too many
   packet_too_long,   // for this ring, however empty
   // A device on a channel has a domain of its own (netvsc_error.hpp, storvsc_error.hpp).

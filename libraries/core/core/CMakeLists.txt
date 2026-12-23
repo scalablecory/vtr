@@ -7,10 +7,11 @@ vtr_test(NAME core_test SOURCES tests/core_test.cpp DEPS core)
 vtr_test(NAME core_failure_test SOURCES tests/core_failure_test.cpp DEPS core)
 vtr_benchmark(NAME core_bench SOURCES benchmarks/core_bench.cpp DEPS core)
 vtr_example(NAME core_example SOURCES examples/core_example.cpp DEPS core RUN FOOTPRINT core)
-if(VTR_BUILD_TESTS)
+if(VTR_BUILD_TESTS AND NOT WIN32)
   # Strict pay-for-use (decision 0105): each vtr::raise instantiation is no larger than a
   # copy of its throw (tests/core_raise_probe.cpp), compiled with the preset's own flags,
-  # so a program that does not trace throws pays nothing in raise.
+  # so a program that does not trace throws pays nothing in raise. Not on Windows, whose
+  # object files give no symbol's size.
   add_library(core_raise_probe OBJECT tests/core_raise_probe.cpp)
   target_link_libraries(core_raise_probe PRIVATE vtr_core vtr_warnings vtr_profile)
   add_test(NAME core_raise_footprint COMMAND ${Python3_EXECUTABLE}

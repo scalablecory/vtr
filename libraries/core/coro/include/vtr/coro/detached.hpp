@@ -33,6 +33,24 @@ struct detached_hook {
 
 namespace detail {
 
+// The type of a kept exception, or null when it cannot be named: libstdc++ answers it;
+// with another library it is thrown again to a handler, which names only what derives
+// from std::exception (every vtr kind). For escaped_detached only, which is never inlined:
+// a handler inlined into a coroutine fails on Windows (decision 0210 item 9).
+inline const std::type_info* exception_type(const std::exception_ptr& failure) noexcept {
+#if defined(__GLIBCXX__)
+  return failure.__cxa_exception_type();
+#else
+  try {
+    std::rethrow_exception(failure);
+  } catch (const std::exception& thrown) {
+    return &typeid(thrown);
+  } catch (...) {
+    return nullptr;
+  }
+#endif
+}
+
 // Panics for an exception that left a detached task with no hook to take it.
 [[noreturn, gnu::cold, gnu::noinline]] inline void
 escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
@@ -44,7 +62,7 @@ escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
   };
   append("exception escaped the detached task ");
   append(name != nullptr ? name : "(unnamed)");
-  if (const std::type_info* type = failure.__cxa_exception_type()) {
+  if (const std::type_info* type = exception_type(failure)) {
     append(" (");
     append(type->name());
     append(")");
@@ -113,7 +131,8 @@ inline detached_starter run_detached(detached_hook* hook, const char* name) {
   if (std::exception_ptr failure = std::exchange(task_frame.promise().failure, nullptr)) {
     if (hook == nullptr || hook->on_failure == nullptr)
       escaped_detached(name, failure);
-    hook->on_failure(hook, std::move(failure));
+    // Microsoft's exception_ptr has no move constructor, only a copy.
+    hook->on_failure(hook, std::move(failure)); // NOLINT(performance-move-const-arg)
   }
   if (hook && hook->on_done)
     hook->on_done(hook);

@@ -601,13 +601,17 @@ def stage_tidy(dl, dry):
     from ci.tidy_contracts import ast_sources  # noqa: E402
     srcs = [f for f in sources() if f.endswith('.cpp') and re.match(r'(libraries|hal)/', f)]
     groups = {}
+    profiles = check.TIDY_CROSS | check.TIDY_MACHINE
     for f in srcs:
-        preset = next((p for pre, p in check.TIDY_CROSS.items() if f.startswith(pre)),
+        preset = next((p for pre, p in profiles.items() if f.startswith(pre)),
                       'linux-clang')
         groups.setdefault(preset, []).append(f)
     ledger = Ledger('tidy')
-    units, missing, contracts = [], [], 0
+    units, missing, contracts, absent = [], [], 0, ''
     for preset, files in groups.items():
+        if check.absent_here(preset):
+            absent += '; %d %s sources unchecked (no headers here)' % (len(files), preset)
+            continue
         bdir = os.path.join(ROOT, 'build', preset)
         if not os.path.exists(os.path.join(bdir, 'compile_commands.json')):
             missing.append(preset)
@@ -636,13 +640,14 @@ def stage_tidy(dl, dry):
     if missing:
         return Result('FAIL', 'tidy profiles not configured: ' + ', '.join(missing))
     if not units:
-        return Result('clean', 'unchanged; %d compiler contract tests current' % contracts)
+        return Result('clean', 'unchanged; %d compiler contract tests current' % contracts + absent)
     log = fresh_log('tidy')
     def work(arg, dl):
         bdir, rel, args = arg
         return run_capture(['clang-tidy-20', '-p', bdir, '--quiet', rel] + args, dl)
     result = as_result((pool_run(units, work, dl, ledger, log), log))
     result.note += '; %d compiler contract tests current' % contracts
+    result.note += absent
     return result
 
 

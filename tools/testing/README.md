@@ -9,17 +9,24 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
 - `include/vtr/testing/testing.hpp`: the macros, the test registry (`register_test`,
   `run_all`), failure reporting and `exit_status`. No hosted dependency, so a
   freestanding image can run the same tests with its own output.
-- `include/vtr/testing/panics.hpp`: `panics(f)`, whether a call aborts, and
-  `holds_in_child(f)`, whether a call that may crash (a use-after-free repro) returns
-  true, each run in a forked child without a core dump (hosted only).
+- `include/vtr/testing/panics.hpp`: `panics(f)`, whether a call aborts, `panics_with(f)`,
+  the same with what it wrote to stderr, and `holds_in_child(f)`, whether a call that may
+  crash (a use-after-free repro) returns true, each run in a child process without a core
+  dump (hosted only).
+- `src/child_posix.cpp`, `src/child_windows.cpp`, `src/child_windows.hpp`: that child, by
+  `fork` and on Windows by starting the program again (decision 0210 item 6). There a case
+  that takes other steps the second time fails the program
+  (`tests/child_steps_windows.cpp`).
+- `tests/catch_on_stack_windows.py`: the Windows preset's compiler plugin and the guard in
+  `vtr/core/panic.hpp` (decision 0210 item 9). Its mutations: `tests/mutations.json`.
 - `include/vtr/testing/model.hpp`: a model checker for cross-core algorithms, which runs a
   small scenario once for each order its threads' atomic operations can take; its header
   says what it covers (hosted only; tested by `sync_model_test` in `libraries/core/sync`).
 - `include/vtr/testing/model_scheduler.hpp`: its search over schedules, on fibers.
 - `src/testing.cpp`: the registry, output, failure counting, filtering and sharding of
   `run_all`, and the exit status (all skipped maps to ctest's skip code).
-- `src/main.cpp`: the hosted `main`: line-buffered stdout, then a case-name filter,
-  `--list` and `--shard=K/N`.
+- `src/main.cpp`: the hosted `main`: line-buffered stdout (unbuffered on Windows), then a
+  case-name filter, `--list` and `--shard=K/N`.
 - `src/fuzz_replay.cpp`: a `main` that replays every file in the given directories
   through `LLVMFuzzerTestOneInput`, so fuzz corpora run as ordinary tests in non-fuzz
   builds, then a fixed set of edge inputs; its last line counts the corpus files and the

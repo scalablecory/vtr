@@ -66,7 +66,7 @@ SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests
 TIDY_DIRS = ('libraries/', 'hal/')
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tidy_profiles import TIDY_CROSS  # noqa: E402
+from tidy_profiles import TIDY_CROSS, TIDY_MACHINE, absent_here  # noqa: E402
 
 ERROR_RX = re.compile(r'(\berror:|undefined reference|undefined symbol|^CMake Error)')
 NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from|'
@@ -917,10 +917,15 @@ def cmd_lint(args):
     # Sources that compile only for another architecture are checked against that
     # architecture's compile database (they hold its inline assembly).
     groups = {}
+    profiles = TIDY_CROSS | TIDY_MACHINE
     for u in all_units:
-        preset = next((p for pre, p in TIDY_CROSS.items() if u.startswith(pre)), 'linux-clang')
+        preset = next((p for pre, p in profiles.items() if u.startswith(pre)), 'linux-clang')
         groups.setdefault(preset, []).append(u)
     for preset, units in sorted(groups.items()):
+        if absent_here(preset):
+            print('[skip] tidy %s (%d translation units): its headers are not on this machine' %
+                  (preset, len(units)))
+            continue
         if not ensure_configured(preset):
             return 1
         # clang-tidy needs only the compile database, current with the CMake files: no
@@ -1041,12 +1046,11 @@ def component_tests(preset, name, build_first=True):
 
 
 def hosted_components():
-    text = open(os.path.join(ROOT, 'CMakeLists.txt')).read()
-    out = []
-    for var in ('VTR_HOSTED_COMPONENTS', 'VTR_NATIVE_COMPONENTS'):
-        m = re.search(r'set\(%s\s+([^)]*)\)' % var, text)
-        out += m.group(1).split() if m else []
-    return out
+    """The components no freestanding image links: the registry's hosted and native lists,
+    and the Windows backends (its windows list also names portable ones)."""
+    portable = registry.components('portable')
+    return [c for kind in ('hosted', 'native', 'windows') for c in registry.components(kind)
+            if c not in portable]
 
 
 GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'probe')
@@ -1141,6 +1145,23 @@ def standalone_skip(cdir, force, root=ROOT):
     if changed is None or standalone_changed(cdir, changed, root):
         return None
     return ("no CMake file it reads changed since main's merge base (--standalone runs it)")
+
+
+def standalone_steps(name, cdir, build_dir):
+    """The standalone build's steps, (label, command) in order. A Windows component builds
+    with the Windows toolchain, and only its own library: the tests of the libraries it
+    depends on, which a whole build includes, are written for Linux, and its own run in the
+    windows-clang preset."""
+    configure = ['cmake', '-S', cdir, '-B', build_dir, '-G', 'Ninja', '-DVTR_WERROR=ON']
+    if cdir.startswith('hal/windows/'):
+        toolchain = os.path.join(ROOT, 'cmake', 'toolchains', 'windows-x86_64.cmake')
+        return [('configure', configure + ['-DCMAKE_TOOLCHAIN_FILE=' + toolchain]),
+                ('build', ['cmake', '--build', build_dir, '--target',
+                           'vtr_' + name.replace('-', '_')])]
+    return [('configure', configure + ['-DCMAKE_CXX_COMPILER=/usr/bin/g++-14']),
+            ('build', ['cmake', '--build', build_dir]),
+            ('tests', ['ctest', '--test-dir', build_dir, '--output-on-failure', '-j8', '-LE',
+                       '^(netns|qemu)$'])]
 
 
 def gate_script(label, cmd, timeout=3600):
@@ -1284,13 +1305,8 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
     else:
         b = os.path.join('build', 'standalone', name)
         drop_foreign_cache(os.path.join(ROOT, b), os.path.join(ROOT, cdir))
-        if not (gate_script('standalone configure ' + name, [
-                'cmake', '-S', cdir, '-B', b, '-G', 'Ninja',
-                '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14', '-DVTR_WERROR=ON']) and gate_script(
-                    'standalone build ' + name, ['cmake', '--build', b]) and gate_script(
-                        'standalone tests ' + name,
-                        ['ctest', '--test-dir', b, '--output-on-failure', '-j8', '-LE',
-                         '^(netns|qemu)$'])):
+        if not all(gate_script('standalone %s %s' % (step, name), cmd)
+                   for step, cmd in standalone_steps(name, cdir, b)):
             ok = False
             failed.append('standalone')
     return ok

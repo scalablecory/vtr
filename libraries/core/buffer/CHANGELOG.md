@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Passes its tests on Windows (decision 0210); the library is unchanged.
 - Breaking: `device_address` and the `dma_mapper` concept are gone; a device's view of
   a lease is `machine::dma_domain` (decision 0039).
 - `share()`'s comment states the bound it asserts (headroom of `sizeof(shared_control)`)

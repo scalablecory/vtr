@@ -33,8 +33,8 @@ API:
   `try_receive`, `request_space`, and to wait, `readable` and `writable`;
   `vmbus_interrupts`, one per core that owns channels.
 - `vtr/hyperv/netvsc.hpp`: `netvsc`, a network adapter as an `io::packet_device`: `start`,
-  `stop`, `receive`, `try_transmit`, `poll`, `link_up`, `stats`; `netvsc_storage`, its
-  slots.
+  `stop`, `receive`, `try_transmit`, `poll`, `link_up`, `stats`; `netvsc_slots`, how many
+  frames it keeps track of, and `netvsc_slots::most`, as many as its memory can need.
 - `vtr/hyperv/storvsc.hpp`: `storvsc`, a SCSI controller: `start`, `stop`, `find_disks`,
   `poll`, `stats`; `storvsc_disk`, a disk behind it as an `io::block_device`: `open`,
   `read_blocks`, `write_blocks`, `flush`, `changed`, `last_failure`.
@@ -60,7 +60,7 @@ VMBus on top of that, with `bus` and `interrupts` polled by the core's loop besi
 
 ```cpp
 synic.enable_source(vtr::hyperv::vmbus_source, vector);
-vtr::hyperv::vmbus bus(executor, hypercalls, synic, offer_slots, gpadl_slots);
+vtr::hyperv::vmbus bus(executor, hypercalls, synic, {}, {}, page_source); // or slots of yours
 vtr::hyperv::vmbus_interrupts interrupts(synic);
 // in a coroutine:
 co_await bus.connect({.vp = vp});
@@ -73,11 +73,13 @@ A network adapter opens its channel itself; the loop polls it after `bus` and
 `interrupts`:
 
 ```cpp
-vtr::hyperv::netvsc_storage<> slots;
-vtr::hyperv::netvsc nic(executor, bus, interrupts, slots);
+const auto slots = vtr::hyperv::netvsc_slots::most(half, receive_buffer.capacity());
+// `work` has slots.work_bytes(), `records` slots.record_bytes()
+vtr::hyperv::netvsc nic(executor, bus, interrupts);
 co_await nic.start(*bus.find_offer(vtr::hyperv::network_class),
-                   {std::move(rings), std::move(receive_buffer), std::move(work)},
-                   {.vp = vp, .out_ring_bytes = half});
+                   {std::move(rings), std::move(receive_buffer), std::move(work),
+                    std::move(records)},
+                   {.vp = vp, .out_ring_bytes = half, .slots = slots});
 ```
 
 A SCSI controller is started the same way, and then each of its disks is opened
@@ -117,6 +119,7 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `src/vmbus_poll.cpp`, its exchange with the host.
 - `include/vtr/hyperv/detail/condition_wait.hpp`: waits for a condition that a poll makes
   true.
+- `include/vtr/hyperv/detail/slot_table.hpp`: the bus's slots, and the pages of more.
 - `include/vtr/hyperv/netvsc_message.hpp`, `src/netvsc_message.cpp`: the adapter's
   messages, NVSP and RNDIS: writers, and parsers of the host's.
 - `include/vtr/hyperv/netvsc_error.hpp`: the adapter's error codes, in a domain of their
@@ -163,14 +166,16 @@ other cores start (making a page executable changes a present mapping) and used 
 
 **Memory shared over VMBus** (a channel's rings, or what `share` takes) is a lease the bus
 owns from the call until the host has let go of it: it answered the teardown, refused the
-memory, answered the unload, or rescinded the channel `rescind_linger` (1 s) ago. `close`
-and `unshare` return the lease then. A timeout, a cancellation or a destroyed coroutine
-does not shorten that: the bus keeps the lease, finishes the exchange from `poll()`, and
-releases it itself. What the host never lets go of is never used again, and
-`withheld_pages()` counts it; a successful `disconnect` frees it. A `vmbus` destroyed with
-memory still at the host drops those leases unreleased.
+memory, or answered the unload. After a rescind the teardown is posted all the same, and
+its answer counts once `rescind_linger` (1 s) has passed. `close` and `unshare` return the
+lease then. A timeout, a cancellation or a destroyed coroutine does not shorten that: the
+bus keeps the lease, finishes the exchange from `poll()`, and releases it itself. What the
+host never lets go of is never used again, and `withheld_pages()` counts it; a successful
+`disconnect` frees it. A `vmbus` destroyed with memory still at the host drops those
+leases unreleased, so what they came from must live as long as the program.
 
-`vmbus` keeps offers and shared memory in slots the caller provides, and lives on one
+`vmbus` keeps offers and shared memory in slots: those the caller provides, then pages of
+more from the source it was given, which go back when the bus is destroyed. It lives on one
 core. A channel belongs to the core of the virtual processor it was opened for: that core
 attaches it to its `vmbus_interrupts` once it is open and detaches it before it is closed.
 No channel is open, and nothing waits, when a `vmbus` is destroyed. Cancelling an
@@ -180,26 +185,28 @@ packet's bytes are copied during `try_send`; a received packet is in the caller'
 **`netvsc`** owns a frame from `try_transmit` until the host completes it, and the three
 pieces of memory `start` takes until `stop` returns them. `stop` waits for frames on their
 way out for `drain_timeout`; closing the channel gets back the rest, after a rescind once
-`rescind_linger` has passed. If the host does not close the channel, `stop` throws, and
-those leases are dropped unreleased, as they are when a running `netvsc` is destroyed.
-After a `start` that was canceled or threw, `stop` returns the memory too, but for a
-receive buffer whose sharing did not succeed: the bus releases that one itself. If the
-channel was not opened, all three pieces are released, and `stop` has nothing to do. A
-received frame is copied, once, to the caller's lease: its header is copied out and
-checked first, so what the host writes to the shared buffer later changes a frame's bytes
-at most, never where they are read from. A pending `receive` can be canceled or destroyed
-at any moment. It lives on one core, the channel's, and the loop polls it after the bus
-and the interrupts.
+`rescind_linger` has passed. If the host does not close the channel, those leases are
+dropped unreleased, as they are when a running `netvsc` is destroyed, and `stop` throws;
+but if the host has withdrawn the channel, `stop` returns what did come back, empty leases
+for the rest, and the device can be started on another offer. After a `start` that was
+canceled or threw, `stop` returns the memory too, but for a receive buffer whose sharing
+did not succeed: the bus releases that one itself. If the channel was not opened, all
+three pieces are released, and `stop` has nothing to do. A received frame is copied, once,
+to the caller's lease: its header is copied out and checked first, so what the host writes
+to the shared buffer later changes a frame's bytes at most, never where they are read
+from. A pending `receive` can be canceled or destroyed at any moment. It lives on one
+core, the channel's, and the loop polls it after the bus and the interrupts.
 
 **`storvsc`** owns a request's lease from the call until the host completes the request or
 has closed the channel. After a timeout, a rescind or a corrupt ring, the caller is told
 of the failure at once and the lease stays: it is released, not returned, when the
 completion comes or in `stop`. `stop` waits for requests in flight for `drain_timeout`,
-then closes the channel, and returns the rings. If the host does not close it, `stop`
-throws and the leases are dropped unreleased, as they are when a running `storvsc` is
-destroyed. A request can be canceled only before it is sent. Its awaiter can be destroyed
-at any moment, and the host may carry it out all the same. The controller outlives its
-disks and lives on one core, the channel's.
+then closes the channel, and returns the rings. If the host does not close it, the leases
+are dropped unreleased, as they are when a running `storvsc` is destroyed, and `stop`
+throws unless the host has withdrawn the channel, as a `netvsc`'s does. A request can be
+canceled only before it is sent. Its awaiter can be destroyed at any moment, and the host
+may carry it out all the same. The controller outlives its disks and lives on one core,
+the channel's.
 
 **`read_host_time`** owns the memory it is given, and the bus releases it once the host
 has let go, as after any channel. Its frame holds the channel and a 512-byte buffer, for
@@ -250,7 +257,7 @@ the packets. Canceling it or destroying its coroutine closes the channel.
   sense, which is passed over.
 - Malformed frames and messages, frames beyond the slots and answers to nothing are
   dropped and counted in `netvsc_stats`; the device goes on.
-- Host messages about nothing the bus knows, offers beyond the slots, completions nobody
+- Host messages about nothing the bus knows, offers there is no memory for, completions nobody
   asked for and packets longer than the caller's memory are dropped and counted
   (`unexpected`, `offers_dropped`, `stray_completions`, `oversized`): the host sends them
   at will.
@@ -268,9 +275,11 @@ operations of `vmbus` are coroutines, `open`, `close`, `share` and `unshare` wit
 one inside; sending, receiving, `readable` and `writable` have no frame.
 
 NetVSC: an MTU of 1500 to 9000, lowered to what the host carries; a receive buffer of at
-most 15 MiB, of which the host uses about 2 KiB for a frame of 1500 bytes; and, unless
-`netvsc_storage` says otherwise, 60 frames being sent, 128 received and not yet taken,
-from at most 64 packets. 64 packets to a poll and 64 messages to a range. Each answer has
+most 15 MiB, of which the host uses about 2 KiB for a frame of 1500 bytes; and as many
+frames being sent, and received and not yet taken, as the caller's `netvsc_slots` say.
+With `most` the ring and the receive buffer are the limit: rings of 64 pages and a buffer
+of 256 come to 2481 and 673 frames, for 80 pages of headers and records. 64 packets to a
+poll and 64 messages to a range. Each answer has
 10 s (`reply_timeout`), and each step of `stop` 1 s (`drain_timeout`). A host that has
 said nothing for 5 s (`keepalive_idle`) is sent a keepalive, and given up after as long
 again; each may take a quarter more. One timer counts that, and wakes an idle core every
@@ -301,12 +310,13 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   `idle_source` empties its slot before each wait: an expiry that finds it full raises no
   interrupt. KVM hides that, waking the halted core without one.
 - **A host that never answers keeps the memory it was given.** No timeout makes that
-  memory safe to use, so the guest is without it until the channel is rescinded or the bus
-  unloaded (Ownership, above). Size the slots and pools for a `close` that fails.
-- **A rescinded channel's memory comes back after a margin, not on proof.** Hyper-V has
-  stopped using it at the rescind and answers nothing more. OpenVMM closes the device just
-  after, and no message says when: a device still writing 1 s later would write to memory
-  the guest uses again (decision 0201, item 4).
+  memory safe to use, so the guest is without it until the bus is unloaded (Ownership,
+  above), also when it is about a channel the host has withdrawn: each such withdrawal
+  costs what was shared. Size the slots and pools for a `close` that fails.
+- **After a rescind the host's word is not proof on every host.** OpenVMM answers a
+  teardown without asking the device, which it closes after the rescind, and no message
+  says when. The bus takes no answer for 1 s: a device still writing then would write to
+  memory the guest uses again (decision 0201, item 4).
 - **A completion's transaction id is the host's word.** The channel checks only that some
   request is outstanding. Look the id up in an `io::op_table`; never index with it.
 - **A `page` in a coroutine's frame is not on a page.** Frames are aligned to 64 at most,
@@ -327,8 +337,9 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
 - **One request that times out fails every disk of its controller,** until `stop()`. The
   host may still carry the late one out, and then on top of whatever came after it.
 - **A lease may stay with the controller after its request has failed.** After a timeout,
-  a rescind or a corrupt ring the host may still use the memory; `stop()` frees it. A pool
-  that is to go on needs that many leases more.
+  a rescind or a corrupt ring the host may still use the memory; `stop()` frees it, unless
+  the host never says that it is done. A pool that is to go on needs that many leases
+  more.
 - **A `storvsc` destroyed without `stop()` loses memory,** as a `netvsc` does.
 
 ## Not supported
@@ -364,9 +375,9 @@ What each test covers is in `tests/README.md`; in short:
 
 - On the scripted hypervisor: `hyperv_test` (22 cases), `hyperv_synic_test` (14 cases).
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
-  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (53 cases),
-  `hyperv_vmbus_channel_test` (22 cases).
-- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (21 cases,
+  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (60 cases),
+  `hyperv_vmbus_growth_test` (5 cases), `hyperv_vmbus_channel_test` (22 cases).
+- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (24 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases),
   `hyperv_netvsc_keepalive_test` (23 cases).
 - StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30

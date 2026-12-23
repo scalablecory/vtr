@@ -1,0 +1,76 @@
+--- a/libraries/core/pools/tests/pools_test.cpp
++++ b/libraries/core/pools/tests/pools_test.cpp
+@@ -1,25 +1,13 @@
+-#include <sys/wait.h>
+ #include <type_traits>
+-#include <unistd.h>
+ #include <vtr/pools/buffer_pool.hpp>
++#include <vtr/testing/panics.hpp>
+ #include <vtr/testing/testing.hpp>
+
+ namespace {
+-// Runs `f` in a child process; true if it ended other than by a clean exit (a panic).
+-// `f` calls survived() right after the step that should panic, so a later failure (in a
+-// destructor, say) cannot stand in for the one under test.
++using vtr::testing::panics;
++// Ends a panics() child right after the step that should have panicked, so a later failure
++// (in a destructor, say) cannot stand in for the one under test.
+ [[noreturn]] void survived() { vtr::testing::exit_child(0); }
+-template <class F>
+-bool dies(F f) {
+-  const ::pid_t pid = ::fork();
+-  if (pid == 0) {
+-    f();
+-    vtr::testing::exit_child(0);
+-  }
+-  int status = 0;
+-  ::waitpid(pid, &status, 0);
+-  return !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+-}
+ } // namespace
+
+ // buffer_pool
+@@ -58,7 +46,7 @@
+ }
+
+ TEST_CASE("pools: memory smaller than memory_required panics") {
+-  CHECK(dies([] {
++  CHECK(panics([] {
+     alignas(64) std::byte memory[vtr::buffer_pool::memory_required(64, 2) - 1];
+     vtr::buffer_pool pool{std::span<std::byte>(memory), 64, 2};
+     survived();
+@@ -152,7 +140,7 @@
+ }
+
+ TEST_CASE("pools: releasing a buffer twice panics") {
+-  CHECK(dies([] {
++  CHECK(panics([] {
+     vtr::fixed_buffer_pool<64, 2> pool;
+     auto r = pool.try_acquire().detach();
+     r.release(r.ctx, r.storage);
+@@ -162,14 +150,14 @@
+ }
+
+ TEST_CASE("pools: releasing a foreign or misaligned pointer panics") {
+-  CHECK(dies([] {
++  CHECK(panics([] {
+     vtr::fixed_buffer_pool<64, 2> pool;
+     auto r = pool.try_acquire().detach();
+     std::byte local[64];
+     r.release(r.ctx, local);
+     survived();
+   }));
+-  CHECK(dies([] {
++  CHECK(panics([] {
+     vtr::fixed_buffer_pool<64, 2> pool;
+     auto r = pool.try_acquire().detach();
+     r.release(r.ctx, r.storage + 8);
+@@ -178,7 +166,7 @@
+ }
+
+ TEST_CASE("pools: destroying a buffer pool with leases out panics") {
+-  CHECK(dies([] {
++  CHECK(panics([] {
+     auto* pool = new vtr::fixed_buffer_pool<64, 2>;
+     auto r = pool->try_acquire().detach();
+     (void)r;

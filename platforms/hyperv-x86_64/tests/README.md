@@ -24,6 +24,24 @@ withheld no page. 720 frames found the send slots full; TCP sent 298 segments ag
 Keepalives: none during the requests and chargen, 3 in the 25 s of the discard run, most of
 which were idle, 2 in 20 s of rest. A run before this one had the same outcome.
 
+That image had 60 send slots and 128 for frames received. The same load again, 2026-12-23,
+the load average of the WSL about 2 to 4 before the change and falling from 10 after it:
+
+| The slots | Frames received, sent | Most in use | Refused for want of room | TCP sent again |
+|---|---|---|---|---|
+| 60 and 128 | 967,648 and 2,738,393 | 60 and about 92 | 282 | 116 |
+| as many as the ring and the buffer can need, 2481 and 673 | 947,742 and 2,677,674 | not read | 0 | 126 |
+
+No frame received was dropped in either. So the send slots had been too few, and that was
+not why TCP sent segments again.
+
+Random bytes to the image's echo service (`hv_traffic.py echo`, the same day): 268,435,456
+sent and as many back in 4.0 s, each as it was sent; 217,314 frames received, none dropped,
+290,446 sent, none refused. TCP sent 1,545 segments again, and why is not known. A peer that
+sent without waiting saw the exchange stand still after 5 MB. The twin over NetVSC and the
+image on QEMU take such a peer, so it is taken to be the two pipes between WSL and the
+Windows program, both full; with at most 128 KiB on its way it did not happen.
+
 With a transfer each way going on:
 
 | What the host did | What happened |
@@ -82,7 +100,8 @@ to the VM's address by a Windows program, and Windows' `curl.exe` where the tabl
 | mDNS | Windows found `http://vtr.local/` and `https://vtr.local/` by itself; DNS-SD's two services answered |
 | IPv6 | the link-local address, by `curl.exe` over HTTP and HTTPS, and over HTTP/3 |
 | the event log on the console, and live at `/log` | every kind of line that a run has |
-| the display's size and grid | 1024x768, 128 columns, 48 rows. The picture itself has not been seen |
+| the display's size and grid | 1024x768, 128 columns, 48 rows |
+| the log on the display | in Hyper-V's own pictures of the screen, 3 s after the start and up to 27 s: the blue status line, and the log in its colours, from "time from the host" to the clock's move to NTP's. After 67 requests, at 60 s and 140 s: the requests over HTTP/1.1, HTTP/2 and HTTP/3, the older lines scrolled away, the status line counting on |
 
 With a request over HTTP/1.1, HTTP/2 and HTTP/3 in turn, about four of each in 3 s, and
 in the first run one connection to `/log`:
@@ -93,6 +112,12 @@ in the first run one connection to `/log`:
 | the switch disconnected for 8 s, the VM suspended for 8 s | the same, 10.3 s at most |
 | another adapter 3 s after the first was removed | a reset after the minute; the next boot served on its new address, 73 to 80 s after the last answer in three runs |
 | the console connected and not read for 65 s, then disconnected for 15 s | 480 of 480 answered, none later than 1.4 s after the one before; "244 console lines cut short" |
+
+With the bus taking its memory back on the host's answer (decision 0201, item 4), the first
+row again and a switch disconnected for 6 s, in one boot of 100 s (2026-12-23): 83 of 84
+requests answered over each of the three, 7.5 s at most without an answer, and the
+connection to `/log` still open at the end. `hv_hello.py events` fails a run past 5 failed
+requests or 15 s.
 
 Not seen there, and why:
 

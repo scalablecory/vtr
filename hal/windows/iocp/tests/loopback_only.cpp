@@ -1,0 +1,80 @@
+// Linked into every Windows program that is run by a test or a person measuring: it ends a
+// program that would let another machine reach it, before Windows is asked. A UDP socket
+// bound, or a TCP socket listening, on any address but loopback opens a port to the network
+// and makes Windows' firewall ask the person at the screen. An outgoing TCP socket may be
+// bound to any address: it accepts nothing.
+//
+// Winsock's functions are called through import pointers, which the linker takes from here
+// instead of ws2_32's import library; so this sees every call in the program, the library's
+// own too. It does not see a call made inside another DLL.
+#include <utility>
+#include <vtr/core/panic.hpp>
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+#include <Windows.h>
+
+namespace {
+bool is_loopback(const ::sockaddr* at, int size) {
+  if (at->sa_family == AF_INET && size >= static_cast<int>(sizeof(::sockaddr_in)))
+    return (::ntohl(reinterpret_cast<const ::sockaddr_in*>(at)->sin_addr.s_addr) >> 24) == 127;
+  if (at->sa_family != AF_INET6 || size < static_cast<int>(sizeof(::sockaddr_in6)))
+    return false;
+  const ::in6_addr& address = reinterpret_cast<const ::sockaddr_in6*>(at)->sin6_addr;
+  return IN6_IS_ADDR_LOOPBACK(&address) ||
+         (IN6_IS_ADDR_V4MAPPED(&address) && address.u.Byte[12] == 127);
+}
+
+template <class F>
+F winsock(const char* name) {
+  return reinterpret_cast<F>(
+      reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"ws2_32.dll"), name)));
+}
+
+// The binds still to refuse, and with what error (refuse_binds).
+int binds_to_refuse = 0;
+int refusal = 0;
+
+int WSAAPI checked_bind(SOCKET socket, const ::sockaddr* at, int size) {
+  if (binds_to_refuse > 0) {
+    --binds_to_refuse;
+    ::WSASetLastError(refusal);
+    return SOCKET_ERROR;
+  }
+  int type = 0;
+  int length = sizeof type;
+  const bool stream =
+      ::getsockopt(socket, SOL_SOCKET, SO_TYPE, reinterpret_cast<char*>(&type), &length) == 0 &&
+      type == SOCK_STREAM;
+  if (!stream && !is_loopback(at, size))
+    vtr::panic("a test bound a datagram socket to an address other than loopback");
+  static const auto real = winsock<decltype(&::bind)>("bind");
+  return real(socket, at, size);
+}
+
+int WSAAPI checked_listen(SOCKET socket, int backlog) {
+  ::sockaddr_storage at{};
+  int size = sizeof at;
+  if (::getsockname(socket, reinterpret_cast<::sockaddr*>(&at), &size) == 0 &&
+      !is_loopback(reinterpret_cast<const ::sockaddr*>(&at), size))
+    vtr::panic("a test listened on an address other than loopback");
+  static const auto real = winsock<decltype(&::listen)>("listen");
+  return real(socket, backlog);
+}
+} // namespace
+
+namespace vtr::iocp::testing {
+int refuse_binds(int count, int error) noexcept { // declared in fixtures.hpp
+  refusal = error;
+  return std::exchange(binds_to_refuse, count);
+}
+} // namespace vtr::iocp::testing
+
+extern "C" {
+// The names the compiler gives the two import pointers.
+extern decltype(&::bind) const vtr_import_bind __asm__("__imp_bind");
+extern decltype(&::listen) const vtr_import_listen __asm__("__imp_listen");
+decltype(&::bind) const vtr_import_bind = &checked_bind;
+decltype(&::listen) const vtr_import_listen = &checked_listen;
+}

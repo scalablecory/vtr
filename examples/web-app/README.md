@@ -58,7 +58,7 @@ in the file of its "Defined in" column) unless the row says otherwise.
 
 | Macro | Set by | Selects |
 |---|---|---|
-| `TEST_SERVICES` | the `_test` images, the Pi twins and `m1_sim_hyperv` | discard, chargen and `/stats` (`<vtr/web_host/bulk.hpp>`; on UEFI, `web::test_services`) |
+| `TEST_SERVICES` | the `_test` images, the Pi twins and `m1_sim_hyperv` | discard, chargen and `/stats` (`<vtr/web_host/bulk.hpp>`; on UEFI, `web::test_services`); for Hyper-V also TCP echo (`hyperv_echo.hpp`) |
 | `TLS` | the `_tls` builds, `m1_sim_https` | HTTPS on 443 beside HTTP (`https.hpp`). It also changes constants in shared headers: 48 connections, not 32 (`native.hpp`), and 4 accept loops, not 3 (`app.hpp`), so every file of one build must agree on it |
 | `TLS_TEST` | the `_tls_test` builds, `m1_sim_https` | the public test credentials are allowed (`credentials_check.hpp`), and `/stats` |
 | `TLS_CREDENTIALS="file"` | `web_app_uefi_tls(_test)`; for the shipped image, the CMake cache variable of the same name | the header that holds the certificate chain and key |
@@ -128,12 +128,13 @@ in the file of its "Defined in" column) unless the row says otherwise.
   twin `m1_sim_rpi_3b_lan`).
 - `hyperv.cpp` (`web_app_hyperv`, `kvm-x86_64` preset; decision 0207): the image for a
   Generation 2 virtual machine on Hyper-V, built by `platforms/hyperv-x86_64`, on the
-  hypervisor's clock, timer and interrupts. It takes its network device at boot: NetVSC, or
-  virtio-net where no adapter is offered. The machine above the device is
-  `hyperv_app.hpp`, the boot disk's first blocks read `hyperv_disk.hpp`; the adapter kept
-  running and the reset of an image that cannot go on are the web host's
-  (`<vtr/web_host/hyperv_adapter.hpp>`, `<vtr/web_host/hyperv_boot.hpp>`), which hello-web's
-  Hyper-V image uses too. The twin `m1_sim_hyperv` compiles all of them.
+  hypervisor's clock, timer and interrupts. It takes its network device at boot: NetVSC,
+  or virtio-net where no adapter is offered. The machine above the device is
+  `hyperv_app.hpp`, the boot disk's first blocks read `hyperv_disk.hpp`, the test image's
+  echo service `hyperv_echo.hpp`; the adapter kept running and the reset of an image that
+  cannot go on are the web host's (`<vtr/web_host/hyperv_adapter.hpp>`,
+  `<vtr/web_host/hyperv_boot.hpp>`), which hello-web's Hyper-V image uses too. The twin
+  `m1_sim_hyperv` compiles all of them.
 - `sim/` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack, DHCP
   client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets the
