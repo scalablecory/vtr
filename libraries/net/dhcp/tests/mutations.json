@@ -70,5 +70,37 @@
   "test": "dhcp_test",
   "filter": "another hardware address is another client",
   "why": "the client starts over now, not when the lease would have been renewed"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "if (l.t1 < least_t1 || ",
+  "to": "if ((l.t1 < least_t1 && false) || ",
+  "test": "dhcp_test",
+  "filter": "a T1 under the least renewal wait is not taken",
+  "why": "a server's T1 of 0 would renew once a round trip, without end"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "std::min<time::duration>(least_renewal_wait, time::duration{l.lease_time.ns / 2});",
+  "to": "std::max<time::duration>(least_renewal_wait, time::duration{l.lease_time.ns / 2});",
+  "test": "dhcp_test",
+  "filter": "or of half a short lease, is taken as sent",
+  "why": "the floor is the least wait, or half of a lease too short for it"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  if (secs == 0) //",
+  "to": "  if (secs == 0 && false) //",
+  "test": "dhcp_test",
+  "filter": "an ACK with a lease of zero is no lease",
+  "why": "a lease of zero is refused, and the request's back-off goes on"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  if (timers_->now() >= lease_.obtained + lease_.lease_time) { //",
+  "to": "  if (timers_->now() >= lease_.obtained + lease_.lease_time && false) { //",
+  "test": "dhcp_test",
+  "filter": "a lease that runs out while its address is probed is not used",
+  "why": "an address whose lease has ended is not configured, not even for a moment"
  }
 ]

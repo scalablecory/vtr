@@ -455,6 +455,8 @@ bool client<Socket, Timers, Host, Store, Frames>::take_lease(const message& m) n
   l.dns = m.dns.value_or(io::ipv4_address{});
   l.server = m.server_id.value_or(m.siaddr);
   const std::uint32_t secs = m.lease_seconds.value_or(3600);
+  if (secs == 0) // no lease: the address would have to be given up as it is taken
+    return false;
   l.lease_time = time::seconds(secs == 0xffffffffu ? 0x7fffffff : secs);
   // Defaults 0.5 and 0.875 of the lease, each with a random fuzz of up to 1/32 of the
   // lease so that clients leased together do not renew together (RFC 2131 4.4.5).
@@ -465,8 +467,12 @@ bool client<Socket, Timers, Host, Store, Frames>::take_lease(const message& m) n
       time::duration{l.lease_time.ns / 8 * 7} + time::microseconds(rng_.between(-fuzz, fuzz));
   l.t1 = m.t1_seconds ? time::seconds(*m.t1_seconds) : t1;
   l.t2 = m.t2_seconds ? time::seconds(*m.t2_seconds) : t2;
-  // T1 < T2 < lease time (MUST); inconsistent server values get the defaults.
-  if (!(l.t1 < l.t2 && l.t2 < l.lease_time)) {
+  // T1 < T2 < lease time (MUST); inconsistent server values get the defaults. So does a T1
+  // sooner than the least time between two requests (RFC 2131 4.4.5), or than half of a
+  // lease too short for that: each ACK starts T1 anew, so one of 0 would renew without end.
+  const time::duration least_t1 =
+      std::min<time::duration>(least_renewal_wait, time::duration{l.lease_time.ns / 2});
+  if (l.t1 < least_t1 || !(l.t1 < l.t2 && l.t2 < l.lease_time)) {
     l.t1 = t1;
     l.t2 = t2;
   }
@@ -582,6 +588,11 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_probe(std::alloc
     co_return;
   }
   conflicts_ = 0; // MAX_CONFLICTS counts conflicts since the last address that held
+  if (timers_->now() >= lease_.obtained + lease_.lease_time) { // it ran out meanwhile
+    ++stats_.expirations;
+    lose_lease();
+    co_return;
+  }
   bind();
   state_ = state::bound;
 }
@@ -670,11 +681,11 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_bound(std::alloc
     request_sent_ = now;
     co_await send(f, rebinding ? io::ipv4_endpoint{io::ipv4_address::broadcast(), server_port}
                                : io::ipv4_endpoint{lease_.server, server_port});
-    // RFC 2131 4.4.5: wait half the remaining time to T2 (or expiry), at least 60 s.
+    // RFC 2131 4.4.5: wait half the remaining time to T2 (or expiry), with a least wait.
     const time::instant limit = rebinding ? expiry : t2;
     time::duration wait{(limit - now).ns / 2};
-    if (wait < time::seconds(60))
-      wait = std::min(time::seconds(60), limit - now);
+    if (wait < least_renewal_wait)
+      wait = std::min<time::duration>(least_renewal_wait, limit - now);
     const time::instant until = now + wait;
     while (!stop.requested()) {
       auto m = co_await receive(xid, until, stop);

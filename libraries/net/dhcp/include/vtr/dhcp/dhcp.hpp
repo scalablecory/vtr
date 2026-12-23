@@ -68,6 +68,9 @@ struct lease_info {
 inline constexpr std::size_t fixed_size = 236;
 inline constexpr std::uint32_t magic_cookie = 0x63825363;
 inline constexpr std::uint16_t server_port = 67, client_port = 68;
+// The least time between two unanswered renewals (RFC 2131 4.4.5), and the least T1 taken
+// from a server for a lease twice as long or longer.
+inline constexpr time::duration least_renewal_wait = time::seconds(60);
 
 struct message {
   std::uint8_t op = 0;
