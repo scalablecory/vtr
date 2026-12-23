@@ -1,3 +1,4 @@
 [
- {"file": "tools/test-runner/qemu_run.py", "from": "accel = 'kvm' if cpu.split(',')[0] == 'host' else 'tcg'", "to": "accel = 'kvm' if cpu == 'host' else 'tcg'", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_command.py", "why": "the host CPU with a property (hv-time) runs under TCG, which has none of them"}
+ {"file": "tools/test-runner/qemu_run.py", "from": "accel = 'kvm' if cpu.split(',')[0] == 'host' else 'tcg'", "to": "accel = 'kvm' if cpu == 'host' else 'tcg'", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_command.py", "why": "the host CPU with a property (hv-time) runs under TCG, which has none of them"},
+ {"file": "tools/test-runner/qemu_run.py", "from": "    if semihosting:  # here", "to": "    if True:  # here", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_command.py", "why": "a guest that must halt ends QEMU through the port instead"}
 ]

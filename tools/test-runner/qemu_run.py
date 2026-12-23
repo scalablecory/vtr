@@ -240,7 +240,9 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
            '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
-           *boot_disk_args(image), '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
+           *boot_disk_args(image)]
+    if semihosting:  # here, the port whose writes end QEMU
+        cmd += ['-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
     if netdev:
         cmd += ['-netdev', netdev, '-device', nic_device(mac, queues)]
     else:
@@ -563,8 +565,9 @@ def arg_parser():
     ap.add_argument('--queues', type=int, default=1,
                     help='virtio-net queue pairs (the --netdev needs queues=N too)')
     ap.add_argument('--halts', action='store_true',
-                    help='riscv32 without semihosting: the guest must print every --expect '
-                         'and then go quiet without exiting (a halted hart)')
+                    help='riscv32 and x86-64, without semihosting or the debug-exit port: the '
+                         'guest must print every --expect and then go quiet without exiting '
+                         '(a halted hart)')
     ap.add_argument('--machine', default=None,
                     choices=['q35', 'pc'] + sorted(KERNEL_MACHINES),
                     help="x86-64: q35 (PCIe, MCFG, the default) or pc (i440FX, no MCFG); "

@@ -68,6 +68,10 @@ vtr_qemu_test(NAME no_x2apic_qemu IMAGE tick_demo TIMEOUT 60
 vtr_qemu_test(NAME no_tsc_deadline_qemu IMAGE tick_demo TIMEOUT 60
   ARGS --cpu ${hv_all},-tsc-deadline --expect-status 35
   EXPECT "CPU lacks the TSC-deadline timer")
+# That panic comes while the firmware's code may not execute: it ends the machine by halting,
+# where a call to ResetSystem would fault, and panic, without end. Hyper-V showed it.
+vtr_qemu_test(NAME no_x2apic_halts_qemu IMAGE tick_demo TIMEOUT 60
+  ARGS --cpu ${hv_all},-x2apic --halts EXPECT "CPU lacks x2APIC" "vtr: finished with status 1")
 
 # VMBus, on QEMU's bus and its one device.
 vtr_uefi_image(NAME hyperv_vmbus_demo SOURCES demo/hyperv_vmbus_demo.cpp

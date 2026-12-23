@@ -112,7 +112,7 @@ Once the CPU tables are loaded the image leaves the firmware's stack for its own
 (`main_stack_bytes`, 256 KiB, with a guard page; `hal/x86_64`). The page permissions come
 from the image's sections (`tools/image-builder/uefi.ld`: `__text_start`, `__rodata_start`, `__data_start`,
 passed to `x86_64::setup_cpu`), and the firmware's runtime-services code stays executable
-for ResetSystem.
+for ResetSystem. A panic before that code may execute prints its cause and halts.
 
 ## Not supported
 
@@ -146,13 +146,15 @@ would not fit their pool (`unmappable`).
   OVMF's GOP takes `xres`/`yres`; the framebuffer is write-combining and the screendump
   equals `tools/test-runner/screen_text.py`'s rendering pixel for pixel),
   `display_none_qemu` (no display device: no GOP, no error), `no_x2apic_qemu` and
-  `no_tsc_deadline_qemu` (a CPU without either is refused by name), and `hal/hyperv`'s
+  `no_tsc_deadline_qemu` (a CPU without either is refused by name), `no_x2apic_halts_qemu`
+  (without the debug-exit port that refusal halts, printed once), and `hal/hyperv`'s
   (`hyperv.cmake`), with `hyperv_vhdx_qemu` (an image converted by `mkvhdx.py` boots from
   a SCSI disk).
 - Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
   (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.
-- Mutations: `tests/mutations.json` (the page sizes the platform promises).
+- Mutations: `tests/mutations.json` (the page sizes the platform promises, when the
+  firmware's code is called).
 
 ## Benchmarks
 

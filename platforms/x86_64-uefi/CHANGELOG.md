@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A panic before the firmware's code may execute (a CPU without the x2APIC) halts. It
+  called ResetSystem, which faulted and panicked without end where no debug-exit port ends
+  the guest first, as on Hyper-V (`no_x2apic_halts_qemu`).
 - An image as a disk for a Generation 2 Hyper-V VM (`tools/image-builder/mkvhdx.py`,
   decision 0204), booted by `hyperv_vhdx_qemu`; the README has the steps on Hyper-V.
 - `gheap_qemu`: the general heap (`gheap`) under churn on the system pages, with the page

@@ -48,6 +48,13 @@ class BootDisk(unittest.TestCase):
                       '-device scsi-hd,drive=esp,bootindex=0', cmd)
         self.assertNotIn('virtio-blk', cmd)
 
+    def test_the_debug_exit_port_can_be_left_out(self):
+        with mock.patch.object(qemu_run, 'qemu_binary', lambda name: name):
+            without = qemu_run.qemu_command('esp.img', 'vars.fd', semihosting=False)
+        port = 'isa-debug-exit,iobase=0xf4,iosize=0x04'
+        self.assertIn('-device ' + port, self.command('esp.img'))
+        self.assertNotIn(port, without)
+
     def converted(self, failing):
         """vhdx_of with commands that fail when they name `failing`; the commands run."""
         ran = []
