@@ -4,7 +4,7 @@
 // A request is three descriptors from a fixed triple (header, data, status; a flush is
 // header and status): the 16-byte header and the status byte live in a per-triple record
 // in the driver's DMA memory, the data is the caller's lease, mapped for the transfer
-// (from_device to read, to_device to write) and unmapped when the device returns it.
+// (dma_read_direction to read, to_device to write) and unmapped when the device returns it.
 // Requests in flight: min(QueueDepth, queue size / 3). Each is an io::op_table slot, so a
 // completion for an operation whose awaiter is gone still finds its lease and releases it
 // only then; used entries naming a triple not in flight are counted and ignored.

@@ -29,6 +29,10 @@ struct host_dma {
   long capacity = -1; // lease mappings available (-1: unlimited)
   long refused = 0, mismatched = 0;
   std::map<const std::byte*, direction> held;
+  // A lease's mapping is a copy, made at map and written back at unmap, as with a bounce
+  // pool: bytes a from_device mapping covers and the device does not write are lost.
+  bool bounce = false;
+  std::map<const std::byte*, std::vector<std::byte>> copies;
 
   std::expected<dma_addr, machine::dma_error> map(const lease& l, direction d) noexcept {
     if (capacity >= 0 && live >= capacity) {
@@ -39,6 +43,13 @@ struct host_dma {
     if (!held.emplace(r.data(), d).second)
       ++mismatched;
     ++live;
+    if (bounce) {
+      auto& copy = copies[r.data()];
+      copy.assign(r.begin(), r.end());
+      if (d == direction::from_device)
+        std::ranges::fill(copy, std::byte{0xd3});
+      return dma_addr{reinterpret_cast<std::uintptr_t>(copy.data())};
+    }
     return dma_addr{reinterpret_cast<std::uintptr_t>(r.data())};
   }
   void unmap(const lease& l, direction d) noexcept {
@@ -47,6 +58,11 @@ struct host_dma {
       ++mismatched;
     if (it != held.end())
       held.erase(it);
+    if (const auto c = copies.find(machine::dma_range(l).data()); c != copies.end()) {
+      if (d != direction::to_device)
+        std::ranges::copy(c->second, machine::dma_range(l).data());
+      copies.erase(c);
+    }
     --live;
   }
   std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte> s) noexcept {

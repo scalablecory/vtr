@@ -29,6 +29,12 @@ enum class dma_error : std::uint8_t {
 [[nodiscard]] inline std::span<std::byte> dma_range(const lease& l) noexcept {
   return {l.bytes().data(), std::size_t{l.size()} + l.tailroom()};
 }
+// The direction to map (and unmap) `buffer` with when the device writes into its tailroom. The
+// mapping covers the bytes it holds already, and `from_device` alone lets a domain drop
+// those (a cache invalidated, a bounce copy written back), so with any it is `both`.
+[[nodiscard]] inline dma_direction dma_read_direction(const lease& buffer) noexcept {
+  return buffer.size() == 0 ? dma_direction::from_device : dma_direction::both;
+}
 
 // One device's view of memory. `map(l, dir)` gives the device an address for
 // dma_range(l), valid until `unmap(l, dir)`, which the driver calls when the device is

@@ -67,10 +67,11 @@ under the delegation; each item's history is in the 13b file):
       - [ ] ADMA2 with 64-bit descriptors, for memory above 4 GiB: such a request goes
             through the data port today.
       - [ ] SDMA, for a controller that has no ADMA2.
-      - [ ] The same mistake in `hal/nvme` and `hal/virtio`'s block driver, by reading: a
-            read into a lease that holds bytes already is mapped `from_device`, whose
-            range starts at those bytes, so a domain that is not coherent may drop them.
-            No composition runs either on such a domain.
+      - [x] A read into a lease that holds bytes already keeps them on every DMA domain, in
+            `hal/nvme`, `hal/virtio`'s block driver, `hal/dwc2` and `hal/xhci` too
+            (`machine::dma_read_direction`). The network drivers empty a lease before they
+            map it, and the DMA engines (`bcm2835`, `designware`) write a destination
+            whole.
 - [ ] SD speed modes above default speed (CMD6 switch, high speed; UHS where a model
       can stand for the signalling), and an `sdhci-pci` composition on `q35` or `virt`.
       - [x] High speed, 50 MHz by CMD6: `sd::high_speed_card` over a controller that is an
@@ -81,7 +82,28 @@ under the delegation; each item's history is in the 13b file):
       - [ ] SDHOST at high speed: it is not an `sd::high_speed_host`.
       - [ ] UHS modes: 1.8 V signalling and tuning, on a model.
       - [x] The `sdhci-pci` composition, on `virt`: `kernel_sd_pci_demo`.
-- [ ] DWC2 split transactions: a full- or low-speed device behind a high-speed hub.
+- [x] DWC2 split transactions, control, bulk and interrupt: a full- or low-speed device
+      behind a high-speed hub. An option of the driver, `dwc2::host<dwc2::splits<Bus>,
+      Dma>` (`hal/dwc2`, `splits.hpp`, decision 0231, proposed), `dwc2_split_test`.
+      - [ ] Only the register model has run them: QEMU's DWC2 ignores HCSPLT and its hub is
+            full speed. To verify on hardware (phase 15, a Pi 3B): a keyboard and a
+            full-speed network adapter behind the LAN9514's hub; which halt reasons the
+            core gives for each step; that it takes a status IN of a whole packet; the
+            `late` and `abandoned` counts under load; a low-speed device behind a
+            full-speed hub on the root port (PRE). The steps are 13k's check sheet.
+      - [x] A packet given up is dropped from the hub's buffer by Clear_TT_Buffer, which the
+            driver sends after the transfer completed (decision 0231, item 6a).
+      - [ ] After a dropped packet the endpoint's data toggle may be out of step: the
+            device may have taken it. The class driver above has to clear the endpoint.
+      - [x] Interrupt packets behind one hub do not collide: a start split waits until the
+            hub can end the packet in time (item 4).
+      - [ ] No schedule from frame to frame (USB 2.0 11.18). With more interrupt endpoints
+            than fit a frame (six low-speed keyboards fit), the ones on the higher
+            channels may wait for good; and a bulk or control packet in the hub can still
+            make an interrupt packet late. A hub is taken to have one TT for all its ports.
+      - [ ] The Pi 3B's web image does not select the option: it has a driver for one
+            network function, and the board's own (LAN9514) is high speed. It would
+            select it with a keyboard's driver, or for a full-speed CDC-ECM adapter.
 - [ ] USB isochronous transfers (Claude, 2026-12-13: kept). USB audio is the use, and
       audio is one of the project's areas. It is testable on QEMU, so it stays out of
       phase 15. The transfer type lands in the usb core:
@@ -98,8 +120,9 @@ under the delegation; each item's history is in the 13b file):
       host-only. Being doable on a model, it stays in M5 (condition 3).
 - [x] The USB hub's status-change endpoint read, for hot-plug on any port:
       `usb::hub_watcher` (decision 0070 item 6), with polling as its fall-back; run on the
-      model and, over xHCI, on QEMU (`kernel_xhci_hotplug_virt_qemu`).
-      - [ ] No composition uses it. The one that should is the Pi 3B's web image
+      model and on QEMU, over xHCI (`kernel_xhci_hotplug_virt_qemu`) and over the DWC2
+      (`kernel_usb_hotplug_raspi3b_qemu`).
+      - [ ] Only demos use it, no application. The one that should is the Pi 3B's web image
             (`web_app_rpi_3b`, `web_app_rpi_3b_lan`), the only one with a hub. It keeps
             `hub_path`, which watches its function's port only, and the image stops when
             the bring-up finds no function. Claude's reading: not a small change.
@@ -111,9 +134,14 @@ under the delegation; each item's history is in the 13b file):
             function needs no watcher: the image could go on with the supervisor's
             attempts, but its stack is built with the function's MAC.
       - [ ] A hub behind a hub is not watched by any test.
-- [ ] USB classes: the HID keyboard against QEMU's `usb-kbd` (key events sent through
-      the QEMU monitor), mass storage under `block` (`usb-storage`), and NCM against a
-      model written from the USB class specification.
+- [ ] USB classes:
+      - [x] The HID keyboard against QEMU's `usb-kbd`, keys sent through the QEMU monitor:
+            over xHCI (`kernel_xhci_kbd_virt_qemu`) and over the DWC2, on the root port
+            and behind a hub (`kernel_usb_kbd_raspi3b_qemu`,
+            `kernel_usb_kbd_hub_raspi3b_qemu`). Behind a high-speed hub, as on a Pi 3B,
+            only the register model has it (`dwc2_split_test`).
+      - [ ] Mass storage under `block`, against QEMU's `usb-storage`.
+      - [ ] NCM, against a model written from the USB class specification.
 
 Moved at 13b's close (2026-12-13, Claude under the delegation):
 
@@ -121,6 +149,15 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
 - [ ] The Pi 3B web image uses its SD card after boot: re-detection of a card changed
       in the slot and reads served (the image reads the card's first 8 blocks at boot
       only).
+      - [ ] Not started, because phases 12i and 12d are about to change the same files.
+            Serving a read needs a route in `examples/web-app/app.hpp`, whose handlers are
+            plain functions, so one that awaits the card changes the router's shape. 12i
+            renames `vtr::web_host` there and in `sim/`, and 12d moves the Pi compositions
+            to host options. Detecting a changed card could be done alone in
+            `examples/web-app/rpi_sd.hpp`, `rpi.cpp` and `sim/board_rpi.*`, but nothing
+            would read the card then. What it needs: the card's controller in the serve
+            loop with its interrupt, and a look at the card at intervals, since the
+            BCM2835 has no card detect. Do it once 12i has landed.
 - [ ] QEMU 11 in CI: the GitHub workflows (`ci.yml`, `scheduled.yml`) run once the
       owner pushes them; verify their QEMU build and cache. The I²C controller check on
       QEMU 11 comes with the BSC I²C driver below.

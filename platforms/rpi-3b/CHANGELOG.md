@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `rpi_3b_sd` and `rpi_3b_sdhost` on a card without the test pattern, such as the one the
+  board booted from: its first 1024 blocks are read twice and nothing is written.
 - `rpi_3b_sd` runs its card at high speed (`sd::high_speed_card`).
 - `rpi_3b_sdhost`: the SD card demo on SDHOST, the chip's other SD controller, with
   `rpi_3b_sdhost_qemu` and a case each in its twin `rpi_3b_sd_sim`.

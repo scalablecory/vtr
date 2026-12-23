@@ -37,6 +37,10 @@ struct host_dma {
   long refused = 0;     // maps refused (exhausted)
   long mismatched = 0;  // unmaps of an unmapped lease, or with another direction
   std::map<const std::byte*, direction> held;
+  // A lease's mapping is a copy, made at map and written back at unmap, as with a bounce
+  // pool: bytes a from_device mapping covers and the device does not write are lost.
+  bool bounce = false;
+  std::map<const std::byte*, std::vector<std::byte>> copies;
 
   static dma_addr address_of(const void* p) noexcept {
     return dma_addr{reinterpret_cast<std::uintptr_t>(p)};
@@ -50,6 +54,13 @@ struct host_dma {
     if (!held.emplace(r.data(), d).second)
       ++mismatched; // mapped twice without an unmap
     ++live;
+    if (bounce) {
+      auto& copy = copies[r.data()];
+      copy.assign(r.begin(), r.end());
+      if (d == direction::from_device)
+        std::ranges::fill(copy, std::byte{0xd3});
+      return address_of(copy.data());
+    }
     return address_of(r.data());
   }
   void unmap(const lease& l, direction d) noexcept {
@@ -58,6 +69,11 @@ struct host_dma {
       ++mismatched;
     if (it != held.end())
       held.erase(it);
+    if (const auto c = copies.find(machine::dma_range(l).data()); c != copies.end()) {
+      if (d != direction::to_device)
+        std::ranges::copy(c->second, machine::dma_range(l).data());
+      copies.erase(c);
+    }
     --live;
   }
   bool refuse_static = false; // memory outside the device's reach

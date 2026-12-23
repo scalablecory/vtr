@@ -590,7 +590,8 @@ void host<B, Dma, A>::complete(slot& s, unsigned dci, bool next) noexcept {
   endpoint& e = s.ep[dci];
   usb::transfer* t = e.current;
   if (e.mapped) {
-    const auto dir = e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device;
+    const auto dir =
+        e.in ? machine::dma_read_direction(t->buffer) : machine::dma_direction::to_device;
     if (wedged_) { // the controller may still use it: kept, mapped
       e.kept = std::move(t->buffer);
       e.kept_dir = dir;
@@ -860,7 +861,7 @@ void host<B, Dma, A>::queue_td(slot& s, unsigned d) noexcept {
   std::uint64_t addr = 0;
   e.in = in;
   if (length > 0) {
-    const auto a = dma_->map(t.buffer, in ? machine::dma_direction::from_device
+    const auto a = dma_->map(t.buffer, in ? machine::dma_read_direction(t.buffer)
                                           : machine::dma_direction::to_device);
     if (!a) {
       ++stats_.dma_map_failures;

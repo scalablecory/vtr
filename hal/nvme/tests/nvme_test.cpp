@@ -291,6 +291,25 @@ TEST_CASE("nvme: a transfer over several pages from a misaligned start uses a PR
   CHECK(f.dev.io_log.back().prp2 % 4096 == 0 && f.dev.io_log.back().prp2 != 0);
 }
 
+TEST_CASE("nvme: a read after bytes a lease holds keeps them behind a bounce pool") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dma.bounce = true;
+  REQUIRE(write_sync(f, 7, 512, 0x22).has_value());
+  io::result<std::size_t> st = std::unexpected(io::error::io_failure);
+  lease got;
+  REQUIRE(f.run(do_read(f.drv, filled(f, 512, 0x11), 7, 1, st, got)));
+  REQUIRE(st.has_value());
+  REQUIRE(got.size() == 1024u);
+  CHECK(got.bytes()[0] == std::byte{0x11} && got.bytes()[511] == std::byte{0x11});
+  CHECK(got.bytes()[512] == std::byte{0x22} && got.bytes()[1023] == std::byte{0x22});
+  // One in flight at a shutdown: unmapped as it was mapped (the fixture checks).
+  f.dev.hold = true;
+  start_detached(do_read(f.drv, filled(f, 512, 0x11), 7, 1, st, got));
+  f.drv.shutdown();
+  CHECK(!st.has_value());
+}
+
 TEST_CASE("nvme: a FUA write sets the FUA bit; a plain write and a flush do not") {
   fixture f;
   REQUIRE(f.ok);

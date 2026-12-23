@@ -1,6 +1,6 @@
 # dwc2
 
-Status: experimental (0.1.0). Decision 0070.
+Status: experimental (0.1.0). Decisions 0070 and 0231.
 
 A driver for the Synopsys DesignWare USB 2.0 OTG controller (DWC2) as a USB host: the
 BCM2835/6/7's USB on the Raspberry Pi 1 to 3, Zero and Zero 2 W, and QEMU's `raspi3b`.
@@ -17,10 +17,12 @@ so the USB core's enumeration and class drivers (CDC-ECM) run over it. It is not
 - Data toggles from the packets each stage moved; cancellation by channel halt.
 - Every buffer mapped through the DMA domain for its stage (cache maintenance on a
   non-coherent domain); a per-channel bounce buffer for unaligned stages.
+- As an option, split transactions: full- and low-speed devices behind a high-speed hub.
 
-API: `vtr/dwc2/dwc2.hpp` (`host`, `host_stats`, `init_error`); the contracts are in its
-comments. The composition binds the core's interrupt and calls `poll()` when it fires (a
-level-triggered line is re-armed after it).
+API: `vtr/dwc2/dwc2.hpp` (`host`, `host_stats`, `init_error`) and `vtr/dwc2/splits.hpp`
+(`host<splits<Bus>, Dma>`, `split_stats`); the contracts are in their comments. The
+composition binds the core's interrupt and calls `poll()` when it fires (a level-triggered
+line is re-armed after it).
 
 Untrusted input: what the core reports at the end of a stage (HCINT, HCTSIZ's remaining size and packets), fuzzed by `dwc2_channel_fuzz`
 Footprint gate: `dwc2_footprint`
@@ -30,9 +32,14 @@ Footprint gate: `dwc2_footprint`
 - `include/vtr/dwc2/dwc2.hpp`: register offsets and bits, `host`, `host_stats`,
   `init_error`, declared with their contracts.
 - `include/vtr/dwc2/detail/dwc2_impl.hpp`: the bodies of `host`'s member functions.
+- `include/vtr/dwc2/splits.hpp`: `splits`, the bus type that selects split transactions,
+  what a host then keeps, and how it goes about them.
+- `include/vtr/dwc2/detail/splits_impl.hpp`: the bodies of their member functions.
 - `tests/sim_dwc2.hpp`: the register model (host mode, buffer DMA) over
   `regs::sim_space` with `usb::testing` functions on its port, and `host_dma`, a DMA
   domain with 32-bit bus addresses that checks every device access against live mappings.
+- `tests/sim_tt.hpp`: the model of a high-speed hub's transaction translator.
+- `tests/dwc2_test.cpp`, `tests/dwc2_split_test.cpp`: the driver without and with splits.
 
 ## Ownership, cancellation, allocation
 
@@ -42,7 +49,7 @@ the transfer with `canceled` at the halt, when the core has let go of the buffer
 channel is then pointed at nothing (HCTSIZ and HCDMA cleared), because QEMU's model keeps
 servicing a halted channel's last request. Nothing allocates; each channel owns a 64-byte
 buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside the
-`host` object (18 KiB for 8 channels).
+`host` object (35 KiB: it has room for the 16 channels a core may report).
 
 ## Limits and frames
 
@@ -58,6 +65,12 @@ buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside t
 - Init's register waits poll at most `reset_polls` (10^6) times each; the halt of a
   channel after a port loss, and of every channel at `shutdown()`, at most `halt_polls`
   (10^5) HCINT reads.
+- With splits: packets of at most 64 bytes; an endpoint whose packet size is no multiple of
+  4 moves one packet a transfer (a longer OUT fails with `invalid_argument`); three
+  failures of one packet in a row end the transfer; a canceled packet that the hub has is
+  waited for at most `split_drain_microframes` (10 ms), and the hub's answer to
+  Clear_TT_Buffer at most `split_clear_microframes` (50 ms). They cost an AArch64 image
+  about 5.9 KB of code and 1216 bytes in the `host` object.
 - No coroutine frames: the driver is callback-driven; `usb::submit` is an awaiter.
 
 ## Known hazards
@@ -77,12 +90,26 @@ buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside t
   packets the channel reports moved).
 - The register model encodes the same reading of the core as the driver; QEMU's
   `raspi3b` (`kernel_usb_raspi3b_qemu`) is the independent check, a Pi in phase 15.
+- **Splits have run on the register model only.** QEMU's DWC2 ignores HCSPLT and its hub is
+  full speed, so there is no independent check before a Pi.
+- **A split that is waited for costs an interrupt each microframe** (8,000 a second), and an
+  idle bulk read through a hub a retry each frame: the driver repeats a NAK, not the core.
+- **A late interrupt handler loses an interrupt endpoint's packet**: more than two
+  microframes (250 us) late, and the hub has dropped it. It is counted (`late`). The
+  device's next packet then has the wrong data PID and is dropped too.
+- **A packet given up may keep the hub's buffer** (`uncleared`): the driver has the hub drop
+  it (Clear_TT_Buffer), but a hub that refuses, or takes longer than 50 ms, is left as it
+  is. One with a single buffer then refuses the other devices' requests until it is reset.
+  The device may have seen the packet, so its endpoint's data toggle can be out of step.
+- **More interrupt endpoints than fit a frame are not shared out**: the ones on the lower
+  channels go first (`deferred` counts what waited). A bulk or control packet that the hub
+  is sending to a slow device can still make an interrupt packet late.
 
 ## Not supported
 
-Split transactions (full- and low-speed devices behind a high-speed hub), isochronous
-transfers, high-bandwidth endpoints, descriptor DMA, slave mode, device mode, OTG role
-switching (HNP, SRP), suspend and resume, the core's power gating.
+Isochronous transfers, high-bandwidth endpoints, a schedule of a hub's periodic traffic from
+frame to frame, a hub set to one transaction translator for each port, descriptor DMA, slave
+mode, device mode, OTG role switching (HNP, SRP), suspend and resume, the core's power gating.
 
 ## Verification
 - `dwc2_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register
@@ -91,13 +118,18 @@ switching (HNP, SRP), suspend and resume, the core's power gating.
   bulk and interrupt transfers, cancellation, port loss and the bounded halts, the
   bounce buffer, low-speed devices, the packet contract for CDC-ECM over the driver, the
   ECM transmit deadline and recovery after a loss.
-- `dwc2_channel_fuzz`: hostile halt status (HCINT, HCTSIZ) for running channels; no
-  transfer reports more than it asked for.
-- QEMU raspi3b: `kernel_usb_raspi3b_qemu` and the Pi compositions (`platforms/rpi-3b`,
-  `platforms/rpi-zero-2w`).
+- `dwc2_split_test` (the same presets): CDC-ECM and a boot keyboard behind a high-speed
+  hub, a hub that is slow, busy, silent or unplugged, seven keyboards on one hub, and the
+  packets a hub is told to drop.
+- `dwc2_channel_fuzz`: hostile halt status (HCINT, HCTSIZ) for running channels, with
+  splits and without; no transfer reports more than it asked for.
+- QEMU raspi3b: `kernel_usb_raspi3b_qemu`, `kernel_usb_kbd_raspi3b_qemu`,
+  `kernel_usb_kbd_hub_raspi3b_qemu`, `kernel_usb_hotplug_raspi3b_qemu` and the Pi
+  compositions (`platforms/rpi-3b`, `platforms/rpi-zero-2w`), none of which makes a split
+  transaction.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
-`tests/mutations.json`.
+`tests/mutations.json` and `tests/split_mutations.json`.
 
 ## Benchmarks
 

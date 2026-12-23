@@ -1309,7 +1309,6 @@
   "platforms/aarch64-kernel/demo/bus_demo.cpp": ["name `l` in `bytes`"],
   "platforms/aarch64-kernel/demo/gem_demo.cpp": ["local `g` in `vtr::platform::app_main`", "name `l` in `inject`", "name `l` in `send_marked`", "name `l` in `wrap_rings`"],
   "platforms/aarch64-kernel/demo/pci_demo.cpp": ["local `c` in `vtr::platform::app_main`", "local `n` in `nic_interrupts`", "local `n` in `show_and_check`", "name `l` in `links`"],
-  "platforms/aarch64-kernel/demo/usb_demo.cpp": ["local `d` in `app`"],
   "platforms/aarch64-kernel/demo/validate.cpp": ["name `l` in `pci_bus`"],
   "platforms/aarch64-kernel/demo/xhci_demo.cpp": ["local `c` in `vtr::platform::app_main`", "local `d` in `app`"],
   "platforms/aarch64-kernel/include/vtr/platform/board.hpp": ["local `c` in `describe`", "local `c` in `describe`", "local `d` in `describe`", "local `h` in `find_pci_host`", "local `n` in `find_pci_host`", "name `l` in `describe`", "parameter `a` of `pci_unit`", "parameter `d` of `each_free`", "parameter `d` of `release_allowed`", "parameter `d` of `startable_cores`", "parameter `f` of `each_free`", "parameter `t` of `describe`", "parameter `t` of `find_gem`", "parameter `t` of `find_pci_host`", "parameter `t` of `rng_seed`", "parameter `t` of `startable_cores`"],

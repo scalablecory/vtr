@@ -18,14 +18,13 @@
 // takes none. With the pool empty a read fails with no_buffer_space and is counted
 // (no_buffer()); the caller waits before it asks again.
 //
-// Not supported over a controller the core schedules packet by packet (DWC2): a
-// high-speed hub with a full- or low-speed device behind it (split transactions:
-// unsupported), a low-speed device behind a full-speed hub (PRE packets: unsupported). A
-// controller that reaches them itself (xHCI: the hub's transaction translator from the
-// slot context) says so with `static constexpr bool translates_transactions = true`
-// (decision 0091), and then they are enumerated like any other. Hubs behind hubs beyond
-// what the caller wires itself are not supported (each hub_device is one hub; a device
-// behind it gets its own address from the caller).
+// Refused as unsupported over a controller that does not do it: a high-speed hub with a full-
+// or low-speed device behind it (split transactions), a low-speed device behind a full-speed
+// hub (PRE packets). A controller driver that reaches them (xHCI's, and DWC2's with
+// dwc2::splits) says so with `static constexpr bool translates_transactions = true`
+// (decisions 0091 and 0231), and then they are enumerated like any other. Hubs behind hubs
+// beyond what the caller wires itself are not supported (each hub_device is one hub; a
+// device behind it gets its own address from the caller).
 #pragma once
 
 #include <cstddef>
@@ -46,8 +45,8 @@ namespace vtr::usb {
 inline constexpr std::uint8_t class_hub = 9;
 inline constexpr std::uint8_t hub_max_ports = 15; // what this driver keeps state for
 
-// Whether controller H reaches full- and low-speed devices behind hubs itself (split
-// transactions and PRE handled by the controller and the hubs' TTs).
+// Whether controller driver H reaches full- and low-speed devices behind hubs (split
+// transactions and PRE).
 template <class H>
 inline constexpr bool translates_transactions = requires { requires H::translates_transactions; };
 
@@ -144,6 +143,20 @@ constexpr setup_packet set_port_feature(std::uint8_t port, std::uint16_t feature
 }
 constexpr setup_packet clear_port_feature(std::uint8_t port, std::uint16_t feature) noexcept {
   return {request_type::class_ | request_type::to_other, request::clear_feature, feature, port, 0};
+}
+// CLEAR_TT_BUFFER (11.24.2.3): the hub's transaction translator `tt` (1 for a hub with one, or
+// one used as such) drops the bulk or control packet it has of `buffer`, the value that
+// tt_buffer() gives. A control endpoint's packets are of either direction: a request for each.
+inline constexpr std::uint8_t request_clear_tt_buffer = 8;
+inline constexpr std::uint16_t tt_buffer_in = 1u << 15;
+constexpr std::uint16_t tt_buffer(const pipe& of) noexcept {
+  const bool in = of.type != transfer_type::control && of.dir == direction::in;
+  return static_cast<std::uint16_t>((of.endpoint & 0xfu) | (of.address & 0x7fu) << 4 |
+                                    static_cast<unsigned>(of.type) << 11 |
+                                    (in ? tt_buffer_in : 0u));
+}
+constexpr setup_packet clear_tt_buffer(std::uint16_t buffer, std::uint8_t tt) noexcept {
+  return {request_type::class_ | request_type::to_other, request_clear_tt_buffer, buffer, tt, 0};
 }
 
 // GET_PORT_STATUS polls after SET_FEATURE(PORT_RESET), 10 ms apart: a port in reset for

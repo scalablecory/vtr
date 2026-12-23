@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a read into a lease that holds bytes already is mapped both ways. A domain with
+  bounce buffers lost those bytes.
 - The bodies of the parsers, of `device` and of `pci_registers::probe` move to
   `detail/nvme_impl.hpp` (a pure move); with the room, `nvme.hpp`'s comment says again
   what `device`'s operations throw.

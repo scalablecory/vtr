@@ -10,6 +10,7 @@
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/usb/hid_keyboard.hpp>
 #include <vtr/usb/hub_path.hpp>
+#include <vtr/usb/testing/sim_keyboard.hpp>
 
 using namespace xt;
 
@@ -351,6 +352,19 @@ TEST_CASE("xhci: an IN spanning several TRBs reports the bytes before the short 
   CHECK(std::memcmp(r.buffer.bytes().data(), frame.data(), 1500) == 0);
 }
 
+TEST_CASE("xhci: a receive after bytes a lease holds keeps them behind a bounce pool") {
+  bulk_fixture f;
+  f.dma.bounce = true;
+  f.fn.to_host.emplace_back(20, std::byte{0x22});
+  lease held = f.pool.try_acquire();
+  std::memset(held.append(20).data(), 0x11, 20);
+  const auto r = f.transfer(f.in, std::move(held));
+  REQUIRE(r.status.has_value());
+  REQUIRE(r.buffer.size() == 40u);
+  CHECK(r.buffer.bytes()[0] == std::byte{0x11} && r.buffer.bytes()[19] == std::byte{0x11});
+  CHECK(r.buffer.bytes()[20] == std::byte{0x22} && r.buffer.bytes()[39] == std::byte{0x22});
+}
+
 TEST_CASE("xhci: a zero-length OUT is one TRB that moves no data") {
   bulk_fixture f;
   auto r = f.transfer(f.out, f.pool.try_acquire());
@@ -607,53 +621,6 @@ TEST_CASE("xhci: a hub port's reset or disable takes the device behind it away")
 
 // --- HID keyboard ------------------------------------------------------------------------------
 
-class keyboard_model : public usb::testing::standard_function {
-public:
-  keyboard_model() {
-    using usb::testing::put;
-    put(device_descriptor, {18, usb::descriptor::device, 0x00, 0x02, 0, 0, 0, 8, 0x27, 0x06, 0x01,
-                            0x00, 0, 1, 0, 0, 0, 1});
-    max_packet0 = 8;
-    speed = usb::speed::low;
-    usb::testing::bytes c;
-    put(c, {9, usb::descriptor::configuration, 0, 0, 1, 1, 0, 0xa0, 50});
-    put(c, {9, usb::descriptor::interface, 0, 0, 1, usb::hid::class_hid, usb::hid::subclass_boot,
-            usb::hid::protocol_keyboard, 0});
-    put(c, {9, 0x21, 0x11, 0x01, 0, 1, 0x22, 63, 0});
-    put(c, {7, usb::descriptor::endpoint, 0x81, 3, 8, 0, 10});
-    c[2] = static_cast<std::byte>(c.size());
-    configurations = {c};
-  }
-  std::deque<usb::testing::bytes> reports;
-  usb::testing::reply in(std::uint8_t ep, std::size_t max, usb::testing::bytes& data) override {
-    data.clear();
-    if (configuration != 1 || ep != 1)
-      return usb::testing::reply::stall;
-    if (reports.empty())
-      return usb::testing::reply::nak;
-    data = reports.front();
-    if (data.size() > max)
-      data.resize(max);
-    reports.pop_front();
-    return usb::testing::reply::ack;
-  }
-  usb::testing::reply out(std::uint8_t, std::span<const std::byte>) override {
-    return usb::testing::reply::stall;
-  }
-  void press(std::uint8_t key) {
-    usb::testing::bytes r(8, std::byte{0});
-    r[2] = std::byte{key};
-    reports.push_back(r);
-    reports.emplace_back(8, std::byte{0});
-  }
-
-protected:
-  usb::testing::reply class_request(const usb::setup_packet&, std::span<const std::byte>,
-                                    usb::testing::bytes&) override {
-    return usb::testing::reply::ack;
-  }
-};
-
 using keyboard_t = usb::hid::keyboard<driver, exec::executor>;
 task<void> start_keyboard(fixture& f, usb::device& d, keyboard_t& k, io::result<void>& out) {
   lease buf = f.pool.try_acquire();
@@ -673,7 +640,7 @@ task<void> start_keyboard(fixture& f, usb::device& d, keyboard_t& k, io::result<
 TEST_CASE("xhci: a low-speed boot keyboard types through the interrupt endpoint") {
   fixture f;
   REQUIRE(f.ok);
-  keyboard_model kb;
+  usb::testing::keyboard_model kb(usb::speed::low);
   f.dev.attach(usb2_port, &kb);
   usb::device d;
   REQUIRE(enumerate_on(f, usb2_port, 1, d).has_value());
@@ -688,8 +655,8 @@ TEST_CASE("xhci: a low-speed boot keyboard types through the interrupt endpoint"
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
   start_detached(k.run(stop.token()), &hook);
-  kb.press(0x04); // 'a'
-  kb.press(0x05); // 'b'
+  kb.type(0x04); // 'a'
+  kb.type(0x05); // 'b'
   f.settle(time::milliseconds(200));
   std::string typed;
   while (auto e = k.next())

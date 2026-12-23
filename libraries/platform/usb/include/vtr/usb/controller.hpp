@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstddef>
+#include <type_traits>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/usb/host.hpp>
 
@@ -33,9 +34,13 @@ public:
     pending_.push_back(t);
   }
 
-  // The first waiting transfer whose pipe is free, taken off the queue with its pipe
-  // marked busy; nullptr if none. Canceled waiting transfers are finished on the way.
-  transfer* next() noexcept {
+  // What next() takes by default: any transfer, at no cost.
+  struct any_transfer {};
+  // The first waiting transfer whose pipe is free and that `may_run` lets go, taken off the
+  // queue with its pipe marked busy; nullptr if none. Canceled waiting transfers are finished
+  // on the way. `may_run` is asked about transfers with a pipe only.
+  template <class MayRun = any_transfer>
+  transfer* next(MayRun may_run = {}) noexcept {
     transfer* found = nullptr;
     pending_.for_each([&](transfer& t) {
       if (found != nullptr)
@@ -52,6 +57,9 @@ public:
       }
       if (t.p->busy)
         return;
+      if constexpr (!std::is_same_v<MayRun, any_transfer>)
+        if (!may_run(t))
+          return;
       intrusive_list<transfer>::erase(t);
       t.p->busy = true;
       found = &t;

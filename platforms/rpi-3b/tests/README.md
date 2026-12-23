@@ -62,4 +62,6 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 - `rpi_3b_sd_sim`: the twin of the `rpi_3b_sd` and `rpi_3b_sdhost` images; the demo's
   checks (`platforms/aarch64-kernel/demo/sd_check.hpp`, compiled by both) over the SDHCI
   and the SDHOST register models and an SDSC card model of the QEMU test's shape, with and
-  without a card. It does not cover the GPIO routing or the interrupt binding (the QEMU test does).
+  without a card, and a card without the test pattern, which is read twice and not written
+  (no QEMU test has one). It does not cover the GPIO routing or the interrupt binding (the
+  QEMU test does).

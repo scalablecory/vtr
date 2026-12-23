@@ -205,6 +205,9 @@ public:
   unsigned reports = 0, change_naks = 0, halts_cleared = 0, hub_status_reads = 0;
   // The hub's own state (wHubStatus and wHubChange as they are on the bus).
   std::uint16_t hub_status = 0, hub_change = 0;
+  // CLEAR_TT_BUFFER, which a high-speed hub takes: the buffers named (wValue), or a STALL.
+  std::vector<std::uint16_t> tt_clears;
+  bool stall_tt_clears = false;
 
   void plug(std::uint8_t p, function* f);
   void unplug(std::uint8_t p);

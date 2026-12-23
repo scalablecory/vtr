@@ -16,6 +16,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+#include <vector>
 #include <vtr/bcm2835/testing/sdhost_model.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
@@ -173,6 +174,19 @@ void reports_no_card() {
 
 TEST_CASE("rpi-3b sd twin: the card is identified, 337 blocks checked, a write read back") {
   checks_the_card<arasan>();
+}
+
+TEST_CASE("rpi-3b sd twin: a card without the pattern is read twice and not written") {
+  twin<arasan> t(true);
+  for (std::uint32_t lba = 0; lba < 8192; ++lba)
+    t.sc.block(lba)[7] ^= std::byte{0x5a};
+  const auto written = t.sc.block(8189); // the first block the demo writes on a card of its own
+  const std::vector<std::byte> before(written.begin(), written.end());
+  REQUIRE(t.run());
+  CHECK(t.out == sd_demo::outcome::ok);
+  CHECK(printed("sd: no test pattern: 1024 blocks read twice, the same; nothing written"));
+  CHECK(printed(" 0 writes, "));
+  CHECK(std::memcmp(before.data(), t.sc.block(8189).data(), before.size()) == 0);
 }
 
 TEST_CASE("rpi-3b sd twin: no card is reported, status 2") { reports_no_card<arasan>(); }

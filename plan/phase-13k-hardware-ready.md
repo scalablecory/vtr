@@ -193,6 +193,56 @@ its old parent:
       - **Pi 5:** entered at EL2 from bl31, with secondaries started by PSCI over SMC, at
         MPIDRs 0x000, 0x100, 0x200 and 0x300. QEMU's `virt` cannot reproduce that
         layout, so the start is tested against a PSCI model with those MPIDRs.
+- [ ] A check sheet for a Pi 3B: what the drivers show only on a model or on QEMU, and how
+      to see it on the board. Nobody has followed it yet, and no image has booted on a
+      board; item 9 and phase 15d are that work. The files and settings of the first list
+      are from memory of Raspberry Pi's documentation, not tried.
+
+      **Prepare once.**
+      1. Build: `tools/check.py build -p qemu-aarch64-kernel
+         kernel_bcm_demo,kernel_bus_demo,kernel_bus_irq_demo,kernel_usb_kbd_demo,kernel_usb_hotplug_demo,rpi_3b_sd,rpi_3b_sdhost`.
+         The images are `build/qemu-aarch64-kernel/vtr/aarch64-kernel/<name>.img`, the last
+         two in `vtr/rpi-3b/` beside it.
+      2. A card of 4 GB or more, its first partition FAT32, holding `bootcode.bin`,
+         `start.elf` and `fixup.dat` from Raspberry Pi's firmware repository.
+      3. Beside them `raspi3b_mini_uart.dtb`, from the images' directory. It has to be this
+         tree: the images take clock rates from fixed clocks, which Raspberry Pi's own
+         tree does not have.
+      4. `config.txt`: `arm_64bit=1`, `kernel=kernel8.img`, `enable_uart=1`,
+         `core_freq=250`, `core_freq_min=250`, `device_tree=raspi3b_mini_uart.dtb`, one a line.
+      5. A 3.3 V serial adapter: its ground to pin 6 of the header, its RX to pin 8, its TX
+         to pin 10; 115200 baud, 8N1.
+
+      **For each row** copy the image to the card as `kernel8.img`, plug in what the row
+      says, power the board on and read the serial log. It starts with "vtr: AArch64
+      kernel-image platform (entered at EL2, running at EL1)" and ends with "vtr: finished
+      with status 0"; any other status is a failure, and the line before says of what. After
+      it the board is off until its power is cut. No log at all is item 9's problem, or the
+      serial wiring, not the row's.
+
+      | Shows | Image | Plug in | The log should say | If not |
+      |---|---|---|---|---|
+      | The platform, first of all | `kernel_bcm_demo` | nothing | "bcm demo ok" | Do no other row. |
+      | High speed SD, on the Arasan controller | `rpi_3b_sd` | the boot card | "4-bit bus at 41666666 Hz", "no test pattern: 1024 blocks read twice, the same; nothing written", "sd demo ok" | About 20.8 MHz: high speed was refused or failed, and the driver went back (`hal/sdhci/README.md`, High Speed Enable). |
+      | The other SD controller, SDHOST | `rpi_3b_sdhost` | the boot card | "sd: SDHOST at", "4-bit bus at", the same line on 1024 blocks, "sd demo ok" | `hal/bcm2835/README.md`, "To verify on hardware". |
+      | DMA, and I2C | `kernel_bus_demo` | A 24C02 EEPROM (address 0x50, 3.3 V) on pins 3 (SDA) and 5 (SCL) | "8 bytes written at 0x10 and read back", "0 repeated STARTs became STOP and START", "256 bytes copied in one control block", "3072 bytes copied in a chain of 3 control blocks", "bus demo ok" | Without the EEPROM only the two "dma:" lines count, and the status is 1. |
+      | Their interrupts, and SPI's | `kernel_bus_irq_demo` | The same, and an SPI flash on SPI0 (pins 19, 21, 23, 24) | "an EEPROM page written and read back, and the line fired", "spi: flash identity" with the chip's three bytes, "3072 bytes copied in 3 control blocks, and the line fired", "bus irq demo ok" | A log that stops: that line's interrupt did not come. |
+      | Split transactions | `kernel_usb_kbd_demo` | A USB keyboard in any socket. Type vtr within 20 s of "keyboard ready for keys" | "usb: power domain on"; a device at address 1, high speed (the hub); 0424:ec00 at address 2, high speed; the keyboard, low or full speed; "typed 'vtr'"; more than 0 "packets by split transactions", with 0 late, 0 abandoned and 0 uncleared; "usb demo ok" | Late packets: the interrupt came more than 250 us late. Send the whole line back with the log. |
+      | A hub's hot-plug | `kernel_usb_hotplug_demo` | Nothing at first. At "hub watched, 1 devices" plug a keyboard in, wait for its "connected", pull it out; all within a minute | "connected" and "disconnected" with the same port, "hot-plug: 1 came, 1 went, 0 read errors, from the status-change endpoint", "usb demo ok" | "polling": the hub's status-change endpoint failed, and the watcher asked at intervals. |
+
+      What no image can show yet:
+      - [ ] An SD write. The demo writes only to a card of its test pattern
+            (`sd_pattern_image` in `tools/test-runner/qemu_run.py`), which cannot boot the
+            board, and there is one slot. It needs an image that waits for a key before it
+            looks for the card, so that the cards can be exchanged.
+      - [ ] A full-speed device with bulk traffic behind the hub (a USB 1.1 network
+            adapter): the images with a CDC-ECM driver have no split transactions.
+      - [ ] A low-speed device behind a full-speed hub (PRE): the Pi 3B's own hub is high
+            speed and always first, so this is for a Zero 2 W.
+      - [ ] SDIO: no image selects the bus. Item 19's Wi-Fi driver is its first user. What
+            to look at is in decision 0219 and `libraries/storage/sdio/README.md`, "To
+            verify on hardware".
+      - [ ] The PL011 by DMA (decision 0215): no image selects it.
 - [ ] 10. Cortex-A72 and A76: cache geometry and the errata that matter without an OS.
       Geometry and features are read at run time, never assumed, and tested against unit
       models of the ID registers. QEMU's CPUs differ from the SoCs: its A72 reports a

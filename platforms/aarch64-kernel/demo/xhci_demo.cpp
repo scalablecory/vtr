@@ -33,7 +33,7 @@
 #include <vtr/usb/recovery.hpp>
 #include <vtr/xhci/xhci.hpp>
 #ifdef VTR_XHCI_KBD
-#include <vtr/usb/hid_keyboard.hpp>
+#include "typing.hpp"
 #endif
 #ifdef VTR_XHCI_HUB
 #include <vtr/usb/hub.hpp>
@@ -168,40 +168,6 @@ void describe(const usb::device& d, unsigned port) {
   co_return ok;
 }
 
-#ifdef VTR_XHCI_KBD
-task<bool> keyboard(exec::executor& ex, usb::device& d, lease scratch) {
-  if (!co_await usb::read_configuration(hc, ex, d, 0, scratch, {}))
-    co_return false;
-  const auto kf = usb::hid::find_keyboard(scratch.bytes());
-  if (!kf) {
-    platform::print("xhci: no boot keyboard interface\n");
-    co_return false;
-  }
-  auto& k = keys.emplace(hc, ex);
-  if (auto r = co_await k.start(d, *kf, std::move(scratch), {}); !r) {
-    platform::print("xhci: keyboard start failed (%d)\n", static_cast<int>(r.error()));
-    co_return false;
-  }
-  io::cancel_source stop;
-  exec::task_scope s(ex);
-  s.spawn(k.run(stop.token()));
-  platform::print("xhci: keyboard ready for keys\n");
-  char typed[16]{};
-  std::size_t n = 0;
-  const auto end = ex.now() + time::seconds(20);
-  while (n < 3 && ex.now() < end) {
-    co_await ex.sleep_for(time::milliseconds(10));
-    while (auto e = k.next())
-      if (e->pressed && e->ascii != 0 && n < sizeof(typed) - 1)
-        typed[n++] = e->ascii;
-  }
-  stop.request_cancel();
-  co_await s.join();
-  platform::print("xhci: typed '%s', %llu reports\n", typed, static_cast<ull>(k.stats().reports));
-  co_return n == 3 && typed[0] == 'v' && typed[1] == 't' && typed[2] == 'r';
-}
-#endif
-
 #ifdef VTR_XHCI_HOTPLUG
 using hub_t = usb::hub_device<host_t, exec::executor, paged_buffer_pool<>>;
 
@@ -303,7 +269,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
     }
     describe(d, p);
 #if defined(VTR_XHCI_KBD)
-    ok |= co_await keyboard(ex, d, std::move(scratch));
+    ok |= co_await demo::typed_vtr("xhci", hc, ex, keys.emplace(hc, ex), d, std::move(scratch));
 #elif defined(VTR_XHCI_HOTPLUG)
     scratch.reset();
     if (d.descriptor.device_class == usb::class_hub)

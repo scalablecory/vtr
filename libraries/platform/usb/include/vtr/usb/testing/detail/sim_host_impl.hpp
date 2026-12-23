@@ -409,6 +409,11 @@ inline reply hub_model::class_request(const setup_packet& s, std::span<const std
     } else
       return reply::stall;
     return reply::ack;
+  case request_clear_tt_buffer:
+    if (speed != usb::speed::high || s.index != 1 || stall_tt_clears) // one TT: number 1
+      return reply::stall;
+    tt_clears.push_back(s.value);
+    return reply::ack;
   default:
     return reply::stall;
   }

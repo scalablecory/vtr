@@ -1,10 +1,7 @@
-// usb::hid::keyboard over the simulated host with a boot keyboard model written from HID
-// 1.11 (appendix B and F, 7.2.4 and 7.2.6): one configuration, interface 0 of class HID,
-// subclass boot, protocol keyboard, a HID descriptor, interrupt IN endpoint 1 (8 bytes,
-// bInterval 10); SET_PROTOCOL and SET_IDLE taken (or stalled); reports from a queue, a NAK
-// when it is empty.
+// usb::hid::keyboard over the simulated host with the boot keyboard model
+// (vtr/usb/testing/sim_keyboard.hpp): discovery, reports to events, refused requests, halted
+// endpoints and cancellation.
 #include <cstring>
-#include <deque>
 #include <string>
 #include <vector>
 #include <vtr/coro/detached.hpp>
@@ -15,79 +12,15 @@
 #include <vtr/usb/enumerate.hpp>
 #include <vtr/usb/hid_keyboard.hpp>
 #include <vtr/usb/testing/sim_host.hpp>
+#include <vtr/usb/testing/sim_keyboard.hpp>
 
 using namespace vtr;
 using namespace vtr::usb;
 using usb::testing::bytes;
-using usb::testing::put;
-using usb::testing::reply;
+using usb::testing::keyboard_model;
 using usb::testing::sim_host;
 
 namespace {
-
-class keyboard_model : public usb::testing::standard_function {
-public:
-  keyboard_model() {
-    put(device_descriptor, {18, descriptor::device, 0x00, 0x02, 0, 0, 0, max_packet0, 0x27, 0x06,
-                            0x01, 0x00, 0, 1, 0, 0, 0, 1});
-    bytes c;
-    put(c, {9, descriptor::configuration, 0, 0, 1, 1, 0, 0xa0, 50});
-    put(c, {9, descriptor::interface, 0, 0, 1, hid::class_hid, hid::subclass_boot,
-            hid::protocol_keyboard, 0});
-    put(c, {9, 0x21, 0x11, 0x01, 0, 1, 0x22, 63, 0}); // HID 1.11, one report descriptor
-    put(c, {7, descriptor::endpoint, 0x81, 3, 8, 0, 10});
-    c[2] = static_cast<std::byte>(c.size());
-    configurations = {c};
-  }
-  std::deque<bytes> reports;
-  int protocol = -1, idle = -1;
-  bool refuse_idle = false, refuse_protocol = false, stall_reports = false;
-  bool halted = false; // STALL until CLEAR_FEATURE(ENDPOINT_HALT) of 0x81 (9.4.5)
-  unsigned halts_cleared = 0;
-
-  void press(std::uint8_t modifiers, std::initializer_list<std::uint8_t> keys) {
-    bytes r(8, std::byte{0});
-    r[0] = std::byte{modifiers};
-    std::size_t i = 2;
-    for (auto k : keys)
-      r[i++] = std::byte{k};
-    reports.push_back(r);
-  }
-  reply in(std::uint8_t ep, std::size_t max, bytes& data) override {
-    data.clear();
-    if (configuration != 1 || ep != 1 || stall_reports || halted)
-      return reply::stall;
-    if (reports.empty())
-      return reply::nak;
-    data = reports.front();
-    if (data.size() > max)
-      data.resize(max);
-    reports.pop_front();
-    return reply::ack;
-  }
-  reply out(std::uint8_t, std::span<const std::byte>) override { return reply::stall; }
-
-protected:
-  void on_clear_halt(std::uint8_t ep) override {
-    if (ep == 0x81) {
-      halted = false;
-      ++halts_cleared;
-    }
-  }
-  reply class_request(const setup_packet& s, std::span<const std::byte>, bytes&) override {
-    if (s.request_type != (request_type::class_ | request_type::to_interface) || s.index != 0)
-      return reply::stall;
-    if (s.request == hid::request_set_protocol && !refuse_protocol) {
-      protocol = s.value;
-      return reply::ack;
-    }
-    if (s.request == hid::request_set_idle && !refuse_idle) {
-      idle = s.value >> 8;
-      return reply::ack;
-    }
-    return reply::stall;
-  }
-};
 
 using kbd_t = hid::keyboard<sim_host, exec::executor, 8>;
 

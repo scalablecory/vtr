@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: an IN into a lease that holds bytes already is mapped both ways. A domain with
+  bounce buffers lost those bytes.
 - Fixed: a hub that left between its port's reset and the first transfer to the device
   behind it left the driver with the index of a record that was gone. The next port
   change then crashed the driver or, when the device had taken that record itself, found
