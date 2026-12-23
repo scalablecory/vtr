@@ -139,7 +139,8 @@ class Depends(unittest.TestCase):
         for path in ('scripts/run.py', 'scripts/beside.py', 'lib/src/late.c', 'lib/src/x.c',
                      'build/linux-gcc/lib/made.h', 'tools/used.py'):
             self.assertTrue(self.changed(path, test='script'), path)
-        self.assertFalse(self.changed('other/file.txt', test='script'))
+        for path in ('other/file.txt', 'lib/README.md'):
+            self.assertFalse(self.changed(path, test='script'), path)
 
     def test_each_test_of_a_list_counts(self):
         self.assertTrue(self.changed('scripts/run.py', test='x_test,script'))
@@ -321,6 +322,8 @@ class Records(unittest.TestCase):
         self.run_of('killed')
         self.run_of(unfinished=True)
         self.assertFalse(self.is_proven())
+        self.run_of('killed', unfinished=True)  # two specs hold it; the second was running
+        self.assertFalse(self.is_proven())
         self.run_of('killed')
         self.run_of()  # stopped before its turn
         self.assertTrue(self.is_proven())
@@ -411,7 +414,9 @@ class CommandLine(unittest.TestCase):
         for line in p.stdout:
             if line.startswith('[killed] #1'):
                 break
+        end = time.monotonic() + 10
         while 'C = 2' not in Path(self.root, 'y.txt').read_text():
+            self.assertLess(time.monotonic(), end, 'the third entry never ran')
             time.sleep(0.02)
         p.send_signal(signal.SIGTERM)
         self.assertIn('stopped by SIGTERM: 2 of 4 entries have a verdict', p.stdout.read())
