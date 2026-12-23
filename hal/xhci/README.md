@@ -122,6 +122,8 @@ endpoint in use (`limits<8, 24, 8>`: about 104 KiB with 8 scratchpad pages).
   (each device's EP0 included), and the scratchpad pages the controller may ask for
   (more fails `init` with `no_memory`). Past them a transfer fails with
   `no_buffer_space` (`no_slot`, `no_ring`).
+- `max_ports` (32) root ports. A controller may have up to 255: those past the 32nd are
+  not powered and a device on one is never seen; `ports_left_out()` counts them.
 - A transfer of at most 1 MiB (16 TRBs of 64 KiB); a bulk or interrupt IN asks for whole
   packets of its lease's room up to that, an OUT longer fails with `invalid_argument`.
 - One TD per endpoint and one command at a time; a command that does not complete within
@@ -165,7 +167,7 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 88 cases, 79 of them over the register model `tests/sim_xhci.hpp`, which
+- `xhci_test`: 89 cases, 80 of them over the register model `tests/sim_xhci.hpp`, which
   records every violation of xHCI 1.2 by the driver's rings, contexts, commands and
   toggles: bring-up and its refusals, enumeration at every speed, the CDC-ECM packet
   contract, ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard,

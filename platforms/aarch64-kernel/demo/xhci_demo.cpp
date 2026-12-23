@@ -342,6 +342,8 @@ int vtr::platform::app_main() noexcept {
         "%u scratchpads, interrupts by %s\n",
         n.vendor, n.device_id, n.addr.bus, n.addr.device, n.addr.function, hc.ports(), usb3,
         hc.slots_enabled_limit(), hc.context_bytes(), hc.scratchpads(), how ? how : "polling");
+  if (hc.ports_left_out() != 0)
+    print("xhci: %u more ports are not used: a device on one is not seen\n", hc.ports_left_out());
   platform::idle_source idle;
   exec::run(ex, app(ex, irq), idle, irq, hc);
   const auto& s = hc.stats();

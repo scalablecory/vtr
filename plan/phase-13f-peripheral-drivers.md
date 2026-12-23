@@ -278,6 +278,9 @@ QEMU models the blocks of the first six items; the last has register models.
     - [ ] The README's table compared with the text of xHCI 1.2, 4.6.4 and 4.6.9, which
           could not be read, and with VL805 and RP1 (phase 15), of which nothing was
           found in Linux's handler or in those commits.
+  - [ ] The per-port and per-slot tables sized from the controller instead of `max_ports`
+        and `limits`. Until then `ports_left_out()` counts the root ports past the 32nd,
+        and the demo prints them (no QEMU controller has that many).
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
 - [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below

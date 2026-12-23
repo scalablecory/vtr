@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- New: `ports_left_out()` counts the root ports a controller has past `max_ports`. The
+  driver does not use them, and until now did not say so.
 - Stop Endpoint answered with Context State while the endpoint may still start (some
   controllers start it milliseconds after the doorbell) is sent again every
   `stop_recheck`, for at most `stop_limit`, and then the controller is halted; the

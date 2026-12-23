@@ -31,6 +31,7 @@ std::expected<void, init_error> host<B, Dma, L>::init(B bus, std::uint64_t bus_b
     return std::unexpected(init_error::no_device);
   slots_en_ = std::min<unsigned>(bits::max_slots(hcs1), L::slots);
   ports_ = std::min<unsigned>(bits::max_ports(hcs1), max_ports);
+  ports_left_out_ = bits::max_ports(hcs1) - ports_;
   // The controller says where its register sets are: each one used must lie inside the
   // window, and CAPLENGTH must keep the dwords aligned (the other offsets are by layout).
   if ((op_ & 3) != 0 ||

@@ -259,6 +259,9 @@ public:
   [[nodiscard]] bool wedged() const noexcept { return wedged_; }
   [[nodiscard]] const host_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] unsigned ports() const noexcept { return ports_; }
+  // Root ports the controller has past `max_ports`: they are not powered, and a device on
+  // one is never seen. Not 0: say so to the user.
+  [[nodiscard]] unsigned ports_left_out() const noexcept { return ports_left_out_; }
   [[nodiscard]] unsigned slots_enabled_limit() const noexcept { return slots_en_; }
   [[nodiscard]] unsigned scratchpads() const noexcept { return scratchpads_; }
   [[nodiscard]] unsigned context_bytes() const noexcept { return stride_; }
@@ -565,7 +568,7 @@ private:
   Dma* dma_ = nullptr;
   time::clock_ref clock_{null_clock_};
   std::uint32_t op_ = 0, rt_ = 0, db_ = 0, hcc_ = 0;
-  unsigned slots_en_ = 0, ports_ = 0, scratchpads_ = 0, stride_ = 32;
+  unsigned slots_en_ = 0, ports_ = 0, ports_left_out_ = 0, scratchpads_ = 0, stride_ = 32;
   std::uint64_t base_ = 0;
   bool mapped_ = false, ready_ = false;
   bool wedged_ = false; // the controller did not halt; never with ready_
