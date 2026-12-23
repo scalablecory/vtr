@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `client_response::order`, when each response of an exchange completed (from 1).
 - Added: a streaming handler's response trailers (`response_stream::add_trailer`, which
   refused each) are sent after its body as a HEADERS frame with END_STREAM (RFC 9113
   8.1), copied into the response's memory, any number of them; a section over

@@ -87,9 +87,10 @@ serves only HTTP/2 links no HTTP/1.1 parser (the footprint gates below).
 - `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
   requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
   allows) and collecting the responses into caller storage: each body into its storage,
-  its fields and trailers into its arena (`client_response::arena`); a request the server
-  refused or did not process (REFUSED_STREAM, above its GOAWAY) is reported `refused`, so
-  the caller may retry it.
+  its fields and trailers into its arena (`client_response::arena`), with the order it
+  completed in among them (`client_response::order`); a request the server refused or did
+  not process (REFUSED_STREAM, above its GOAWAY) is reported `refused`, so the caller may
+  retry it.
 
 Untrusted input: frames, field blocks and bodies from peers in either role, fuzzed by its own targets (`http2_connection_fuzz`, `http2_hpack_fuzz`)
 Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint`

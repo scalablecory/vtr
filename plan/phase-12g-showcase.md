@@ -625,9 +625,13 @@ line), each part's absence still proven by a footprint gate.
           HTTP/1.1 went to plain `http://` (curl's h2c upgrade, which the server does not
           do): over HTTPS both versions are logged as such, now asserted on QEMU
           (`HTTPS_LOG_LINES`: `POST /items HTTP/2 201` and `HTTP/1.1 201`).
-          - [ ] hello_web_twin's HTTP/2 client reports no completion order, so the
-            order of interleaved slow and fast streams is pinned at the library level
-            (`http2_streaming_test`), not through hello.cpp's table.
+          - [x] hello_web_twin's HTTP/2 client reports each response's completion order
+            (`http2::client_response::order`), and the twin's 60,000-octet POST beside
+            two GETs pins it through hello.cpp's table: the GETs complete first, the POST
+            third. A client that sends one request at a time, and one reporting no order,
+            are both killed (`examples/hello-web/tests/mutations.json`). No server-side
+            mutant serializes the streams while keeping every response: the host's
+            stream limit at 1 refuses the GETs instead.
         - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
           block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
           connection's coroutine frame from the default pool, not an `object_pool` sized
