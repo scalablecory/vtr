@@ -5,7 +5,9 @@
 #include "vectors.hpp"
 #include <cstring>
 #include <random>
+#include <vtr/crypto/detail/curve25519.hpp>
 #include <vtr/crypto/detail/ec.hpp>
+#include <vtr/crypto/detail/ed25519.hpp>
 #include <vtr/crypto/hmac.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/sha2.hpp>
@@ -214,7 +216,163 @@ TEST_CASE("crypto ecdsa: a P-256 signature leaves no key and no nonce on the sta
   look("k in Montgomery form", form);
   mp::mont_inv_prime(form.data(), form.data(), W::n);
   look("k^-1 in Montgomery form", form);
+  W::point R; // the same projective coordinates as in the signature
+  generator_mul<W>(R, k_limbs);
+  look("k G's x", R.x);
+  look("k G's y", R.y);
+  look("k G's z", R.z);
+  mp::mont_inv_prime(form.data(), R.z.data(), W::p);
+  look("1/z", form);
   CHECK_EQ(left, "");
+}
+
+TEST_CASE("crypto ecdh: a P-256 agreement leaves no projective result on the stack") {
+  using W = wide_limbs;
+  const auto key = hex("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721");
+  std::byte peer[65], out[32];
+  const W::fe nine{9};
+  W::point Q, S;
+  W::scalar_mul(Q, nine, W::generator());
+  W::encode(peer, Q);
+  bool ok = false;
+  auto agree = [&] { ok = ecdh_x<W>(out, key.data(), peer).has_value(); };
+  vtr::testing::own_stack stack;
+  stack.run(agree);
+  REQUIRE(ok);
+
+  W::fe d, inverse, x;
+  mp::from_be(x.data(), W::N, out, 32);
+  CHECK(!stack.holds_object(x));
+  mp::from_be(d.data(), W::N, key.data(), key.size());
+  REQUIRE(W::decode(Q, peer)); // with the z the agreement started from
+  W::scalar_mul(S, d, Q);
+  mp::mont_inv_prime(inverse.data(), S.z.data(), W::p);
+  CHECK(!stack.holds_object(d));
+  CHECK(!stack.holds_object(S.x));
+  CHECK(!stack.holds_object(S.y));
+  CHECK(!stack.holds_object(S.z));
+  CHECK(!stack.holds_object(inverse));
+  CHECK(!stack.holds(out));
+}
+
+TEST_CASE("crypto x25519: an agreement leaves no projective result on the stack") {
+  using C = curve25519<>;
+  // Clamped already: its low three bits are 0 and its top two 01.
+  const auto key = hex("70076d0a7318a57d3c16c17251b26645f4c62d2d5e5d5a6f3c4f0a1b2c3d4e5f");
+  std::byte peer[32]{std::byte{9}}, out[32];
+  auto agree = [&] { C::x25519(out, key.data(), peer); };
+  vtr::testing::own_stack stack;
+  stack.run(agree);
+
+  // The same ladder, for the coordinates it ended with.
+  C::fe scalar, shared, x1{9};
+  mp::from_le(scalar.data(), C::N, key.data(), 32);
+  x1 = C::mont(x1);
+  C::fe x2 = C::p.one, z2{}, x3 = x1, z3 = C::p.one;
+  for (std::size_t bit = 255; bit-- > 0;) {
+    const bool swapped = mp::bit(scalar.data(), bit) != 0;
+    if (swapped)
+      C::ladder_step(x3, z3, x2, z2, x1);
+    else
+      C::ladder_step(x2, z2, x3, z3, x1);
+  }
+  const C::fe inverse = C::invert(z2);
+  mp::from_le(shared.data(), C::N, out, 32);
+  REQUIRE(C::plain(C::mul(x2, inverse)) == shared);
+
+  std::string left;
+  auto look = [&](const char* what, const auto& secret) {
+    if (stack.holds_object(secret))
+      left += std::string(" ") + what;
+  };
+  look("scalar", scalar);
+  look("shared", shared);
+  look("shared in Montgomery form", C::mont(shared));
+  look("x2", x2);
+  look("z2", z2);
+  look("x3", x3);
+  look("z3", z3);
+  look("1/z2", inverse);
+  CHECK_EQ(left, "");
+}
+
+TEST_CASE("crypto ed25519: a signature leaves no key and no nonce on the stack") {
+  using C = curve25519<>;
+  const auto seed = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+  std::byte scalar[32], prefix[32], pub[32], sig[64];
+  ed25519_expand(scalar, prefix, pub, seed.data());
+  const std::array<std::byte, 3> message{std::byte{1}, std::byte{2}, std::byte{3}};
+  auto sign = [&] { ed25519_sign(sig, scalar, prefix, pub, message); };
+  vtr::testing::own_stack stack;
+  stack.run(sign);
+
+  crypto::sha512 nonce_hash, challenge_hash;
+  nonce_hash.update(prefix);
+  nonce_hash.update(message);
+  const auto wide_nonce = nonce_hash.finish();
+  challenge_hash.update(std::span(sig, 32));
+  challenge_hash.update(pub);
+  challenge_hash.update(message);
+  C::fe nonce, challenge, key, product;
+  C::reduce_wide(nonce, wide_nonce.data());
+  C::reduce_wide(challenge, challenge_hash.finish().data());
+  mp::from_le(key.data(), C::N, scalar, 32);
+  C::mul_add(product, C::fe{}, challenge, key);
+  C::point R;
+  C::scalar_mul(R, nonce, C::base());
+  std::byte encoded[32];
+  C::encode(encoded, R);
+  REQUIRE(std::memcmp(encoded, sig, 32) == 0); // so it used this nonce
+
+  std::string left;
+  auto look = [&](const char* what, const auto& secret) {
+    if (stack.holds(std::as_bytes(std::span(secret))))
+      left += std::string(" ") + what;
+  };
+  look("key", key);
+  look("prefix", prefix);
+  look("nonce's hash", wide_nonce);
+  look("nonce", nonce);
+  look("challenge * key", product); // the challenge is public
+  look("R's x", R.x);
+  look("R's y", R.y);
+  look("R's z", R.z);
+  look("1/z", C::invert(R.z));
+  CHECK_EQ(left, "");
+}
+
+TEST_CASE("crypto ed25519: a nonce's reduction leaves neither it nor its halves on the stack") {
+  using C = curve25519<>;
+  const auto wide = crypto::sha512::hash(std::as_bytes(std::span("nonce", 5)));
+  C::fe nonce, low, high;
+  auto reduce = [&] { C::reduce_wide(nonce, wide.data()); };
+  vtr::testing::own_stack stack;
+  stack.run(reduce);
+  mp::from_le(low.data(), C::N, wide.data(), 32);
+  mp::from_le(high.data(), C::N, wide.data() + 32, 32);
+  mp::to_mont(low.data(), low.data(), C::l);
+  mp::to_mont(high.data(), high.data(), C::l);
+  mp::to_mont(high.data(), high.data(), C::l);
+  CHECK(!stack.holds_object(nonce));
+  CHECK(!stack.holds_object(low));
+  CHECK(!stack.holds_object(high));
+}
+
+TEST_CASE("crypto ed25519: a multiplication leaves no projective result on the stack") {
+  using C = curve25519<>;
+  C::point r;
+  const C::fe k{0x123456789abcdef1, 0xfedcba9876543210, 0x0f1e2d3c4b5a6978, 0x0122334455667788};
+  auto multiply = [&] { C::scalar_mul(r, k, C::base()); };
+  std::byte out[32];
+  auto convert = [&] { C::encode(out, r); };
+  vtr::testing::own_stack multiplying, converting;
+  multiplying.run(multiply);
+  converting.run(convert);
+  CHECK(!multiplying.holds_object(r.x));
+  CHECK(!multiplying.holds_object(r.y));
+  CHECK(!multiplying.holds_object(r.z));
+  CHECK(!multiplying.holds_object(r.t));
+  CHECK(!converting.holds_object(C::invert(r.z)));
 }
 
 // The schedule starts with the block's words, in this machine's byte order.
@@ -257,7 +415,6 @@ TEST_CASE("crypto drbg: a generated secret is not left on the stack") {
   CHECK(!stack.holds(secret));
 }
 
-// The last addition's locals may still hold the result's z: nothing covers those.
 TEST_CASE("crypto ec: a multiplication leaves no result, and its conversion no 1/z, on the stack") {
   using W = wide_limbs;
   W::point r, P = W::generator();
@@ -266,13 +423,17 @@ TEST_CASE("crypto ec: a multiplication leaves no result, and its conversion no 1
   vtr::testing::own_stack multiplying, converting;
   multiplying.run(multiply);
   CHECK(!multiplying.holds_object(r.x));
+  CHECK(!multiplying.holds_object(r.y));
+  CHECK(!multiplying.holds_object(r.z));
 
-  // The comb: neither the recoded scalar nor the entry its last digit chose.
+  // The comb: also neither the recoded scalar nor the entry its last digit chose.
   W::point by_comb;
   auto comb = [&] { generator_mul<W>(by_comb, k); };
   vtr::testing::own_stack combing;
   combing.run(comb);
   CHECK(!combing.holds_object(by_comb.x));
+  CHECK(!combing.holds_object(by_comb.y));
+  CHECK(!combing.holds_object(by_comb.z));
   CHECK(!combing.holds_object(generator_comb<W>::recode(k)));
   for (const auto& table : generator_comb<W>::table)
     for (std::size_t j = 0; j < generator_comb<W>::entries; ++j)
@@ -283,5 +444,7 @@ TEST_CASE("crypto ec: a multiplication leaves no result, and its conversion no 1
   converting.run(convert);
   mp::mont_inv_prime(inverse.data(), r.z.data(), W::p);
   CHECK(!converting.holds_object(inverse));
+  CHECK(!converting.holds_object(x)); // an ECDH secret
+  CHECK(!converting.holds_object(y));
 }
 #endif

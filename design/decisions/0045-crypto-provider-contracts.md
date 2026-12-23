@@ -187,8 +187,11 @@ core with complete formulas, slower than code for one curve, stays.
   is a masked choice, and no digit is zero, so no case is exceptional.
 - **Apart from public data:** verification keeps the general multiplication, and a program
   that only verifies links no table. P-384 has none.
-- **Wiped as well now:** the MACs a nonce comes from, a nonce's inverse, 1/z, the result
-  of a general multiplication, and the copies of the DRBG's output.
+- **Wiped as well now:** the MACs a nonce comes from, a nonce's inverse, the copies of the
+  DRBG's output, and the projective result of every secret multiplication with its z and
+  1/z (P-256, P-384, X25519, Ed25519): z of k G tells bits of k (Naccache, Smart and
+  Stern, "Projective coordinates leak", 2004), and a few bits of many nonces give the key.
+  What the last addition leaves in its working space is covered by one of public points.
 
 ## Evidence
 - RFC 8446 section 9.1 (mandatory-to-implement), read 2026-12-11.

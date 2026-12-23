@@ -124,6 +124,18 @@ struct weierstrass {
     r.z = add(z, z);
   }
 
+  // After a secret multiplication: the working space of the last add and dbl still holds the
+  // result's projective coordinates, whose z tells bits of the scalar (Naccache, Smart and
+  // Stern, "Projective coordinates leak", 2004). An addition and a doubling of the generator,
+  // called from the same function, cover it.
+  [[gnu::always_inline]] static void cover_working_space() noexcept {
+    point spare = generator();
+    add(spare, spare, spare);
+    [[maybe_unused]] volatile L added = spare.z[0];
+    dbl(spare, spare);
+    [[maybe_unused]] volatile L doubled = spare.z[0];
+  }
+
   static void select(point& r, const point& a, const point& c, L mask) noexcept {
     mp::select(r.x.data(), a.x.data(), c.x.data(), mask, N);
     mp::select(r.y.data(), a.y.data(), c.y.data(), mask, N);
@@ -153,6 +165,7 @@ struct weierstrass {
       add(acc, acc, chosen);
     }
     r = acc;
+    cover_working_space();
     wipe_object(acc);
     wipe_object(chosen); // it tells the scalar's last digit
   }
@@ -168,6 +181,7 @@ struct weierstrass {
     y = mul(P.y, zinv);
     mp::from_mont(x.data(), x.data(), p);
     mp::from_mont(y.data(), y.data(), p);
+    mp::cover_product(p);
     wipe_object(zinv); // z depends on the scalar's digits, not on the point alone
   }
 

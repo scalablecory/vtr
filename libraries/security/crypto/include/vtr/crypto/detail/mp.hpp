@@ -260,6 +260,16 @@ constexpr void mont_mul(L* r, const L* a, const L* b, const modulus<L, N>& md) n
   select(r, t, u, mask_of(keep), n);
 }
 
+// The working space of a product still holds its result when it has returned. After a secret
+// one, a product of public values, called from the same function, covers that; the read
+// through a volatile keeps the compiler from leaving it out.
+template <class L, std::size_t N>
+[[gnu::always_inline]] inline void cover_product(const modulus<L, N>& md) noexcept {
+  L spare[N];
+  mont_mul(spare, md.one.data(), md.one.data(), md);
+  [[maybe_unused]] volatile L used = spare[0];
+}
+
 // r = a + b mod m (a, b < m).
 template <class L, std::size_t N>
 constexpr void mod_add(L* r, const L* a, const L* b, const modulus<L, N>& md) noexcept {
@@ -292,12 +302,9 @@ constexpr void mont_pow(L* r, const L* a, const std::array<L, E>& e, std::size_t
   }
   for (std::size_t i = 0; i < md.n; ++i)
     r[i] = acc[i];
-  // The working space of the last product still holds the result: a product of public values
-  // covers that, and the read through a volatile keeps the compiler from leaving it out.
   if constexpr (SecretBase) {
     if !consteval {
-      mont_mul(acc, md.one.data(), md.one.data(), md);
-      [[maybe_unused]] volatile L used = acc[0];
+      cover_product(md);
       wipe_object(acc);
     }
   }

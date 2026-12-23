@@ -176,6 +176,7 @@ struct generator_comb {
         W::add(r, r, term);
       }
     }
+    W::cover_working_space();
     wipe_object(d);
     wipe_object(chosen);
     wipe_object(term);
