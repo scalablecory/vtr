@@ -115,11 +115,15 @@ An engine has two limits, set when it is made, and none by default:
 
 Without them it grows until Windows or the system refuses:
 
-- **Buffers.** A stream with a read waiting holds one, and each copied piece of a write
-  another. The leases that readers keep come from the same pool. When none is free, the
-  engine registers as much memory again as it has, from 64 KiB to 64 MiB at a time, and
-  less where that much is refused. It gives nothing back before its end. The first stream
-  operation takes the first region.
+- **Buffers.** A read that brings data takes one, and so does each copied piece of a
+  write. The leases that readers keep come from the same pool. When none is free, the
+  engine registers as much memory again as it has, from 64 KiB to 2 MiB at a time, and
+  less where that much is refused. 2 MiB hold the loop for about 0.07 ms ("Benchmarks").
+  It gives nothing back before its end.
+- **Slots.** Each stream has `stream_options::slot_bytes` of registered memory (1,024 by
+  default) for its life, and waits for data there: an idle connection holds no buffer.
+  They grow in the same way, in a pool of their own for each size. 0, or as much as a
+  buffer, gives a stream none.
 - **The completion queue** has room for each request that the sockets may have under way:
   1 plus its `stream_options::sends` for a stream, `receives` plus `sends` for a UDP
   socket. It doubles when a socket is made that does not fit. Windows' own maximum is
@@ -135,10 +139,16 @@ waiting. A consumer that keeps leases takes nothing from it: each datagram is co
 the caller's lease, and its receive is posted again at the next pass. "Benchmarks" has the
 loss by depth.
 
-**Locked memory.** Windows keeps registered memory in RAM: the engine's buffers, 64 bytes
-for an engine with streams, and for each UDP socket
+**When a stream waits with a buffer.** What arrives in the slot is copied into a buffer.
+Bytes that fill the slot are more than it holds, so the reads after that receive straight
+into buffers. The stream goes back to its slot after a receive that the slot would have
+held, and at a write that follows a receive which did not fill its buffer: an answer to all
+that came.
+
+**Locked memory.** Windows keeps registered memory in RAM: the engine's buffers, the slots,
+64 bytes for an engine with streams, and for each UDP socket
 `receives * (receive_size + 64) + sends * (send_size + 128)`, each size rounded up to 64
-bytes. `locked_bytes()` says it for both.
+bytes. `locked_bytes()` says it for all of them.
 
 ## Known hazards
 
@@ -147,7 +157,13 @@ bytes. `locked_bytes()` says it for both.
 - **A datagram without a posted receive is lost, and nobody counts it.** Windows reports
   no such drop, and `SO_RCVBUF` does not help. `datagram_stats::dry` counts the times that
   every receive was used up, when drops were possible.
-- **A waiting read holds a buffer**, on an idle connection too.
+- **A waiting read may hold a buffer** on a connection that has gone idle: after much data
+  with no answer, after a last receive that exactly filled the slot or its buffer, or where
+  the next read was issued before the answer. Windows cannot take that receive back, so it
+  lasts until the peer sends again or the stream closes. With `slot_bytes` 0 every waiting
+  read holds one.
+- **A read may end `no_buffer_space` when its data arrives**, not only when it is issued.
+  The bytes stay in the slot for the next read.
 - **Registered memory is not given back** before the engine's end, and Windows cannot page
   it out. Without `engine_options::locked_bytes`, a peak of use takes as much RAM for
   good.
@@ -158,7 +174,7 @@ bytes. `locked_bytes()` says it for both.
   such a socket. Whether it applies it is not known: over loopback it coalesces for no
   socket.
 - Sockets of an ordinary listener or `connect`: open them with `registered_io`.
-- Waiting for data without a buffer: Windows fails a receive of zero bytes.
+- Waiting for data with no registered memory at all: Windows fails a receive of zero bytes.
 
 ## Verification
 
@@ -168,40 +184,50 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 - `rio_contract_test` (20 cases): the stream and datagram contracts of `vtr/io/testing/`,
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
-- `rio_growth_test` (9 cases): growth of the buffers and the queue, and what a refusal
+- `rio_slot_test` (12 cases): when a stream waits in its slot and when with a buffer, a
+  message longer than the slot, no buffer when data arrives, and the slots' memory.
+- `rio_growth_test` (10 cases): growth of the buffers and the queue, and what a refusal
   says; Windows' refusals **by injection only**.
-- `rio_datagram_test` (16 cases): bursts up to and past the depth, batches, segments,
-  refusals.
-- `rio_failure_test` (6 cases): **by injection only**, a call that Windows refuses.
-- **Not tested**: a real network, loss on the way, hops that ran out, a multicast
-  datagram's destination address, and a Windows without Registered I/O.
+- `rio_datagram_test` (17 cases): bursts up to and past the depth, batches, segments,
+  refusals, and a datagram's addresses, multicast on the loopback interface included.
+- `rio_failure_test` (8 cases): **by injection only**, a call that Windows refuses, and a
+  Windows without Registered I/O.
+- **Not tested**: a real network, loss on the way, hops that ran out.
 
 ## Benchmarks
 
-2026-12-22 on a Ryzen 9 5950X (32 threads) with Windows 11 build 26300 and the "High
-performance" power plan. **Loopback only**, both ends in one program. WSL shares the CPU
-with Windows; its load was at most 0.26, and Windows' CPU use before each run at most
-5.9%. Medians of 5 runs, range in brackets. They were taken with an engine whose memory
-was fixed at the start; what growth costs is not measured.
+On a Ryzen 9 5950X (32 threads) with Windows 11 build 26300 and the "High performance" power
+plan. **Loopback only**, both ends in one program. WSL shares the CPU with Windows. Medians
+of 5 runs, range in brackets.
 
-`rio_bench`, nanoseconds each. One of the five runs was about twice as slow in several
-rows, which is the upper end of their ranges:
+`rio_bench` with TCP, nanoseconds each, 2026-12-23: WSL's load at most 0.58, Windows' CPU
+use before each run at most 4.8%. The runs before had left up to 7,345 connections in
+TIME_WAIT, more with each round:
+
+| | `iocp` | `rio` | `rio`, `slot_bytes` 0 |
+|---|---|---|---|
+| exchange of 64 bytes, 1 connection | 19,282 (19,189-24,135) | 15,466 (15,427-19,024) | 15,465 (15,348-19,152) |
+| exchange of 64 bytes, 64 connections | 19,361 (19,207-27,606) | 17,304 (16,933-21,139) | 17,330 (16,876-23,469) |
+| bulk, per 64 KiB | 18,156 (17,588-22,226) | 17,674 (17,116-21,285) | 17,992 (17,453-21,110) |
+| bulk after 20 exchanges, per 64 KiB | 18,224 (17,305-18,614) | 17,681 (17,175-18,180) | 17,787 (17,177-18,463) |
+| bulk after a first transfer, per 64 KiB | 18,252 (17,528-21,455) | 17,306 (16,996-21,020) | 14,477 (14,281-18,925) |
+
+UDP, 2026-12-22, load at most 0.26, before the engine's memory grew with use:
 
 | | `iocp` | `rio` |
 |---|---|---|
-| TCP exchange of 64 bytes, 1 connection | 19,498 (19,018-32,254) | 15,175 (15,057-31,807) |
-| TCP exchange of 64 bytes, 64 connections | 19,137 (18,766-35,544) | 16,952 (16,891-29,166) |
-| TCP bulk, per 64 KiB | 17,353 (17,210-24,497) | 17,080 (16,963-17,303) |
-| UDP datagram of 1,200 bytes, bursts of 32 | 9,542 (9,464-9,777) | 5,728 (5,684-5,764) |
+| datagram of 1,200 bytes, bursts of 32 | 9,542 (9,464-9,777) | 5,728 (5,684-5,764) |
 | the same, each burst one segmented send | | 2,916 (2,684-3,160) |
 
-So small TCP exchanges save 22% on one connection and 11% on 64, and **bulk TCP that starts
-on a new connection saves next to nothing (2%)**. Bulk after a first transfer that the peer
-had read to its end is faster: 14,700 against 17,800 ns, 17% less, in a run on 2026-12-23
-that was not quiet (load 1.8). Without that first transfer most connections stay at the slower
-rate for as long as they were measured, 32,000 transfers. The same requests go to Windows in
-the same order in both cases, so the difference is Windows' own; whether a real network shows
-it is not known.
+So small TCP exchanges save 20% on one connection and 11% on 64, and **bulk TCP saves next
+to nothing (3%)**. The slot costs nothing in all rows but the last, where it costs 20%.
+There Windows is faster because a receive was posted before the bytes came. A stream that
+waits in its slot posts the buffer after them, and one without a slot is as slow when its
+bytes come first. With the sender on a thread of its own the slot cost 1% (24,985 against
+24,701, by a probe). Whether a real network shows any of this is not known.
+
+**Memory.** 1,000 idle connections with buffers of 16 KiB, a read waiting on each, register
+1 MiB with the slot and 16 MiB without. For 10,000 the pool alone registers 16 and 192 MiB.
 
 **What depth covers a burst.** Datagrams of 1,200 bytes in segmented sends of 32, so that
 they arrive 32 at a time, received through this API's raw calls by a probe and not by
@@ -220,3 +246,25 @@ A depth below the burst loses most of it. A depth of 512 covers these bursts in 
 run, and not in every run. **An ordinary socket with a 4 MiB buffer lost nothing at any
 depth**, at this rate or with the sender flat out: where a lost datagram matters more than
 the cycles, use `iocp::udp_socket`.
+
+**What growth costs.** `rio_growth_bench`, microseconds for the one take that registers a
+new region, on the loop's thread, 2026-12-23. WSL's load at most 0.51, Windows' CPU use
+0.7%. Each run takes the median of 100 regions or more; the table has the median of 5
+runs. A take that finds a buffer costs less than the clock shows (0.1).
+
+| New region | Time | Per MiB |
+|---|---|---|
+| 64 KiB | 4.0 (3.9-4.2) | 64 |
+| 256 KiB | 8.9 (8.8-9.4) | 36 |
+| 1 MiB | 30.6 (30.5-31.2) | 31 |
+| 2 MiB, the largest | 71.6 (71.3-71.9) | 36 |
+| 4 MiB, before the limit | 253.9 (253.1-254.9) | 63 |
+| 64 MiB, before the limit | 4,149.5 (4,068.8-4,182.4) | 65 |
+
+The longest take of 2 MiB was 4.6 ms, in one run, and why is not known; in the other four
+it was 0.19 ms at most. A step of 1 MiB would hold the loop for less, but takes a chunk of
+the page heap to itself: 64 MiB in such steps committed 126 MiB, in steps of 2 MiB 64 (a
+probe). More regions cost next to nothing (the same probe, once, not on a quiet machine):
+Windows took 65,536 registrations of 4 KiB at a steady 1.3 us, and finding a buffer's
+region takes 26 ns among 512 (1 GiB of buffers) and 9.5 ns among 22, where an exchange
+takes 15,000.

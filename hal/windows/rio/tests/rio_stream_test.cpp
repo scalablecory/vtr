@@ -1,7 +1,7 @@
 // Registered I/O streams where they differ from other sockets: how a connection closes, what
 // a cancel can do, and what happens at each limit. The peer is a registered stream where
 // the case is about what it may lose, else an ordinary socket.
-#include "fixtures.hpp"
+#include "stream_steps.hpp"
 
 #include <cstring>
 #include <memory>
@@ -18,46 +18,6 @@ using io::testing::caught_from;
 using io::testing::thrown;
 
 namespace {
-// How an operation ended.
-struct ended {
-  bool done = false;
-  bool ok = false;
-  io::error value{}; // when it ended with a value other than success
-  caught threw;
-  lease got; // a read's
-};
-bool failed(const ended& e, thrown kind, vtr::errc code) {
-  return e.done && !e.ok && e.threw == caught{kind, code};
-}
-bool is_value(const ended& e, io::error code) {
-  return e.done && !e.ok && e.threw == caught{} && e.value == code;
-}
-
-task<void> write(rio::tcp_stream& s, std::span<const std::byte> bytes, ended* out,
-                 io::cancel_token token = {}, io::write_option option = io::write_option::none) {
-  try {
-    const auto done = co_await s.write(bytes, option, token);
-    out->ok = done.has_value();
-    if (!done)
-      out->value = done.error();
-  } catch (const vtr::failure& e) {
-    out->threw = {io::testing::kind_of(e), e.code()};
-  }
-  out->done = true;
-}
-task<void> read(rio::tcp_stream& s, ended* out, io::cancel_token token = {}) {
-  try {
-    auto done = co_await s.read(token);
-    out->ok = done.has_value();
-    if (done)
-      out->got = std::move(*done);
-    else
-      out->value = done.error();
-  } catch (const vtr::failure& e) {
-    out->threw = {io::testing::kind_of(e), e.code()};
-  }
-  out->done = true;
-}
 // Reads until the end or a failure, `pause` milliseconds before each read; `out->ok` is
 // whether the end came.
 void sleep(int milliseconds);
@@ -76,28 +36,7 @@ task<void> read_slowly(rio::tcp_stream& s, std::vector<std::byte>* bytes, int pa
   }
 }
 
-std::vector<std::byte> pattern(std::size_t size) {
-  std::vector<std::byte> bytes(size);
-  for (std::size_t i = 0; i < size; ++i)
-    bytes[i] = static_cast<std::byte>(i * 131 + i / 251);
-  return bytes;
-}
-
 using ordinary = iocp::tcp_stream;
-struct pair {
-  rio::tcp_stream left;
-  rio::tcp_stream right;
-};
-task<void> connect_pair(rio::engine& on, rio::stream_options options, pair* out) {
-  auto [a, b] = co_await connected_pair<ipv4_endpoint>(on, options);
-  out->left = std::move(a);
-  out->right = std::move(b);
-}
-pair registered_pair(rio::engine& on, rio::stream_options options = {}) {
-  pair made;
-  REQUIRE(drive(on.owner(), connect_pair(on, options, &made)));
-  return made;
-}
 task<void> connect_sockets(iocp::port& p, bool registered, ordinary* peer, ordinary* own) {
   auto [a, b] = co_await connected_sockets<ipv4_endpoint>(p, false, registered);
   *peer = std::move(a);
@@ -306,7 +245,7 @@ TEST_CASE("rio: an engine destroyed with connections closing ends them and frees
   {
     rio::engine on(p, roomy());
     for (sockets& s : made) {
-      auto stream = adopted(on, std::move(s.own));
+      auto stream = adopted(on, std::move(s.own), {.slot_bytes = 0});
       // A receive holds one of the buffers when the stream closes.
       io::cancel_source cancel;
       ended in;
@@ -360,22 +299,24 @@ TEST_CASE("rio: data that arrives for a closed stream ends its wait") {
 }
 
 TEST_CASE("rio: a stream closed with received bytes unread waits for nothing") {
-  iocp::port p;
-  rio::engine on(p, roomy());
-  auto [client, server] = registered_pair(on);
-  // The read is canceled; its receive stays and takes the bytes.
-  io::cancel_source cancel;
-  ended in, sent;
-  start_detached(read(server, &in, cancel.token()));
-  cancel.request_cancel();
-  const auto bytes = pattern(100);
-  REQUIRE(drive(p, write(client, bytes, &sent)));
-  CHECK(turn_until(p, [&] { return in.done; }));
-  CHECK_EQ(leased(on), 1u);
-  server.close();
-  CHECK_EQ(on.closing(), 0u);
-  CHECK_EQ(leased(on), 0u);
-  CHECK_EQ(on.reserved(), 3u); // the client's
+  for (const std::uint32_t slot : {0u, 1024u}) { // the bytes are in a buffer, in the slot
+    iocp::port p;
+    rio::engine on(p, roomy());
+    auto [client, server] = registered_pair(on, {.slot_bytes = slot});
+    // The read is canceled; its receive stays and takes the bytes.
+    io::cancel_source cancel;
+    ended in, sent;
+    start_detached(read(server, &in, cancel.token()));
+    cancel.request_cancel();
+    const auto bytes = pattern(100);
+    REQUIRE(drive(p, write(client, bytes, &sent)));
+    CHECK(turn_until(p, [&] { return in.done; }));
+    CHECK_EQ(leased(on), slot == 0 ? 1u : 0u);
+    server.close();
+    CHECK_EQ(on.closing(), 0u);
+    CHECK_EQ(leased(on), 0u);
+    CHECK_EQ(on.reserved(), 3u); // the client's
+  }
 }
 
 TEST_CASE("rio: close with a write pending resets the connection; the write ends closed") {
@@ -480,7 +421,7 @@ TEST_CASE("rio: canceling a write sent from the engine's buffers gives them back
   start_detached(write(server, own.bytes(), &sent, cancel.token()));
   start_detached(read(server, &in));
   CHECK(!turn_until(p, [&] { return sent.done; }, 5));
-  CHECK_EQ(leased(on), 2u); // this lease and the read's: nothing was copied
+  CHECK_EQ(leased(on), 1u); // this lease: nothing was copied
   cancel.request_cancel();
   CHECK(turn_until(p, [&] { return sent.done && in.done; }));
   CHECK(is_value(sent, io::error::canceled));
@@ -496,7 +437,7 @@ TEST_CASE("rio: canceling a write sent from the engine's buffers gives them back
 TEST_CASE("rio: a canceled read's receive serves the next read, with one buffer in all") {
   iocp::port p;
   rio::engine on(p, roomy());
-  auto [client, server] = registered_pair(on);
+  auto [client, server] = registered_pair(on, {.slot_bytes = 0});
   for (int i = 0; i < 3; ++i) {
     io::cancel_source cancel;
     ended in;
@@ -521,7 +462,7 @@ TEST_CASE("rio: a canceled read's receive serves the next read, with one buffer 
 TEST_CASE("rio: with every buffer in use, reads and writes end no_buffer_space at once") {
   iocp::port p;
   rio::engine on(p, only(2, 4096));
-  auto [client, server] = registered_pair(on);
+  auto [client, server] = registered_pair(on, {.slot_bytes = 0});
   lease one = on.buffers().try_acquire();
   lease two = on.buffers().try_acquire();
   const auto bytes = pattern(100);

@@ -19,10 +19,10 @@ Both images:
   where the host has no VMBus or offers no adapter, as QEMU does. The console says which,
   and why. With neither the image says what it lacks and finishes with a failure status.
 - An adapter that ends (removed, halted, or its host silent) is started again, for as long
-  as it takes; the lease is confirmed and the name announced when it is back.
-- Where the image cannot go on (the host keeps the adapter's channel, or another adapter
-  is there afterwards) it says so, waits a minute and resets the machine; the web app's
-  test image finishes with a failure status.
+  as it takes; the lease is confirmed and the name announced when it is back. Another
+  adapter in its place is taken as well: it gets a lease of its own.
+- Where the image cannot go on (the host keeps the adapter's channel) it says so, waits a
+  minute and resets the machine; the web app's test image finishes with a failure status.
 
 Where they differ:
 
@@ -65,11 +65,12 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hell
   cannot know that it has tried before. A host that keeps the channel every time makes it
   reset once a minute, for ever; the wait is what keeps the loop slow. Hyper-V's log has a
   line for each (event 18514).
-- **An adapter replaced by another costs a minute.** The stack keeps the address it was
-  built with. Hyper-V gives an adapter that is added a new one, unless its address is set
-  by hand, so "remove the adapter, add an adapter" always ends in the wait and the reset,
-  and usually in another DHCP lease. An adapter that is only disconnected and connected
-  again keeps its address, and its connections.
+- **An adapter replaced by another costs the IPv4 connections.** Hyper-V gives an adapter
+  that is added a new hardware address, unless it is set by hand, and the DHCP server
+  knows the machine by that. So "remove the adapter, add an adapter" ends in another
+  lease, usually with another address, about 5 s later, and the IPv4 connections end. IPv6
+  addresses stay, with their connections. An adapter that is only disconnected and
+  connected again keeps everything.
 - **The network device is chosen once.** While virtio-net serves, an adapter that the host
   offers later is not taken.
 - **A console that nobody empties loses text.** The console, COM1, is the image's one
@@ -97,8 +98,8 @@ mixture.
 - On a real Hyper-V (`tests/README.md` has the runs and their numbers): the boot,
   requests, bulk transfers both ways (what the image sent compared byte for byte, what it
   received counted), a disconnected switch, a suspended VM and an adapter that comes back
-  under load, an adapter replaced, up to serving after the reset, two cores, and a console
-  that stalls.
+  under load, an adapter replaced, up to serving on the next lease, two cores, and a
+  console that stalls.
 - On QEMU/KVM with the `hv-*` enlightenments: `m1_hyperv`, `m1_hyperv_shipped` (from a
   VHDX) and `m1_hyperv_no_bus`, the whole M1 test over virtio-net; four boots that are
   refused by name, `web_app_hyperv_absent_qemu`, `web_app_hyperv_without_synic_qemu`,

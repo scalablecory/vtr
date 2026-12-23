@@ -129,6 +129,98 @@ TEST_CASE("ioring block_file: a read-only file refuses writes and has nothing to
   CHECK_EQ(f.files.stats().flushes, 0u);
 }
 
+TEST_CASE("ioring block_file: a write that finds the disk full throws out_of_space, and the file "
+          "stays usable") {
+  iocp::port p;
+  ioring::ring r(p);
+  alignas(4096) std::byte memory[buffer_pool::memory_required(4096, 1)];
+  buffer_pool pool{memory, 4096, 1};
+  const auto letter = [&] {
+    lease one = pool.try_acquire();
+    std::memset(one.append(4096).data(), 1, 4096);
+    return one;
+  };
+  // A file with blocks past any disk's end, opened while it takes no room for them. Windows
+  // refuses such a block before it takes any.
+  constexpr std::uint64_t huge = std::uint64_t{15} << 40;
+  for (const bool direct : {false, true}) {
+    scratch_file scratch(0);
+    scratch.set_sparse(true);
+    scratch.resize(huge);
+    auto f = open_file(r, scratch.path(), {.block_size = 4096, .direct = direct});
+    REQUIRE(f.kind == thrown::none);
+    scratch.resize(0);
+    scratch.set_sparse(false);
+    ending e;
+    REQUIRE(drive(p, write_from(f.file, f.file.geometry().block_count - 1, letter(), &e)));
+    CHECK(!e.status);
+    CHECK(e.kind == thrown::out_of_space);
+    CHECK(e.code == io::error::no_space);
+    CHECK_EQ(pool.available(), 1u);
+    REQUIRE(drive(p, write_from(f.file, 0, letter(), &e)));
+    CHECK(e.status && *e.status == 4096u);
+  }
+}
+
+TEST_CASE("ioring block_file: a write-protected volume's file opens only for reading") {
+  const std::string path = write_protected_file();
+  if (path.empty())
+    SKIP("no write-protected volume: this program did not start from WSL's file system");
+  iocp::port p;
+  ioring::ring r(p);
+  const auto refused = open_file(r, path.c_str());
+  CHECK(refused.kind == thrown::state_conflict);
+  CHECK(refused.code == io::error::read_only);
+  auto f = open_file(r, path.c_str(), {.read_only = true});
+  REQUIRE(f.kind == thrown::none);
+  fixed_buffer_pool<4096, 1> pool;
+  ending e;
+  REQUIRE(drive(p, read_into(f.file, 0, pool.try_acquire(), &e)));
+  CHECK(e.status && *e.status == 512u);
+}
+
+TEST_CASE("ioring block_file: a network file passes the block contract, cached only") {
+  const std::string folder = network_folder();
+  if (folder.empty())
+    SKIP("no network folder: this program did not start from one");
+  file_fixture f({}, {}, folder);
+  contract(f);
+  const auto direct = open_file(f.files, f.scratch.path(), {.block_size = 4096, .direct = true});
+  CHECK(direct.kind == thrown::invalid_argument);
+  CHECK(direct.code == io::error::unsupported);
+}
+
+namespace {
+task<void> canceled_read(ioring::block_file& f, std::uint64_t block, lease to, ending* out,
+                         io::cancel_token stop) {
+  note(out, co_await f.read_blocks(block, 1, std::move(to), stop));
+  out->done = true;
+}
+} // namespace
+
+TEST_CASE("ioring block_file: a network file grants a cancel, and its next read is served") {
+  const std::string folder = network_folder();
+  if (folder.empty())
+    SKIP("no network folder: this program did not start from one");
+  file_fixture f({.block_size = 4096}, {}, folder);
+  int granted = 0;
+  for (std::uint64_t i = 0; i < 50; ++i) {
+    io::cancel_source stop;
+    ending e;
+    start_detached(canceled_read(f.dev, 4 * i, f.buffer(), &e, stop.token()));
+    f.events.wait(now());
+    stop.request_cancel();
+    REQUIRE(turn_until(f.events, [&] { return e.done; }));
+    CHECK(e.status || e.code == io::error::canceled);
+    granted += !e.status;
+    CHECK_EQ(f.pool.available(), buffer_count);
+  }
+  CHECK(granted > 0); // a read that came first keeps its result
+  ending e;
+  REQUIRE(f.run(read_into(f.dev, 0, f.buffer(), &e)));
+  CHECK(e.status && *e.status == 4096u);
+}
+
 TEST_CASE("ioring block_file: a closed file refuses every operation as closed") {
   file_fixture f;
   f.dev.close();

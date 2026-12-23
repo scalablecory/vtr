@@ -57,8 +57,12 @@ thread.
 - **8. Rings that cannot write are refused when the ring is made.** Interface versions 1
   and 2 read only. The functions are looked up at run time, so a program starts on a
   Windows without them.
-- **9. No registered buffers or files.** Item 2 of the evidence shows too little for the
-  API they need. Measured again on a quiet machine, a larger gain reopens this.
+- **9. Memory is registered, files are not** (2026-12-23; `INTENT.md`, "One concept over
+  many ways of doing I/O"). `ring::register_memory` names memory, any pool's, and a
+  transfer finds by its buffer's address whether it is there. So `block_file`, its leases
+  and the code above do not change, and a refusal by Windows costs speed, not a transfer.
+  Regions are only added: Windows drops a region by waiting, inside the submit call, for
+  the transfers under way in it (item 4 of the evidence).
 
 What the ring promises, and what ends each promise (cases of
 `hal/windows/ioring/tests/ioring_ring_test.cpp`, and of
@@ -107,3 +111,9 @@ Probes on the owner's PC, Windows 11 (build 26300, ring version 400), 2026-12-22
 - **3. Flushes.** On the pool, a flush was started in 9 to 34 microseconds. Cached reads
   of the file went on beside it (26 microseconds at worst); unbuffered ones waited about
   2.5 ms.
+- **4. Registered memory** (2026-12-23). A request replaces Windows' whole table. One that
+  keeps the regions there are and adds one went through beside a read under way, and took 7
+  microseconds for a region already registered; a new one took 14 for 1 MiB and 3,686 for
+  1 GiB. A request without a region that a pipe's read was using held the submit call until
+  the read ended, and so did a refused one, which leaves no table at all. A process that
+  waited there could not be ended. 70,000 regions were taken.

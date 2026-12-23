@@ -9,8 +9,38 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # calls find() links none of it.
 # src/awaited.cpp is the wrap of coro's boundary (decision 0107 item 3): an archive member
 # of its own, taken only by a program with the capture whose coroutines reach it.
+#
+# On Windows the C++ ABI is Microsoft's: causes are read from its layout, and the capture,
+# find() with it, is hal/windows/throw-trace-windows (decision 0230).
+set(throw_trace_abi src/capture.cpp src/causes.cpp)
+if(WIN32)
+  set(throw_trace_abi src/causes_microsoft.cpp)
+endif()
 vtr_library(NAME throw-trace KIND portable DEPS coro cxxabi
-  SOURCES src/capture.cpp src/names.cpp src/awaited.cpp src/causes.cpp)
+  SOURCES src/names.cpp src/awaited.cpp ${throw_trace_abi})
+if(WIN32)
+  add_library(vtr_throw_trace_capture INTERFACE)
+  add_library(vtr::throw-trace-capture ALIAS vtr_throw_trace_capture)
+  vtr_require(throw-trace-windows)
+  target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace_windows_capture)
+  target_link_options(vtr_throw_trace_capture INTERFACE LINKER:/wrap:vtr_coro_keep_exception)
+  vtr_test(NAME throw_trace_test SOURCES tests/throw_trace_test.cpp DEPS throw-trace core)
+  vtr_test(NAME throw_trace_awaited_test SOURCES tests/throw_trace_awaited_test.cpp
+    DEPS throw-trace coro executor)
+  vtr_test(NAME throw_trace_causes_test SOURCES tests/throw_trace_causes_test.cpp
+    DEPS throw-trace core)
+  vtr_test(NAME throw_trace_causes_microsoft_test
+    SOURCES tests/throw_trace_causes_microsoft_test.cpp DEPS throw-trace)
+  vtr_example(NAME throw_trace_example SOURCES examples/throw_trace_example.cpp
+    DEPS throw-trace core RUN)
+  foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test
+      throw_trace_example)
+    if(TARGET ${t})
+      target_link_libraries(${t} PRIVATE vtr_throw_trace_capture)
+    endif()
+  endforeach()
+  return()
+endif()
 
 # The opt-in: a program linked with it sends every __cxa_throw through the capture. An
 # image's runtime (libraries/core/cxxabi) is static: the linker's wrap is its one change.

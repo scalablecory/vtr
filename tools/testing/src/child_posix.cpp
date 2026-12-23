@@ -44,4 +44,6 @@ child_end run_in_child(void (*call)(void* context), void* context, bool capture)
   return end;
 }
 
+void limit_child(unsigned seconds) noexcept { ::alarm(seconds); }
+
 } // namespace vtr::testing

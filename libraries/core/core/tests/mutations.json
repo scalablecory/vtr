@@ -1,5 +1,22 @@
 [
  {
+  "file": "tools/testing/src/child_posix.cpp",
+  "from": "::alarm(seconds);",
+  "to": "(void)seconds;",
+  "test": "core_test",
+  "filter": "core: the harness ends a child that runs past its limit",
+  "why": "a child that spins runs on until ctest's timeout"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "    ::TerminateProcess(::GetCurrentProcess(), io_timeout);",
+  "to": "    if (false) ::TerminateProcess(::GetCurrentProcess(), io_timeout);",
+  "test": "core_test",
+  "filter": "core: the harness ends a child that runs past its limit",
+  "preset": "windows-clang",
+  "why": "a child that spins runs on until ctest's timeout"
+ },
+ {
   "file": "libraries/core/core/include/vtr/core/failure.hpp",
   "from": "return domain_ == &domain_of(code) && detail_ == static_cast<std::uint16_t>(code);",
   "to": "return detail_ == static_cast<std::uint16_t>(code);",
@@ -76,5 +93,23 @@
   "to": "void raise(E code) {\n  asm volatile(\"nop\");\n  throw Kind(",
   "test": "core_raise_footprint",
   "why": "code added to raise's library-code form is paid by every program"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/panic.hpp",
+  "from": "    detail::abort_unprinted(message);",
+  "to": "    if (false) detail::abort_unprinted(message);",
+  "test": "core_test",
+  "filter": "core: a panic asks its hook whether to print, and aborts either way",
+  "preset": "windows-clang",
+  "why": "a panic prints to a console that is known to be stuck, and never ends"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/panic.hpp",
+  "from": "hook != nullptr && !hook(",
+  "to": "hook != nullptr && hook(",
+  "test": "core_test",
+  "filter": "core: a panic asks its hook whether to print, and aborts either way",
+  "preset": "windows-clang",
+  "why": "a panic loses its message on a console that works"
  }
 ]

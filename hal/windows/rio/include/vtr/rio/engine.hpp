@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 #include <vtr/iocp/port.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/rio/registered_pool.hpp>
@@ -120,6 +121,9 @@ public:
   void handle_gone() noexcept { --handles_; }
   [[nodiscard]] engine_stats& counts() noexcept { return stats_; }
   [[nodiscard]] const registered_pool& regions() const noexcept { return pool_; }
+  // The pool of the streams' slots of `size` bytes (stream_options::slot_bytes), made for the
+  // first stream that asks. Throws: std::bad_alloc.
+  [[nodiscard]] registered_pool& slots(std::uint32_t size);
   // Registered bytes that nobody reads, for the receive that waits for a peer's end.
   [[nodiscard]] const registered_memory& unread() const noexcept { return unread_; }
   static constexpr std::size_t unread_bytes = 64;
@@ -142,14 +146,15 @@ private:
   memory_account account_;
   registered_memory unread_;
   registered_pool pool_;
-  void* queue_ = nullptr;         // the RIO_CQ, with room for queue_size_ completions
-  notice* notice_ = nullptr;      // owned, until its packet if one is due
-  bool notified_ = false;         // a packet was asked for and has not arrived
-  std::uint32_t queue_size_ = 0;  // at least reserved_ and draining_ together
-  std::uint32_t reserved_ = 0;    // by sockets that are open or closing
-  std::uint32_t outstanding_ = 0; // requests Windows has not ended
-  std::uint32_t draining_ = 0;    // those of them whose socket is closed
-  std::uint32_t handles_ = 0;     // stream and socket objects over the engine
+  std::vector<registered_pool*> slots_; // owned, one for each size that streams asked for
+  void* queue_ = nullptr;               // the RIO_CQ, with room for queue_size_ completions
+  notice* notice_ = nullptr;            // owned, until its packet if one is due
+  bool notified_ = false;               // a packet was asked for and has not arrived
+  std::uint32_t queue_size_ = 0;        // at least reserved_ and draining_ together
+  std::uint32_t reserved_ = 0;          // by sockets that are open or closing
+  std::uint32_t outstanding_ = 0;       // requests Windows has not ended
+  std::uint32_t draining_ = 0;          // those of them whose socket is closed
+  std::uint32_t handles_ = 0;           // stream and socket objects over the engine
   std::uint32_t connections_ = 0;
   std::uint32_t closing_ = 0;
   detail::socket_state* due_head_ = nullptr;

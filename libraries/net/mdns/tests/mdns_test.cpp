@@ -13,10 +13,8 @@
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/legacy.hpp> // host_adapters.hpp, and sockets in the old form for the responder
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
-
-#include <sys/wait.h>
-#include <unistd.h>
 
 using namespace vtr;
 using namespace vtr::time;
@@ -896,11 +894,8 @@ task<void> run_failing(failing_responder& r, io::cancel_token t) { co_await r.ru
 } // namespace
 
 TEST_CASE("mdns: a failing socket is waited out, not spun on") {
-  // Every receive fails at once; in a forked child bounded by an alarm, a spin fails.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    ::alarm(20);
+  // Every receive fails at once; in a child with 20 s to run, a spin fails.
+  const auto waits = [] {
     sim_network n(1);
     n.add_host(2);
     failing_socket sock;
@@ -918,15 +913,11 @@ TEST_CASE("mdns: a failing socket is waited out, not spun on") {
     // Sends fail too, so the first probe is sent again every probe interval (250 ms) and the
     // name is never claimed: at most one wait per second (the address check) plus four
     // probe attempts.
-    const bool paced = errors >= 20 && errors <= 160 && sock.receives == errors &&
-                       r.current() == mdns::state::probing && r.stats().probes == 0 &&
-                       r.stats().send_failures > 0;
-    vtr::testing::exit_child(paced ? 0 : 1);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!WIFSIGNALED(status)); // SIGALRM: the responder spun
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    return errors >= 20 && errors <= 160 && sock.receives == errors &&
+           r.current() == mdns::state::probing && r.stats().probes == 0 &&
+           r.stats().send_failures > 0;
+  };
+  CHECK(vtr::testing::holds_in_child(waits, 20));
 }
 
 TEST_CASE("mdns: with no buffer for its receive at start the responder does not start, "

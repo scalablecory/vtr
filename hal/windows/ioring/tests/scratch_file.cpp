@@ -34,19 +34,54 @@ struct opened {
 };
 } // namespace
 
-scratch_file::scratch_file(std::uint64_t bytes) {
-  std::array<char, MAX_PATH + 1> temporary{};
-  VTR_ASSERT(::GetTempPathA(temporary.size(), temporary.data()) != 0);
-  folder_ = std::string(temporary.data()) + "vtr-ioring-tests";
-  ::CreateDirectoryA(folder_.c_str(), nullptr);
-  path_ = folder_ + "\\" + std::to_string(::GetCurrentProcessId()) + "-" +
-          std::to_string(next_number());
+scratch_file::scratch_file(std::uint64_t bytes, const std::string& folder) {
+  if (folder.empty()) {
+    std::array<char, MAX_PATH + 1> temporary{};
+    VTR_ASSERT(::GetTempPathA(temporary.size(), temporary.data()) != 0);
+    folder_ = std::string(temporary.data()) + "vtr-ioring-tests";
+    ::CreateDirectoryA(folder_.c_str(), nullptr);
+  }
+  path_ = (folder.empty() ? folder_ : folder) + "\\" + std::to_string(::GetCurrentProcessId()) +
+          "-" + std::to_string(next_number());
   resize(bytes);
 }
 
 scratch_file::~scratch_file() {
   ::DeleteFileA(path_.c_str());
-  ::RemoveDirectoryA(folder_.c_str()); // the last one's succeeds
+  if (!folder_.empty())
+    ::RemoveDirectoryA(folder_.c_str()); // the last one's succeeds
+}
+
+void scratch_file::set_sparse(bool sparse) {
+  const opened f(path_);
+  FILE_SET_SPARSE_BUFFER to{.SetSparse = static_cast<BOOLEAN>(sparse)};
+  DWORD none = 0;
+  VTR_ASSERT(
+      ::DeviceIoControl(f.file, FSCTL_SET_SPARSE, &to, sizeof to, nullptr, 0, &none, nullptr) != 0);
+}
+
+namespace {
+std::string this_program() {
+  std::array<char, 4 * MAX_PATH> path{};
+  const DWORD size = ::GetModuleFileNameA(nullptr, path.data(), path.size());
+  VTR_ASSERT(size != 0 && size < path.size());
+  return path.data();
+}
+} // namespace
+
+std::string network_folder() {
+  const std::string path = this_program();
+  return path.starts_with("\\\\") ? path.substr(0, path.rfind('\\')) : std::string();
+}
+
+std::string write_protected_file() {
+  std::string path = this_program();
+  if (!path.starts_with("\\\\"))
+    return {};
+  // \\server\share, then the path inside.
+  const auto inside = path.find('\\', path.find('\\', 2) + 1);
+  path.insert(inside, "\\mnt\\wslg\\distro");
+  return ::GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES ? std::string() : path;
 }
 
 void scratch_file::resize(std::uint64_t bytes) {

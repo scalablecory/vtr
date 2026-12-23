@@ -35,6 +35,34 @@ class Accelerator(unittest.TestCase):
         self.assertEqual(machine_and_cpu('max,-rdseed'), ('q35,accel=tcg', 'max,-rdseed'))
 
 
+class FarCores(unittest.TestCase):
+    def command(self, **options):
+        with mock.patch.object(qemu_run, 'qemu_binary', lambda name: name):
+            return ' '.join(qemu_run.qemu_command('a.img', 'vars.fd', **options))
+
+    def test_cores_are_numbered_from_0_without_it(self):
+        cmd = self.command(smp=4)
+        self.assertIn('-smp 4 ', cmd)
+        self.assertNotIn('irqchip', cmd)
+
+    def test_each_core_has_a_socket_of_its_own(self):
+        cmd = self.command(smp=3, cpu='host,hv-time', far_cores='named')
+        self.assertIn('-machine q35,accel=kvm,kernel-irqchip=split ', cmd)
+        self.assertIn('-smp 1,sockets=3,cores=129,threads=1,maxcpus=387 ', cmd)
+        self.assertEqual(re.findall(r'host-x86_64-cpu,socket-id=(\d),core-id=(\d),', cmd),
+                         [('1', '1'), ('2', '2')])
+
+    def test_the_kernels_io_apic_leaves_them_unnamed(self):
+        self.assertIn('kernel-irqchip=on ', self.command(smp=2, far_cores='unnamed'))
+
+    def test_it_is_refused_without_kvm(self):
+        for args in (['--arch', 'aarch64'], ['--cpu', 'max']):
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
+                qemu_run.main(['--image', 'x', '--far-cores', 'named', *args])
+            self.assertIn('--far-cores is for x86-64 with --cpu host', said.getvalue())
+
+
 class BootDisk(unittest.TestCase):
     def command(self, image):
         with mock.patch.object(qemu_run, 'qemu_binary', lambda name: name):

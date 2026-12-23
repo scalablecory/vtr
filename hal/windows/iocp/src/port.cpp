@@ -6,18 +6,6 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 
-#include <winternl.h>
-
-// Waits of a kernel object delivered to a completion port. ntdll exports them and Microsoft
-// documents them (Windows 8 and later), but no SDK header declares them.
-extern "C" {
-NTSTATUS NTAPI NtCreateWaitCompletionPacket(HANDLE* packet, ACCESS_MASK access,
-                                            POBJECT_ATTRIBUTES attributes);
-NTSTATUS NTAPI NtAssociateWaitCompletionPacket(HANDLE packet, HANDLE port, HANDLE object, void* key,
-                                               void* overlapped, NTSTATUS status,
-                                               ULONG_PTR information, BOOLEAN* already_signaled);
-}
-
 namespace vtr::iocp {
 
 namespace {
@@ -260,6 +248,9 @@ void port::close() noexcept {
 }
 
 port::~port() {
+  // An operation of a socket that is still open may never end: a panic says so, where the
+  // wait below would last for good.
+  table_.for_each_live([](const op_slot& s) { VTR_ASSERT(s.payload.owner == nullptr); });
   // Windows never writes into a buffer after the port and its slots are gone. Every
   // operation is on its way to an end: its socket is closed. So is every packet that a
   // source which is gone could not take back.

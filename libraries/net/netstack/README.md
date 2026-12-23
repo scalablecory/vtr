@@ -289,6 +289,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   and fragment reassembly.
 - `src/stack_frames.cpp`: frames out: IPv4 and Ethernet headers, ARP resolution, address
   configuration and conflicts.
+- `src/stack_readdress.cpp`, `src/stack_readdress6.cpp`: `set_mac` and `announce_ipv6`,
+  another hardware address under a running stack; linked only by a call of them.
 - `src/stack_protocols.cpp`: input above IPv4: ICMP, path MTU discovery, UDP delivery,
   TCP segments and resets.
 - `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
@@ -502,6 +504,20 @@ sent only in the SYN). `dhcp_host_adapter` applies both from a lease and clears 
 that changes neither address, prefix nor gateway does not configure the address again
 (no ARP flush, no new announcement; review P9A-8).
 
+### Addresses that end
+`configure` with another address, or with none, ends the IPv4 connections of the address
+before: their operations fail with `connection_aborted` at once, and do not wait for a
+timeout. IPv6 connections stay.
+
+- Replaced (a lease in place of a link-local address) or lost to another host (RFC 5227
+  2.4): the peers get resets, sent while the address is still ours.
+- Gone (a DHCP lease ended by a NAK, by its time or by a release): nothing more leaves
+  from it, not even a reset (RFC 2131 4.4.5), and a peer finds out when it next sends to
+  whoever has the address. A stack without an address has no next hop for unicast.
+- The same address set again, with another prefix or gateway, keeps them. The same address
+  granted by a later lease does not: the client asks and probes for seconds first, and a
+  connection that waited for it would stall without a word if it never came.
+
 ## Path MTU
 Everything that fits the path is sent with DF, so the stack does path MTU discovery (RFC
 1191). A larger UDP datagram (up to 65507 bytes) or echo reply goes in fragments with DF
@@ -606,11 +622,12 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   retain their original initialization.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
-  (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits (every
-  table and slot inside its run, between guard bytes), and the connection chunks grown,
-  given back and refused, through the stack and alone, a stale handle resolving to
-  nothing, and the chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the
-  connections' buffers leased, returned and refused (`tests/netstack_buffers_test.cpp`).
+  (`tests/netstack_igmp_test.cpp`), address defense, another hardware address
+  (`tests/netstack_readdress_test.cpp`), the tables' run and its limits (every table and
+  slot inside its run, between guard bytes), and the connection chunks grown, given back
+  and refused, through the stack and alone, a stale handle resolving to nothing, and the
+  chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the connections' buffers leased,
+  returned and refused (`tests/netstack_buffers_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in

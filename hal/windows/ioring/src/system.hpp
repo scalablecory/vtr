@@ -26,6 +26,7 @@ struct system_functions {
   decltype(&::BuildIoRingReadFile) read = nullptr;
   decltype(&::BuildIoRingWriteFile) write = nullptr;
   decltype(&::BuildIoRingCancelRequest) cancel = nullptr;
+  decltype(&::BuildIoRingRegisterBuffers) register_buffers = nullptr;
   decltype(&::TrySubmitThreadpoolCallback) start_work = nullptr;
 
   // Whether every function was found.

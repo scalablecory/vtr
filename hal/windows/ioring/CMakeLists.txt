@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME ioring KIND hosted DEPS iocp async-io allocators
   SOURCES src/ring.cpp src/block.cpp)
 target_link_libraries(vtr_ioring PUBLIC ntdll)
-foreach(name IN ITEMS block ring)
+foreach(name IN ITEMS block registered ring)
   vtr_test(NAME ioring_${name}_test SOURCES tests/ioring_${name}_test.cpp tests/scratch_file.cpp
     DEPS ioring pools)
 endforeach()

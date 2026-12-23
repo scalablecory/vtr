@@ -14,9 +14,12 @@
 
 namespace vtr::iocp::testing {
 
-// The next `count` binds are refused with `error`, a Winsock code, without asking Windows.
-// Returns how many of the last call's were left. In loopback_only.cpp.
-int refuse_binds(int count, int error) noexcept;
+// `count` binds, those after the next `after`, are refused with `error`, a Winsock code,
+// without asking Windows. Returns how many of the last call's were left. In
+// loopback_only.cpp.
+int refuse_binds(int count, int error, int after = 0) noexcept;
+// The next `count` sockets are refused with `error` in the same way; there too.
+void refuse_sockets(int count, int error) noexcept;
 
 inline void print(const io::testing::report& r) {
   if (!r.ok())
@@ -60,7 +63,8 @@ constexpr E loopback(std::uint16_t number = 0) noexcept {
 template <class E>
 task<void> accept_into(basic_tcp_listener<E>& listener, basic_tcp_stream<E>* out) {
   auto s = co_await listener.accept();
-  VTR_ASSERT(s.has_value());
+  if (!s)
+    io::raise_failure(s.error());
   *out = std::move(*s);
 }
 template <class E>
@@ -69,11 +73,23 @@ task<void> connect_into(port& p, E to, basic_tcp_stream<E>* out) {
   VTR_ASSERT(s.has_value());
   *out = std::move(*s);
 }
+// Closes `listener` when `connecting` fails, for the accept beside it would wait for good. A
+// machine out of ports refuses a connection at any time.
+template <class E>
+task<void> or_close(basic_tcp_listener<E>& listener, task<void> connecting) {
+  try {
+    co_await std::move(connecting);
+  } catch (...) {
+    listener.close();
+    throw;
+  }
+}
 template <class E>
 task<std::pair<basic_tcp_stream<E>, basic_tcp_stream<E>>> connected_pair(port& p) {
   auto listener = basic_tcp_listener<E>::listen(p, loopback<E>());
   basic_tcp_stream<E> a, b;
-  co_await when_all(accept_into(listener, &b), connect_into(p, listener.local_endpoint(), &a));
+  co_await when_all(accept_into(listener, &b),
+                    or_close(listener, connect_into(p, listener.local_endpoint(), &a)));
   co_return std::pair{std::move(a), std::move(b)};
 }
 

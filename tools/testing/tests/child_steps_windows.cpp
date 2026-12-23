@@ -3,6 +3,7 @@
 // checks pass, and must end the program. CMakeLists.txt runs each by its name.
 #include <cstring>
 #include <stdexcept>
+#include <thread>
 #include <vtr/core/panic.hpp>
 #include <vtr/testing/panics.hpp>
 
@@ -21,6 +22,10 @@ TEST_CASE("steps repeated: each call gets its own answer") {
   CHECK(!panics([] {}));
   CHECK(panics([] { fail(); }));
   CHECK(!vtr::testing::holds_in_child([] { return false; }));
+}
+TEST_CASE("thrown: an exception that nothing catches") { throw std::runtime_error("nobody's"); }
+TEST_CASE("thrown elsewhere: one that leaves a thread") {
+  std::thread([] { throw 7; }).join();
 }
 TEST_CASE("another call: a panic in the place of one that does not") {
   const auto quiet = [] { ::SetLastError(1); };

@@ -88,15 +88,31 @@ TEST_CASE("hello-web twin on Hyper-V: an adapter taken away and offered again se
   CHECK_EQ(link.resets, 0u);
 }
 
-TEST_CASE("hello-web twin on Hyper-V: an adapter with another address resets the machine, once, "
-          "after a minute") {
-  twin t(3);
+TEST_CASE("hello-web twin on Hyper-V: another adapter in the first one's place serves on, with "
+          "its own address") {
+  twin t(3, {}, four);
   REQUIRE(t.started == 0);
+  CHECK_EQ(t.request("/").code, 200);
   auto& link = *t.sim.link;
   link.port.mac[5] ^= 1;
   replace_adapter(t);
+  CHECK(t.sim.run_until([&] { return link.network.nic.running(); }, seconds(70)));
+  CHECK_EQ(t.request("/items/1").code, 200);
+  REQUIRE(t.synchronize()); // the servers answer the new address
+  CHECK_EQ(t.request("/now").code, 200);
+  CHECK_EQ(link.network.recoveries(), 1u);
+  CHECK_EQ(link.resets, 0u);
+}
+
+TEST_CASE("hello-web twin on Hyper-V: a host that keeps the adapter's channel resets the machine, "
+          "once, after a minute") {
+  twin t(5);
+  REQUIRE(t.started == 0);
+  auto& link = *t.sim.link;
+  link.hypervisor.mute.insert(vtr::hyperv::channel_message_type::gpadl_teardown);
+  link.port.say_rndis({3, 12, 0}); // the adapter halts
   constexpr std::string_view why =
-      "cannot go on: the network adapter has another address; a reset in 60 s\n";
+      "cannot go on: the host keeps the network adapter's channel; a reset in 60 s\n";
   REQUIRE(t.sim.run_until([&] { return said(why); }, seconds(70)));
   (void)t.sim.run_until([] { return false; }, seconds(58));
   CHECK_EQ(link.resets, 0u);
@@ -104,4 +120,5 @@ TEST_CASE("hello-web twin on Hyper-V: an adapter with another address resets the
   CHECK_EQ(link.resets, 1u);
   (void)t.sim.run_until([] { return false; }, seconds(200));
   CHECK_EQ(link.resets, 1u);
+  link.hypervisor.mute.clear();
 }

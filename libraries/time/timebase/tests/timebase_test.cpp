@@ -37,7 +37,11 @@ TEST_CASE("timebase: civil dates agree with timegm over 20,000 random days") {
     tm.tm_year = static_cast<int>(c.year - 1900);
     tm.tm_mon = static_cast<int>(c.month) - 1;
     tm.tm_mday = static_cast<int>(c.day);
+#ifdef _WIN32
+    REQUIRE((days < 0 || _mkgmtime(&tm) == days * 86400)); // which knows no day before 1970
+#else
     REQUIRE(timegm(&tm) == days * 86400);
+#endif
   }
   static_assert(days_from_civil(1970, 1, 1) == 0);
   static_assert(civil_from_days(-1) == civil_date{1969, 12, 31});

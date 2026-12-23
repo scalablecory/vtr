@@ -58,7 +58,8 @@ constexpr E loopback(std::uint16_t number = 0) noexcept {
 template <class E>
 task<void> accept_into(iocp::basic_tcp_listener<E>& listener, iocp::basic_tcp_stream<E>* out) {
   auto s = co_await listener.accept();
-  VTR_ASSERT(s.has_value());
+  if (!s)
+    io::raise_failure(s.error());
   *out = std::move(*s);
 }
 template <class E>
@@ -68,6 +69,17 @@ task<void> connect_into(iocp::port& p, E to, iocp::basic_tcp_stream<E>* out,
   VTR_ASSERT(s.has_value());
   *out = std::move(*s);
 }
+// Closes `listener` when `connecting` fails, for the accept beside it would wait for good. A
+// machine out of ports refuses a connection at any time.
+template <class E>
+task<void> or_close(iocp::basic_tcp_listener<E>& listener, task<void> connecting) {
+  try {
+    co_await std::move(connecting);
+  } catch (...) {
+    listener.close();
+    throw;
+  }
+}
 // Two connected sockets, each opened for Registered I/O or not: the connecting end first.
 template <class E>
 task<std::pair<iocp::basic_tcp_stream<E>, iocp::basic_tcp_stream<E>>>
@@ -75,8 +87,9 @@ connected_sockets(iocp::port& p, bool registered_client = true, bool registered_
   auto listener = iocp::basic_tcp_listener<E>::listen(p, loopback<E>(), 128,
                                                       {.registered_io = registered_server});
   iocp::basic_tcp_stream<E> a, b;
-  co_await when_all(accept_into(listener, &b), connect_into(p, listener.local_endpoint(), &a,
-                                                            {.registered_io = registered_client}));
+  co_await when_all(accept_into(listener, &b),
+                    or_close(listener, connect_into(p, listener.local_endpoint(), &a,
+                                                    {.registered_io = registered_client})));
   co_return std::pair{std::move(a), std::move(b)};
 }
 template <class E>
