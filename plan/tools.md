@@ -422,12 +422,14 @@ Done:
 - [ ] **B24.** `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a
   change in ninja's wording fails loudly. (From the 13h split-tooling self-review,
   2026-12-14.)
-- [ ] **B25.** `tools/check.py`'s `run` calls `subprocess.run` with a timeout, which ends
-  only the child, not its process group: end the group, as `mutate.py` now does for its
-  oracle. (From the Windows PC's tools self-review, 2026-12-23.)
 
 Done:
 
+- [x] **B25.** A test that `tools/check.py` runs past its time limit ends with all it
+  started, as does what a finished one left behind (Linux: `tools/mutate/contain.py`, for
+  every run with a limit; builds have none). Before, only ctest ended and the test ran
+  on. (2026-12-23; `tools/tests/test_check_run.py`.) (From the Windows PC's tools
+  self-review, 2026-12-23.)
 - [x] `check.py build` takes comma-separated targets (`tools/tests/test_check_build.py`).
 - [x] `check.py build`'s still-dirty check covers custom steps (7e342825f).
 - [x] `check.py list --exact NAME` (2026-12-14).

@@ -116,13 +116,17 @@ def keep_failed(log, now=None):
 
 
 def run(cmd, log, timeout=None, env=None):
-    """Runs cmd with output to `log`; returns (status, output, seconds)."""
+    """Runs cmd with output to `log`; returns (status, output, seconds). A run with a time
+    limit (every run of tests has one) leaves no process of its own behind on Linux: past
+    the limit subprocess.run ends only the ctest it started, and the test ran on."""
     start = time.monotonic()
+    contained = timeout is not None and sys.platform == 'linux'
+    start_and_wait = contain.run if contained else subprocess.run
     with open(log, 'w') as f:
         f.write('$ ' + ' '.join(cmd) + '\n')
         f.flush()
         try:
-            p = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
+            p = start_and_wait(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
                                timeout=timeout, env=env)
             status = p.returncode
         except subprocess.TimeoutExpired:
@@ -959,6 +963,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lin
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
 import rewrap  # noqa: E402  the comment refill lint names (tools/lint/)
+from mutate import contain  # noqa: E402  a run that leaves no process behind (tools/mutate/)
 from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033

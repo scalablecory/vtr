@@ -28,12 +28,13 @@ def run(cmd, timeout=None, **kwargs):
     """subprocess.run(cmd, capture_output=True, text=True, ...) for a list, or for a string,
     which /bin/sh runs: its CompletedProcess (a command that a signal ended has the status
     128 + the signal). subprocess.TimeoutExpired past `timeout` seconds. However it ends,
-    every process the command started has ended too."""
+    every process the command started has ended too. `stdout` and `stderr` may name a file
+    to write instead."""
     if isinstance(cmd, str):
         cmd = ['/bin/sh', '-c', cmd]
+    kwargs = {'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE, **kwargs}
     p = subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), str(os.getpid())]
-                         + cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                         errors='replace', start_new_session=True, **kwargs)
+                         + cmd, text=True, errors='replace', start_new_session=True, **kwargs)
     try:
         out, err = p.communicate(timeout=timeout)
     except BaseException:
