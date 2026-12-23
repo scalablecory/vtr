@@ -55,7 +55,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   ticking_clock clock;
   {
     drv_t drv;
-    if (!drv.init(dev.bus(), dma, time::clock_ref(clock)))
+    if (!drv.init(dev.bus(), sim::window, dma, time::clock_ref(clock)))
       std::abort();
     drv.set_port_reset(5, true);
     dev.step();

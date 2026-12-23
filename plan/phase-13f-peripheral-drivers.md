@@ -225,6 +225,14 @@ QEMU models the blocks of the first six items; the last has register models.
       `partial: only the kernel-image platform composes it; the UEFI platforms keep
       firmware's assignment (read-only pci::enumerate)`.
 
+  - [x] What a function supplies, read against its bounds in `pci` and in the drivers that
+        take their registers from it (not the adversarial review): virtio's probe hung on
+        a capability list that loops and mapped an MSI-X table past its BAR; `mask_msi`
+        could write the command register; `enumerate` took a retry for a function; the
+        config fuzzer's own space hid the capability walks. Fixed, with tests.
+  - [ ] virtio's PCI transport takes a structure at any offset in its BAR: an odd one is
+        an unaligned MMIO access, a fault on Arm. Refuse what is not aligned as VIRTIO
+        1.2 4.1.4 requires.
   - [x] The PCIe link state in the... (done: plan/done/phase-13f-peripheral-drivers.md)
 - [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
 
@@ -238,7 +246,7 @@ QEMU models the blocks of the first six items; the last has register models.
       string, hub and TT fields; `usb::hub_device` enumerates full speed behind high
       speed through `translates_transactions`), 32- and 64-byte contexts; the usb core
       learns super speed and the 512-byte 09h control endpoint.
-      `xhci_test` (50 cases, 27 of 27 mutations killed, on the register model `tests/sim_xhci.hpp`), `xhci_event_fuzz`,
+      `xhci_test` (on the register model `tests/sim_xhci.hpp`), `xhci_event_fuzz`,
       `xhci_bench`, `xhci_example`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
       and usb-storage enumerated at super speed), `kernel_xhci_kbd_virt_qemu`,
       `kernel_xhci_hub_virt_qemu`, `kernel_xhci_footprint`, `kernel_xhci_dwc2_footprint`,
@@ -252,6 +260,14 @@ QEMU models the blocks of the first six items; the last has register models.
       tested on the register model only (QEMU has none of them)`;
       `partial: VL805's firmware load is written in 13k (item 12); RP1 and VL805 on hardware are phase 15`;
       `partial: only the kernel-image platform composes it`.
+  - [x] What the controller and the devices supply, read against its bounds (not the
+        adversarial review): `init` takes the register window's size and refuses or
+        passes over what the capability registers place outside it (`xhci_caps_test.cpp`,
+        `xhci_caps_fuzz`). The event ring's and the USB descriptors' parsing had no gap.
+  - [ ] An expired bound's leftovers: a controller that does not halt within `halt_limit`,
+        or fails Disable Slot, may still write to buffers whose transfers the driver has
+        completed (`halt_timeouts` counts the first; the second is only a
+        `command_failures`). Say so in the README's hazards, or keep the leases.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
 - [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below

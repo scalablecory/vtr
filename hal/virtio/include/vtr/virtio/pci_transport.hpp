@@ -41,8 +41,10 @@ public:
       return phys ? map(*phys, size) : nullptr;
     };
     dev.set_command(0x6); // memory space + bus master
-    for (std::uint8_t c = dev.find_capability(pci::cap::vendor); c;
-         c = dev.find_capability(pci::cap::vendor, c)) {
+    // Bounded: a capability list that loops has no last entry.
+    unsigned seen = 0;
+    for (std::uint8_t c = dev.find_capability(pci::cap::vendor); c && seen < pci::max_capabilities;
+         c = dev.find_capability(pci::cap::vendor, c), ++seen) {
       const std::uint8_t type = dev.read8(c + 3), bar_index = dev.read8(c + 4);
       const std::uint32_t off = dev.read32(c + 8);
       std::uint32_t len = dev.read32(c + 12);
@@ -98,8 +100,9 @@ public:
       return false;
     if (dev.read_msix(msix_)) {
       const pci::bar tb = dev.read_bar(msix_.table_bar);
-      msix_table_ = static_cast<volatile std::uint32_t*>(
-          map_bar(tb, msix_.table_offset, std::uint64_t{msix_.table_size} * 16));
+      if (msix_.table_fits(tb)) // else past its BAR, or in none: not this device's memory
+        msix_table_ = static_cast<volatile std::uint32_t*>(
+            map_bar(tb, msix_.table_offset, std::uint64_t{msix_.table_size} * 16));
       if (msix_table_) // unmapped: no MSI-X (the driver polls)
         dev.enable_msix(msix_, true);
       else

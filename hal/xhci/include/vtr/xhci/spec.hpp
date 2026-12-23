@@ -20,7 +20,8 @@ namespace cap { // from the BAR's base
 inline constexpr std::uint32_t caplength = 0x00, hcsparams1 = 0x04, hcsparams2 = 0x08,
                                hcsparams3 = 0x0c, hccparams1 = 0x10, dboff = 0x14, rtsoff = 0x18,
                                hccparams2 = 0x1c;
-}
+inline constexpr std::uint32_t bytes = 0x20; // the registers above
+} // namespace cap
 namespace op { // from the base plus CAPLENGTH
 inline constexpr std::uint32_t usbcmd = 0x00, usbsts = 0x04, pagesize = 0x08, dnctrl = 0x14,
                                crcr = 0x18, dcbaap = 0x30, config = 0x38, ports = 0x400,
@@ -77,6 +78,8 @@ inline constexpr std::uint64_t erdp_ehb = 1u << 3;
 // --- extended capabilities (7) ----------------------------------------------------------------
 namespace ext {
 inline constexpr std::uint8_t legacy = 1, protocol = 2;
+// Their sizes; a protocol capability's PSI dwords follow it.
+inline constexpr std::uint32_t legacy_bytes = 8, protocol_bytes = 16;
 inline constexpr std::uint32_t bios_owned = 1u << 16, os_owned = 1u << 24;
 // USBLEGCTLSTS: the SMI enables (bits 0, 4, 13 to 15) and the RW1C SMI status (29 to 31).
 inline constexpr std::uint32_t legctl_smi_enables = 0xe011, legctl_smi_status = 0xe0000000;

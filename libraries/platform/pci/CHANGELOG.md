@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The read-only `enumerate` passes over a function whose vendor ID reads zero or 0001 (a
+  retry), as `assign` does. `mask_msi` on a capability above 0xef no longer wraps into
+  the header (it could write the command register). `max_capabilities`: the bound for a
+  caller that walks every match of `find_capability`.
+- `pci_config_fuzz`: its configuration space keeps the status bits, so the capability
+  walks run after a BAR was sized (the sizing cleared the capability-list bit); it also
+  masks an MSI vector and checks the header is left alone.
 - Enumeration with assignment (decision 0090): `pci::assign` numbers buses through
   bridges and root ports, sizes and places BARs and bridge windows from `resources`
   (`resources_of(host_bridge, ...)`) and programs them, into a fixed-capacity

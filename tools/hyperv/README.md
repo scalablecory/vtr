@@ -72,11 +72,11 @@ the whole of what installing it gives away.
 The installed runner is the copy here (2026-12-22, Windows build 26300): its sha256 begins
 4971ee14.
 
-- **The first text after a reset** is lost, until the runner has found the pipe again. In a
-  run with five resets each boot lacked its beginning: three lines at best, and twice
-  every line up to the event log's first. The runner looks again after 5 ms, which is not
-  what decides it; what does is not known. So never look for a boot's first lines after a
-  reset, or count boots by them.
+- **The first text after a reset** is lost, until the runner has found the pipe again. In
+  a run with five resets each boot after one lacked its beginning: three lines at best,
+  and twice all up to and with the event log's first line. The runner looks again after 5
+  ms, which is not what decides it; what does is not known. So never look for a boot's
+  first lines after a reset, or count boots by them.
 - **A disk that changes in place, or is write-protected.** Hyper-V refuses `swap-disk` and
   `add-read-only-disk`.
 - **A larger MTU** is a setting of the host's switch, which the runner does not touch.
