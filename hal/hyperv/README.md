@@ -33,8 +33,8 @@ API:
   `try_receive`, `request_space`, and to wait, `readable` and `writable`;
   `vmbus_interrupts`, one per core that owns channels.
 - `vtr/hyperv/netvsc.hpp`: `netvsc`, a network adapter as an `io::packet_device`: `start`,
-  `stop`, `receive`, `try_transmit`, `poll`, `link_up`, `stats`; `netvsc_storage`, its
-  slots.
+  `stop`, `receive`, `try_transmit`, `poll`, `link_up`, `stats`; `netvsc_slots`, how many
+  frames it keeps track of, and `netvsc_slots::most`, as many as its memory can need.
 - `vtr/hyperv/storvsc.hpp`: `storvsc`, a SCSI controller: `start`, `stop`, `find_disks`,
   `poll`, `stats`; `storvsc_disk`, a disk behind it as an `io::block_device`: `open`,
   `read_blocks`, `write_blocks`, `flush`, `changed`, `last_failure`.
@@ -73,11 +73,13 @@ A network adapter opens its channel itself; the loop polls it after `bus` and
 `interrupts`:
 
 ```cpp
-vtr::hyperv::netvsc_storage<> slots;
-vtr::hyperv::netvsc nic(executor, bus, interrupts, slots);
+const auto slots = vtr::hyperv::netvsc_slots::most(half, receive_buffer.capacity());
+// `work` has slots.work_bytes(), `records` slots.record_bytes()
+vtr::hyperv::netvsc nic(executor, bus, interrupts);
 co_await nic.start(*bus.find_offer(vtr::hyperv::network_class),
-                   {std::move(rings), std::move(receive_buffer), std::move(work)},
-                   {.vp = vp, .out_ring_bytes = half});
+                   {std::move(rings), std::move(receive_buffer), std::move(work),
+                    std::move(records)},
+                   {.vp = vp, .out_ring_bytes = half, .slots = slots});
 ```
 
 A SCSI controller is started the same way, and then each of its disks is opened
@@ -273,9 +275,11 @@ operations of `vmbus` are coroutines, `open`, `close`, `share` and `unshare` wit
 one inside; sending, receiving, `readable` and `writable` have no frame.
 
 NetVSC: an MTU of 1500 to 9000, lowered to what the host carries; a receive buffer of at
-most 15 MiB, of which the host uses about 2 KiB for a frame of 1500 bytes; and, unless
-`netvsc_storage` says otherwise, 60 frames being sent, 128 received and not yet taken,
-from at most 64 packets. 64 packets to a poll and 64 messages to a range. Each answer has
+most 15 MiB, of which the host uses about 2 KiB for a frame of 1500 bytes; and as many
+frames being sent, and received and not yet taken, as the caller's `netvsc_slots` say.
+With `most` the ring and the receive buffer are the limit: rings of 64 pages and a buffer
+of 256 come to 2481 and 673 frames, for 80 pages of headers and records. 64 packets to a
+poll and 64 messages to a range. Each answer has
 10 s (`reply_timeout`), and each step of `stop` 1 s (`drain_timeout`). A host that has
 said nothing for 5 s (`keepalive_idle`) is sent a keepalive, and given up after as long
 again; each may take a quarter more. One timer counts that, and wakes an idle core every
@@ -373,7 +377,7 @@ What each test covers is in `tests/README.md`; in short:
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
   `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (60 cases),
   `hyperv_vmbus_growth_test` (5 cases), `hyperv_vmbus_channel_test` (22 cases).
-- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (22 cases,
+- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (24 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases),
   `hyperv_netvsc_keepalive_test` (23 cases).
 - StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30

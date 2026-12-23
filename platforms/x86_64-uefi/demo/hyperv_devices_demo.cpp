@@ -34,7 +34,6 @@ using namespace vtr;
 using platform::print;
 
 hyperv::page hypercall_code, reference_page, message_page, event_page;
-hyperv::netvsc_storage<> network_slots;
 
 constexpr unsigned line = 9;
 constexpr std::size_t page_bytes = 4096, ring_bytes = 64 * page_bytes;
@@ -62,7 +61,7 @@ struct guest {
     synic.enable_source(hyperv::vmbus_source, x86_64::msi_vector_base + line);
     bus.emplace(ex, calls, synic, offers, gpadls);
     controller.emplace(ex, *bus, interrupts);
-    adapter.emplace(ex, *bus, interrupts, network_slots);
+    adapter.emplace(ex, *bus, interrupts);
   }
   ~guest() { platform::set_interrupt_sink(nullptr); }
   void run(task<void> work) {
@@ -288,11 +287,13 @@ task<void> listen(guest& g) {
 
 task<void> run_adapter(guest& g, hyperv::channel_offer offer) {
   try {
-    (void)co_await g.adapter->start(offer,
-                                    {demo::page_lease(2 * ring_bytes),
-                                     demo::page_lease(std::size_t{1} << 20),
-                                     demo::page_lease(16 * page_bytes)},
-                                    {.vp = g.vp, .out_ring_bytes = ring_bytes});
+    constexpr std::size_t receive_bytes = std::size_t{1} << 20;
+    constexpr auto slots = hyperv::netvsc_slots::most(ring_bytes, receive_bytes);
+    (void)co_await g.adapter->start(
+        offer,
+        {demo::page_lease(2 * ring_bytes), demo::page_lease(receive_bytes),
+         demo::page_lease(slots.work_bytes()), demo::page_lease(slots.record_bytes())},
+        {.vp = g.vp, .out_ring_bytes = ring_bytes, .slots = slots});
     const auto mac = g.adapter->mac().bytes;
     print("%u s: network: version %x, address %02x:%02x:%02x:%02x:%02x:%02x, MTU %u\n", g.seconds(),
           static_cast<unsigned>(g.adapter->version()), mac[0], mac[1], mac[2], mac[3], mac[4],

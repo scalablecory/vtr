@@ -115,6 +115,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         received in one run, none dropped or malformed. The bytes sent were compared with
         what they should be, those received only counted
         (`platforms/hyperv-x86_64/tests/README.md`).
+  - [x] The slots for frames are as many as the ring and the receive buffer can need, set at
+        the start (`netvsc_slots::most`), and the sizes of both are the adapter's settings
+        (`adapter_config`; `hyperv_netvsc_test`, `m1_sim_hyperv_host`). On the real host 60
+        send slots had been too few: 282 frames refused under load, now none.
   - [ ] The content of what is received there, end to end: the test image's discard counts
         bytes and nothing in it echoes them. The stack verified each segment's TCP
         checksum, which is all that speaks for the content.

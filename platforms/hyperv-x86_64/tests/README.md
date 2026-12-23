@@ -24,6 +24,17 @@ withheld no page. 720 frames found the send slots full; TCP sent 298 segments ag
 Keepalives: none during the requests and chargen, 3 in the 25 s of the discard run, most of
 which were idle, 2 in 20 s of rest. A run before this one had the same outcome.
 
+That image had 60 send slots and 128 for frames received. The same load again, 2026-12-23,
+the load average of the WSL about 2 to 4 before the change and falling from 10 after it:
+
+| The slots | Frames received, sent | Most in use | Refused for want of room | TCP sent again |
+|---|---|---|---|---|
+| 60 and 128 | 967,648 and 2,738,393 | 60 and about 92 | 282 | 116 |
+| as many as the ring and the buffer can need, 2481 and 673 | 947,742 and 2,677,674 | not read | 0 | 126 |
+
+No frame received was dropped in either. So the send slots had been too few, and that was
+not why TCP sent segments again.
+
 With a transfer each way going on:
 
 | What the host did | What happened |

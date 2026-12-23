@@ -52,7 +52,10 @@ at hand, so where the sources differ the driver must work with each.
   device's own requests have bit 63 set and a counter.
 - **5. One packet slot always stays free.** Frames that nobody takes hold their packets,
   up to the slots there are. The free slot is what lets completions and control messages
-  behind them be served. Frames beyond the slots are dropped, completed and counted.
+  behind them be served. Frames beyond the slots are dropped, completed and counted. How
+  many slots there are is said to `start`, which is given memory for them; none is in the
+  object. `netvsc_slots::most` reckons as many as the ring and the receive buffer can ever
+  need, so with it those two are the only limit.
 - **6. 802.1Q tags travel beside the frame,** as per-packet information, and are put back
   on arrival. Linux moves tags there on sending, and OpenVMM takes a frame's header to be
   14 bytes. A tag of another kind (0x88a8) stays in the frame.
@@ -201,6 +204,9 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
   frames in one run and 1.9 million in another, and the same holds there. None was dropped.
   The bytes sent were compared with what they should be. Those received were counted, with
   each segment's TCP checksum verified by the stack, and not compared.
+- Of 60 send slots all were in use at times under two bulk transfers, and 282 frames of
+  2.7 million were refused; of 128 slots for received frames about 92 were. With `most`
+  (item 5) none was refused by the same load.
 - No keepalive while frames come and go; one each 5 to 10 s once they stop.
 - The host repeats our transaction id in its completions of NVSP's set-up, of RNDIS
   control messages and of frames, and our request id in the replies to INITIALIZE, QUERY
@@ -224,7 +230,9 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
   size.
 - One copy per received frame is paid for safety.
 - The memory of the receive buffer is the composition's to size: about 2 KiB for each
-  frame that can be waiting.
+  frame that can be waiting. So are the rings. `most` has a cost: 80 pages of headers and
+  records for rings of 64 pages and a buffer of 256, where 60 and 128 slots took 4. They are
+  taken when the device starts, and most are used only while a ring is that full.
 - The driver and the simulated host come from one reading of the sources, so a shared
   mistake would pass every test. Only a real host can show it. One has cleared the
   keepalive, the missing send buffer and the checks that no other guest makes.

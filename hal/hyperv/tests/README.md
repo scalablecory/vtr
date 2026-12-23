@@ -44,8 +44,9 @@ OpenVMM:
   copies of their exact size; the description and `errc` of the adapter's errors.
 - `hyperv_netvsc_test`: the packet-device contract suite on three kinds of host; each step
   of starting refused, answered wrongly, late or never, or canceled, and which memory
-  `stop` returns after it; the MTU; stopping, with frames in flight both ways; rescinds; a
-  host that does not let go; a device destroyed while it runs.
+  `stop` returns after it; the MTU; as many slots as the memory can need; stopping, with
+  frames in flight both ways; rescinds; a host that does not let go; a device destroyed
+  while it runs.
 - `hyperv_netvsc_data_test`: frames wherever they lie in memory and however they are
   packed; tags; a link that loses, repeats, reorders and damages; every slot, ring and
   lease run out; keepalives, link changes and HALT; and a host that lies about each

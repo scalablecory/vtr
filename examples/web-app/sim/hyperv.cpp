@@ -3,6 +3,8 @@
 // a disk that changes, goes and comes back under it.
 #include "twin.hpp"
 
+#include <vtr/exec/event_loop.hpp>
+
 using namespace m1_sim;
 using web_app::hyperv::adapter_end;
 using web_app::hyperv::boot;
@@ -88,7 +90,51 @@ std::string line_of(const model::scsi_disk& disk) {
   return line;
 }
 constexpr auto enumerate_bus = static_cast<std::uint32_t>(hv::storage_operation::enumerate_bus);
+
+// The twin's memory for an adapter, with the pages of each piece taken written down.
+struct counted_pages {
+  model::guest_memory* from;
+  std::vector<std::size_t>* taken;
+  lease take(std::size_t pages) noexcept {
+    taken->push_back(pages);
+    return from->take(pages);
+  }
+};
+using sized_adapter = web_app::hyperv::adapter<counted_pages>;
+
+task<void> start_and_stop(hv::vmbus& bus, sized_adapter& adapter, bool& out_ran) {
+  (void)co_await bus.connect({.vp = 0});
+  const adapter_end end = co_await adapter.start({});
+  out_ran = end == adapter_end::started && adapter.nic.running();
+  (void)co_await adapter.nic.stop();
+}
 } // namespace
+
+TEST_CASE("m1-sim hyperv: an adapter takes the memory its settings say, and records to match") {
+  using web_host::hyperv_guest::adapter_config;
+  struct sizes {
+    adapter_config config;
+    std::vector<std::size_t> pages; // the rings, the receive buffer, the headers, the records
+  };
+  for (const sizes& each : {sizes{{}, {128, 256, 39, 41}},
+                            sizes{{.ring_pages = 8, .receive_pages = 32}, {16, 32, 5, 6}}}) {
+    sim_world w(alone());
+    app_host& host = *w.app;
+    std::vector<std::size_t> taken;
+    sized_adapter adapter(host.own_ex, host.bus, host.interrupts, 0, {&host.memory, &taken}, &print,
+                          each.config);
+    bool ran = false;
+    exec::run(host.own_ex, start_and_stop(host.bus, adapter, ran), host.loop, host.bus,
+              host.interrupts, adapter.nic);
+    CHECK(ran);
+    CHECK(taken == each.pages);
+  }
+  CHECK((adapter_config{.ring_pages = 4095, .receive_pages = 3840}.valid()));
+  CHECK(!(adapter_config{.ring_pages = 4096}.valid()));
+  CHECK(!(adapter_config{.ring_pages = 1}.valid()));
+  CHECK(!(adapter_config{.receive_pages = 3841}.valid()));
+  CHECK(!(adapter_config{.receive_pages = 0}.valid()));
+}
 
 TEST_CASE("m1-sim hyperv: bring-up says what it found, and serves") {
   sim_world w(alone());

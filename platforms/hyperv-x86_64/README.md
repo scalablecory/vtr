@@ -52,8 +52,9 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hell
 ## Ownership, interrupts, allocation
 
 - Pages come from the platform's page heap. NetVSC takes 384 of them for its rings and its
-  receive buffer, and a few for its work area; StorVSC 128 for its rings. A device that is
-  stopped gives them back; those of a channel that the host keeps are lost.
+  receive buffer, and 80 for its headers and records, unless `adapter_config` has other
+  sizes; StorVSC 128 for its rings. A device that is stopped gives them back; those of a
+  channel that the host keeps are lost.
 - The pools take pages as their load asks (`paged_buffer_pool`), as on the other boards.
 - The VMBus has one line of the local APIC, virtio-net two others. The single core polls
   the bus and its devices after each interrupt, or when the hypervisor's timer is due.
@@ -79,8 +80,8 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hell
   is connected and does not read; one that nobody has connected to takes everything, and
   discards it. A reader that takes a little within each such wait is waited for every
   time, so a dump of the counters can hold the single core for many seconds.
-- **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as
-  on the other devices (`netvsc.send_full`).
+- **A TCP segment that finds the ring full is dropped**, and sent again by TCP, as on the
+  other devices (`netvsc.send_full`).
 
 ## Not supported
 
