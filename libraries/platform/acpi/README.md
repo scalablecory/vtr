@@ -39,8 +39,9 @@ coroutines, no frames, no allocation.
 ## Verification
 
 - `tests/acpi_test.cpp`: synthetic RSDP/XSDT/MADT, enabled processors and their APIC ids
-  (disabled and malformed entries skipped or ending the walk), corrupted checksums, an RSDP whose
-  claimed length runs past mapped memory (not read past the mapping).
+  (disabled and malformed entries skipped or ending the walk, a list with room for fewer
+  than there are), corrupted checksums, an RSDP whose claimed length runs past mapped
+  memory (not read past the mapping). Mutation: `tests/mutations.json`, killed.
 - `acpi_tables_fuzz`: a memory image whose pointers and lengths the fuzzer controls;
   corpus in `fuzz/corpus/`, replayed by `acpi_tables_fuzz_replay`.
 - Boots in the image under QEMU (the x86-64 platform reads the MADT).

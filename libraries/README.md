@@ -21,7 +21,7 @@ what each library is for, how they depend on each other and what conventions the
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
 | [`media/`](media/README.md) | color, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, gain-curve, audio-dynamics, audio-meter, contour, text-grid |
 | [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream |
-| [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, flash, spi-nor |
+| [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, sdio, flash, spi-nor |
 | [`formats/`](formats/README.md) | json |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
@@ -78,6 +78,8 @@ unavoidable.
 | `hal/linux/random-linux` | `vtr::random-linux` | `<vtr/random/...>` | `vtr::random` |
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
 | `hal/windows/allocators-windows` | `vtr::allocators-windows` | `<vtr/allocators_windows/...>` | `vtr::alloc` |
+| `hal/windows/log-windows` | `vtr::log-windows` | `<vtr/log/...>` | `vtr::log::windows_console` |
+| `hal/windows/random-windows` | `vtr::random-windows` | `<vtr/random/...>` | `vtr::random` |
 | `hal/cortex_m` | `vtr::cortex_m` | `<vtr/cortex_m/...>` | `vtr::cortex_m` (the project is `vtr-cortex-m`) |
 | `hal/x86_64` | `vtr::x86_64` | `<vtr/x86_64/...>` | `vtr::x86_64` (the project is `vtr-x86-64`) |
 

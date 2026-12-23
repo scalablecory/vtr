@@ -17,7 +17,8 @@
 //  - contexts: Address Device without A0 and A1, a speed or EP0 packet size that is not
 //    the device's, a device behind a hub whose slot is not a hub (Hub, Number of Ports),
 //    a full- or low-speed device behind a high-speed hub without its TT fields, Context
-//    Entries below an added endpoint, two slots for one device;
+//    Entries below an added endpoint, an endpoint added that is enabled and not dropped,
+//    two slots for one device;
 //  - SET_ADDRESS sent through a transfer ring (the controller's to send);
 //  - an event ring that overflows (the driver did not consume it).
 // Data toggles: the model keeps the controller's sequence state per endpoint (DATA0
@@ -659,12 +660,15 @@ private:
       violation("no scratchpad buffer array");
       return false;
     }
+    std::map<std::uint64_t, unsigned> given;
     for (unsigned i = 0; i < o_.scratchpads; ++i) {
       const auto page = load<std::uint64_t>(array + 8 * i);
       if (page == 0 || page % 4096 || dma_.reach(page, 4096, true) == nullptr) {
         violation("a scratchpad page that is not a mapped, aligned page");
         return false;
       }
+      if (!given.emplace(page, i).second)
+        violation("one page given as two scratchpads");
     }
     return true;
   }
@@ -1058,6 +1062,8 @@ private:
         continue;
       if (d > entries)
         violation("Context Entries below an added endpoint");
+      if (s.ep[d].state != ep_ctx::disabled) // (one dropped by this command is disabled here)
+        violation("an endpoint added that is enabled and not dropped");
       const auto c = input_dwords(in, 1 + d);
       endpoint e;
       e.type = (c[1] >> 3) & 7;

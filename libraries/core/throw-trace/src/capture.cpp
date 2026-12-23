@@ -6,7 +6,7 @@
 #include <exception>
 #include <optional>
 #include <typeinfo>
-#include <vtr/throw_trace/detail/attach.hpp>
+#include <vtr/throw_trace/attach.hpp>
 #include <vtr/throw_trace/trace.hpp>
 #if !__STDC_HOSTED__
 #include <vtr/core/panic.hpp>

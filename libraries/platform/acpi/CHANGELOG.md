@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `tables::processor_ids` with a span of one wrote a second id past its end.
 - `tables::mcfg(segment)`: a PCI segment's ECAM window from the MCFG (base, first and last
   bus), the first entry naming it; a malformed one (no base, a base off a 1 MiB boundary,
   buses out of order, a window past 2^64) gives none.

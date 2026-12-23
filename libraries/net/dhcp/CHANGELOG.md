@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `client::set_mac`, for a device that was replaced: the lease, which is the old
+  hardware address's, is given up at once and discovery starts again.
+
+- Fixed: a server's T1 (option 58) of 0 made the client renew without a pause, once a
+  round trip. A T1 under `least_renewal_wait` (60 s), or under half of a lease shorter than
+  120 s, now gets the default, as one out of order does. An ACK with a lease of 0 s is no
+  lease: it is ignored, and a lease already held lasts to its own end. A lease that runs
+  out while its address is probed is no longer configured for a moment.
+
 - `dhcp::broadcast_host`: a host with `bool broadcast_replies()` has the BROADCAST flag
   (RFC 2131 4.1) set in the client's messages while it returns true, so a server's
   replies reach a host holding an IPv4 link-local address (decision 0112). Other hosts

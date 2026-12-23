@@ -263,6 +263,38 @@ inline void hub_model::unplug(std::uint8_t p) {
   port_[p].c_connection = true;
 }
 
+inline void hub_model::set_over_current(std::uint8_t number, bool on) {
+  port& at = port_[number];
+  at.over_current = on;
+  at.c_over_current = true;
+  if (on)
+    at.powered = at.enabled = false;
+}
+
+inline reply hub_model::in(std::uint8_t ep, std::size_t max, bytes& data) {
+  data.clear();
+  if (configuration == 0 || ep != 1 || halted_changes || stall_changes)
+    return reply::stall;
+  if (error_changes)
+    return reply::error;
+  if (forced_report) {
+    ++reports;
+    data = *forced_report;
+    return reply::ack;
+  }
+  unsigned bits = hub_change != 0;
+  for (std::uint8_t i = 1; i <= ports_; ++i)
+    bits |= unsigned{port_[i].changed()} << i;
+  if (bits == 0) {
+    ++change_naks;
+    return reply::nak;
+  }
+  ++reports;
+  for (std::size_t i = 0; i < (std::size_t{ports_} + 8) / 8 && i < max; ++i)
+    data.push_back(static_cast<std::byte>(bits >> (8 * i) & 0xff));
+  return reply::ack;
+}
+
 inline void hub_model::bus_reset() {
   standard_function::bus_reset();
   for (auto& p : port_) {
@@ -294,22 +326,38 @@ inline reply hub_model::class_request(const setup_packet& s, std::span<const std
       in.push_back(i < (ports_ + 8) / 8 ? std::byte{0x00} : std::byte{0xff});
     return reply::ack;
   }
+  if (!to_port && s.request == request::get_status && configuration != 0) {
+    ++hub_status_reads;
+    put16(in, hub_status);
+    put16(in, hub_change);
+    return reply::ack;
+  }
+  if (!to_port && s.request == request::clear_feature && s.value < 2 && configuration != 0) {
+    hub_change &= static_cast<std::uint16_t>(~(1u << s.value));
+    return reply::ack;
+  }
   if (!to_port || s.index == 0 || s.index > ports_ || configuration == 0)
     return reply::stall;
   port& p = port_[s.index];
   switch (s.request) {
   case request::get_status: {
     ++status_reads;
+    if (p.failing_reads > 0) {
+      --p.failing_reads;
+      return reply::stall;
+    }
     if (p.resetting && !reset_sticks && --p.polls_left <= 0) {
       p.resetting = false;
       p.enabled = p.child != nullptr && !reset_disables;
       p.c_reset = true;
     }
     std::uint16_t st = 0, ch = 0;
-    if (p.child)
+    if (p.child && p.powered) // a port without power sees no connection
       st |= 1u << 0;
     if (p.enabled)
       st |= 1u << 1;
+    if (p.over_current)
+      st |= 1u << 3;
     if (p.resetting)
       st |= 1u << 4;
     if (p.powered)
@@ -320,6 +368,10 @@ inline reply hub_model::class_request(const setup_packet& s, std::span<const std
       st |= 1u << 10;
     if (p.c_connection)
       ch |= 1u << 0;
+    if (p.c_enable)
+      ch |= 1u << 1;
+    if (p.c_over_current)
+      ch |= 1u << 3;
     if (p.c_reset)
       ch |= 1u << 4;
     put16(in, st);
@@ -328,6 +380,7 @@ inline reply hub_model::class_request(const setup_packet& s, std::span<const std
   }
   case request::set_feature:
     if (s.value == hub_feature::port_power) {
+      p.c_connection |= !p.powered && p.child != nullptr;
       p.powered = true;
       return reply::ack;
     }
@@ -344,12 +397,22 @@ inline reply hub_model::class_request(const setup_packet& s, std::span<const std
   case request::clear_feature:
     if (s.value == hub_feature::c_port_connection)
       p.c_connection = false;
+    else if (s.value == hub_feature::c_port_enable)
+      p.c_enable = false;
+    else if (s.value == hub_feature::c_port_over_current)
+      p.c_over_current = false;
     else if (s.value == hub_feature::c_port_reset)
       p.c_reset = false;
-    else if (s.value == hub_feature::port_enable)
+    else if (s.value == hub_feature::port_enable) {
       p.enabled = false;
-    else
+      ++disables;
+    } else
       return reply::stall;
+    return reply::ack;
+  case request_clear_tt_buffer:
+    if (speed != usb::speed::high || s.index != 1 || stall_tt_clears) // one TT: number 1
+      return reply::stall;
+    tt_clears.push_back(s.value);
     return reply::ack;
   default:
     return reply::stall;
@@ -469,6 +532,7 @@ inline bool sim_host::step(chan& c) {
         finish(c, std::unexpected(io::error::unsupported));
         return true;
       }
+      reset_toggles(f, t.setup);
       t.stage = 1;
       return true;
     }
@@ -504,6 +568,13 @@ inline bool sim_host::step(chan& c) {
       finish(c, std::unexpected(io::error::message_too_long));
       return true;
     }
+    bool& sent = device_toggle(f, 0x80 | p.endpoint);
+    const bool repeat = sent != p.toggle;
+    sent = !sent;
+    if (repeat) { // the host takes it for one it has: acknowledged and lost (8.6.4)
+      ++toggle_mismatches;
+      return true;
+    }
     if (!pkt.empty()) // a zero-length packet: nothing to copy, and its data() may be null
       std::memcpy(t.buffer.append(static_cast<std::uint32_t>(pkt.size())).data(), pkt.data(),
                   pkt.size());
@@ -515,7 +586,9 @@ inline bool sim_host::step(chan& c) {
   }
   // OUT: the next packet (an empty transfer is one zero-length packet).
   const std::size_t n = std::min<std::size_t>(p.max_packet, t.buffer.size() - c.at);
-  const reply r = f->out(p.endpoint, t.buffer.bytes().subspan(c.at, n));
+  const bool repeat = device_toggle(f, p.endpoint) != p.toggle;
+  // The device acknowledges a repeat and drops it (8.6.4).
+  const reply r = repeat ? reply::ack : f->out(p.endpoint, t.buffer.bytes().subspan(c.at, n));
   if (r == reply::nak) {
     ++naks;
     return false;
@@ -524,11 +597,24 @@ inline bool sim_host::step(chan& c) {
     finish(c, std::unexpected(r == reply::stall ? io::error::unsupported : io::error::io_failure));
     return true;
   }
+  if (repeat)
+    ++toggle_mismatches;
+  else
+    device_toggle(f, p.endpoint) = !p.toggle;
   c.at += n;
   p.toggle = !p.toggle;
   if (c.at == t.buffer.size())
     finish(c, c.at);
   return true;
+}
+
+inline void sim_host::reset_toggles(function* f, const setup_packet& s) {
+  if (s.request_type == request_type::to_endpoint && s.request == request::clear_feature &&
+      s.value == feature_endpoint_halt)
+    device_toggle(f, static_cast<std::uint8_t>(s.index)) = false;
+  else if ((s.request_type == request_type::to_device && s.request == request::set_configuration) ||
+           (s.request_type == request_type::to_interface && s.request == request::set_interface))
+    std::erase_if(device_toggles_, [f](const auto& e) { return e.first.first == f; });
 }
 
 inline void sim_host::finish(chan& c, io::result<std::size_t> r) {

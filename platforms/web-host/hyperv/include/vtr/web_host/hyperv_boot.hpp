@@ -56,12 +56,25 @@ vtr::task<boot> bring_up(vtr::hyperv::vmbus& bus, vtr::hyperv::vmbus_config conf
   }
 }
 
+// The stack and its DHCP client on an adapter with another hardware address than the stack has;
+// false if it has the same one. A Tell (below) calls it before it passes a returned link on, and
+// then, with IPv6, stack::announce_ipv6. The client goes first: it gives up the lease, which is
+// the first adapter's, so that the stack ends what used that address.
+template <class Dhcp>
+bool take_address(vtr::net::stack& stack, Dhcp& dhcp, vtr::io::mac_address address) noexcept {
+  if (stack.mac() == address)
+    return false;
+  dhcp.set_mac(address);
+  stack.set_mac(address);
+  return true;
+}
+
 // Passes the adapter's link on, the losses and returns of the adapter itself among it. An
 // event source of the run loop, so no timer: what changes the link wakes the core. The stack
 // is taken to start with its link up.
 //
-// `Tell` is `bool(bool up) noexcept`: false while there is nobody to tell yet, and it is asked
-// again at the next poll.
+// `Tell` is `bool(bool up, vtr::io::mac_address address) noexcept`, with the adapter's address:
+// false while there is nobody to tell yet, and it is asked again at the next poll.
 template <class Memory, class Tell>
 class link_watch {
 public:
@@ -69,7 +82,7 @@ public:
   link_watch(const adapter<Memory>& network, Tell tell) noexcept
       : network_(&network), tell_(std::move(tell)) {}
   bool poll() noexcept {
-    if (network_->link_up() == up_ || !tell_(!up_))
+    if (network_->link_up() == up_ || !tell_(!up_, network_->nic.mac()))
       return false;
     up_ = !up_;
     return true;
@@ -85,17 +98,14 @@ private:
 // the reset, so a cause that does would otherwise reset it many times a second.
 inline constexpr vtr::time::duration reset_pause = vtr::time::seconds(60);
 
-// Why the image cannot go on after `end`, which is not `started` or `canceled`.
-constexpr const char* why(adapter_end end) noexcept {
-  return end == adapter_end::other_address ? "the network adapter has another address"
-                                           : "the host keeps the network adapter's channel";
-}
+// Why the image cannot go on: adapter_end::channel_kept.
+inline constexpr const char* why = "the host keeps the network adapter's channel";
 
 // Says why the image cannot go on, waits, and calls `reset()`; not if `stop` came first.
 template <class Reset>
-vtr::task<void> reset_after(vtr::exec::executor& ex, print_fn print, adapter_end end, Reset reset,
+vtr::task<void> reset_after(vtr::exec::executor& ex, print_fn print, Reset reset,
                             vtr::io::cancel_token stop) {
-  print("cannot go on: %s; a reset in %u s\n", why(end),
+  print("cannot go on: %s; a reset in %u s\n", why,
         static_cast<unsigned>(reset_pause.ns / 1'000'000'000));
   co_await vtr::io::pause_until(ex, ex.now() + reset_pause, stop);
   if (!stop.requested())
@@ -111,7 +121,7 @@ vtr::task<void> keep_or_reset(vtr::exec::executor& ex, adapter<Memory>& network,
                               Reset reset, vtr::io::cancel_token stop) {
   const adapter_end end = co_await network.keep(stack, rx_pool, stop);
   if (end != adapter_end::canceled)
-    co_await reset_after(ex, print, end, std::move(reset), stop);
+    co_await reset_after(ex, print, std::move(reset), stop);
 }
 
 } // namespace vtr::web_host::hyperv_guest

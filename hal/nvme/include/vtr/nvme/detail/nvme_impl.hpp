@@ -332,8 +332,8 @@ io::result<bool> device<R, Dma, QueueDepth>::submit(slot& s, const params& p) no
   if (p.k == kind::flush) {
     c = sqe(io_op::flush, nsid_, 0, 0, 0);
   } else {
-    const auto dir =
-        p.k == kind::read ? machine::dma_direction::from_device : machine::dma_direction::to_device;
+    const auto dir = p.k == kind::read ? machine::dma_read_direction(s.buffer)
+                                       : machine::dma_direction::to_device;
     const auto a = dma_->map(s.buffer, dir);
     if (!a) {
       ++stats_.dma_map_failures;
@@ -427,7 +427,7 @@ void device<R, Dma, QueueDepth>::complete(const completion_entry& c) noexcept {
     }
   }
   if (p.mapped) {
-    dma_->unmap(s->buffer, p.k == kind::read ? machine::dma_direction::from_device
+    dma_->unmap(s->buffer, p.k == kind::read ? machine::dma_read_direction(s->buffer)
                                              : machine::dma_direction::to_device);
     p.mapped = false;
   }
@@ -462,7 +462,7 @@ void device<R, Dma, QueueDepth>::stop(io::error e) noexcept {
     if (s == nullptr)
       continue;
     if (s->payload.mapped) {
-      dma_->unmap(s->buffer, s->payload.k == kind::read ? machine::dma_direction::from_device
+      dma_->unmap(s->buffer, s->payload.k == kind::read ? machine::dma_read_direction(s->buffer)
                                                         : machine::dma_direction::to_device);
       s->payload.mapped = false;
     }

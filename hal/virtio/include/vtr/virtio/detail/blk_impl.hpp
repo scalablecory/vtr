@@ -183,8 +183,8 @@ io::result<bool> blk_device<T, Dma, QueueDepth>::submit(slot& s, const params& p
   if (free_count_ == 0)
     return std::unexpected(io::error::no_buffer_space);
   if (p.k != kind::flush) {
-    const auto dir =
-        p.k == kind::read ? machine::dma_direction::from_device : machine::dma_direction::to_device;
+    const auto dir = p.k == kind::read ? machine::dma_read_direction(s.buffer)
+                                       : machine::dma_direction::to_device;
     // The device sees the spare region (read) or the active region (write): map the
     // lease as it is, then offset into it.
     const auto a = dma_->map(s.buffer, dir);
@@ -268,7 +268,7 @@ void blk_device<T, Dma, QueueDepth>::complete_used(const used_elem& e) noexcept 
     result = err(io::error::io_failure);
   }
   if (p.mapped) {
-    dma_->unmap(s->buffer, p.k == kind::read ? machine::dma_direction::from_device
+    dma_->unmap(s->buffer, p.k == kind::read ? machine::dma_read_direction(s->buffer)
                                              : machine::dma_direction::to_device);
     p.mapped = false;
   }
@@ -299,7 +299,7 @@ void blk_device<T, Dma, QueueDepth>::stop(io::error e) noexcept {
     if (s == nullptr)
       continue;
     if (s->payload.mapped) {
-      dma_->unmap(s->buffer, s->payload.k == kind::read ? machine::dma_direction::from_device
+      dma_->unmap(s->buffer, s->payload.k == kind::read ? machine::dma_read_direction(s->buffer)
                                                         : machine::dma_direction::to_device);
       s->payload.mapped = false;
     }

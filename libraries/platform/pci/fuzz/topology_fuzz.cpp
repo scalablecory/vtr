@@ -4,8 +4,8 @@
 // numbers written, as hardware does), each with its header, capabilities and extended
 // capabilities from the input and the write masks that decide how BAR sizing and the
 // bridge windows answer. Whatever the registers say, every assignment must stay inside
-// the window or aperture above it, aligned, disjoint from its siblings, and every loop
-// must end.
+// the window or aperture above it, aligned, disjoint from its siblings, no bridge forwards
+// what would turn on a BAR of its own without an address, and every loop must end.
 #include <cstdint>
 #include <cstring>
 #include <vtr/pci/pcie.hpp>
@@ -84,6 +84,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   for (std::size_t i = 0; i < topo.size(); ++i) {
     const auto& n = topo[i];
+    // An open window turns on decoding of the bridge's own BARs: none is without address.
+    for (const auto& w : n.window)
+      for (const auto& b : n.bar)
+        check(!w.present() || !w.assigned || !b.present() || b.assigned ||
+              (w.kind == pci::space::io) != (b.kind == pci::space::io));
     if (const auto r = topo.intx(i))
       check(r->pin >= 1 && r->pin <= 4);
     pci::device<sim> d(space, n.addr);

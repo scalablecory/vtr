@@ -80,6 +80,11 @@ std::expected<void, init_error> host<B, Dma>::init(B bus, Dma& dma) noexcept {
   for (auto& ch : ch_)
     ch = {};
   wedged_ = 0; // the soft reset stopped every channel
+  if constexpr (translates_transactions) {
+    split_.channels = {};
+    split_.on_sof = split_.clearing = false;
+    split_forget();
+  }
   ready_ = true;
   return {};
 }
@@ -119,6 +124,9 @@ template <regs::bus B, machine::dma_domain Dma>
 void host<B, Dma>::set_port_reset(bool on) noexcept {
   if (!ready_)
     return;
+  if constexpr (translates_transactions)
+    if (on)
+      split_forget();
   const std::uint32_t p = r_.template read<reg::hprt0>().raw();
   write_port(on ? (p | bits::hprt0_rst) : (p & ~bits::hprt0_rst));
 }
@@ -139,9 +147,17 @@ bool host<B, Dma>::poll() noexcept {
       if (haint & (1u << c))
         progress |= service_channel(c);
   }
+  if constexpr (translates_transactions)
+    if (split_.on_sof && (gint & bits::gintsts_sof))
+      progress |= split_sof();
   for (unsigned c = 0; c < channels_; ++c) {
     chan& ch = ch_[c];
     if (ch.t != nullptr && ch.t->cancel_requested && !ch.halting) {
+      if constexpr (translates_transactions)
+        if (splitting(c)) {
+          progress |= split_cancel(c);
+          continue;
+        }
       halt(c);
       progress = true;
     }
@@ -149,7 +165,16 @@ bool host<B, Dma>::poll() noexcept {
   for (unsigned c = 0; c < channels_; ++c) {
     if (ch_[c].t != nullptr || wedged(c))
       continue;
-    usb::transfer* t = q_.next();
+    usb::transfer* t = nullptr;
+    if constexpr (translates_transactions) {
+      if (split_clear(c)) {
+        progress = true;
+        continue;
+      }
+      t = q_.next([this](const usb::transfer& waiting) { return split_may_run(waiting); });
+    } else {
+      t = q_.next();
+    }
     if (t == nullptr)
       break;
     progress = true;
@@ -167,10 +192,12 @@ void host<B, Dma>::shutdown() noexcept {
   for (unsigned c = 0; c < channels_; ++c) {
     if (ch_[c].t == nullptr)
       continue;
-    if (!ch_[c].halting)
-      halt(c);
-    if (!wait_halted(c))
-      ++stats_.halt_timeouts;
+    if (!paused(c)) {
+      if (!ch_[c].halting)
+        halt(c);
+      if (!wait_halted(c))
+        ++stats_.halt_timeouts;
+    }
     write_ch(c, reg::hcint, bits::hcint_all);
     end_stage(c);
     park(c);
@@ -213,6 +240,11 @@ bool host<B, Dma>::service_port() noexcept {
   for (unsigned c = 0; c < channels_; ++c) {
     if (ch_[c].t == nullptr)
       continue;
+    if constexpr (translates_transactions)
+      if (paused(c)) {
+        split_drop(c, io::error::not_connected);
+        continue;
+      }
     if (!ch_[c].halting) {
       ch_[c].lost = true;
       halt(c);
@@ -271,6 +303,11 @@ void host<B, Dma>::start(unsigned c, usb::transfer& t) noexcept {
     finish(c, std::unexpected(io::error::invalid_argument));
     return;
   }
+  if constexpr (translates_transactions)
+    if (!split_admit(c)) {
+      finish(c, std::unexpected(io::error::invalid_argument));
+      return;
+    }
   if (p.type == usb::transfer_type::control) {
     const std::uint32_t room =
         t.setup.in() ? usb::control_in_room(p, t.setup.length) : t.setup.length;
@@ -285,8 +322,11 @@ void host<B, Dma>::start(unsigned c, usb::transfer& t) noexcept {
     // Up to the lease's room in whole packets, as far as HCTSIZ can count (XFERSIZE
     // bytes, PKTCNT packets).
     t.requested = usb::in_request_size(p, t.buffer.empty() ? 0 : t.buffer.tailroom());
-    const std::uint32_t cap =
+    std::uint32_t cap =
         std::min(max_transfer - max_transfer % p.max_packet, max_packets * p.max_packet);
+    if constexpr (translates_transactions)
+      if (splitting(c) && p.max_packet % 4 != 0)
+        cap = p.max_packet; // the next packet's address would not be aligned
     if (t.requested > cap)
       t.requested = cap;
     if (t.requested == 0) {
@@ -357,7 +397,7 @@ void host<B, Dma>::begin_data(unsigned c, bool in, std::uint32_t bytes, bool tog
   const auto dir = in ? machine::dma_direction::from_device : machine::dma_direction::to_device;
   std::expected<dma_addr, machine::dma_error> a;
   if (aligned && !t.buffer.empty()) {
-    a = dma_->map(t.buffer, dir);
+    a = dma_->map(t.buffer, in ? machine::dma_read_direction(t.buffer) : dir);
     if (a) {
       ch.mapped_lease = true;
       a = dma_addr{a->value + static_cast<std::uint64_t>(at - t.buffer.bytes().data())};
@@ -393,19 +433,30 @@ void host<B, Dma>::begin_data(unsigned c, bool in, std::uint32_t bytes, bool tog
 }
 
 template <regs::bus B, machine::dma_domain Dma>
+std::uint32_t host<B, Dma>::characteristics(unsigned c) noexcept {
+  const usb::pipe& p = *ch_[c].t->p;
+  return p.max_packet | (std::uint32_t{p.endpoint} << bits::hcchar_epnum_shift) |
+         (ch_[c].in ? bits::hcchar_epdir_in : 0) |
+         (std::uint32_t(p.type) << bits::hcchar_eptype_shift) | bits::hcchar_mc_one |
+         (std::uint32_t{p.address} << bits::hcchar_devaddr_shift) |
+         (p.speed == usb::speed::low ? bits::hcchar_lspddev : 0);
+}
+
+template <regs::bus B, machine::dma_domain Dma>
 void host<B, Dma>::program(unsigned c, bool in, std::uint32_t bytes, std::uint32_t packets,
                            std::uint32_t pid, dma_addr a) noexcept {
   chan& ch = ch_[c];
   const usb::pipe& p = *ch.t->p;
+  ch.in = in;
   ch.bytes = bytes;
   ch.packets = packets;
   ++stats_.stages;
-  std::uint32_t hcchar =
-      p.max_packet | (std::uint32_t{p.endpoint} << bits::hcchar_epnum_shift) |
-      (in ? bits::hcchar_epdir_in : 0) | (std::uint32_t(p.type) << bits::hcchar_eptype_shift) |
-      bits::hcchar_mc_one | (std::uint32_t{p.address} << bits::hcchar_devaddr_shift);
-  if (p.speed == usb::speed::low)
-    hcchar |= bits::hcchar_lspddev;
+  if constexpr (translates_transactions)
+    if (splitting(c)) {
+      split_begin(c, pid, static_cast<std::uint32_t>(a.value));
+      return;
+    }
+  std::uint32_t hcchar = characteristics(c);
   if (p.type == usb::transfer_type::interrupt && (r_.template read<reg::hfnum>().raw() & 1) == 0)
     hcchar |= bits::hcchar_oddfrm; // the next frame is odd
   write_ch(c, reg::hcint, bits::hcint_all);
@@ -426,11 +477,14 @@ std::uint32_t host<B, Dma>::end_stage(unsigned c) noexcept {
   chan& ch = ch_[c];
   const std::uint32_t tsiz = read_ch(c, reg::hctsiz);
   barrier::dma_rmb(); // the halt and the count before the buffer the device wrote
-  const std::uint32_t left = tsiz & bits::hctsiz_xfersize_mask;
+  std::uint32_t left = tsiz & bits::hctsiz_xfersize_mask;
+  if constexpr (translates_transactions)
+    if (splitting(c))
+      left = ch.bytes - split_.channels[c].done; // HCTSIZ is the last packet's
   std::uint32_t moved = ch.in ? (left <= ch.bytes ? ch.bytes - left : 0) : ch.bytes;
   const auto dir = ch.in ? machine::dma_direction::from_device : machine::dma_direction::to_device;
   if (ch.mapped_lease)
-    dma_->unmap(ch.t->buffer, dir);
+    dma_->unmap(ch.t->buffer, ch.in ? machine::dma_read_direction(ch.t->buffer) : dir);
   if (ch.mapped_small)
     dma_->unmap(ch.buf, dir);
   if (ch.bounced && ch.in && ch.stage != stage_kind::status) {
@@ -445,6 +499,9 @@ std::uint32_t host<B, Dma>::end_stage(unsigned c) noexcept {
 
 template <regs::bus B, machine::dma_domain Dma>
 std::uint32_t host<B, Dma>::packets_moved(unsigned c) noexcept {
+  if constexpr (translates_transactions)
+    if (splitting(c))
+      return split_.channels[c].packets;
   const std::uint32_t left =
       (read_ch(c, reg::hctsiz) >> bits::hctsiz_pktcnt_shift) & bits::hctsiz_pktcnt_mask;
   return left <= ch_[c].packets ? ch_[c].packets - left : 0;
@@ -452,7 +509,7 @@ std::uint32_t host<B, Dma>::packets_moved(unsigned c) noexcept {
 
 template <regs::bus B, machine::dma_domain Dma>
 bool host<B, Dma>::service_channel(unsigned c) noexcept {
-  const std::uint32_t hcint = read_ch(c, reg::hcint);
+  std::uint32_t hcint = read_ch(c, reg::hcint);
   write_ch(c, reg::hcint, hcint); // acknowledged
   if (!(hcint & bits::hcint_chhltd))
     return false;
@@ -462,6 +519,13 @@ bool host<B, Dma>::service_channel(unsigned c) noexcept {
     r_.template write<reg::haintmsk>(r_.template read<reg::haintmsk>().raw() & ~(1u << c));
     return true;
   }
+  if constexpr (translates_transactions)
+    if (splitting(c) && !ch.lost) {
+      const auto how = split_ended(c, hcint);
+      if (!how)
+        return true;
+      hcint = *how;
+    }
   usb::transfer& t = *ch.t;
   usb::pipe& p = *t.p;
   const std::uint32_t pkts = packets_moved(c);
@@ -505,6 +569,8 @@ bool host<B, Dma>::service_channel(unsigned c) noexcept {
       begin_status(c);
       return true;
     case stage_kind::status:
+      if constexpr (translates_transactions)
+        split_learn(t);
       finish(c, std::size_t{ch.moved});
       return true;
     case stage_kind::transfer:
@@ -564,6 +630,13 @@ void host<B, Dma>::finish(unsigned c, io::result<std::size_t> r) noexcept {
   r_.template write<reg::haintmsk>(r_.template read<reg::haintmsk>().raw() & ~(1u << c));
   write_ch(c, reg::hcintmsk, 0);
   ch = chan{};
+  if constexpr (translates_transactions) {
+    split_.channels[c] = {};
+    if (t == &split_.clear_request) {
+      split_cleared(r.has_value());
+      return;
+    }
+  }
   if (t != nullptr)
     q_.finish(*t, std::move(r));
 }

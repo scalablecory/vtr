@@ -53,7 +53,10 @@ says where they are now. Where the two differ:
 - M5b is phase 12i, added 2026-12-23.
 - M6 is phase 12h, which holds the cost, pool and benchmark items named below, the
   showcase's numbers, and the security-related diagnostics moved by the owner on
-  2026-12-19 for another agent, including the current HTTPS investigation.
+  2026-12-19 for another agent, including the current HTTPS investigation; and phase 12j,
+  the compile-time formats (the owner, 2026-12-23); and phase 12k, speed from the
+  whole-repository review (the owner, 2026-12-23, taking the lead's recommendation, with
+  its file-system item in 13f for M8).
 - M7 is phase 11d.
 - M8 keeps 13k whole but its x86-64 item (NUMA), which went to M10.
 - M9 is 13g (Hyper-V, and since 2026-12-17 the Windows backends and the owner's Windows

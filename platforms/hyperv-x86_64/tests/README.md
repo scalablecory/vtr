@@ -36,11 +36,119 @@ No frame received was dropped in either. So the send slots had been too few, and
 not why TCP sent segments again.
 
 Random bytes to the image's echo service (`hv_traffic.py echo`, the same day): 268,435,456
-sent and as many back in 4.0 s, each as it was sent; 217,314 frames received, none dropped,
-290,446 sent, none refused. TCP sent 1,545 segments again, and why is not known. A peer that
+sent and as many back in 4.0 s, each as it was sent; 217,314 frames received, none
+dropped, 290,446 sent, none refused. TCP sent 1,545 segments again (below). A peer that
 sent without waiting saw the exchange stand still after 5 MB. The twin over NetVSC and the
 image on QEMU take such a peer, so it is taken to be the two pipes between WSL and the
 Windows program, both full; with at most 128 KiB on its way it did not happen.
+
+### Why TCP sends segments again there
+
+Nothing is lost: Windows reports each such segment as a duplicate (D-SACK). Images with
+counters in TCP, which are not kept, show two causes (2026-12-23):
+
+- **Windows holds its ACK** while the connection's whole send buffer, 16 KiB, is on its way,
+  and answers the tail loss probe that TCP then sends: in one echo 2,271 of the 2,320
+  segments sent again were such probes. In another run 2,430 of the 2,507 first ACKs past a
+  probe reported the probe itself, so they were made in answer to it and had not waited in
+  the ring. The probes help: without them the echo takes 28.0 s, and 8.6 s with none before
+  10 ms. The same image on KVM, with a Linux peer, sent 5 probes in an echo.
+- **The host reorders**, seldom: a segment sent 304 us after a batch was reported before
+  it. RACK took the batch for lost, sent it again and cut the window. One echo with 140
+  such segments took 5.9 s. These runs were before RACK's reordering window adapted
+  (decision 0234).
+
+With a larger send buffer in the same image:
+
+| Send buffer | 256 MiB echoed | Sent again, each echo | Chargen for 4 s, five times | Sent again, each |
+|---|---|---|---|---|
+| 16 KiB, as it is | 4.1 to 4.9 s (12 runs) | 2,220 to 2,748 | 167 to 175 MB/s | 12 to 23 |
+| 64 KiB | 1.9 to 2.1 s (15 runs) | 106 to 154 | 334 to 359 MB/s | 1 to 45 |
+| 128 KiB | 2.3 s (1 run) | 205 | 293 to 311 MB/s | 0 to 2 |
+
+The load average of the WSL was 2 to 5 for the echoes and under 1 for chargen. Outside these
+ranges were single echoes of 5.2 s at 16 KiB, and of 2.2 s and 5.9 s at 64 KiB. Five of the
+runs at 64 KiB had TCP as it is, ten a RACK with a larger window, and nothing told them
+apart. On KVM an echo took 1.9 s with 16 KiB and 1.4 s with 64 KiB.
+
+One echo each with TCP from before RACK's window adapted and with TCP as it is, one boot
+each: 2,253 sent again in 4.2 s before, 2,026 in 3.9 s after (load average 3 and 6). The
+second is just under what the table gives for 16 KiB, all of it from before the change. One
+run each cannot tell that from chance.
+
+#### What segmentation offload would save
+
+`web_app_hyperv_test` with counters of the TSC in the driver and around `hlt`, which are not
+kept: chargen to Windows for 3 s, three times a boot (2026-12-23; load average 0.4 to 6). The
+core's time is what it was not halted for.
+
+| Send buffer, largest segment | MB/s | Core busy | A frame | of that, the driver's send | the driver's receive |
+|---|---|---|---|---|---|
+| 16 KiB, 1,460 bytes | 163 to 167 | 40 to 41% | 3.27 to 3.41 us | 0.25 to 0.28 us | 0.10 to 0.12 us |
+| 64 KiB, 1,460 bytes, two boots | 287 to 296 | 65 to 66% | 3.23 to 3.32 us | 0.18 to 0.20 us | 0.13 to 0.15 us |
+| the same, a third boot | 333 to 343 | 67 to 68% | 2.90 to 2.99 us | 0.10 to 0.11 us | 0.07 to 0.08 us |
+| 64 KiB, 730 bytes | 186 to 193 | 43 to 45% | 1.68 to 1.70 us | 0.08 to 0.09 us | 0.07 us |
+
+- **The cost is in the bytes.** A frame of half the size costs half, so what a frame costs
+  whatever its size is 0.04 to 0.5 us, by which boot of 1,460 bytes it is set against. The
+  bytes' part holds chargen's making of the text, which was not told apart.
+- **A larger frame saves at most that**, and the checksum, which the host would then make:
+  0.03 to 0.05 us for 1,460 bytes (`ip_bench` on this PC). Together 2 to 19% of the core's
+  time.
+- **The core is not the limit**: at the highest speed it is idle for a third of the time.
+
+So segmentation offload is not worth building for this. It would be for a sender that keeps
+the core busy with bytes it does not make or copy.
+
+#### hello-web and the send buffer
+
+`hello_web_hyperv` with a route that answers 4 MiB, which is not kept, asked by Windows'
+`curl.exe`, and `hello_web` on KVM asked from Linux (2026-12-23; one boot each, a value for
+each run; the machine was not quiet):
+
+| | 16 KiB | 64 KiB |
+|---|---|---|
+| Hyper-V, large answers | 108, 115, 115 MB/s | 112, 112, 112 MB/s |
+| Hyper-V, small answers, 1 connection | 3,958, 3,919 a second | 3,320, 3,699 a second |
+| Hyper-V, small answers, 24 connections | 17,199, 17,657 a second | 14,973, 15,641 a second |
+| KVM, large answers | 148, 204 MB/s | 190, 191 MB/s |
+| KVM, large answers over TLS | 17, 21 MB/s | 20, 20 MB/s |
+| KVM, small answers, 24 connections | 88,998, 87,438 a second | 97,796, 96,382 a second |
+| KVM, the page heap with 20 idle connections | 4,672 KiB | 5,680 KiB |
+
+#### hello-web's large answers
+
+The same route and 16 KiB of send buffer, later that day with less running beside it (the
+load average of the WSL was 2 to 7; one boot each, a value for each run). The first column of
+the table above was the busy machine: the same image then gave 164 to 188 MB/s of HTTP on
+Hyper-V, not 108 to 115.
+
+| MB/s | As it is | With the CPU's AES | And 16 KiB response buffers and TLS records |
+|---|---|---|---|
+| Hyper-V, HTTP | 168, 180, 207 | 173, 200, 202 | 252, 310, 314 |
+| Hyper-V, HTTPS/1.1 | 21, 21 | 142, 144 | 184, 183 |
+| KVM, HTTP | 223, 219, 221 | 223, 220, 218 | 245, 237, 241 |
+| KVM, HTTPS/1.1 | 21, 21, 21 | 157, 157, 157 | 152, 151, 152 |
+| KVM, HTTP/2 | 21, 21, 21 | 156, 154, 156 | 151, 152, 155 |
+| KVM, HTTP/3 | 3.9 | 4.0 | 3.8 |
+
+- **HTTPS** was the portable AES-GCM: nothing told TLS what the CPU can do.
+- **HTTP on Hyper-V** does not wait: the body leaves in writes of 4 KiB, the size of a
+  response buffer, each three frames and a signal to the host. If a write costs the same
+  whatever its size, these rates make that about 11 us, and 3 us for each frame.
+- **HTTP/3** waits for the client's acknowledgements: a stream has at most its send ring on
+  its way, 8 KiB, and the client (aioquic) delays its ACK by 1 ms, which took 2 ms with its
+  timer. Every round carried 8.0 KiB, and a longer delay made it slower in proportion: 2.0
+  MB/s with 3 ms, 0.9 with 8. With a send ring of 32 KiB, KVM gave 13.9 MB/s and the client
+  was on the CPU for all of the time (`plan/briefs/windows-pc-patches/`,
+  `h3-send-ring.patch`).
+- **HTTP/3 on Hyper-V** is the same, 8.0 KiB a round and no more (2026-12-23, with the
+  CPU's AES, one run each, load average 1.1): 3.5 MB/s with an ACK delay of 1 ms, 1.8 with
+  3, 0.9 with 8. The rounds took 2.3, 4.4 and 9.4 ms; the client's datagrams went through
+  the program that leads them to the VM (`tools/hyperv/relay.py`), whose part is in them.
+  With that patch, which lends a long answer a ring of 32 KiB: 14.1, 8.0 and 3.5 MB/s
+  (load average 6.7), and the page heap held 2,776 KiB after it, 2,744 before.
+- Windows' `curl.exe` has no HTTP/2, so that is not measured on Hyper-V.
 
 With a transfer each way going on:
 
@@ -58,7 +166,7 @@ should be, 2,146,435,181 sent and counted; 200 requests answered afterwards.
 
 | What the host did | What happened |
 |---|---|
-| another adapter 5 s after the first was removed | "cannot go on: the network adapter has another address; a reset in 60 s"; the next boot took a lease with the new address and served 8.7 s after its start, 73 s after the removal |
+| another adapter 5 s after the first was removed (the image of then; hello-web below has today's) | "cannot go on: the network adapter has another address; a reset in 60 s"; the next boot took a lease with the new address and served 8.7 s after its start, 73 s after the removal |
 | two cores | it says "2 cpu(s)", serves on one and leaves the other alone |
 | the port put into VLAN 2 for 15 s | no answer meanwhile, and no word of it: the link stays up. The same request was answered once the port was back |
 | the port made a trunk | nothing changes for untagged frames; no tag was sent or seen |
@@ -110,7 +218,8 @@ in the first run one connection to `/log`:
 |---|---|
 | the adapter removed, and added 5 s later with its address | nothing failed but what was asked meanwhile; the longest time without an answer 7.5 s. The connection to `/log` went on: 474 events in 95 s |
 | the switch disconnected for 8 s, the VM suspended for 8 s | the same, 10.3 s at most |
-| another adapter 3 s after the first was removed | a reset after the minute; the next boot served on its new address, 73 to 80 s after the last answer in three runs |
+| another adapter 3 s after the first was removed (the image of then) | a reset after the minute; the next boot served on its new address, 73 to 80 s after the last answer in three runs |
+| another adapter 5 s after the first was removed (2026-12-23) | no reset: the image gave up its address, took a lease with another one 4.8 s after the adapter came, and served 12.1 s after the last answer. 83 of 84 requests answered over each of the three |
 | the console connected and not read for 65 s, then disconnected for 15 s | 480 of 480 answered, none later than 1.4 s after the one before; "244 console lines cut short" |
 
 With the bus taking its memory back on the host's answer (decision 0201, item 4), the first

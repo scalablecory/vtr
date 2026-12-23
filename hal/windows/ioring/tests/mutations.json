@@ -1,4 +1,13 @@
 [
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "    ref = IORING_BUFFER_REF(place.region, place.offset);", "to": "    ref = IORING_BUFFER_REF(place.region, 0);", "test": "ioring_registered_test", "filter": "when its whole buffer is in it", "preset": "windows-clang", "why": "a transfer goes to the start of its region"},
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "size <= regions_[i].size - offset)", "to": "size != 0)", "test": "ioring_registered_test", "filter": "when its whole buffer is in it", "preset": "windows-clang", "why": "a buffer that reaches past its region is taken for registered"},
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "    if (place.region == ring::not_registered)", "to": "    if (place.region != ring::not_registered || size != 0)", "test": "ioring_registered_test", "filter": "when its whole buffer is in it", "preset": "windows-clang", "why": "no transfer uses the registration"},
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "  usable_ = 0;\n", "to": "", "test": "ioring_registered_test", "filter": "memory that Windows refuses is used unregistered", "preset": "windows-clang", "why": "a transfer beside a refused request names a table that is gone, and fails"},
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "  asked_ = agreed_ < regions_.size() ? agreed_ + 1 : agreed_;", "to": "  asked_ = static_cast<std::uint32_t>(regions_.size());", "test": "ioring_registered_test", "filter": "memory that Windows refuses is used unregistered", "preset": "windows-clang", "why": "one refused region takes those named with it along"},
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "  if (asked_ == agreed_)\n    agreed_ = 0;", "to": "  if (asked_ == agreed_ && false)\n    agreed_ = 0;", "test": "ioring_registered_test", "filter": "registers nothing more serves every transfer", "preset": "windows-clang", "why": "a ring whose memory is refused again asks at every pass"},
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "expected_ + cancelable_ + 1 > completions_ ||", "to": "false ||", "test": "ioring_registered_test", "filter": "with full queues a region waits for room", "preset": "windows-clang", "why": "a registration takes a cancel's place in a full completion queue"},
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "    regions_.swap(newer_);", "to": "    (void)0;", "test": "ioring_registered_test", "filter": "regions named while Windows has a request", "preset": "windows-clang", "why": "a region named while a request is under way is forgotten"},
+ {"file": "hal/windows/ioring/src/ring.cpp", "from": "  if (in_flight() != 0 || registration_due())", "to": "  if (in_flight() != 0)", "test": "ioring_registered_test", "filter": "registers nothing more serves every transfer", "preset": "windows-clang", "expect": "survives", "why": "the next transfer has the ring served again, and that pass asks: only an idle ring asks later"},
  {
   "file": "hal/windows/ioring/src/ring.cpp",
   "from": "  while (in_flight() != 0) {",
@@ -127,8 +136,8 @@
  },
  {
   "file": "hal/windows/ioring/src/ring.cpp",
-  "from": "                          through ? FILE_WRITE_FLAGS_WRITE_THROUGH : FILE_WRITE_FLAGS_NONE,",
-  "to": "                          through ? FILE_WRITE_FLAGS_NONE : FILE_WRITE_FLAGS_NONE,",
+  "from": "through ? FILE_WRITE_FLAGS_WRITE_THROUGH : FILE_WRITE_FLAGS_NONE,",
+  "to": "through ? FILE_WRITE_FLAGS_NONE : FILE_WRITE_FLAGS_NONE,",
   "test": "ioring_block_test",
   "filter": "ioring block_file: a durable write is flushed when cached and written through when unbuffered",
   "preset": "windows-clang",
@@ -214,5 +223,50 @@
   "filter": "ioring ring: a port goes on after a ring's packet came",
   "preset": "windows-clang",
   "why": "the port expects a packet that has come, and asks Windows on every poll"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  case ERROR_DISK_FULL:\n",
+  "to": "",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a write that finds the disk full throws out_of_space, and the file stays usable",
+  "preset": "windows-clang",
+  "why": "a full disk is reported as a broken one"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  case ERROR_WRITE_PROTECT:\n    return io::error::read_only;\n",
+  "to": "",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a write-protected volume's file opens only for reading",
+  "preset": "windows-clang",
+  "why": "a write-protected volume is reported as a broken one"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  const DWORD access = options.read_only ? GENERIC_READ : GENERIC_READ | GENERIC_WRITE;",
+  "to": "  const DWORD access = GENERIC_READ | GENERIC_WRITE;",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a write-protected volume's file opens only for reading",
+  "preset": "windows-clang",
+  "why": "a file on a write-protected volume cannot be read at all"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "    if (::GetFileInformationByHandleEx(file, FileStorageInfo, &volume, sizeof volume) == 0)",
+  "to": "    if (::GetFileInformationByHandleEx(file, FileStorageInfo, &volume, sizeof volume) == 0 && false)",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a network file passes the block contract, cached only",
+  "preset": "windows-clang",
+  "why": "an unbuffered open over the network blames the caller's block size"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  if (!slot.payload.cancelable || !make_room())",
+  "to": "  if (!slot.payload.cancelable || !make_room() || true)",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a network file grants a cancel, and its next read is served",
+  "preset": "windows-clang",
+  "why": "a canceled read of a slow server holds its buffer until the server answers"
  }
 ]

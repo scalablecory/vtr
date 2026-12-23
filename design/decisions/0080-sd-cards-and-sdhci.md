@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-12
 - Phase: 13b
-- Governs: `examples/web-app/`, `hal/sdhci/`, `libraries/storage/sd/`,
+- Governs: `examples/web-app/`, `hal/bcm2835/`, `hal/sdhci/`, `libraries/storage/sd/`,
   `platforms/aarch64-kernel/`, `platforms/rpi-3b/`
 
 ## Context
@@ -59,6 +59,10 @@ Where the card protocol lives:
 - The 3B's card is served by the Arasan SDHCI: the composition sets GPIO 48 to 53 to
   ALT3, as the `mmc` overlay does. SDHOST is not written now; the phase item stays
   `partial: SDHOST` until a board needs it (one whose card is only on SDHOST).
+  Changed 2026-12-23: SDHOST is written (`hal/bcm2835`'s `sdhost.hpp`, a second
+  `sd::host_controller`, programmed I/O), because an image that wants both the card and
+  Wi-Fi needs the Arasan block for the Wi-Fi chip. The web application's card stays on the
+  Arasan block.
 
 ## Consequences
 - One controller driver covers raspi3b now and sdhci-pci, the Pi 4's EMMC2 and the
@@ -67,10 +71,19 @@ Where the card protocol lives:
   SDHOST for the card.
 - Programmed I/O costs a CPU word access per 4 bytes; SDMA or ADMA2 is a later addition
   behind the same driver (an option, not a second driver).
+  Changed 2026-12-23: ADMA2 is written, an option of the host's bus type
+  (`hal/sdhci`'s `adma2.hpp`), so that a host without it stays as it was.
 - High-speed and UHS modes (CMD6 switch, 1.8 V signalling, tuning) and SDIO are not
   covered; cards run at default speed (25 MHz, 4-bit).
+  Changed 2026-12-23: SDIO is decision 0219. High speed (50 MHz by CMD6) is a type of its
+  own, `sd::high_speed_card` over a controller that is an `sd::high_speed_host`, so that an
+  image with `sd::card` has none of it. It falls back to default speed for a card that
+  fails the switch or three requests in a row. `hal/sdhci` is such a controller; SDHOST is
+  not yet. UHS stays out.
 
 ## Evidence
 `sd_test` and `sdhci_test` (the block contract suite over the simulated card, alone and
 behind the SDHCI register model); `rpi_3b_sd_qemu` (QEMU raspi3b reads and checks a
-patterned card and writes two blocks back) and `rpi_3b_no_card_qemu`.
+patterned card and writes two blocks back) and `rpi_3b_no_card_qemu`. High speed: the
+`sd high speed` cases of `sd_test` and `sdhci_test`'s, and `rpi_3b_sd_qemu`, whose card
+runs at 41.7 MHz.

@@ -38,5 +38,13 @@
   "test": "gpsdo_hat_twin_test",
   "filter": "locked, the phase",
   "why": "the ensemble starts at the loop's lock, not before"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/byte_ring.hpp",
+  "from": "    if (!port.put(byte))\n      return false;\n    (void)from.get(byte);",
+  "to": "    (void)from.get(byte);\n    if (!port.put(byte))\n      return false;",
+  "test": "gpsdo_hat_byte_ring_test",
+  "filter": "in order through a full transmit FIFO",
+  "why": "a byte the full FIFO refuses stays first in line"
  }
 ]

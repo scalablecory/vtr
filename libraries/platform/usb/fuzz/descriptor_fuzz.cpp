@@ -1,9 +1,8 @@
-// Fuzz target: everything a USB device returns that the host parses. The input is read
-// as a configuration (the descriptor walk, every interface and endpoint, find_ecm,
-// find_keyboard), a HID boot keyboard report, a
-// device descriptor, a string descriptor (languages and the MAC string), and a CDC
-// notification, a hub descriptor and a hub port status. None may read past the input; what
-// find_ecm returns must lie inside it.
+// Fuzz target: everything a USB device returns that the host parses. The input is read as a
+// configuration (the descriptor walk, every interface and endpoint, find_ecm, find_keyboard), a HID
+// boot keyboard report, a device descriptor, a string descriptor (languages and the MAC string),
+// and a CDC notification, a hub descriptor, a hub port status and a hub's status-change report.
+// None may read past the input; what find_ecm returns must lie inside it.
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -11,6 +10,7 @@
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/hid_keyboard.hpp>
 #include <vtr/usb/hub.hpp>
+#include <vtr/usb/hub_watch.hpp>
 #include <vtr/usb/usb.hpp>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -55,5 +55,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (const auto h = parse_hub_descriptor(in); h && (h->ports == 0 || h->ports > hub_max_ports))
     std::abort();
   (void)parse_port_status(in);
+  if (const auto e = find_change_endpoint(in);
+      e && (e->max_packet == 0 || e->max_packet > hub_change_packet || e->dir() != direction::in))
+    std::abort();
+  if (size > 0) { // a hub's status-change report: the first byte is its port count
+    const auto ports = static_cast<std::uint8_t>(1 + data[0] % hub_max_ports);
+    if (const auto c = parse_hub_changes(in.subspan(1), ports); c && (*c >> (ports + 1)) != 0)
+      std::abort();
+  }
   return 0;
 }

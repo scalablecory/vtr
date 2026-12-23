@@ -158,6 +158,9 @@ tests.
   had two differences from QEMU's: its answers hold transaction id 0, not the request's,
   and capabilities of none are answered with 0, not 7 (why is not known). The simulated
   device answers either way (`hyperv_vmbus_channel_test`).
+- There with two cores (2026-12-23, `hyperv_vmbus_smp_demo`): a channel on the second core,
+  the bus on the first. Its interrupts came to the second, and the unload and the close
+  gave everything back.
 - There, a network adapter was removed while it sent as fast as it could, three times. A
   probe, not kept, posted GPADL_TEARDOWN 0.2 s and 0.6 s after the rescind, for the receive
   buffer and for the rings, and got each GPADL_TORNDOWN within about 2 ms. Compared every

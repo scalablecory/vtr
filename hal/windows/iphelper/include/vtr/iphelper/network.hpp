@@ -1,0 +1,87 @@
+// What Windows knows of its network, from the IP Helper API: the name servers, which
+// interface the default route leaves by, an interface's addresses, and a call when any of it
+// may have changed. What a Linux host reads from /etc/resolv.conf, /proc/net, getifaddrs(3)
+// and rtnetlink. Nothing here changes a setting or sends a packet.
+//
+// The reads may be made on any thread. Each asks Windows afresh, takes up to a few
+// milliseconds and allocates, so read at start and after a change, not per request.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vtr/io/address.hpp>
+
+namespace vtr::iphelper {
+
+// Fills `out` with the name servers of the interfaces that are up, the interface with the
+// lowest metric first, each server once: how many. Past `out`'s size the rest are dropped.
+// Into IPv4 addresses an IPv6 server is skipped; into IPv6 ones (for a dual-stack resolver)
+// an IPv4 one is mapped (::ffff:a.b.c.d) and a link-local one skipped, since the address
+// alone does not say its interface: dns::parse_resolv_conf's rules. Also skipped are
+// fec0:0:0:ffff::1 to ::3, which Windows reports for an interface with no IPv6 server set.
+// Throws: io_failure when Windows refuses; std::bad_alloc.
+std::size_t name_servers(std::span<io::ipv4_address> out);
+std::size_t name_servers(std::span<io::ipv6_address> out);
+
+// The index of the connected interface that IPv4 packets leave by when no other route
+// fits: the default route with the lowest sum of its own and its interface's metric. 0 when
+// there is none. Throws: io_failure when Windows refuses.
+std::uint32_t default_interface();
+
+// The index of the interface a user names: by the name Windows shows ("Ethernet", in UTF-8),
+// else by its index in decimal. 0 when there is none.
+std::uint32_t find_interface(std::string_view name) noexcept;
+
+// An IPv6 address of an interface.
+struct address6 {
+  io::ipv6_address address{};
+  std::uint8_t prefix = 0; // bits of it that the link shares
+  bool operator==(const address6&) const = default;
+};
+
+// What an interface has now (read_interface). Addresses still being checked for a duplicate,
+// or found to be one, are left out.
+struct interface_state {
+  std::uint32_t index = 0;            // 0: no such interface
+  bool running = false;               // up, with a carrier
+  io::ipv4_address address{}, mask{}; // its first IPv4 address (any: none)
+  std::size_t count6 = 0;             // the IPv6 addresses written to `out`
+  bool operator==(const interface_state&) const = default;
+};
+// Interface `index` now, with as many of its IPv6 addresses as fit in `out`. Throws:
+// io_failure when Windows refuses; std::bad_alloc.
+interface_state read_interface(std::uint32_t index, std::span<address6> out);
+
+// Calls `changed(context)` whenever an address, an interface or an IPv4 route may have
+// changed, until it is destroyed. The calls come on threads of Windows', and may overlap, so
+// `changed` does no more than wake whoever reads again: iocp::doorbell::ring. It is also
+// called several times on the constructing thread before the constructor returns, so a first
+// read can wait for the same wake as the later ones.
+//
+// A change of the name servers alone is not reported: Windows has no call for it here.
+class change_watch {
+public:
+  using callback = void (*)(void* context) noexcept;
+  // Throws: io_failure, or out_of_space, when Windows refuses to watch.
+  change_watch(callback changed, void* context);
+  change_watch(const change_watch&) = delete;
+  change_watch& operator=(const change_watch&) = delete;
+  // Waits for calls under way, and none comes after. Never from inside `changed`, which
+  // would wait for itself.
+  ~change_watch() { close(); }
+
+  // For the callbacks of the source file only.
+  void notify() const noexcept { changed_(context_); }
+
+private:
+  void close() noexcept;
+
+  callback changed_;
+  void* context_;
+  std::array<void*, 3> handles_{}; // addresses, interfaces, routes; null: not watched
+};
+
+} // namespace vtr::iphelper

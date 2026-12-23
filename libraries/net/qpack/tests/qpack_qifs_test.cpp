@@ -225,8 +225,8 @@ TEST_CASE("qifs corpus: every encoder's encodings decode to their QIF's sections
       const std::string why = decode_file(f.path(), qifs[s.qif], s.capacity, s.blocked);
       if (!why.empty()) {
         ++failed;
-        std::printf("qifs: %s/%s: %s\n", impl.path().filename().c_str(),
-                    f.path().filename().c_str(), why.c_str());
+        std::printf("qifs: %s/%s: %s\n", impl.path().filename().string().c_str(),
+                    f.path().filename().string().c_str(), why.c_str());
       }
     }
   }
@@ -257,12 +257,12 @@ TEST_CASE("qifs corpus: each QIF encoded by ours decodes back, at each table set
       const std::string why = round_trip(qif, capacity, blocked, octets);
       if (!why.empty()) {
         ++failed;
-        std::printf("qifs: %s at %llu/%llu: %s\n", f.path().filename().c_str(),
+        std::printf("qifs: %s at %llu/%llu: %s\n", f.path().filename().string().c_str(),
                     static_cast<unsigned long long>(capacity),
                     static_cast<unsigned long long>(blocked), why.c_str());
       } else {
         std::printf("qifs: %s at %llu/%llu: %zu octets of fields in %zu encoded\n",
-                    f.path().filename().c_str(), static_cast<unsigned long long>(capacity),
+                    f.path().filename().string().c_str(), static_cast<unsigned long long>(capacity),
                     static_cast<unsigned long long>(blocked), raw, octets);
       }
     }

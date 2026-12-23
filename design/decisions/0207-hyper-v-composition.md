@@ -18,10 +18,10 @@ The M1 application becomes an image for a Generation 2 virtual machine (decision
   and none of its network. Hyper-V has the network, and is one PC away from every test that
   runs in ctest.
 - **What it does when it cannot recover.** Most ends of the network adapter it can: the
-  driver's `stop()` gets the memory back and the adapter is started again. Two it cannot.
-  The host may never answer the teardown of the channel; then the memory and the channel
-  are the host's for good. And the adapter that comes back may have another MAC address
-  than the one the stack, its leases and its neighbours know.
+  driver's `stop()` gets the memory back and the adapter is started again. The host may
+  never answer the teardown of the channel; then the memory and the channel are the host's
+  for good. And the adapter that comes back may have another MAC address than the one the
+  stack, its leases and its neighbours know.
 
 Nobody watches the console of a VM that serves. An image that stops stays stopped.
 
@@ -42,9 +42,15 @@ For an end it cannot recover from:
 - f. **Reset the machine at once.** A cause that outlasts the reset makes a fast loop: an
   early panic on Hyper-V reset the VM about eight times a second.
 - g. **Reset it after a wait.**
-- h. **Rebuild the stack for the new address.** Right for that one end, and not for the
-  other. The stack, its sockets and the app hold references to each other and are built
-  once; taking them down in order is work of its own.
+
+For an adapter with another address:
+
+- h. **Rebuild the stack for it.** The stack, its sockets and the app hold references to each
+  other and are built once; taking them down in order is work of its own.
+- i. **Reset the machine, as for the channel.** It costs a minute and a boot for what is no
+  fault of the machine.
+- j. **Give the running stack the new address.** Only the stack's configuration and the DHCP
+  client hold it.
 
 ## Decision
 
@@ -66,6 +72,14 @@ For an end it cannot recover from:
 - **7. The boot disk is only read, and never needed.** Its loss, its failure and a channel
   the host keeps are said and counted; the image serves on. The flush at boot proves the
   path to the host; one that the host refuses is a line on the console.
+- **8. Another adapter's address is given to the running stack (j).** `take_address` gives it
+  to the DHCP client first, then to the stack. The lease belongs to the old address (RFC
+  2131 identifies a client by it), so it is given up inside that call and discovery starts
+  again: not INIT-REBOOT, which a server without a record of the client must leave
+  unanswered (4.3.2), and with no wish for the old address, which stays allocated to the
+  old identity (4.3.1). The stack then ends the IPv4 connections, which would otherwise go
+  on from an address that is no longer the machine's, and tells its IPv6 neighbours. The
+  IPv6 addresses stay.
 
 ## Consequences
 
@@ -73,17 +87,17 @@ For an end it cannot recover from:
   memory. A VM on Hyper-V never runs any of it.
 - **A lasting fault is a loop of resets, one a minute.** Nothing outlives a reset, so the
   image cannot count them. This is a known hazard of the image, not an oversight.
-- **On Hyper-V a replaced adapter is the common case of item 5.** The host gives each adapter
-  that is added a new address, unless one was set by hand. The network is then away for the
-  wait and a boot, and comes back with another lease. The wait buys nothing for this cause,
-  which cannot outlast the reset; it stays, so that no path resets without one.
+- On Hyper-V item 8 is the common case: the host gives each adapter that is added a new
+  address, unless one was set by hand. The network comes back with another lease, about 5 s
+  after the adapter. It costs `hello_web_hyperv` 800 bytes of `.text`, and an image that
+  calls neither function nothing.
 - One core and one queue. Several cores change the bus's and the devices' share of the loop,
   not this decision.
 - **Revisit item 1 when the image runs on Hyper-V as a matter of routine.** It has run on a
   real host (below). Once that is a test someone runs before each release, the shipped image
   could drop virtio-net, and only the test image keep it.
 - Revisit item 5 when an image can remember across a reset (then: a growing wait, and a
-  halt), or when a replaced adapter has to cost less than a minute (h).
+  halt).
 
 ## Evidence
 
@@ -106,8 +120,10 @@ Windows build 26300, a Generation 2 VM with one core on the Default Switch, 2026
   from its echo service as they were sent.
 - With transfers going on, a switch disconnected for 8 s, and a VM suspended for 8 s, cost no
   connection.
-- An adapter removed and another added: "another address", 60 s, one reset, and the next
-  boot serves with the new address.
+- An adapter removed and another added 5 s later (2026-12-23): no reset, a lease with
+  another address 4.8 s after the adapter came, and requests over HTTP/1.1, HTTP/2 and
+  HTTP/3 answered 12.1 s after the last before it. Before item 8 it was 60 s, one reset and
+  a boot.
 - An adapter that comes back with its own address, with transfers going on, costs no
   connection.
 - With two cores the image serves on one.

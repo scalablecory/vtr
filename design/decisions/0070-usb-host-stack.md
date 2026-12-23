@@ -75,18 +75,21 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   wait past a bounded number of reads for a channel's halt once the port is gone. The
   root port's connect is waited for (up to 2 s, then the 100 ms attach debounce) before
   the reset, since a device connects some time after the port is powered.
-- **6.** Hubs: `usb::hub_device<Host, Timers>` (`hub.hpp`) configures a hub, powers its ports
-  and resets one port at a time; `enumerate_port` enumerates the function behind a port
-  and disables the port of one that fails, so it cannot answer at address 0 beside the
-  next (addresses are the composition's to hand out). Its status-change endpoint is not
-  read, so there is no hot-plug. The Pi 3B composition links it (the board's LAN9514
-  hub; `usb-hub` on QEMU); the Zero 2 W composition does not, and its footprint gate
-  checks that.
+- **6.** Hubs: `usb::hub_device<Host, Timers, Pool>` (`hub.hpp`) configures a hub, powers
+  its ports and resets one port at a time; `enumerate_port` enumerates the function behind
+  a port and disables the port of one that fails, so it cannot answer at address 0 beside
+  the next (addresses are the composition's to hand out). Each status read has a buffer of
+  its own from the pool. Hot-plug on every port is a class of its own, `usb::hub_watcher`
+  (`hub_watch.hpp`), so a composition that does not use it links none of it: it reads the
+  status-change endpoint and tells the composition's sink what came and went, and falls
+  back to polling the ports when the endpoint keeps failing. The Pi 3B composition links
+  it (the board's LAN9514 hub; `usb-hub` on QEMU); the Zero 2 W composition does not, and
+  its footprint gate checks that.
 - **7.** Split transactions, isochronous transfers and other classes are not in this decision:
-  QEMU's raspi3b runs the bus at full speed, so a hub there needs no split transactions;
-  a high-speed hub with a full- or low-speed function is refused with `unsupported`. On
-  a Pi 3B the LAN9514's hub is high speed, so the board path needs a high-speed function
-  behind it (or split transactions, not designed here).
+  QEMU's `usb-hub` is full speed, so a hub there needs no split transactions; a high-speed
+  hub with a full- or low-speed function is refused with `unsupported`. On a Pi 3B the
+  LAN9514's hub is high speed, so the board path needs a high-speed function behind it, or
+  the DWC2's split transactions (decision 0231).
 - **8.** Transmit deadline (review P13BU-12): each ECM send arms a deadline (`tx_limit`, 2 s)
   on its slot's own cancel source; at the deadline the transfer is canceled like any
   other (the controller halts the channel), and the slot and its lease are free only at
@@ -100,14 +103,14 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   completed; `start` again), and a supervisor (`cdc::ecm_supervisor`, `recovery.hpp`)
   decides when, from the driver's `gone()` (a transfer failed with `not_connected`) and a
   path's `present()` polled every 250 ms (`root_path`: the root port; `hub_path`: the
-  function's hub port status). Every recovery re-enumerates from the root port's reset
-  (a hub and everything behind it included) rather than resetting only the lost hub
-  port: one path for all three losses, and no device keeps an address across it. The
-  hub's status-change endpoint is still not read (polling the one port is enough for one
+  function's hub port status). Every recovery re-enumerates from the root port's reset (a
+  hub and everything behind it included) rather than resetting only the lost hub port: one
+  path for all three losses, and no device keeps an address across it. The supervisor does
+  not read the hub's status-change endpoint (polling the one port is enough for one
   function). A function that comes back with another MAC address or segment size is
-  refused (the stack's address and MTU are fixed at its creation); the image waits for
-  the original. While detached, sends and receives fail with `not_connected` (not
-  `closed`, which ends `net::receive_loop`), and the link is reported down, then up
+  refused (the stack's address and MTU are fixed at its creation); the image waits for the
+  original. While detached, sends and receives fail with `not_connected` (not `closed`,
+  which ends `net::receive_loop`), and the link is reported down, then up
   (`link_changed()` keeps a short outage visible to a caller that looks less often).
 - **10.** Not decided yet (why this record stays proposed): halt recovery on silicon and the
   bounded wait for a channel halted by a cancellation with the port up (P13BU-4 and 9

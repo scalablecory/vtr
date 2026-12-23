@@ -170,6 +170,34 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "usb: ECM configuration 1, MAC [0-9a-f]{2}(:[0-9a-f]{2}){5}, MTU 1500"
     "usb: caught a refused frame and a refused receive"
     "usb: ARP reply from 10.0.2.2 at [0-9a-f]{2}(:[0-9a-f]{2}){5}" "usb demo ok")
+  # A boot keyboard on the root port and behind a hub, typed on through the monitor, with a
+  # driver that has split transactions (decision 0231). QEMU's hub is full speed: none is made.
+  # Behind the hub another device comes first, as the board's own Ethernet does on a Pi 3B.
+  vtr_kernel_image(NAME kernel_usb_kbd_demo SOURCES demo/usb_demo.cpp
+    DEPS aarch64-kernel bcm2835 dwc2 usb pools)
+  target_compile_definitions(kernel_usb_kbd_demo PRIVATE VTR_USB_DEMO_KBD)
+  set(usb_typing --monitor --input "\\x01csendkey v\\nsendkey t\\nsendkey r\\n\\x01c"
+    --input-after "usb: keyboard ready for keys")
+  vtr_qemu_test(NAME kernel_usb_kbd_raspi3b_qemu IMAGE kernel_usb_kbd_demo TIMEOUT 120
+    ARGS ${raspi3b} --device usb-kbd,port=1 ${usb_typing}
+    EXPECT "usb: device 0627:0001 at address 1" "usb: typed 'vtr'" "usb demo ok")
+  vtr_qemu_test(NAME kernel_usb_kbd_hub_raspi3b_qemu IMAGE kernel_usb_kbd_demo TIMEOUT 120
+    ARGS ${raspi3b} --device usb-hub,port=1 --device usb-tablet,port=1.1
+    --device usb-kbd,port=1.3 ${usb_typing}
+    EXPECT "usb: power domain on" "usb: device 0409:55aa at address 1, full speed"
+    "usb: device 0627:0001 at address 2, full speed"
+    "usb: device 0627:0001 at address 4, full speed" "usb: typed 'vtr'"
+    "usb: 0 packets by split transactions" "usb demo ok")
+  # Hot-plug on a hub's ports: a second keyboard added on port 3, the first taken away.
+  vtr_kernel_image(NAME kernel_usb_hotplug_demo SOURCES demo/usb_demo.cpp
+    DEPS aarch64-kernel bcm2835 dwc2 usb pools)
+  target_compile_definitions(kernel_usb_hotplug_demo PRIVATE VTR_USB_DEMO_KBD VTR_USB_DEMO_HOTPLUG)
+  vtr_qemu_test(NAME kernel_usb_hotplug_raspi3b_qemu IMAGE kernel_usb_hotplug_demo TIMEOUT 120
+    ARGS ${raspi3b} --device usb-hub,port=1 --device usb-kbd,id=first,port=1.1 --monitor
+    --input "\\x01cdevice_add usb-kbd,id=second,port=1.3\\ndevice_del first\\n\\x01c"
+    --input-after "usb: hub watched, 1 devices"
+    EXPECT "usb: hub port 1: connected" "usb: hub port 3: connected" "usb: hub port 1: disconnected"
+    "usb: hot-plug: 1 came, 1 went, 0 read errors, from the status-change endpoint" "usb demo ok")
   # The console UART's interrupt through bind_irq: a GIC SPI on raspi4b, virt and
   # xlnx-zcu102, a BCM2835 line on raspi3b. The PL011 as an interrupt-driven byte stream
   # (hal/arm pl011_stream.hpp) in loopback; then a line typed on the host read through the
@@ -256,6 +284,24 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     set_tests_properties(kernel_pci_footprint kernel_pci_demo_footprint PROPERTIES LABELS "footprint")
   endif()
 
+  # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
+  # block, and the same checks as the Pi 3B's card (rpi_3b_sd_qemu) hold.
+  vtr_kernel_image(NAME kernel_sd_pci_demo SOURCES demo/sd_pci_demo.cpp
+    DEPS aarch64-kernel sdhci sd pools executor)
+  vtr_qemu_test(NAME kernel_sd_pci_virt_qemu IMAGE kernel_sd_pci_demo TIMEOUT 120
+    ARGS ${virt} --device sdhci-pci,id=sdhci,addr=4 --device sd-card,drive=sd0 --sd-pattern 4
+    EXPECT "sd: SDHCI 1b36:0007 at 00:04.0" "sd: blocks read and checked: 337"
+    "sd: write and read-back of 2 blocks ok"
+    "sd: [0-9]+ requests by ADMA2, 0 by the port, 0 ADMA errors, 0 leases kept"
+    "sd pci demo ok")
+  if(VTR_BUILD_TESTS)
+    add_test(NAME kernel_sd_pci_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_sd_pci_demo>
+      --require "vtr::sdhci::adma2_engine<" --forbid "vtr::bcm2835::sdhost" --forbid "vtr::xhci::")
+    set_tests_properties(kernel_sd_pci_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_sd_pci_demo")
+  endif()
+
   # xHCI on virt (phase 13f, decision 0091): qemu-xhci on the PCIe host (MSI-X), the USB
   # core and class drivers over hal/xhci. usb-net on a USB 2 port (ECM, ARP with the user
   # network's gateway) and usb-storage on a USB 3 port (enumerated at super speed); a
@@ -295,6 +341,21 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "xhci: hub with 8 ports on port 5" "xhci: behind hub port 1: xhci: port 5: device 0525:a4a2"
     "xhci: caught a refused frame and a refused receive"
     "xhci: ARP reply from 10.0.2.2" "xhci demo ok")
+  # Hot-plug on the hub's ports: a usb-kbd there from the start, one added on port 3, and
+  # the first exchanged for a usb-net.
+  vtr_kernel_image(NAME kernel_xhci_hotplug_demo SOURCES demo/xhci_demo.cpp
+    DEPS aarch64-kernel xhci usb pools executor)
+  target_compile_definitions(kernel_xhci_hotplug_demo PRIVATE VTR_XHCI_HOTPLUG)
+  vtr_qemu_test(NAME kernel_xhci_hotplug_virt_qemu IMAGE kernel_xhci_hotplug_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} --netdev user,id=n0 --device usb-hub,bus=xhci.0,port=1
+    --device usb-kbd,id=first,bus=xhci.0,port=1.1 --monitor
+    --input "\\x01cdevice_add usb-kbd,id=second,bus=xhci.0,port=1.3\\ndevice_del first\\ndevice_add usb-net,netdev=n0,bus=xhci.0,port=1.1\\n\\x01c"
+    --input-after "xhci: hub watched, port 1 in use"
+    EXPECT "xhci: hub port 1: 0627:0001 connected" "xhci: hub port 3: 0627:0001 connected"
+    "xhci: hub port 1: disconnected" "xhci: hub port 1: 0525:a4a2 connected"
+    "xhci: ARP reply from 10.0.2.2"
+    "xhci: hot-plug: 3 connected, 1 gone, 0 read errors, from the status-change endpoint"
+    "xhci demo ok")
   # Pay for use: an image without xHCI links none of it, and the DWC2 image (the Pis'
   # USB) none either.
   if(VTR_BUILD_TESTS)
@@ -306,7 +367,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --forbid "vtr::xhci::" --require "vtr::dwc2::")
     add_test(NAME kernel_xhci_demo_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_xhci_demo>
-      --require "vtr::xhci::host<" --forbid "vtr::dwc2::")
+      --require "vtr::xhci::host<" --forbid "vtr::dwc2::" --forbid "vtr::usb::hub_")
     set_tests_properties(kernel_xhci_footprint PROPERTIES
       LABELS "footprint;build-target:kernel_pci_demo")
     set_tests_properties(kernel_xhci_dwc2_footprint PROPERTIES

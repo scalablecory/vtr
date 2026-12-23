@@ -8,7 +8,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   writer that holds a buffer per write (decision 0117 amendment A1): a write of at most a
   segment is copied; a larger one is lent only when less than a segment of the newest
   range waits unsent. `send_buffer::back_size` and `ring_capacity` serve them.
-
+- Fixed: a connection that had sent more than 2 GiB since its last loss (or since it
+  opened) started no fast retransmit, no RACK recovery and no tail loss probe, and one
+  that had sent as much since its last ECN cut ignored ECN echoes, until a retransmission
+  timeout: the marks of the last recovery and cut compared as ahead of SND.UNA.
+- RACK's reordering window adapts (RFC 8985 6.2 step 4, decision 0234): a D-SACK for a
+  segment that fast recovery resent counts as reordering seen and widens the window by a
+  quarter of the least RTT, once a round trip, to SRTT at most; after 16 recoveries
+  without one it is a quarter again. With reordering seen, duplicate ACKs start no
+  recovery before the window is over, and until then each SACKed segment lets a new one
+  out. `connection` is no larger.
+- `challenge_limiter` is in a header of its own, `challenge_limiter.hpp`, which `tcp.hpp`
+  includes.
 - Fixed: orphaned connections report lost application data with a reset for pending
   in-order/out-of-order bytes and newly accepted payload after CLOSE. Ordinary
   shutdown_write remains a half-close; duplicate/out-of-window payload is not new loss.

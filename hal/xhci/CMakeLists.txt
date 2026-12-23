@@ -5,10 +5,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # The xHCI host controller (phase 13f, decision 0091): QEMU's qemu-xhci, the Pi 4's VL805
 # and the Pi 5's RP1 controllers. A usb::host_controller with a usb::root_hub per root
 # port. Header-only.
-vtr_library(NAME xhci KIND driver HEADER_ONLY DEPS core buffer async-io machine regs time usb barrier)
+vtr_library(NAME xhci KIND driver HEADER_ONLY DEPS core allocators buffer async-io machine regs time usb
+  barrier)
 vtr_test(NAME xhci_test SOURCES tests/xhci_test.cpp tests/xhci_error_test.cpp
   tests/xhci_caps_test.cpp tests/xhci_quarantine_test.cpp
-  tests/xhci_restart_test.cpp DEPS xhci executor pools simulation)
+  tests/xhci_restart_test.cpp tests/xhci_pages_test.cpp
+  tests/xhci_hub_loss_test.cpp tests/xhci_configure_test.cpp DEPS xhci executor pools simulation)
 vtr_fuzz(NAME xhci_event_fuzz SOURCES fuzz/event_fuzz.cpp DEPS xhci executor pools simulation
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME xhci_caps_fuzz SOURCES fuzz/caps_fuzz.cpp DEPS xhci executor pools simulation

@@ -15,8 +15,21 @@
 
 #include <Windows.h>
 
+#include <winternl.h>
+
 #include <new>
 #include <vtr/iocp/port.hpp>
+
+// Waits of a kernel object delivered to a completion port. ntdll exports them and Microsoft
+// documents them, but no SDK header declares them (decision 0214 item 3).
+extern "C" {
+NTSTATUS NTAPI NtCreateWaitCompletionPacket(HANDLE* packet, ACCESS_MASK access,
+                                            POBJECT_ATTRIBUTES attributes);
+NTSTATUS NTAPI NtAssociateWaitCompletionPacket(HANDLE packet, HANDLE port, HANDLE object, void* key,
+                                               void* overlapped, NTSTATUS status,
+                                               ULONG_PTR information, BOOLEAN* already_signaled);
+NTSTATUS NTAPI NtCancelWaitCompletionPacket(HANDLE packet, BOOLEAN remove_signaled);
+}
 
 namespace vtr::iocp {
 

@@ -40,6 +40,7 @@ An image that never enumerates links none of it: `kernel_pci_footprint`
 - `include/vtr/pci/pci.hpp`: addresses, `config_access`, `device` (registers, BARs,
   capability walks, MSI, MSI-X), `host_bridge`, `ecam_access`, the read-only `enumerate`.
 - `include/vtr/pci/topology.hpp`: `resources`, `node`, `topology<N>`, `assign`.
+- `include/vtr/pci/detail/topology_impl.hpp`: their member functions.
 - `include/vtr/pci/pcie.hpp`: the PCI Express capability, link state, error reporting,
   secondary bus reset.
 - `include/vtr/pci/testing/sim_config.hpp`: the simulated configuration space.
@@ -76,6 +77,12 @@ or is cancellable.
   decoding off; a driver that enables a function whose `node::complete()` is false may
   decode at the BAR's reset value. The `pci_function` probes of e1000 and NVMe check the
   bridge translation, which refuses address 0 on `virt`, but do not consult the topology.
+- **One function can leave its siblings without addresses.** A bridge's window holds all
+  that lies below it or nothing: a device that asks for more than the aperture has takes
+  every function behind the same bridge with it, and so does the bridge's own BAR of that
+  kind (memory or I/O). They are counted, and `node::complete()` is false for them.
+  Without an IOMMU a hostile device there can do worse by DMA; support for one would be
+  the reason to give each device a share.
 - **BAR sizing briefly disables decoding** (`read_bar`): meant for boot.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
   bridge); a cooperative caller at run time drives `secondary_reset` from its timer.

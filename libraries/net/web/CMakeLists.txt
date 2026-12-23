@@ -104,7 +104,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # needs these components' headers; http2 brings http2::response.
   set(web_version_includes "")
   foreach(d net/web net/http net/http2 net/uri net/dns core/core core/allocators core/arena core/coro
-          core/time core/pools core/buffer core/throw-trace io/async-io core/charconv)
+          core/time core/pools core/buffer core/throw-trace io/async-io core/charconv
+          net/field-coding)
     list(APPEND web_version_includes -I${VTR_ROOT}/libraries/${d}/include)
   endforeach()
   foreach(n 0 1 2)

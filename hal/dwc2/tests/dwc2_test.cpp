@@ -336,6 +336,29 @@ TEST_CASE("dwc2: unaligned buffers go through the bounce buffer both ways") {
   CHECK_EQ(f.dev.toggle_mismatches, 0u);
 }
 
+TEST_CASE("dwc2: a receive after bytes a lease holds keeps them on a domain that is not coherent") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dma.bounce = true;
+  usb::device d;
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.run(bring_up(f, d, up)));
+  REQUIRE(up.has_value());
+  f.fn.configuration = 2;
+  f.fn.alternates[1] = 1;
+  usb::pipe in{1, 2, usb::direction::in, usb::transfer_type::bulk, 64, 0, usb::speed::full};
+  f.fn.to_host.emplace_back(20, std::byte{0x22});
+  lease held = f.pool.try_acquire();
+  std::memset(held.append(20).data(), 0x11, 20);
+  io::completion<std::size_t> r{};
+  REQUIRE(f.run(one(f.drv, in, std::move(held), {}, r)));
+  REQUIRE(r.status.has_value());
+  REQUIRE(r.buffer.size() == 40u);
+  CHECK(r.buffer.bytes()[0] == std::byte{0x11} && r.buffer.bytes()[19] == std::byte{0x11});
+  CHECK(r.buffer.bytes()[20] == std::byte{0x22} && r.buffer.bytes()[39] == std::byte{0x22});
+  CHECK_EQ(f.drv.stats().bounced, 0u); // not through the driver's own bounce buffer
+}
+
 TEST_CASE("dwc2: a canceled receive halts its channel and gives the buffer back") {
   ecm_fixture f;
   REQUIRE(f.up);

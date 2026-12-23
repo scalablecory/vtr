@@ -214,7 +214,11 @@ std::size_t stack::set_routes(std::span<const ip::route> r) noexcept {
 }
 
 io::ipv4_address stack::next_hop(io::ipv4_address dst) const noexcept {
-  if (dst.is_broadcast() || dst.is_multicast() || cfg_.ip.on_link(dst))
+  if (dst.is_broadcast() || dst.is_multicast())
+    return dst;
+  if (!cfg_.ip.configured()) // no address to send from: the routes are the last one's
+    return {};
+  if (cfg_.ip.on_link(dst))
     return dst;
   const ip::route* best = nullptr;
   for (const auto& r : routes_.first(route_count_))
@@ -237,8 +241,16 @@ void stack::set_interface_mtu(std::uint16_t mtu) noexcept {
 
 void stack::configure(const ip::interface_config& c) noexcept {
   const bool changed = c.address != cfg_.ip.address;
+  // Connections end with their address. A replaced one is ours until here, and their resets
+  // leave from it (RFC 5227 2.4). One that ended is not used even for that (RFC 2131 4.4.5):
+  // without an address the resets have no next hop.
+  if (!c.configured())
+    cfg_.ip = {};
+  if (changed && hooks_->tcp_abort_all)
+    hooks_->tcp_abort_all(*this);
   cfg_.ip = c;
   arp_.clear();
+  drop_orphaned_pending(); // what waited has the last address, or its gateway
   address_lost_ = false;
   defended_once_ = false;
   announce_at_ = time::instant::max();

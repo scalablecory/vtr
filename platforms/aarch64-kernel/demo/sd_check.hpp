@@ -3,6 +3,7 @@
 // blocks across it one, eight and 128 at a time and check each against the pattern
 // qemu_run.py's --sd-pattern writes (block i starts with i as a little-endian word, then
 // ((i * 131) ^ (j * 7) ^ (j >> 8)) & 0xff), write two blocks near the end and read them back.
+// A card whose block 0 is something else is not written: its first blocks are read twice.
 // `print` is printf-like (the platform's serial print on the image).
 #pragma once
 
@@ -60,6 +61,47 @@ task<bool> read_check(Card& c, buffer_pool& pool, print_fn print, std::uint64_t 
   co_return true;
 }
 
+// Whether block 0 holds the pattern; true for a read that fails, which read_check reports.
+template <class Card>
+task<bool> patterned(Card& c, buffer_pool& pool) {
+  try {
+    const auto r = co_await c.read_blocks(0, 1, pool.try_acquire());
+    co_return !r.status || is_pattern(r.buffer.bytes(), 0);
+  } catch (const vtr::failure&) {
+    co_return true;
+  }
+}
+
+// A card without the pattern (one a board booted from) is only read: `count` blocks from
+// `first`, 128 a request and then eight, have to be the same both times.
+template <class Card>
+task<bool> read_twice(Card& c, buffer_pool& pool, print_fn print, std::uint64_t first,
+                      std::uint32_t count) {
+  std::uint64_t lba = first;
+  try {
+    for (std::uint32_t done = 0; done < count; done += 128) {
+      lba = first + done;
+      const auto whole = co_await c.read_blocks(lba, 128, pool.try_acquire());
+      bool same = whole.status.has_value();
+      for (std::uint32_t part = 0; same && part < 128; part += 8) {
+        lba = first + done + part;
+        const auto again = co_await c.read_blocks(lba, 8, pool.try_acquire());
+        same = again.status && std::memcmp(whole.buffer.bytes().data() + std::size_t{part} * 512,
+                                           again.buffer.bytes().data(), std::size_t{8} * 512) == 0;
+      }
+      if (!same) {
+        print("sd: blocks at %llu are not the same twice\n", static_cast<unsigned long long>(lba));
+        co_return false;
+      }
+    }
+  } catch (const vtr::failure& e) {
+    print("sd: read of blocks at %llu failed (%d)\n", static_cast<unsigned long long>(lba),
+          static_cast<int>(e.code()));
+    co_return false;
+  }
+  co_return true;
+}
+
 // What run() found: 0 all checked, 1 a check failed, 2 no card.
 enum class outcome : int { ok = 0, failed = 1, no_card = 2 };
 
@@ -88,14 +130,22 @@ task<outcome> run(Card& card, const Host& hc, buffer_pool& pool, print_fn print,
         static_cast<unsigned>(i.bus_width), static_cast<unsigned>(i.clock_hz),
         static_cast<unsigned>((clock.now() - start).ns / 1'000'000));
   const std::uint64_t last = i.blocks - 1;
-  bool ok = co_await read_check(card, pool, print, 0, 16, 1);
-  ok = ok && co_await read_check(card, pool, print, 64, 64, 8);
-  ok = ok && co_await read_check(card, pool, print, 1024, 256, 128);
-  ok = ok && co_await read_check(card, pool, print, last, 1, 1);
-  if (ok)
-    print("sd: blocks read and checked: 337 (single, 8 and 128 per request)\n");
+  const bool own = co_await patterned(card, pool); // a card made for this demo
+  bool ok = true;
+  if (own) {
+    ok = co_await read_check(card, pool, print, 0, 16, 1);
+    ok = ok && co_await read_check(card, pool, print, 64, 64, 8);
+    ok = ok && co_await read_check(card, pool, print, 1024, 256, 128);
+    ok = ok && co_await read_check(card, pool, print, last, 1, 1);
+    if (ok)
+      print("sd: blocks read and checked: 337 (single, 8 and 128 per request)\n");
+  } else {
+    ok = co_await read_twice(card, pool, print, 0, 1024);
+    if (ok)
+      print("sd: no test pattern: 1024 blocks read twice, the same; nothing written\n");
+  }
   // A write and its read-back: two blocks near the end, written with their own pattern.
-  if (ok) {
+  if (own && ok) {
     lease w = pool.try_acquire();
     for (std::uint32_t b = 0; b < 2; ++b) {
       std::byte* p = w.append(512).data();
@@ -119,8 +169,8 @@ task<outcome> run(Card& card, const Host& hc, buffer_pool& pool, print_fn print,
   }
   const auto& cs = card.stats();
   const auto& hs = hc.stats();
-  print("sd: %llu reads, %llu writes, %llu blocks; %llu commands, %llu data blocks through the "
-        "port, %llu errors\n",
+  print("sd: %llu reads, %llu writes, %llu blocks; %llu commands, %llu data blocks, %llu "
+        "errors\n",
         static_cast<unsigned long long>(cs.reads), static_cast<unsigned long long>(cs.writes),
         static_cast<unsigned long long>(cs.blocks_read + cs.blocks_written),
         static_cast<unsigned long long>(hs.commands),

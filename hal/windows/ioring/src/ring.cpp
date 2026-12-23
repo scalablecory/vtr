@@ -28,8 +28,9 @@ void give_pages(void*, void* memory, std::size_t bytes) noexcept {
   alloc::pages::deallocate(memory, bytes);
 }
 
-// What marks a cancel request's own completion; no slot is at address 0.
+// What marks the completions of a cancel request and of a registration; no slot is there.
 constexpr UINT_PTR cancel_request = 0;
+constexpr UINT_PTR registration = 1;
 
 HIORING native(void* ring) noexcept { return static_cast<HIORING>(ring); }
 
@@ -55,6 +56,7 @@ system_functions find_all() noexcept {
   find(module, "BuildIoRingReadFile", f.read);
   find(module, "BuildIoRingWriteFile", f.write);
   find(module, "BuildIoRingCancelRequest", f.cancel);
+  find(module, "BuildIoRingRegisterBuffers", f.register_buffers);
   return f;
 }
 
@@ -79,7 +81,7 @@ bool passing_shortage(HRESULT code) noexcept {
 bool system_functions::complete() const noexcept {
   return capabilities != nullptr && create != nullptr && info != nullptr && supported != nullptr &&
          set_event != nullptr && submit != nullptr && pop != nullptr && close != nullptr &&
-         read != nullptr && write != nullptr && cancel != nullptr;
+         read != nullptr && write != nullptr && cancel != nullptr && register_buffers != nullptr;
 }
 
 system_functions& functions() noexcept {
@@ -205,23 +207,109 @@ bool ring::queued(op_slot& slot, bool built) noexcept {
   return true;
 }
 
+// --- registered memory --------------------------------------------------------------------
+
+void ring::register_memory(std::span<std::byte> memory) {
+  VTR_ASSERT(!memory.empty() && memory.size() <= UINT32_MAX);
+  const region made{memory.data(), static_cast<std::uint32_t>(memory.size())};
+  if (!registering_) {
+    regions_.push_back(made);
+  } else {
+    std::vector<region> all = newer_.empty() ? regions_ : newer_;
+    all.push_back(made);
+    newer_ = std::move(all);
+  }
+  port_.serve(source_);
+}
+
+std::size_t ring::registered_bytes() const noexcept {
+  std::size_t bytes = 0;
+  for (std::uint32_t i = 0; i < usable_; ++i)
+    bytes += regions_[i].size;
+  return bytes;
+}
+
+ring::place ring::place_of(const std::byte* at, std::uint32_t size) const noexcept {
+  for (std::uint32_t i = 0; i < usable_; ++i) {
+    // A buffer below the region is a huge offset.
+    const std::uintptr_t offset =
+        reinterpret_cast<std::uintptr_t>(at) - reinterpret_cast<std::uintptr_t>(regions_[i].at);
+    if (offset <= regions_[i].size && size <= regions_[i].size - offset)
+      return {i, static_cast<std::uint32_t>(offset)};
+  }
+  return {not_registered, 0};
+}
+
+void ring::ask_registration() noexcept {
+  static_assert(sizeof(region) == sizeof(IORING_BUFFER_INFO) &&
+                offsetof(region, size) == offsetof(IORING_BUFFER_INFO, Length));
+  if (!registration_due() || expected_ + cancelable_ + 1 > completions_ || !make_room())
+    return;
+  // Transfers queued before this use the old table, whose regions the new one begins with.
+  // Those after it do not wait for the answer: a refused request leaves no table at all.
+  usable_ = 0;
+  asked_ = agreed_ < regions_.size() ? agreed_ + 1 : agreed_;
+  if (FAILED(functions().register_buffers(
+          native(ring_), asked_, reinterpret_cast<const IORING_BUFFER_INFO*>(regions_.data()),
+          registration))) {
+    registration_ended(false);
+    port_.serve(source_);
+    return;
+  }
+  registering_ = true;
+  ++queued_;
+  ++expected_;
+}
+
+void ring::registration_ended(bool agreed) noexcept {
+  registering_ = false;
+  if (!newer_.empty()) {
+    regions_.swap(newer_);
+    newer_.clear();
+  }
+  if (agreed) {
+    agreed_ = usable_ = asked_;
+    return;
+  }
+  ++stats_.refusals;
+  // The new region is given up, or, when there was none, all that Windows agreed to before.
+  if (asked_ == agreed_)
+    agreed_ = 0;
+  regions_.erase(regions_.begin() + agreed_, regions_.begin() + asked_);
+}
+
+// --- transfers ----------------------------------------------------------------------------
+
+// A transfer's buffer as Windows takes it: by its place in registered memory, or its address.
+struct transfer_buffer {
+  IORING_BUFFER_REF ref;
+  transfer_buffer(ring& on, const std::byte* at, std::uint32_t size) noexcept
+      : ref(const_cast<void*>(static_cast<const void*>(at))) {
+    const ring::place place = on.place_of(at, size);
+    if (place.region == ring::not_registered)
+      return;
+    ref = IORING_BUFFER_REF(place.region, place.offset);
+    ++on.stats_.registered;
+  }
+};
+
 bool ring::queue_read(op_slot& slot, std::byte* to, std::uint64_t offset) noexcept {
   return admit() &&
          queued(slot, SUCCEEDED(functions().read(
                           native(ring_), IORING_HANDLE_REF(static_cast<HANDLE>(slot.payload.file)),
-                          IORING_BUFFER_REF(static_cast<void*>(to)), slot.payload.wanted, offset,
-                          reinterpret_cast<UINT_PTR>(&slot), IOSQE_FLAGS_NONE)));
+                          transfer_buffer(*this, to, slot.payload.wanted).ref, slot.payload.wanted,
+                          offset, reinterpret_cast<UINT_PTR>(&slot), IOSQE_FLAGS_NONE)));
 }
 
 bool ring::queue_write(op_slot& slot, const std::byte* from, std::uint64_t offset,
                        bool through) noexcept {
   return admit() &&
-         queued(slot, SUCCEEDED(functions().write(
-                          native(ring_), IORING_HANDLE_REF(static_cast<HANDLE>(slot.payload.file)),
-                          IORING_BUFFER_REF(const_cast<void*>(static_cast<const void*>(from))),
-                          slot.payload.wanted, offset,
-                          through ? FILE_WRITE_FLAGS_WRITE_THROUGH : FILE_WRITE_FLAGS_NONE,
-                          reinterpret_cast<UINT_PTR>(&slot), IOSQE_FLAGS_NONE)));
+         queued(slot,
+                SUCCEEDED(functions().write(
+                    native(ring_), IORING_HANDLE_REF(static_cast<HANDLE>(slot.payload.file)),
+                    transfer_buffer(*this, from, slot.payload.wanted).ref, slot.payload.wanted,
+                    offset, through ? FILE_WRITE_FLAGS_WRITE_THROUGH : FILE_WRITE_FLAGS_NONE,
+                    reinterpret_cast<UINT_PTR>(&slot), IOSQE_FLAGS_NONE)));
 }
 
 void ring::cancel(op_slot& slot) noexcept {
@@ -310,12 +398,16 @@ bool ring::collect() noexcept {
     ++stats_.completions;
     if (entry.UserData == cancel_request)
       continue;
+    if (entry.UserData == registration) {
+      registration_ended(SUCCEEDED(entry.ResultCode));
+      continue;
+    }
     auto& slot = *reinterpret_cast<op_slot*>(entry.UserData);
     if (std::exchange(slot.payload.cancelable, false))
       --cancelable_;
     deliver(slot, result_of(entry));
   }
-  if (in_flight() != 0)
+  if (in_flight() != 0 || registration_due())
     port_.serve(source_);
   return any;
 }
@@ -334,6 +426,7 @@ void ring::wait_for_packet() noexcept {
 }
 
 bool ring::pass(bool blocking) noexcept {
+  ask_registration();
   const bool taken = submit();
   if (collect())
     return true;

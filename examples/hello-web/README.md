@@ -387,13 +387,14 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   request arena is answered 503; in each the client is served once pages return, the work
   while refused is bounded (no spin), and the host then holds the pages, arena runs and
   TCP slabs of a twin never refused.
-- `hello_web_twin_hyperv` (`sim/twin_hyperv.cpp`, 4 cases, with `sim/hyperv_link.hpp`):
+- `hello_web_twin_hyperv` (`sim/twin_hyperv.cpp`, 5 cases, with `sim/hyperv_link.hpp`):
   the cases of `hello_web_twin`, but for `sim/twin_ntp4.cpp`'s, and of
   `hello_web_h3_twin`, over a NetVSC adapter on the simulated VMBus host, started and kept
   as `hello_web_hyperv` does it; the frames crossed the adapter; the host's time read at
-  boot; an adapter taken away and offered again serves on; one with another address resets
-  the machine, once, after a minute. Every case ends with a check that the guest broke
-  none of the host's rules. x86-64 hosts only.
+  boot; an adapter taken away and offered again serves on, and so does another one in its
+  place; a host that keeps the adapter's channel has the machine reset, once, after a
+  minute. Every case ends with a check that the guest broke none of the host's rules.
+  x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
   (`tests/events_linux_test.py`): the twin's 28 cases include the mDNS address lines
   (every address advertised named after a gain, a loss and a mixed change, four long IPv6

@@ -26,6 +26,10 @@ while state no test can tell apart is still cheap to remove. Advice; not checked
   implemented means" item 6 and "External test evidence". They are not restated here.
 - A code comment citing a requirement carries the RFC number when the file implements
   more than one RFC.
+- An external suite's failure is classified when it is recorded: a defect against a MUST
+  (a fix to make), a missing feature (listed in the README's Not supported), a MAY or
+  SHOULD the code chose otherwise (cite the RFC's words), or unexplained. Search the RFC
+  for the error code the suite expects before choosing.
 
 ## Compliance matrices
 

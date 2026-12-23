@@ -105,8 +105,8 @@
  },
  {
   "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
-  "from": "if (p.speed == usb::speed::low)\n    hcchar |= bits::hcchar_lspddev;",
-  "to": "if (false)\n    hcchar |= bits::hcchar_lspddev;",
+  "from": "(p.speed == usb::speed::low ? bits::hcchar_lspddev : 0)",
+  "to": "(p.speed == usb::speed::super ? bits::hcchar_lspddev : 0)",
   "test": "dwc2_test",
   "filter": "low-speed device",
   "why": "HCCHAR.LSPDDEV is set for a low-speed device"
@@ -117,5 +117,7 @@
   "to": "",
   "test": "dwc2_test",
   "why": "stage buffer ordered before the channel enable"
- }
+ },
+ {"file": "libraries/platform/machine/include/vtr/machine/machine.hpp", "from": "  return buffer.size() == 0 ? dma_direction::from_device : dma_direction::both;", "to": "  (void)buffer;\n  return dma_direction::from_device;", "test": "dwc2_test", "filter": "keeps them on a domain", "why": "a receive after bytes a lease holds loses them on a domain that is not coherent"},
+ {"file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp", "from": "ch.in ? machine::dma_read_direction(ch.t->buffer) : dir", "to": "dir", "test": "dwc2_test", "filter": "keeps them on a domain", "why": "a lease is unmapped with another direction than it was mapped with"}
 ]

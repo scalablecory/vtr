@@ -27,6 +27,7 @@
 #include <vtr/core/endian.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/tcp/challenge_limiter.hpp> // IWYU pragma: export
 #include <vtr/time/time.hpp>
 
 // TCP timestamps (RFC 7323), a per-build choice (decision 0042): 1, the default, or 0 for
@@ -393,39 +394,6 @@ private:
   time::instant epoch_ = no_epoch;
 };
 static_assert(congestion_controller<cubic>);
-
-// Limits challenge ACKs across all connections of a stack (RFC 5961 section 7). Each
-// `window` (one second by default) holds `per_window` challenge ACKs; both are tunable, as
-// section 7 asks. `jitter`, if set, varies the budget of each window (the shared counter is
-// otherwise a side channel, CVE-2016-5696).
-class challenge_limiter {
-public:
-  unsigned per_window = 10;
-  time::duration window = time::seconds(1);
-  std::uint32_t (*jitter)(void* ctx, std::uint32_t bound) noexcept = nullptr;
-  void* jitter_ctx = nullptr;
-  std::uint64_t allowed = 0, suppressed = 0;
-
-  bool allow(time::instant now) noexcept {
-    if (now >= window_end_) {
-      window_end_ = now + window;
-      budget_ = per_window;
-      if (jitter && per_window > 1) // uniform in [per_window/2, per_window*3/2)
-        budget_ = per_window / 2 + jitter(jitter_ctx, per_window);
-    }
-    if (budget_ == 0) {
-      ++suppressed;
-      return false;
-    }
-    --budget_;
-    ++allowed;
-    return true;
-  }
-
-private:
-  time::instant window_end_{};
-  unsigned budget_ = 0;
-};
 
 struct config {
   std::uint16_t mss = 1460; // what we advertise and the most we send
@@ -847,6 +815,18 @@ private:
                         time::instant now) noexcept;
   // next_output's tail loss probe that no new data carried: the last segment again.
   std::optional<outgoing> output_tail_probe(seq end, time::instant now) noexcept;
+  // Step 4 for an ACK that came when SND.UNA was `old_una`: what a D-SACK on it says of the
+  // path, and the multiplier of the reordering window.
+  void rack_adapt(const segment& s, seq old_una) noexcept;
+  // The logged transmission that holds `x`, or null.
+  struct xmit_record;
+  [[nodiscard]] const xmit_record* rack_record(seq x) const noexcept;
+  // Whether only RACK may call `x` lost: once reordering has been seen, counting SACKed
+  // segments or duplicate ACKs says nothing (step 4). A byte the log has forgotten is left
+  // to them.
+  [[nodiscard]] bool rack_only(seq x) const noexcept {
+    return rack_on() && rack_reordering_ && rack_record(x) != nullptr;
+  }
   // Whether `x`'s latest transmission is lost by RACK (6.2 step 5), and the reordering
   // window (step 4).
   [[nodiscard]] bool rack_lost(seq x, time::instant now) const noexcept;
@@ -915,14 +895,21 @@ private:
   };
   static constexpr unsigned max_xmit = 16;
   xmit_record xmit_[max_xmit]{};
-  unsigned xmit_count_ = 0;
   // At or above every record's end (exact after an insert, possibly above after removals):
   // a transmission from here on overlaps none, so xmit_note need not scan.
   seq xmit_high_{};
+  // Where the latest fast recovery began: it resent within [rxt_begin_, rxt_next_). A
+  // timeout, which resends everything, ends that range at SND.UNA.
+  seq rxt_begin_{};
   time::instant rack_xmit_ts_ = time::instant::min();
   seq rack_end_seq_{}, rack_fack_{};
   time::duration rack_rtt_{}, rack_min_rtt_ = time::duration::max();
   bool rack_reordering_ = false;
+  std::uint8_t xmit_count_ = 0; // the log's records
+  // The reordering window's multiplier; the recoveries it is kept for, 0 while it is 1; and
+  // the end of the round trip in which it last grew, or SND.UNA once that is past.
+  std::uint8_t reo_mult_ = 1, reo_persist_ = 0;
+  seq reo_round_end_{};
   time::instant rack_deadline_ = time::instant::max();
   time::instant tlp_deadline_ = time::instant::max();
   seq tlp_end_{};

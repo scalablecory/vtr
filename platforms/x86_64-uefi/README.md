@@ -51,6 +51,8 @@ takes about 11 ms.
   host. No test runs it: QEMU has neither device.
 - `demo/hyperv_display_demo.cpp`: the firmware's framebuffer drawn on and read back beside
   the VMBus (`hyperv_display_qemu`, and a real Hyper-V).
+- `demo/msi_cores_demo.cpp`: a device's interrupt on each core, also with APIC ids over
+  255 (`msi_cores_qemu`, `msi_far_cores_*qemu`).
 - `demo/reset_demo.cpp`: `platform::reset()` (`reset_qemu`, `hyperv_reset_qemu`).
 - `../uefi-common/demo/console_stall_demo.cpp`: a console that nobody reads
   (`console_stall_qemu`, and three other boards' tests).

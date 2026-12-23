@@ -52,6 +52,9 @@
 // HCINT is read before the buffer the device wrote after a dma_rmb. A non-coherent
 // domain's map and unmap order more than this; a coherent one does nothing.
 //
+// A full- or low-speed device behind a high-speed hub needs split transactions, which are
+// host<splits<Bus>, Dma>'s (splits.hpp); a host<Bus, Dma> has none of them.
+//
 // The member functions' bodies are in detail/dwc2_impl.hpp, included at the end.
 #pragma once
 
@@ -61,6 +64,7 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <optional>
 #include <span>
 #include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
@@ -125,8 +129,9 @@ inline constexpr std::uint32_t gusbcfg_force_host = 1u << 29, gusbcfg_force_devi
 inline constexpr std::uint32_t grstctl_csftrst = 1u << 0, grstctl_rxfflsh = 1u << 4,
                                grstctl_txfflsh = 1u << 5, grstctl_txfnum_all = 0x10u << 6,
                                grstctl_ahbidle = 1u << 31;
-inline constexpr std::uint32_t gintsts_curmode_host = 1u << 0, gintsts_prtint = 1u << 24,
-                               gintsts_hchint = 1u << 25;
+inline constexpr std::uint32_t gintsts_curmode_host = 1u << 0, gintsts_sof = 1u << 3,
+                               gintsts_prtint = 1u << 24, gintsts_hchint = 1u << 25;
+inline constexpr std::uint32_t hfnum_mask = 0x3fff; // the (micro)frame's number
 inline constexpr std::uint32_t hprt0_connsts = 1u << 0, hprt0_conndet = 1u << 1,
                                hprt0_ena = 1u << 2, hprt0_enachg = 1u << 3,
                                hprt0_ovrcurract = 1u << 4, hprt0_ovrcurrchg = 1u << 5,
@@ -138,18 +143,35 @@ inline constexpr std::uint32_t hprt0_w1c =
     hprt0_conndet | hprt0_ena | hprt0_enachg | hprt0_ovrcurrchg;
 inline constexpr std::uint32_t hcchar_epnum_shift = 11, hcchar_epdir_in = 1u << 15,
                                hcchar_lspddev = 1u << 17, hcchar_eptype_shift = 18,
-                               hcchar_mc_one = 1u << 20, hcchar_devaddr_shift = 22,
-                               hcchar_oddfrm = 1u << 29, hcchar_chdis = 1u << 30,
-                               hcchar_chena = 1u << 31;
+                               hcchar_mc_one = 1u << 20, hcchar_mc_three = 3u << 20,
+                               hcchar_devaddr_shift = 22, hcchar_oddfrm = 1u << 29,
+                               hcchar_chdis = 1u << 30, hcchar_chena = 1u << 31;
 inline constexpr std::uint32_t hcint_xfercompl = 1u << 0, hcint_chhltd = 1u << 1,
                                hcint_ahberr = 1u << 2, hcint_stall = 1u << 3, hcint_nak = 1u << 4,
-                               hcint_xacterr = 1u << 7, hcint_bblerr = 1u << 8,
-                               hcint_frmovrun = 1u << 9, hcint_datatglerr = 1u << 10,
-                               hcint_all = 0x7ff;
+                               hcint_ack = 1u << 5, hcint_nyet = 1u << 6, hcint_xacterr = 1u << 7,
+                               hcint_bblerr = 1u << 8, hcint_frmovrun = 1u << 9,
+                               hcint_datatglerr = 1u << 10, hcint_all = 0x7ff;
 inline constexpr std::uint32_t hctsiz_xfersize_mask = 0x7ffff, hctsiz_pktcnt_shift = 19,
                                hctsiz_pktcnt_mask = 0x3ff, hctsiz_pid_shift = 29;
 inline constexpr std::uint32_t pid_data0 = 0, pid_data1 = 2, pid_setup = 3;
+// HCSPLT: the port (from 1) in bits 6:0, the hub's address above it.
+inline constexpr std::uint32_t hcsplt_hubaddr_shift = 7, hcsplt_xactpos_all = 3u << 14,
+                               hcsplt_compsplt = 1u << 16, hcsplt_spltena = 1u << 31;
 } // namespace bits
+
+// What a host without split transactions keeps for them.
+struct no_splits {};
+// What a host<B> keeps for split transactions: no_splits, or
+template <class B>
+struct split_table_of {
+  using type = no_splits;
+};
+// the `split_table` of a bus that has one (splits.hpp).
+template <class B>
+  requires requires { typename B::split_table; }
+struct split_table_of<B> {
+  using type = typename B::split_table;
+};
 
 enum class init_error : std::uint8_t {
   no_device,     // GSNPSID is not a DWC2 core's
@@ -175,6 +197,10 @@ struct host_stats {
 template <regs::bus B, machine::dma_domain Dma>
 class host {
 public:
+  // Whether full- and low-speed devices behind a high-speed hub can be reached: with
+  // host<splits<B>, Dma> (splits.hpp). What usb::hub_device asks (hub.hpp).
+  static constexpr bool translates_transactions = requires { typename B::split_table; };
+
   host() noexcept = default;
   host(const host&) = delete;
   host& operator=(const host&) = delete;
@@ -189,6 +215,12 @@ public:
   [[nodiscard]] unsigned channels() const noexcept { return channels_; }
   [[nodiscard]] const host_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] unsigned running() const noexcept;
+  // The split transactions' counts (split_stats, splits.hpp).
+  [[nodiscard]] const auto& split_counts() const noexcept
+    requires translates_transactions
+  {
+    return split_.stats;
+  }
 
   // --- root_hub ----------------------------------------------------------------------------
   usb::port_status port() noexcept;
@@ -270,6 +302,8 @@ private:
 
   void program(unsigned c, bool in, std::uint32_t bytes, std::uint32_t packets, std::uint32_t pid,
                dma_addr a) noexcept;
+  // HCCHAR for channel c's stage, without ODDFRM and CHENA.
+  std::uint32_t characteristics(unsigned c) noexcept;
 
   // The stage's buffers unmapped (after the channel halted); an IN through the bounce
   // buffer copied into the lease. Returns the bytes the stage moved.
@@ -289,6 +323,69 @@ private:
 
   void finish(unsigned c, io::result<std::size_t> r) noexcept;
 
+  // --- split transactions (splits.hpp; the bodies are in detail/splits_impl.hpp) -----------
+  std::uint16_t microframe() noexcept;
+  // Looks up the route of channel c's transfer; false if it cannot be done in splits.
+  bool split_admit(unsigned c) noexcept
+    requires translates_transactions;
+  // A stage of ch_[c].bytes at `address` starts, its first packet with `pid`.
+  void split_begin(unsigned c, std::uint32_t pid, std::uint32_t address) noexcept
+    requires translates_transactions;
+  // The packet's next transaction: now, or when its microframe comes.
+  void split_send(unsigned c) noexcept
+    requires translates_transactions;
+  void split_wait(unsigned c, std::uint32_t due) noexcept
+    requires translates_transactions;
+  void split_again(unsigned c, std::uint32_t due) noexcept
+    requires translates_transactions;
+  // The start-of-frame interrupt: the channels whose microframe has come go on.
+  bool split_sof() noexcept
+    requires translates_transactions;
+  void split_watch_frames() noexcept
+    requires translates_transactions;
+  // When the TT is done with channel c's interrupt packet, started in microframe `at`: ns of its
+  // frame, or 0 if that is too late for its complete splits.
+  std::uint32_t split_fits(unsigned c, std::uint32_t at) noexcept
+    requires translates_transactions;
+  // The hub may keep channel c's packet, which is given up: it is to drop it.
+  void split_lose(unsigned c) noexcept
+    requires translates_transactions;
+  // Starts the next Clear_TT_Buffer on free channel c; false if there is none to start.
+  bool split_clear(unsigned c) noexcept
+    requires translates_transactions;
+  void split_cleared(bool taken) noexcept
+    requires translates_transactions;
+  // Whether `t` may run beside the Clear_TT_Buffers that are due.
+  bool split_may_run(const usb::transfer& t) const noexcept
+    requires translates_transactions;
+  // A transaction ended with `hcint`: nothing while the stage goes on, or how it ended.
+  std::optional<std::uint32_t> split_ended(unsigned c, std::uint32_t hcint) noexcept
+    requires translates_transactions;
+  bool split_cancel(unsigned c) noexcept
+    requires translates_transactions;
+  // Ends the transfer of a channel that is not enabled, with what moved before.
+  void split_drop(unsigned c, io::error why) noexcept
+    requires translates_transactions;
+  // What a control transfer that succeeded says about where devices are.
+  void split_learn(const usb::transfer& t) noexcept
+    requires translates_transactions;
+  void split_forget() noexcept
+    requires translates_transactions;
+  // Channel c does its stage in splits.
+  [[nodiscard]] bool splitting(unsigned c) const noexcept {
+    if constexpr (translates_transactions)
+      return split_.channels[c].active;
+    else
+      return false;
+  }
+  // Channel c has a transfer and is not enabled: no halt will come.
+  [[nodiscard]] bool paused(unsigned c) const noexcept {
+    if constexpr (translates_transactions)
+      return split_.channels[c].waiting;
+    else
+      return false;
+  }
+
   regs::block<B> r_{};
   Dma* dma_ = nullptr;
   unsigned channels_ = 0;
@@ -298,6 +395,7 @@ private:
   usb::transfer_queue q_;
   host_stats stats_{};
   bool ready_ = false;
+  [[no_unique_address]] typename split_table_of<B>::type split_{};
 };
 
 } // namespace vtr::dwc2

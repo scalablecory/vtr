@@ -129,8 +129,10 @@ public:
   // than Windows takes, a block size that is not a power of two of at least 512, a transfer
   // limit of 0, a file smaller than one block, or (direct) a block size that is no multiple
   // of the volume's sector; `invalid_argument` (unsupported) for a path that is not a file on
-  // a disk; and raise_failure's kind for the code from_win32 gives Windows' (a missing path or
-  // a refused permission: io_failure).
+  // a disk or, with `direct`, on a volume that does not tell its sector (a network share);
+  // and raise_failure's kind for the code from_win32 gives Windows' (a missing path or a
+  // refused permission: io_failure; a write-protected volume, unless read_only:
+  // state_conflict (read_only)).
   static block_file open(ring& on, const char* path, const block_options& options = {});
 
   [[nodiscard]] io::block_geometry geometry() const noexcept { return geometry_; }

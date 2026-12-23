@@ -33,6 +33,9 @@ struct child_end {
 // for its end. With `capture`, the child's stderr is returned instead of shown.
 child_end run_in_child(void (*call)(void* context), void* context, bool capture = false);
 
+// In a child: ends it, as a crash, if it still runs after `seconds`, 1 or more.
+void limit_child(unsigned seconds) noexcept;
+
 namespace panics_detail {
 template <class F>
 child_end in_child(F& call, bool capture) {
@@ -56,10 +59,15 @@ std::pair<bool, std::string> panics_with(F call) {
 
 // True when `call()` returns true in a child process: for a repro that may crash its binary
 // (a use-after-free), so the binary's other cases still run. A crash, a panic or a false
-// reads false; the child's own CHECKs are not counted, so `call` returns what it saw.
+// reads false; the child's own CHECKs are not counted, so `call` returns what it saw. With
+// `limit_seconds`, a call that takes longer reads false too: for one that may spin.
 template <class F>
-bool holds_in_child(F call) {
-  auto exits = [&call] { exit_child(call() ? 0 : 1); };
+bool holds_in_child(F call, unsigned limit_seconds = 0) {
+  auto exits = [&call, limit_seconds] {
+    if (limit_seconds != 0)
+      limit_child(limit_seconds);
+    exit_child(call() ? 0 : 1);
+  };
   const child_end end = panics_detail::in_child(exits, false);
   return end.how == child_end::kind::exited && end.code == 0;
 }

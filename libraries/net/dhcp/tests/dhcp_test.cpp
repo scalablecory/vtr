@@ -13,10 +13,9 @@
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
-#include <sys/wait.h>
-#include <unistd.h>
 #include <vector>
 
 using namespace vtr;
@@ -520,14 +519,15 @@ TEST_CASE("dhcp: the conflict count restarts after a successful bind") {
 
 // --- resource failures -------------------------------------------------------------------
 
+namespace {
+constexpr unsigned spin_limit = 20; // seconds of real time; each case takes milliseconds
+} // namespace
+
 TEST_CASE("dhcp: an empty buffer pool paces retries instead of spinning") {
   // Every buffer is held for a minute: sends and receives fail. A receive failure used to
-  // end the attempt at once, so the DISCOVER loop never suspended. Run in a child bounded
-  // by an alarm, so a spin fails the test instead of hanging it.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    ::alarm(20);
+  // end the attempt at once, so the DISCOVER loop never suspended. Run in a child with
+  // spin_limit seconds, so a spin fails the test instead of hanging it.
+  const auto waits = [] {
     setup s;
     std::vector<lease> held;
     for (lease l = s.pool.try_acquire(); !l.empty(); l = s.pool.try_acquire())
@@ -548,12 +548,9 @@ TEST_CASE("dhcp: an empty buffer pool paces retries instead of spinning") {
     // Backoff 4, 8, 16, 32 s (+/- 1 s): about five attempts in the minute, each waited out.
     const bool paced = discovers_starved >= 3 && discovers_starved <= 8 && no_buffer >= 3 &&
                        no_buffer <= discovers_starved;
-    vtr::testing::exit_child(ran && ok && paced ? 0 : 1);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    return ran && ok && paced;
+  };
+  CHECK(vtr::testing::holds_in_child(waits, spin_limit));
 }
 
 namespace {
@@ -567,10 +564,7 @@ task<void> run_failing(dhcp::client<failing_socket, exec::executor, net::dhcp_ho
 } // namespace
 
 TEST_CASE("dhcp: a failing socket paces retries instead of spinning") {
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    ::alarm(20);
+  const auto waits = [] {
     setup s;
     failing_socket sock;
     net::dhcp_host_adapter host(s.n.hosts[1]->net);
@@ -583,14 +577,10 @@ TEST_CASE("dhcp: a failing socket paces retries instead of spinning") {
     const auto st = c.stats();
     stop.request_cancel();
     (void)s.n.run_until([] { return false; }, milliseconds(10));
-    const bool paced = st.discovers >= 3 && st.discovers <= 8 && st.receive_errors >= 3 &&
-                       st.receive_errors <= st.discovers && sock.receives == st.receive_errors;
-    vtr::testing::exit_child(paced ? 0 : 1);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    return st.discovers >= 3 && st.discovers <= 8 && st.receive_errors >= 3 &&
+           st.receive_errors <= st.discovers && sock.receives == st.receive_errors;
+  };
+  CHECK(vtr::testing::holds_in_child(waits, spin_limit));
 }
 
 // --- lease life: renewal, expiry, release and stored leases ------------------------------
@@ -1069,8 +1059,7 @@ TEST_CASE("dhcp: a renewal that changes nothing keeps the ARP cache and sends no
   // Review P9A-8: every ACK reconfigured the stack, which cleared the neighbours and
   // announced the address again (RFC 5227 2.3 is for a new address).
   setup s;
-  s.script.t1 = 10; // renewals 10 s apart, well inside the neighbour entry's lifetime
-  s.script.t2 = 100;
+  s.script.lease_seconds = 20; // renewals 10 s apart, inside the neighbour entry's lifetime
   REQUIRE(binds_and_renews(s));
   auto& st = s.n.hosts[1]->net;
   CHECK_EQ(s.script.renewals, 2u);
@@ -1169,11 +1158,8 @@ TEST_CASE("dhcp: build into a buffer shorter than max_request_size writes nothin
 
 TEST_CASE("dhcp: a pool of buffers too short for a message sends nothing, paced") {
   // The client passed a pool lease's spare() to build, whose size nothing compared with
-  // what build writes. Bounded by an alarm, so a spin fails instead of hanging.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    ::alarm(20);
+  // what build writes. In a child with a time limit, so a spin fails instead of hanging.
+  const auto waits = [] {
     setup s;
     fixed_buffer_pool<256, 8> small; // shorter than max_request_size
     failing_socket sock;
@@ -1188,14 +1174,10 @@ TEST_CASE("dhcp: a pool of buffers too short for a message sends nothing, paced"
     const auto st = c.stats();
     stop.request_cancel();
     (void)s.n.run_until([] { return false; }, milliseconds(10));
-    const bool ok = sock.sends == 0 && st.discovers >= 3 && st.discovers <= 8 &&
-                    st.send_short_buffer == st.discovers;
-    vtr::testing::exit_child(ok ? 0 : 1);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    return sock.sends == 0 && st.discovers >= 3 && st.discovers <= 8 &&
+           st.send_short_buffer == st.discovers;
+  };
+  CHECK(vtr::testing::holds_in_child(waits, spin_limit));
 }
 
 // --- address probing (RFC 5227) ----------------------------------------------------------
@@ -1338,7 +1320,7 @@ TEST_CASE(
 
 TEST_CASE("dhcp: every message carries our MAC in chaddr and no flag but BROADCAST (RFC 2131 2)") {
   setup s;
-  s.script.t1 = 10; // renewals too
+  s.script.lease_seconds = 20; // renewals too
   bool ok = false;
   REQUIRE(s.n.run(scenario(
       s, [](setup& st, setup::client_type&) { return st.script.renewals >= 1; }, seconds(60),
@@ -1372,7 +1354,7 @@ TEST_CASE("dhcp: the SELECTING REQUEST names server and offer, and keeps secs (R
 TEST_CASE("dhcp: every DISCOVER and REQUEST asks for the same parameters (RFC 2131 4.4.1)") {
   setup s;
   s.script.ignore_discovers = 1;
-  s.script.t1 = 10;
+  s.script.lease_seconds = 20;
   bool ok = false;
   REQUIRE(s.n.run(scenario(
       s, [](setup& st, setup::client_type&) { return st.script.renewals >= 1; }, seconds(60),

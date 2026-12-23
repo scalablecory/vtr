@@ -28,7 +28,7 @@
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "nmea", "hatproto", "serial-bus", "gpio", "spi", "i2c", "i2s", "pwm", "adc",
                  "color", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "http3", "block",
-                 "partition", "fat", "exfat", "usb", "sd", "flash", "spi-nor", "signal-filter",
+                 "partition", "fat", "exfat", "usb", "sd", "sdio", "flash", "spi-nor", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "gain-curve", "audio-dynamics",
                  "audio-meter", "audio-transition", "text-grid", "charconv", "json", "parse"],
@@ -37,15 +37,19 @@
     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64"],
-    "windows": ["allocators", "allocators-windows", "async-io", "buffer", "coro", "core", "dhcp", "dns", "executor", "http", "http2", "iocp", "ioring", "ntp", "quic", "rio", "time", "tls", "tls-stream"]
+    "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "coro", "core", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring", "iphelper",
+                "json", "log", "log-windows", "mdns", "ntp", "pools", "qpack", "quic", "random", "random-windows", "rio", "stability", "sync", "telemetry", "throw-trace", "throw-trace-windows", "time", "timebase", "tls", "tls-stream",
+                "uri", "web", "web-json", "wide"]
   },
   "windows_unported_tests": {
-    "dhcp_test": "forks a child with an alarm for two of its cases",
+    "fmath_test": "its references are long doubles, which have no more bits than a double there",
+    "pools_test": "forks a child",
+    "sync_model_test": "the model checker's fibers are ucontext's (vtr/testing/model_scheduler.hpp)",
+    "sync_rings_test": "as sync_model_test",
+    "web_arena_test": "calls std::aligned_alloc, which Microsoft's library lacks",
     "http_test": "forks a child with an alarm for one of its cases",
-    "http_request_parser_test": "lists its corpus with dirent.h",
-    "dns_connect_test": "vtr/dns/connect.hpp asserts a frame layout the Microsoft ABI does not give",
-    "dns_connect_dual_test": "as dns_connect_test",
-    "dns_connect_trace_test": "as dns_connect_test, and throw-trace's capture reads libstdc++'s exception_ptr"  },
+    "http_request_parser_test": "lists its corpus with dirent.h"
+  },
   "freestanding": {
     "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "hyperv-x86_64"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
@@ -55,8 +59,8 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "gheap-linux": "gheap", "log-linux": "log", "random-linux": "random",
-               "throw-trace-linux": "throw-trace", "topology-linux": "topology",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "gheap-linux": "gheap", "log-linux": "log", "log-windows": "log", "random-linux": "random", "random-windows": "random",
+               "throw-trace-linux": "throw-trace", "throw-trace-windows": "throw-trace", "topology-linux": "topology",
                "tls-stream": "tls", "web-json": "web"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]
   }

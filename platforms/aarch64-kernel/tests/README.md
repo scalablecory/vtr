@@ -15,6 +15,8 @@ were not recorded.
 - `kernel_pci_virt_qemu` and `kernel_pci_aer_virt_qemu` (`demo/pci_demo.cpp`):
   assignment over root ports, bridges and a switch checked against the registers, INTx,
   MSI and MSI-X from an e1000e, a secondary bus reset and restore, an injected AER error.
+- `kernel_sd_pci_virt_qemu` (`demo/sd_pci_demo.cpp`): an SD card behind `sdhci-pci`, read,
+  checked and written by ADMA2, its interrupt by INTx.
 - `kernel_mini_uart_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`,
   `kernel_poweroff_raspi3b_qemu`, `kernel_runtime_bench_qemu`.
 - Every core on all four machines: `kernel_smp_*_qemu`, `kernel_doorbell_*_qemu`,
@@ -50,11 +52,20 @@ were not recorded.
   throws, prints its kind and code, and fails the image; `kernel_usb_raspi3b_qemu` and
   `kernel_xhci_{net,hub}_virt_qemu` show a refused frame and a refused receive caught
   before their ARP exchange.
+- A USB boot keyboard typed on through QEMU's monitor (`demo/typing.hpp`): over the DWC2 on
+  the root port and behind a hub (`kernel_usb_kbd_raspi3b_qemu`,
+  `kernel_usb_kbd_hub_raspi3b_qemu`), over xHCI (`kernel_xhci_kbd_virt_qemu`). The DWC2
+  image's driver has split transactions and makes none, since QEMU's hub is full speed.
+  Behind the hub a tablet is on port 1 and the keyboard on port 3, so the ports are walked.
+- `kernel_usb_hotplug_raspi3b_qemu`: the hub watcher over the DWC2 sees one keyboard plugged
+  in and another pulled out, from the hub's status-change endpoint.
 
 ## Footprint gates
 
 - `kernel_footprint`: no UEFI, x86 or ACPI code in the image.
 - `kernel_pci_footprint`: an image that does not use PCI links none of it.
+- `kernel_sd_pci_footprint`: the SD card's image has ADMA2 and no other SD or USB
+  controller; `rpi_3b_footprint` refuses ADMA2 in the Pi 3B's web app.
 
 ## On the host
 

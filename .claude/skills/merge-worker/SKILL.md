@@ -89,7 +89,10 @@ design choice in it skips this.
   since the gate. A size target is given per architecture, from that architecture's
   measurement. A step conditional on something existing (a benchmark) is settled by a grep
   before the brief is sent. A brief asking for a test to be made deterministic names the
-  boot or input that produces the state, after checking that one exists. A research
+  boot or input that produces the state, after checking that one exists. A brief that
+  wires an external suite asks for a timed sweep of every case before any fix and after,
+  how many runs decide "under a minute" for a case whose time varies, and the failing
+  check behind each non-success, classified (`.claude/rules/protocols.md`). A research
   brief says that a priority list is an order, not
   scope, and what to record when a primary source cannot be reached (the source tried and
   "not checked"); it names every phase that may need a new item, not only those with one.

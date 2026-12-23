@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- For a Pi 3B (13k's check sheet): `kernel_usb_kbd_demo` has the firmware power the USB
+  block, looks for the keyboard on every port of the hub, and prints its split counts;
+  `kernel_usb_hotplug_demo` with `kernel_usb_hotplug_raspi3b_qemu` watches the hub's ports;
+  the SD card demo reads a card without the test pattern twice and does not write it; the
+  bus demos wait out a real EEPROM's write.
+- `demo/sd_pci_demo.cpp` with `kernel_sd_pci_virt_qemu` and `kernel_sd_pci_footprint`: an
+  SD card behind `sdhci-pci`, by ADMA2. `qemu_run.py --sd-pattern` gives virt the card as
+  the drive `sd0`.
 - `demo/bus_irq_demo.cpp` with `kernel_bus_irq_raspi3b_qemu`: the interrupt lines of
   the BCM2835's BSC and a DMA channel, and SPI0 with a flash (decision 0215).
 - `mapped_page_sizes`, as on `x86_64-uefi`; `kernel_paging_*_qemu` checks it against the

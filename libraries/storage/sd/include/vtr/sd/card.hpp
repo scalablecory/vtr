@@ -111,6 +111,10 @@ struct card_stats {
 };
 
 template <host_controller H, io::timer_service T>
+  requires high_speed_host<H>
+class high_speed_card;
+
+template <host_controller H, io::timer_service T>
 class card {
 public:
   card(H& h, T& timers) noexcept : h_(&h), timers_(&timers) {}
@@ -137,6 +141,10 @@ public:
   task<io::result<void>> flush(io::cancel_token t = {});
 
 private:
+  template <host_controller H2, io::timer_service T2>
+    requires high_speed_host<H2>
+  friend class high_speed_card; // the same card at high speed (high_speed.hpp)
+
   io::result<void> enter() noexcept;
   std::uint32_t address(std::uint64_t lba) const noexcept {
     return static_cast<std::uint32_t>(info_.high_capacity ? lba : lba * block_bytes);
@@ -170,7 +178,9 @@ private:
   task<io::result<void>> finish_transfer(io::result<void> r, bool multi, bool write,
                                          io::cancel_token stop);
 
-  task<io::result<void>> identify(io::cancel_token stop);
+  // `silent` is the error for a slot that answers neither CMD8 nor ACMD41: unsupported at
+  // init() (an MMC card does that), timed_out where a card had answered before.
+  task<io::result<void>> identify(io::error silent, io::cancel_token stop);
 
   H* h_;
   T* timers_;

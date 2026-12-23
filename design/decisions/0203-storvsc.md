@@ -163,9 +163,12 @@ Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core, 2026-12-2
 - A disk added and removed shows in the list of units. A command to the one removed fails
   with host status 0xc0000001, adapter status 0x20 and disk status 0, and the disk is
   then `not_connected`. The other disk is not affected.
-- A disk made larger while it was attached: the host said nothing in the 10 s until another
-  device was added, and the driver asks nothing. `open()` then found the new size, and
-  writes, flushes and reads went on. A user that must know asks again.
+- A disk made larger while it was attached (64 to 128 MiB): the host sends no word of its
+  own, and answers the next command with a unit attention, 6/2A/09, "capacity data has
+  changed" (host status 0xc0000001, adapter status 0x84, disk status 2). The driver sent
+  the read again and set `changed()`, within a second of the change as the demo reads once
+  a second, and `open()` found the new size (2026-12-23). A disk that nobody uses says
+  nothing: a user that must know of it reads a block now and then.
 - A DVD drive without a disc is listed with the disks, and `open()` refuses it by name.
 - Hyper-V refused to change the file of an attached disk, and to attach a file marked
   read-only. So a disk is replaced there by removing it and adding another, which `open()`

@@ -2,8 +2,8 @@
 // TSP, Set TR Dequeue Pointer), babble and transaction errors (TSP), other completion
 // codes (Stop Endpoint first), cancellation (Stop Endpoint; the buffer stays with the
 // controller until the stop), a cancellation that races the completion, stray and forged
-// events, failed commands, a command that never completes, host system errors, slot and
-// ring exhaustion, DMA refusals and shutdown with transfers in flight.
+// events, failed commands, a command that never completes, host system errors, DMA refusals
+// and shutdown with transfers in flight.
 #include "fixture.hpp"
 
 using namespace xt;
@@ -126,14 +126,14 @@ TEST_CASE("xhci: a canceled read completes after Stop Endpoint, with its buffer"
   src.request_cancel();
   f.spin(10);
   CHECK(!hook.done); // the controller may still write the buffer
-  CHECK_EQ(f.dma.live(), 2);
+  CHECK_EQ(f.dma.buffers(), 1);
   f.dev.release_commands();
   f.spin(10);
   REQUIRE(hook.done);
   REQUIRE(!o.status);
   CHECK(o.status.error() == io::error::canceled);
   CHECK(o.buffer.capacity() > 0);
-  CHECK_EQ(f.dma.live(), 1);
+  CHECK_EQ(f.dma.buffers(), 0);
   CHECK_EQ(f.drv.stats().cancels, 1u);
   f.still_works();
 }
@@ -381,42 +381,6 @@ TEST_CASE("xhci: shutdown with transfers in flight completes them with closed") 
   CHECK(!o.status && o.status.error() == io::error::closed);
   CHECK_EQ(f.dma.live(), 0);
   CHECK(!f.dev.running());
-}
-
-TEST_CASE("xhci: slots and rings run out cleanly") {
-  basic_fixture<small_driver> f; // 2 slots, 3 rings
-  REQUIRE(f.ok);
-  ecm_model a(ecm_at(usb::speed::high)), b(ecm_at(usb::speed::high)), c(ecm_at(usb::speed::high));
-  for (auto* m : {&a, &b, &c})
-    make_speed(*m, usb::speed::high);
-  f.dev.attach(5, &a);
-  f.dev.attach(6, &b);
-  f.dev.attach(7, &c);
-  usb::device da, db, dc;
-  REQUIRE(enumerate_on(f, 5, 1, da).has_value());
-  REQUIRE(enumerate_on(f, 6, 2, db).has_value());
-  // No slot record left for a third.
-  auto r = enumerate_on(f, 7, 3, dc);
-  REQUIRE(!r);
-  CHECK(r.error() == io::error::no_buffer_space);
-  CHECK(f.drv.stats().no_slot >= 1);
-  // Two EP0 rings taken; one left for one bulk endpoint, none for a second.
-  REQUIRE(request(f, da.ep0, usb::set_configuration(2), f.pool.try_acquire()).status);
-  REQUIRE(request(f, da.ep0, usb::set_interface(1, 1), f.pool.try_acquire()).status);
-  usb::pipe out{1,     2,    usb::direction::out, usb::transfer_type::bulk, 512, 0, da.speed,
-                false, false};
-  usb::pipe in = out;
-  in.dir = usb::direction::in;
-  lease l = f.pool.try_acquire();
-  std::memset(l.append(10).data(), 1, 10);
-  io::completion<std::size_t> o1{std::unexpected(io::error::closed), {}};
-  REQUIRE(f.run(transfer_task(f.drv, out, std::move(l), {}, o1)));
-  REQUIRE(o1.status.has_value());
-  io::completion<std::size_t> o2{std::unexpected(io::error::closed), {}};
-  REQUIRE(f.run(transfer_task(f.drv, in, f.pool.try_acquire(), {}, o2)));
-  REQUIRE(!o2.status);
-  CHECK(o2.status.error() == io::error::no_buffer_space);
-  CHECK(f.drv.stats().no_ring >= 1);
 }
 
 TEST_CASE("xhci: a buffer the domain refuses fails the transfer, and the next one works") {

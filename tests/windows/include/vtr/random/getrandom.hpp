@@ -1,15 +1,9 @@
-// `random::getrandom_source` from Windows' generator, for the programs of this directory.
-// There is no Windows entropy component yet (plan/phase-13g-virtual-machines.md).
+// `random::getrandom_source` by Windows' source, for the programs of this directory, which
+// were written for random-linux.
 #pragma once
 
-#include <cstddef>
-#include <span>
-#include <vtr/random/entropy.hpp>
+#include <vtr/random/bcrypt.hpp>
 
 namespace vtr::random {
-// Fills from BCryptGenRandom.
-struct getrandom_source {
-  bool fill(std::span<std::byte> out) noexcept; // entropy.cpp
-};
-static_assert(entropy_source<getrandom_source>);
+using getrandom_source = bcrypt_source;
 } // namespace vtr::random

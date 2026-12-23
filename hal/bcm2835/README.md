@@ -25,18 +25,20 @@ nodes' `reg` through the bus ranges); nothing here knows a board.
 - The PL011's bytes by DMA: a device for `hal/arm`'s `arm::pl011::port` (decision 0215).
 - Clocks on pins (GP0 to GP2), the two PWM channels and the PCM block as an I²S
   controller (decision 0216).
+- SDHOST, the chip's own SD controller, as an `sd::host_controller` (decision 0080) by
+  programmed I/O: the card for a board whose Arasan controller (`hal/sdhci`) serves Wi-Fi.
 
 API: `vtr/bcm2835/intc.hpp` (`armctrl`, `local_intc`), `system_timer.hpp`, `aux_uart.hpp`,
 `mailbox.hpp`, `firmware.hpp` (`firmware`), `framebuffer.hpp`, `rng.hpp`, `pm.hpp`,
 `gpio.hpp` (`gpio_bank`, `pads`), `cprman.hpp`, `thermal.hpp`, `revision.hpp`
 (`decode_revision`, `check_board`), `bsc.hpp`, `spi0.hpp`, `aux_spi.hpp`, `pins.hpp`,
 `dma.hpp` (`dma_channel`), `pl011_dma.hpp` (`pl011_dma_port`), `gpclk.hpp`
-(`clock_output`), `pwm.hpp` (`pwm_block`), `pcm.hpp` (`pcm_controller`), all under
-`vtr/bcm2835/`; each header opens with its contract.
+(`clock_output`), `pwm.hpp` (`pwm_block`), `pcm.hpp` (`pcm_controller`), `sdhost.hpp`
+(`sdhost`), all under `vtr/bcm2835/`; each header opens with its contract.
 
 Example: `examples/firmware_example.cpp` (the property calls over the mailbox model).
 
-Untrusted input: the firmware's property-channel answers (`property_buffer::find_in`), fuzzed by `bcm2835_property_fuzz`; the board revision code, the throttling word and the framebuffer's answer (`decode_revision`, `throttle_state`, `parse_framebuffer`), fuzzed by `bcm2835_firmware_fuzz`
+Untrusted input: the firmware's property-channel answers (`property_buffer::find_in`), fuzzed by `bcm2835_property_fuzz`; the board revision code, the throttling word and the framebuffer's answer (`decode_revision`, `throttle_state`, `parse_framebuffer`), fuzzed by `bcm2835_firmware_fuzz`; SDHOST's status, state and command words during a transfer, fuzzed by `sdhost_status_fuzz`
 Footprint gate: `bcm2835_footprint`, `kernel_footprint`
 
 ## Files
@@ -58,8 +60,13 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `pwm.hpp`: the PWM block's two channels (decision 0088's PWM controller).
 - `pcm.hpp`: the PCM block (decision 0088's I2S controller).
 - `pcm_format.hpp`: a stream's format as the PCM block's mode and channel positions.
-- `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`, `detail/pwm_impl.hpp` and
-  `detail/pcm_impl.hpp`: the bodies of those headers' functions.
+- `sdhost.hpp`: the SDHOST controller (decision 0080's SD host controller), its registers
+  and its counters. Not in the umbrella header, which would bring in `vtr/sd`.
+- `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`, `detail/pwm_impl.hpp`,
+  `detail/pcm_impl.hpp` and `detail/sdhost_impl.hpp`: the bodies of those headers'
+  functions.
+- `include/vtr/bcm2835/testing/sdhost_model.hpp`: the SDHOST register model with a simulated
+  card, for this library's tests and for a board's twin.
 - `error.hpp`: the codes the drivers throw, with their descriptions.
 - `intc.hpp`: the BCM2835 interrupt controller and the BCM2836 per-core local one.
 - `system_timer.hpp`: the 1 MHz system timer and its four compare channels.
@@ -100,6 +107,10 @@ generator for its life; `pcm_controller` its generator from an open stream's fir
 operation to its end. None takes over a generator that already runs. A PCM buffer is
 copied by `poll()`: the hardware never has its address.
 
+`sdhost` borrows each `sd::request` from `submit()` to its completion, and copies its
+bytes itself: at a bound or a cancel the request ends at once, and nothing touches its
+buffer after that.
+
 ### Errors
 The constructors of `clock_output`, `pwm_block`, `pcm_controller` and `pl011_dma`, and
 `clock_output`'s `start()` and `stop()`, throw; each declaration's comment lists the kinds
@@ -108,6 +119,14 @@ constructor that throws leaves nothing owned: its leases are released. After a `
 or `stop()` that threw, the pin is an input and either may be called again. The operations
 of the bus, PWM, I²S and DMA concepts are `noexcept` and return their failures as values.
 A destructor's failed stop is not reported.
+
+`sdhost`'s `init()` throws `invalid_argument` (`bad_config`) for a core clock of 0 or one
+no divisor brings down to 400 kHz; the host then does not run. A request's failure is its
+status, a value (decision 0080), which `sd::card` throws: `timed_out` for no answer, no
+data or a transfer that stands still; `io_failure` for a bad CRC, lost or extra words, or
+a block that does not finish a command; `invalid_argument` for a request that does not fit
+the block or its buffer; `canceled`; `closed` when the host does not run. The host works
+on after each of them.
 
 ## Bounded waits
 Every wait on a register has a bound and a counter: CPRMAN's BUSY (`cprman_max_polls`,
@@ -133,7 +152,24 @@ after `next_due()`: 979 µs for 16-bit stereo at 48 kHz, 119 µs for wider stere
 kHz. `pl011_dma`'s is `service_slack()` too: 18.4 ms for a ring of 256 characters at
 115200 baud.
 
+`sdhost` never spins either. A command, and the wait for a free block, end at
+`command_limit` (100 ms); a transfer in which no word moves, its last block, and a card's
+busy at `wait_limit` (750 ms, above the block's own 500 ms data timeout). At a bound the
+block is reset (`limits`, `resets` in its counters), which takes 40 ms of the next request.
+
 ## Known hazards
+- **SDHOST's clock follows the core clock.** The block divides the core clock, and the
+  driver computes the divisor once, from the `core_hz` it is given. If the firmware raises
+  that clock later, the card runs above its rated speed by the same factor and the block's
+  data timeout gets shorter; if it lowers it, the card is only slower. A composition must
+  hold the core clock still: core_freq and core_freq_min equal in config.txt (or
+  force_turbo=1), and `core_hz` read from the firmware (`firmware::clock_rate`, checked
+  against `measured_clock_rate`) after that. Nothing here detects a change. The Raspberry
+  Pi kernel can give the divisor to the firmware instead (its SET_SDHOST_CLOCK property),
+  which then follows the core clock; this driver does not use it.
+- **SDHOST is known from two programs only.** Broadcom's manual has no chapter on it: see
+  "SDHOST's registers" below for which of the two says what, and what only a board can
+  settle.
 - QEMU's GPIO has no pulls, pads, edge detection or GPIO interrupts (GPLEV mirrors
   GPSET and GPCLR), and moving pins 48 to 53 reparents its SD card: edges, pulls and
   pads are checked against the register model only (`gpio_model.hpp`), the silicon in
@@ -166,6 +202,41 @@ kHz. `pl011_dma`'s is `service_slack()` too: 18.4 ms for a ring of 256 character
   other moment that a repeated START could be queued from, so with interrupts too it is
   queued by a timed poll (`next_due()`), and a late one is counted in `missed_restarts()`.
 
+### SDHOST's registers
+From Linux (`drivers/mmc/host/bcm2835.c`, v6.12, and the Raspberry Pi kernel's
+`bcm2835-sdhost.c`) and QEMU 11.1.4 (`hw/sd/bcm2835_sdhost.c`), read as references. Both
+have every offset; the table says who shows the behaviour the driver relies on.
+
+| Register | Behaviour | Linux | QEMU |
+|---|---|---|---|
+| SDCMD | NEW starts a command and clears at its end; index, READ, WRITE, R2, none | yes | yes, at once |
+| SDCMD | FAIL when the card did not answer | yes | yes |
+| SDCMD | BUSYWAIT, then BUSY_IRPT at the end of busy | yes | at once |
+| SDARG, SDRSP0 to 3 | the argument; the response, R2 as bits 127 to 0 | yes | yes |
+| SDTOUT | the data timeout, in card clocks | yes | ignored |
+| SDCDIV | clock = core / (value + 2), 11 bits | yes | ignored |
+| SDHSTS | write 1 to clear; CMD_TIME_OUT | yes | yes |
+| SDHSTS | CRC7, CRC16, REW_TIME_OUT, FIFO_ERROR | yes | never set |
+| SDVDD | the power bit; 20 ms off and 20 ms on | yes | stored |
+| SDEDM | state (bits 0 to 3), FIFO level (4 to 8) | yes | yes, fewer states |
+| SDEDM | thresholds, FORCE_DATA_MODE, the waiting states | yes | no |
+| SDHCFG | SLOW_CARD, bus width | yes | ignored |
+| SDHCFG | the interrupt enables | yes | yes |
+| SDHBCT, SDHBLC | block size; block count, 9 bits | yes | yes; the width is Linux's |
+| SDDATA | a FIFO of 16 words | yes | yes; a word too many is dropped |
+
+QEMU answers no read of SDARG, SDTOUT, SDCDIV and SDHCFG, so the driver keeps their values.
+
+To verify on hardware:
+- Whether the block stops the card's clock when its FIFO is full, or loses words. Neither
+  source says; Linux works as if it stopped. The driver fails a request that lost words.
+- Whether a reset frees a command that never ends, and whether FORCE_DATA_MODE ends a
+  canceled transfer. If not, each request fails at `command_limit`.
+- Whether SDVDD switches a card's supply on any board. The Pi's slot has its own.
+- Whether REW_TIME_OUT and CRC16 raise an interrupt. If not, a loop that sleeps sees them
+  at `sd::card`'s timer (1 s).
+- The core clock's real behaviour under load, and the 25 MHz card clock.
+
 ## Allocation
 None. Each driver is the size of its bus (one pointer) plus its counters. A `gpio_bank`
 without edges is its bus and 8 bytes of claims; with them it adds 54 latches and the
@@ -196,6 +267,8 @@ enable copies. A static pin is two pointers, a run-time pin three.
   DMA modes.
 - PCM: DMA and interrupts, more than two channels, PDM, gray-code input. PWM: the FIFO,
   the serialiser and the spread-pulse mode.
+- SDHOST: DMA (DREQ 13), blocks above 1024 bytes or 511 in a request, SDIO cards and their
+  interrupt, card detect, the firmware's divisor.
 
 ## Verification
 - Host tests against register models that check the device's rules: `bcm2835_test`,
@@ -206,6 +279,9 @@ enable copies. A static pin is two pointers, a run-time pin three.
   `bcm2835_spi_test` and `bcm2835_aux_spi_test` (polled and by interrupt),
   `bcm2835_pwm_test`, `bcm2835_pcm_test`, `bcm2835_pl011_dma_test`; and
   `bcm2835_dma_test`, `bcm2835_gpclk_test`.
+- `bcm2835_sdhost_test` (33 cases): `sd::card` and the block contract over SDHOST's model,
+  each error and bound, late polls and lost words; fuzzed by `sdhost_status_fuzz`; booted
+  as `rpi_3b_sdhost_qemu` (`platforms/rpi-3b`).
 - Booted on QEMU raspi3b (`platforms/aarch64-kernel`): `kernel_bus_raspi3b_qemu` (polled),
   `kernel_bus_irq_raspi3b_qemu` (SPI0, and the BSC's and a DMA channel's interrupt lines),
   `kernel_soc_raspi3b_qemu`, `kernel_bcm_raspi3b_qemu` and the others in

@@ -12,7 +12,8 @@ freestanding, no allocation, no global state.
 - the retry and health-check policy for a CPU's random-number instructions.
 
 Implementations of the entropy abstraction: `platform::cpu_entropy` (x86-64 bare metal),
-`random::getrandom_source` (`random-linux`), `random::seeded_source` / `sim::entropy`.
+`random::getrandom_source` (`random-linux`), `random::bcrypt_source` (`random-windows`),
+`random::seeded_source` / `sim::entropy`.
 
 Example: `examples/keys.cpp`.
 
@@ -56,9 +57,9 @@ generator from the source during operation (compositions key once at start-up).
 `tests/random_test.cpp`: SipHash-2-4 and SipHash-1-3 reference vectors, generator
 uniformity and rekeying, hardware-source fallback, retries and health failures (scripted
 fake), the contract on the seeded source and rejection of a stuck source. The contract
-also runs against getrandom (`random_linux_test`), the simulator
-(`simulation_contracts_test`) and RDRAND under KVM (`entropy_contract_qemu`). Mutations:
-`tests/mutations.json`.
+also runs against getrandom (`random_linux_test`), Windows (`random_windows_test`), the
+simulator (`simulation_contracts_test`) and RDRAND under KVM (`entropy_contract_qemu`).
+Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

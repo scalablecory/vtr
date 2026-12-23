@@ -286,7 +286,7 @@ public:
 
   [[nodiscard]] scsi_address address() const noexcept { return address_; }
   // The disk has said, since the last open() began, that its size or something else about it
-  // changed.
+  // changed. It says so only when it is sent a command: one that is not used is not heard of.
   [[nodiscard]] bool changed() const noexcept { return changed_; }
   // What the host said of the last command that did not go well.
   [[nodiscard]] const std::optional<scsi_result>& last_failure() const noexcept {

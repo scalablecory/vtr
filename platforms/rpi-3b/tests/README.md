@@ -19,6 +19,9 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   time and checked, two written and read back; `rpi_3b_no_card_qemu`: without a card the
   image says so and stops. With the pins at ALT0 QEMU gives the card to SDHOST and the
   test fails.
+- `rpi_3b_sdhost_qemu`: the same checks with the card on SDHOST, its pins at ALT0. It is
+  the one check of that driver's register layout by something other than its own model;
+  QEMU ends each command at once and has no clock, no CRC and no late FIFO.
 
 ## In the USB library's tests
 
@@ -56,7 +59,9 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 - `m1_sim_rpi_3b_lan` (and its `_<row>`, `_stats`, `_idle`, `_long`, `_usb` and
   shortages): the LAN9514 build's twin, the function model on the hub's port 1, the
   cable pulled through the PHY's interrupt.
-- `rpi_3b_sd_sim`: the `rpi_3b_sd` image's twin; the demo's checks
-  (`platforms/aarch64-kernel/demo/sd_check.hpp`, compiled by both) over the SDHCI register
-  model and an SDSC card model of the QEMU test's shape, with and without a card. It does
-  not cover the GPIO routing or the interrupt binding (the QEMU test does).
+- `rpi_3b_sd_sim`: the twin of the `rpi_3b_sd` and `rpi_3b_sdhost` images; the demo's
+  checks (`platforms/aarch64-kernel/demo/sd_check.hpp`, compiled by both) over the SDHCI
+  and the SDHOST register models and an SDSC card model of the QEMU test's shape, with and
+  without a card, and a card without the test pattern, which is read twice and not written
+  (no QEMU test has one). It does not cover the GPIO routing or the interrupt binding (the
+  QEMU test does).

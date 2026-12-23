@@ -136,9 +136,12 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
   baseline x86-64 instruction set, which has none.
 - `calibrate_tsc` without CPUID leaf 0x15 or KVM's clock relies on the firmware's `Stall`
   accuracy, and ignores a failing `Stall`'s status (phase 8's carried list, with: a
-  hypervisor-published kvmclock shift of 64 or more, `msi_for_line` truncating x2APIC ids
-  above 255, `%h`/`%j` unsupported by the formatter, `map_mmio` panicking where the
-  `mmio_mapper` concept says nullptr, a zero-length MMIO map).
+  hypervisor-published kvmclock shift of 64 or more, `%h`/`%j` unsupported by the
+  formatter, `map_mmio` panicking where the `mmio_mapper` concept says nullptr, a
+  zero-length MMIO map).
+- A core whose APIC id is over 255 starts only where the hypervisor offers KVM's extended
+  destination ids, as no MSI could name it otherwise; elsewhere its start panics. QEMU has
+  them with `kernel-irqchip=split` alone. Hyper-V's own way is not used.
 - Several cores (decision 0037): no TLB shootdown. Once `start_cores` has run, changing a
   present mapping (splitting a huge page, unmapping, `allow_execute`, uncached MMIO pages
   inside an existing mapping) panics; `map_mmio` of new ranges still works. PCI
@@ -183,15 +186,17 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
   `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and
   the M1 acceptance test `m1_uefi`; several cores: `smp_qemu` (four cores, each 20 timer
   sleeps and 20 interrupt handoffs on its own executor), `smp_overflow_qemu` (core 1's
-  guard page) and `mq_echo_uefi` (one virtio-net queue pair per core). The interrupt
-  hook: `interrupt_hook_qemu` and `interrupt_hook_throw_qemu`
-  (`tests/freestanding/interrupt_hook.cpp`, the same on every no-OS HAL). `write_some`
-  under a serial reader that stops: `hello_web_serial_stall_qemu` (`examples/hello-web`);
-  `write`, `print` and a panic under one: `console_stall_qemu` (the line itself on a
-  modelled UART: `machine_serial_line_test` in `libraries/platform/machine`).
-  A missing x2APIC or TSC-deadline timer: `no_x2apic_qemu` and `no_tsc_deadline_qemu` (the
-  panics); the memory-mapped APIC, and the leaves behind Hyper-V's: `hal/hyperv`'s booted
-  tests.
+  guard page), `mq_echo_uefi` (one virtio-net queue pair per core), and a device's MSI on
+  each of four cores with APIC ids 0 to 3 (`msi_cores_qemu`), with ids up to 771
+  (`msi_far_cores_qemu`, `msi_far_cores_hv_qemu`), and where no MSI can name such a core
+  (`msi_far_cores_refused_qemu`). The interrupt hook: `interrupt_hook_qemu` and
+  `interrupt_hook_throw_qemu` (`tests/freestanding/interrupt_hook.cpp`, the same on every
+  no-OS HAL). `write_some` under a serial reader that stops: `hello_web_serial_stall_qemu`
+  (`examples/hello-web`); `write`, `print` and a panic under one: `console_stall_qemu`
+  (the line itself on a modelled UART: `machine_serial_line_test` in
+  `libraries/platform/machine`). A missing x2APIC or TSC-deadline timer: `no_x2apic_qemu`
+  and `no_tsc_deadline_qemu` (the panics); the memory-mapped APIC, and the leaves behind
+  Hyper-V's: `hal/hyperv`'s booted tests.
 - The mutation specs are in `tests/mutations.json`, and the one recorded without a
   spec in `tests/README.md`.
 

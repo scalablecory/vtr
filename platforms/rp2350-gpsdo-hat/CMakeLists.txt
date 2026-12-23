@@ -9,6 +9,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 vtr_library(NAME rp2350-gpsdo-hat KIND platform HEADER_ONLY
   DEPS core fmath gpsdo servo nmea hatproto serial-bus sciosense ti rp2350)
 
+vtr_test(NAME gpsdo_hat_byte_ring_test SOURCES tests/rp2350_gpsdo_hat_byte_ring_test.cpp
+  DEPS rp2350-gpsdo-hat)
+
 # The twin (F4): the composition on the drivers' register models, behind which the L8
 # clock model runs the HAT; closed loop from power-on, with faults, fixed seeds.
 vtr_test(NAME gpsdo_hat_twin_test SOURCES tests/twin_test.cpp

@@ -7,10 +7,12 @@ register model.
 
 ## usb_test
 
-`tests/usb_test.cpp` and `tests/recovery_test.cpp`, on linux-gcc, linux-clang and
-linux-asan: descriptors and their parsers, the simulated host's transfers, root port and
-hub enumeration, CDC-ECM (the shared packet contract, zero-length packets, over-long and
-endless frames, halted endpoints, send deadlines, link notifications), and recovery.
+`tests/usb_test.cpp`, `tests/recovery_test.cpp` and `tests/usb_hub_watch_test.cpp`, on
+linux-gcc, linux-clang and linux-asan: descriptors and their parsers, the simulated host's
+transfers, a controller's queue that passes over a transfer that has to wait, root port and
+hub enumeration, the Clear_TT_Buffer request, CDC-ECM (the shared packet contract, zero-length
+packets, over-long and endless frames, halted endpoints, send deadlines, link
+notifications), and recovery.
 
 The recovery cases run a composition's view (the supervisor, the notification reader, a
 receive loop that stops on `closed`, a link watcher every 250 ms) in virtual time with a
@@ -18,6 +20,18 @@ bound on the loop's turns, so a spin fails them: detach, a function unplugged
 mid-transfer, repeated flaps, a function that comes back with another MAC, one that lost
 its address, a loss with nothing in flight, a function behind a hub after port and hub
 losses, and the ECM reader's and the supervisor's periods.
+
+The hub watcher's cases run it beside a script over the simulated hub, in virtual time and
+with the same bound: devices that come and go on several ports, one exchanged for
+another between two reports, a bouncing plug, a port the hub disabled, a device the sink
+refuses or cannot enumerate; the endpoint halted once, always stalling, always failing,
+missing, reporting nonsense, and filling its packet; a port's and the hub's over-current;
+port requests that fail; an empty pool before the start, during a reset and once the
+endpoint is known; a lost hub.
+
+The simulated host keeps each endpoint's data toggle on the device's side: a packet with
+the wrong one is lost and counted (`toggle_mismatches`), so a class driver that clears a
+halt without going back to DATA0 fails its test.
 
 ## usb_hid_test
 
@@ -32,3 +46,12 @@ The Pi compositions (`platforms/rpi-3b` through usb-hub, `platforms/rpi-zero-2w`
 raspi3b. Recovery is not tested on QEMU: unplugging usb-net from raspi3b (`device_del`)
 makes QEMU 11.1.4's DWC2 model assert in `usb_ep_get` on a channel it still retries after
 a NAK (`dwc2_work_bh`), whatever the guest does.
+
+The keyboard: keys typed through QEMU's monitor over DWC2, on the root port and behind a
+hub, and over xHCI (`kernel_usb_kbd_raspi3b_qemu`, `kernel_usb_kbd_hub_raspi3b_qemu`,
+`kernel_xhci_kbd_virt_qemu`).
+
+`kernel_xhci_hotplug_virt_qemu` and `kernel_usb_hotplug_raspi3b_qemu`
+(`platforms/aarch64-kernel`): a keyboard plugged into and pulled from a usb-hub through the
+monitor, seen by the hub watcher over xHCI and over DWC2. QEMU's hub
+never sets bit 0 of its report and has no over-current, so those run on the model only.

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `sdhost.hpp`: the SDHOST controller as an `sd::host_controller` (decision 0080), by
+  programmed I/O, with its register model; `pin_groups::card_sdhost` and `card_sdhci` for
+  the card's pins. Known hazards: "SDHOST's clock follows the core clock" and "SDHOST is
+  known from two programs only".
 - `aux_uart` has `room` and `send`, for a writer with a wait of its own.
 - Interrupts (decision 0215): `bsc`, `spi0`, `aux_spi` and `dma_channel` take `bool
   Interrupts` as their last template argument, off by default; the bounds stay.

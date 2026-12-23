@@ -120,6 +120,24 @@ if(VTR_MAX_CORES GREATER 1)
       EXPECT "hyperv smp: 4 of 4 cores started" "core 3 is vp 3, 20 of 20 sleeps, 20 of 20 bells"
              "hyperv smp ok")
   endforeach()
+  # A device's MSI on each core. With APIC ids over 255 it needs KVM's extended destination
+  # ids, which KVM's feature leaf reports; hv-* properties move that leaf.
+  vtr_uefi_image(NAME msi_cores_demo SOURCES demo/msi_cores_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME msi_cores_qemu IMAGE msi_cores_demo TIMEOUT 60 ARGS --smp 4 --device edu
+    EXPECT "core 3, APIC id 3: 20 of 20 taken, 20 in all" "msi cores ok")
+  foreach(boot IN ITEMS "msi_far_cores_qemu|host" "msi_far_cores_hv_qemu|${hv_all}")
+    string(REPLACE "|" ";" boot "${boot}")
+    list(GET boot 0 name)
+    list(GET boot 1 cpu)
+    vtr_qemu_test(NAME ${name} IMAGE msi_cores_demo TIMEOUT 60
+      ARGS --cpu ${cpu} --smp 4 --far-cores named --device edu
+      EXPECT "core 1, APIC id 257: 20 of 20 taken, 20 in all"
+             "core 3, APIC id 771: 20 of 20 taken, 20 in all" "msi cores ok")
+  endforeach()
+  # Without them no MSI can name such a core: it panics as it starts.
+  vtr_qemu_test(NAME msi_far_cores_refused_qemu IMAGE msi_cores_demo TIMEOUT 60
+    ARGS --cpu ${hv_all} --smp 4 --far-cores unnamed --device edu --expect-status 35
+    EXPECT "vtr panic: APIC id above 255 cannot be named in an MSI")
   # A channel on another core than the bus's.
   vtr_uefi_image(NAME hyperv_vmbus_smp_demo SOURCES demo/hyperv_vmbus_smp_demo.cpp
     DEPS x86_64-uefi hyperv allocators buffer)

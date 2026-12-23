@@ -3,7 +3,7 @@
 Status: experimental (0.1.0). Decision 0070.
 
 Names: images `web_app_rpi_3b`, `web_app_rpi_3b_test`, `web_app_rpi_3b_lan`, `rpi_3b_bench`,
-`rpi_3b_sd`.
+`rpi_3b_sd`, `rpi_3b_sdhost`.
 
 The Raspberry Pi 3 Model B as a board composition: the M1 web application (DHCPv4,
 mDNS, HTTP/1.1 with a greeting and uptime) as an arm64 kernel image on the aarch64-kernel
@@ -22,8 +22,12 @@ image serves all the same.
 - `web_app_rpi_3b_test`: with the test services (TCP discard, chargen, `/stats`).
 - `rpi_3b_bench`: ARP exchanges through the hub and the function, timed in the guest.
 - `rpi_3b_sd`: the SD card through the Arasan SDHCI (`hal/sdhci`, `libraries/storage/sd`,
-  decision 0080), the card pins (GPIO 48 to 53) set to ALT3 as the `mmc` overlay does;
-  it identifies the card, reads and checks blocks, writes two and reads them back.
+  decision 0080), the card pins (GPIO 48 to 53) set to ALT3 as the `mmc` overlay does; it
+  identifies the card, raises it to high speed (41.7 MHz of the 250 MHz clock), reads and
+  checks blocks, writes two and reads them back.
+- `rpi_3b_sdhost`: the same demo with the card on SDHOST (`hal/bcm2835`, the pins at ALT0),
+  which leaves the Arasan controller free for the Wi-Fi chip. On a board it needs the core
+  clock held still in config.txt (`hal/bcm2835/README.md`, "Known hazards").
 
 Build and run with the `qemu-aarch64-kernel` preset (`tools/check.py test -p
 qemu-aarch64-kernel m1_rpi_3b`).
@@ -71,8 +75,9 @@ live for the image's lifetime.
 - **Sends have a 2 s deadline**: a function that never takes data
   does not keep the transmit slots (`ecm.tx_timeouts` in `/stats`).
 - **A full-speed function behind the LAN9514 is refused.** The board's hub is high
-  speed and split transactions are not supported, so only a high-speed CDC-ECM adapter
-  works there (QEMU's hub is full speed, which is why `usb-net` works on raspi3b).
+  speed and the image does not select the driver's split transactions (`dwc2::splits`,
+  decision 0231), so only a high-speed CDC-ECM adapter works there (QEMU's hub is full
+  speed, which is why `usb-net` works on raspi3b).
 - **Untested on the board** (phase 15): the USB power domain is switched on through the
   firmware mailbox before the controller is touched (QEMU answers the call); the device's
   connect is waited for up to 2 s after power-on (`root_connect_limit`) and debounced
@@ -82,20 +87,22 @@ live for the image's lifetime.
 
 ## Not supported
 
-Writes to the SD card or a file system on it in the web application (`rpi_3b_sd` writes), Wi-Fi
-and Bluetooth, split transactions (a high-speed hub with a
-full-speed function), more than one function behind the hub (a lost one is looked for
-again on every port, the first ECM function taken), TLS, IPv6.
+Writes to the SD card or a file system on it in the web application (`rpi_3b_sd` writes),
+Wi-Fi and Bluetooth, a full- or low-speed function behind the board's hub, more than one
+function behind the hub (a lost one is looked for again on every port, the first ECM
+function taken), TLS, IPv6.
 
 ## Verification
 
 - On QEMU raspi3b: `m1_rpi_3b` and `m1_rpi_3b_shipped` (DHCP, mDNS, HTTP and ping over
   usb-net behind a usb-hub, and the boot read of a patterned SD card);
   `rpi_3b_no_function_qemu` and `rpi_3b_empty_hub_qemu` (no function found);
-  `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` (the SD card demo).
+  `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` (the SD card demo), `rpi_3b_sdhost_qemu`
+  (the same on SDHOST).
 - Footprint gates `rpi_3b_footprint` and `rpi_3b_lan_footprint`.
 - Simulated twins: `m1_sim_rpi_3b` and its fault matrix, shortages and USB loss;
-  `m1_sim_rpi_3b_lan` (the LAN9514 build); `rpi_3b_sd_sim` (the SD demo's).
+  `m1_sim_rpi_3b_lan` (the LAN9514 build); `rpi_3b_sd_sim` (the SD demo's, on
+  each controller).
 - USB recovery and the hub's port loop are `usb_test`'s (not on QEMU, whose DWC2 model
   asserts when usb-net is unplugged).
 - What each test checks, and what the twins do not cover, is in `tests/README.md`; the

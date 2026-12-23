@@ -13,6 +13,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   0117 amendment A1). A download's rate is unchanged (`netstack_test`, 8 MiB in 153 ms
   of virtual time either way).
 
+- Added: `stack::set_mac` and `stack::announce_ipv6`, for a device replaced by one with
+  another hardware address. Addresses, connections and groups stay, and the neighbors are
+  told. A program that calls neither is unchanged.
+
+- Fixed: IPv4 connections stayed open when their address went (a DHCP lease ended by a NAK
+  or by its time) or was replaced by another, and went on sending from it. `configure` ends
+  them with `connection_aborted`: with resets to the peers when the address is replaced,
+  without a frame when it went. `next_hop` gives no hop for unicast without an address.
+
 - Changed: a TCP read completed by direct delivery also takes the bytes that reached the
   receive ring before it resumed, up to its lease's room, instead of leaving them to
   another read and window update. The read's completion is 113 bytes smaller in

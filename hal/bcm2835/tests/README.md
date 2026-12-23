@@ -117,7 +117,30 @@ and checks the model's `violations` and `faults()` at zero.
   decoded by the frame's rules, FIFOs of 63 and 64 words, SYNC, TXSYNC and RXSYNC): the
   I²S contract suite; every format's wire; gaps at every phase of a frame in both
   directions.
-- No fuzz target for the buses, DMA, PWM and PCM: the drivers parse no input (status bits
+
+## SDHOST (decision 0080)
+
+- `bcm2835_sdhost_test` (33 cases) against `vtr/bcm2835/testing/sdhost_model.hpp`, with
+  `sd::testing::sim_card` in the slot:
+  - bring-up: the divisor, the refused core clock, the power bit's two pauses, an SDHC card
+    at 4 bits and 25 MHz with its registers whole, R3's missing CRC; the block contract for
+    SDHC and SDSC; a loop that sleeps whenever `poll()` allows it; a block below the FIFO's
+    interrupt threshold;
+  - each error: no answer, a bad CRC on a response or on any block either way, FAIL alone,
+    no data, a card taken out;
+  - a late `poll()` in the three readings of a full FIFO (the block waits, loses words and
+    says so, loses them silently), words left from an earlier transfer, words too many;
+  - each bound, and the block after it: NEW that stays, also through a reset, a state
+    machine that stays busy, a transfer or its last block that stops, busy without an end;
+  - a cancel in every phase, refused requests, shutdown, a stray interrupt, a stale status;
+    the card's pins on one controller only.
+- `sdhost_status_fuzz`: SDHSTS, SDEDM and the FIFO from the input while requests run; every
+  request ends within its bounds, and none writes past its lease. Whether the data is right
+  is not looked at: a block that lies about its FIFO cannot be read rightly.
+- Not tested, for want of a source: what a board adds (`../README.md`, "To verify on
+  hardware").
+
+No fuzz target for the buses, DMA, PWM and PCM: the drivers parse no input (status bits
   and counters, each bounded where it indexes: `moved()` checks CONBLK_AD against the
   chain).
 

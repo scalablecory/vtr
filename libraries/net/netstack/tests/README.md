@@ -74,6 +74,13 @@ returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped (c
 `no_buffer_space` for either refusal; and a stack whose pools are missing or too small
 refused at construction.
 
+`tests/netstack_readdress_test.cpp` gives the host another hardware address. With its IPv4
+address: announced twice, the frame that waited for a resolution sent from the new one,
+the connection going on, the groups reported again. And it takes the address away: a read
+that waits fails with `connection_aborted`, no frame leaves (with a default route still
+set), and what waited is dropped. An address replaced by another resets its connections
+first; the same one with another gateway keeps them.
+
 ## netstack_ipv6_test
 
 `tests/ipv6_test_*.cpp` (`tests/ipv6_test.hpp` maps its sections to files) drives an
@@ -82,6 +89,9 @@ IPv6 host from a raw peer:
 - DAD and its failures, the defence, router solicitation, stable identifiers.
 - Resolution with a parked reply, its failure, the stale, delay and probe states, the
   override flag.
+- Another hardware address (`tests/netstack_ipv6_readdress_test.cpp`): one
+  advertisement with Override for each usable address, none for a tentative one, the frame that waited sent
+  from the new address, the groups reported again.
 - SLAAC and the prefixes it refuses, lifetimes and the two-hour rule, router removal,
   redirects.
 - MLD joins, leaves and queries; acceptance rules; a stack without IPv6 ignoring it.

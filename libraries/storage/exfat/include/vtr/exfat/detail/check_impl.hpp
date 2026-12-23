@@ -1,0 +1,249 @@
+// The bodies of check.hpp's functions. Their declarations and contracts are in
+// `../check.hpp`, which includes this file at its end; included first, it includes
+// check.hpp, which then finishes this file's definitions.
+#pragma once
+
+#include <vtr/exfat/check.hpp> // IWYU pragma: keep
+
+namespace vtr::exfat {
+
+template <class V>
+task<result<bool>> checker<V>::allocated(std::uint32_t c) {
+  for (;;) {
+    bool used = false;
+    std::uint64_t m = 0;
+    const step st = v.bit_peek(c, used, m);
+    if (st == step::ok)
+      co_return used;
+    if (st != step::miss)
+      co_return std::unexpected(error::corrupt);
+    if (auto x = co_await v.load(m, kind::alloc); !x)
+      co_return std::unexpected(x.error());
+  }
+}
+
+template <class V>
+task<result<bool>> checker<V>::take(std::uint32_t c, std::uint64_t index) {
+  if (!v.l_.valid_cluster(c)) {
+    ++r.bad_chains;
+    co_return false;
+  }
+  if (marked(c)) {
+    ++r.cross_links;
+    if (at == pass::look && index == 0)
+      note_shared(c);
+    // Two sets that prove it (a system file's cluster is not contested any more).
+    if (at == pass::judge && index < proof_ && (contested(c) || unseen_))
+      ++fixed.undecided;
+    co_return false;
+  }
+  if (at != pass::look && contested(c)) {
+    if (index >= proof_) {
+      ++r.cross_links;
+      co_return false;
+    }
+    if (system_)
+      contest(c, false);
+  }
+  mark(c);
+  auto a = co_await allocated(c);
+  if (!a)
+    co_return std::unexpected(a.error());
+  if (!*a)
+    ++r.unallocated_in_use; // repair sets the bit once every set was looked at (run())
+  co_return true;
+}
+
+template <class V>
+task<result<std::uint32_t>> checker<V>::clusters(std::uint32_t first, std::uint64_t n,
+                                                 bool contiguous) {
+  const layout& geo = v.l_;
+  if (n == 0)
+    co_return 0u;
+  if (n > geo.cluster_count) {
+    ++r.size_mismatches;
+    co_return 0u;
+  }
+  std::uint32_t cluster = first, prev = 0, done = 0;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    if (contiguous)
+      cluster = static_cast<std::uint32_t>(first + i);
+    auto t = co_await take(cluster, i);
+    if (!t)
+      co_return std::unexpected(t.error());
+    if (!*t) {
+      if (acting() && !contiguous && prev != 0) {
+        if (auto x = co_await v.fat_put(prev, fat_eoc); !x)
+          co_return std::unexpected(x.error());
+        ++fixed.chains_cut;
+      }
+      co_return done;
+    }
+    ++done;
+    if (contiguous)
+      continue;
+    auto link = co_await fat_next(cluster);
+    if (!link)
+      co_return std::unexpected(link.error());
+    const std::uint32_t next = *link;
+    if (i + 1 == n) {
+      if (next != fat_eoc) {
+        if (geo.valid_cluster(next))
+          ++r.size_mismatches; // the chain is longer than the data length
+        else
+          ++r.bad_chains;
+        if (acting()) {
+          if (auto x = co_await v.fat_put(cluster, fat_eoc); !x)
+            co_return std::unexpected(x.error());
+          ++fixed.chains_cut;
+        }
+      }
+      break;
+    }
+    if (next == fat_eoc) {
+      ++r.size_mismatches; // shorter than the data length
+      co_return done;
+    }
+    prev = cluster;
+    cluster = next;
+  }
+  co_return done;
+}
+
+template <class V>
+task<result<void>> checker<V>::rewrite(const entry_info& e, const name16& units, std::uint64_t size,
+                                       std::uint64_t valid) {
+  set_bytes buf;
+  if (auto x = co_await v.gather(e.slots, e.slot_count, buf); !x)
+    co_return x;
+  std::byte* st = buf.data() + 32;
+  store_le64(st + 8, valid);
+  store_le64(st + 24, size);
+  if (size == 0) { // no allocation: no first cluster, and NoFatChain clear
+    store_le32(st + 20, 0);
+    st[1] &= ~std::byte{2};
+  }
+  std::uint16_t h = 0;
+  for (std::size_t i = 0; i < units.size; ++i) {
+    const char16_t u = v.up_.up(units.units[i]);
+    h = sum16(h, static_cast<std::uint8_t>(u & 0xff));
+    h = sum16(h, static_cast<std::uint8_t>(u >> 8));
+  }
+  store_le16(st + 4, h);
+  store_le16(buf.data() + 2, set_checksum({buf.data(), std::size_t{e.slot_count} * 32}));
+  if (auto x = co_await v.put_entries(e.slots, 0, 2, buf); !x)
+    co_return x;
+  ++fixed.sets_rewritten;
+  co_return result<void>{};
+}
+
+template <class V>
+task<result<void>> checker<V>::walk() {
+  system_ = true;
+  proof_ = ~std::uint64_t{0};
+  // Not cut by a repair (corrupt instead).
+  for (const file* f : {&v.bm_, &v.upf_, &v.root_}) {
+    auto got = co_await clusters(f->first_cluster, f->clusters, f->contiguous && !f->root);
+    if (!got)
+      co_return std::unexpected(got.error());
+    if (fix && *got != f->clusters)
+      co_return std::unexpected(error::corrupt);
+  }
+  system_ = false;
+  // Depth first; `depths` holds each frame's depth.
+  std::array<frame, max_check_depth> stack{};
+  std::array<std::size_t, max_check_depth> depths{};
+  std::size_t top = 0;
+  frame root;
+  root.root = true;
+  stack[top] = root;
+  depths[top++] = 0;
+  while (top > 0) {
+    --top;
+    const frame d = stack[top];
+    const std::size_t depth = depths[top];
+    const std::size_t before = top;
+    if (auto s = co_await scan(d, stack, top, depth); !s)
+      co_return std::unexpected(s.error());
+    for (std::size_t i = before; i < top; ++i)
+      depths[i] = depth + 1;
+  }
+  if (at == pass::survey) // it also walks what a set only claims to be a directory
+    unseen_ = unseen_ || r.too_deep != 0;
+  else if (fix && r.too_deep != 0) // unwalked directories make their clusters look lost
+    co_return std::unexpected(error::unsupported);
+  co_return result<void>{};
+}
+
+template <class V>
+task<result<void>> checker<V>::decide_and_act() {
+  for (const pass next : {pass::survey, pass::judge}) {
+    begin(next);
+    if (auto x = co_await walk(); !x)
+      co_return x;
+  }
+  fixed.undecided += unclaimed();
+  if (fixed.undecided != 0)
+    co_return std::unexpected(error::corrupt);
+  begin(pass::act);
+  if (auto x = co_await walk(); !x)
+    co_return x;
+  // The entry sets first: once durable, nothing names what is freed next.
+  co_return co_await v.sync();
+}
+
+template <class V>
+task<result<check_report>> checker<V>::run() {
+  const layout& geo = v.l_;
+  if (bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
+    co_return std::unexpected(error::invalid_argument);
+  if (fix && v.ro_)
+    co_return std::unexpected(error::read_only);
+  if (fix)
+    v.require_repair();
+  if (auto s = co_await v.sync(); !s)
+    co_return std::unexpected(s.error());
+  begin(pass::look);
+  for (std::uint64_t base : {std::uint64_t{0}, std::uint64_t{12}}) {
+    auto b = co_await v.boot_region(base, geo.volume_length);
+    if (!b) {
+      if (b.error() == error::io)
+        co_return std::unexpected(b.error());
+      ++r.bad_boot_regions;
+    }
+  }
+  if (auto x = co_await walk(); !x)
+    co_return std::unexpected(x.error());
+  if (fix)
+    if (auto x = co_await decide_and_act(); !x)
+      co_return std::unexpected(x.error());
+  // The bitmap marks what was reached, and nothing else.
+  for (std::uint32_t c = 2; c < geo.cluster_count + 2; ++c) {
+    auto a = co_await allocated(c);
+    if (!a)
+      co_return std::unexpected(a.error());
+    const bool reached = marked(c);
+    if (fix && *a != reached) {
+      if (auto x = co_await v.bit_put(c, reached); !x)
+        co_return std::unexpected(x.error());
+      ++(reached ? fixed.bits_set : fixed.clusters_freed);
+    }
+    if (reached && (*a || fix)) {
+      ++r.used_clusters;
+    } else if (!*a) {
+      ++r.free_clusters;
+    } else {
+      ++r.lost_clusters;
+      r.free_clusters += fix; // given back
+    }
+  }
+  r.dirty = v.was_dirty();
+  if (fix) {
+    if (auto s = co_await v.sync(); !s)
+      co_return std::unexpected(s.error());
+    v.repaired();
+  }
+  co_return r;
+}
+
+} // namespace vtr::exfat

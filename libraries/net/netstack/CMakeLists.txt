@@ -6,7 +6,7 @@ set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_protocols.cpp src/stack_igmp.cpp src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp
   src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
   src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp
-  src/stack_tables.cpp src/bit_tree.cpp src/port_index.cpp)
+  src/stack_readdress.cpp src/stack_readdress6.cpp src/stack_tables.cpp src/bit_tree.cpp src/port_index.cpp)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools allocators async-io ethernet ip udp tcp
   SOURCES ${netstack_sources})
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp tests/netstack_owned_test.cpp
@@ -16,10 +16,12 @@ vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
 set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp
   tests/ipv4_test_pmtu.cpp tests/ipv4_test_tcp.cpp tests/ipv4_test_config.cpp
   tests/netstack_arp_test.cpp tests/netstack_igmp_test.cpp tests/netstack_tables_test.cpp
-  tests/netstack_buffers_test.cpp tests/netstack_listener_test.cpp)
+  tests/netstack_buffers_test.cpp tests/netstack_listener_test.cpp
+  tests/netstack_readdress_test.cpp)
 set(netstack_ipv6_test_sources tests/ipv6_test_nd.cpp tests/ipv6_test_slaac.cpp
   tests/ipv6_test_mld.cpp tests/ipv6_test_udp.cpp tests/ipv6_test_tcp.cpp
-  tests/ipv6_test_icmp.cpp tests/ipv6_test_groups.cpp)
+  tests/ipv6_test_icmp.cpp tests/ipv6_test_groups.cpp
+  tests/netstack_ipv6_readdress_test.cpp)
 vtr_test(NAME netstack_ipv4_test SOURCES ${netstack_ipv4_test_sources} DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv6_test SOURCES ${netstack_ipv6_test_sources} DEPS netstack executor simulation TIMEOUT 300)
 # The stack in a non-default TCP build (decision 0042; review P9R-11): no timestamps, SACK,

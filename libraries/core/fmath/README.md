@@ -114,7 +114,8 @@ references, closed forms and mpmath tables, over random arguments spanning each
 function's range, the edge cases (zeros, infinities, NaN, subnormals, the overflow and
 underflow boundaries) and constant evaluation; results are the same bit for bit with
 hardware FMA and with Clang. The per-test evidence is in `tests/README.md`; the mutation
-specs, each killed by `fmath_test`, are in `tests/mutations.json`.
+specs, each killed by `fmath_test`, are in `tests/mutations.json`. It is not built for
+Windows, whose long double is a double; the example and the benchmark run there.
 
 ## Performance
 `benchmarks/fmath_bench.cpp` (`fmath_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

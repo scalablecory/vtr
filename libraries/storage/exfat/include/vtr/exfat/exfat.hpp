@@ -334,7 +334,7 @@ private:
   std::byte* memory(std::size_t i) const noexcept { return mem_.data() + i * ss_; }
   static kind group(const cache_entry& e) noexcept { return e.fresh ? kind::data : e.k; }
   std::uint64_t clusters_for(std::uint64_t bytes) const noexcept {
-    return (bytes + l_.cluster_bytes - 1) >> l_.cluster_shift;
+    return (bytes >> l_.cluster_shift) + ((bytes & (l_.cluster_bytes - 1)) != 0); // cannot wrap
   }
   // Saturated: an index past 2^32 - 1 (a hostile length, P12S-22) stays past every chain,
   // so cluster_step refuses it rather than wrapping to a low cluster.
@@ -382,6 +382,11 @@ private:
   void repaired() noexcept {
     needs_repair_ = false;
     set_dirty_flag_ = true;
+  }
+  // repair() began: no write until it has finished, and the volume stays marked dirty.
+  void require_repair() noexcept {
+    needs_repair_ = true;
+    set_dirty_flag_ = false;
   }
 
   // --- the boot region ---------------------------------------------------------------------

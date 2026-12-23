@@ -22,5 +22,29 @@
   "test": "rpi_3b_sd_qemu",
   "preset": "qemu-aarch64-kernel",
   "why": "the SD demo routes the card pins to ALT3; at ALT0 QEMU gives the card to SDHOST"
+ },
+ {
+  "file": "platforms/aarch64-kernel/demo/sd_demo.cpp",
+  "from": "bcm2835::route(bank, bcm2835::pin_groups::card_sdhost)",
+  "to": "bcm2835::route(bank, bcm2835::pin_groups::card_sdhci)",
+  "test": "rpi_3b_sdhost_qemu",
+  "preset": "qemu-aarch64-kernel",
+  "why": "the SDHOST image routes the card pins to ALT0; else QEMU leaves the card on the SDHCI"
+ },
+ {
+  "file": "platforms/aarch64-kernel/demo/sd_check.hpp",
+  "from": "co_return !r.status || is_pattern(r.buffer.bytes(), 0);",
+  "to": "co_return !r.status || is_pattern(r.buffer.bytes(), 0) || c.info().blocks != 0;",
+  "test": "rpi_3b_sd_sim",
+  "filter": "read twice and not written",
+  "why": "a card without the pattern is known by its block 0"
+ },
+ {
+  "file": "platforms/aarch64-kernel/demo/sd_check.hpp",
+  "from": "if (own && ok) {",
+  "to": "if (ok) {",
+  "test": "rpi_3b_sd_sim",
+  "filter": "read twice and not written",
+  "why": "a card without the pattern is not written"
  }
 ]

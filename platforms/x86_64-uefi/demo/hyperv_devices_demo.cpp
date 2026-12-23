@@ -4,8 +4,8 @@
 // away and add others meanwhile (tools/hyperv):
 // - every offer of the bus;
 // - the controller's version and disks; each disk's size, block 1, and how the host answers a
-//   flush; then, once a second, whether the disks still answer, and what the controller has
-//   when it says that they changed;
+//   flush; then, once a second, whether the disks still answer, what the controller has when
+//   it says that disks came or went, and a disk added later again when that one changed;
 // - the adapter's version, address and MTU, and its counters every 10 s. One frame is sent,
 //   and then nothing but the driver's keepalives. An adapter that goes is stopped, and the
 //   next one offered is started.
@@ -234,8 +234,14 @@ task<void> storage(guest& g) {
       }
     }
     boot_answers = co_await answers(g, boot, boot_answers);
-    if (later)
+    if (later) {
       later_answers = co_await answers(g, *later, later_answers);
+      if (later->changed()) {
+        print("%u s: disk %u says that it changed\n", g.seconds(), later->address().lun);
+        print_failure(*later);
+        co_await examine(*later, true);
+      }
+    }
   }
   print("%u s: storage: %s\n", g.seconds(), g.controller->running() ? "still runs" : "ended");
   const lease rings = co_await g.controller->stop();

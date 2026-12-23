@@ -184,8 +184,10 @@ TEST_CASE("fixed doubles keep a negative sign and spell NaN and infinities as pr
   CHECK_EQ(fixed(-std::numeric_limits<double>::infinity(), 2), "-inf");
   CHECK_EQ(fixed(std::numeric_limits<double>::quiet_NaN(), 2), "nan");
   CHECK_EQ(fixed(-std::numeric_limits<double>::quiet_NaN(), 2), "-nan");
+#ifndef _WIN32 // where printf writes "-nan(ind)"
   CHECK_EQ(fixed(-std::numeric_limits<double>::quiet_NaN(), 2),
            fixed_reference(-std::numeric_limits<double>::quiet_NaN(), 2));
+#endif
 }
 
 TEST_CASE("a fixed double that does not fit writes nothing and returns 0") {

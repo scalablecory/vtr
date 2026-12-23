@@ -20,6 +20,9 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
+#include <thread>
+#include <typeinfo>
 #include <vector>
 #include <vtr/testing/panics.hpp>
 
@@ -47,7 +50,23 @@ std::ptrdiff_t place_of(void (*function)(void*)) {
          reinterpret_cast<std::intptr_t>(::GetModuleHandleW(nullptr));
 }
 
+// Names the exception this thread holds, if any. One that nothing catches, or that leaves a
+// noexcept function, ends in abort(), and Microsoft's runtime does not say which it was.
+void name_exception() noexcept {
+  const std::exception_ptr held = std::current_exception();
+  if (!held)
+    return;
+  try {
+    std::rethrow_exception(held);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "aborted with an exception: %s: %s\n", typeid(e).name(), e.what());
+  } catch (...) {
+    std::fputs("aborted with an exception that is not a std::exception\n", stderr);
+  }
+}
+
 void end_aborted(int) {
+  name_exception();
   if (replaying_child())
     end_out_of_step("panicked before the call this child was started for");
   ::TerminateProcess(::GetCurrentProcess(), aborted_status);
@@ -132,6 +151,14 @@ bool parse_child(const char* argument, unsigned* out_position) {
 }
 
 bool replaying_child() noexcept { return is_child && calls_made < calls.size(); }
+
+void limit_child(unsigned seconds) noexcept {
+  std::thread([seconds] {
+    ::Sleep(seconds * 1000);
+    constexpr UINT io_timeout = 0xC00000B5; // STATUS_IO_TIMEOUT: a crash to the parent
+    ::TerminateProcess(::GetCurrentProcess(), io_timeout);
+  }).detach();
+}
 
 child_end run_in_child(void (*call)(void* context), void* context, bool capture) {
   child_end end;

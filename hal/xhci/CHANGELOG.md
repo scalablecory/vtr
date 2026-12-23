@@ -4,20 +4,42 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
-- New: `ports_left_out()` counts the root ports a controller has past `max_ports`. The
-  driver does not use them, and until now did not say so.
+- Fixed: an IN into a lease that holds bytes already is mapped both ways. A domain with
+  bounce buffers lost those bytes.
+- Fixed: a hub that left between its port's reset and the first transfer to the device
+  behind it left the driver with the index of a record that was gone. The next port
+  change then crashed the driver or, when the device had taken that record itself, found
+  it as its own parent. Such a transfer now fails with `not_connected`.
+- Fixed: two endpoints of a device could share a transfer ring. The driver took the ring
+  of an endpoint whose transfer ended while SET_CONFIGURATION's drop was under way, and of
+  one whose reconfiguration the controller refused; the controller still had both. A
+  transfer for an endpoint that was being dropped could wait for good on the old ring.
+- Fixed: a driver that an event left `wedged()` sent one more command.
+- Fixed: a transfer that waited through a SET_CONFIGURATION, SET_INTERFACE or cleared halt
+  of its endpoint and then moved data cost the endpoint's next packet. Such a request now
+  waits until the endpoints it resets have stopped, and their transfers go on after it;
+  one that had part of its data ends with `io_failure`. New: `host_stats::set_aside`.
+  Hazard: the request can take `stop_limit` longer.
+- Breaking: `limits` and `max_ports` are gone. `host<Bus, Dma, Allocator>` takes its
+  memory from a page allocator (`alloc::pages` by default) as the controller and the
+  devices ask: as many scratchpads as it wants (up to 1023), every root port (255; 32
+  before), a device for each slot (127; 32 before), all 31 endpoints of each. A device's
+  pages go back once the controller has disabled its slot. The `host` object, about 104
+  KiB with `limits<8, 24, 8>`, is about 3 KiB, and need not be in static storage any more.
+  Hazard: a controller's scratchpads are one run of pages.
 - Stop Endpoint answered with Context State while the endpoint may still start (some
   controllers start it milliseconds after the doorbell) is sent again every
   `stop_recheck`, for at most `stop_limit`, and then the controller is halted; the
   transfer keeps its buffer meanwhile. An endpoint that said Stopped used to give the
   buffer back at once, and one that said Running to halt the controller. `next_due()` also
   names the next stop. New: `stop_recheck`, `stop_limit`, `host_stats::stop_retries`,
-  `stop_timeouts`. Hazard: canceling a transfer on such a controller can take `stop_limit`.
+  `stop_timeouts`. Hazard: canceling a transfer on such a controller can take
+  `stop_limit`.
 - A controller that does not halt within `halt_limit` no longer gets its buffers taken
   away: the driver is `wedged()`, transfers complete as `closed` without their leases, and
   the leases, rings and contexts stay mapped until `poll()` sees the controller halted;
   `init()` refuses (`halt_timeout`) until then and works after. The destructor leaks what
-  is still out, so the `host` and what the leases came from need static storage. A Disable
+  is still out, so what the leases came from needs static storage. A Disable
   Slot or Stop Endpoint that fails with a code that does not prove DMA stopped now halts
   the controller; both used to hand the buffer back. New: `wedged()`, `next_due()`,
   `wedged_recheck`. Hazards: a controller that never halts keeps its buffers for good;

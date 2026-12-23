@@ -1,0 +1,18 @@
+[
+ {"file": "hal/windows/random-windows/src/bcrypt.cpp", "preset": "windows-clang", "test": "random_windows_test",
+  "from": "  while (!out.empty()) {", "to": "  for (bool first = true; first || !out.empty(); first = false) {",
+  "filter": "random-windows: no bytes at no address are filled",
+  "why": "an empty request with a null address is a failure"},
+ {"file": "hal/windows/random-windows/src/bcrypt.cpp", "preset": "windows-clang", "test": "random_windows_test",
+  "from": "      return false;", "to": "      return true;",
+  "filter": "random-windows: what Windows refuses is a failure",
+  "why": "a refused call counts as filled"},
+ {"file": "hal/windows/random-windows/src/bcrypt.cpp", "preset": "windows-clang", "test": "random_windows_test",
+  "from": "static_cast<ULONG>(size),", "to": "static_cast<ULONG>(size / 2),",
+  "filter": "random-windows: BCryptGenRandom passes the entropy contract",
+  "why": "half of the buffer stays as it was"},
+ {"file": "hal/windows/random-windows/include/vtr/random/bcrypt.hpp", "preset": "windows-clang", "test": "random_windows_test",
+  "from": "std::size_t{1} << 30;", "to": "std::size_t{1} << 32;",
+  "filter": "random-windows: a request over 4 GiB is asked for in parts that fit 32 bits",
+  "why": "4 GiB is asked for as no bytes, and reported as filled"}
+]

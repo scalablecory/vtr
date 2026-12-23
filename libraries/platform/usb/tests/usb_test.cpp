@@ -690,7 +690,7 @@ TEST_CASE("usb: ECM without a notification endpoint stays up and run returns") {
 // --- hubs -----------------------------------------------------------------------------------
 
 using usb::testing::hub_model;
-using hub = hub_device<sim_host, exec::executor>;
+using hub = hub_device<sim_host, exec::executor, buffer_pool>;
 
 TEST_CASE("usb: hub descriptor and port status parse, and refuse what they cannot use") {
   CHECK(!parse_hub_descriptor(view(make({9, 0x29, 4, 9, 0, 10}))));     // short
@@ -716,7 +716,7 @@ TEST_CASE("usb: hub descriptor and port status parse, and refuse what they canno
 
 // The hub on the root port (address 1), the function on hub port `port` (address 2).
 struct hub_bench {
-  explicit hub_bench(std::uint8_t port = 2) : b(), h(b.hc, b.ex) {
+  explicit hub_bench(std::uint8_t port = 2) : b(), h(b.hc, b.ex, b.pool) {
     b.hc.attach(&hm);
     hm.plug(port, &b.fn);
   }
@@ -730,7 +730,7 @@ task<void> hub_up(hub_bench& x, io::result<void>& out) {
   co_await do_enumerate(x.b, 1, x.hd, out);
   if (!out)
     co_return;
-  out = co_await x.h.start(x.hd, x.b.pool.try_acquire(), {});
+  out = co_await x.h.start(x.hd, {});
 }
 
 task<void> behind_hub(hub_bench& x, std::uint8_t port, io::result<void>& out) {
@@ -867,11 +867,11 @@ TEST_CASE("usb: hub start refuses a device that is not a hub, and a stalled desc
   io::result<void> r{};
   REQUIRE(b.run(do_enumerate(b, 1, d, r)));
   REQUIRE(r.has_value());
-  hub h(b.hc, b.ex);
-  auto start = [](hub& hb, device& dv, lease l, io::result<void>& o) -> task<void> {
-    o = co_await hb.start(dv, std::move(l), {});
+  hub h(b.hc, b.ex, b.pool);
+  auto start = [](hub& hb, device& dv, io::result<void>& o) -> task<void> {
+    o = co_await hb.start(dv, {});
   };
-  REQUIRE(b.run(start(h, d, b.pool.try_acquire(), r)));
+  REQUIRE(b.run(start(h, d, r)));
   CHECK(!r && r.error() == io::error::unsupported);
   CHECK(!h.ready());
   hub_bench x;
@@ -930,8 +930,6 @@ TEST_CASE("usb: hub disable_port refuses a port out of range, and before start")
   CHECK(r.has_value());
 }
 
-// Review P13BU-13: the hub's requests share one buffer; a request made while another is
-// in flight fails with no_buffer_space instead of running with an empty lease.
 task<void> two_polls(hub_bench& x, io::result<port_state>& a, io::result<port_state>& b) {
   auto poll = [](hub& h, io::result<port_state>& o) -> task<void> {
     o = co_await h.port_status(2, {});
@@ -939,23 +937,20 @@ task<void> two_polls(hub_bench& x, io::result<port_state>& a, io::result<port_st
   co_await when_all(poll(x.h, a), poll(x.h, b));
 }
 
-TEST_CASE("usb: review P13BU-13 overlapping hub requests do not share the buffer") {
+TEST_CASE("usb: overlapping hub requests each have a buffer of their own") {
   hub_bench x;
   io::result<void> up = std::unexpected(io::error::closed);
   REQUIRE(x.b.run(hub_up(x, up)));
   REQUIRE(up.has_value());
+  CHECK_EQ(x.b.pool.available(), x.b.pool.count()); // the hub keeps none
   io::result<port_state> a = std::unexpected(io::error::closed),
                          b = std::unexpected(io::error::closed);
   REQUIRE(x.b.run(two_polls(x, a, b)));
   REQUIRE(a.has_value());
   CHECK(a->connected());
-  CHECK(!b && b.error() == io::error::no_buffer_space);
-  // The hub kept its buffer: the next request works.
-  auto poll = [](hub& h, io::result<port_state>& o) -> task<void> {
-    o = co_await h.port_status(2, {});
-  };
-  REQUIRE(x.b.run(poll(x.h, b)));
-  CHECK(b.has_value());
+  REQUIRE(b.has_value());
+  CHECK(b->connected());
+  CHECK_EQ(x.b.pool.available(), x.b.pool.count());
 }
 
 // Review P13BU-4: a bulk IN endpoint that stalled once (halted until CLEAR_FEATURE
@@ -1040,14 +1035,18 @@ TEST_CASE("usb: ECM clears a halted bulk OUT endpoint and sends again") {
 TEST_CASE("usb: ECM clears a halted notification endpoint and reads on") {
   ecm_fixture f;
   REQUIRE(f.ok);
+  f.b.fn.notify_connection(false); // with the script's, three: DATA1 is next at the halt
+  f.b.fn.notify_connection(false);
+  io::cancel_source stop, stop_again;
+  std::vector<bool> seen, seen_again;
+  REQUIRE(f.b.run(link_script(f, stop, seen)));
   f.b.fn.halted_notify = true;
   f.b.fn.notify_connection(false);
-  io::cancel_source stop;
-  std::vector<bool> seen;
-  REQUIRE(f.b.run(link_script(f, stop, seen)));
+  REQUIRE(f.b.run(link_script(f, stop_again, seen_again)));
   CHECK_EQ(f.b.fn.halts_cleared, 1u);
   CHECK_EQ(f.e.stats().halts, 1u);
-  CHECK_EQ(f.e.stats().link_changes, 2u); // down, then up again
+  CHECK_EQ(f.b.hc.toggle_mismatches, 0u);
+  CHECK_EQ(f.e.stats().link_changes, 4u); // down, then up again, twice
 }
 
 // Review P13BU-2: the notification buffer is an interrupt IN's DMA target; on a
@@ -1158,6 +1157,47 @@ TEST_CASE("usb: enumeration refuses a device whose descriptors disagree on bMaxP
   io::result<void> r{};
   REQUIRE(b.run(do_enumerate(b, 1, d, r)));
   CHECK(!r && r.error() == io::error::io_failure);
+}
+
+TEST_CASE("usb: Clear_TT_Buffer names a packet by its endpoint, its device and its direction") {
+  // Table 11-15's wValue: endpoint 3..0, address 10..4, type 12..11, IN 15.
+  pipe bulk_in{0x55, 9, direction::in, transfer_type::bulk, 64, 0, speed::full};
+  CHECK_EQ(tt_buffer(bulk_in), 0x9559u);
+  bulk_in.dir = direction::out;
+  CHECK_EQ(tt_buffer(bulk_in), 0x1559u);
+  pipe ep0 = control_pipe(127, 8, speed::low);
+  ep0.dir = direction::in; // a control endpoint has no direction of its own
+  CHECK_EQ(tt_buffer(ep0), 0x07f0u);
+  const setup_packet s = clear_tt_buffer(0x9559, 1);
+  CHECK_EQ(s.request_type, 0x23u);
+  CHECK_EQ(s.request, 8u);
+  CHECK_EQ(s.value, 0x9559u);
+  CHECK_EQ(s.index, 1u);
+  CHECK_EQ(s.length, 0u);
+}
+
+TEST_CASE("usb: a transfer the controller may not run yet stays in line, and others pass it") {
+  transfer_queue q;
+  pipe first = control_pipe(1, 64, speed::high), second = control_pipe(2, 64, speed::high);
+  transfer a, b, c;
+  a.p = &first;
+  b.p = &second;
+  c.p = &first;
+  for (transfer* each : {&a, &b, &c})
+    each->on_complete = [](transfer&) noexcept {};
+  q.submit(a);
+  q.submit(b);
+  q.submit(c);
+  const auto not_first = [&](const transfer& t) { return t.p != &first; };
+  CHECK(q.next(not_first) == &b);
+  CHECK(!first.busy);
+  CHECK(q.next(not_first) == nullptr);
+  CHECK(q.next() == &a);
+  q.finish(a, std::size_t{0});
+  q.finish(b, std::size_t{0});
+  CHECK(q.next() == &c);
+  q.finish(c, std::size_t{0});
+  q.deliver();
 }
 
 } // namespace

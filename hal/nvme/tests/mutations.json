@@ -154,5 +154,7 @@
   "why": "the driver uses barrier::dma_rmb, not a C++ fence (source scan)"
  },
  {"file": "hal/nvme/include/vtr/nvme/nvme.hpp", "from": "  struct ops_common : io::block_failures {", "to": "  struct ops_common {", "test": "nvme_test", "why": "the driver's failures throw (decision 0096), with their kinds"},
- {"file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp", "from": "c.sc() == sc_write_protected ? io::error::read_only : io::error::unsupported", "to": "io::error::unsupported", "test": "nvme_test", "filter": "failure statuses", "why": "Namespace Is Write Protected is read_only (state_conflict), not unsupported"}
+ {"file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp", "from": "c.sc() == sc_write_protected ? io::error::read_only : io::error::unsupported", "to": "io::error::unsupported", "test": "nvme_test", "filter": "failure statuses", "why": "Namespace Is Write Protected is read_only (state_conflict), not unsupported"},
+ {"file": "libraries/platform/machine/include/vtr/machine/machine.hpp", "from": "  return buffer.size() == 0 ? dma_direction::from_device : dma_direction::both;", "to": "  (void)buffer;\n  return dma_direction::from_device;", "test": "nvme_test", "filter": "behind a bounce pool", "why": "a read after bytes a lease holds loses them behind a bounce pool"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp", "from": "s->payload.k == kind::read ? machine::dma_read_direction(s->buffer)", "to": "s->payload.k == kind::read ? machine::dma_direction::from_device", "test": "nvme_test", "filter": "behind a bounce pool", "why": "a read in flight at a shutdown is unmapped with another direction than it was mapped with"}
 ]

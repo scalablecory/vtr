@@ -126,7 +126,8 @@ What every item here shares:
 
 ### SDHOST, the BCM2835's other SD controller
 
-**State.** Not built. `platforms/aarch64-kernel/include/vtr/platform/board.hpp:239`
+**State.** Built 2026-12-23, without DMA (`hal/bcm2835`'s `sdhost.hpp`; its README has what
+each source says). `platforms/aarch64-kernel/include/vtr/platform/board.hpp:239`
 already finds the node (`brcm,bcm2835-sdhost`, `platforms/aarch64-kernel/dts/raspi3b.dts:195`,
 `reg = <0x7e202000 0x100>`); nothing uses it.
 
@@ -702,12 +703,12 @@ never needs split transactions, and nothing on QEMU exercises them.
 
 **HID keyboard.** Mostly built: `usb::hid::keyboard` (`hid_keyboard.hpp`), `hid_test` (14
 cases), and `kernel_xhci_kbd_virt_qemu` already types `vtr` through the QEMU monitor
-(`--monitor --input "\x01csendkey v..."`). What is left:
+(`--monitor --input "\x01csendkey v..."`). What was left on the day of this note, built since
+(phase 13f):
 
-- usb-kbd over DWC2 on raspi3b (no test yet): the demo image with `--device usb-kbd`.
-  QEMU's keyboard is full speed, 8-byte EP 0x81, bInterval 0x0a (high speed: 7)
-  (`dev-hid.c:226-258`); NAK when no event (668-669); GET_REPORT, SET_PROTOCOL, SET_IDLE
-  at 610, 631, 641.
+- usb-kbd over DWC2 on raspi3b: the demo image with `--device usb-kbd`. QEMU's keyboard is
+  full speed, 8-byte EP 0x81, bInterval 0x0a (high speed: 7) (`dev-hid.c:226-258`); NAK
+  when no event (668-669); GET_REPORT, SET_PROTOCOL, SET_IDLE at 610, 631, 641.
 - P13BS-10: `hid_test.cpp`'s `keyboard_model` (line 27) does not check the toggle after a
   cleared halt; `sim_host.hpp` flips `p.toggle` per packet (713, 731), and the keyboard
   model should refuse a packet that is not DATA0 after CLEAR_FEATURE(ENDPOINT_HALT)

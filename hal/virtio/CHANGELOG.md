@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a block read into a lease that holds bytes already is mapped both ways. A domain
+  with bounce buffers lost those bytes.
 - `pci_transport::probe` passes over a structure at an offset VIRTIO 1.2 forbids (the
   common and device configurations off a multiple of 4, the notification structure at an
   odd one) or with a `notify_off_multiplier` that is neither 0 nor a power of two from 2

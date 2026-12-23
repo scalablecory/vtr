@@ -2,10 +2,16 @@
 // (vtr/io/stream.hpp). It is made from a connected iocp::tcp_stream whose socket was opened
 // for it: tcp_options::registered_io, given to iocp::connect or to the listener.
 //
-// Reading: a read with nothing queued takes one of the engine's buffers and gives it to
-// Windows, which fills it when data arrives; the buffer becomes the reader's lease. So a
-// connection with a read waiting holds a buffer, idle or not. Windows cannot take a receive
-// back: one whose read was canceled stays, and what it brings waits for the next read.
+// Reading: a stream keeps a small slot of registered memory (stream_options::slot_bytes) and
+// waits for data there, so an idle connection holds no buffer. What arrives in the slot is
+// copied into one of the engine's buffers, the reader's lease. Data that fills the slot is
+// more than it holds: the next read gives Windows a whole buffer, which becomes the lease as
+// it is, and so do the reads after it. The stream waits in its slot again after a receive
+// that a slot would have held, and after a write that follows a receive which did not fill
+// its buffer (an answer to all that came). Without a slot every read takes a buffer. Windows
+// cannot take a receive back: one whose read was canceled stays, and what it brings waits
+// for the next read; so a peer that sends much, gets no answer and falls silent leaves the
+// waiting read with one buffer until it sends again or the stream closes.
 //
 // Writing: bytes that lie in one of the engine's buffers (buffers()) are sent from there;
 // any others are copied into buffers first, as many pieces under way as
@@ -49,6 +55,10 @@ struct stream_options {
   // Pieces of writes under way at once, 1 to max_sends. The stream takes as many
   // places in the engine's completion queue, and one more for its receive.
   std::uint32_t sends = 2;
+  // The registered bytes in which the stream waits for data (the header comment), rounded
+  // up to buffer_pool::alignment. 0 for none, and so is one as large as a buffer: a waiting
+  // read then holds a buffer.
+  std::uint32_t slot_bytes = 1024;
 };
 
 namespace detail {

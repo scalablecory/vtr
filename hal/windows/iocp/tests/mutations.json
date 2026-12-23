@@ -254,8 +254,8 @@
  },
  {
   "file": "hal/windows/iocp/src/net.cpp",
-  "from": "  if (::WSAGetLastError() == WSAEACCES)",
-  "to": "  if (::WSAGetLastError() == WSAEACCES + 1)",
+  "from": "  if (code == WSAEACCES)",
+  "to": "  if (code == WSAEACCES + 1)",
   "test": "iocp_port_test",
   "filter": "iocp: UDP sockets share a port only when both ask for it",
   "preset": "windows-clang",
@@ -422,5 +422,223 @@
   "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
   "preset": "windows-clang",
   "why": "an outgoing connection's bind is not tried again"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "      if (count == 0) { // a ring already counted had left the event set\n        tie();",
+  "to": "      if (count == 0) { // a ring already counted had left the event set\n        if (false) tie();",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: a ring counted before its packet came does not end the next wait",
+  "preset": "windows-clang",
+  "why": "after a packet whose ring was counted already, nothing wakes the wait"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "canceled_ || on_->rung.load(std::memory_order_relaxed) != 0",
+  "to": "canceled_",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: a canceled wait ends from the loop and leaves later rings",
+  "preset": "windows-clang",
+  "why": "a ring whose packet came with nobody waiting is lost"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "      arrived.tied = false;",
+  "to": "      (void)arrived.tied;",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: rings before the wait end it once, with their count",
+  "preset": "windows-clang",
+  "why": "the event is tied once only: the second wait never ends"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "rung.exchange(0, std::memory_order_acquire)",
+  "to": "rung.load(std::memory_order_acquire)",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: rings before the wait end it once, with their count",
+  "preset": "windows-clang",
+  "why": "rings are counted again by the next wait"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "  state_->rung.fetch_add(1, std::memory_order_release);",
+  "to": "  state_->rung.store(1, std::memory_order_release);",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: rings before the wait end it once, with their count",
+  "preset": "windows-clang",
+  "why": "rings before one wake count as one"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "  ::SetEvent(state_->event);",
+  "to": "  if (false) ::SetEvent(state_->event);",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: rings before the wait end it once, with their count",
+  "preset": "windows-clang",
+  "why": "a ring during a wait does not end it"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "      s->orphan = true;\n      return;",
+  "to": "      s->orphan = true;",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: a doorbell destroyed while the port holds its packet",
+  "preset": "windows-clang",
+  "why": "the port reads the freed state when it reaches the packet"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "        delete &arrived;",
+  "to": "        (void)arrived;",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: a doorbell destroyed while the port holds its packet",
+  "preset": "windows-clang",
+  "why": "the state and its handles leak"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "    s->on.packet_withdrawn();",
+  "to": "    if (false) s->on.packet_withdrawn();",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: destroyed tied, or with its packet queued, it leaves nothing",
+  "preset": "windows-clang",
+  "timeout": 20,
+  "why": "the port waits for a packet that never comes"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "  s->on.withdraw(*s);",
+  "to": "  if (false) s->on.withdraw(*s);",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: destroyed tied, or with its packet queued, it leaves nothing",
+  "preset": "windows-clang",
+  "timeout": 20,
+  "why": "the port's next pass asks a freed doorbell"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "  if (pending_)\n    on_->waiter = nullptr;",
+  "to": "  if (false)\n    on_->waiter = nullptr;",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: an abandoned wait keeps its rings for the next one",
+  "preset": "windows-clang",
+  "why": "a ring resumes a destroyed coroutine"
+ },
+ {
+  "file": "hal/windows/iocp/src/doorbell.cpp",
+  "from": "    if (!waiter->canceled_) {",
+  "to": "    {",
+  "test": "iocp_doorbell_test",
+  "filter": "iocp doorbell: a canceled wait ends from the loop and leaves later rings",
+  "preset": "windows-clang",
+  "why": "a canceled wait goes on"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (any_port && code == WSAEADDRINUSE)",
+  "to": "  if (any_port && code == WSAEADDRINUSE && false)",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "a machine out of ports is reported as a conflict over a port nobody named"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "VTR_ASSERT(s.payload.owner == nullptr); });",
+  "to": "(void)s; });",
+  "test": "iocp_port_test",
+  "filter": "iocp: a port destroyed before a socket with an operation panics; it waits for none",
+  "preset": "windows-clang",
+  "why": "a port destroyed before its socket waits for good"
+ },
+ {
+  "file": "hal/windows/iocp/tests/fixtures.hpp",
+  "from": "    listener.close();\n    throw;",
+  "to": "    (void)listener;\n    throw;",
+  "test": "iocp_port_test",
+  "filter": "iocp: the tests' pair of streams ends with the connection's failure, not in a wait",
+  "preset": "windows-clang",
+  "why": "the accept beside a failed connection waits for good, and so does the port's destructor"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "      s->payload.owner = nullptr;\n      s = std::exchange(s->payload.op_next",
+  "to": "      s = std::exchange(s->payload.op_next",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: an owner destroyed with an accept in flight ends it, and the port goes",
+  "preset": "windows-clang",
+  "why": "a server destroyed in the right order panics"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "    return std::unexpected(from_win32(static_cast<std::uint32_t>(::WSAGetLastError())));\n  auto& native = start_native(p, s);\n  native.accepted = {};",
+  "to": "    return std::unexpected(io::error::closed);\n  auto& native = start_native(p, s);\n  native.accepted = {};",
+  "test": "iocp_limits_test",
+  "filter": "iocp: an accept without a free descriptor ends with no_descriptors, and the listener goes on",
+  "preset": "windows-clang",
+  "why": "a server short of descriptors takes its listener for closed and stops"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (any_port && code == WSAEADDRINUSE) //",
+  "to": "  if (any_port) //",
+  "test": "iocp_limits_test",
+  "filter": "iocp: listening on and binding to an address not ours throws address_unavailable",
+  "preset": "windows-clang",
+  "why": "a wrong address is reported as a machine without a free port"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  info.destination = destination_of<E>(message.header);",
+  "to": "  info.destination = name_of<E>(s.payload.owner->socket(), &::getsockname).address();",
+  "test": "iocp_limits_test",
+  "filter": "iocp: a multicast datagram arrives with the group as its destination",
+  "preset": "windows-clang",
+  "why": "the destination is the socket's own address, so nobody can tell multicast from unicast"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "    ok = set_option(socket, IPPROTO_IP, IP_MULTICAST_TTL, DWORD{o.multicast_ttl});",
+  "to": "    ok = set_option(socket, IPPROTO_IP, IP_TTL, DWORD{o.multicast_ttl});",
+  "test": "iocp_limits_test",
+  "filter": "iocp: the multicast options reach the socket, and only the receiver's loop counts",
+  "preset": "windows-clang",
+  "why": "the multicast TTL lands on unicast datagrams, and multicast keeps Windows' own"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "DWORD{o.multicast_loop});",
+  "to": "DWORD{o.multicast_loop || true});",
+  "test": "iocp_limits_test",
+  "filter": "iocp: the multicast options reach the socket, and only the receiver's loop counts",
+  "preset": "windows-clang",
+  "why": "a socket that asked not to hear its own machine hears it"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (ok && !o.multicast_interface.is_any())",
+  "to": "  if (ok && !o.multicast_interface.is_any() && false)",
+  "test": "iocp_limits_test",
+  "filter": "iocp: the multicast options reach the socket, and only the receiver's loop counts",
+  "preset": "windows-clang",
+  "why": "multicast leaves by the interface that Windows prefers, not the one asked for"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "std::min(table.r[i].size, most - size);",
+  "to": "std::min(table.r[i].size, most);",
+  "test": "iocp_limits_test",
+  "filter": "iocp: a gather over 1 GiB goes in parts, and the stream's end follows the last",
+  "preset": "windows-clang",
+  "why": "the limit holds for each range and not for their sum, which may pass 32 bits"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "                     all && params.option == io::write_option::flush_and_shutdown_write);",
+  "to": "                     (all || true) && params.option == io::write_option::flush_and_shutdown_write);",
+  "test": "iocp_limits_test",
+  "filter": "iocp: a gather over 1 GiB goes in parts, and the stream's end follows the last",
+  "preset": "windows-clang",
+  "why": "the stream is shut after the first part, so the rest is lost"
  }
 ]
