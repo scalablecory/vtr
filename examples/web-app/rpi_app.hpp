@@ -9,6 +9,8 @@
 // allocator's counters (Extra) and the 30 s counter dump (report.hpp's every(), which the
 // twin runs too).
 //
+// The environment and build_stack are mirrored in hyperv_app.hpp: change both.
+//
 // `Host` is the DWC2 host driver over the board's registers (the image) or over the
 // register model (the twin). Under VTR_WEB_APP_TEST_SERVICES the app also serves TCP
 // discard, chargen and /stats (the test image; the twin is built that way).
