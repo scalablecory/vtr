@@ -6,7 +6,7 @@
 - Governs: `cmake/toolchains/windows-x86_64.cmake`, `cmake/toolchains/catch_on_stack.cpp`,
   `cmake/vtr.cmake`, `cmake/registry.json`, `CMakeLists.txt`, `tools/testing/`,
   `tools/tidy_profiles.py`, `hal/windows/allocators-windows/`, `hal/windows/iocp/`,
-  `hal/windows/ioring/`, `hal/windows/log-windows/`, `hal/windows/random-windows/`,
+  `hal/windows/ioring/`, `hal/windows/iphelper/`, `hal/windows/log-windows/`, `hal/windows/random-windows/`,
   `hal/windows/rio/`,
   `libraries/core/core/`, `libraries/core/coro/`, `libraries/core/buffer/`,
   `libraries/core/time/`

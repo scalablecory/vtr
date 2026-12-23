@@ -378,7 +378,12 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         ("successful collector reaps and reports packet cap and kernel drops", 1 != 0;
         2026-12-23 about 03:28, 1-minute load average 12.6 just after). It passed alone three
         times and in the next full run. `plan/tools.md` has the item for its cause.
-  - [ ] Name servers, interface addresses and their changes, from Windows.
+  - [x] Name servers, interface addresses and their changes, from Windows:
+        `hal/windows/iphelper`. `iphelper_test`, 2026-12-23.
+    - [ ] A real change has not been seen by the watch: the tests alter no setting of the
+          owner's PC. They check the calls Windows makes when a watch starts.
+    - [ ] A change of the name servers alone is not reported. The Linux host reads its own
+          once, at start.
   - [ ] The composition over `iocp`, on the hosts' shared set class (12i's A1).
   - [ ] The same over `rio`, chosen at build time, with numbers for both. Claude's
         reading (the proposal's): IOCP the default and Registered I/O a build choice.

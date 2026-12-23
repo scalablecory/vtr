@@ -37,7 +37,7 @@
     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64"],
-    "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "coro", "core", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring",
+    "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "coro", "core", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring", "iphelper",
                 "json", "log", "log-windows", "mdns", "ntp", "pools", "qpack", "quic", "random", "random-windows", "rio", "stability", "sync", "telemetry", "time", "timebase", "tls", "tls-stream",
                 "uri", "web", "web-json", "wide"]
   },
