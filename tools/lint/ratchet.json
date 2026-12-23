@@ -1324,7 +1324,7 @@
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp": ["parameter `b` of `firmware::firmware`", "parameter `c` of `firmware::firmware`"],
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/host.hpp": ["local `e` in `second`", "parameter `m` of `host_mode`", "parameter `o` of `host_link::second`", "parameter `r` of `host_link::second`", "parameter `s` of `to_scaled_unsigned`", "parameter `s` of `to_scaled`", "parameter `y` of `to_frac64`"],
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/measurement.hpp": ["local `r` in `end_second`", "local `s` in `end_second`", "parameter `c` of `measurement::measurement`", "parameter `w` of `measurement::edge`"],
-  "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/rp2350_board.hpp": ["member `t` of `rp2350_board::timer_delay`", "parameter `b` of `byte_ring::get`", "parameter `b` of `byte_ring::put`", "parameter `c` of `rp2350_board::rp2350_board`", "parameter `f` of `rp2350_board::host_frame`", "parameter `s` of `rp2350_board::host_text`", "parameter `t` of `rp2350_board::tdc_interrupt`", "parameter `w` of `window_queue::push`"],
+  "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/rp2350_board.hpp": ["member `t` of `rp2350_board::timer_delay`", "parameter `c` of `rp2350_board::rp2350_board`", "parameter `f` of `rp2350_board::host_frame`", "parameter `s` of `rp2350_board::host_text`", "parameter `t` of `rp2350_board::tdc_interrupt`", "parameter `w` of `window_queue::push`"],
   "platforms/rp2350-gpsdo-hat/tests/twin.hpp": ["local `r` in `step`", "member `b` of `rig`"],
   "platforms/rp2350-gpsdo-hat/tests/twin_test.cpp": ["local `p` in `TEST_CASE(\"twin: from power-on the composition warms, acquires and locks within the theory\")`", "local `r` in `TEST_CASE(\"twin: a two-hour GNSS outage drifts within the filter's 3 sigma and recovers\")`", "local `r` in `TEST_CASE(\"twin: from power-on the composition warms, acquires and locks within the theory\")`"],
   "platforms/rpi-3b/sim_sd.cpp": ["member `w` of `twin`"],
@@ -1358,8 +1358,7 @@
   "libraries/storage/exfat/include/vtr/exfat/check.hpp": ["out `top` of `checker::scan`"],
   "libraries/storage/fat/include/vtr/fat/check.hpp": ["out `top` of `checker::scan`"],
   "libraries/storage/fat/include/vtr/fat/name.hpp": ["out `lossy` of `basis_name`"],
-  "libraries/storage/sd/include/vtr/sd/testing/sim_card.hpp": ["out `crc` of `sim_card::read_block`", "out `crc` of `sim_card::write_block`"],
-  "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/rp2350_board.hpp": ["out `b` of `byte_ring::get`"]
+  "libraries/storage/sd/include/vtr/sd/testing/sim_card.hpp": ["out `crc` of `sim_card::read_block`", "out `crc` of `sim_card::write_block`"]
  },
  "heavy-include": {
   "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp": ["include <memory>"],
