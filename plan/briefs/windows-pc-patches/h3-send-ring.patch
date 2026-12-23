@@ -1,21 +1,21 @@
 diff --git a/libraries/net/quic/CHANGELOG.md b/libraries/net/quic/CHANGELOG.md
-index 1d3c1aae9..037fee749 100644
+index 3feb46371..94548d6d5 100644
 --- a/libraries/net/quic/CHANGELOG.md
 +++ b/libraries/net/quic/CHANGELOG.md
-@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
- 
- ## Unreleased
- 
+@@ -19,6 +19,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
+   `endpoint_stats::retired` and `closed_replies`. Found by h3spec, whose failing
+   handshakes held every slot of `quic_hq` for three PTOs each. The closing states moved to
+   `src/closing.cpp`. New hazard: **Slots of closed connections**.
 +- `config::send_rings`: a pool of larger send rings, lent to the streams that their own holds
 +  back and given back when they end. Without one nothing is lent.
  - The stream and CRYPTO rings are copied in at most two pieces, not byte by byte.
  - `tls_server_session<P, Signer>` runs over `P` itself when it is
    `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
 diff --git a/libraries/net/quic/README.md b/libraries/net/quic/README.md
-index efd201933..790f0a89d 100644
+index b4d5e513c..13648314d 100644
 --- a/libraries/net/quic/README.md
 +++ b/libraries/net/quic/README.md
-@@ -113,6 +113,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
+@@ -115,6 +115,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
  - `max_pending_retires` (16) of the peer's connection IDs retired and not yet
    acknowledged (RFC 9000 5.1.2 asks for twice `active_connection_id_limit`); a peer
    that makes us retire more is CONNECTION_ID_LIMIT_ERROR, a lost retirement never is.
@@ -25,17 +25,27 @@ index efd201933..790f0a89d 100644
  - When every sent-packet record of a space is live, new data waits as for the congestion
    window; a PTO probe then evicts the oldest record, whose frames are sent again.
  - The TLS flight of each level must fit `CryptoBuffer` (a certificate chain at the
-@@ -149,7 +152,7 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
+@@ -157,12 +160,12 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
  - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
    packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
    9002's arithmetic (`quic_recovery_test`).
--- `quic_connection_test` (34 cases): handshakes, transfers, twelve lossy and corrupting
-+- `quic_connection_test` (39 cases): handshakes, transfers, lent send rings, twelve lossy and corrupting
-   link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
-   the test link's `link_config::valid`.
-   `quic_misbehaviour_test` (38): each nameable peer misbehaviour closes with RFC 9000's
+-- `quic_connection_test` (35 cases): handshakes, transfers, twelve lossy and corrupting
+-  link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
+-  the test link's `link_config::valid`.
+-  `quic_misbehaviour_test` (39): each nameable peer misbehaviour closes with RFC 9000's
+-  error, and resource exhaustion leaves the connection working. `quic_endpoint_test`
+-  (16): routing, slots, stateless reset, Retry tokens, records of closed connections.
++- `quic_connection_test` (40 cases): handshakes, transfers, lent send rings, twelve lossy
++  and corrupting link seeds, flow control, key updates, migration, Retry, Version
++  Negotiation, closing; the test link's `link_config::valid`. `quic_misbehaviour_test`
++  (39): each nameable peer misbehaviour closes with RFC 9000's error, and resource
++  exhaustion leaves the connection working. `quic_endpoint_test` (16): routing, slots,
++  stateless reset, Retry tokens, records of closed connections.
+ - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
+   and interop with aioquic in both directions (`quic_interop`); h3spec's QUIC group
+   (`quic_h3spec`, decision 0220); the QUIC interop runner's cases against quic-go and
 diff --git a/libraries/net/quic/include/vtr/quic/connection.hpp b/libraries/net/quic/include/vtr/quic/connection.hpp
-index 3ac5d5e9c..5c3fb177a 100644
+index 59b696f3f..6d31a5d63 100644
 --- a/libraries/net/quic/include/vtr/quic/connection.hpp
 +++ b/libraries/net/quic/include/vtr/quic/connection.hpp
 @@ -23,8 +23,10 @@
@@ -49,7 +59,7 @@ index 3ac5d5e9c..5c3fb177a 100644
  #include <vtr/quic/frame.hpp>
  #include <vtr/quic/packet.hpp>
  #include <vtr/quic/protection.hpp>
-@@ -82,6 +84,12 @@ struct config {
+@@ -85,6 +87,12 @@ struct config {
    // AEAD limits (RFC 9001 6.6); 0 uses the suite's. Lower values are for tests.
    std::uint64_t confidentiality_limit = 0;
    std::uint64_t integrity_limit = 0;
@@ -62,7 +72,7 @@ index 3ac5d5e9c..5c3fb177a 100644
  };
  
  struct stats {
-@@ -181,6 +189,8 @@ struct send_buffer {
+@@ -184,6 +192,8 @@ struct send_buffer {
    void on_lost(std::uint64_t lo, std::uint64_t hi) noexcept;
    void copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept;
    [[nodiscard]] bool has_lost() const noexcept { return !lost.empty(); }
@@ -71,7 +81,7 @@ index 3ac5d5e9c..5c3fb177a 100644
    void reset(std::byte* m, std::uint32_t c) noexcept {
      *this = send_buffer{};
      mem = m;
-@@ -255,6 +265,18 @@ struct stream_slot {
+@@ -258,6 +268,18 @@ struct stream_slot {
    bool ev_opened = false, ev_readable = false, ev_writable = false, ev_reset = false,
         ev_stop = false;
    bool was_blocked = false; // a write found no room or credit: report writable later
@@ -147,7 +157,7 @@ index 6a94433a2..e53f78ce2 100644
                               std::size_t& len, bool& resend) const noexcept {
    if (max == 0)
 diff --git a/libraries/net/quic/src/connection.cpp b/libraries/net/quic/src/connection.cpp
-index af61a9564..dba83dfa8 100644
+index 1fcd5f1b2..6e557d839 100644
 --- a/libraries/net/quic/src/connection.cpp
 +++ b/libraries/net/quic/src/connection.cpp
 @@ -27,14 +27,8 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
@@ -167,7 +177,7 @@ index af61a9564..dba83dfa8 100644
  }
  
  void connection::reset() noexcept {
-@@ -1113,16 +1107,10 @@ detail::stream_slot* connection::new_slot(stream_id id) noexcept {
+@@ -1135,16 +1129,10 @@ detail::stream_slot* connection::new_slot(stream_id id) noexcept {
    for (auto& s : mem_.streams) {
      if (s.used)
        continue;
@@ -186,7 +196,7 @@ index af61a9564..dba83dfa8 100644
      return &s;
    }
    return nullptr;
-@@ -1400,6 +1388,8 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
+@@ -1422,6 +1410,8 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
      return std::unexpected(stream_error::reset);
    if (s->fin)
      return std::unexpected(stream_error::finished);
@@ -195,7 +205,7 @@ index af61a9564..dba83dfa8 100644
    const std::size_t n = s->tx.write(data);
    if (n < data.size())
      s->was_blocked = true;
-@@ -1510,6 +1500,7 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
+@@ -1532,6 +1522,7 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
        max_streams_bidi_pending_ = true;
      }
    }
@@ -204,25 +214,47 @@ index af61a9564..dba83dfa8 100644
  }
  
 diff --git a/libraries/net/quic/tests/README.md b/libraries/net/quic/tests/README.md
-index 0930908f9..f5927a4e3 100644
+index 44f066e9b..a62af727a 100644
 --- a/libraries/net/quic/tests/README.md
 +++ b/libraries/net/quic/tests/README.md
-@@ -19,9 +19,11 @@ transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arith
+@@ -19,20 +19,22 @@ transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arith
  
  ## quic_connection_test
  
--33 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
-+39 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
+-35 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
++40 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
  byte for byte, and a server opens A.2's packet and hands the exact ClientHello to TLS;
 -handshakes; 100 KB transfers each way; the write options; twelve fixed seeds of a link
+-with 10% loss, 5% duplication, 20% reordering and 3% corruption, and one with 30% loss;
+-small flow-control windows; stream limits; RESET_STREAM and STOP_SENDING; key updates by
+-either side and by interval; migration; idle timeout; closing; stateless reset; Version
+-Negotiation (and one not echoing our IDs); Retry (and one whose SCID is our DCID); the 3x
+-amplification limit; three cipher suites; STREAMS_BLOCKED once per limit; the idle
+-timeout's three-PTO floor; the server's padding of ack-eliciting Initials; the
+-confidentiality limit forcing key updates; failed path validation on either side
+-(RFC 9000 9.3.2), a server with disable_active_migration, NAT rebinding against
+-intentional migration (9.5); a lost RETIRE_CONNECTION_ID; a long outage detected as
+-persistent congestion; a server resending its lost flight when a client Initial repeats
+-the ClientHello, at most three times (RFC 9002 6.2.3).
 +handshakes; 100 KB transfers each way; a long stream's larger send ring, lent when its own
 +holds it back, given back at its end and at a reset, over six lossy seeds, and with a pool
-+that has none; the write options; twelve fixed seeds of a link
- with 10% loss, 5% duplication, 20% reordering and 3% corruption, and one with 30% loss;
- small flow-control windows; stream limits; RESET_STREAM and STOP_SENDING; key updates by
- either side and by interval; migration; idle timeout; closing; stateless reset; Version
++that has none; the write options; twelve fixed seeds of a link with 10% loss, 5%
++duplication, 20% reordering and 3% corruption, and one with 30% loss; small flow-control
++windows; stream limits; RESET_STREAM and STOP_SENDING; key updates by either side and by
++interval; migration; idle timeout; closing; stateless reset; Version Negotiation (and one
++not echoing our IDs); Retry (and one whose SCID is our DCID); the 3x amplification limit;
++three cipher suites; STREAMS_BLOCKED once per limit; the idle timeout's three-PTO floor;
++the server's padding of ack-eliciting Initials; the confidentiality limit forcing key
++updates; failed path validation on either side (RFC 9000 9.3.2), a server with
++disable_active_migration, NAT rebinding against intentional migration (9.5); a lost
++RETIRE_CONNECTION_ID; a long outage detected as persistent congestion; a server resending
++its lost flight when a client Initial repeats the ClientHello, at most three times (RFC
++9002 6.2.3).
+ 
+ The harness fails a run that floods (256 datagrams from one side at one instant) or
+ stops virtual time, so a send loop is a failed check, not a hang.
 diff --git a/libraries/net/quic/tests/connection_test.cpp b/libraries/net/quic/tests/connection_test.cpp
-index 2bc97ce3e..442eef2b8 100644
+index e8d66a018..47536cafb 100644
 --- a/libraries/net/quic/tests/connection_test.cpp
 +++ b/libraries/net/quic/tests/connection_test.cpp
 @@ -4,6 +4,7 @@
@@ -368,7 +400,7 @@ index 2bc97ce3e..442eef2b8 100644
    harness h;
    REQUIRE(h.handshake());
 diff --git a/libraries/net/quic/tests/mutations.json b/libraries/net/quic/tests/mutations.json
-index 10b5275a3..2286f486b 100644
+index afbf6678e..8cf0e917a 100644
 --- a/libraries/net/quic/tests/mutations.json
 +++ b/libraries/net/quic/tests/mutations.json
 @@ -1,4 +1,52 @@
@@ -425,77 +457,67 @@ index 10b5275a3..2286f486b 100644
    "file": "libraries/net/quic/src/buffers.cpp",
    "from": "  std::copy_n(from.data() + first, from.size() - first, mem);",
 diff --git a/platforms/web-host/README.md b/platforms/web-host/README.md
-index 9e78162b3..30509c6a2 100644
+index 596616c83..712b8cd87 100644
 --- a/platforms/web-host/README.md
 +++ b/platforms/web-host/README.md
-@@ -309,19 +309,20 @@ TCP server and QUIC's TLS sessions then run over `tls_quic_provider`
- `web::h3` the TCP server keeps `tls_provider`. Its `.connections` slots (`h3_storage`
- each, `h3_service::slot_bytes`) are one block taken from the request arenas' memory while
- it serves: a refused block leaves HTTP/3 unserved and unannounced and counts
--`slot_refusals`. Its datagrams come from a `paged_buffer_pool` of its own (listed for
--`/metrics` as `h3 datagrams`), its responses from the host's response pool, a dry one
--answered 503 at once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`,
--`announced_handler`, through `http::fielded_handler`'s `always_fields`): TCP at the HTTPS
--port announces `h3=":PORT"; ma=86400`, the plain port every TLS alternative
--(`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing. A
--host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain port
--alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
--client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
--its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
--environment, Linux's binds an io_uring socket (`--https-port`) and prints
--`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
--port cannot be bound.
-+`slot_refusals`. An answer longer than its stream's 8 KiB send ring goes on in one of 32
-+KiB (`h3_send_ring`) from a pool that holds none until then. Its datagrams come from a
-+`paged_buffer_pool` of its own (listed for `/metrics` as `h3 datagrams`), its responses
-+from the host's response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108
-+item 17; `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s
-+`always_fields`): TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port
-+every TLS alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`),
-+HTTP/3 itself nothing. A host with `web::h2` and no `web::h3` announces
-+`h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`, `serve_announcing_h2`); one
-+with neither announces nothing, so a client is never sent to a version it does not serve.
-+Each host specializes `h3_side_of` in its `host_h3.hpp`: the simulated host's binds the
-+stack's UDP and seeds from the environment, Linux's binds an io_uring socket
-+(`--https-port`) and prints `serving on h3://...`, UEFI's is a static over the image's
-+entropy that panics when the port cannot be bound.
+@@ -311,19 +311,21 @@ each, `h3_service::slot_bytes`, which counts `h3_closed_per_connection` records
+ connections per slot: a closing connection's slot then serves a new client while its
+ record answers the old one) are one block taken from the request arenas' memory while it
+ serves (the Linux host's `--h3-connections N` replaces the count): a refused block leaves
+-HTTP/3 unserved and unannounced and counts `slot_refusals`. Its datagrams come from a
+-`paged_buffer_pool` of its own (listed for `/metrics` as `h3 datagrams`), its responses
+-from the host's response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108
+-item 17; `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s
+-`always_fields`): TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port
+-every TLS alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`),
+-HTTP/3 itself nothing. A host with `web::h2` and no `web::h3` announces
+-`h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`, `serve_announcing_h2`); one
+-with neither announces nothing, so a client is never sent to a version it does not serve.
+-Each host specializes `h3_side_of` in its `host_h3.hpp`: the simulated host's binds the
+-stack's UDP and seeds from the environment, Linux's binds an io_uring socket
+-(`--https-port`) and prints `serving on h3://...`, UEFI's is a static over the image's
+-entropy that panics when the port cannot be bound.
++HTTP/3 unserved and unannounced and counts `slot_refusals`. An answer longer than its
++stream's 8 KiB send ring goes on in one of 32 KiB (`h3_send_ring`) from a pool that holds
++none until then. Its datagrams come from a `paged_buffer_pool` of its own (listed for
++`/metrics` as `h3 datagrams`), its responses from the host's response pool, a dry one
++answered 503 at once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`,
++`announced_handler`, through `http::fielded_handler`'s `always_fields`): TCP at the HTTPS
++port announces `h3=":PORT"; ma=86400`, the plain port every TLS alternative
++(`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing. A
++host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain port
++alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
++client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
++its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
++environment, Linux's binds an io_uring socket (`--https-port`) and prints
++`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
++port cannot be bound.
  
  ### The event log
  
 diff --git a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
-index e1cf68ebf..302660112 100644
+index 0408ec1de..7cf7460e3 100644
 --- a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
 +++ b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
-@@ -6,17 +6,17 @@
- // announces HTTP/3 by Alt-Svc on TCP (<vtr/web_host/alt_svc.hpp>). Included by
- // <vtr/web/h3.hpp> only: an application without web::h3 links no QUIC, QPACK or HTTP/3.
- //
--// Memory: the endpoint's connection slots (h3_slot: a QUIC connection, its stream and
--// crypto buffers, and its TLS session; `web::h3::connections` of them) are one block from
--// the heap of the arena memory serve is given, taken when serve starts and given back when
--// it returns (refused: nothing is served over HTTP/3, counted in slot_refusals). Each
--// connection's HTTP/3 state, request records and arenas come from that memory too, the
--// datagrams from the host's datagram pool, the responses' buffers from its response pool
--// (http3::server, "Memory"). A dry pool or heap is answered at once (decision 0124): a
--// refused connection state closes it, a refused request is a 503. A free slot is what
--// admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused).
--// A dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
+@@ -12,11 +12,12 @@
+ // serve is given, taken when serve starts and given back when it returns (refused: nothing is
+ // served over HTTP/3, counted in slot_refusals). Each connection's HTTP/3 state, request records
+ // and arenas come from that memory too, the datagrams from the host's datagram pool, the responses'
+-// buffers from its response pool (http3::server, "Memory"). A dry pool or heap is answered at once
+-// (decision 0124): a refused connection state closes it, a refused request is a 503. A free slot is
+-// what admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused). A
+-// dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
 -// (`no_datagram_buffer`).
-+// Memory: the endpoint's connection slots (h3_slot: a QUIC connection, its stream and crypto
-+// buffers, and its TLS session; `web::h3::connections` of them) are one block from the heap of the
-+// arena memory serve is given, taken when serve starts and given back when it returns (refused:
-+// nothing is served over HTTP/3, counted in slot_refusals). Each connection's HTTP/3 state, request
-+// records and arenas come from that memory too, the datagrams from the host's datagram pool, the
-+// responses' buffers from its response pool (http3::server, "Memory"). A long answer's send ring
-+// comes from a pool of h3_send_ring buffers, which holds nothing until one is that long. A dry pool
-+// or heap is answered at once (decision 0124): a refused connection state closes it, a refused
-+// request is a 503. A free slot is what admits a QUIC connection; the endpoint refuses one past
-+// them (endpoint_stats::refused). A dry datagram pool drops the datagram (quic::driver's reserve
-+// buffer) and counts it (`no_datagram_buffer`).
++// buffers from its response pool (http3::server, "Memory"). A long answer's send ring comes from a
++// pool of h3_send_ring buffers, which holds nothing until one is that long. A dry pool or heap is
++// answered at once (decision 0124): a refused connection state closes it, a refused request is a
++// 503. A free slot is what admits a QUIC connection; the endpoint refuses one past them
++// (endpoint_stats::refused). A dry datagram pool drops the datagram (quic::driver's reserve buffer)
++// and counts it (`no_datagram_buffer`).
  #pragma once
  
  #include <array>
-@@ -64,6 +64,9 @@ inline constexpr std::uint64_t h3_unidirectional_streams = 4;
+@@ -64,6 +65,9 @@ inline constexpr std::uint64_t h3_unidirectional_streams = 4;
  // A QUIC connection's buffers: 16 streams (the peer's 8 + 4 and our 3), 8 KiB each way per
  // stream, 4 KiB of crypto data per level each way, 64 packets in flight.
  using h3_storage = quic::connection_storage<16, 8192, 4096, 64>;
@@ -505,22 +527,24 @@ index e1cf68ebf..302660112 100644
  // Over the HTTPS part's provider (tls_provider_for<true>): its tls::server type is this
  // session's, linked once (decision 0217).
  using h3_tls = quic::tls_server_session<tls_quic_provider, tls_signer>;
-@@ -83,8 +86,11 @@ template <io::datagram_socket Socket, io::timer_service Timers>
- class h3_service {
+@@ -90,10 +94,13 @@ class h3_service {
  public:
-   // The memory one connection slot holds while serve runs (the slot and the pointer to its
--  // connection the endpoint reads): what the boot report counts per connection.
-+  // connection the endpoint reads).
-   static constexpr std::size_t slot_bytes = sizeof(h3_slot) + sizeof(quic::connection*);
+   // The memory one connection slot holds while serve runs (the slot, the pointer to its
+   // connection the endpoint reads, and its share of the endpoint's records of closed
+-  // connections): what the boot report counts per connection.
++  // connections).
+   static constexpr std::size_t slot_bytes =
+       sizeof(h3_slot) + sizeof(quic::connection*) +
+       h3_closed_per_connection * sizeof(quic::closed_connection);
 +  // The most it can hold, a long answer on each of its request streams: what the boot report
 +  // counts per connection.
 +  static constexpr std::size_t slot_most = slot_bytes + h3_request_streams * h3_send_ring;
  
    // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
    // must outlive the service, as must the source behind `entropy` (the DRBG reseeds from it,
-@@ -197,10 +203,11 @@ public:
- private:
-   // The slots' block: the slots, then a pointer to each one's connection.
+@@ -213,10 +220,11 @@ private:
+   // The slots' block: the slots, then a pointer to each one's connection, then the records
+   // of closed connections (trivially destructible: nothing ends them).
    [[nodiscard]] std::size_t slots_bytes() const noexcept { return connections_ * slot_bytes; }
 -  quic::config quic_config() const noexcept {
 +  quic::config quic_config() noexcept {
@@ -531,7 +555,7 @@ index e1cf68ebf..302660112 100644
      return c;
    }
    // The endpoint's TLS factory: a fresh handshake in slot `index` for each connection.
-@@ -217,12 +224,13 @@ private:
+@@ -233,12 +241,13 @@ private:
    random::entropy_ref entropy_;
    std::array<std::byte, 32> static_key_{}; // QUIC's stateless reset and Retry token key
    unsigned connections_;

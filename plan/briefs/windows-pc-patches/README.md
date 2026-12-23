@@ -4,10 +4,11 @@ Changes that the Windows PC's work (phase 13g) needs in components it was asked 
 edit. They are the Linux lead's to apply, from the repository's root with
 `git apply plan/briefs/windows-pc-patches/NAME.patch`; delete each once it has landed.
 
-Apply them in this order. All eight applied so, one after the other, to the `windows`
-branch with `hyperv` merged (2026-12-23). Each applies alone too, but for the last, which
-needs `web-host-crypto.patch` and `quic-ring-copy.patch`, and for `upper-layers.patch`,
-whose `holds_in_child` with a time limit comes with the `windows` branch.
+Apply them in this order. The first eight applied so, one after the other, to the `hyperv`
+branch with main's QUIC and HTTP/3 suites merged (81054aa93, 2026-12-23). Each applies
+alone too, but for `h3-send-ring.patch`, which needs `web-host-crypto.patch` and
+`quic-ring-copy.patch`. `upper-layers.patch` and `web-no-traces.patch` need the `windows`
+branch: the first for `holds_in_child` with a time limit, the second for its test.
 
 - `web-includes.patch`: main's `web_version_refused_0` to `_2` fail on every preset since
   `hpack.hpp` includes `field-coding`, which `web`'s hand-written include list lacks. With
@@ -24,6 +25,10 @@ whose `holds_in_child` with a time limit comes with the `windows` branch.
 - `quic-ring-copy.patch`: QUIC's rings copied in at most two pieces, not byte by byte.
 - `h3-send-ring.patch`: HTTP/3's long answers three to four times as fast, in send rings lent
   for as long as they last.
+- `web-no-traces.patch`, added after those eight and independent of them: the error page
+  says "trace: none (not kept on this system)" on Windows, where it said "never thrown,
+  or its record overwritten". It needs the `windows` branch. No other system's page or
+  image changes. `windows_error_page_test` checks it.
 
 An "entry" is one of `windows_unported_tests` in `cmake/registry.json`, which goes in the
 same commit as the patch that makes it needless. With the first four applied, the tests
@@ -191,8 +196,13 @@ It passed: seven of QUIC's and HTTP/3's test programs and `hello_web_h3_twin` on
 six of these on linux-clang and four on `linux-asan`; `quic_interop` on linux-clang; lint and
 release of `quic`; and with all eight patches applied, `hello_web_qemu` on kvm-x86_64 and
 `ci.sh deps`. Its six mutation entries are killed. Not run: `quic`'s whole gate, the 32-bit
-presets, and fuzzing beyond the replay. **Asked of the Linux lead:** no test fails when `h3_service` leaves `send_rings` out;
-the pool is not among `/metrics`' pools; 32 KiB is a constant, and should be a field of
+presets, and fuzzing beyond the replay. The measurements above are from before main's
+records of closed connections, which `slot_bytes` counts too; with them merged, the tests
+on linux-gcc and linux-clang, the image, lint, release and `ci.sh deps` were run again and
+passed, `quic_interop` and `linux-asan` were not.
+
+**Asked of the Linux lead:** no test fails when `h3_service` leaves `send_rings` out; the
+pool is not among `/metrics`' pools; 32 KiB is a constant, and should be a field of
 `web::h3`, as INTENT.md wants limits set at run time. The receive ring, which limits
 uploads in the same way, stays 8 KiB: it is the client's credit, so it can grow only by
 raising MAX_STREAM_DATA with it.
