@@ -144,9 +144,9 @@ row over ticked items is marked here.
   - 2. The integer writer:
   - 3. The formatter for integers and strings, its decision record, and...
 - [12k](plan/phase-12k-review-speed-findings.md): 12 open, 15 open sub-items, 0 ticked (the first 3 of 12 below)
-  - 1. The missing measurements. (5 open sub-items)
-  - 2. AES-GCM on the CPU's instructions, several blocks at a time.
-  - 3. Memory functions in images.
+  - 1. The missing measurements (WR-T1). (5 open sub-items)
+  - 2. AES-GCM on the CPU's instructions, several blocks at a time (WR-S1).
+  - 3. Memory functions in images (WR-H16, WR-H4).
 - [13](plan/phase-13-precision-time.md): 8 open, 7 open sub-items, 20 ticked (the first 3 of 9 below)
   - (ticked) A full NTP client: (2 open sub-items)
   - The review of phase 13 (plan/reviews/2026-12-11-p13-time.md, 2026-12-11; 15...
