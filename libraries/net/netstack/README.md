@@ -382,10 +382,13 @@ between that delivery and the read's resumption go into the same read. Destroyin
 that already took data loses that data with its lease, as for any abandoned read.
 `write_gather(lease)` (`io::gather_write_stream`) copies a gather table's ranges into the
 send ring in order, as far as it has room. `write_owned(lease)` (`io::owned_write_stream`)
-keeps the lease in the connection and builds frames from it, retransmissions included,
-until the peer acknowledged it; at most eight leases or copied-write ranges are
-outstanding per connection (the writer waits beyond that), and closing or resetting the
-connection releases them. On the image this took chargen from 62-142 to 283-410 MB/s
+copies a lease of at most a segment into the send ring and drops it at once; a larger one
+it keeps in the connection and builds frames from, retransmissions included, until the
+peer acknowledged it. The write waits until `tcp::connection::owned_room` admits it: ring
+room for a copy, or for a lent lease what waits unsent is less than a segment (decision
+0117 amendment A1), so a reader that stops reading holds one unsent lease plus what its
+window took, and a stream of small flushes (an event stream's) holds none in flight.
+Closing or resetting the connection releases them. On the image this took chargen from 62-142 to 283-410 MB/s
 (2026-12-07, same machine). Write options (decision 0027): `flush` sends what Nagle's
 algorithm holds at once (`tcp::connection::push`); `flush_and_shutdown_write` queues the
 FIN before the data goes out, so a response and its FIN leave in one segment when the
@@ -596,14 +599,18 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_orphan_test` (`tests/netstack_orphan_test.cpp`, 2 cases): actual native
   application close reports late-data loss to its peer; shutdown_write retains reads.
   Existing ipv4_test.hpp provides accept/connect over the simulated Ethernet network.
-- `netstack_test` (64 cases): two or three simulated hosts on a shared segment (`simulation`'s
-  `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also
-  over loss, duplication, jitter and corruption; ARP, ICMP, hostile frames, slot
-  recycling. Local close/abort end pending empty reads and blocked writes while the
-  peer stays open; queued direct-read delivery survives cancellation and local detach.
-  A read woken by direct delivery also takes the ring's bytes, up to its lease's room.
-  Close markers are stored only in TCP reads and writes; UDP and other shared waiters
-  retain their original initialization.
+- `netstack_test` (68 cases): two or three simulated hosts on a shared segment
+  (`simulation`'s `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract
+  suites, also over loss, duplication, jitter and corruption (the abort cases on a clean
+  link only: a lost RST is not sent again); ARP, ICMP, hostile frames, slot recycling.
+  Owned writes (`tests/netstack_owned_test.cpp`): a stalled reader holds one unsent lease
+  beside what its window took, small writes none, a peer that stops acknowledging its
+  window's worth until retransmission gives up, and a download keeps its rate. Local
+  close/abort end pending empty reads and blocked writes while the peer stays open; queued
+  direct-read delivery survives cancellation and local detach. A read woken by direct
+  delivery also takes the ring's bytes, up to its lease's room. Close markers are stored
+  only in TCP reads and writes; UDP and other shared waiters retain their original
+  initialization.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMPv3 and its compatibility modes
   (`tests/netstack_igmp_test.cpp`), address defense, the tables' run and its limits (every

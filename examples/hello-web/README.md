@@ -390,7 +390,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   the machine, once, after a minute. Every case ends with a check that the guest broke
   none of the host's rules. x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
-  (`tests/events_linux_test.py`): the twin's 20 cases include the mDNS address lines
+  (`tests/events_linux_test.py`): the twin's 23 cases include the mDNS address lines
   (every address advertised named after a gain, a loss and a mixed change, four long IPv6
   ones among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
   address left), the application's fetcher type selected only when a route binds it; an
@@ -398,37 +398,39 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   streamed through the host's logged handler, its events in order and the request logged
   once when its stream ends, the live log (`/log`, with `web::live_log`) streaming each
   record in order as the console colours it, a stalled reader told `dropped N` while the
-  logger runs on, a gone client's slot freed, the fetcher's lookup and its resolver
-  following the lease's DNS server (given up, bound again), a TLS handshake and a refused
-  one in the log, the status line's kiss timed on a clock the test sets (kept while not
-  synchronized, then `status_kiss_shown` from its arrival), a console line's time as it
-  was when logged (the RTC's, marked, though NTP's came before the console printed it); on
-  Linux the realtime clock's Date on both schemes, and `/fetch` by name over IPv4 though
-  the name has an AAAA record. `hello_web_events_qemu` (`tests/events_qemu_test.py`), on
-  x86-64 and AArch64, runs the native image with DHCP-selected DNS and a real HTTP
-  upstream. It checks the copied upstream Date body, an awaited throw logged once as 500
-  followed by a successful fetch on the same connection and on a new connection, refusal
-  and resolver failure yielding 502 followed by recovery, `/ticks`, and repeated `/log`
-  connections closed by the client. The credentialed HTTPS listener serves too. Without
-  `web::ntp`, UEFI selects no clock and sends no Date header on either scheme; Linux uses
-  realtime. Outgoing HTTPS fetch remains covered by web and web-app only.
-  `hello_web_events6_linux`, the same program built with `HELLO_EVENTS_IPV6`
-  (`hello_web_events6`: it passes `web::ipv6` and takes `web::fetcher6`): the fetch asks
-  AAAA through resolv.conf's IPv6 server and connects over IPv6, and to the A record's
-  address when IPv6 refuses. `hello_web_events6_twin` (`sim/events6_twin_test.cpp`, 4
-  cases), that program on the simulated host: a name with an AAAA record alone fetched
-  over IPv6 from the SLAAC address, one with an A record alone over IPv4, with no DHCPv6
-  server the lease's DNS server at its mapped address, and on an IPv6-only segment the DNS
-  server DHCPv6 names. `hello_web_events_refused_0` to `_2`
-  (`tests/events_refused.cpp`, compile-only): `host_events` takes a sink with the
-  two-argument UTC setters or none, and refuses one whose `set_utc_offset` or
-  `set_approximate_utc_offset` takes the offset alone. `hello_web_fetcher6_refused_0` to
-  `_2` (`tests/fetcher6_refused.cpp`, compile-only): `web_host::fetcher_of_set` takes each
-  pairing the hosts accept, and refuses `web::fetcher6` without `web::ipv6` and
-  `web::fetcher` with it. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 2
-  cases), the program built with `HELLO_EVENTS_H2`: port 80 announces
-  `h2=":443"; ma=86400` by Alt-Svc, an error answer too, and the HTTPS port nothing
-  (decision 0108 item 17).
+  logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
+  stops acknowledging altogether (held until the 30 s write timeout) each while 300 other
+  requests and a pipelined pair are served with no 503, a gone client's slot freed, the
+  fetcher's lookup and its resolver following the lease's DNS server (given up, bound
+  again), a TLS handshake and a refused one in the log, the status line's kiss timed on a
+  clock the test sets (kept while not synchronized, then `status_kiss_shown` from its
+  arrival), a console line's time as it was when logged (the RTC's, marked, though NTP's
+  came before the console printed it); on Linux the realtime clock's Date on both schemes,
+  and `/fetch` by name over IPv4 though the name has an AAAA record.
+  `hello_web_events_qemu` (`tests/events_qemu_test.py`), on x86-64 and AArch64, runs the
+  native image with DHCP-selected DNS and a real HTTP upstream. It checks the copied
+  upstream Date body, an awaited throw logged once as 500 followed by a successful fetch
+  on the same connection and on a new connection, refusal and resolver failure yielding
+  502 followed by recovery, `/ticks`, and repeated `/log` connections closed by the
+  client. The credentialed HTTPS listener serves too. Without `web::ntp`, UEFI selects no
+  clock and sends no Date header on either scheme; Linux uses realtime. Outgoing HTTPS
+  fetch remains covered by web and web-app only. `hello_web_events6_linux`, the same
+  program built with `HELLO_EVENTS_IPV6` (`hello_web_events6`: it passes `web::ipv6` and
+  takes `web::fetcher6`): the fetch asks AAAA through resolv.conf's IPv6 server and
+  connects over IPv6, and to the A record's address when IPv6 refuses.
+  `hello_web_events6_twin` (`sim/events6_twin_test.cpp`, 4 cases), that program on the
+  simulated host: a name with an AAAA record alone fetched over IPv6 from the SLAAC
+  address, one with an A record alone over IPv4, with no DHCPv6 server the lease's DNS
+  server at its mapped address, and on an IPv6-only segment the DNS server DHCPv6 names.
+  `hello_web_events_refused_0` to `_2` (`tests/events_refused.cpp`, compile-only):
+  `host_events` takes a sink with the two-argument UTC setters or none, and refuses one
+  whose `set_utc_offset` or `set_approximate_utc_offset` takes the offset alone.
+  `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
+  `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
+  `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.
+  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 2 cases), the program built
+  with `HELLO_EVENTS_H2`: port 80 announces `h2=":443"; ma=86400` by Alt-Svc, an error
+  answer too, and the HTTPS port nothing (decision 0108 item 17).
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose

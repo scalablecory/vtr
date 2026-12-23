@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::owned_room`, `copies_owned` and `lend_room`, the admission for a
+  writer that holds a buffer per write (decision 0117 amendment A1): a write of at most a
+  segment is copied; a larger one is lent only when less than a segment of the newest
+  range waits unsent. `send_buffer::back_size` and `ring_capacity` serve them.
+
 - Fixed: orphaned connections report lost application data with a reset for pending
   in-order/out-of-order bytes and newly accepted payload after CLOSE. Ordinary
   shutdown_write remains a half-close; duplicate/out-of-window payload is not new loss.

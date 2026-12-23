@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `tcp_stream::write_owned` completed whenever a send range was free and kept the
+  lease until its ACK, so a reader that stopped reading let one writer hold eight
+  buffers, and an event stream's small flushes held a buffer each for a round trip (the
+  hello-web twin's response pool ran out within six log lines and the stream ended). A
+  lease of at most a segment is now copied into the send ring and dropped; a larger one
+  waits until less than a segment waits unsent (`tcp::connection::owned_room`, decision
+  0117 amendment A1). A download's rate is unchanged (`netstack_test`, 8 MiB in 153 ms
+  of virtual time either way).
+
 - Changed: a TCP read completed by direct delivery also takes the bytes that reached the
   receive ring before it resumed, up to its lease's room, instead of leaving them to
   another read and window update. The read's completion is 113 bytes smaller in

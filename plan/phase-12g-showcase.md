@@ -1475,15 +1475,35 @@ line), each part's absence still proven by a footprint gate.
         gets `dropped 16` while 20 lines are logged; a client that goes frees its slot.
         `hello_web_footprint_live_log` requires it in `hello_web`,
         `hello_minimal_footprint_no_ntp` forbids it.
-        - [ ] A reader stalled at the TCP level is not shown in the twin: its 8 fixed
-          response buffers run out first. Each flush's buffer stays held until the peer
-          acknowledges it, so a stream sending faster than the ACKs come back uses them
-          all. The stream's next write then fails (`response_stream::ensure_buffer`),
-          which ends the stream instead of making it wait, and pipelined requests on
-          other connections get 503 "no response buffer". Decision 0117 item 5 says a
-          stream holds "at most one response buffer"; that holds per send, not per
-          stream. The twin's stalled case therefore drives `log_stream` over a scripted
-          writer that stalls, not over TCP.
+        - [x] A reader stalled at the TCP level holds at most one response buffer
+          (decision 0117 amendment A1). The owned-write contract is now tcp's, for every
+          protocol on the native stack, not http's: `tcp::connection::owned_room` copies
+          an owned write of at most a segment into the send ring (its buffer back at once)
+          and lends a larger one only when less than a segment of the newest range waits
+          unsent, so a stream holds one unsent buffer plus what the peer's window has in
+          flight. No pool-buffer wait (0124): the write waits on the peer.
+          `hello_web_events_twin`: a `/log` reader that stops reading over HTTP, and one
+          over HTTPS (TLS copies records into the ring already), each while 300 requests
+          and a pipelined pair on another connection get no 503, then (HTTP) reading again
+          gets the `dropped` event; a client that stops acknowledging altogether keeps its
+          stream until the server's 30 s `write_timeout` (held 30 to 40 s), then 10 more
+          requests are served. `netstack_owned_test.cpp`: five 2 KiB writes and at most
+          two buffers held by a stalled reader (before: twelve and nine), small writes
+          none, a black-holed peer 6 buffers for 342 s until retransmission gives up, an 8
+          MiB download 153 ms virtual either way (wall median 16.5 ms before, 16.4 ms
+          after, 15 runs, load 0.96; measured before the copy path, which the download's
+          16 KiB writes do not take).
+          - [ ] Code size: `footprint.py diff --symbols --base 81054aa93 -p kvm-x86_64`:
+            `hello_web` +327 bytes, `hello_minimal` +267 (`connection::owned_room` +234,
+            `stack::write_now` +111, the write awaiters -61, `after_change` -17; in
+            `hello_web` also the KeyUpdate fix's tls +60). Every program with native TCP
+            pays it; `owned_room` out of line is the candidate to shrink.
+          - [ ] partial: a peer that stops acknowledging holds what its window took
+            (large lent writes; up to the 8 send ranges) until the http `write_timeout`
+            or, for a protocol without one, until retransmission gives up (342 s in
+            `netstack_owned_test`). The twin's response pool is a fixed 8 (a simulation);
+            the UEFI host's is a `paged_buffer_pool`, so there it costs pages, not
+            refusals. Not changed in this batch.
         - [ ] A streamed request is logged with the unspecified peer: the servers do not
           pass a streaming handler its peer.
           - [ ] Larger than a sweep fix: the streaming kind's `stream(head, body, out)` has

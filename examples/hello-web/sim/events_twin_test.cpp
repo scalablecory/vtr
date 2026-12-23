@@ -753,3 +753,145 @@ TEST_CASE("hello-web events twin: a live-log stream whose client goes frees its 
   // The stream's request is logged once it ends.
   CHECK_EQ(t.lines("I http :: GET /log HTTP/1.1 200 ").size(), 1u);
 }
+
+namespace {
+
+// How often `needle` occurs in `text`.
+std::size_t occurrences(const std::string& text, std::string_view needle) {
+  std::size_t n = 0;
+  for (auto at = text.find(needle); at != std::string::npos; at = text.find(needle, at + 1))
+    ++n;
+  return n;
+}
+
+// GET /a and GET /b pipelined on one connection from `client`, the answers read to the
+// server's close into `text`.
+task<void> pipelined(net::stack& client, buffer_pool& pool, std::string* text) {
+  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
+  auto s = co_await streams.connect({addr(2), 80}, {});
+  if (!s)
+    co_return;
+  constexpr std::string_view both =
+      "GET /a HTTP/1.1\r\nHost: vtr.local\r\n\r\n"
+      "GET /b HTTP/1.1\r\nHost: vtr.local\r\nConnection: close\r\n\r\n";
+  vtr::lease out = pool.try_acquire();
+  std::memcpy(out.append(static_cast<std::uint32_t>(both.size())).data(), both.data(), both.size());
+  if ((co_await io::write_all(*s, std::move(out), {}, io::write_option::flush)).status)
+    co_await read_all(*s, pool, text);
+}
+
+// /log over HTTPS from `client`, its own TLS state `tls_side`: the handshake and the
+// request, then nothing read until `stop` (the client's TCP window closes). `shaken` once
+// the request went.
+task<void> stalled_secure_log(net::stack& client, client_tls& tls_side, buffer_pool& pool,
+                              io::cancel_token stop, sync::event& done, bool* shaken) {
+  auto s = co_await hello_tls::connect_to(client, io::ipv4_endpoint{addr(2), 443});
+  if (s) {
+    client_tls::connection conn(tls_side.cfg, tls_side.storage);
+    tls::stream_state<client_tls::connection, net::tcp_stream> state(
+        conn, std::move(*s),
+        tls::stream_buffers{.in = tls_side.in, .out = tls_side.out, .plain = tls_side.plain});
+    if (co_await hello_tls::handshake(state)) {
+      io::legacy_stream<decltype(state.handle())> hs(state.handle());
+      *shaken =
+          (co_await hs.write(request_of(pool, "/log"), io::cancel_token{}, io::write_option::flush))
+              .status.has_value();
+      (void)co_await done.wait(stop);
+    }
+    state.close();
+    co_await state.quiesce();
+  }
+}
+
+// Requests "/a" `count` times from host 4, one connection each: how many were not 404s.
+unsigned refused_of(twin& site, unsigned count) {
+  unsigned refused = 0;
+  for (unsigned i = 0; i < count; ++i)
+    refused += site.request("/a").code != 404 ? 1u : 0u;
+  return refused;
+}
+
+} // namespace
+
+TEST_CASE("hello-web events twin: a live-log reader stalled at the TCP level holds one response "
+          "buffer, and other connections are served meanwhile") {
+  twin site;
+  std::optional<net::legacy::tcp_stream> log;
+  REQUIRE(site.sim.run(open_log(site.sim.hosts[3]->net, site.client_pool, &log), seconds(10)));
+  REQUIRE(log.has_value());
+  // The client does not read /log. Each request below logs a line the stream sends with a
+  // flush of its own: one response buffer each, ACKed later than the next comes. The
+  // client's window (8 KiB) and the server's send ring (8 KiB) fill after about 180 lines
+  // (about 90 bytes each); then the stream waits on the peer. A stream that kept each
+  // flush's buffer until its ACK took the twin's eight response buffers within a few
+  // requests, and its next write failed, ending it.
+  const time::instant start = site.sim.ex.now();
+  CHECK_EQ(refused_of(site, 300), 0u);
+  std::string text;
+  REQUIRE(site.sim.run(pipelined(site.sim.hosts[3]->net, site.client_pool, &text), seconds(10)));
+  CHECK_EQ(occurrences(text, "HTTP/1.1 404 "), 2u); // neither a 503 "no response buffer"
+  // Within the server's write_timeout, which ends a stream stalled that long: the client
+  // reads again, and the stream goes on past the lines its ring lost meanwhile.
+  REQUIRE(site.sim.ex.now() - start < seconds(20));
+  CHECK_EQ(site.env.live_log->streams(), 1u);
+  std::string seen;
+  bool found = false;
+  REQUIRE(site.sim.run(read_until(*log, site.client_pool, &seen, "event:dropped", &found),
+                       seconds(10)));
+  CHECK(found);
+  CHECK(site.env.live_log->dropped() > 0u);
+}
+
+TEST_CASE("hello-web events twin: a live-log client that stops acknowledging holds its stream "
+          "until the write timeout, and other connections are served meanwhile") {
+  twin site;
+  auto& gone = site.sim.add_host(5); // the client whose ACKs stop reaching the server
+  std::optional<net::legacy::tcp_stream> log;
+  REQUIRE(site.sim.run(open_log(gone.net, site.client_pool, &log), seconds(10)));
+  REQUIRE(log.has_value());
+  (void)site.sim.run_until([&] { return site.env.live_log->streams() == 1; }, seconds(1));
+  REQUIRE(site.env.live_log->streams() == 1u);
+  gone.port.set_egress_delay(seconds(86'400)); // a black hole: nothing it sends arrives
+  const time::instant start = site.sim.ex.now();
+  // Lines the stream sends and never sees acknowledged: copied into the send ring (each
+  // shorter than a segment), so no response buffer stays with them.
+  CHECK_EQ(refused_of(site, 300), 0u);
+  std::string text;
+  REQUIRE(site.sim.run(pipelined(site.sim.hosts[3]->net, site.client_pool, &text), seconds(10)));
+  CHECK_EQ(occurrences(text, "HTTP/1.1 404 "), 2u); // neither a 503 "no response buffer"
+  CHECK_EQ(site.env.live_log->streams(), 1u);
+  // The stream's write waits on the peer until the server's write_timeout (30 s) ends it;
+  // its connection's buffers go back with it, and the server goes on serving.
+  (void)site.sim.run_until([&] { return site.env.live_log->streams() == 0; }, seconds(120));
+  const time::duration held = site.sim.ex.now() - start;
+  CHECK_EQ(site.env.live_log->streams(), 0u);
+  CHECK(held >= seconds(30));
+  CHECK(held < seconds(40)); // the write timeout's, long before TCP's retransmissions give up
+  CHECK_EQ(refused_of(site, 10), 0u);
+  CHECK_EQ(site.env.server->response_refusals, 0u);
+}
+
+TEST_CASE("hello-web events twin: a live-log reader stalled at the TCP level over HTTPS holds "
+          "no more, and other connections are served meanwhile") {
+  twin site;
+  client_tls stalled_tls(site.sim.ex, authenticator{test_root()});
+  io::cancel_source stop;
+  sync::event done(site.sim.ex);
+  bool shaken = false;
+  site.sim.ex.spawn(stalled_secure_log(site.sim.hosts[3]->net, stalled_tls, site.client_pool,
+                                       stop.token(), done, &shaken));
+  (void)site.sim.run_until([&] { return site.env.live_log->streams() == 1; }, seconds(10));
+  REQUIRE(shaken);
+  REQUIRE(site.env.live_log->streams() == 1u);
+  const time::instant start = site.sim.ex.now();
+  CHECK_EQ(refused_of(site, 300), 0u);
+  CHECK_EQ(site.request_secure("/a").code, 404);
+  std::string text;
+  REQUIRE(site.sim.run(pipelined(site.sim.hosts[3]->net, site.client_pool, &text), seconds(10)));
+  CHECK_EQ(occurrences(text, "HTTP/1.1 404 "), 2u); // neither a 503 "no response buffer"
+  // Still stalled (within write_timeout), never having been ended for want of a buffer.
+  REQUIRE(site.sim.ex.now() - start < seconds(20));
+  CHECK_EQ(site.env.live_log->streams(), 1u);
+  stop.request_cancel();
+  (void)site.sim.run_until([&] { return site.env.live_log->streams() == 0; }, seconds(10));
+}

@@ -470,7 +470,8 @@ void stack::after_change(conn_slot& c) noexcept {
   if (c.writer) {
     if (connection.error() || !connection.can_write()) {
       wake(c.writer);
-    } else if (c.writer_owned ? connection.external_room() : connection.writable_bytes() > 0) {
+    } else if (c.writer_owned ? connection.owned_room(c.write_op->l_.size())
+                              : connection.writable_bytes() > 0) {
       auto* op = c.write_op;
       op->written_ = write_now(c, op->l_, op->owned_, op->opt_, op->gather_);
       op->done_ = true;
