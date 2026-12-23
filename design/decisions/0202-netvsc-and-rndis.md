@@ -4,7 +4,7 @@
   owner told to decide; "what is followed", below, says how)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `examples/web-app/`, `hal/hyperv/`
+- Governs: `examples/web-app/`, `hal/hyperv/`, `platforms/web-host/`
 
 ## Context
 

@@ -451,8 +451,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,
   `reports_for`, `reports_anything`, `dns_hook`.
 - `common/include/vtr/web_host/rtc_seed.hpp`: `rtc_seed`, `seed_clock`, `report_seed`,
-  `no_rtc_seed`: the NTP clock started at the host's RTC (the UEFI hosts', the twin's
-  configured one), giving its time until NTP's.
+  `always_rtc`, `no_rtc_seed`: the NTP clock started at the host's RTC (the UEFI hosts',
+  the twin's configured one), giving its time until NTP's.
 - `common/include/vtr/web_host/reported_resolver.hpp`: `reported_resolver`, `reported_t`,
   `reporter_t`, `unreported`.
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
@@ -533,7 +533,9 @@ an image on this host for a file that calls `run_services` itself.
   which ends the request and waits for a descriptor's close before rearming it), the
   signals, getrandom(2), the realtime clock,
   `/etc/resolv.conf`.
-- `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
+- `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on `route_nic`.
+- `uefi/include/vtr/web_host/route_nic.hpp`: `route_nic`, the NIC `run` serves on:
+  virtio-net (an image that finds its NIC at boot has its own file of this name).
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
   primary `option_part`.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
@@ -550,6 +552,9 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/uefi.hpp`: the NIC contract (`nic_wiring`, `started_nic`),
   the machine and `nic_machine`, `start`, the console's DHCP host, the run loop,
   `run_services` and its hooks, `listen_or_panic`, `print_ready`.
+- `uefi/include/vtr/web_host/machine.hpp`: `machine_clock` and `clock_of`, the clock the
+  machine runs on, `time_at_boot`, the RTC's, and `time_source`, its name in the event
+  log: the platform's (an image that finds them at boot has its own file of this name).
 - `uefi/include/vtr/web_host/virtio_nic.hpp`: `virtio_nic`.
 - `uefi/include/vtr/web_host/intel_nic.hpp`: `e1000e_nic`, `igb_nic` and their shared
   bring-up.
@@ -557,6 +562,23 @@ an image on this host for a file that calls `run_services` itself.
   parts, the hooks.
 - `uefi/src/virtio_nic.cpp`: virtio-net's bring-up (only the images on that NIC compile
   it).
+- `hyperv/include/vtr/web_host/hyperv_adapter.hpp`: `adapter`, NetVSC started, fed to a
+  stack and started again whenever the host ends it (the M1 application's Hyper-V image uses
+  this directory's headers too).
+- `hyperv/include/vtr/web_host/hyperv_boot.hpp`: `bring_up` (the bus, then the adapter),
+  `link_watch`, `keep_or_reset` (the adapter kept feeding the stack), and `reset_after` for
+  an image that cannot go on (decision 0207).
+- `hyperv/include/vtr/web_host/hyperv_pages.hpp`: `shared_pages`, the memory an image shares
+  with the host, and `vmbus_line`.
+- `hyperv/include/vtr/web_host/hyperv_time.hpp`: `read_time`, the host's time at boot, in
+  the RTC's place (decision 0209).
+- `hyperv/found/include/vtr/web_host/machine.hpp`, `route_nic.hpp`: in place of the UEFI
+  host's files of these names, for an image that finds out at boot whether it is on Hyper-V
+  (decision 0208): `hyperv_core`, `on_hyperv`, the clock chosen at boot, and `found_nic` as
+  the NIC of `run`.
+- `hyperv/found/include/vtr/web_host/found_nic.hpp`: `found_nic`, NetVSC or virtio-net, with
+  a run loop for each.
+- `hyperv/found/src/found.cpp`: the two choices, made at boot.
 - `sim/include/vtr/web/app.hpp`: the simulated host's `run`, `environment`, `bundle` and
   `part_context`.
 - `sim/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`,
@@ -587,9 +609,10 @@ the image's life.
 
 ## Known hazards
 
-- The UEFI host's NICs are virtio-net, the 82574L and the 82576; `web::run` builds on
-  virtio-net only (a route-table application cannot name an Intel NIC yet), and the GEM
-  kernel image is not on a host.
+- The UEFI host's NICs are virtio-net, the 82574L and the 82576, and on Hyper-V NetVSC;
+  `web::run` builds on virtio-net, or on `found_nic` in an image that finds its machine at
+  boot (a route-table application cannot name an Intel NIC yet), and the GEM kernel image is
+  not on a host.
 - The Linux host reads `/etc/resolv.conf` once at start; a change later is not seen.
 - The Linux host's mDNS socket shares port 5353 with avahi by `SO_REUSEADDR`: multicast
   reaches both sockets, a unicast datagram only one. The first probe asks for a unicast
@@ -677,6 +700,9 @@ the image's life.
   `run_serve_uefi` test `run_services`, its address and link hooks and the ready line a
   set reports itself, on virtio-net; `m1_uefi_e1000e` and `m1_uefi_igb` (`_shipped`)
   the same on each Intel NIC, link flap included.
+- The machine found at boot: `platforms/hyperv-x86_64`'s `hello_web_hyperv*_qemu` run
+  hello-web's UEFI tests with Hyper-V's parts and on plain KVM, `hello_web_twin_hyperv` its
+  twin over NetVSC; `hello_web_footprint_no_hyperv` forbids all of it in `hello_web`.
 - The NIC parameter's pay-for-use: `m1_footprint_uefi` forbids the Intel driver, and
   `m1_footprint_uefi_e1000e`, `_igb` (and their `_test`) forbid virtio-net and the other
   chip, and require the host's `uefi_host::` code.

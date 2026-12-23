@@ -49,6 +49,8 @@ takes about 11 ms.
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
 - `demo/hyperv_devices_demo.cpp`: the disks and the network adapter of a real Hyper-V
   host. No test runs it: QEMU has neither device.
+- `demo/hyperv_display_demo.cpp`: the firmware's framebuffer drawn on and read back beside
+  the VMBus (`hyperv_display_qemu`, and a real Hyper-V).
 - `demo/reset_demo.cpp`: `platform::reset()` (`reset_qemu`, `hyperv_reset_qemu`).
 - `demo/console_stall_demo.cpp`: a console that nobody reads (`console_stall_qemu`).
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).

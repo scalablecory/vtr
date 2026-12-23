@@ -14,8 +14,6 @@
 // (vtr/hyperv/storvsc.hpp's header comment).
 #pragma once
 
-#include "hyperv_net.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -24,10 +22,13 @@
 #include <span>
 #include <vtr/hyperv/storvsc.hpp>
 #include <vtr/sync/sync.hpp>
+#include <vtr/web_host/hyperv_adapter.hpp>
 
 namespace web_app::hyperv {
+// The adapter's owner and what every Hyper-V image does around it are the web host's.
+using namespace vtr::web_host::hyperv_guest;
 
-// `Memory` as in hyperv_net.hpp.
+// `Memory` as in <vtr/web_host/hyperv_adapter.hpp>.
 template <class Memory>
 class boot_disk {
 public:
