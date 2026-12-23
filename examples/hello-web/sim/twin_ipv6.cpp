@@ -340,17 +340,29 @@ TEST_CASE("hello-web IPv6 twin: mDNS answers vtr.local's AAAA with the SLAAC add
   // in serving.
   (void)t.sim.run_until([] { return false; }, seconds(3));
   CHECK(t.logged_lines("W mdns ").empty());
-  // Each round's cause just before its probing: the IPv4 address, then the SLAAC one with
-  // the link-local address that came at the same read (two long IPv6 addresses: counted, so
-  // that the line fits the console); then serving.
+  // Each round's cause just before its probing, as the whole set: the IPv4 address, then
+  // the SLAAC one with the link-local address that came at the same read, both named and
+  // marked (the SLAAC one first: the responder's order is the addresses' bytes); then
+  // serving.
+  char text[46];
+  const std::string slaac(text, io::format(t.slaac(), text));
+  const auto ll_lines = t.logged_lines("I net IPv6 address fe80:");
+  REQUIRE(!ll_lines.empty());
+  const std::string ll = ll_lines[0].substr(19);
   std::string seen;
   for (const std::string& line : t.logged_lines("I mdns "))
     seen += line + "\n";
-  CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (10.0.0.2 added)\n"
+  CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (1 of 1, added)\n"
                  "I mdns vtr.local probing\nI mdns vtr.local announcing\n"
-                 "I mdns vtr.local advertises 10.0.0.2 and 2 more (2 addresses added)\n"
-                 "I mdns vtr.local probing\nI mdns vtr.local announcing\n"
-                 "I mdns vtr.local serving\n");
+                 "I mdns vtr.local advertises 10.0.0.2 (1 of 3)\n"
+                 "I mdns vtr.local advertises " +
+                     slaac +
+                     " (2 of 3, added)\n"
+                     "I mdns vtr.local advertises " +
+                     ll +
+                     " (3 of 3, added)\n"
+                     "I mdns vtr.local probing\nI mdns vtr.local announcing\n"
+                     "I mdns vtr.local serving\n");
 }
 
 TEST_CASE("hello-web IPv6 twin: a SLAAC address that arrives after vtr.local is served is "
@@ -380,12 +392,17 @@ TEST_CASE("hello-web IPv6 twin: a SLAAC address that arrives after vtr.local is 
   for (std::size_t i = 0; i < aaaa.count; ++i)
     has_slaac |= aaaa.v6(i) == t.slaac();
   CHECK(has_slaac);
-  // The cause named in full, the set (it and the link-local address) counted to fit.
+  // The cause and the whole set (it and the link-local address), each named in full.
   char text[46];
   const std::string slaac(text, io::format(t.slaac(), text));
+  const auto ll_lines = t.logged_lines("I net IPv6 address fe80:");
+  REQUIRE(!ll_lines.empty());
+  const std::string ll = ll_lines[0].substr(19);
   const auto changes = t.logged_lines("I mdns vtr.local advertises ");
-  REQUIRE(!changes.empty());
-  CHECK_EQ(changes.back(), "I mdns vtr.local advertises 2 addresses (" + slaac + " added)");
+  REQUIRE(changes.size() >= 2u);
+  CHECK_EQ(changes[changes.size() - 2],
+           "I mdns vtr.local advertises " + slaac + " (1 of 2, added)");
+  CHECK_EQ(changes.back(), "I mdns vtr.local advertises " + ll + " (2 of 2)");
 }
 
 TEST_CASE("hello-web IPv6 twin: on an IPv6-only link mDNS answers AAAA and has no A record") {

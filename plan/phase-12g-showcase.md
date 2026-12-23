@@ -173,7 +173,9 @@ line), each part's absence still proven by a footprint gate.
         they do not fit, the change always shown. The twin's, twin_ipv6's and
         `hello_web_qemu`'s line checks, mdns6_test for the observer, and the next GIF
         retake (in a quiet window).
-        - Landed: the observer's `addresses_changed(change, hostname)` gets
+        - Landed (the one-line form below is superseded by the line-per-address form
+          of the last sub-item; the observer is unchanged): the observer's
+          `addresses_changed(change, hostname)` gets
           `mdns::address_change` (the set now, the addresses gained and lost; a new IPv4
           address is both), checked by mdns6_test "an observer is told the whole set of
           addresses after each change, with those gained and lost, before the state it
@@ -191,16 +193,29 @@ line), each part's absence still proven by a footprint gate.
         - [x] In the next event-log GIF retake (the lead's quiet window): retaken
           2026-12-16 at load 0.56, "vtr.local advertises 192.168.100.79 and 1 more
           (192.168.100.79 added)" on the display.
-        - [ ] The line does not give the whole set: "and N more" and "(2 addresses
-          added)" hide addresses (the owner wants the "total list of advertised
-          addresses", 2026-12-15, and wants this fixed, 2026-12-22, in
-          `plan/adhoc/anti-monkeys-paw.md`). The 100-column fit was an agent's
-          addition. After every change the log shows every address now advertised, in
-          full. In the way: a log record's text is 64 bytes (`log::text_capacity`), less
-          than two long IPv6 addresses. Claude's reading: one record per address, or
-          the set over several records, is a suggestion only. Tests that expect the
-          short forms: `events_twin_test.cpp`, `twin_test.cpp` and `twin_ipv6.cpp` in
-          `examples/hello-web/sim/`; the README of `platforms/web-host/`.
+        - [x] The log gives the whole set after every change (the owner wants the "total
+          list of advertised addresses", 2026-12-15, and wants the shortened forms "and N
+          more" and "(2 addresses added)" fixed, 2026-12-22, in
+          `plan/adhoc/anti-monkeys-paw.md`; the 100-column fit was an agent's addition).
+          Claude's reading: a line per address of the set, numbered "k of n", each gained
+          one marked "added", then a line per address lost, all at one level, e.g. "W mdns
+          vtr.local advertises 192.168.100.79 (1 of 2)", "W mdns vtr.local advertises
+          fd00::1 (2 of 2, added)", "W mdns vtr.local no longer advertises fd00::2";
+          "advertises no address" when none is left. Each address is a typed field of its
+          own record (log's ipv4 and ipv6 fields), so `log::text_capacity` cuts none
+          whatever the hostname, and every sink (the console, the display, `/log`, the
+          dashboard's feed) shows each line whole. The lines are one group: the new
+          `log::logger::room()` and `refuse(count)` log them whole or count them all as
+          drops, and with the hosts' one ring nothing comes between them.
+          `address_line.hpp` is deleted. Checked by hello_web_events_twin's six "mDNS
+          address lines" cases (four long IPv6 addresses each named once after a gain, a
+          loss and a mixed change; whole or not at all at the ring's edge; a 63-byte
+          hostname; no address left), log_test's and log_cores_test's group cases, the
+          twin's "mDNS logs every address it advertises", twin_ipv6's two mDNS cases, and
+          `hello_web_qemu`'s MDNS pattern and `address_sets` (each set numbered with no
+          line missing, the ULA marked added, the last set every address the image has).
+          hello_web: .text -2,560 B on kvm-x86_64, -2,048 B on qemu-aarch64; +0 on
+          hello_minimal and hello_web_events (no mDNS).
     - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2

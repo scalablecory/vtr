@@ -331,10 +331,12 @@ each DNS answer of the NTP service's and the fetcher's resolvers (`reported_reso
 `lease_resolver`), each TLS handshake and its failure, the NTP pool's sources added and
 replaced, each source's state change and kiss, each step and slew of the clock, each mDNS
 state change and before it the change of addresses that caused it, as every address the
-responder now advertises and what changed ("vtr.local advertises A, B (A added)", a
-warning for "(C lost)" and "advertises no address"; the responder's observer,
-`native_mdns.hpp`), fitted to the console with the change in full and the rest of the set
-as "and N more" (`address_line.hpp`), with `web::link_local` (UEFI and the twin) each
+responder now advertises, a line each, numbered, with those gained marked, then a line per
+address lost ("vtr.local advertises A (1 of 2)", "vtr.local advertises B (2 of 2,
+added)", "vtr.local no longer advertises C"; "advertises no address" when none is left;
+all at warning when one was lost; the responder's observer, `native_mdns.hpp`), each
+address a field of its own so none is cut, the lines logged whole or not at all
+(`log::logger::room`), with `web::link_local` (UEFI and the twin) each
 change of the link-local address ("link-local address A bound", "given up for a lease",
 "given up", and a warning for "lost to a conflict"), and on UEFI the lease and the
 carrier. The sinks: on Linux the console on stderr, coloured on a terminal unless
@@ -444,8 +446,6 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/status_line.hpp`: `format_status`, `ntp_sync`.
 - `common/include/vtr/web_host/request_line.hpp`: `fitted_text`, `escaped_columns` and the
   console's widths: a request line's method and path shortened to fit.
-- `common/include/vtr/web_host/address_line.hpp`: `address_line`, `fitted_addresses`,
-  `literal_columns`: the mDNS address line's set and change fitted to the console.
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,

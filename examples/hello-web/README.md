@@ -378,7 +378,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   while refused is bounded (no spin), and the host then holds the pages, arena runs and
   TCP slabs of a twin never refused.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
-  (`tests/events_linux_test.py`): the twin's 16 cases include the application's fetcher
+  (`tests/events_linux_test.py`): the twin's 19 cases include the mDNS address lines
+  (every address advertised named after a gain, a loss and a mixed change, four long IPv6
+  ones among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
+  address left), the application's fetcher
   type selected only when a route binds it; an awaited answer and an awaited throw
   each logged once,
   an events route (`/ticks`) streamed through the host's logged handler, its events in

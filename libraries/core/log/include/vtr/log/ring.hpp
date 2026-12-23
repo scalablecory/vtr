@@ -52,12 +52,18 @@ public:
     slots_[tail & (N - 1)].drops = static_cast<std::uint32_t>(dropped());
     publish(tail_, tail + 1);
   }
-  // Counts a record refused because reserve() found the ring full.
-  void drop() noexcept {
+  // Counts `count` records refused: reserve() found the ring full, or the producer refused
+  // a group of records room() could not take whole.
+  void drop(std::size_t count = 1) noexcept {
     if constexpr (Shared)
-      dropped_.fetch_add(1, std::memory_order_relaxed);
+      dropped_.fetch_add(count, std::memory_order_relaxed);
     else
-      ++dropped_;
+      dropped_ += count;
+  }
+  // How many records reserve() would take now, one after another. Only the consumer
+  // changes it meanwhile, and only upwards.
+  [[nodiscard]] std::size_t room() const noexcept {
+    return N - (load_own(tail_) - load_other(head_));
   }
 
   // --- consumer ------------------------------------------------------------------------

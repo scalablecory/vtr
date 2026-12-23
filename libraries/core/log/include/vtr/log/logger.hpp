@@ -131,6 +131,19 @@ public:
     at<level::error, C, S>(args...);
   }
 
+  // A group: records a caller logs one after another as one entry (a list over several
+  // lines) are written whole or not at all when it asks room() first and, when the room is
+  // less than the group, refuses the group with refuse(count) instead of logging it. Both
+  // are called as a call site is, on the calling core. With one core nothing comes between
+  // a group's records, which the caller makes with no suspension between; with several,
+  // another core's record of the same instant may.
+  // How many records the calling core's ring takes now (it only grows until this core
+  // logs again).
+  [[nodiscard]] std::size_t room() const noexcept { return rings_[calling_core()].room(); }
+  // Counts `count` records refused on the calling core, which the drain reports as drops
+  // where the group would have been.
+  void refuse(std::size_t count) noexcept { rings_[calling_core()].drop(count); }
+
   // Writes up to `max` records to the sinks, on core 0, and returns how many it wrote. For
   // a logger whose sinks all write (no sending sink): a test, a shutdown flush, or a host
   // without a drain task.
@@ -169,6 +182,12 @@ public:
   [[nodiscard]] time::clock_ref clock() const noexcept { return clock_; }
 
 private:
+  static std::size_t calling_core() noexcept {
+    if constexpr (cores > 1)
+      return Config::core();
+    else
+      return 0;
+  }
   template <class... A>
   void push(const site& where, const A&... args) noexcept;
   // Builds the warning for `count` drops on `core` at `at` in warning_, for next().

@@ -198,57 +198,50 @@ LOG_LINES = [
     r' I http ' + PEER + r' GET /ntp HTTP/1\.1 200 ',
 ]
 # With --mdns, the responder's states, and the set it advertises with the lease's address
-# added (A first, so it leads both lists) as the cause of a probing; with --ipv6, the
-# addresses and DHCPv6's DNS server, and the set with the ULA SLAAC address added (named,
-# or counted when it came with another address: ula_advertised).
-MDNS_LOG_LINES = [r' I mdns vtr\.local advertises 192\.168\.100\.\d+[^\n]* '
-                  r'\(192\.168\.100\.\d+[^\n]* added\)\n'
-                  r'(?:[^\n]* I mdns vtr\.local advertises [^\n]*\n)*'
+# added (A first, so it is the set's first line) as the cause of a probing; with --ipv6,
+# the addresses and DHCPv6's DNS server, and the sets in full with the ULA SLAAC address
+# added (address_sets).
+MDNS_LOG_LINES = [r' I mdns vtr\.local advertises 192\.168\.100\.\d+ \(1 of \d+, added\)\n'
+                  r'(?:[^\n]* [IW] mdns vtr\.local (?:no longer )?advertises [^\n]*\n)*'
                   r'[^\n]* I mdns vtr\.local probing$',
                   r' I mdns vtr\.local announcing$', r' I mdns vtr\.local serving$']
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
                   r' I dhcp DHCPv6 DNS server fd00:76:74::1$',
-                  lambda plain: ula_advertised(plain)]  # noqa: F821 (defined below)
+                  lambda plain: address_sets(plain)]  # noqa: F821 (defined below)
 ULA = re.compile(r'^fd00:76:74:0:[0-9a-f:]+$')
-# An mDNS address line's change: "X added", "Y lost" or "X added, Y lost", each list as
-# address_line.hpp fits it: "A, B", "A and N more" or "N addresses".
-ADDRESS_LINE = re.compile(r' [IW] mdns vtr\.local advertises .* \((?:(.+?) added)?(?:, )?'
-                          r'(?:(.+) lost)?\)$', re.MULTILINE)
+# A line of the set the responder advertises after a change (event_log.hpp's
+# address_lines): the address, its place in the set, and whether the change gained it.
+SET_LINE = re.compile(r' [IW] mdns vtr\.local advertises (\S+) \((\d+) of (\d+)(, added)?\)$',
+                      re.MULTILINE)
 
 
-def fitted_list(text):
-    """A fitted address list's text (address_line.hpp): the addresses it names, and how many
-    more it counts without naming."""
-    if text is None:
-        return [], 0
-    whole = re.fullmatch(r'(\d+) address(?:es)?', text)
-    if whole:
-        return [], int(whole.group(1))
-    more = re.fullmatch(r'(.+) and (\d+) more', text)
-    if more:
-        return more.group(1).split(', '), int(more.group(2))
-    return text.split(', '), 0
-
-
-def ula_advertised(plain):
-    """The responder's address lines report the ULA SLAAC address added: named, or counted in
-    a change too long to name it (the RA's address added in the same look at the interface
-    as another, the line fitted to the console) when the lines' changes add up to every
-    address the console says the image has. Why not, or None."""
-    named, unnamed, held = False, 0, 0
-    for added, lost in ADDRESS_LINE.findall(plain):
-        names, more = fitted_list(added or None)
-        named = named or any(ULA.match(n) for n in names)
-        unnamed += more
-        held += len(names) + more
-        names, more = fitted_list(lost or None)
-        held -= len(names) + more
-    has = 1 + len(re.findall(r' I net  IPv6 address [0-9a-f:]+$', plain, re.MULTILINE))
-    if named or (unnamed > 0 and held == has):
-        return None
-    return ('no mDNS address line reports the ULA SLAAC address added (%d added in all, '
-            '%d unnamed; the image has %d)' % (held, unnamed, has))
+def address_sets(plain):
+    """The responder's address lines: each set numbered 1 to its size with no line missing,
+    the ULA SLAAC address marked added in one, and the last set holding every address the
+    console says the image has (the lease's and each IPv6 one). Why not, or None."""
+    sets, current = [], None
+    for address, place, size, added in SET_LINE.findall(plain):
+        place, size = int(place), int(size)
+        if place == 1:
+            current = []
+            sets.append((size, current))
+        elif current is None or place != len(current) + 1:
+            return 'an mDNS address set is missing a line before %s (%d of %d)' % (
+                address, place, size)
+        current.append((address, bool(added)))
+    for size, lines in sets:
+        if len(lines) != size:
+            return 'an mDNS address set of %d has %d lines: %r' % (size, len(lines), lines)
+    if not any(added and ULA.match(a) for _, lines in sets for a, added in lines):
+        return 'no mDNS address set marks the ULA SLAAC address added'
+    lease = re.findall(r' I dhcp address (192\.168\.100\.\d+),', plain)
+    has = set(lease[-1:] + re.findall(r' I net  IPv6 address ([0-9a-f:]+)$', plain,
+                                      re.MULTILINE))
+    last = set(a for a, _ in sets[-1][1])
+    if last != has:
+        return 'the last mDNS address set is %s, the image has %s' % (sorted(last), sorted(has))
+    return None
 # With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
 # requests named as such.
 HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$',

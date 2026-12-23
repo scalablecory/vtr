@@ -76,7 +76,6 @@
 #include <vtr/ntp/snapshot.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/timebase/instant.hpp>
-#include <vtr/web_host/address_line.hpp>
 #include <vtr/web_host/link_local_option.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/request_line.hpp>
@@ -393,20 +392,26 @@ public:
       lg_.template info<log::cat::mdns, "{name}.local {state}">(hostname, state);
   }
   // The addresses the responder advertises changed (`Change`: an mdns::address_change, its
-  // lists `now`, `added` and `lost` with `v4` and `v6`): every one it advertises now and
-  // what changed, fitted to the console (address_line.hpp); info when it only gained
-  // addresses, a warning when it lost one. Logged before the responder's next state, as
-  // its cause.
+  // lists `now`, `added` and `lost` with `v4` and `v6`): the whole set it advertises now, a
+  // line per address in its order (A first, then AAAA), numbered "k of n", each gained one
+  // marked "added", then a line per address lost; "advertises no address" when none is
+  // left:
+  //
+  //   W mdns vtr.local advertises 192.168.100.79 (1 of 2)
+  //   W mdns vtr.local advertises fd00::1 (2 of 2, added)
+  //   W mdns vtr.local no longer advertises fd00::2
+  //
+  // Every address is a field of its own (log's ipv4 and ipv6 types), so none is cut
+  // whatever the hostname's length. The lines are one group (logger::room): all of them or,
+  // when the ring cannot take them all, none, counted as drops. All at info when the
+  // change only gained addresses, all at warning when it lost one. Logged before the
+  // responder's next state, as its cause.
   template <class Change>
   void mdns_addresses(const Change& change, std::string_view hostname) noexcept {
-    const address_texts_of now{change.now.v4, change.now.v6};
-    const address_texts_of added{change.added.v4, change.added.v6};
-    const address_texts_of lost{change.lost.v4, change.lost.v6};
-    const address_line line(hostname, literal_columns(address_text.view()), now, added, lost);
-    if (address_count(lost) == 0)
-      lg_.template info<log::cat::mdns, address_text>(hostname, line.now(), line.change());
+    if (change.lost.v4.is_any() && change.lost.v6.empty())
+      address_lines<log::level::info>(change, hostname);
     else
-      lg_.template warning<log::cat::mdns, address_text>(hostname, line.now(), line.change());
+      address_lines<log::level::warning>(change, hostname);
   }
 
   // A lookup's status as the log shows it.
@@ -501,9 +506,47 @@ private:
 
   static constexpr log::message_text request_text{
       "{peer} {method} {target} {version} {status} {took}"};
-  // The mDNS address line (mdns_addresses): one template at both levels, so one logger
-  // call's code; `change` is "X added", "Y lost" or "X added, Y lost" (address_line).
-  static constexpr log::message_text address_text{"{name}.local advertises {addresses} ({change})"};
+  // The mDNS address lines (mdns_addresses) at L: the set's, then the lost addresses'.
+  template <log::level L, class Change>
+  void address_lines(const Change& change, std::string_view hostname) noexcept {
+    if constexpr (logger_type::template active<L, log::cat::mdns>) {
+      const std::size_t held = (change.now.v4.is_any() ? 0 : 1) + change.now.v6.size();
+      const std::size_t lost = (change.lost.v4.is_any() ? 0 : 1) + change.lost.v6.size();
+      const std::size_t lines = (held == 0 ? 1 : held) + lost;
+      if (lg_.room() < lines) {
+        lg_.refuse(lines);
+        return;
+      }
+      if (held == 0)
+        lg_.template at<L, log::cat::mdns, "{name}.local advertises no address">(hostname);
+      std::size_t k = 0;
+      if (!change.now.v4.is_any())
+        held_line<L>(hostname, change.now.v4, ++k, held, change.added.v4 == change.now.v4);
+      for (const io::ipv6_address& each : change.now.v6) {
+        bool gained = false;
+        for (const io::ipv6_address& added : change.added.v6)
+          gained = gained || added == each;
+        held_line<L>(hostname, each, ++k, held, gained);
+      }
+      if (!change.lost.v4.is_any())
+        lg_.template at<L, log::cat::mdns, lost_text>(hostname, change.lost.v4);
+      for (const io::ipv6_address& each : change.lost.v6)
+        lg_.template at<L, log::cat::mdns, lost_text>(hostname, each);
+    }
+  }
+  // One address of the set (an io::ipv4_address or io::ipv6_address), the `place`th of
+  // `held` (from 1).
+  template <log::level L, class Address>
+  void held_line(std::string_view hostname, const Address& address, std::size_t place,
+                 std::size_t held, bool added) noexcept {
+    if (added)
+      lg_.template at<L, log::cat::mdns, "{name}.local advertises {addr} ({k} of {n}, added)">(
+          hostname, address, place, held);
+    else
+      lg_.template at<L, log::cat::mdns, "{name}.local advertises {addr} ({k} of {n})">(
+          hostname, address, place, held);
+  }
+  static constexpr log::message_text lost_text{"{name}.local no longer advertises {addr}"};
   // The link-local line (link_local): the address and what happened to it (describe).
   static constexpr log::message_text link_local_text{"link-local address {addr} {change}"};
   static constexpr std::size_t status_columns = 3; // "200"
