@@ -388,6 +388,13 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
       --check-size --max-bytes 65536)
     set_tests_properties(hello_web_trace_names_size PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+    # The image for KVM alone has nothing of the one that finds Hyper-V at boot
+    # (platforms/hyperv-x86_64's hello_web_hyperv, decision 0208).
+    add_test(NAME hello_web_footprint_no_hyperv COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+      --forbid "vtr::hyperv::" --forbid "hyperv_guest" --forbid "found_nic")
+    set_tests_properties(hello_web_footprint_no_hyperv PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
   endif()
   # web::ntp: the service, its pool and the clock (web_footprint_unused holds a program
   # without the option to none of them); on UEFI the RTC that seeds the clock too

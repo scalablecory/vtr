@@ -93,6 +93,8 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
                           [--error-page] [--image-https (image selects TLS, independent of probes)]
                           [--display DEVICE] [--save-screen PNG]
+                          [--cpu MODEL]   (QEMU's; the tests that import this one take it too)
+                          [--expect TEXT]...   (each on the console once the image is ready)
 """
 import http.client
 import json
@@ -756,6 +758,19 @@ def check_limits_line(console, secure):
     return None
 
 
+def cpu_model(arch):
+    """--cpu's MODEL, else the host's CPU under KVM and the fullest one elsewhere."""
+    if '--cpu' in sys.argv:
+        return sys.argv[sys.argv.index('--cpu') + 1]
+    return 'host' if arch == 'x86_64' else 'max'
+
+
+def missing_texts(console):
+    """The --expect texts that `console` does not hold."""
+    wanted = [text for flag, text in zip(sys.argv, sys.argv[1:]) if flag == '--expect']
+    return [text for text in wanted if text not in console]
+
+
 def boot_command(image, arch, tmp, display=None):
     vars_ = os.path.join(tmp, 'vars.fd')
     shutil.copy(qemu_run.vars_template(arch), vars_)
@@ -763,7 +778,7 @@ def boot_command(image, arch, tmp, display=None):
     shutil.copy(image, img)
     cmd = qemu_run.qemu_command(
         img, vars_, netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
-        mac='02:76:74:72:00:03', arch=arch, cpu='host' if arch == 'x86_64' else 'max',
+        mac='02:76:74:72:00:03', arch=arch, cpu=cpu_model(arch),
         devices=(display,) if display else ())
     if display:
         cmd += ['-monitor', 'unix:%s,server=on,wait=off' % os.path.join(tmp, 'monitor')]
@@ -1005,6 +1020,9 @@ def main():
             time.sleep(0.2)
         if not ready:
             raise RuntimeError('no ready line on the console')
+        absent = missing_texts(output(out))
+        if absent:
+            raise RuntimeError('not on the console: %r' % absent)
         if mdns:
             # Found by name: a multicast query, confirmed by dig sent to the responder.
             boot_ms = int(ready.group(1))

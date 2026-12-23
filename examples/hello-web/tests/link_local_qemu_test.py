@@ -14,7 +14,8 @@ nothing answers DHCP. In order:
    address, the console and the event log say the link-local address was given up for the
    lease, and GET / at the lease is the greeting.
 
-usage: link_local_qemu_test.py IMAGE [--arch x86_64|aarch64]
+usage: link_local_qemu_test.py IMAGE [--arch x86_64|aarch64] [--cpu MODEL]
+                               [--expect TEXT]...   (both as hello_qemu_test.py's)
 """
 import os
 import re
@@ -67,6 +68,9 @@ def run(image, arch, out, tmp, started):
     try:
         # 1. No lease: the option's wait (10 s), probing and ANNOUNCE_WAIT (about 6 s).
         claimed = wait_for(out, guest, CLAIMED, started + 40 * scale, 'link-local address')
+        absent = hello.missing_texts(hello.output(out))
+        if absent:
+            raise RuntimeError('not on the console: %r' % absent)
         address = claimed.group(1)
         print('link_local_qemu: %s claimed at %s ms since power-on' % (address, claimed.group(2)))
         wait_for(out, guest, LOG_BOUND % re.escape(address), started + 45 * scale,
