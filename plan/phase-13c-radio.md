@@ -114,6 +114,16 @@ checking them against the specification or the source.
   its own tests show.
 - [ ] Optional, last: an MQTT 5 client (GAP-17), as the constrained profile's reference
       application protocol beyond the M3 demo.
+- [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37) for this phase's
+      protocols, each landing with its library. Claude's reading
+      (`research/protocols/test-suites.md`, section 6):
+  - [ ] Thread: OpenThread's certification scripts (tests/scripts/thread-cert) in its
+        simulation.
+  - [ ] Matter: connectedhomeip's Python certification tests (src/python_testing) with
+        `chip-tool`, the CSA's own test plan.
+  - [ ] MQTT 5: Eclipse Paho's conformance tests (paho.mqtt.testing).
+  - [ ] Bluetooth LE: the SIG's PTS through auto-pts is the qualification suite but needs
+        membership and hardware; BlueZ over vhci stays the peer until then.
 
 Third-party test peers (OpenThread's simulation, BlueZ with vhci, MeshCore's firmware
 in a simulator, connectedhomeip's `chip-tool`) are acceptable on the same terms as dnsmasq and Linux are for the IP

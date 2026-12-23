@@ -27,3 +27,13 @@ every host it builds for, its dashboard shows it, and each protocol library meet
         (RFC 7858) on `tls`'s client stream (GAP-5; moved from phase 10 on 2026-12-13).
   - [ ] DNS over HTTPS (RFC 8484) on the HTTP/2 client, and DNS over QUIC (RFC 9250) on
         `quic` (GAP-5).
+- [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37) for EDNS(0) and the
+      three encrypted transports, each landing with its protocol. Claude's reading
+      (`research/protocols/test-suites.md`, section 6): no suite tests a DNS client over
+      any of them; ISC's EDNS compliance tester and dnsperf test servers. The evidence is
+      a real upstream for each transport and a behaviour checklist.
+  - [ ] Claude's reading: Unbound as the upstream peer for DNS over TLS, HTTPS and QUIC
+        (a second, such as dnsdist or AdGuard dnsproxy, where Unbound lacks one), in the
+        namespace lab.
+  - [ ] Claude's reading: a behaviour checklist from surveying the tests of Stubby
+        (getdns), systemd-resolved, Unbound's forwarder and dnscrypt-proxy.

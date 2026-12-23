@@ -116,14 +116,37 @@ milestones after M4").
         (`research/protocols/peers.md`), filled in from the tests. It is a reading task,
         and it comes first.
   - [ ] packetdrill against `tcp` through TAP in the namespace lab.
+    - [ ] Claude's reading (`research/protocols/test-suites.md`, section 1): packetdrill
+          also loads a shared object implementing its `packetdrill_interface`
+          (so_testing.h) to test a user-space stack, which fits the sans-I/O `tcp`
+          better than TAP; the scripts are Linux's selftests (187 files) and Google's
+          gtests/net/tcp, each passing or listed with its reason (Linux defaults).
   - [ ] Surveys and behaviour checklists:
     - TCP/IP: Linux selftests and packetdrill scripts, FreeBSD, lwIP, smoltcp, gVisor;
     - DHCP and DNS: dnsmasq, Kea, systemd-networkd and resolved, Avahi, Unbound;
     - HTTP/1.1: curl, nginx, hyper, Go's `net/http`;
     - filesystems: the FAT tests of Linux, FreeBSD and FatFs.
+    - [ ] Claude's reading (`research/protocols/test-suites.md`, section 5): fsck.fat
+          (dosfstools) and fsck.exfat (exfatprogs) as oracles over every image `fat`
+          and `exfat` write in their tests; no conformance suite exists for either.
   - [ ] An HTTP/1.1 probing suite for smuggling and malformed input, and `wrk` and `ab`
         as load peers.
+    - [ ] Claude's reading (`research/protocols/test-suites.md`, section 3): Http11Probe
+          (MIT, 215 cases scored against RFC 9110 and 9112, smuggling among them) is the
+          maintained suite, against `http_hello` and hello-web; HTTP Garden's
+          differential runs for `examples/reverse-proxy` and phase 12f's proxies.
   - [ ] The TAHI IPv6 conformance suite; Apple's Bonjour conformance test.
+    - [ ] Claude's reading (`research/protocols/test-suites.md`, section 1): the IPv6
+          Ready Logo's Phase-2 test specifications (Core Protocols, MLDv2 and the DHCPv6
+          client section) as the checklist, each host case a matrix row and a test;
+          TAHI's tool runs on FreeBSD and is unmaintained, so the specifications come
+          first.
+  - [ ] Claude's reading (`research/protocols/test-suites.md`, section 4): TLS-Anvil
+        against `tls`'s client, the only maintained suite that tests a TLS client
+        (tlsfuzzer and testssl.sh test the server), at a reduced strength as a scheduled
+        job.
+  - [ ] Claude's reading (`research/protocols/test-suites.md`, section 2): ISC's Forge
+        against the DHCPv4 server below, when it lands; no suite tests a DHCP client.
 
   The evidence for `json`, `compress` and the browser harness is in
   [phase 12d](phase-12d-application-libraries.md).
