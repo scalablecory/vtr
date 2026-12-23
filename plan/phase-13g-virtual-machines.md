@@ -200,9 +200,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] The time before NTP's, from Hyper-V's time synchronization service, read once at boot
         (decision 0209). The firmware's RTC gives the host's local time and says that its zone
         is unknown, so it is refused there.
-    - [ ] The event log calls that reading "time from the RTC", as its line is every host's
-          (`platforms/web-host/common/include/vtr/web_host/event_log.hpp`). Only the console
-          says that it is the host's.
+    - [x] The event log names the host as the source of that reading, and the RTC elsewhere
+          (`platforms/web-host/common/include/vtr/web_host/event_log.hpp`).
   - [ ] The real host: each of hello-web's features seen there, or named as not seen.
   - [ ] The runner's `screenshot` and its wait for a VM that turns off: written, and checked
         against no Hyper-V, real or fake, until `runner_check.ps1` has run and the owner has

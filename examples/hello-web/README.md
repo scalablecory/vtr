@@ -386,7 +386,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   the machine, once, after a minute. Every case ends with a check that the guest broke
   none of the host's rules. x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
-  (`tests/events_linux_test.py`): the twin's 16 cases include the application's fetcher
+  (`tests/events_linux_test.py`): the twin's 17 cases include the application's fetcher
   type selected only when a route binds it; an awaited answer and an awaited throw
   each logged once,
   an events route (`/ticks`) streamed through the host's logged handler, its events in

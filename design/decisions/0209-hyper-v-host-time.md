@@ -56,8 +56,9 @@ guest. They were read from Linux (`drivers/hv/hv_util.c`, `drivers/hv/channel_mg
 
 - `hello_web_hyperv.efi` grew by 8,192 bytes, `hello_web.efi` by none.
 - A boot on a host that offers the service and never answers takes 2 s longer.
-- The event log's line is that of an RTC ("time from the RTC"): the reading stands in its
-  place, and the text belongs to every host. The console names the source.
+- The event log names the source: "time from the host" on Hyper-V, "time from the RTC"
+  elsewhere. An image with one source has it in its texts at compile time
+  (`host_events`' `Source`), so only this image looks.
 - The clock takes whole seconds from its start, so up to one second of a good reading is
   lost.
 - When virtio-net serves on a hypervisor that has the service, nobody polls the bus

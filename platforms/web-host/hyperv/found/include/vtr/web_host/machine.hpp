@@ -51,5 +51,11 @@ inline time::clock_ref clock_of(const machine_clock& clock) noexcept { return cl
 // the host gave when the network device was looked for, and none if it gave none
 // (hyperv_time.hpp); else the RTC's. Or why there is none (static text).
 std::expected<std::int64_t, std::string_view> time_at_boot() noexcept;
+// Its name in the event log, for a machine that has been found.
+struct time_source {
+  static std::string_view name() noexcept {
+    return on_hyperv() != nullptr ? "the host" : "the RTC";
+  }
+};
 
 } // namespace vtr::web::uefi_host

@@ -448,8 +448,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,
   `reports_for`, `reports_anything`, `dns_hook`.
 - `common/include/vtr/web_host/rtc_seed.hpp`: `rtc_seed`, `seed_clock`, `report_seed`,
-  `no_rtc_seed`: the NTP clock started at the host's RTC (the UEFI hosts', the twin's
-  configured one), giving its time until NTP's.
+  `always_rtc`, `no_rtc_seed`: the NTP clock started at the host's RTC (the UEFI hosts',
+  the twin's configured one), giving its time until NTP's.
 - `common/include/vtr/web_host/reported_resolver.hpp`: `reported_resolver`, `reported_t`,
   `reporter_t`, `unreported`.
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
@@ -550,8 +550,8 @@ an image on this host for a file that calls `run_services` itself.
   the machine and `nic_machine`, `start`, the console's DHCP host, the run loop,
   `run_services` and its hooks, `listen_or_panic`, `print_ready`.
 - `uefi/include/vtr/web_host/machine.hpp`: `machine_clock` and `clock_of`, the clock the
-  machine runs on, and `time_at_boot`, the RTC's: the platform's (an image that finds it at boot has its own file of this
-  name).
+  machine runs on, `time_at_boot`, the RTC's, and `time_source`, its name in the event
+  log: the platform's (an image that finds them at boot has its own file of this name).
 - `uefi/include/vtr/web_host/virtio_nic.hpp`: `virtio_nic`.
 - `uefi/include/vtr/web_host/intel_nic.hpp`: `e1000e_nic`, `igb_nic` and their shared
   bring-up.

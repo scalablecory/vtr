@@ -95,8 +95,9 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           [--display DEVICE] [--save-screen PNG]
                           [--cpu MODEL]   (QEMU's; the tests that import this one take it too)
                           [--expect TEXT]...   (each on the console once the image is ready)
-                          [--no-rtc WHY]   (the machine's RTC is refused for that reason: the
-                          log says so, /now never gives its time, NTP's first step is years)
+                          [--no-rtc WHY]   (the machine takes the time from its host, not the
+                          RTC, and has none for that reason: the log says so, /now never
+                          gives a time before NTP's, whose first step is years)
 """
 import http.client
 import json
@@ -187,7 +188,7 @@ NOW_RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I http ' + PEER +
 # The RTC's time, the line stamped with it (marked), until NTP's; and with --no-rtc.
 RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
             r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$')
-NO_RTC_LINE = r' W ntp  no time from the RTC \(%s\): no time until NTP\'s$'
+NO_RTC_LINE = r' W ntp  no time from the host \(%s\): no time until NTP\'s$'
 # The event log's lines the run must have put on the console (SGR codes removed); the
 # pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record asked first).
 LOG_LINES = [
