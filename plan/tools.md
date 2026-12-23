@@ -194,10 +194,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   copies the tool into a temporary repository and, on timeout, terminates the run before
   killing it. (From the mutate-lock tools self-review, 2026-12-15.)
 - [ ] **A35.** `mutate.py --estimate` does not know the machine's load, and takes an
-  oracle it never timed from similar ones: 17 entries of `test_mutate_cli.py` said 85 s to 4 min
-  and took 10.6 min, beside another worker's builds (load 21; the oracle took 41 s, 16 s
-  alone). Widen the range by the load, or say it. (From the Windows PC's tools batch 2,
-  2026-12-23.)
+  oracle it never timed from similar ones: 17 entries, 15 of them `test_mutate_cli.py`'s,
+  said 85 s to 4 min and took 10.6 min, beside another worker's builds (load 21; the
+  oracle took 41 s, 16 s alone). Widen the range by the load, or say it. (From the
+  Windows PC's tools batch 2, 2026-12-23.)
 
 Done:
 
