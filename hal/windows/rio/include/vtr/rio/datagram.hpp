@@ -180,7 +180,7 @@ public:
 
   // The next datagram, copied into the lease's spare room. Any number may wait; they are
   // served in order. Values: io::is_datagram_outcome's; connection_refused is a port
-  // unreachable that an earlier send met.
+  // unreachable that an earlier send met (udp_options::report_unreachable).
   // Throws: state_conflict (closed), pending at close() or after it; io_failure.
   receive_awaiter<E> receive_from(vtr::lease buffer, io::cancel_token token = {}) noexcept {
     return {state_, std::move(buffer), token};

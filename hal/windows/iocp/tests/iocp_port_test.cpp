@@ -384,6 +384,29 @@ TEST_CASE("iocp: UDP sockets share a port only when both ask for it") {
         }) == taken);
 }
 
+namespace {
+// A socket sends to a port nobody holds, then to itself: what its first receive gets.
+template <class E>
+arrival<E> after_unreachable(bool report) {
+  port p;
+  fixed_buffer_pool<64, 4> pool;
+  const E nobody = iocp::basic_udp_socket<E>::bind(p, loopback<E>()).local_endpoint();
+  auto s = iocp::basic_udp_socket<E>::bind(p, loopback<E>(), {.report_unreachable = report});
+  arrival<E> got;
+  CHECK(drive(p, send(s, letter(pool), nobody)));
+  CHECK(drive(p, send(s, letter(pool), s.local_endpoint())));
+  CHECK(drive(p, receive(s, pool.try_acquire(), &got)));
+  return got;
+}
+} // namespace
+
+TEST_CASE("iocp: a port unreachable ends a receive only on a socket that asked for it") {
+  CHECK(after_unreachable<ipv4_endpoint>(false).info.has_value());
+  CHECK(after_unreachable<ipv6_endpoint>(false).info.has_value());
+  CHECK(!after_unreachable<ipv4_endpoint>(true).info.has_value());
+  CHECK(!after_unreachable<ipv6_endpoint>(true).info.has_value());
+}
+
 TEST_CASE("iocp: a datagram larger than UDP carries throws message_too_long") {
   port p;
   static fixed_buffer_pool<70000, 1> pool;

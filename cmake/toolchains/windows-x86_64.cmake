@@ -72,6 +72,9 @@ set(windows_flags
 list(JOIN windows_flags " " windows_flags)
 set(CMAKE_CXX_FLAGS_INIT "${windows_flags} -fms-compatibility-version=19.${CMAKE_MATCH_1}")
 set(CMAKE_C_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT}")
+# The main thread's stack, reserved but not committed: Linux's usual 8 MiB. The linker's
+# 1 MiB is too little for tests that keep a server and a client in one frame.
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-Xlinker /STACK:8388608")
 
 # Every compile loads catch_on_stack.cpp beside this file, which keeps caught objects on the
 # stack and refuses code where one is not (decision 0210 item 9). It is built here, at each

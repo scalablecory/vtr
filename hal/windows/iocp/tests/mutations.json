@@ -1,5 +1,23 @@
 [
  {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  BOOL value = report ? TRUE : FALSE;",
+  "to": "  BOOL value = report ? TRUE : TRUE;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a port unreachable ends a receive only on a socket that asked for it",
+  "preset": "windows-clang",
+  "why": "every socket is told of refusals, so any peer can slow a server"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  BOOL value = report ? TRUE : FALSE;",
+  "to": "  BOOL value = report ? FALSE : FALSE;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a port unreachable ends a receive only on a socket that asked for it",
+  "preset": "windows-clang",
+  "why": "a socket that asked for refusals never hears of one"
+ },
+ {
   "file": "hal/windows/iocp/src/port.cpp",
   "from": "  while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0)",
   "to": "  while (false)",

@@ -575,9 +575,13 @@ class Interp:
         self.global_properties[name] = ';'.join(cur + vals)
 
     def c_get_property(self, a, raw):
-        # Only `get_property(var GLOBAL PROPERTY name)`.
+        # Only `get_property(var GLOBAL PROPERTY name)` and `(var DIRECTORY dir PROPERTY TESTS)`.
         if len(a) >= 4 and a[1] == 'GLOBAL' and a[2] == 'PROPERTY':
             self.scope[a[0]] = self.global_properties.get(a[3], '')
+        elif len(a) >= 5 and a[1] == 'DIRECTORY' and a[3:5] == ['PROPERTY', 'TESTS']:
+            where = os.path.normpath(os.path.join(self.dir, a[2]))
+            self.scope[a[0]] = ';'.join(
+                n for n in self.tests if os.path.normpath(self.dirs[n]) == where)
 
     def c_unset(self, a, raw):
         if a:
@@ -606,6 +610,9 @@ class Interp:
             self.scope[var] = ';'.join(rest[1] + x for x in cur)
         elif op == 'JOIN':
             self.scope[rest[1]] = rest[0].join(cur)
+        elif op == 'FILTER':
+            keep = rest[0] == 'INCLUDE'
+            self.scope[var] = ';'.join(x for x in cur if bool(re.search(rest[2], x)) == keep)
         else:
             raise Unsupported('list(%s)' % op)
 
@@ -625,10 +632,22 @@ class Interp:
             for i, group in enumerate(m.groups() if m else (), 1):
                 self.scope['CMAKE_MATCH_%d' % i] = group or ''
         elif op == 'JSON':
+            error = None
+            if a[2] == 'ERROR_VARIABLE':
+                error, a = a[3], a[:2] + a[4:]
             out, mode, doc, keys = a[1], a[2], a[3], a[4:]
             v = json.loads(doc)
-            for k in keys:
-                v = v[int(k)] if isinstance(v, list) else v[k]
+            try:
+                for k in keys:
+                    v = v[int(k)] if isinstance(v, list) else v[k]
+            except (KeyError, IndexError):
+                if error is None:
+                    raise
+                self.scope[error] = "member '%s' not found" % ' '.join(keys)
+                self.scope[out] = '-'.join(keys + ['NOTFOUND'])
+                return
+            if error is not None:
+                self.scope[error] = 'NOTFOUND'
             if mode == 'LENGTH':
                 self.scope[out] = str(len(v))
             elif mode == 'GET':

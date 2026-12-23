@@ -445,6 +445,18 @@ io::result<void> report_destinations(native_socket socket, bool v6) noexcept {
     ok = set_option(socket, IPPROTO_IPV6, IPV6_PKTINFO, on);
   return ok;
 }
+
+// Has Windows end receives with the ICMP errors that earlier datagrams met, or drop them: a
+// port unreachable, and hops that ran out, which a Registered I/O socket has no option for.
+io::result<void> report_unreachable(native_socket socket, bool report, bool registered) noexcept {
+  BOOL value = report ? TRUE : FALSE;
+  DWORD none = 0;
+  for (const DWORD code : {SIO_UDP_CONNRESET, SIO_UDP_NETRESET})
+    if ((code != SIO_UDP_NETRESET || !registered) &&
+        ::WSAIoctl(socket, code, &value, sizeof value, nullptr, 0, &none, nullptr, nullptr) != 0)
+      return std::unexpected(from_win32(static_cast<std::uint32_t>(::WSAGetLastError())));
+  return {};
+}
 } // namespace
 
 io::result<bool> receive_message_base::submit(port& p, op_slot& s,
@@ -509,6 +521,7 @@ basic_udp_socket<E> basic_udp_socket<E>::bind(port& p, const E& ep, const option
   if (ep.port() == 0) // Windows otherwise hands out ports in order
     raise_unless(set_option(socket, SOL_SOCKET, SO_RANDOMIZE_PORT, on));
   raise_unless(report_destinations(socket, is_v6<E>));
+  raise_unless(report_unreachable(socket, o.report_unreachable, o.registered_io));
   bind_or_raise(socket, to_native(ep));
   raise_unless(apply(socket, o));
   return udp;

@@ -111,6 +111,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | `components.portable`, `.driver` | built in every profile, and linked whole into the freestanding link probe |
 | `components.hosted` | built only in hosted profiles |
 | `components.windows` | the components a Windows build has (decision 0210), of any kind; a component joins when its tests pass there |
+| `windows_unported_tests` | the test programs of those components that do not compile for Windows, each with its reason: a Windows build has no such test |
 | `components.native` | machine and platform components (`KIND machine` and `platform`, and the board directories): in a hosted build only their host tests; in a freestanding one, those of the profile |
 | `freestanding.<profile>` | the profile's `platform` and the `components` it builds |
 | `footprint` | the exceptions of the footprint gates: `shared` implementations counted as their contract's component, `untracked` components |

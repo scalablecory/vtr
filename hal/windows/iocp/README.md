@@ -72,9 +72,9 @@ them.
 - `accept`'s values are the stream and `io::is_accept_outcome`'s codes: `closed` for the
   listener's end, a connection lost before it was taken, `no_descriptors`.
 - A UDP receive and send keep `io::is_datagram_outcome`'s codes as values, since any host
-  can forge the ICMP message behind them: a port unreachable is `connection_refused`, once,
-  on the next receive. They throw `invalid_argument` (`message_too_long`),
-  `state_conflict` (`closed`) and `io_failure`.
+  can forge the ICMP message behind them: on a socket bound with `report_unreachable`, a
+  port unreachable is `connection_refused`, once, on the next receive. They throw
+  `invalid_argument` (`message_too_long`), `state_conflict` (`closed`) and `io_failure`.
 - `port`'s constructor throws `io_failure`, or `invalid_argument` (`unsupported`) where a
   layered socket provider is installed.
 
@@ -93,10 +93,11 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   out, so later writes throw `state_conflict` (`closed`). Close the stream.
 - **A refused connection takes two seconds**, because Windows tries three times. Use a
   deadline.
-- **One peer's port unreachable ends another peer's receive.** On a UDP socket that serves
-  many peers, a message about a datagram sent to one of them ends the next receive with
-  `connection_refused`, whoever that receive was for. No datagram is lost. The loop receives
-  again and does not take it as the socket's end.
+- **With `report_unreachable`, one peer's port unreachable ends another peer's receive.**
+  On a UDP socket that serves many peers, a message about a datagram sent to one of them
+  ends the next receive, whoever that receive was for. No datagram is lost. A loop that
+  waits after each failure (the NTP and QUIC servers, up to a second) then answers everyone
+  late, so the option is off by default.
 - **A wait without a deadline and without an operation never ends**: no signal or other
   thread can end it.
 
@@ -118,8 +119,9 @@ anywhere else. Mutations: `tests/mutations.json`.
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
   4 KiB socket buffers.
 - `iocp_ownership_test` (20 cases): the promises of decision 0211.
-- `iocp_port_test` (25 cases): deadlines, slots, a refused connect with a deadline, a
+- `iocp_port_test` (26 cases): deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine, addresses, options, packet sources and error codes.
+- The upper layers over it: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.
 - **Not tested**: a layered provider, no descriptor for an accept, a gather over 1 GiB,

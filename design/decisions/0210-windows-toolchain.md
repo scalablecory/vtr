@@ -58,11 +58,13 @@ PC itself through WSL's interop.
   to the same call. A case must therefore reach its child calls in the same order each
   time it runs.
 - **7. The registry lists what builds for Windows** (`components.windows` in
-  `cmake/registry.json`), so a component joins when its tests pass there. A test, example or
-  benchmark that needs a Linux backend is left out by the build helpers.
+  `cmake/registry.json`), so a component joins when its tests pass there. A component that a
+  listed one needs comes as a library alone, without its tests. A test, example or benchmark
+  that needs a Linux backend is left out by the build helpers, and so is a test program that
+  does not compile there: `windows_unported_tests` names each with its reason.
 - **8. Symbol checks stay on Linux.** A Windows program has no symbol table and its object
-  files give no sizes, so a footprint check would pass without looking at anything. None is
-  registered.
+  files give no sizes, so a footprint check would pass without looking at anything. The
+  helpers register none, and the ones that components register by hand are disabled.
 - **9. A compiler plugin keeps two kinds of slot on the stack** that Clang moves to a
   coroutine's frame when it compiles for Windows, with no warning.
   - A caught object's. Clang before 22.1.7 can inline a function that catches a named
@@ -96,6 +98,9 @@ PC itself through WSL's interop.
     `vtr/core/panic.hpp` with every Clang. Defining `VTR_CATCH_ON_STACK` overrides it and
     makes both defects the builder's own responsibility. Marking a `get_return_object`
     `[[gnu::always_inline]]` is no cure: the object is still lost at `-O0`.
+- **10. A program's main thread gets Linux's 8 MiB of stack,** reserved and not committed.
+  Windows' 1 MiB ends `http2_heads_test` and `tls_stream_test`, which keep a server and a
+  client of about 1 MB in one frame. The libraries themselves need no such stack.
 
 ## Consequences
 

@@ -126,6 +126,7 @@ endfunction()
 # hal/<name> or hal/<backend>/<name>.
 vtr_registry_list(VTR_LIBRARY_AREAS areas)
 vtr_registry_list(VTR_HAL_BACKENDS hal_backends)
+vtr_registry_list(VTR_WINDOWS_COMPONENTS components windows)
 function(_vtr_find_dir name out)
   set(bases)
   foreach(area IN LISTS VTR_LIBRARY_AREAS)
@@ -152,11 +153,22 @@ endfunction()
 # A component whose vtr_library call is still requiring its own dependencies is not
 # added again: a dependency's tests may need it (x509's tests use x509-crypto, which
 # depends on x509), and its target exists by the time the build is generated.
+# On Windows a component the registry does not list (components.windows) comes as a library
+# alone, without its tests, benchmarks and examples: nothing is claimed of it there.
 function(vtr_require name)
   vtr_target_name(${name} t)
   get_property(defining GLOBAL PROPERTY VTR_DEFINING_${t})
   if(NOT TARGET ${t} AND NOT defining)
     _vtr_find_dir(${name} dir)
+    if(WIN32)
+      foreach(kind TESTS BENCHMARKS EXAMPLES)
+        # The cache's value, whatever the component that asks for this one was given.
+        set(VTR_BUILD_${kind} "$CACHE{VTR_BUILD_${kind}}")
+        if(NOT name IN_LIST VTR_WINDOWS_COMPONENTS)
+          set(VTR_BUILD_${kind} OFF)
+        endif()
+      endforeach()
+    endif()
     add_subdirectory("${dir}" "${CMAKE_BINARY_DIR}/vtr/${name}")
   endif()
 endfunction()
@@ -293,6 +305,14 @@ endfunction()
 function(vtr_test)
   cmake_parse_arguments(A "" "NAME;TIMEOUT;SHARDS" "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
   _vtr_unavailable(unavailable ${A_DEPS})
+  if(WIN32 AND NOT unavailable)
+    # A test program that does not compile there (the registry gives the reason).
+    string(JSON unavailable ERROR_VARIABLE ported
+      GET "${VTR_REGISTRY}" windows_unported_tests ${A_NAME})
+    if(ported)
+      set(unavailable "")
+    endif()
+  endif()
   if(VTR_FREESTANDING OR NOT VTR_BUILD_TESTS OR unavailable)
     return()
   endif()

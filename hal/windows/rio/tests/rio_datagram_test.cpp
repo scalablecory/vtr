@@ -353,7 +353,8 @@ TEST_CASE("rio: a flood of refused sends gives each its value, and the receives 
   iocp::port p;
   rio::engine on(p, roomy());
   pool_type pool;
-  auto s = bound(on, depth(4));
+  auto s =
+      rio::udp_socket::bind(on, loopback<ipv4_endpoint>(), depth(4), {.report_unreachable = true});
   const auto nobody = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()).local_endpoint();
   int refused = 0;
   for (int i = 0; i < 40; ++i) { // ten times the depth
@@ -365,6 +366,19 @@ TEST_CASE("rio: a flood of refused sends gives each its value, and the receives 
   CHECK_EQ(refused, 40);
   CHECK_EQ(s.stats().received, 0u);
   ended sent, in; // and datagrams still arrive
+  REQUIRE(drive(p, send(s, letter(pool, 10, 0), s.local_endpoint(), &sent)));
+  REQUIRE(drive(p, receive(s, pool.try_acquire(), &in)));
+  CHECK_EQ(in.size.value_or(0), 10u);
+}
+
+TEST_CASE("rio: a socket that did not ask for refusals receives past them") {
+  iocp::port p;
+  rio::engine on(p, roomy());
+  pool_type pool;
+  auto s = bound(on, depth(4));
+  const auto nobody = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()).local_endpoint();
+  ended refused, sent, in;
+  REQUIRE(drive(p, send(s, letter(pool, 10, 0), nobody, &refused)));
   REQUIRE(drive(p, send(s, letter(pool, 10, 0), s.local_endpoint(), &sent)));
   REQUIRE(drive(p, receive(s, pool.try_acquire(), &in)));
   CHECK_EQ(in.size.value_or(0), 10u);

@@ -189,14 +189,30 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
     - [ ] `iocp_bench` and `iocp_wait_bench` have no numbers: they need a quiet window.
     - [ ] The exchange stream contract does not run over it: iocp has no native exchange
           stream (uring has one). It could run through `byte_stream_as_stream`.
-    - [ ] The tests of `buffer`, `time` and `pools` do not build on Windows: they include
-          `sys/mman.h` or `sys/wait.h`. A panic case can use `vtr/testing/panics.hpp`.
     - [ ] Another thread cannot wake the port: a doorbell over
           `PostQueuedCompletionStatus`, the counterpart of uring's (decision 0029).
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
           layered socket provider, an accept without a free descriptor, multicast, a gather
           over 1 GiB, a wildcard port held against another program.
-    - [ ] The upper layers over it (this phase's exit criteria).
+    - [x] The upper layers over it (this phase's exit criteria; 2026-12-22), no library
+          edited: the tests of http, http2, tls, tls-stream, quic, dns, ntp and dhcp pass on
+          Windows (but for those below), and `tests/windows/` runs each layer over iocp's
+          sockets on loopback, also under a flood of port unreachables. iocp now reports
+          those only when asked: Windows' default let one client delay an NTP or QUIC
+          server's answers to the others by seconds.
+      - [ ] Six test programs do not compile there (`windows_unported_tests` in
+            `cmake/registry.json`), nor does `libraries/net/quic/examples/hq.cpp`: `fork`,
+            `dirent.h`, and in dns and quic one line each that only libstdc++ or the Itanium
+            ABI accepts. `vtr/dns/connect.hpp` (Happy Eyeballs) is therefore unusable on
+            Windows until its `detail/race.hpp` changes.
+      - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
+            after each `connection_refused`, which any peer can cause on a socket that
+            reports them. A refusal needs no wait: each is reported once.
+      - [ ] No Windows entropy component: `tests/windows/entropy.cpp` stands in for one
+            (`random-linux`'s counterpart).
+      - [ ] `tls_interop`, `https_interop` and the other tests against openssl, curl and
+            h2spec do not run against the Windows programs, and two RFC 8448 checks of
+            `tls_trace_test` are skipped there without libcrypto.
   - [x] Windows I/O rings (GAP-34; 2026-12-22, decision 0212): `hal/windows/ioring`, files as
         block devices on a ring that the completion port's loop serves. It passes the shared
         block contract on Windows, cached and unbuffered.

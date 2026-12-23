@@ -253,11 +253,16 @@ struct udp_options {
   std::uint8_t multicast_ttl = 1;
   bool multicast_loop = true;
   bool registered_io = false; // as tcp_options': for vtr::rio's datagram socket
+  // Receives end with what ICMP said of earlier datagrams, whichever peer they went to
+  // (Linux's IP_RECVERR). Off, as on Linux: any host can send such errors, and a server's
+  // loop that waits after each failure would answer its other clients late.
+  bool report_unreachable = false;
 };
 // The same for udp6_socket::bind.
 struct udp6_options {
-  bool reuse_address = false; // as udp_options'
-  bool registered_io = false; // as udp_options'
+  bool reuse_address = false;      // as udp_options'
+  bool registered_io = false;      // as udp_options'
+  bool report_unreachable = false; // as udp_options'
 };
 
 // A bound UDP socket: io::datagram_socket. Received datagrams carry their destination
@@ -269,7 +274,8 @@ public:
   using options_type =
       std::conditional_t<std::is_same_v<E, io::ipv4_endpoint>, udp_options, udp6_options>;
   // The values are io::is_datagram_outcome's: canceled, no_buffer_space, and what ICMP
-  // reported (connection_refused for a port unreachable). Anything else throws:
+  // reported (connection_refused for a port unreachable), on a socket with
+  // report_unreachable or for a send with no route. Anything else throws:
   // invalid_argument (message_too_long) for a datagram larger than UDP carries;
   // state_conflict (closed) pending at close() or after it; io_failure for the rest.
   using recv_ops = detail::raising<receive_message_ops<E>, &io::is_datagram_outcome>;

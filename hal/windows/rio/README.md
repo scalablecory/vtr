@@ -83,8 +83,9 @@ that has to know that its peer got them needs an answer from the peer.
   0, and `out_of_space` when no share is left.
 - `receive_from`, `send_to` and `send_segments` throw `invalid_argument` (`message_too_long`; a
   segment of 0), `state_conflict` (`closed`) and `io_failure`. Values are the datagram contract's:
-  a peer's port unreachable is `connection_refused`, and one such answer costs one receive, which
-  is posted again.
+  on a socket bound with `report_unreachable`, a peer's port unreachable is `connection_refused`.
+  Hops that ran out are `host_unreachable` on any socket, since Windows has no option for them
+  here. Each such answer costs one receive, which is posted again.
 
 Leases go back during unwinding, and a UDP socket stays usable after a throw.
 
@@ -131,10 +132,10 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 - `rio_contract_test` (20 cases): the stream and datagram contracts of `vtr/io/testing/`,
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (20 cases): the closes, what a cancel does, and every limit.
-- `rio_datagram_test` (12 cases): bursts up to and past the depth, batches, segments, refusals.
+- `rio_datagram_test` (13 cases): bursts up to and past the depth, batches, segments, refusals.
 - `rio_failure_test` (6 cases): **by injection only**, a call that Windows refuses.
-- **Not tested**: a real network, loss on the way, a multicast datagram's destination address,
-  and a Windows without Registered I/O.
+- **Not tested**: a real network, loss on the way, hops that ran out, a multicast datagram's
+  destination address, and a Windows without Registered I/O.
 
 ## Benchmarks
 

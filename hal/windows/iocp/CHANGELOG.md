@@ -11,7 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `port::wake_by`, its deadline for the wait that follows.
 - `registered_io` in the TCP and UDP options, and `tcp_stream::release`: sockets for
   `hal/windows/rio` (decision 0213).
+- `report_unreachable` in the UDP options, off by default as on Linux.
 - Known hazards (README): A canceled large send ends the write side;
   A refused connection takes two seconds;
-  One peer's port unreachable ends another peer's receive;
+  With `report_unreachable`, one peer's port unreachable ends another peer's receive;
   A wait without a deadline and without an operation never ends.

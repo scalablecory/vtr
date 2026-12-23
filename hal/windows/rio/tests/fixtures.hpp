@@ -124,9 +124,10 @@ struct datagram_fixture {
     co_return std::pair{std::move(a), std::move(b)};
   }
   // The pair, the first having sent to a loopback port nobody is bound to: Windows reports
-  // the port unreachable through one of the sender's receives.
+  // the port unreachable through one of the sender's receives, as its options ask.
   task<std::pair<socket_type, socket_type>> refused_pair() {
-    auto [a, b] = co_await open_pair();
+    auto a = socket_type::bind(on, loopback<E>(), limits, {.report_unreachable = true});
+    auto b = socket_type::bind(on, loopback<E>(), limits);
     const E nobody = iocp::basic_udp_socket<E>::bind(events, loopback<E>()).local_endpoint();
     auto out = buffer();
     out.append(1);

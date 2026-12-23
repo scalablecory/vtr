@@ -69,6 +69,12 @@ is queued on the port.
   share. A UDP socket that asks for any port gets a random one (`SO_RANDOMIZE_PORT`):
   Windows otherwise hands them out in order, which RFC 5452 forbids a resolver.
 - **11. IPv6 sockets are dual-stack,** as uring's and the native stack's.
+- **12. ICMP errors end no receive unless the socket asks** (`report_unreachable`; Windows'
+  own default is that they do). An unconnected socket of Linux or of the native stack
+  reports none, and the upper layers' loops are written against those: an NTP or QUIC
+  server waits after each failed receive, 1 ms doubling to a second. A dozen datagrams from
+  a client that closes its port would keep every other client waiting for three seconds
+  (Evidence).
 
 What the port promises, and what ends each promise (the tests are cases of
 `hal/windows/iocp/tests/iocp_ownership_test.cpp`, but for the connects in
@@ -115,5 +121,9 @@ Probes on the owner's PC, Windows 11 (build 26300), over loopback, 2026-12-22:
 - A wait's own timeout ends about 15.6 ms late at worst. The high-resolution timer asked
   for 20 to 200 microseconds ends after about 515, for 1000 after 1529, for 20000 after
   20047, and never early. Arming it costs 0.34 microseconds, and tying it to the port 0.77.
+- An NTP server with 12 refusals waiting answered a good client's query after 3027 ms with
+  Windows' default. With item 12 no refusal reaches it (`tests/windows/layers_test.cpp`).
+- A Registered I/O socket takes `SIO_UDP_CONNRESET` and refuses `SIO_UDP_NETRESET`
+  (`WSAEOPNOTSUPP`), so hops that ran out can still end one of its receives.
 - UDP ports asked for without `SO_RANDOMIZE_PORT` came as 58455, 58456, 58457 and so on.
 - `IP_PKTINFO` on a dual-stack IPv6 socket is refused once the socket is bound.
