@@ -1569,7 +1569,11 @@ line), each part's absence still proven by a footprint gate.
             (passing the head).
           - [ ] partial: no image has an events route whose handler names no head, so the
             router's `stream` is not measured for one; `start_events` passes the head
-            into an inlined call that then drops it.
+            into an inlined call that then drops it. Suggested: a `web_footprint` variant
+            with such a route.
+          - [ ] `examples/hello-web/sim/events_twin_test.cpp` is 1051 lines: split the
+            live-log cases into a file of their own. (From the batch's self-review,
+            2026-12-23.)
       - [x] The page's log panel: `log.js` at `/log.js` (embedded as `metrics.js` is), an
         `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
         lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads
