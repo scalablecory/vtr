@@ -977,11 +977,12 @@ def component_dir(name, root=ROOT):
 
 def gate_binary(command, props, prefix):
     """The binary a gate builds for a test, without its extension, or None when the
-    command names nothing under `prefix` (the component's build directory). A library or
-    object file the command reads (a link probe's archive, a footprint gate's object) is
-    not a target: such a test's binary is its first build-target label's, in `prefix`."""
+    command names nothing under `prefix` (the component's build directory). A library,
+    object file or device tree the command reads (a link probe's archive, a footprint
+    gate's object, the tree QEMU boots another component's image with) is not a target:
+    such a test's binary is its first build-target label's, in `prefix`."""
     named = [a for a in command if a.startswith(prefix)]
-    built = [a for a in named if not a.endswith(('.a', '.o', '.obj'))]
+    built = [a for a in named if not a.endswith(('.a', '.o', '.obj', '.dtb'))]
     if built:
         return os.path.splitext(built[0])[0]
     if not named:

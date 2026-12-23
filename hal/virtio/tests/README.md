@@ -1,7 +1,7 @@
 # virtio tests
 
-The evidence behind the Verification summary in `../README.md`. No mutation specs are
-recorded for this component yet.
+The evidence behind the Verification summary in `../README.md`. The mutations are
+in `mutations.json` (`tools/mutate.py --spec hal/virtio/tests/mutations.json`).
 
 ## virtio_test (virtio-net)
 
@@ -29,6 +29,9 @@ recorded for this component yet.
   contract on one pair of four.
 
 `netstack_ipv4_test` covers the stack side of both checksum directions.
+
+`tests/virtio_pci_test.cpp` (in `virtio_test`): the PCI transport against a capability
+list that loops and an MSI-X table that ends past its BAR.
 
 ## virtio_blk_test (virtio-blk)
 

@@ -9,9 +9,11 @@
 namespace vtr::xhci {
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-std::expected<void, init_error> host<B, Dma, L>::init(B bus, Dma& dma,
+std::expected<void, init_error> host<B, Dma, L>::init(B bus, std::uint64_t bus_bytes, Dma& dma,
                                                       time::clock_ref clock) noexcept {
   shutdown();
+  if (bus_bytes < cap::bytes)
+    return std::unexpected(init_error::no_device);
   r_ = regs::block<B>(bus);
   dma_ = &dma;
   clock_ = clock;
@@ -27,11 +29,18 @@ std::expected<void, init_error> host<B, Dma, L>::init(B bus, Dma& dma,
     return std::unexpected(init_error::no_device);
   slots_en_ = std::min<unsigned>(bits::max_slots(hcs1), L::slots);
   ports_ = std::min<unsigned>(bits::max_ports(hcs1), max_ports);
+  // The controller says where its register sets are: each one used must lie inside the
+  // window, and CAPLENGTH must keep the dwords aligned (the other offsets are by layout).
+  if ((op_ & 3) != 0 ||
+      std::uint64_t{op_} + op::ports + std::uint64_t{ports_} * op::port_stride > bus_bytes ||
+      std::uint64_t{rt_} + rt::interrupter + rt::stride > bus_bytes ||
+      std::uint64_t{db_} + 4 * (std::uint64_t{slots_en_} + 1) > bus_bytes)
+    return std::unexpected(init_error::no_device);
   scratchpads_ = bits::scratchpads(hcs2);
   if (scratchpads_ > L::scratchpads)
     return std::unexpected(init_error::no_memory);
   stride_ = (hcc_ & bits::hcc_csz) ? 64 : 32;
-  read_extended_capabilities();
+  read_extended_capabilities(bus_bytes);
 
   if (!wait([&] { return !(rd(op_ + op::usbsts) & bits::sts_cnr); }, reset_limit))
     return std::unexpected(init_error::reset_timeout);
@@ -197,18 +206,20 @@ bool host<B, Dma, L>::wait(F done, time::duration limit) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::read_extended_capabilities() noexcept {
+void host<B, Dma, L>::read_extended_capabilities(std::uint64_t bus_bytes) noexcept {
   for (auto& p : port_info_)
     p = port_protocol{};
   psi_used_ = 0;
   std::uint32_t at = bits::xecp(hcc_);
-  for (unsigned guard = 0; at != 0 && guard < 64; ++guard) {
+  // An entry past the window ends the list; one the window cuts short is passed over. (64
+  // steps of at most 1020 bytes from at most 256 KiB: `at` cannot wrap.)
+  for (unsigned guard = 0; at != 0 && guard < 64 && at + 4 <= bus_bytes; ++guard) {
     const std::uint32_t head = rd(at);
     const std::uint8_t id = head & 0xff;
-    if (id == ext::legacy)
+    if (id == ext::legacy && at + ext::legacy_bytes <= bus_bytes)
       take_ownership(at);
-    else if (id == ext::protocol)
-      read_protocol(at, head);
+    else if (id == ext::protocol && at + ext::protocol_bytes <= bus_bytes)
+      read_protocol(at, head, bus_bytes);
     const std::uint32_t next = ((head >> 8) & 0xff) * 4;
     at = next == 0 ? 0 : at + next;
   }
@@ -231,14 +242,19 @@ void host<B, Dma, L>::take_ownership(std::uint32_t at) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::read_protocol(std::uint32_t at, std::uint32_t head) noexcept {
+void host<B, Dma, L>::read_protocol(std::uint32_t at, std::uint32_t head,
+                                    std::uint64_t bus_bytes) noexcept {
   const std::uint8_t major = static_cast<std::uint8_t>(head >> 24);
   const std::uint32_t d2 = rd(at + 8);
   const unsigned first = d2 & 0xff, count = (d2 >> 8) & 0xff, psic = d2 >> 28;
   const std::uint8_t slot_type = rd(at + 12) & 0x1f;
   const std::uint8_t psi_first = static_cast<std::uint8_t>(psi_used_);
-  for (unsigned i = 0; i < psic && psi_used_ < psi_.size(); ++i)
-    psi_[psi_used_++] = parse_psi(rd(at + 16 + 4 * i));
+  for (unsigned i = 0; i < psic && psi_used_ < psi_.size(); ++i) {
+    const std::uint32_t entry = at + ext::protocol_bytes + 4 * i;
+    if (entry + 4 > bus_bytes)
+      break;
+    psi_[psi_used_++] = parse_psi(rd(entry));
+  }
   for (unsigned p = first; p < first + count && p <= max_ports; ++p)
     if (p >= 1)
       port_info_[p - 1] = {major, slot_type, psi_first,

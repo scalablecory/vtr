@@ -1,6 +1,7 @@
 # 0217: One TLS server type for TCP and QUIC (with_quic_option)
 
-- Status: proposed
+- Status: proposed (to be accepted on the condition below, decided by Claude under the
+  owner's 2026-12-22 delegation: "make the best decisions for these three questions")
 - Date: 2026-12-22
 - Phase: 11
 - Governs: `libraries/net/quic/`, `libraries/security/tls/`, `platforms/web-host/`
@@ -61,6 +62,18 @@ A.
 - The ClientHello's transport checks (RFC 9001 8.1, 8.2, 8.4) of a QUIC-capable server are
   in `server::check_quic_hello`.
 - Revisit if a client ever needs both transports in one type.
+
+## Acceptance condition
+The owner ranks CPU above bytes ("compile-time abstraction wins over run-time abstraction",
+`plan/adhoc/anti-monkeys-paw.md`), so the size gained does not settle this alone.
+Claude's reading, under the owner's delegation of 2026-12-22:
+- A `tls_stream_bench` case measures the record path (`receive`, `write`) of
+  `with_quic_option<P>` against `P` on a quiet machine, under the measure skill.
+- Within the benchmark's noise: the status becomes accepted.
+- Measurably slower: the record path is made compile-time again before acceptance, with
+  typed stream and QUIC handles so `receive` and `write` test nothing. The other way, two
+  instances (Alternatives, C), costs about 50 KB again in every image with HTTP/3. The
+  handshake's per-message tests stay either way.
 
 ## Evidence
 - `tools/footprint/footprint.py diff --symbols --base 53cb8b8a2 hello_web -p kvm-x86_64`

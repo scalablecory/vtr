@@ -24,5 +24,6 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   "One request that times out fails every disk of its controller", "A lease may stay with
   the controller after its request has failed" and "A `storvsc` destroyed without `stop()`
   loses memory".
+- The time synchronization service (decision 0209): the host's time, asked for once.
 - The simulated host and its devices, for tests of other components, in
   `vtr/hyperv/testing/`.

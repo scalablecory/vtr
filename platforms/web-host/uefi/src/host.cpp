@@ -51,7 +51,7 @@ random::key new_key() noexcept { return random::key{root_rng.next(), root_rng.ne
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
 // What start_platform() built, for the rest of the bring-up and the run loop.
-platform::clock* clock_in_use = nullptr;
+machine_clock* clock_in_use = nullptr;
 exec::executor* executor_in_use = nullptr;
 exec::interrupt_source* irq_in_use = nullptr;
 machine* running = nullptr;
@@ -92,8 +92,8 @@ const nic_wiring* start_platform() noexcept {
     platform::print("no working entropy source (RDSEED/RDRAND, RNDR)\n");
     return nullptr;
   }
-  static platform::clock clock;
-  static exec::executor ex{time::clock_ref(clock)};
+  static machine_clock clock; // the platform's, or one found now (machine.hpp)
+  static exec::executor ex{clock_of(clock)};
   static exec::interrupt_source irq(ex);
   // The machine services through their HAL concepts (decision 0025).
   static platform::interrupt_lines lines;
@@ -114,7 +114,7 @@ net::stack_config stack_config(io::mac_address mac) noexcept {
   return scfg;
 }
 
-time::clock_ref stack_clock() noexcept { return time::clock_ref(*clock_in_use); }
+time::clock_ref stack_clock() noexcept { return clock_of(*clock_in_use); }
 
 buffer_pool& tx_buffers() noexcept { return tx_pool; }
 
@@ -156,6 +156,8 @@ template started_machine<link_local_dhcp_host> finish_start(net::stack&, io::mac
 buffer_pool& rx_buffers() noexcept { return rx_pool; }
 
 exec::interrupt_source& interrupts() noexcept { return *irq_in_use; }
+
+exec::executor& loop_executor() noexcept { return *executor_in_use; }
 
 void use_hooks(const service_hooks& hooks) noexcept { hooks_in_use = hooks; }
 

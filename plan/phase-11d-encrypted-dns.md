@@ -37,3 +37,11 @@ every host it builds for, its dashboard shows it, and each protocol library meet
         namespace lab.
   - [ ] Claude's reading: a behaviour checklist from surveying the tests of Stubby
         (getdns), systemd-resolved, Unbound's forwarder and dnscrypt-proxy.
+- From phase 12c, External test evidence (plan/rules.md, GAP-35 to GAP-37), as catch-up for the libraries declared since M1:
+  - [ ] Claude's reading (`research/protocols/test-suites.md`, section 4): TLS-Anvil
+        against `tls`'s client, the only maintained suite that tests a TLS client
+        (tlsfuzzer and testssl.sh test the server). Here, where DoT and DoH first ship a
+        TLS client (moved by dependency, decided by Claude under the owner's 2026-12-22
+        delegation). Each test class a ctest test under a minute at the lowest strength
+        that runs every template once, in the last-line tier within its budget; each
+        failure a finding; no scheduled job outside the tiers.

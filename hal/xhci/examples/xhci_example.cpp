@@ -66,7 +66,7 @@ int main() {
   dev.attach(1, &fn);
   ticking tick;
   driver hc;
-  if (!hc.init(dev.bus(), dma, time::clock_ref(tick)))
+  if (!hc.init(dev.bus(), xhci::testing::sim_xhci::window, dma, time::clock_ref(tick)))
     return 1;
   sim::world w;
   sim::virtual_clock clock(w);

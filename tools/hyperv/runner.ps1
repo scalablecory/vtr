@@ -24,7 +24,11 @@ $actions = 'remove-adapter', 'add-adapter', 'restore-adapter', 'disconnect-adapt
            'connect-adapter', 'tag-adapter', 'trunk-adapter', 'untag-adapter',
            'add-disk', 'add-read-only-disk', 'swap-disk', 'grow-disk', 'remove-disk',
            'add-dvd', 'remove-dvd', 'suspend', 'resume', 'reset',
-           'stop-reading', 'read-again', 'close-console', 'open-console'
+           'stop-reading', 'read-again', 'close-console', 'open-console', 'screenshot'
+# Of one picture, and how many a run may take.
+$screen = @{ width = 1024; height = 768; bytes_max = 4MB; most = 8 }
+$screens = 0 # taken
+$off_seconds_max = 30 # that a VM may take to be off once it is turned off
 $reading = $true # the console's pipe; false between stop-reading and read-again
 $console_open = $true # false between close-console and open-console: no one is connected
 $removed_address = $null # of the adapter removed last, for restore-adapter
@@ -108,10 +112,49 @@ function copy_image($from, $to) {
 function remove_ours {
   foreach ($vm in @(Hyper-V\Get-VM | Where-Object { $_.Name -eq $vm_name })) {
     if ($vm.Notes -cne $mark) { throw "there is a VM named $vm_name that is not this script's" }
-    if ($vm.State -ne 'Off') { Hyper-V\Stop-VM -VM $vm -TurnOff -Force }
+    turn_off $vm
     Hyper-V\Remove-VM -VM $vm -Force
   }
   Get-ChildItem -LiteralPath $work -Force | Remove-Item -Recurse -Force
+}
+
+# Returns once the VM is off. One that is on its way there refuses to be turned off.
+function turn_off($vm) {
+  $said = 'nothing'
+  $waited = [Diagnostics.Stopwatch]::StartNew()
+  while ((Hyper-V\Get-VM -Id $vm.Id).State -ne 'Off') {
+    if ($waited.Elapsed.TotalSeconds -ge $off_seconds_max) { throw "the VM does not turn off; Hyper-V said: $said" }
+    try { Hyper-V\Stop-VM -VM $vm -TurnOff -Force } catch { $said = $_.Exception.Message }
+    Start-Sleep -Milliseconds 200
+  }
+}
+
+# Hyper-V's own picture of this VM's screen, scaled to $screen's size, as a file of the run:
+# rows from the top, two bytes a pixel, the low byte first, 5 bits red, 6 green, 5 blue, and
+# four bytes more, of which nothing says what they are. Hyper-V's cmdlets have no picture, so
+# this asks its management interface, for the VM by its id.
+function save_screen($vm) {
+  if ($script:screens -ge $screen.most) { throw 'no more pictures in one run' }
+  $space = 'root\virtualization\v2'
+  $machine = @(Get-WmiObject -Namespace $space -Class Msvm_ComputerSystem -Filter "Name='$($vm.Id)'")
+  if ($machine.Count -ne 1) { throw 'the VM is not there' }
+  $settings = @($machine[0].GetRelated('Msvm_VirtualSystemSettingData', 'Msvm_SettingsDefineState',
+      $null, $null, 'SettingData', 'ManagedElement', $false, $null))
+  if ($settings.Count -ne 1) { throw 'the VM has no settings' }
+  $service = Get-WmiObject -Namespace $space -Class Msvm_VirtualSystemManagementService
+  $ask = $service.GetMethodParameters('GetVirtualSystemThumbnailImage')
+  $ask.SetPropertyValue('TargetSystem', $settings[0].Path.Path)
+  $ask.SetPropertyValue('WidthPixels', [uint16]$screen.width)
+  $ask.SetPropertyValue('HeightPixels', [uint16]$screen.height)
+  $answer = $service.InvokeMethod('GetVirtualSystemThumbnailImage', $ask, $null)
+  if ($answer.ReturnValue -ne 0) { throw "Hyper-V gave no picture: $($answer.ReturnValue)" }
+  if ($null -eq $answer.ImageData) { throw 'Hyper-V gave a picture without bytes' }
+  $bytes = [byte[]]$answer.ImageData
+  # Kept as they came: Hyper-V adds bytes that are no pixels, and hv_run.py tells them apart.
+  if ($bytes.Length -lt 1 -or $bytes.Length -gt $screen.bytes_max) { throw "a picture of $($bytes.Length) bytes" }
+  ++$script:screens
+  $name = "screen-$($script:screens)-$($screen.width)x$($screen.height).rgb565"
+  [IO.File]::WriteAllBytes((Join-Path $out $name), $bytes)
 }
 
 # The VM's console, not connected yet. Whoever serves the pipe may learn who this is, and not
@@ -156,6 +199,7 @@ function do_event($vm, $what) {
     'connect-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Connect-VMNetworkAdapter -SwitchName 'Default Switch' }
     'close-console' { $script:console_open = $false }
     'open-console' { $script:console_open = $true }
+    'screenshot' { save_screen $vm }
     # The switch's port of this adapter: frames of VLAN 2 only, without their tag; or VLANs 1
     # to 100 with their tags beside untagged frames; or untagged frames only, as at first.
     'tag-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Set-VMNetworkAdapterVlan -Access -VlanId 2 }
@@ -256,7 +300,7 @@ try {
         try { $read = $pipe.ReadAsync($buffer, 0, $buffer.Length) } catch { $read = $null }
       }
     } elseif (-not $read) {
-      Start-Sleep -Milliseconds 50
+      Start-Sleep -Milliseconds 5 # a machine that was reset prints its first line within 50 ms
       if ($pipe) { $pipe.Dispose() }
       $pipe = new_console
       try {

@@ -187,6 +187,31 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         real host has seen called there.
   - [ ] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, in a quiet
         window.
+- [ ] hello-web on Hyper-V. The owner's direction (2026-12-22): "hello-web needs to support
+      Hyper-V to the same degree it supports KVM/QEMU. this means display log."
+  - [x] The firmware's framebuffer on a Generation 2 VM (Windows build 26300): 1024x768,
+        found, drawn on and read back after `ExitBootServices`, beside a connected VMBus and
+        after a rest (`hyperv_display_demo`; `hyperv_display_qemu` runs it on QEMU). That
+        shows the memory, not the picture.
+  - [x] One image of an unchanged `hello.cpp`, `hello_web_hyperv`, that takes its clock,
+        timer, interrupts and network device at boot, on Hyper-V and on KVM (decision 0208):
+        its twin over NetVSC (`hello_web_twin_hyperv`), its footprint gates, and hello_web's
+        QEMU tests on both machines. The KVM image keeps its bytes.
+  - [x] The time before NTP's, from Hyper-V's time synchronization service, read once at boot
+        (decision 0209). The firmware's RTC gives the host's local time and says that its zone
+        is unknown, so it is refused there.
+    - [x] The event log names the host as the source of that reading, and the RTC elsewhere
+          (`platforms/web-host/common/include/vtr/web_host/event_log.hpp`).
+  - [ ] The real host: each of hello-web's features seen there, or named as not seen.
+    - [x] All but the picture (`tools/hyperv/hv_hello.py`, 2026-12-22, Windows build 26300;
+          the table is in `platforms/hyperv-x86_64/tests/README.md`): HTTP/1.1, HTTP/2,
+          HTTP/3, mDNS and the live log, an adapter that comes back or is replaced under
+          load, a console that stalls. Named as not seen, for want of a router or a rival:
+          SLAAC, DHCPv6, link-local IPv4, a name that is taken.
+    - [ ] The log on the display, in colour, at boot and after traffic.
+  - [ ] The runner's `screenshot` keeps Hyper-V's picture, which has four bytes more than its
+        pixels; `hv_run.py` has to find out what they are. Written, and tried on no Hyper-V
+        until `runner_check.ps1` has run and the owner has installed it.
 
 ## Windows I/O backends (from phase 11c)
 

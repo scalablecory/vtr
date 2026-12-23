@@ -57,6 +57,8 @@ inline constexpr std::uint16_t parity = 1u << 0, serr = 1u << 1, secondary_reset
 namespace cap {
 inline constexpr std::uint8_t msi = 0x05, vendor = 0x09, pcie = 0x10, msix = 0x11;
 }
+// The most entries a capability list can have: the dwords from 0x40 to 0xff.
+inline constexpr unsigned max_capabilities = 48;
 namespace ext_cap {
 inline constexpr std::uint16_t aer = 0x0001;
 }
@@ -260,12 +262,14 @@ public:
   }
 
   // Offset of the first capability with `id` after `after` (0 = from the start), or 0.
-  // At most 48 entries are walked (a list that loops cannot hang it).
+  // At most max_capabilities entries are walked (a list that loops cannot hang it). A
+  // caller that asks for one match after another bounds its own walk by the same number:
+  // a list that loops has no last match.
   std::uint8_t find_capability(std::uint8_t id, std::uint8_t after = 0) const noexcept {
     if (!(read16(reg::status) & status::capability_list))
       return 0;
     std::uint8_t p = after ? read8(after + 1) : read8(reg::capabilities);
-    for (int guard = 0; p >= 0x40 && guard < 48; ++guard) {
+    for (unsigned guard = 0; p >= 0x40 && guard < max_capabilities; ++guard) {
       p &= 0xfc;
       if (read8(p) == id)
         return p;
@@ -368,7 +372,8 @@ public:
   bool mask_msi(const msi_info& m, unsigned v, bool masked) noexcept {
     if (!m.per_vector_mask || v >= 32)
       return false;
-    const std::uint8_t at = static_cast<std::uint8_t>(m.cap_offset + (m.is64 ? 0x10 : 0x0c));
+    // Wider than the capability's offset: one near 0xff must not wrap into the header.
+    const unsigned at = m.cap_offset + (m.is64 ? 0x10u : 0x0cu);
     const std::uint32_t bits = read32(at);
     write32(at, masked ? bits | (1u << v) : bits & ~(1u << v));
     return true;
@@ -408,12 +413,12 @@ template <config_access C, class F>
 void scan_bus(C& c, std::uint8_t bus, F& f, int depth, bus_set& seen) {
   for (std::uint8_t d = 0; d < 32; ++d) {
     device<C> dev0(c, {bus, d, 0});
-    if (dev0.vendor() == 0xffff)
+    if (absent(dev0.vendor()))
       continue;
     const std::uint8_t nfunc = dev0.multifunction() ? 8 : 1;
     for (std::uint8_t fn = 0; fn < nfunc; ++fn) {
       device<C> dev(c, {bus, d, fn});
-      if (dev.vendor() == 0xffff)
+      if (absent(dev.vendor()))
         continue;
       f(dev);
       if (dev.header_type() == 1 && depth < 8) {

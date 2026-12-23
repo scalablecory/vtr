@@ -126,7 +126,8 @@ inline constexpr std::uint32_t wait_polls = 10'000'000;
 inline constexpr std::uint16_t interrupt_moderation = 160; // 40 us (250 ns units)
 
 enum class init_error : std::uint8_t {
-  no_device,     // the capability registers are not an xHCI controller's
+  no_device,     // the capability registers are not an xHCI controller's, or place a
+                 // register set outside the bus's window
   unsupported,   // no 4 KiB page size
   reset_timeout, // CNR or HCRST never cleared
   halt_timeout,  // the controller did not halt (before the reset) or start
@@ -197,9 +198,12 @@ public:
 
   // Takes the controller from firmware (legacy support), halts and resets it, and brings
   // it up: slots enabled, DCBAA, scratchpads, command ring, interrupter 0 with its event
-  // ring, interrupts on, running, ports powered. `bus`: its registers (BAR 0); `clock`:
-  // for the bounded waits and the command limit.
-  std::expected<void, init_error> init(B bus, Dma& dma, time::clock_ref clock) noexcept;
+  // ring, interrupts on, running, ports powered. `bus`: its registers (BAR 0), of which
+  // `bus_bytes` are the controller's (the BAR's size, or the device tree's): the register
+  // sets' offsets come from the controller, and nothing past `bus_bytes` is accessed;
+  // `clock`: for the bounded waits and the command limit.
+  std::expected<void, init_error> init(B bus, std::uint64_t bus_bytes, Dma& dma,
+                                       time::clock_ref clock) noexcept;
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   [[nodiscard]] const host_stats& stats() const noexcept { return stats_; }
@@ -360,9 +364,9 @@ private:
   }
 
   // The legacy support handoff (7.1.1) and the supported protocols (7.2).
-  void read_extended_capabilities() noexcept;
+  void read_extended_capabilities(std::uint64_t bus_bytes) noexcept;
   void take_ownership(std::uint32_t at) noexcept;
-  void read_protocol(std::uint32_t at, std::uint32_t head) noexcept;
+  void read_protocol(std::uint32_t at, std::uint32_t head, std::uint64_t bus_bytes) noexcept;
   usb::speed speed_of(unsigned n, unsigned psiv) const noexcept;
 
   // --- contexts --------------------------------------------------------------------------------

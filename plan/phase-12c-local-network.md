@@ -135,16 +135,16 @@ milestones after M4").
           (MIT, 215 cases scored against RFC 9110 and 9112, smuggling among them) is the
           maintained suite, against `http_hello` and hello-web; HTTP Garden's
           differential runs for `examples/reverse-proxy` and phase 12f's proxies.
-  - [ ] The TAHI IPv6 conformance suite; Apple's Bonjour conformance test.
+  - [ ] The TAHI IPv6 conformance suite.
     - [ ] Claude's reading (`research/protocols/test-suites.md`, section 1): the IPv6
           Ready Logo's Phase-2 test specifications (Core Protocols, MLDv2 and the DHCPv6
           client section) as the checklist, each host case a matrix row and a test;
           TAHI's tool runs on FreeBSD and is unmaintained, so the specifications come
           first.
-  - [ ] Claude's reading (`research/protocols/test-suites.md`, section 4): TLS-Anvil
-        against `tls`'s client, the only maintained suite that tests a TLS client
-        (tlsfuzzer and testssl.sh test the server), at a reduced strength as a scheduled
-        job.
+  - [ ] Apple's Bonjour conformance test. Blocked: it needs a Mac on an isolated link,
+        and the project has none (kept here, split from TAHI, decided by Claude under the
+        owner's 2026-12-22 delegation; the owner is told). Until then mDNS's evidence is
+        Avahi as peer and rival.
   - [ ] Claude's reading (`research/protocols/test-suites.md`, section 2): ISC's Forge
         against the DHCPv4 server below, when it lands; no suite tests a DHCP client.
 
