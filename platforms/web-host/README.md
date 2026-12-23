@@ -554,6 +554,13 @@ an image on this host for a file that calls `run_services` itself.
   parts, the hooks.
 - `uefi/src/virtio_nic.cpp`: virtio-net's bring-up (only the images on that NIC compile
   it).
+- `hyperv/include/vtr/web_host/hyperv_adapter.hpp`: `adapter`, NetVSC started, fed to a
+  stack and started again whenever the host ends it (the M1 application's Hyper-V image uses
+  this directory's headers too).
+- `hyperv/include/vtr/web_host/hyperv_boot.hpp`: `bring_up` (the bus, then the adapter),
+  `link_watch`, and `reset_after` for an image that cannot go on (decision 0207).
+- `hyperv/include/vtr/web_host/hyperv_pages.hpp`: `shared_pages`, the memory an image shares
+  with the host, and `vmbus_line`.
 - `sim/include/vtr/web/app.hpp`: the simulated host's `run`, `environment`, `bundle` and
   `part_context`.
 - `sim/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`,

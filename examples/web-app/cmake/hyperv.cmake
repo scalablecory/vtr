@@ -9,6 +9,8 @@ vtr_test(NAME m1_sim_hyperv SOURCES ${m1_sim_common} sim/board_hyperv.cpp sim/hy
   ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
   DEPS ${web_app_deps} dhcp netstack hyperv sync simulation random TIMEOUT 120)
 if(TARGET m1_sim_hyperv)
+  target_include_directories(m1_sim_hyperv PRIVATE
+    ${VTR_ROOT}/platforms/web-host/hyperv/include)
   target_compile_definitions(m1_sim_hyperv PRIVATE VTR_WEB_APP_SIM_HYPERV
     VTR_WEB_APP_TEST_SERVICES)
   m1_sim_fault_rows(m1_sim_hyperv m1-sim 120 loss duplication corruption jitter "every fault")

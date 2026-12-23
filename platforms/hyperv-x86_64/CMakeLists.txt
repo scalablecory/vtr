@@ -20,7 +20,8 @@ set(deps x86_64-uefi hyperv virtio pci dns dhcp netstack allocators buffer rando
 vtr_uefi_image(NAME web_app_hyperv SOURCES ${sources} DEPS ${deps})
 vtr_uefi_image(NAME web_app_hyperv_test SOURCES ${sources} DEPS ${deps})
 foreach(image IN ITEMS web_app_hyperv web_app_hyperv_test)
-  target_include_directories(${image} PRIVATE ${host}/uefi/include ${host}/common/include)
+  target_include_directories(${image} PRIVATE ${host}/hyperv/include ${host}/uefi/include
+    ${host}/common/include)
 endforeach()
 # What the hypervisor costs, timed in the guest.
 vtr_uefi_image(NAME hyperv_guest_bench SOURCES benchmarks/guest_bench.cpp

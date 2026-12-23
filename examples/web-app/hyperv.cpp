@@ -6,7 +6,7 @@
 //
 // The image takes the first network device it can have, once, at boot (decision 0207):
 // - an adapter on the VMBus is waited for until it runs, and started again whenever the host
-//   ends it (hyperv_net.hpp);
+//   ends it (<vtr/web_host/hyperv_adapter.hpp>);
 // - with no VMBus, or no adapter offered on it, virtio-net on PCI, which QEMU has under its
 //   Hyper-V enlightenments and Hyper-V has not;
 // - with neither, or not on Hyper-V at all, it says what is missing and finishes with a
@@ -27,7 +27,6 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <vtr/allocators/pages.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/hyperv/features.hpp>
@@ -38,6 +37,7 @@
 #include <vtr/hyperv/vmbus.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/telemetry/counters.hpp>
+#include <vtr/web_host/hyperv_pages.hpp>
 #include <vtr/web_host/virtio_nic.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
@@ -48,21 +48,7 @@ namespace app = web_app::hyperv;
 namespace uefi_host = web::uefi_host;
 using virtio_device = uefi_host::virtio_nic::device;
 
-// Pages from the image's page heap, shared with the host while a device has them.
-struct shared_pages {
-  lease take(std::size_t pages) noexcept {
-    const std::size_t bytes = pages * app::page_bytes;
-    void* const start = alloc::pages::allocate(bytes);
-    if (start == nullptr)
-      return {};
-    return lease(
-        static_cast<std::byte*>(start), static_cast<std::uint32_t>(bytes),
-        [](void* size, std::byte* storage) noexcept {
-          alloc::pages::deallocate(storage, reinterpret_cast<std::size_t>(size));
-        },
-        reinterpret_cast<void*>(bytes));
-  }
-};
+using app::shared_pages;
 using network_adapter = app::adapter<shared_pages>;
 using boot_disk = app::boot_disk<shared_pages>;
 
@@ -106,9 +92,6 @@ private:
 };
 using composition = app::composition<device_counters>;
 
-// The line of the local APIC that the VMBus interrupts on; virtio-net has 0 and 1.
-constexpr unsigned vmbus_line = 9;
-
 // Shared with the hypervisor as long as the image runs.
 hyperv::page hypercall_code, reference_page, message_page, event_page;
 net::tcp_buffer_pools<> tcp_buffers{native_tcp_rx, native_tcp_tx};
@@ -136,12 +119,12 @@ struct guest {
   boot_disk disk{ex, bus, interrupts, vp, shared_pages{}, &platform::print};
   composition machine{ex,        root_rng, &platform::print, device_counters{&bus, &network, &disk},
                       "Hyper-V", {}};
-  app::link_watch<composition, shared_pages> watch{machine, network};
+  app::link_watch<shared_pages, app::tell_machine<composition>> watch{network, {&machine}};
   io::cancel_source stop; // never asked for: the image serves until it ends
 
   guest() {
     lines.set_sink(&irq);
-    synic.enable_source(hyperv::vmbus_source, x86_64::msi_vector_base + vmbus_line);
+    synic.enable_source(hyperv::vmbus_source, x86_64::msi_vector_base + app::vmbus_line);
   }
 };
 
