@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-23
 - Phase: 13g
-- Governs: `libraries/net/tcp/`
+- Governs: `libraries/net/tcp/`, `platforms/hyperv-x86_64/tests/`
 
 ## Context
 
