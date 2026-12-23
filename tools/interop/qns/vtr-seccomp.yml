@@ -1,0 +1,10 @@
+# Added to the QUIC interop runner's docker-compose.yml through COMPOSE_FILE by
+# tools/interop/interop_runner.py (decision 0221), when vtr is the server: that service
+# alone runs under Docker's default seccomp profile plus io_uring_setup, io_uring_enter
+# and io_uring_register (vtr-seccomp.json, which tools/interop/fetch-interop-runner.sh
+# writes), since the default refuses io_uring and every vtr Linux backend uses it. The
+# simulator and the peer keep Docker's default.
+services:
+  server:
+    security_opt:
+      - seccomp=${VTR_SECCOMP_PROFILE}

@@ -5,11 +5,15 @@
 //   quic_hq --self-test        serve on loopback in this process with the TLS examples'
 //                              credentials (tls/examples/credentials.hpp, at their fixed
 //                              clock) and fetch from it twice
-//   quic_hq serve --chain LEAF.der --key-file KEY [--connections N]
-//                              serve on a loopback UDP port (printed first) with this P-256
-//                              credential (KEY: the private key's 32 bytes, big-endian) at
-//                              the wall clock; exit once N connections (default 1) were
-//                              accepted and have closed
+//   quic_hq serve --chain LEAF.der[,CA.der...] --key-file KEY [--connections N]
+//                 [--retry] [--any] [--port P] [--www DIR] [--slots S] [--trace]
+//                              serve on a loopback UDP port (printed first; --any: every IPv4
+//                              and IPv6 address, --port: P) with this P-256 credential (KEY:
+//                              the private key's 32 bytes, big-endian) at the wall clock; exit
+//                              once N connections (default 1) were accepted and have closed;
+//                              --www: answer `GET /NAME` with DIR's file NAME (the interop
+//                              runner's server, tools/interop/qns/run_endpoint.sh); --slots:
+//                              S connections at once; --trace: each slot's changes on stderr
 //   quic_hq get PORT --anchor CA.der [--host NAME] [--path P]
 //                              GET P (default /) from 127.0.0.1:PORT, verifying the chain
 //                              against the anchor for NAME (default server.test) at the
@@ -52,9 +56,13 @@ using provider = tls::default_provider;
 using signer = crypto::ecdsa_p256_sha256::signer;
 using auth_t = tls::x509_authenticator<provider::schemes>;
 using client_tls = tls_client_session<provider>;
-using server_tls = tls_server_session<provider, signer>;
+// The server's Handshake flight is written whole (tls_adapter.hpp): room for a chain of
+// 32 KiB, as the interop runner's amplificationlimit case sends nine certificates (about
+// 16 KiB) and the Scratch and CryptoBuffer defaults hold 8 KiB.
+constexpr std::size_t flight_bytes = 32768;
+using server_tls = tls_server_session<provider, signer, 4096, flight_bytes>;
 // 16 streams: the default config's 8 bidirectional and 4 unidirectional must fit.
-using storage = connection_storage<16, 65536, 8192, 128>;
+using storage = connection_storage<16, 65536, flight_bytes, 128>;
 using driver_t = driver<uring::legacy::udp_socket, exec::executor>;
 
 constexpr std::string_view alpn_list[] = {"hq-interop"};
@@ -149,12 +157,13 @@ struct server_app {
     bool established = false;
     std::array<request_state, streams_per_connection> streams{};
   };
-  std::array<per_connection, slot_count> conns{};
+  std::vector<per_connection> conns = std::vector<per_connection>(slot_count); // one per slot
   std::uint64_t served = 0, requests = 0, refused = 0;
   // Each slot's connection and TLS session, for the handshakes' counters.
   std::span<connection* const> slot_conns;
   std::span<const std::optional<server_tls>> slot_tls;
   std::uint64_t resumed = 0, hello_retries = 0;
+  bool trace = false; // --trace: each event on stderr
 
   per_connection& of(const connection& c) {
     for (auto& p : conns)
@@ -170,14 +179,32 @@ struct server_app {
     return conns[0];
   }
 
-  static void answer(request_state& s) {
+  // With --www: the directory whose files `GET /NAME` answers (empty: the pattern and the
+  // greeting below).
+  std::string www;
+
+  void answer(request_state& s) const {
     std::string_view path = s.line;
     if (path.starts_with("GET "))
       path.remove_prefix(4);
     while (!path.empty() && (path.back() == '\n' || path.back() == '\r' || path.back() == ' '))
       path.remove_suffix(1);
-    if (path.size() > 1 && path[0] == '/' &&
-        path.find_first_not_of("0123456789", 1) == std::string_view::npos) {
+    if (!www.empty()) {
+      // A file of the directory itself: a name of letters, digits, '-', '_' and '.', not
+      // starting with '.'; anything else, or a file that cannot be read, is an empty body.
+      const std::string_view name = path.starts_with('/') ? path.substr(1) : path;
+      const bool plain =
+          !name.empty() && name[0] != '.' &&
+          name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                 "0123456789-_.") == std::string_view::npos;
+      std::optional<bytes> file;
+      if (plain)
+        file = read_file((www + "/" + std::string(name)).c_str());
+      if (file)
+        s.greeting.assign(reinterpret_cast<const char*>(file->data()), file->size());
+      s.size = s.greeting.size();
+    } else if (path.size() > 1 && path[0] == '/' &&
+               path.find_first_not_of("0123456789", 1) == std::string_view::npos) {
       const std::size_t n = std::strtoul(std::string(path.substr(1)).c_str(), nullptr, 10);
       s.pattern = true;
       s.size = std::min(n, max_pattern);
@@ -202,6 +229,9 @@ struct server_app {
     auto& p = of(c);
     event e;
     while (c.poll_event(e)) {
+      if (trace)
+        std::fprintf(stderr, "connection %p event %u stream %llu\n", static_cast<const void*>(&c),
+                     static_cast<unsigned>(e.kind), static_cast<unsigned long long>(e.stream));
       if (e.kind == event_kind::connected) {
         // A connection object is reused by the endpoint's slot: each handshake starts its
         // state afresh.
@@ -268,19 +298,21 @@ struct server_app {
   }
 };
 
+// `count` connection slots (slot_count, or serve's --slots), each with its storage.
 struct server_slots {
-  std::array<storage, slot_count> mem;
-  std::array<std::optional<connection>, slot_count> conns;
-  std::array<std::optional<server_tls>, slot_count> tls;
-  std::array<connection*, slot_count> ptrs{};
+  std::vector<storage> mem;
+  std::vector<std::optional<connection>> conns;
+  std::vector<std::optional<server_tls>> tls;
+  std::vector<connection*> ptrs;
   // Records of closed connections, so a slot whose connection is closing can serve a new
   // client: h3spec opens a dozen connections that fail their handshake within its
   // two-second wait, each closing for three PTOs.
   std::array<closed_connection, 32> closed{};
   const server_tls::config* cfg = nullptr;
 
-  explicit server_slots(const server_tls::config& c) : cfg(&c) {
-    for (std::size_t i = 0; i < slot_count; ++i) {
+  server_slots(const server_tls::config& c, std::size_t count)
+      : mem(count), conns(count), tls(count), ptrs(count), cfg(&c) {
+    for (std::size_t i = 0; i < count; ++i) {
       conns[i].emplace(mem[i].memory());
       ptrs[i] = &*conns[i];
     }
@@ -292,13 +324,46 @@ struct server_slots {
   }
 };
 
-task<void> serve_until(driver_t& d, endpoint& ep, server_app& app, exec::executor& ex,
-                       io::cancel_source& stop, std::uint64_t connections) {
+// --trace: one line on stderr for each slot whose state or datagram counts changed since the
+// last look (every 20 ms), for reading a failed interop runner case.
+struct slot_trace {
+  conn_state state = conn_state::idle;
+  std::uint64_t received = 0, sent = 0;
+};
+
+void trace_slot(std::size_t i, const connection& c, slot_trace& last) {
+  const auto& s = c.statistics();
+  if (c.state() == last.state && s.datagrams_received == last.received &&
+      s.datagrams_sent == last.sent)
+    return;
+  last = {c.state(), s.datagrams_received, s.datagrams_sent};
+  std::fprintf(
+      stderr,
+      "slot %zu state %u confirmed %d rx %llu tx %llu pto %llu lost %llu amp %llu "
+      "no_keys %llu dup %llu wrong_cid %llu overflow %llu\n",
+      i, static_cast<unsigned>(c.state()), c.handshake_confirmed() ? 1 : 0,
+      static_cast<unsigned long long>(s.datagrams_received),
+      static_cast<unsigned long long>(s.datagrams_sent),
+      static_cast<unsigned long long>(s.pto_count), static_cast<unsigned long long>(s.lost_packets),
+      static_cast<unsigned long long>(s.amplification_blocked),
+      static_cast<unsigned long long>(s.no_keys), static_cast<unsigned long long>(s.duplicates),
+      static_cast<unsigned long long>(s.wrong_cid),
+      static_cast<unsigned long long>(s.range_overflows));
+}
+
+template <class Driver>
+task<void> serve_until(Driver& d, endpoint& ep, server_app& app, exec::executor& ex,
+                       io::cancel_source& stop, std::uint64_t connections, bool trace) {
   ex.spawn(d.serve(ep, app, stop.token()));
+  std::vector<slot_trace> traced(ep.slots().size());
   for (;;) {
     bool busy = false;
-    for (connection* c : ep.slots())
+    for (std::size_t i = 0; i < ep.slots().size(); ++i) {
+      const connection* c = ep.slots()[i];
       busy |= c->state() != conn_state::idle && c->state() != conn_state::closed;
+      if (trace && i < traced.size())
+        trace_slot(i, *c, traced[i]);
+    }
     if (ep.statistics().accepted >= connections && !busy)
       break;
     (void)co_await io::pause_until(ex, ex.now() + time::milliseconds(20), {});
@@ -441,7 +506,7 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
                           .server_name = "server.test"};
   ccfg.alpn = alpn_list;
   const quic::config qcfg = qs.config();
-  auto slots = std::make_unique<server_slots>(scfg);
+  auto slots = std::make_unique<server_slots>(scfg, slot_count);
   endpoint ep(endpoint_config{.connection = qcfg, .tls = {slots.get(), &server_slots::make}},
               slots->ptrs, slots->closed);
   auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
@@ -471,20 +536,43 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
              : 1;
 }
 
+// Prints the port of `sock` (IPv4 or dual-stack), then serves `ep` on it until `connections`
+// were accepted and have closed.
+template <class Socket>
+void serve_on(Socket& sock, uring::ring& ring, exec::executor& ex, endpoint& ep, server_app& app,
+              std::uint64_t connections, bool trace) {
+  std::printf("%u\n", static_cast<unsigned>(sock.local_endpoint().port()));
+  std::fflush(stdout);
+  driver_stats sst;
+  driver<Socket, exec::executor> sd(sock, ex, pool, sst);
+  io::cancel_source stop;
+  exec::run(ex, serve_until(sd, ep, app, ex, stop, connections, trace), ring);
+  exec::drain(ex, ring);
+}
+
 int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   const char* chain_path = option(argc, argv, "--chain");
   const char* key_path = option(argc, argv, "--key-file");
   if (!chain_path || !key_path)
     return 2;
-  auto leaf = read_file(chain_path);
-  auto key = leaf ? load_key(key_path) : std::nullopt;
+  // The chain: the leaf's DER file, then each issuer's, separated by commas.
+  std::vector<bytes> certs;
+  for (std::string_view rest = chain_path; !rest.empty();) {
+    const std::size_t comma = std::min(rest.find(','), rest.size());
+    auto der = read_file(std::string(rest.substr(0, comma)).c_str());
+    if (!der)
+      return 2;
+    certs.push_back(std::move(*der));
+    rest.remove_prefix(std::min(comma + 1, rest.size()));
+  }
+  auto key = load_key(key_path);
   quic_secrets qs;
   random::getrandom_source entropy;
   auto sdrbg = drbg(entropy);
-  if (!leaf || !key || !sdrbg || !qs.init())
+  if (certs.empty() || !key || !sdrbg || !qs.init())
     return 2;
   wall_clock clock;
-  const std::span<const std::byte> chain[] = {*leaf};
+  std::vector<std::span<const std::byte>> chain(certs.begin(), certs.end());
   server_tls::config scfg{
       .random = *sdrbg, .clock = tls::clock_ref(clock), .certificates = chain, .key = *key};
   scfg.alpn = alpn_list;
@@ -494,26 +582,40 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
     return 2;
   scfg.tickets = tls::ticket_ref(tickets);
   const quic::config qcfg = qs.config();
-  auto slots = std::make_unique<server_slots>(scfg);
+  // --slots N: connections held at once (slot_count by default): the interop runner's
+  // multiconnect cases leave a connection whose CONNECTION_CLOSE was lost established until
+  // its idle timeout.
+  const int slots_given = std::atoi(option(argc, argv, "--slots", "0"));
+  const std::size_t slot_total =
+      slots_given > 0 ? static_cast<std::size_t>(slots_given) : slot_count;
+  auto slots = std::make_unique<server_slots>(scfg, slot_total);
   // --retry: every client address is validated with a Retry first (RFC 9000 8.1.2).
   endpoint ep(endpoint_config{.connection = qcfg,
                               .tls = {slots.get(), &server_slots::make},
                               .require_retry = has_flag(argc, argv, "--retry")},
               slots->ptrs, slots->closed);
-  auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
-  if (!sock)
-    return 2;
-  std::printf("%u\n", static_cast<unsigned>(sock->local_endpoint().port()));
-  std::fflush(stdout);
   server_app app;
+  app.conns.resize(slot_total);
+  app.trace = has_flag(argc, argv, "--trace");
+  app.www = option(argc, argv, "--www", "");
   app.slot_conns = slots->ptrs;
   app.slot_tls = slots->tls;
-  driver_stats sst;
-  driver_t sd(*sock, ex, pool, sst);
-  io::cancel_source stop;
   const auto n = static_cast<std::uint64_t>(std::atoi(option(argc, argv, "--connections", "1")));
-  exec::run(ex, serve_until(sd, ep, app, ex, stop, n), ring);
-  exec::drain(ex, ring);
+  // --any: every IPv4 and IPv6 address, one dual-stack socket (the interop runner's server),
+  // else IPv4 loopback; --port N, else an ephemeral port.
+  const auto port = static_cast<std::uint16_t>(std::atoi(option(argc, argv, "--port", "0")));
+  const bool trace = has_flag(argc, argv, "--trace");
+  if (has_flag(argc, argv, "--any")) {
+    auto sock = uring::legacy::bind(ring, io::ipv6_endpoint{io::ipv6_address::any(), port});
+    if (!sock)
+      return 2;
+    serve_on(*sock, ring, ex, ep, app, n, trace);
+  } else {
+    auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), port});
+    if (!sock)
+      return 2;
+    serve_on(*sock, ring, ex, ep, app, n, trace);
+  }
   std::printf("served=%llu requests=%llu accepted=%llu resumed=%llu hello_retries=%llu "
               "retries=%llu refused_streams=%llu\n",
               static_cast<unsigned long long>(app.served),

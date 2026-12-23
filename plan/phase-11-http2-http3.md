@@ -284,14 +284,51 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
   - [ ] Claude's reading (`research/protocols/test-suites.md`, sections 3 and 9): h2spec
         is wired already (`http2_interop`, `http2_stream_interop`, `https_h2_interop`),
         but it is written to RFC 7540, so RFC 9113's changes are a checklist's.
-  - [ ] The QUIC interop runner, on a Docker image of a vtr endpoint, stays in M5 (decided
+  - [x] The QUIC interop runner, on a Docker image of a vtr endpoint, stays in M5 (decided
         by Claude under the owner's 2026-12-22 delegation, "make the best decisions for
         these three questions"; GAP-36 makes a protocol's known suites part of
         "implemented"). Each of its test cases is a ctest test under a minute, unchanged
         from the suite (a case over a minute is dropped by name and listed, not
         shrunk), in the last-line tier, the whole set within that tier's budget; each
-        failure is a finding. If Docker cannot be used here, M5's QUIC is declared
-        `partial: the interop runner` and the owner is asked.
+        failure is a finding. Docker 29.1.3 runs it here, so the fallback (M5's QUIC
+        declared partial for the runner, and the owner asked) is not needed.
+    - [x] The runner at a pinned commit and its images by digest (decision 0221;
+          `tools/interop/fetch-interop-runner.sh`), a server image of `quic_hq`
+          (`tools/interop/qns/`, io_uring allowed for that service alone), and 40 ctests
+          `quic_runner_<peer>_<case>`, 20 cases against quic-go and ngtcp2, labelled
+          `interop-runner` for the last line's stage of that name: 571.9 s in all, each
+          under a minute. Thirteen cases succeed against both peers. Fixed on the way:
+          a nine-certificate chain, IPv6, `quic_hq`'s slots, and the server's early
+          resend of its flight on a repeated client Initial (RFC 9002 6.2.3).
+    - [ ] Dropped by name, over a minute here against both peers: handshakeloss (quic-go
+          33.4 to 73.4 s, ngtcp2 59.5 to 69.1 s) and handshakecorruption (quic-go 46.9 to
+          86.1 s, ngtcp2 121.4 s and more). Claude's reading: they come back when a run
+          of each stays under the minute.
+    - [ ] Finding: ecn (quic-go unsupported, ngtcp2 failed): quic sends no ECN
+          codepoints and validates none (RFC 9000 13.4).
+    - [ ] Finding: rebind-port and rebind-addr fail against both peers: the runner finds
+          no PATH_RESPONSE in the client's capture for each PATH_CHALLENGE (against
+          quic-go, no PATH_CHALLENGE in the first server packet on the new path either),
+          though ngtcp2's log shows each challenge answered; Wireshark fails to decrypt
+          those packets. Not yet explained.
+    - [ ] Finding: http3 is unsupported against both peers, never attempted: the case
+          fetches three files (5 KB, 10 KB, 500 KB) from `/www` in one connection with
+          ALPN h3, and the image's server, `quic_hq`, offers only hq-interop, so
+          `run_endpoint.sh` answers 127. No transfer, ALPN or file-layout check fails.
+          `quic_hq` cannot take HTTP/3: quic may not depend on http
+          (`tools/check-deps/rules.json`). Claude's reading: the fix is an HTTP/3 server
+          of the runner's files in the image, best hello-web's own (web-host's
+          `h3_service`) with a static-directory option, so the case tests M5's path; not
+          small, so not in this batch.
+    - [ ] Findings, unsupported against both peers (`run_endpoint.sh` refuses them), each
+          a feature quic's README lists as not supported, not a defect: zerortt (0-RTT,
+          RFC 9001 4.6), v2 (QUIC version 2, RFC 9369), connectionmigration (use of
+          preferred_address, RFC 9000 9.6).
+    - [ ] The vtr client role: quic's client does not do the runner's client cases (a
+          request list, downloads), so only the server is tested.
+      - [ ] The NSS key log the client role needs: an opt-in tls feature, +0 for programs
+            that do not select it, writing SSLKEYLOGFILE lines to a sink the caller
+            passes in, tested against RFC 8448's secrets.
 
 ## HTTP/1.1 pipelining and the shared send path
 
