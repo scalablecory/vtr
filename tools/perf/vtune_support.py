@@ -1,4 +1,4 @@
-"""VTune artifact and process helpers. See decision 0118."""
+"""Artifact and process helpers of vtune.py and uprof.py. See decision 0118."""
 import csv
 import contextlib
 import hashlib

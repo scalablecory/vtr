@@ -228,6 +228,18 @@ depend on `charconv`.
 - [ ] 5. Close: an adversarial review in a fresh session, the README and CHANGELOG, 0109's
       amendment, 12d's two items ticked, and item 1's measurements repeated beside the
       first ones, a missing gain included.
+- [ ] 6. uProf beside VTune. The owner, 2026-12-23: "this PC has amd uprof on it. the same
+      repo with this charconv work has a skill for using uprof. as part of the work, it
+      should be integrated into the repo alongside the vtune skill." No skill file was in
+      simd-charconv, only a tool and documents, so this is written anew.
+  - [x] Timer profiles of Windows builds by function, without elevation:
+        `tools/perf/uprof.py`, its tests and mutation entries, and the `profile-uprof`
+        skill.
+  - [ ] The decision record needs its number
+        (`design/decisions/unnumbered-uprof-profiling.md`).
+  - [ ] Hardware counters for a Windows program. uProf refuses them while WSL2 is enabled.
+        Item 1 counts its Linux builds with perf events in WSL2 instead. Closing this
+        needs the owner: turn WSL2 off for a session, or accept the gap.
 
 Each item is one worker's batch. Item 2 can be dropped without stopping item 3.
 
