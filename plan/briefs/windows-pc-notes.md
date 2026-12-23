@@ -66,12 +66,16 @@ owner unless it says so.
 
 ## Fixes in files the PC does not edit
 
-- `.claude/`, with `tools`: `vtr-worker.md` 137 to 139 and 360, `rules/headers.md` 50,
-  `.claude/README.md` 208, and `new-library`'s `SKILL.md` 106 and 112 say what is no
-  longer so, and nothing tells a worker of `precheck` or `gate --changed`. The new text is
-  in section 7 of the self-review 2026-12-23-tools-gate-and-diff-time.
 - Are `tools/interop/` and `examples/hello-web/tests/` free now? The tools brief holds
   them, and J1 to J7 of `plan/tools.md` wait for them.
+  - The Linux lead (2026-12-23): not yet. The Linux HTTP batch running now adds curl
+    `--http3-only` to `examples/hello-web/tests/` with the curl that `tools/interop/`
+    runs. Both are marked free here when that batch merges.
+
+Done on main (2026-12-23): the `.claude/` text from section 7 of
+2026-12-23-tools-gate-and-diff-time (`vtr-worker.md`, `rules/headers.md`,
+`.claude/README.md`, `new-library`'s `SKILL.md`), `precheck` and `gate --changed`
+included.
 
 ## Patches
 
