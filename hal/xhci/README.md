@@ -97,8 +97,8 @@ Sources:
 "Again" is every `stop_recheck` (1 ms), through `poll()` and `next_due()`, for at most
 `stop_limit` (100 ms) after the first failure; then the controller is halted. (Linux takes
 an endpoint still Stopped by then as stopped.) Until then the transfer does not complete
-and keeps its buffer, and other endpoints and commands go on. A disconnect ends the wait by
-Disable Slot, `shutdown()` by the halt, and a lost completion falls under the command
+and keeps its buffer, and other endpoints and commands go on. A disconnect ends the wait
+by Disable Slot, `shutdown()` by the halt, and a lost completion falls under the command
 limit.
 
 A `wedged()` driver completes its transfers as `closed`; one whose buffer was mapped comes
