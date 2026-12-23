@@ -34,6 +34,14 @@ item's section before starting it.
 The gaps of 13b's driver items that no composition needs (moved 2026-12-13, Claude
 under the delegation; each item's history is in the 13b file):
 
+- [x] A console whose peer stops reading does not stop the image, on the PL011, the
+      Cadence UART, the BCM2835 mini UART, the CMSDK UART and the NS16550:
+      `machine::serial_line`, from `hal/x86_64`, with a bound for each text (100 ms, and
+      a 64th of it for each character sent). Shown with a reader that stops on QEMU for
+      the Cadence, CMSDK and NS16550 consoles and COM1 (`*console_stall*_qemu`).
+      - [ ] Untested: the wait on a PL011 or a mini UART that takes nothing. QEMU's models
+            hold the CPU in the write, so only a board can show it (a PL011 with CTS flow
+            control held off, a clock switched off).
 - [ ] SDHOST, the BCM2835's other SD controller (the card is on the Arasan SDHCI in
       every composition).
 - [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today).

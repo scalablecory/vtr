@@ -3,6 +3,7 @@
 #include <bit>
 #include <new>
 #include <vtr/core/printf.hpp>
+#include <vtr/machine/serial_line.hpp>
 #include <vtr/riscv/mtimer.hpp>
 #include <vtr/riscv/ns16550.hpp>
 #include <vtr/riscv/riscv.hpp>
@@ -119,14 +120,30 @@ std::atomic<std::uint32_t> soft_pending{0};
 exec::interrupt_source* sink = nullptr;
 external_handler external = nullptr;
 interrupt_counts counts{};
+
+std::uint64_t mtime_now() noexcept { return mtimer::read_time(mtime_regs); }
+
+// Called only once the UART is there: until then nothing is put on the line.
+struct uart_port {
+  static bool room() noexcept { return uart->room(); }
+  static void send(std::uint8_t c) noexcept { uart->send(static_cast<char>(c)); }
+  // Before the timer runs, one tick for each look at the clock, and as many to a stall as
+  // the driver's own bound.
+  static std::uint64_t ticks() noexcept {
+    static std::uint32_t looks = 0;
+    return have_timer ? mtime_now() : ++looks;
+  }
+  static std::uint64_t stall_ticks() noexcept { // 100 ms
+    return have_timer ? the_board.timer_hz / 10 : ns16550::max_polls;
+  }
+  static void pause() noexcept {}
+};
+constinit machine::serial_line<uart_port> line;
 } // namespace
 
 extern "C" [[gnu::used]] void vtr_rv_uart_put(char c) noexcept {
-  if (!uart)
-    return;
-  if (c == '\n')
-    uart->put('\r');
-  uart->put(c);
+  if (uart)
+    line.put(c);
 }
 // Where every character of output goes: the board's NS16550 above, unless the image defines
 // its own (console_hook.hpp). A weak alias, so an image without one has the same code.
@@ -137,7 +154,14 @@ struct serial_sink {
   void operator()(char c) noexcept { vtr_rv_console_put(c); }
 };
 
-std::uint64_t mtime_now() noexcept { return mtimer::read_time(mtime_regs); }
+// Before each text. Says what a stall lost, once the UART takes text again: the print finds
+// no stall then, so it is one call deep.
+void begin_text() noexcept {
+  if (const std::uint64_t lost = line.begin()) [[unlikely]] {
+    print("\nvtr: console: %llu characters lost\n", static_cast<unsigned long long>(lost));
+    line.not_told(lost);
+  }
+}
 } // namespace
 
 void setup(const board& b) noexcept {
@@ -177,7 +201,10 @@ void setup(const board& b) noexcept {
 }
 
 // --- console --------------------------------------------------------------------------------
+void console_try_again() noexcept { line.try_again(); }
+
 void write(const char* s, std::size_t n) noexcept {
+  begin_text();
   serial_sink out;
   for (std::size_t i = 0; i < n; ++i)
     out(s[i]);
@@ -189,6 +216,7 @@ void write(const char* s) noexcept {
   write(s, n);
 }
 void vprint(const char* fmt, va_list ap) noexcept {
+  begin_text();
   serial_sink s;
   vprintf_to(s, fmt, ap);
 }
@@ -298,6 +326,7 @@ bool reporting = false;
     halt();
   }
   reporting = true;
+  console_try_again();
   const std::uint32_t epc = read_csr<csr_mepc>(), tval = read_csr<csr_mtval>();
   const std::uint32_t sp = read_csr<csr_mscratch>(); // the interrupted sp, swapped in entry
   const board& b = the_board;

@@ -85,6 +85,9 @@ more than one core, and a heap.
 - `cm_frames_qemu`: a chain of awaits, one for every 64 bytes of the system pages, all
   frames alive at once. This ends in the panic of the exception that nothing catches, not
   in corruption.
+- `cm_console_stall_qemu` (`../uefi-common/demo/console_stall_demo.cpp`): nobody reads the
+  console for 3 s; one write waits for 100 ms and the rest do not, then a line says what
+  was lost, and a panic that nobody hears still ends the image.
 - The mutations of the region's bounds: `tests/mutations.json`.
 - `cm_constrained_footprint`: the image has the Cortex-M backend, the executor and the
   default pool, but no x86-64, AArch64, UEFI or general-purpose heap code, no `malloc`

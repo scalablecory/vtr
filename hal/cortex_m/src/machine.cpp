@@ -5,6 +5,7 @@
 #include <vtr/cortex_m/cmsdk_timer.hpp>
 #include <vtr/cortex_m/cmsdk_uart.hpp>
 #include <vtr/cortex_m/cortex_m.hpp>
+#include <vtr/machine/serial_line.hpp>
 #include <vtr/time/tick_scale.hpp>
 
 namespace vtr::cortex_m {
@@ -42,15 +43,38 @@ std::atomic<std::uint32_t> wraps{0};
 exec::interrupt_source* sink = nullptr;
 interrupt_counts counts{};
 
+// Called only once the UART is there: until then nothing is put on the line.
+struct uart_port {
+  static bool room() noexcept { return uart->room(); }
+  static void send(std::uint8_t c) noexcept { uart->send(static_cast<char>(c)); }
+  // Before the time base runs, one tick for each look at the clock, and as many to a stall
+  // as the driver's own bound.
+  static std::uint64_t ticks() noexcept {
+    static std::uint32_t looks = 0;
+    return time_base ? cortex_m::ticks() : ++looks;
+  }
+  static std::uint64_t stall_ticks() noexcept { // 100 ms
+    return time_base ? the_board.timer_hz / 10 : cmsdk_uart::max_polls;
+  }
+  static void pause() noexcept {}
+};
+constinit machine::serial_line<uart_port> line;
+
 struct serial_sink {
   void operator()(char c) noexcept {
-    if (!uart)
-      return;
-    if (c == '\n')
-      uart->put('\r');
-    uart->put(c);
+    if (uart)
+      line.put(c);
   }
 };
+
+// Before each text. Says what a stall lost, once the UART takes text again: the print finds
+// no stall then, so it is one call deep.
+void begin_text() noexcept {
+  if (const std::uint64_t lost = line.begin()) [[unlikely]] {
+    print("\nvtr: console: %llu characters lost\n", static_cast<unsigned long long>(lost));
+    line.not_told(lost);
+  }
+}
 } // namespace
 
 void setup(const board& b) noexcept {
@@ -81,7 +105,10 @@ void setup(const board& b) noexcept {
 }
 
 // --- console --------------------------------------------------------------------------------
+void console_try_again() noexcept { line.try_again(); }
+
 void write(const char* s, std::size_t n) noexcept {
+  begin_text();
   serial_sink out;
   for (std::size_t i = 0; i < n; ++i)
     out(s[i]);
@@ -93,6 +120,7 @@ void write(const char* s) noexcept {
   write(s, n);
 }
 void vprint(const char* fmt, va_list ap) noexcept {
+  begin_text();
   serial_sink s;
   vprintf_to(s, fmt, ap);
 }
@@ -212,6 +240,7 @@ extern "C" [[noreturn, gnu::used]] void vtr_cm_fault_report(const std::uint32_t*
   const std::uint32_t cfsr = scs(scb_cfsr), hfsr = scs(scb_hfsr);
   // A stack overflow leaves no frame to read: the hardware stopped stacking at the limit.
   const bool stkof = (cfsr & (1u << 20)) != 0;
+  console_try_again();
   print("vtr exception %u: %s\n  cfsr %08x hfsr %08x mmfar %08x bfar %08x\n",
         static_cast<unsigned>(active & 0x1ff), fault_kind(cfsr, hfsr), static_cast<unsigned>(cfsr),
         static_cast<unsigned>(hfsr), static_cast<unsigned>(scs(scb_mmfar)),

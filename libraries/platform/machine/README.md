@@ -10,10 +10,16 @@ can fail, and a `coherent` trait. `linear_dma_domain<Memory>` is the portable do
 `phys_addr` to `dma_addr` window over a platform's `dma_memory` policy, with the cache
 maintenance a non-coherent policy asks for. The others are `mmio_mapper` (uncached
 mappings of a `phys_addr`), `interrupt_lines` (MSI messages per line and the registration
-of the sink they are delivered to) and `console`. Concepts only: a backend is a type the
-composition names, so selection is static and an unselected backend adds nothing.
+of the sink they are delivered to) and `console`. A backend is a type the composition
+names, so selection is static and an unselected backend adds nothing.
 
-Untrusted input: none (concepts only)
+`vtr/machine/serial_line.hpp` is code that every HAL's console shares:
+`serial_line<Port>` puts a text's characters on a UART and does not let a far end that
+stops reading stop the image. A text waits for room at most `stall_ticks()` in all (100 ms
+in the HALs), and a 64th of that more for each character sent; then text is dropped and
+counted, at one look at the port for each text, until the port takes some again.
+
+Untrusted input: none (concepts, and a serial port's status)
 Footprint gate: `machine_footprint`
 
 ## Every HAL concept
@@ -36,7 +42,9 @@ A new backend (`hal/<backend>/`) implements what its compositions use from this 
 ## Ownership, cancellation, allocation
 
 Concepts, one plain struct (`msi_message`) and `linear_dma_domain`, which holds its
-window (24 bytes) and no mappings: map and unmap allocate nothing and cannot exhaust.
+window (24 bytes) and no mappings: map and unmap allocate nothing and cannot exhaust. A
+`serial_line` holds its port and 24 bytes, allocates nothing, and belongs to one context
+at a time: the HAL serializes its cores.
 
 ## Limits and frames
 
@@ -49,6 +57,9 @@ One window per `linear_dma_domain`. No frames.
   (`virtio` does).
 - `linear_dma_domain`'s window is one range: a device behind several `dma-ranges`
   entries needs a domain with more.
+- A `serial_line` whose far end takes a little now and then holds the core for each text:
+  a text of 4,096 characters for up to 6.5 s with a bound of 100 ms. A UART slower than
+  6,400 baud (at that bound) counts as stalled and loses text.
 
 ## Not supported
 
@@ -73,3 +84,10 @@ data and tailroom; translation through a window; a range the window cuts is
 unaddressable, not truncated; a coherent domain does no maintenance; a non-coherent one
 cleans for `to_device`, invalidates in map and unmap for `from_device`, both for `both`,
 and nothing when it refuses. AArch64's maintenance runs on QEMU (`a64_dma_qemu`).
+
+`tests/serial_line_test.cpp`: 8 cases on a modelled UART: a UART at 9,600 baud loses
+nothing, a stalled one costs one wait and then one look a text, one that takes a little
+now and then holds a text for one wait, the count of what was lost, and a panic's second
+wait. On images, under a reader that stops: `console_stall_qemu` (x86-64),
+`kernel_console_stall_zcu102_qemu`, `cm_console_stall_qemu` and `rv_console_stall_qemu`.
+The mutation specs are in `tests/mutations.json`.

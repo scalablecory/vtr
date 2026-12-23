@@ -94,14 +94,18 @@ public:
     r_.template write<imsc>(0);
     r_.template modify<cr>([](auto& v) { v.template set<uarten>(1).template set<txe>(1); });
   }
-  // True if the character went into the FIFO.
+  // Whether the transmit FIFO takes a character now, and the write for a caller that knows
+  // it does: for a writer with a wait of its own (a console's machine::serial_line).
+  [[nodiscard]] bool room() noexcept { return !r_.template get<txff>(); }
+  void send(char byte) noexcept { r_.template write<dr>(static_cast<std::uint8_t>(byte)); }
+  // Waits for room, for each character anew. True if the character went into the FIFO.
   bool put(char c) noexcept {
-    for (unsigned i = 0; r_.template get<txff>(); ++i)
+    for (unsigned i = 0; !room(); ++i)
       if (i == max_polls) {
         ++dropped_;
         return false;
       }
-    r_.template write<dr>(static_cast<std::uint8_t>(c));
+    send(c);
     return true;
   }
   // Without waiting: the first of the `size` bytes at `text` that the transmit FIFO has

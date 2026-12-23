@@ -137,6 +137,7 @@ void __aeabi_memclr8(void* d, std::size_t n) noexcept { memset(d, 0, n); }
 
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
   vtr::platform::disable_interrupts();
+  vtr::platform::console_try_again();
   vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);
   vtr::platform::finish(1);
 }

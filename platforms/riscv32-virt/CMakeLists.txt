@@ -58,6 +58,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   vtr_qemu_test(NAME rv_frames_qemu IMAGE rv_frames_demo TIMEOUT 60
     ARGS --expect-status 35 EXPECT "awaiting a chain of"
       "vtr panic: exception escaped the detached task exec::run .*out_of_space")
+  # A console that nobody reads for 3 s, twice, as x86_64-uefi's console_stall_qemu.
+  vtr_mcu_image(NAME rv_console_stall_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/console_stall_demo.cpp DEPS riscv32-virt)
+  vtr_qemu_test(NAME rv_console_stall_qemu IMAGE rv_console_stall_demo TIMEOUT 60
+    ARGS --pause-after "nobody reads now" --expect-status 35 --forbid "FAILED"
+    EXPECT "vtr: console: [0-9]+ characters lost" "console stall: ok")
   # A device line through the PLIC: the goldfish RTC's alarm, masked until serviced.
   vtr_mcu_image(NAME rv_plic_demo SOURCES demo/plic_demo.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_plic_qemu IMAGE rv_plic_demo TIMEOUT 60

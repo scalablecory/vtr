@@ -3,7 +3,8 @@
 // that it has room. The image writes until the pipe is full, and checks that only one write
 // waited, for at most 400 ms, and that the hundreds after it took next to no time. Once the
 // pipe is read again it says how it went. Then nobody reads again, and it panics, which has to
-// end the image although nobody hears it.
+// end the image although nobody hears it. For each board whose UART in QEMU says that it is
+// full; the PL011 and the BCM2835 mini UART there hold the CPU in the write instead.
 #include <cstdint>
 #include <vtr/core/panic.hpp>
 #include <vtr/platform/platform.hpp>
@@ -12,14 +13,14 @@
 namespace {
 using namespace vtr;
 
-// Pipe and UART hold 64 KiB and 16 bytes; 128 KiB fills them.
+// Pipe and UART hold 64 KiB and at most 64 bytes; 128 KiB fills them.
 constexpr unsigned writes = 8192;
 constexpr char text[] = "0123456789abcde\n";
 
 void wait_until(time::instant when) {
   const platform::clock clock;
-  while (clock.now() < when)
-    __builtin_ia32_pause();
+  while (clock.now() < when) {
+  }
 }
 
 struct outcome {

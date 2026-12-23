@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `aux_uart` has `room` and `send`, for a writer with a wait of its own.
 - Interrupts (decision 0215): `bsc`, `spi0`, `aux_spi` and `dma_channel` take `bool
   Interrupts` as their last template argument, off by default; the bounds stay.
 - A stopped DMA channel whose writes have not landed keeps its transfer's leases

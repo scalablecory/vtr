@@ -16,6 +16,7 @@ namespace vtr::platform {
 
 // --- the machine (hal/cortex_m) -------------------------------------------------------------
 namespace cpu = cortex_m::cpu;
+using cortex_m::console_try_again;
 using cortex_m::format;
 using cortex_m::idle_source;
 using cortex_m::interrupt_counts;

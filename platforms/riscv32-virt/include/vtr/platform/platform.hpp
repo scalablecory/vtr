@@ -19,6 +19,7 @@ namespace vtr::platform {
 
 // --- the machine (hal/riscv) ----------------------------------------------------------------
 namespace cpu = riscv::cpu;
+using riscv::console_try_again;
 using riscv::format;
 using riscv::idle_source;
 using riscv::interrupt_counts;
