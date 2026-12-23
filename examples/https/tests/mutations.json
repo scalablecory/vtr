@@ -8,5 +8,15 @@
   "from": "constexpr std::size_t spare_buffers = 8;",
   "to": "constexpr std::size_t spare_buffers = 3;",
   "test": "https_h2_sim", "filter": "holding request bodies",
-  "why": "the twin's spare buffers leave a new connection its buffers while another holds max_request_buffers bodies"}
+  "why": "the twin's spare buffers leave a new connection its buffers while another holds max_request_buffers bodies"},
+ {"file": "examples/https/https_app.hpp",
+  "from": "    if (!sl) { // no TLS memory for it: closed at once\n      ++ctx.refused;\n      return false;",
+  "to": "    if (!sl) { // no TLS memory for it: closed at once\n      return false;",
+  "test": "https_sim", "filter": "no slot free is closed at once and counted",
+  "why": "a connection with no slot is counted in ctx.refused"},
+ {"file": "examples/https/https_app.hpp",
+  "from": "    slot* sl = pool.take();\n    if (!sl) {",
+  "to": "    slot* sl = pool.take();\n    if (!sl && false) {",
+  "test": "https_sim", "filter": "no slot free is closed at once and counted",
+  "why": "the slot policy refuses a connection when every slot is taken (here the mutant dereferences null: a crash is a kill)"}
 ]

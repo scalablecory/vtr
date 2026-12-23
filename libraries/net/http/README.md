@@ -214,6 +214,8 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   `body_reader` (part of `server.hpp`).
 - `include/vtr/http/detail/server_response.hpp`: the response side: `response_stream`,
   head formatting, sends and graceful close (part of `server.hpp`).
+- `include/vtr/http/detail/server_accept.hpp`: `serve()`'s connection tasks and its
+  admission, the policy of `io::accept_loop` (part of `server.hpp`).
 - `include/vtr/http/client.hpp`: `client`, one request at a time on a kept-alive
   connection, with `client_config` and `prepared_request`.
 - `include/vtr/http/detail/client_read.hpp`: `client::receive` and `client::read`, the

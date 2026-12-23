@@ -106,6 +106,7 @@
 #include <vtr/http2/connection.hpp>
 #include <vtr/http2/prepared.hpp>
 #include <vtr/io/accept_gate.hpp>
+#include <vtr/io/accept_loop.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>

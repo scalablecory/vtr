@@ -209,6 +209,14 @@ public:
   }
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
   void close() noexcept { h_.close(); }
+  // The ring's (ring::descriptor_freed): what a wait for a free descriptor waits for
+  // (io::accept_loop), since a stream's close may wait for its operations to end.
+  [[nodiscard]] io::cancel_token descriptor_freed() noexcept {
+    return h_.owner().descriptor_freed();
+  }
+  // The listening socket and its ring, for multishot_listener only.
+  [[nodiscard]] int fd() const noexcept { return h_.fd(); }
+  [[nodiscard]] ring& owner() const noexcept { return h_.owner(); }
 
 private:
   fd_handle h_;

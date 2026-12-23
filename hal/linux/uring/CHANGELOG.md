@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `multishot_listener` (`multishot.hpp`), multishot accept
+  (`IORING_ACCEPT_MULTISHOT`) over `tcp_listener` or `tcp6_listener`: one request,
+  rearmed after the kernel ends it, its slot pending across completions; connections no
+  accept waits for are queued up to the given limit, and past it, or with the queue's
+  memory refused, closed and counted at once (`multishot_stats`).
+- Added: `ring::descriptor_freed()`, fired at each close the ring makes (also the
+  deferred one), and `descriptor_freed()` on `tcp_listener` and `tcp6_listener`, so
+  `io::accept_loop`'s wait for a free descriptor wakes when one is free. `ring::pages()`;
+  `fd()` and `owner()` on both listeners. `op_payload::multishot`.
+
 - Changed (decision 0124): the ring's op table grows (`io::growing_op_table`, chunks
   from `alloc::pages` or the `io::op_page_source` given to `ring(pages)`); an operation
   that cannot get a slot's memory fails `no_buffer_space` at once. `init(entries,

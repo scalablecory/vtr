@@ -493,7 +493,10 @@ an image on this host for a file that calls `run_services` itself.
   `bulk_stats`.
 - `linux/include/vtr/web/app.hpp`: the Linux host's `run`, `run_with`, `server_for`, its
   fetch parts, pools, `realtime_clock`, `application_for`, `ntp_part_for`,
-  `mdns_part_for`, `services_part_for`.
+  `mdns_part_for`, `services_part_for`, and `listen_on`: the HTTP and HTTPS listeners are
+  `uring::multishot_listener`s (one accept request each, the connections no accept waits
+  for queued up to the connection limit, past it closed and counted); the test services'
+  take one accept request per connection.
 - `linux/include/vtr/web_host/host_mdns.hpp`: `mdns_part`, the responder on a kernel UDP
   socket with its interface watch, and `mdns_ready_line`.
 - `linux/include/vtr/web_host/detail/interface.hpp`: `interface_state`,
@@ -516,8 +519,10 @@ an image on this host for a file that calls `run_services` itself.
   `sim/include/vtr/web_host/host_log.hpp`: each host's event-log part and its sinks.
 - `linux/src/main.cpp`: `main` (`--port`, `--https-port`, `--interface`, `--arena-page`,
   `--dns-timeout-ms`), the descriptor limit (`reserve_descriptors`: RLIMIT_NOFILE's soft
-  limit raised to its hard one, and a connection limit it cannot hold refused, exit 2, so
-  EMFILE never reaches accept), the signals, getrandom(2), the realtime clock,
+  limit raised to its hard one, and a connection limit it cannot hold refused, exit 2;
+  connections queued by a multishot listener besides those served can still reach EMFILE,
+  which ends the request and waits for a descriptor's close before rearming it), the
+  signals, getrandom(2), the realtime clock,
   `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the

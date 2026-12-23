@@ -174,6 +174,47 @@ TEST_CASE("async-io: a retained completion resumes the waiter and keeps the buff
   }
 }
 
+TEST_CASE("async-io: a multishot slot stays pending across its completions and resumes each "
+          "waiter registered then") {
+  op_table<int, 1> t;
+  auto* s = t.allocate();
+  const auto id = t.id_of(*s);
+  s->waiter = std::noop_coroutine();
+  for (int round = 0; round < 3; ++round) { // more completions than the table has slots
+    const std::coroutine_handle<> waiter = std::noop_coroutine();
+    s->waiter = waiter;
+    CHECK(t.more(id) == waiter);
+    CHECK(s->state == slot_state::pending);
+    CHECK(!s->waiter);  // taken: the next completion resumes only a waiter registered again
+    CHECK(!t.more(id)); // none registered
+    CHECK_EQ(t.in_use(), 1u);
+  }
+  CHECK_EQ(t.stats().completed, 0u);
+  s->waiter = std::noop_coroutine();
+  CHECK(t.complete(id, 0) == s->waiter); // the last is terminal
+  CHECK(s->state == slot_state::completed);
+  t.finish_slot(*s);
+  CHECK_EQ(t.in_use(), 0u);
+  CHECK_EQ(t.stats().stale_completions, 0u);
+}
+
+TEST_CASE("async-io: a multishot completion after its slot was freed and reused is stale") {
+  op_table<int, 1> t;
+  auto* s = t.allocate();
+  const auto old = t.id_of(*s);
+  t.abandon(*s);       // canceled: the awaiter went away
+  CHECK(!t.more(old)); // abandoned: resumes nothing, the slot kept
+  CHECK_EQ(t.in_use(), 1u);
+  CHECK(!t.complete(old, 0)); // its last completion frees it
+  auto* reused = t.allocate();
+  REQUIRE(reused == s); // the one slot, a new generation
+  reused->waiter = std::noop_coroutine();
+  CHECK(!t.more(old)); // the old request's late completion
+  CHECK_EQ(t.stats().stale_completions, 1u);
+  CHECK(reused->waiter); // the new operation's waiter is untouched
+  CHECK(reused->state == slot_state::pending);
+}
+
 // A toy backend: operations complete when the test calls finish_all().
 namespace {
 struct toy_backend;

@@ -26,15 +26,21 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `is_accept_outcome`), and `raise_failure` (a code's kind).
 - `accept_gate.hpp`: `accept_gate`, what every server's accept loop does after a failed
   accept (`after_failed_accept`, `accept_action`): stop, retry at once, wait for one of
-  the server's connections to end (no descriptor free), or the counted back-off.
+  the server's connections to end or for the listener's wake token (no descriptor free),
+  or the counted back-off.
+- `accept_loop.hpp`: `accept_loop`, the one accept loop every server runs, over an
+  `accept_policy` (the server's admission: a task takes the stream, or it is closed, with
+  a reply first for a `replying_policy`), `no_delay`, and `descriptor_wake` (a listener's
+  `descriptor_freed()`, waited on for a free descriptor instead of a connection's end).
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `packet.hpp`: the frame length a packet device sends (`frame_fits`, an 802.1Q or
   802.1ad tag 4 bytes more), a receive's values (`is_packet_outcome`), and
   `raise_packet_failure`, `packet_failures`, `packet_received`, `transmit_failed`: a
   converted packet device's kinds.
 - `op_table.hpp`: operation slots with generation IDs for completion-based backends:
-  the slot transitions (`detail::op_table_base`) and the fixed `op_table<Payload, N>`, for
-  a device's hardware queue.
+  the slot transitions (`detail::op_table_base`, `more` for a multishot operation's
+  completions before its last) and the fixed `op_table<Payload, N>`, for a device's
+  hardware queue.
 - `growing_op_table.hpp`: `growing_op_table<Payload>`, the same transitions over slots in
   chunks from an `op_page_source` (stable addresses, a wholly free chunk given back), for
   a backend whose operations in flight grow with memory (decision 0124).
@@ -72,6 +78,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   implementation's tests run.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
   for sources of fresh datagram sockets and of TCP connections.
+- `testing/listener_contract.hpp`: the suite of a listener's queue (connections no accept
+  waits for kept and taken in order; a canceled accept losing none), run over the native
+  stack's listener and uring's plain and multishot ones.
 - `testing/stream_exchange_contract.hpp` (cases in `testing/detail/stream_exchange_cases.hpp`):
   the contract suite of `stream`, with its panic cases.
 - `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
@@ -275,7 +284,8 @@ the table records is what the loop does next.
 ## Verification
 
 - `tests/async_io_test.cpp`: cancel callbacks run once and in order; stale completions
-  rejected by generation; an abandoned slot keeps its buffer until terminal completion;
+  rejected by generation; an abandoned slot keeps its buffer until terminal completion; a
+  multishot slot pending across its completions, a late one for a reused slot stale;
   the slot awaiter inline, deferred, canceled and abandoned; addresses; `pause_until`
   suspends on the service's sleep, passes its instant and token through and ends on expiry
   and cancellation alike, with no frame of its own ("pause_until is the service's sleep").
@@ -287,10 +297,11 @@ the table records is what the loop does next.
   growing table holds nothing until used, grows past a chunk with stable slots, gives a
   wholly free chunk back keeping one spare, matches no stale id from a given-back chunk,
   refuses at once when its source gives none, defers give-back during a walk, and returns
-  held leases at destruction. `tests/async_io_accept_gate_test.cpp` (7 cases, in
+  held leases at destruction. `tests/async_io_accept_gate_test.cpp` (8 cases, in
   `async_io_test`): the classification of failed accepts; a stop ending the loop
   uncounted; a peer's abort retried at once; no descriptor free waiting, with no timer,
-  for a connection's end, which wakes every loop of the server; memory and descriptors
+  for a connection's end, which wakes every loop of the server, or for a wake token
+  given instead, which a connection's end does not fire; memory and descriptors
   with none open pausing for the back-off; a stop during a wait. The mutation specs, each
   killed, are in `tests/mutations.json` (the executor's `tests/mutations.json` holds the
   `pause_until` one with `executor_test`).
