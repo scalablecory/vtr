@@ -27,7 +27,7 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 | `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
 | `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
 | `rules/tools.md` | `tools/**/*.py`, `tools/**/*.sh` | lint and rewrap, tests on fixture trees, imports by path, in-memory tree sweeps, tool mutation specs |
-| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `anti-monkeys-paw`, `debug-network`, `measure`, `profile-vtune`, `merge-worker`, `session-review`, `upkeep` |
+| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `anti-monkeys-paw`, `debug-network`, `measure`, `profile-vtune`, `profile-uprof`, `merge-worker`, `session-review`, `upkeep` |
 | `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | reading, designing a change, the shared machine, quality, plan records, gates, the report, the self-review |
 | `agents/intent-reviewer.md` | the prompt of the judge that `anti-monkeys-paw` starts | what counts as the owner's intent, the two steps, what a finding needs, the verdict |
@@ -183,8 +183,9 @@ second as a pointer.
 | `upkeep`: the scans, pure-move fixes, a trend row per pass in `plan/upkeep.md` | advice (a procedure); each scan enforced when run | `size_check.py`, `ci.sh deps`, `decisions.py`, `compliance.py`, `adhoc.py`, `ci.sh status outer`; the scans of phase 13h's wave 3 and E1 join when they land |
 | `add-board` | advice (a procedure); its tests enforced | the footprint gate, QEMU and netns tests, the twin in ctest |
 | `session-review` | advice (a procedure) | `tools/sessions/stats.py`, `digest.py` |
-| `measure`: through the lock, load recorded | enforced for the tools that take the lock | `tools/perf/lock.py` (refuses a busy machine, exit 75); `bench/collect.py`, `perf/ab.py`, `perf/vtune.py` |
+| `measure`: through the lock, load recorded | enforced for the tools that take the lock | `tools/perf/lock.py` (refuses a busy machine, exit 75); `bench/collect.py`, `perf/ab.py`, `perf/vtune.py`, `perf/uprof.py` |
 | `profile-vtune`: hardware hotspots, fixed work and compact saved reports | enforced by the wrapper; attribution and comparison advice in the skill | `tools/perf/vtune.py`, `tools/tests/test_vtune.py`; `.agents/skills/profile-vtune` links to the same skill for Codex discovery |
+| `profile-uprof`: timer profiles of Windows builds, no counters, no elevation | enforced by the wrapper; reading the result is advice in the skill | `tools/perf/uprof.py`, `tools/tests/test_uprof.py`; `.agents/skills/profile-uprof` links to it |
 
 ### `rules/code.md`
 

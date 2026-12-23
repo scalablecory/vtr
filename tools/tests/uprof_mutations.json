@@ -1,0 +1,107 @@
+[
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "if len(names) != 1:",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a filter that selects no benchmark, or several, fails before collecting"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "if args.sub == 'bench' and not re.search(rf'\\b{args.iterations} iters', said):",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "uProf exits 0 when the program failed, so the benchmark's result line is required"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "if not times or sum(times) <= 0:",
+    "to": "if not times:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a report with no samples of the program is not a profile"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "if not math.isfinite(value) or value < 0:",
+    "to": "if value < 0:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a time that is not a number compares false with every bound"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "wanted = '\\\\' + program.lower() + ' (pid:'",
+    "to": "wanted = program.lower() + ' (pid:'",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a program whose name ends in this one's must not add its time"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "if not any('!0x' not in name for name in own):",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a report without the program's symbols names no function"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "if PROCESSES not in tables or FUNCTIONS not in tables:",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a report without the timer tables is refused with its reason"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "sorted(functions, key=lambda f: -f[1])",
+    "to": "functions",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "the functions are saved longest first"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "for path in (source, source.with_suffix('.pdb')):",
+    "to": "for path in (source,):",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "the PDB goes with the program, or its functions have no names"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "        if manifest['runs']:\n            stop_leftover(manifest['staged'])",
+    "to": "        pass",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a program that uProf launched outlives a killed uProf, so it is stopped"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": ".replace(\"'\", \"''\")",
+    "to": "",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a quote in the path must not end the PowerShell string"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "shutil.rmtree(stage, ignore_errors=True)",
+    "to": "pass",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "the copy on the Windows drive is removed"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "exist_ok=False",
+    "to": "exist_ok=True",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a label's saved result is kept"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "if source.suffix.lower() != '.exe':",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "a Linux program is refused before anything is written"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "names = dict(os.environ), ['VTR_PERF_LOCK']",
+    "to": "names = dict(os.environ), []",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "only what WSLENV names reaches the Windows program"
+  }
+]
