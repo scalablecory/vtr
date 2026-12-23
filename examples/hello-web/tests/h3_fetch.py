@@ -1,6 +1,7 @@
 """HTTP/3 checks the hello-web host tests share (hello_linux_test.py, hello_qemu_test.py):
-aioquic's Python found as quic's interop test finds it, h3_client.py run with it, and the
-Alt-Svc values a host with web::h3 announces (decision 0108 item 17)."""
+aioquic's Python found as quic's interop test finds it, h3_client.py run with it, the
+Alt-Svc values a host with web::h3 announces (decision 0108 item 17), and curl with HTTP/3
+(decision 0222) as a second client."""
 import glob
 import hashlib
 import os
@@ -23,6 +24,90 @@ def python():
                 [c, '-c', 'import aioquic'], capture_output=True, check=False).returncode == 0:
             return c
     return None
+
+
+CURL_H3 = os.path.expanduser('~/.local/opt/curl-8.24.0/bin/curl')
+STATUS_MARK = '\n--vtr-status '
+
+
+def curl_h3():
+    """curl with HTTP/3 (decision 0222): $VTR_CURL_H3, else CURL_H3, which
+    tools/interop/fetch-curl-h3.sh builds, when its features name HTTP3; or None."""
+    path = os.environ.get('VTR_CURL_H3') or CURL_H3
+    if not os.path.exists(path):
+        return None
+    version = subprocess.run([path, '--version'], capture_output=True, text=True, check=False)
+    return path if re.search(r'^Features:.*\bHTTP3\b', version.stdout, re.M) else None
+
+
+def curl_answers(stdout, count):
+    """The (status, HTTP version, body) of each of `count` transfers whose bodies curl wrote
+    to `stdout`, each followed by STATUS_MARK and "STATUS VERSION" (its -w); or None when
+    there are not `count` of them."""
+    parts = stdout.split(STATUS_MARK)
+    if len(parts) != count + 1 or parts[-1].strip() == '':
+        return None
+    answers = []
+    body = parts[0]
+    for part in parts[1:]:
+        line, _, rest = part.partition('\n')
+        words = line.split()
+        if len(words) != 2 or not words[0].isdigit():
+            return None
+        answers.append((int(words[0]), words[1], body))
+        body = rest
+    return answers
+
+
+def check_curl(curl, hosts, port, checks, cafile, pin, log, workdir):
+    """Why curl over HTTP/3 alone does not serve as it should, or None: from each of
+    `hosts`, one curl (--http3-only, pinning `pin`) GETs every path of `checks` (path,
+    status, body or None) on one QUIC connection, each answer HTTP/3 with its status and
+    body; then curl follows Alt-Svc from HTTPS over TCP to HTTP/3 (--alt-svc, its cache in
+    `workdir`)."""
+    common = ['-sS', '-g', '--tlsv1.3', '--cacert', cafile, '--pinnedpubkey', pin,
+              '--max-time', '20', '-w', STATUS_MARK + '%{http_code} %{http_version}\n']
+    for host in hosts:
+        name = '[%s]' % host if ':' in host else host
+        urls = ['https://%s:%d%s' % (name, port, path) for path, _, _ in checks]
+        run = subprocess.run([curl, '-v', '--http3-only'] + common + urls, capture_output=True,
+                             text=True, timeout=60, check=False)
+        answers = curl_answers(run.stdout, len(urls)) if run.returncode == 0 else None
+        if answers is None:
+            return 'curl --http3-only from %s: exit %d, %r' % (host, run.returncode,
+                                                              (run.stderr or run.stdout)[-400:])
+        for (path, status, body), (got, version, text) in zip(checks, answers):
+            if version != '3' or got != status or (body is not None and text != body):
+                return 'curl --http3-only GET %s from %s: HTTP/%s %d %r, wanted %d %r' % (
+                    path, host, version, got, text[:200], status, body)
+        # curl 8.24's verbose line for a new connection ("Connected to" in older ones).
+        connections = len(re.findall(r'^\* (?:Established connection|Connected) to ',
+                                     run.stderr, re.M))
+        if connections != 1:
+            return 'curl --http3-only from %s opened %d connections, wanted 1' % (host,
+                                                                               connections)
+        log('curl %s: %d pages over HTTP/3 from %s on one connection, pinned'
+            % (curl_version(curl), len(urls), host))
+    cache = os.path.join(workdir, 'alt-svc.txt')
+    url = 'https://%s:%d/' % ('[%s]' % hosts[0] if ':' in hosts[0] else hosts[0], port)
+    versions = []
+    for _ in range(2):
+        run = subprocess.run([curl, '--alt-svc', cache] + common + [url], capture_output=True,
+                             text=True, timeout=60, check=False)
+        answers = curl_answers(run.stdout, 1) if run.returncode == 0 else None
+        if answers is None:
+            return 'curl --alt-svc: exit %d, %r' % (run.returncode, run.stderr[-400:])
+        versions.append(answers[0][1])
+    if versions[0] == '3' or versions[1] != '3':
+        return 'curl --alt-svc used HTTP/%s, then HTTP/%s; wanted TCP, then 3' % tuple(versions)
+    log('curl followed Alt-Svc from HTTP/%s to HTTP/3' % versions[0])
+    return None
+
+
+def curl_version(curl):
+    """curl's version word ("8.24.0")."""
+    out = subprocess.run([curl, '--version'], capture_output=True, text=True, check=False)
+    return out.stdout.split()[1] if out.stdout.split()[1:] else '?'
 
 
 def fetch(interpreter, host, port, pin, paths, timeout=60):

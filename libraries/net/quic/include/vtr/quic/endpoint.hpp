@@ -5,10 +5,17 @@
 // short-header packets of connections we do not hold, rate limited and always smaller than
 // the packet that caused them. Sans-I/O; the connections live in the caller's slots.
 //
+// A connection that closed keeps its slot through its closing or draining period (three
+// PTOs, 10.2). When a client finds no slot free, the endpoint moves the one whose period
+// ends first into a closed_connection record, which goes on answering for it (10.2.1:
+// its connection IDs and its CONNECTION_CLOSE are all it needs), and gives the slot to
+// the client.
+//
 // Routing is a linear search of the slots' connection IDs (decision 0063): fine for tens
 // of connections.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -48,12 +55,41 @@ struct endpoint_stats {
       short_initials = 0,    // Initials under 1200 bytes, or first DCIDs under 8 bytes
       invalid_tokens = 0,    // a Retry token that failed its check or expired
       resets_limited = 0,    // stateless resets not sent (rate, or packet too small)
-      evicted = 0;           // unvalidated handshakes that gave their slot to a validated client
+      evicted = 0,           // unvalidated handshakes that gave their slot to a validated client
+      retired = 0,        // closing or draining connections moved to a record (closed_connection)
+      closed_replies = 0; // datagrams a record answered with its CONNECTION_CLOSE
+};
+
+// The bytes a record keeps of a closing connection's CONNECTION_CLOSE datagram: one
+// packet per level with keys (at most three), each a header, the frame with a reason of up
+// to the connection's 64 bytes, and the tag.
+inline constexpr std::size_t closed_datagram_capacity = 512;
+
+// What the endpoint keeps of a connection in the closing or draining state once its slot
+// went to a new client (RFC 9000 10.2.1, 10.2.2): the connection IDs that name it, its
+// peer, the end of the period, and in the closing state the datagram that answers what
+// arrives, sent again unchanged (10.2.1 allows the same packet) at most once per doubling
+// of the datagrams received, only to the peer's address, and never past three times the
+// bytes received (the keys are gone, so what arrives cannot be authenticated). A draining
+// record sends nothing. The caller's storage; the endpoint writes every field.
+struct closed_connection {
+  std::array<connection_id, max_local_cids + 1> cids{};
+  std::uint8_t cid_count = 0;
+  path_address peer{};
+  instant until{};        // the closing or draining period's end; free from then on
+  std::uint16_t size = 0; // bytes of `datagram`; 0 when draining
+  std::uint32_t arrived = 0, answered = 0; // datagrams received, the next to answer
+  std::uint64_t received = 0, sent = 0;    // bytes received from the peer, bytes sent
+  std::array<std::byte, closed_datagram_capacity> datagram{};
 };
 
 class endpoint {
 public:
-  endpoint(const endpoint_config& cfg, std::span<connection* const> slots) noexcept;
+  // `closed`: storage for the records of closing and draining connections. Empty, such a
+  // connection holds its slot until its period ends, and a client that finds no slot free
+  // is refused.
+  endpoint(const endpoint_config& cfg, std::span<connection* const> slots,
+           std::span<closed_connection> closed = {}) noexcept;
 
   struct outcome {
     connection* conn = nullptr; // the connection the datagram went to (or was started)
@@ -81,9 +117,18 @@ public:
 private:
   std::size_t stateless_reset(std::span<const std::byte> d, std::span<const std::byte> dcid,
                               instant now, std::span<std::byte> reply) noexcept;
+  // The live record naming `dcid`, or null.
+  closed_connection* closed_for(std::span<const std::byte> dcid, instant now) noexcept;
+  // What the record answers a datagram of `size` bytes from `from` with, into `reply`.
+  std::size_t answer_closed(closed_connection& k, std::size_t size, const path_address& from,
+                            std::span<std::byte> reply) noexcept;
+  // Moves the closing or draining connection whose period ends first into a free record
+  // and returns its slot, or slots_.size() when there is none or no record is free.
+  std::size_t retire_closing(instant now) noexcept;
 
   endpoint_config cfg_;
   std::span<connection* const> slots_;
+  std::span<closed_connection> closed_; // the records (see the constructor)
   endpoint_stats stats_{};
   instant window_start_{};
   std::uint32_t window_resets_ = 0;

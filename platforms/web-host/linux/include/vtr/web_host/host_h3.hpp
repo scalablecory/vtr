@@ -1,9 +1,9 @@
-// The Linux host's part for web::h3 (decision 0125 item 8), which <vtr/web/h3.hpp> includes:
-// the secure server's HTTP/3 side (host_https.hpp's h3_side_of), a UDP socket on io_uring at
-// the HTTPS port (`--https-port N`, else the option's; dual-stack with web::ipv6) and the
-// web_host::h3_side over it, its DRBG and QUIC keys from getrandom(2), its clock the wall
-// clock; the side, like the TLS server, is static. `run` picks it when the set has web::h3
-// beside web::https.
+// The Linux host's part for web::h3 (decision 0125 item 8), which <vtr/web/h3.hpp> includes: the
+// secure server's HTTP/3 side (host_https.hpp's h3_side_of), a UDP socket on io_uring at the HTTPS
+// port (`--https-port N`, else the option's; dual-stack with web::ipv6; its connections
+// `--h3-connections N`, else the option's) and the web_host::h3_side over it, its DRBG and QUIC
+// keys from getrandom(2), its clock the wall clock; the side, like the TLS server, is static. `run`
+// picks it when the set has web::h3 beside web::https.
 #pragma once
 
 #include <cstdint>
@@ -40,7 +40,10 @@ public:
     }
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
-    static side_type side(credentials, random::entropy_ref(entropy), tls::clock_ref(wall), *option_,
+    h3 option = *option_; // --h3-connections replaces the application's count
+    if (settings.h3_connections != 0)
+      option.connections = settings.h3_connections;
+    static side_type side(credentials, random::entropy_ref(entropy), tls::clock_ref(wall), option,
                           bound->local_endpoint().port(), h2_);
     side.socket.emplace(std::move(*bound));
     side_ = &side;

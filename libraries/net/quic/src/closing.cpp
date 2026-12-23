@@ -1,0 +1,192 @@
+// The QUIC connection's closing and timers: the closing and draining states (RFC 9000
+// 10.2), the idle timeout (10.1), the AEAD limits (RFC 9001 6.6), and the timer that runs
+// them with path validation's and the loss timer. The rest of the connection is in
+// connection.cpp and send.cpp.
+#include <algorithm>
+#include <vtr/quic/connection.hpp>
+
+namespace vtr::quic {
+
+void connection::fail(transport_error e, std::uint64_t frame_type) noexcept {
+  if (state_ == conn_state::closing || state_ == conn_state::draining ||
+      state_ == conn_state::closed || state_ == conn_state::idle)
+    return;
+  close_ = close_info{};
+  close_.code = static_cast<std::uint64_t>(e);
+  close_.frame = frame_type;
+  state_ = conn_state::closing;
+  close_pending_ = true;
+  closed_event_ = true;
+  close_deadline_ = now_ + pto() * 3;
+}
+
+void connection::close(std::uint64_t app_code, std::span<const std::byte> reason) noexcept {
+  if (state_ == conn_state::closing || state_ == conn_state::draining ||
+      state_ == conn_state::closed || state_ == conn_state::idle)
+    return;
+  close_ = close_info{};
+  close_.app = true;
+  close_.code = app_code;
+  close_reason_len_ = std::min(reason.size(), close_reason_.size());
+  std::copy_n(reason.begin(), close_reason_len_, close_reason_.begin());
+  state_ = conn_state::closing;
+  close_pending_ = true;
+  closed_event_ = true;
+  close_deadline_ = now_ + pto() * 3;
+}
+
+void connection::enter_draining(instant now) noexcept {
+  state_ = conn_state::draining;
+  close_pending_ = false;
+  closed_event_ = true;
+  close_deadline_ = now + pto() * 3;
+}
+
+std::size_t connection::routing_cids(std::span<connection_id> out) const noexcept {
+  if (state_ == conn_state::idle || state_ == conn_state::closed)
+    return 0;
+  std::size_t n = 0;
+  for (const auto& c : local_cids_)
+    if (c.live && n < out.size())
+      out[n++] = c.cid;
+  if (role_ == role::server && !confirmed_ && n < out.size())
+    out[n++] = initial_dcid_;
+  return n;
+}
+
+std::size_t connection::closing_datagram(std::span<std::byte> out, instant now) noexcept {
+  if (state_ != conn_state::closing)
+    return 0;
+  close_pending_ = true;
+  return send(out, now).size;
+}
+
+void connection::finish() noexcept {
+  state_ = conn_state::closed;
+  for (auto& s : spaces_) {
+    s.read.clear();
+    s.write.clear();
+  }
+  prev_read_.clear();
+  next_read_.clear();
+}
+
+duration connection::idle_period() const noexcept {
+  duration d = cfg_.idle_timeout;
+  if (peer_tp_applied_ && peer_tp_.max_idle_timeout_ms) {
+    const duration p = time::milliseconds(static_cast<std::int64_t>(
+        std::min<std::uint64_t>(peer_tp_.max_idle_timeout_ms, std::uint64_t{1} << 40)));
+    if (d == duration::zero() || p < d)
+      d = p;
+  }
+  if (d == duration::zero())
+    return duration::max();
+  const duration floor = pto() * 3;
+  return d > floor ? d : floor;
+}
+
+void connection::restart_idle(instant now) noexcept { idle_deadline_ = now + idle_period(); }
+
+std::uint64_t connection::confidentiality_limit() const noexcept {
+  if (cfg_.confidentiality_limit)
+    return cfg_.confidentiality_limit;
+  return limits_of(spaces_[2].write.suite()).confidentiality;
+}
+
+std::uint64_t connection::integrity_limit() const noexcept {
+  if (cfg_.integrity_limit)
+    return cfg_.integrity_limit;
+  return limits_of(spaces_[2].read.valid() ? spaces_[2].read.suite() : spaces_[1].read.suite())
+      .integrity;
+}
+
+instant connection::next_timeout() const noexcept {
+  if (state_ == conn_state::idle || state_ == conn_state::closed)
+    return instant::max();
+  if (state_ == conn_state::closing || state_ == conn_state::draining)
+    return close_deadline_;
+  instant t = std::min({idle_deadline_, loss_timer_, handshake_deadline_});
+  for (const auto& s : spaces_)
+    if (!s.discarded && !s.ack_pending && s.ack_deadline < t)
+      t = s.ack_deadline;
+  for (const auto& p : paths_) {
+    if (!p.live || !p.challenge_outstanding)
+      continue;
+    t = std::min({t, p.challenge_deadline, p.challenge_next});
+  }
+  if (prev_read_.valid())
+    t = std::min(t, prev_read_expiry_);
+  return t;
+}
+
+void connection::on_timeout(instant now) noexcept {
+  now_ = now;
+  if (state_ == conn_state::idle || state_ == conn_state::closed)
+    return;
+  if (state_ == conn_state::closing || state_ == conn_state::draining) {
+    if (now >= close_deadline_)
+      finish();
+    return;
+  }
+  if (now >= idle_deadline_) {
+    close_ = close_info{};
+    close_.idle = true;
+    closed_event_ = true;
+    finish(); // silently (10.1)
+    return;
+  }
+  if (now >= handshake_deadline_) {
+    // Silently too: the peer may be a spoofed address.
+    close_ = close_info{};
+    close_.handshake_timeout = true;
+    closed_event_ = true;
+    finish();
+    return;
+  }
+  for (auto& s : spaces_) {
+    if (!s.discarded && s.ack_deadline <= now) {
+      s.ack_pending = true;
+      s.ack_deadline = instant::max();
+    }
+  }
+  for (std::size_t i = 0; i < paths_.size(); ++i) {
+    auto& p = paths_[i];
+    if (!p.live || !p.challenge_outstanding)
+      continue;
+    if (now >= p.challenge_deadline) {
+      p.challenge_outstanding = false;
+      p.challenge_pending = false;
+      p.challenge_deadline = instant::max();
+      ++stats_.path_failures;
+      if (i == active_) {
+        // 9.3.2: back to the last validated address, or end the connection silently.
+        const std::size_t other = 1 - i;
+        if (paths_[other].live && paths_[other].verified) {
+          active_ = other;
+          p.live = false;
+          migrated_event_ = true;
+        } else {
+          close_ = close_info{};
+          close_.code = static_cast<std::uint64_t>(transport_error::no_viable_path);
+          closed_event_ = true;
+          finish();
+          return;
+        }
+      } else {
+        p.live = false;
+        migrating_ = false;
+      }
+    } else if (now >= p.challenge_next) {
+      p.challenge_pending = true; // another PATH_CHALLENGE, once per PTO
+      p.challenge_next = now + pto();
+    }
+  }
+  if (prev_read_.valid() && now >= prev_read_expiry_) {
+    prev_read_.clear();
+    prev_read_expiry_ = instant::max();
+  }
+  if (now >= loss_timer_)
+    on_loss_timer(now);
+}
+
+} // namespace vtr::quic
