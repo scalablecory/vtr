@@ -136,7 +136,9 @@ On `tools` with main merged in:
   `tools/ci.sh deps` and pushes main, as for the PC's other branches.
 - Commit each coherent unit with its tick. Every commit message ends with the attribution
   lines the session's instructions give.
-- When a batch is ready, tell the owner, who tells the Linux lead.
+- When a batch is ready, push it, with what the Linux lead must know in
+  [windows-pc-notes.md](windows-pc-notes.md) (the owner, 2026-12-23, in `windows-pc.md`,
+  "How the work reaches main").
 
 ## The self-review, and the report
 

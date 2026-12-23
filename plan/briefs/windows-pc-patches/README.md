@@ -4,8 +4,9 @@ Changes that the Windows PC's work (phase 13g) needs in components it was asked 
 edit. They are the Linux lead's to apply, from the repository's root with
 `git apply plan/briefs/windows-pc-patches/NAME.patch`; delete each once it has landed.
 
-Apply them in this order. All nine applied so, one after the other, to the `windows` branch
-with `hyperv` (786b6ca7f) and its main merged (2026-12-23). Each applies alone too, but for
+Apply them in this order. All nine applied so, one after the other, to the `windows`
+branch with `hyperv` (786b6ca7f) and its main merged (2026-12-23), and all but
+`web-no-traces.patch` to main at b24fee319 the same day. Each applies alone too, but for
 `h3-send-ring.patch`, which needs `web-host-crypto.patch` and `quic-ring-copy.patch`.
 `upper-layers.patch` and `web-no-traces.patch` need the `windows` branch: the first for
 `holds_in_child` with a time limit, the second for its test.
