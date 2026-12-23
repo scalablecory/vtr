@@ -47,6 +47,7 @@ class Select(unittest.TestCase):
                 patch.object(check, 'run', side_effect=configure), \
                 patch.object(check, 'find_test',
                              side_effect=lambda p, n: ([], {}) if n in names[0] else None), \
+                patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True), \
                 patch.object(check, 'run_one_test',
                              side_effect=lambda a, p, b, n, c, pr: ran.append(n) or 0), \

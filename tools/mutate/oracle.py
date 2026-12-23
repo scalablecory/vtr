@@ -30,8 +30,9 @@ def run_oracle(m, preset, path, timeout, root):
         except subprocess.TimeoutExpired:
             return 'check.py: timed out after %d s\n' % timeout, 124
         return p.stdout + p.stderr, p.returncode
-    cmd = [sys.executable, os.path.join(root, 'tools', 'check.py'), 'test', '-p', preset,
-           m['test']] + ([m['filter']] if m.get('filter') else [])
+    # --full: a mutant in a core header may rebuild more than check.py builds unasked.
+    cmd = [sys.executable, os.path.join(root, 'tools', 'check.py'), 'test', '--full', '-p',
+           preset, m['test']] + ([m['filter']] if m.get('filter') else [])
     p = contain.run(cmd, cwd=root, env=oracle_env())
     return p.stdout + p.stderr, p.returncode
 
@@ -80,7 +81,7 @@ def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None, l
         print('[INVALID] %s: %s' % (label, why))
         return 'invalid'
     took = time.monotonic() - start
-    verdict, why = classify(*got)
+    verdict, why = classify(*got, by_check=not m.get('cmd'))
     if log and verdict != 'invalid':
         log.mutant(m, took)
     elif log:
@@ -163,7 +164,7 @@ def baseline(muts, preset, timeout, root, seen=None, times=None, log=None, befor
         took = time.monotonic() - start
         if times is not None:
             times[key] = took
-        verdict, why = classify(out, status)
+        verdict, why = classify(out, status, by_check=not m.get('cmd'))
         if log and verdict == 'survived':
             log.baseline(m, took, out)
         seen[key] = verdict
@@ -187,6 +188,8 @@ INVALID_MARKERS = (('no ctest test named', 'no such test'),
                    ('FILTER only applies', 'FILTER on a script test'),
                    ('FILTER applies to one', 'FILTER with several tests'),
                    ('no test case ran', 'the filter matches no test case'),
+                   # Also for a "cmd" that calls check.py: its refusal is no failed test.
+                   ('[REFUSED] ', 'check.py refused the build, so no test ran'),
                    ('SKIPPED', 'the test skipped'),
                    ('check.py: timed out after',
                     'the run timed out (a hang is not a failed check)'),
@@ -195,6 +198,7 @@ INVALID_MARKERS = (('no ctest test named', 'no such test'),
                    ('NO TESTS RAN', 'the command ran no test'))
 # check.py's `[FAIL] build linux-gcc`, not ci.sh's `[FAIL] build-test P` in a test's output.
 BUILD_FAILED = re.compile(r'\[FAIL\] (build|configure)(?![-\w])')
+TEST_FAILED = re.compile(r'^\[FAIL\] test ', re.M)  # its line for a test that ran and failed
 UNITTEST_RAN = re.compile(r'^Ran (\d+) tests? in ', re.M)
 UNITTEST_SKIPPED = re.compile(r'\bskipped=(\d+)')
 # A unittest run's failure reports: from a `====` separator to the `----` line before its
@@ -208,9 +212,12 @@ def oracle_text(out):
     return UNITTEST_REPORTS.sub('', out)
 
 
-def classify(out, returncode):
+def classify(out, returncode, by_check=False):
     """('killed' | 'survived' | 'invalid', why) for check.py's (or a --cmd command's)
-    output and exit status. The markers are not read inside a unittest failure report."""
+    output and exit status. The markers are not read inside a unittest failure report.
+    `by_check`: check.py ran the oracle (an entry's "test"), and it names each test that
+    fails, so a failure without that line (a refusal, a usage error, a crash) is no
+    verdict: the test did not run."""
     own = oracle_text(out)
     if BUILD_FAILED.search(own):
         return 'invalid', 'the mutant did not build'
@@ -226,6 +233,8 @@ def classify(out, returncode):
             return 'invalid', 'every test the command ran was skipped'
     if returncode == 0:
         return 'survived', ''
+    if by_check and not TEST_FAILED.search(own):
+        return 'invalid', 'check.py ended with status %d and ran no test' % returncode
     return 'killed', ''
 
 

@@ -305,34 +305,6 @@ Done:
 
 ## B. check.py test, build and list
 
-- [ ] **B1.** `check.py test` and `build` do not fall back to a whole tree unless asked:
-  `test` names the unlabelled tests that force one and refuses (or warns above about 300
-  steps, refuses above about 600 without `--full`), naming what pulled the tree in;
-  `build -p PRESET` with no target refuses without `--all`; `--component-set` warns
-  before planning a whole preset; an unconfigured preset is said, with how much it will
-  build; `check.py list` marks image-building tests; `test` and `gate` build only what the
-  selected tests depend on. `test --plan` already shows the fallback. (From the 12d
-  HTTPS-on-host self-review, 2026-12-14; also the workers' self-reviews, 2026-12-13: a
-  one-driver worker built 2706 targets, 939 s, and the whole clang tree, 1841 s, for 5
-  tests; 12d web router fixes and URI and arenas, 2026-12-14; 12d throw-capture,
-  2026-12-14: 17 minutes lost to a whole linux-clang build; 12g log, 2026-12-15:
-  `log_refused_*` built 838 steps; 12g (i2), 2026-12-16; 12g small-pools and (f) paged
-  pools, 2026-12-17: 1,771 steps for netstack's set; cold-prerequisite, M5
-  trace-lifetime and no-GC probe, 2026-12-19; 11b app buffer waits, 2026-12-21: an
-  unlabelled composition test pulled in 546 s.)
-- [ ] **B2.** `check.py test NAME --repeat N [--load K]`: a one-line pass count,
-  min/median/max time and the load, every failed run kept (`keep_failed`), before and
-  after binaries side by side; QEMU tests included. (From the Windows PC's 13g and 13i
-  self-reviews, 2026-12-22; also the load-failures self-review, 2026-12-13: a loop runner
-  keeping every run's log and the load; tools batch 5, 2026-12-15: the hello_web_qemu
-  flake hunt wrote its own loop; 0114 step 3, 2026-12-17; the host HTTPS handshake
-  self-review, 2026-12-21: the /now worker ran shell loops.)
-- [ ] **B3.** `check.py test` over several presets in one call (`-p A,B`, or `--presets
-  no-os` for the five no-OS presets), one line each, a component's tests on each preset
-  without those it does not register. (From the Windows PC's NetVSC, VMBus, heap and shim
-  self-reviews, 2026-12-22; also tools batch 5, 2026-12-15: 13j T6 ran
-  `throw_causes_qemu` preset by preset, and io-prototype step 2b; 11b app buffer waits,
-  2026-12-21.)
 - [ ] **B4.** What a header change reaches, before a build: `check.py affected-tests
   HEADER -p PRESET`, `test --dependents NAME` (the tests of every component linking it),
   and `check.py includers HEADER` (targets and build steps per preset); a census of what
@@ -406,15 +378,6 @@ Done:
 - [ ] **B21.** `check.py build` warns when a source changes while it builds (a baseline
   built under an edit is not a baseline). (From the 12g (c) no-MMU region self-review,
   2026-12-17.)
-- [ ] **B22.** Build a past revision's binaries without touching the worktree:
-  `check.py build --at REV --out DIR` in a scratch worktree with the current harness,
-  used by `insn.py --base REV` (or `--base-rev`), `bench/collect.py --ab --base REV` and
-  repeat counts' "before" side (tools/tree_at.py and tools/bench/at_commit.py were the
-  names asked). (From the 13j E7 self-review, 2026-12-14; also request bodies stream,
-  2026-12-15; tools batch 5, 2026-12-15: five worktrees set up by hand, the http
-  regression four more; io-prototype step 4, 2026-12-16; buffer ring growth,
-  2026-12-18; `default_pool` give-back, 2026-12-17; the host HTTPS handshake
-  self-review, 2026-12-21.)
 - [ ] **B23.** An explicit-executable Ninja build-check probe: given an installed
   executable, its resolved path and full version, the owned fixture's dry-run explanation
   and the build-check verdict, without installing or choosing a tool. (From the cold
@@ -422,9 +385,44 @@ Done:
 - [ ] **B24.** `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a
   change in ninja's wording fails loudly. (From the 13h split-tooling self-review,
   2026-12-14.)
+- [ ] **B26.** `tools/tests/build_target_labels.py --check` runs in `ci.sh deps` on
+  linux-gcc only, and checks that a test names a target, not that its labels cover each
+  file of the build tree its command names. A new QEMU script test without labels, or with
+  one missing, is found only when someone runs it in a fresh tree. (From the Windows PC's
+  tools self-review of batch 3, 2026-12-23: no test of the eleven presets configured on
+  the PC, linux-aarch64 and windows-clang included, lacks a target now.)
 
 Done:
 
+- [x] **B1.** `check.py test` and `build` build a whole tree only when asked. Every test of
+  the Linux and no-OS presets names its targets (before, 87 of kvm-x86_64's 258 did not);
+  `test` announces over 300 steps and refuses a whole tree of over 600 without `--full`,
+  naming the tests that need it; `build` without a target needs `--all`; an unconfigured
+  preset is said, with its steps; `check.py list` marks image-building tests. A refusal
+  exits 2, which `mutate.py` never counts as a kill. (2026-12-23;
+  `tools/tests/test_check_ask.py`.) (From the 12d HTTPS-on-host self-review, 2026-12-14;
+  also the workers' self-reviews, 2026-12-13: a one-driver worker built 2706 targets,
+  939 s, and the whole clang tree, 1841 s, for 5 tests; 12d web router fixes, URI and
+  arenas and throw-capture, 2026-12-14; 12g log, 2026-12-15; 12g (i2), 2026-12-16; 12g
+  small-pools and (f) paged pools, 2026-12-17; cold-prerequisite, M5 trace-lifetime and
+  no-GC probe, 2026-12-19; 11b app buffer waits, 2026-12-21.)
+- [x] **B2.** `check.py test NAME --repeat N [--load K] [--before DIR]`: one line with the
+  passes, min/median/max time and the load, every failed run kept, a past revision's
+  binaries in turn with this tree's; QEMU tests included. (2026-12-23;
+  `tools/tests/test_check_repeat.py`.) (From the Windows PC's 13g and 13i self-reviews,
+  2026-12-22; also the load-failures self-review, 2026-12-13; tools batch 5, 2026-12-15;
+  0114 step 3, 2026-12-17; the host HTTPS handshake self-review, 2026-12-21.)
+- [x] **B3.** `check.py test` over several presets in one call (`-p A,B`, `-p no-os`), one
+  line each, without the tests a preset does not register. (2026-12-23;
+  `tools/tests/test_check_ask.py`.) (From the Windows PC's NetVSC, VMBus, heap and shim
+  self-reviews, 2026-12-22; also tools batch 5, 2026-12-15; 11b app buffer waits,
+  2026-12-21.)
+- [x] **B22.** `check.py build --at REV --out DIR TARGET...` builds a past revision's
+  binaries in a temporary worktree, for `test --before DIR`, `insn.py --base-rev REV` and
+  `bench/collect.py --ab-rev REV NAME`. (2026-12-23; `tools/tests/test_build_at.py`.)
+  (From the 13j E7 self-review, 2026-12-14; also request bodies stream and tools batch 5,
+  2026-12-15; io-prototype step 4, 2026-12-16; `default_pool` give-back, 2026-12-17;
+  buffer ring growth, 2026-12-18; the host HTTPS handshake self-review, 2026-12-21.)
 - [x] **B25.** A test that `tools/check.py` runs past its time limit ends with all it
   started, as does what a finished one left behind (Linux: `tools/mutate/contain.py`, for
   every run with a limit; builds have none). Before, only ctest ended and the test ran
