@@ -14,9 +14,12 @@
                                                      clang-format + clang-tidy on changed files,
                                                      check-spec on the mutation specs they touch,
                                                      tools/lint/py_lint.py on changed .py files
-  tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] COMPONENT[,COMPONENT...]
-                                                     all new-library gates for each component
+  tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] [--slowest N]
+                       COMPONENT[,COMPONENT...]      all new-library gates for each component
                                                      (lint, deps and the link probe once)
+  tools/check.py gate  --changed                     for an open batch: the gates of what the
+                                                     branch changed, as far as it reaches
+  tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
 
 Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short excerpt (the
@@ -60,15 +63,19 @@ is too old it says so and leaves nothing: it lacks the preset (its presets are l
 its configure or build fails with this machine's tools (the first errors are shown). A
 binary that opens a source file by its compiled-in path does not find it afterwards.
 
-`build -k` keeps going and lists every distinct compiler error (after a move or rename).
-`gate` formats the changed files first (`--no-fix` only checks them): re-read a file it
-reformatted before editing it. It then runs `ci.sh deps` and stops there if that fails,
-before any build. Its standalone step is skipped when no CMake file the standalone build
-reads (the component's, those of the components it requires, cmake/) changed since main's
-merge base; `--standalone` runs it anyway. `--only STEP[,STEP]` runs only those of lint,
-deps, tests, release, standalone and probe (naming standalone runs it whatever changed),
-to rerun what failed; its last line names the steps that ran, never "all steps passed".
-A gate of several components ends with a line per component, naming the steps it failed
+`build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
+formats the changed files first (`--no-fix` only checks them): re-read a file it reformatted before
+editing it. It then runs `ci.sh deps` and stops there if that fails, before any build. Its
+standalone step builds and tests the component alone, and is skipped when no file of the component,
+no CMake file of a component it requires, nothing under cmake/ and no tool its build runs changed
+since main's merge base; `--standalone` runs it anyway. The QUIC interop runner's cases run on
+linux-gcc only, when the QUIC path changed. `gate --changed` finds the components itself and also
+leaves out the tests and the link probe where the changed files cannot reach them, each named with
+its reason (tools/gate_reach.py): it is for a batch that is still open, a finished item needs
+`gate NAME`. `precheck` runs what a gate fails late or often on and no test. `--only STEP[,STEP]`
+runs only those of lint, deps, tests, release, standalone and probe (naming standalone runs it
+whatever changed), to rerun what failed; its last line names the steps that ran, never "all steps
+passed". A gate of several components ends with a line per component, naming the steps it failed
 (`tests linux-clang`, `release`, `standalone`). The default preset is linux-gcc.
 """
 import argparse
@@ -979,6 +986,18 @@ def component_root(path):
     return '/'.join(parts[:-1]) + '/'
 
 
+def tidy_groups(units):
+    """{preset: sources}: whose compile database clang-tidy reads each of `units` with.
+    Sources that compile only for another architecture (they hold its inline assembly) are
+    checked against that architecture's."""
+    groups = {}
+    profiles = TIDY_CROSS | TIDY_MACHINE
+    for u in units:
+        preset = next((p for pre, p in profiles.items() if u.startswith(pre)), 'linux-clang')
+        groups.setdefault(preset, []).append(u)
+    return groups
+
+
 def tidy_units(files):
     """The .cpp files to run clang-tidy on: changed ones, plus every .cpp of a component
     whose header changed (headers are checked through the files that include them)."""
@@ -1164,15 +1183,7 @@ def cmd_lint(args):
     if getattr(args, 'format_only', False):
         return 0 if ok else 1
 
-    all_units = tidy_units(files)
-    # Sources that compile only for another architecture are checked against that
-    # architecture's compile database (they hold its inline assembly).
-    groups = {}
-    profiles = TIDY_CROSS | TIDY_MACHINE
-    for u in all_units:
-        preset = next((p for pre, p in profiles.items() if u.startswith(pre)), 'linux-clang')
-        groups.setdefault(preset, []).append(u)
-    for preset, units in sorted(groups.items()):
+    for preset, units in sorted(tidy_groups(tidy_units(files)).items()):
         if absent_here(preset):
             print('[skip] tidy %s (%d translation units): its headers are not on this machine' %
                   (preset, len(units)))
@@ -1206,6 +1217,8 @@ def cmd_lint(args):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
+import gate_reach  # noqa: E402  what a gate leaves out, and why
+import merge_base  # noqa: E402  the commit a branch left main at
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
@@ -1244,22 +1257,28 @@ def gate_binary(command, props, prefix):
     return os.path.join(prefix, declared[0]) if declared else None
 
 
+def test_labels(props):
+    labels = props.get('LABELS', [])
+    return labels.split(';') if isinstance(labels, str) else labels
+
+
 def declared_targets(props):
     """The targets a test's build-target:<name> labels declare, in their order."""
-    labels = props.get('LABELS', [])
-    if isinstance(labels, str):
-        labels = labels.split(';')
-    return [lb[len('build-target:'):] for lb in labels if lb.startswith('build-target:')]
+    return [lb[len('build-target:'):] for lb in test_labels(props)
+            if lb.startswith('build-target:')]
 
 
-def component_tests(preset, name, build_first=True):
+def component_tests(preset, name, build_first=True, without=None, left_out=None):
     """ctest tests whose binary is built in the component's directory, [(name, binary,
     declared)] with `declared` the targets its build-target labels name (a script test of
     another component that runs this one's binary needs its own as well), and whether
     every one of them is built. A QEMU test runs a script; its image (an
     argument) is the binary, without the extension. ctest names a test's binary only once
     it exists, so in a freshly configured build directory the component's directory is
-    built first (the test then shows only its working directory)."""
+    built first (the test then shows only its working directory). Tests with the label
+    `without` are not among them: their names go to the list `left_out`."""
+    left_out = [] if left_out is None else left_out
+    left_out.clear()
     p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
                        capture_output=True, text=True)
     if p.returncode != 0:
@@ -1270,7 +1289,9 @@ def component_tests(preset, name, build_first=True):
         if t.get('command'):
             props = {q['name']: q.get('value') for q in t.get('properties', [])}
             binary = gate_binary(t['command'], props, prefix)
-            if binary:
+            if binary and without in test_labels(props):
+                left_out.append(t['name'])
+            elif binary:
                 found.append((t['name'], binary, declared_targets(props)))
             continue
         wd = next((q['value'] for q in t.get('properties', [])
@@ -1294,7 +1315,8 @@ def component_tests(preset, name, build_first=True):
         # 2026-12-12).
         if not build(preset, ['vtr/%s/all' % name]):
             return found, False
-        return component_tests(preset, name, build_first=False)
+        return component_tests(preset, name, build_first=False, without=without,
+                               left_out=left_out)
     return found, True
 
 
@@ -1363,59 +1385,93 @@ def standalone_inputs(cdir, root=ROOT):
     return dirs
 
 
-def standalone_changed(cdir, changed, root=ROOT):
-    """The files of `changed` (paths from the root) that a standalone build of `cdir` reads
-    as CMake: anything under cmake/, and a CMakeLists.txt or .cmake file of the component or
-    of a component it requires."""
-    dirs = standalone_inputs(cdir, root)
-    return sorted(f for f in changed if f.startswith('cmake/') or (
-        (os.path.basename(f) == 'CMakeLists.txt' or f.endswith('.cmake'))
-        and any(f.startswith(d + '/') for d in dirs)))
+def main_name():
+    """The main to lint a branch against: `main` or `origin/main` (merge_base.with_main)."""
+    return merge_base.with_main(ROOT)[1] or 'main'
 
 
 def changed_since_main(root=ROOT):
     """The files changed in the working tree since the merge base of main and HEAD
-    (untracked ones included), or None when there is no main to compare with."""
-    base = subprocess.run(['git', 'merge-base', 'main', 'HEAD'], cwd=root,
-                          capture_output=True, text=True)
-    if base.returncode != 0:
+    (merge_base.with_main; uncommitted and untracked ones included; a renamed file under both
+    its names), or None when there is no main to compare with."""
+    base, _ = merge_base.with_main(root)
+    if base is None:
         return None
-    diff = subprocess.run(['git', 'diff', '--name-only', base.stdout.strip(), '--'], cwd=root,
-                          capture_output=True, text=True)
-    new = subprocess.run(['git', 'ls-files', '--others', '--exclude-standard'], cwd=root,
+    diff = subprocess.run(['git', 'diff', '--name-only', '--no-renames', '-z', base, '--'],
+                          cwd=root, capture_output=True, text=True)
+    new = subprocess.run(['git', 'ls-files', '--others', '--exclude-standard', '-z'], cwd=root,
                          capture_output=True, text=True)
     if diff.returncode != 0 or new.returncode != 0:
         return None
-    return set(diff.stdout.split()) | set(new.stdout.split())
+    return {f for f in (diff.stdout + new.stdout).split('\0') if f}
 
 
-def standalone_skip(cdir, force, root=ROOT):
-    """Why the standalone step may be skipped (no CMake file it reads changed since main's
-    merge base: main's tier built it so), or None when it runs."""
+def standalone_skip(name, cdir, force, root=ROOT):
+    """Why the standalone step is skipped (nothing of the component's own changed, nor what
+    its configure reads: gate_reach.standalone_why), or None when it runs, printing why.
+    When a library it requires did change, the reason says that nothing covers the two
+    together unoptimized."""
     if force:
         return None
     changed = changed_since_main(root)
-    if changed is None or standalone_changed(cdir, changed, root):
+    requires = standalone_inputs(cdir, root)
+    why = gate_reach.standalone_why(cdir, requires, changed, root)
+    if why:
+        print('[note] standalone %s runs: %s' % (name, why))
         return None
-    return ("no CMake file it reads changed since main's merge base (--standalone runs it)")
+    reason = ("none of its files, nor a CMake file or tool its build reads, changed since "
+              "main's merge base (--standalone runs it)")
+    libraries = gate_reach.changed_libraries(cdir, requires, changed)
+    if libraries:
+        reason += ('; %s changed: its tests did not run unoptimized against that '
+                   '(`check.py test -p linux-coverage --component-set %s` does, for less)' % (
+                       gate_reach.list_some(libraries), name))
+    return reason
 
 
-def standalone_steps(name, cdir, build_dir):
-    """The standalone build's steps, (label, command) in order. A Windows component builds
-    with the Windows toolchain, and only its own library: the tests of the libraries it
-    depends on, which a whole build includes, are written for Linux, and its own run in the
-    windows-clang preset. Its tests leave out those needing a network namespace, QEMU, or
-    the interop runner (the last line's own stage, decision 0221)."""
+def standalone_steps(name, cdir, build_dir, own=None):
+    """The standalone build's steps, (label, command) in order. `own`, the configured
+    build's gate_reach.OwnWork, limits the build and the tests to the component's own;
+    without it everything is built, the programs of the libraries it requires too. A
+    Windows component builds with the Windows toolchain, and only its own library: the tests
+    of the libraries it depends on, which a whole build includes, are written for Linux, and
+    its own run in the windows-clang preset. Its tests leave out those needing a network
+    namespace, QEMU, or the interop runner (the last line's own stage, decision 0221)."""
     configure = ['cmake', '-S', cdir, '-B', build_dir, '-G', 'Ninja', '-DVTR_WERROR=ON']
     if cdir.startswith('hal/windows/'):
         toolchain = os.path.join(ROOT, 'cmake', 'toolchains', 'windows-x86_64.cmake')
         return [('configure', configure + ['-DCMAKE_TOOLCHAIN_FILE=' + toolchain]),
                 ('build', ['cmake', '--build', build_dir, '--target',
                            'vtr_' + name.replace('-', '_')])]
-    return [('configure', configure + ['-DCMAKE_CXX_COMPILER=/usr/bin/g++-14']),
-            ('build', ['cmake', '--build', build_dir]),
-            ('tests', ['ctest', '--test-dir', build_dir, '--output-on-failure', '-j8', '-LE',
-                       '^(netns|qemu|interop-runner)$'])]
+    steps = [('configure', configure + ['-DCMAKE_CXX_COMPILER=/usr/bin/g++-14'])]
+    build_all = ['cmake', '--build', build_dir]
+    tests = ['ctest', '--test-dir', build_dir, '--output-on-failure', '-j8', '-LE',
+             '^(netns|qemu|interop-runner)$']
+    if own is None or own.targets:
+        steps.append(('build', build_all + (['--target'] + own.targets if own else [])))
+    if own is None or own.tests:
+        steps.append(('tests', tests + (['-R', '^(%s)$' % '|'.join(
+            re.escape(t) for t in own.tests)] if own else [])))
+    return steps
+
+
+def standalone_build(name, cdir):
+    """Configures, builds and tests the component on its own. True when all passed."""
+    b = os.path.join('build', 'standalone', name)
+    drop_foreign_cache(os.path.join(ROOT, b), os.path.join(ROOT, cdir))
+    label = 'standalone %s ' + name
+    (first, configure), *rest = standalone_steps(name, cdir, b)
+    if not gate_script(label % first, configure):
+        return False
+    if not cdir.startswith('hal/windows/'):
+        own = gate_reach.own_work(os.path.join(ROOT, b))
+        if own is None:
+            print('[note] standalone %s: ninja does not tell its own targets apart; '
+                  'building all' % name)
+        else:
+            print('[note] standalone %s: %s' % (name, own.note()))
+            rest = standalone_steps(name, cdir, b, own)[1:]
+    return all(gate_script(label % step, cmd) for step, cmd in rest)
 
 
 def gate_script(label, cmd, timeout=3600):
@@ -1426,6 +1482,64 @@ def gate_script(label, cmd, timeout=3600):
     return st == 0
 
 
+def gated_dirs(names):
+    """{name: its directory} of components and header sets, None for a name of neither."""
+    return {n: component_dir(n) or (registry.header_set(n) or (None,))[0] for n in names}
+
+
+def component_of(path, root=ROOT):
+    """(name, directory) of the component or header set `path` (from the root) belongs to,
+    or None."""
+    for name in registry.header_sets():
+        directory = registry.header_set(name)[0]
+        if path.startswith(directory + '/'):
+            return name, directory
+    for top in COMPONENT_TOPS + ('platforms', 'examples'):
+        name, slash, _ = path.removeprefix(top + '/').partition('/')
+        if path.startswith(top + '/') and slash and \
+                os.path.isfile(os.path.join(root, top, name, 'CMakeLists.txt')):
+            return name, top + '/' + name
+    return None
+
+
+def dependents(names):
+    """The components that require one of `names`, directly or not, by their CMake files."""
+    needs = {n: cmake_dep_names(cdir) for n, cdir, _, _ in components()}
+    found, todo = set(), list(names)
+    while todo:
+        one = todo.pop()
+        more = {n for n, deps in needs.items() if one in deps} - found - set(names)
+        found |= more
+        todo += more
+    return found
+
+
+def changed_reach(args):
+    """`gate --changed`: the gate_reach.Reach of this branch's changes, after printing what
+    it takes and what it leaves to others; None, after saying why, when it cannot tell."""
+    if args.component:
+        print('[FAIL] gate --changed finds the components itself: name none')
+        return None
+    changed = changed_since_main()
+    if changed is None:
+        print('[FAIL] gate --changed: git cannot tell what changed since main; name the '
+              'components: tools/check.py gate NAME')
+        return None
+    reach = gate_reach.Reach(changed, component_of)
+    print('gate --changed: %d changed files, %d components: %s' % (
+        len(changed), len(reach.components), ', '.join(reach.components) or 'none'))
+    if reach.everywhere:
+        print('[note] %s changed, which every component is built with: every step of those '
+              'above runs, the other components are not gated (`tools/ci.sh outer` tests '
+              'them)' % gate_reach.list_some(reach.everywhere, 3))
+    others = dependents(n for n in reach.components if not reach.tests_left_out(n))
+    others -= set(reach.components)
+    if others:
+        print('[note] not gated, though they require one of these: %s (`tools/ci.sh outer` '
+              'tests them)' % gate_reach.list_some(others))
+    return reach
+
+
 def cmd_gate(args):
     """The gates of the new-library skill for one component, or several separated by
     commas: formatting and lint, then `ci.sh deps`, which stops the gate when it fails (both
@@ -1433,16 +1547,24 @@ def cmd_gate(args):
     checks, and the freestanding link probe once. Every step after deps runs even after a
     failure, so one call shows everything that is open; the last lines give each
     component's verdict. A header set (cmake/registry.json's header_sets, platforms/web-host)
-    gates as a component: its tests are those of the component that covers it."""
-    names = [n for n in args.component.split(',') if n]
-    dirs = {n: component_dir(n) or (registry.header_set(n) or (None,))[0] for n in names}
+    gates as a component: its tests are those of the component that covers it.
+    `--changed` takes the branch's changed components and leaves out, by name and with the
+    reason, the steps gate_reach.Reach says they do not reach."""
+    reach = None
+    if getattr(args, 'changed', False):
+        reach = changed_reach(args)
+        if reach is None:
+            return DID_NOT_RUN
+    names = [n for n in (args.component or '').split(',') if n] if reach is None else \
+        list(reach.components)
+    dirs = gated_dirs(names)
     missing = [n for n in names if not dirs[n]]
-    if missing or not names:
+    if missing or not (names or reach):
         print('[FAIL] no component %s under libraries/<area>/, hal/, platforms/ or examples/, '
               'nor a header set in cmake/registry.json'
               % ', '.join(repr(n) for n in missing or [args.component]))
         return 1
-    name = ','.join(names)
+    name = ','.join(names) or '--changed'
     # --only STEP[,STEP] reruns the steps that failed, not the whole gate (12g log
     # self-review); `standalone` named there runs whatever changed.
     try:
@@ -1461,7 +1583,7 @@ def cmd_gate(args):
             branch = subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], cwd=ROOT,
                                     capture_output=True, text=True).stdout.strip()
             if branch not in ('main', 'HEAD', ''):
-                base = 'main'
+                base = main_name()
         lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix)
         lint_ok = cmd_lint(lint) == 0
     # Then the tree-wide document, spec and dependency checks, which take seconds: a gate
@@ -1471,8 +1593,14 @@ def cmd_gate(args):
         print('gate %s: FAILED at deps; fix it and run the gate again' % name)
         return 1
     failed = {n: [] for n in names}
-    verdicts = [(n, gate_component(n, dirs[n], args.presets, steps, force_standalone,
-                                   failed[n])) for n in names]
+    verdicts = []
+    for n in names:
+        left_out = reach.tests_left_out(n) if reach and 'tests' in steps else None
+        if left_out:
+            print('[skip] tests %s: %s' % (n, left_out))
+        verdicts.append((n, gate_component(
+            n, dirs[n], args.presets, steps - {'tests'} if left_out else steps,
+            force_standalone, failed[n], getattr(args, 'slowest', 0) or 0)))
     probe = [n for n in names if n not in hosted_components() and
              dirs[n].startswith(('libraries/', 'hal/'))]
     probe_ok = True
@@ -1480,6 +1608,8 @@ def cmd_gate(args):
         pass
     elif not probe:
         print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
+    elif reach and reach.probe_left_out(probe):
+        print('[skip] freestanding link probe: %s' % reach.probe_left_out(probe))
     else:
         # Every freestanding profile (decisions 0036, 0038, 0041); the probe links every
         # library, so one build covers all the components.
@@ -1501,17 +1631,21 @@ def cmd_gate(args):
         print('gate %s: %s' % (name, 'the steps %s passed (only these ran: the gate is the '
                                'whole run)' % ran if ok else 'FAILED'))
         return 0 if ok else 1
+    if reach:
+        print('gate %s: %s' % (name, 'what the change reaches passed (for an open batch: a '
+                               'finished item needs `gate NAME`)' if ok else 'FAILED'))
+        return 0 if ok else 1
     print('gate %s: %s' % (name, 'all steps passed (necessary, not sufficient: see '
                            'plan/rules.md "What implemented means")' if ok else 'FAILED'))
     return 0 if ok else 1
 
 
 def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_standalone=False,
-                   failed=None):
+                   failed=None, slowest=0):
     """The per-component steps of the gate named in `steps`: its tests on each preset, the
-    release check, the standalone build (skipped when no CMake file it reads changed since
-    main's merge base, unless `force_standalone`). True when every one run passed; the
-    steps that failed (`tests PRESET`, `release`, `standalone`) are appended to `failed`."""
+    release check, the standalone build (skipped when standalone_skip has a reason, unless
+    `force_standalone`). True when every one run passed; the steps that failed
+    (`tests PRESET`, `release`, `standalone`) are appended to `failed`."""
     failed = [] if failed is None else failed
     ok = True
     # A header set (registry.header_set: no target of its own) is tested by the component
@@ -1536,7 +1670,7 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
     for preset in [p for p in presets.split(',') if p]:
-        if not gate_tests_on(preset, tests_of):
+        if not gate_tests_on(preset, tests_of, slowest):
             ok = False
             failed.append('tests ' + preset)
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
@@ -1550,25 +1684,23 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
             failed.append('release')
     if 'standalone' not in steps or not cdir.startswith(('libraries/', 'hal/')):
         return ok
-    # The standalone build checks the component's CMake on its own (4.5 of 12 minutes of
-    # one gate): when none of the CMake it reads changed since main's merge base, main's
-    # tier built it so already (12g NTP pool self-review).
-    skip = standalone_skip(cdir, force_standalone)
+    # The standalone build checks the component's CMake on its own and is the only step that
+    # runs its tests unoptimized (crypto's secret left on the stack showed there alone,
+    # 5da495b41): it runs whenever the component's own files changed.
+    skip = standalone_skip(name, cdir, force_standalone)
     if skip:
         print('[skip] standalone %s: %s' % (name, skip))
-    else:
-        b = os.path.join('build', 'standalone', name)
-        drop_foreign_cache(os.path.join(ROOT, b), os.path.join(ROOT, cdir))
-        if not all(gate_script('standalone %s %s' % (step, name), cmd)
-                   for step, cmd in standalone_steps(name, cdir, b)):
-            ok = False
-            failed.append('standalone')
+    elif not standalone_build(name, cdir):
+        ok = False
+        failed.append('standalone')
     return ok
 
 
-def gate_tests_on(preset, name):
-    """The gate's tests step on one preset: the component's ctest tests built and run.
-    True when every one passed and none was skipped."""
+def gate_tests_on(preset, name, slowest=0):
+    """The gate's tests step on one preset: the component's ctest tests built and run, the
+    QUIC interop runner's cases only where gate_reach.interop_left_out has no reason
+    against it. True when every one passed and none was skipped. `slowest`: how many of
+    the slowest tests to name."""
     if not ensure_configured(preset):
         return False
     # Regenerate first if a CMakeLists.txt changed: ctest lists only the tests of the
@@ -1579,7 +1711,13 @@ def gate_tests_on(preset, name):
     if st != 0:
         report(False, 'regenerate ' + preset, secs, regen, compiler_errors(out))
         return False
-    tests, built = component_tests(preset, name)
+    why = gate_reach.interop_left_out(preset, changed_since_main())
+    left_out = []
+    tests, built = component_tests(preset, name, without=gate_reach.INTEROP if why else None,
+                                   left_out=left_out)
+    if left_out:
+        print('[skip] tests %s %s: %d %s cases: %s' % (preset, name, len(left_out),
+                                                       gate_reach.INTEROP, why))
     if not tests:
         print('[FAIL] gate %s %s: no ctest tests built under vtr/%s' % (preset, name, name))
         return False
@@ -1599,8 +1737,85 @@ def gate_tests_on(preset, name):
     if skipped and st == 0:
         what += ': %d SKIPPED, not passed: %s' % (len(skipped), ', '.join(skipped[:5]))
     report(st == 0 and not skipped, what, secs, log, test_excerpt(out))
+    if slowest:
+        print('  slowest: ' + ', '.join('%s %.1f s' % (t, s) for s, t in
+                                        gate_reach.slowest(out, slowest)))
     # A test the component's build left unbuilt fails the step, even when the rest passed.
     return built and st == 0 and not skipped
+
+
+def tidy_coverage(units):
+    """True when the compile database clang-tidy will read holds each .cpp of `units`: one
+    that is missing (an unregistered file, a source of another architecture with no
+    tidy_profiles.py entry) fails a gate's tidy after minutes, or is checked with guessed
+    flags."""
+    ok = True
+    for preset, files in sorted(tidy_groups(units).items()):
+        if absent_here(preset):
+            print('[skip] tidy coverage %s (%d files): its headers are not on this machine' % (
+                preset, len(files)))
+            continue
+        if not ensure_configured(preset) or not build(preset, ['build.ninja']):
+            ok = False
+            continue
+        with open(os.path.join(ROOT, 'build', preset, 'compile_commands.json')) as f:
+            known = {os.path.relpath(os.path.join(c['directory'], c['file']), ROOT)
+                     for c in json.load(f)}
+        missing = sorted(set(files) - known)
+        ok &= not missing
+        print('[%s] tidy coverage %s: %d changed .cpp files, %d without a compile command' % (
+            'FAIL' if missing else 'ok', preset, len(files), len(missing)))
+        for f in missing:
+            print('    %s: register it in its CMakeLists.txt, or, when only another preset '
+                  'compiles it, in tools/tidy_profiles.py' % f)
+    return ok
+
+
+# The checks of `ci.sh deps` that failed most gates, each a second or two.
+DOCUMENT_CHECKS = (('docs', ['tools/check-deps/docs_check.py']),
+                   ('indexes', ['tools/indexes.py', 'check']),
+                   ('plan', ['tools/plan.py', 'check']),
+                   ('decisions', ['tools/decisions.py', 'check']))
+
+
+def cmd_precheck(args):
+    """The checks a gate fails late or often on that need no test: the document checks of
+    `ci.sh deps`, format, source, spec and Python checks on what the branch changed (nothing
+    is rewritten), that clang-tidy will find each changed .cpp of these components, the
+    release check (README fields, names, counts, test file names) and the link probe on the
+    two 32-bit presets. All run, whatever fails."""
+    names = [n for n in args.component.split(',') if n]
+    dirs = gated_dirs(names)
+    missing = [n for n in names if not dirs[n]]
+    if missing or not names:
+        print('[FAIL] no component %s'% ', '.join(repr(n) for n in missing or ['']))
+        return DID_NOT_RUN
+    failed = []
+
+    def step(label, ok):
+        if not ok:
+            failed.append(label)
+    for label, cmd in DOCUMENT_CHECKS:
+        step(label, gate_script('precheck ' + label, [sys.executable] + cmd))
+    main_ref = main_name()
+    step('lint', cmd_lint(argparse.Namespace(files=[], all=False, base=main_ref, fix=False,
+                                             format_only=True)) == 0)
+    inside = tuple(d + '/' for d in dirs.values())
+    changed = [f for f in changed_files(main_ref) if f.endswith('.cpp')
+               and f.startswith(TIDY_DIRS) and f.startswith(inside)]
+    step('tidy coverage', tidy_coverage(changed))
+    checked = [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/'))]
+    if checked:
+        step('release', ensure_configured('linux-gcc') and gate_script(
+            'precheck release', [sys.executable, 'tools/check-release/check_release.py',
+                                 'build/linux-gcc', '--only'] + checked))
+    if any(n not in hosted_components() and dirs[n].startswith(('libraries/', 'hal/'))
+           for n in names):
+        for preset in ('qemu-cortex-m', 'qemu-riscv32'):
+            step('link probe ' + preset, build(preset, ['freestanding_link_probe']))
+    print('precheck %s: %s' % (args.component, 'FAILED (%s)' % ', '.join(failed) if failed else
+                               'passed (no test ran: the gate is `check.py gate`)'))
+    return 1 if failed else 0
 
 
 NAMESPACE_RX = re.compile(r'^namespace (vtr(?:::\w+)*)', re.M)
@@ -1812,8 +2027,15 @@ def main():
                       help='clang-format (with --fix: rewrite) and the size rule; no tidy')
     lint.add_argument('files', nargs='*')
     g = sub.add_parser('gate', help='every new-library gate for a component, or several')
-    g.add_argument('component', help='directory name: tcp, async-io, virtio; several '
-                                     'separated by commas (lint and deps run once)')
+    g.add_argument('component', nargs='?',
+                   help='directory name: tcp, async-io, virtio; several separated by commas '
+                        '(lint and deps run once)')
+    g.add_argument('--changed', action='store_true',
+                   help="for a batch that is still open: the components this branch changed "
+                        "since main's merge base, without the steps their changed files "
+                        'cannot reach, each named; a finished item needs `gate NAME`')
+    g.add_argument('--slowest', type=positive, metavar='N',
+                   help='name the N slowest tests of each preset')
     g.add_argument('--presets', default=None,
                    help='default linux-gcc,linux-clang,linux-asan; kvm-x86_64 or qemu-aarch64 '
                         'for a platform')
@@ -1823,8 +2045,11 @@ def main():
     g.add_argument('--only', metavar='STEP[,STEP]',
                    help='run only these steps (%s): rerun what failed' % ', '.join(GATE_STEPS))
     g.add_argument('--standalone', action='store_true',
-                   help='run the standalone build even when no CMake file it reads changed '
-                        "since main's merge base")
+                   help='run the standalone build even when nothing of the component, nor '
+                        "what its configure reads, changed since main's merge base")
+    pre = sub.add_parser('precheck', help='before a gate, in about a minute: the checks '
+                         'that need no test')
+    pre.add_argument('component', help='directory name; several separated by commas')
     ls = sub.add_parser('list', help='find test, test-case and header names')
     ls.add_argument('substr', nargs='?')
     ls.add_argument('-p', '--preset', default='linux-gcc')
@@ -1836,7 +2061,7 @@ def main():
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')
     return {'build': cmd_build, 'test': cmd_test, 'lint': cmd_lint, 'gate': cmd_gate,
-            'list': cmd_list}[args.cmd](args)
+            'precheck': cmd_precheck, 'list': cmd_list}[args.cmd](args)
 
 
 if __name__ == '__main__':
