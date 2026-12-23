@@ -10,9 +10,6 @@ with `hyperv` (786b6ca7f) and its main merged (2026-12-23). Each applies alone t
 `upper-layers.patch` and `web-no-traces.patch` need the `windows` branch: the first for
 `holds_in_child` with a time limit, the second for its test.
 
-- `web-includes.patch`: main's `web_version_refused_0` to `_2` fail on every preset since
-  `hpack.hpp` includes `field-coding`, which `web`'s hand-written include list lacks. With
-  it all three pass.
 - `pools.patch`: `pools_test.cpp` without `fork`. Its entry: `pools_test`.
 - `upper-layers.patch`: `http_test.cpp` without `fork`, `http_request_parser_test.cpp`
   without `dirent.h`, and one line of `libraries/net/quic/examples/hq.cpp`, which took an
