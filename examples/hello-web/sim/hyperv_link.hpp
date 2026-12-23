@@ -3,13 +3,14 @@
 // port. The adapter is on the simulated VMBus host (hal/hyperv's testing/ headers), owned,
 // started, kept running and given up as the image has it (platforms/web-host/hyperv's
 // hyperv_adapter.hpp and hyperv_boot.hpp, which found_nic.hpp uses), and bridged to the
-// segment.
+// segment. The host's time is read at boot, as the image reads it (hyperv_time.hpp).
 //
 // What differs from the image: the world's clock drives the hypervisor's side and the guest's,
 // in place of Hyper-V's clock and timer; the bus and the adapter are polled on every pass, not
 // after an interrupt; the memory shared with the host is guest_memory's, which reports what is
 // released while the host has it; the adapter's link reaches a counter, as the simulated web
-// host has no carrier hook; a reset is counted.
+// host has no carrier hook; a reset is counted; the time read from the host is kept, not given
+// to web::ntp, whose start is the twin's own (environment::rtc).
 #pragma once
 
 #include <array>
@@ -25,12 +26,14 @@
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/hyperv/testing/netvsp_model.hpp>
+#include <vtr/hyperv/testing/time_sync_model.hpp>
 #include <vtr/hyperv/testing/vmbus_host.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/web_host/hyperv_adapter.hpp>
 #include <vtr/web_host/hyperv_boot.hpp>
+#include <vtr/web_host/hyperv_time.hpp>
 
 namespace hello_twin {
 
@@ -71,6 +74,7 @@ public:
     const auto mac = host.port.mac().bytes;
     std::copy(mac.begin(), mac.end(), port.mac.begin());
     hypervisor.add(port.device);
+    hypervisor.add(clock.device);
     host.stop.request_cancel();
   }
   netvsc_link(const netvsc_link&) = delete;
@@ -95,6 +99,11 @@ public:
                *ex_, network, on_->net, on_->rx, &print_hyperv, [out = &resets] { ++*out; },
                stop_.token()),
            keep_end_);
+  }
+  // Asks the host for its time once more: `host_time` once it has a value.
+  void ask_time() {
+    host_time.reset();
+    launch(read_time(), time_end_);
   }
   void stop() noexcept { stop_.request_cancel(); }
   [[nodiscard]] bool stopped() const noexcept { return live_ == 0; }
@@ -135,6 +144,7 @@ public:
   hv_model::virtual_loop loop;
   hv_model::vmbus_host hypervisor{hyper_, loop};
   hv_model::netvsp port{hypervisor}; // the switch port: what a test makes the host do
+  hv_model::time_service clock{hypervisor, loop};
 
 private:
   hv_model::guest_memory memory_{hypervisor};
@@ -151,6 +161,7 @@ public:
   hv::vmbus bus;
   hv_guest::adapter<guest_pages> network;
   std::optional<hv_guest::boot> booted;
+  std::optional<hv_guest::time_at_boot> host_time;
   unsigned link_changes = 0;
   unsigned resets = 0;
   std::uint64_t frames_in = 0, frames_out = 0; // over the bridge
@@ -175,7 +186,14 @@ private:
   }
 
   vtr::task<void> boot() {
-    booted = co_await hv_guest::bring_up(bus, {.vp = 0}, network, &print_hyperv, stop_.token());
+    const auto end =
+        co_await hv_guest::bring_up(bus, {.vp = 0}, network, &print_hyperv, stop_.token());
+    co_await read_time();
+    booted = end;
+  }
+  vtr::task<void> read_time() {
+    host_time = co_await hv_guest::read_time(*ex_, bus, interrupts_, 0, guest_pages{&memory_},
+                                             &print_hyperv, stop_.token());
   }
   // The segment's frames to the switch port. A port that fails is not among the twin's faults.
   vtr::task<void> bridge_in() {
@@ -196,7 +214,7 @@ private:
   vtr::fixed_buffer_pool<2048, 64> bridge_;
   vtr::io::cancel_source stop_;
   int live_ = 0; // tasks started here that have not ended
-  task_end boot_end_, bridge_end_, keep_end_;
+  task_end boot_end_, bridge_end_, keep_end_, time_end_;
 };
 
 // `Base` (a basic_sim_network) whose host 2, the application's, is on NetVSC, started before

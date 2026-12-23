@@ -193,12 +193,16 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         found, drawn on and read back after `ExitBootServices`, beside a connected VMBus and
         after a rest (`hyperv_display_demo`; `hyperv_display_qemu` runs it on QEMU). That
         shows the memory, not the picture.
-  - [ ] One image of an unchanged `hello.cpp` that takes its clock, timer, interrupts and
-        network device at boot, on Hyper-V and on KVM (decision 0208, to be written): its
-        twin, its footprint gates, and hello_web's QEMU tests on both. The KVM image keeps
-        its bytes.
-  - [ ] The time before NTP's: Hyper-V's firmware gives the host's local time and says that
-        its zone is unknown. Its time synchronization service, on the VMBus, gives UTC.
+  - [x] One image of an unchanged `hello.cpp`, `hello_web_hyperv`, that takes its clock,
+        timer, interrupts and network device at boot, on Hyper-V and on KVM (decision 0208):
+        its twin over NetVSC (`hello_web_twin_hyperv`), its footprint gates, and hello_web's
+        QEMU tests on both machines. The KVM image keeps its bytes.
+  - [x] The time before NTP's, from Hyper-V's time synchronization service, read once at boot
+        (decision 0209). The firmware's RTC gives the host's local time and says that its zone
+        is unknown, so it is refused there.
+    - [ ] The event log calls that reading "time from the RTC", as its line is every host's
+          (`platforms/web-host/common/include/vtr/web_host/event_log.hpp`). Only the console
+          says that it is the host's.
   - [ ] The real host: each of hello-web's features seen there, or named as not seen.
   - [ ] The runner's `screenshot` and its wait for a VM that turns off: written, and checked
         against no Hyper-V, real or fake, until `runner_check.ps1` has run and the owner has

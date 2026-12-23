@@ -7,6 +7,8 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
+#include <string_view>
 #include <vtr/hyperv/features.hpp>
 #include <vtr/hyperv/hypercall.hpp>
 #include <vtr/hyperv/reference_time.hpp>
@@ -44,5 +46,10 @@ struct machine_clock : time::clock_ref {
   machine_clock() noexcept : clock_ref(choose_clock()) {}
 };
 inline time::clock_ref clock_of(const machine_clock& clock) noexcept { return clock; }
+
+// The time now, in UTC seconds since 1970, that web::ntp starts from: on Hyper-V from the time
+// the host gave when the network device was looked for, and none if it gave none
+// (hyperv_time.hpp); else the RTC's. Or why there is none (static text).
+std::expected<std::int64_t, std::string_view> time_at_boot() noexcept;
 
 } // namespace vtr::web::uefi_host

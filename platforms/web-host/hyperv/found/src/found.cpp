@@ -3,6 +3,7 @@
 #include <optional>
 #include <vtr/core/panic.hpp>
 #include <vtr/web_host/found_nic.hpp>
+#include <vtr/web_host/hyperv_time.hpp>
 #include <vtr/x86_64/local_apic.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
@@ -14,6 +15,9 @@ hyperv::page hypercall_code, reference_page, message_page, event_page;
 
 hyperv_core* found = nullptr; // set by choose_clock
 
+// The host's time, as boot_bus heard it.
+constinit hyperv_guest::time_at_boot host_said = std::unexpected("Hyper-V was not asked");
+
 // Whether the CPU has the timer the platform's idle_source sleeps on.
 bool cpu_has_timer() noexcept {
   constexpr std::uint32_t needed = x86_64::cpuid1_x2apic | x86_64::cpuid1_tsc_deadline;
@@ -23,6 +27,9 @@ bool cpu_has_timer() noexcept {
 vtr::task<void> boot_bus(hyperv_bus& on, hyperv_guest::boot& out, io::cancel_token stop) {
   out = co_await hyperv_guest::bring_up(on.bus, {.vp = on.core.vp}, on.network, &platform::print,
                                         stop);
+  host_said =
+      co_await hyperv_guest::read_time(detail::loop_executor(), on.bus, on.interrupts, on.core.vp,
+                                       hyperv_guest::shared_pages{}, &platform::print, stop);
 }
 
 // Runs `work` on the bus and the adapter alone, before there is a stack.
@@ -57,6 +64,17 @@ time::clock_ref choose_clock() noexcept {
   static platform::clock own;
   platform::print("machine: the CPU's clock and timer\n");
   return time::clock_ref(own);
+}
+
+std::expected<std::int64_t, std::string_view> time_at_boot() noexcept {
+  if (found == nullptr) {
+    const auto read = platform::rtc_seconds();
+    return read ? std::expected<std::int64_t, std::string_view>(*read)
+                : std::unexpected(uefi::describe(read.error()));
+  }
+  if (!host_said)
+    return std::unexpected(host_said.error());
+  return host_said->unix_ns_at(found->clock.now()) / 1'000'000'000;
 }
 
 started_nic<found_device> found_nic::start(const nic_wiring& wiring) noexcept {

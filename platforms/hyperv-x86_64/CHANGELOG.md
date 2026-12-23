@@ -1,11 +1,14 @@
 # Changelog: hyperv-x86_64
 
-Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+Versions follow [decision
+0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
 
 ## Unreleased
 
 - `hello_web_hyperv`: hello-web as one image for Hyper-V and KVM, which finds out at boot
-  which it is on (decision 0208).
+  which it is on (decision 0208), and starts its clock from the host's time (decision
+  0209).
 
 ## 0.1.0
 

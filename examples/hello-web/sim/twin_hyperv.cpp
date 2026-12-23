@@ -46,6 +46,32 @@ TEST_CASE("hello-web twin on Hyper-V: the pages, the clock and /metrics go over 
   CHECK_EQ(link.link_changes, 0u);
 }
 
+TEST_CASE("hello-web twin on Hyper-V: the host's time is read at boot, and refused by its reason") {
+  twin t(4);
+  REQUIRE(t.started == 0);
+  auto& link = *t.sim.link;
+  CHECK(said("time: from the Hyper-V host's clock, in place of the RTC\n"));
+  REQUIRE(link.host_time && link.host_time->has_value());
+  const instant now = link.loop.now();
+  CHECK_EQ((*link.host_time)->unix_ns_at(now), link.clock.unix_ns_at_zero + now.ns);
+  // How long a boot would take, and what it would say, on a host that gives none.
+  const auto ask = [&] {
+    const instant start = link.loop.now();
+    link.ask_time();
+    REQUIRE(t.sim.run_until([&] { return link.host_time.has_value(); }, seconds(10)));
+    CHECK(!link.host_time->has_value());
+    return link.loop.now() - start;
+  };
+  link.clock.timeless = true;
+  CHECK(ask() <= milliseconds(2010));
+  CHECK(said("time: none until NTP's: VMBus: the host did not answer in time\n"));
+  link.hypervisor.rescind(link.clock.device);
+  (void)t.sim.run_until([] { return false; }, seconds(5));
+  CHECK(ask() <= milliseconds(1));
+  CHECK(said("time: none until NTP's: Hyper-V offers no time service\n"));
+  CHECK_EQ(t.request("/items/1").code, 200);
+}
+
 TEST_CASE("hello-web twin on Hyper-V: an adapter taken away and offered again serves on") {
   twin t(2, {}, four);
   REQUIRE(t.started == 0);

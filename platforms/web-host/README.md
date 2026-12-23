@@ -550,7 +550,7 @@ an image on this host for a file that calls `run_services` itself.
   the machine and `nic_machine`, `start`, the console's DHCP host, the run loop,
   `run_services` and its hooks, `listen_or_panic`, `print_ready`.
 - `uefi/include/vtr/web_host/machine.hpp`: `machine_clock` and `clock_of`, the clock the
-  machine runs on: the platform's (an image that finds it at boot has its own file of this
+  machine runs on, and `time_at_boot`, the RTC's: the platform's (an image that finds it at boot has its own file of this
   name).
 - `uefi/include/vtr/web_host/virtio_nic.hpp`: `virtio_nic`.
 - `uefi/include/vtr/web_host/intel_nic.hpp`: `e1000e_nic`, `igb_nic` and their shared
@@ -567,6 +567,8 @@ an image on this host for a file that calls `run_services` itself.
   an image that cannot go on (decision 0207).
 - `hyperv/include/vtr/web_host/hyperv_pages.hpp`: `shared_pages`, the memory an image shares
   with the host, and `vmbus_line`.
+- `hyperv/include/vtr/web_host/hyperv_time.hpp`: `read_time`, the host's time at boot, in
+  the RTC's place (decision 0209).
 - `hyperv/found/include/vtr/web_host/machine.hpp`, `route_nic.hpp`: in place of the UEFI
   host's files of these names, for an image that finds out at boot whether it is on Hyper-V
   (decision 0208): `hyperv_core`, `on_hyperv`, the clock chosen at boot, and `found_nic` as

@@ -1,17 +1,17 @@
 # hyperv-x86_64
 
-Status: experimental (0.1.0). Decisions 0207 and 0208.
+Status: experimental (0.1.0). Decisions 0207 to 0209.
 
 Names: images `web_app_hyperv`, `web_app_hyperv_test`, `hello_web_hyperv`,
 `hyperv_guest_bench`.
 
 Images for a Generation 2 virtual machine on Hyper-V: the x86_64-uefi platform with
 `hal/hyperv`'s clock, timer, interrupts, VMBus and network adapter (NetVSC). They need
-nothing that Hyper-V does not promise a guest, the x2APIC among it. `web_app_hyperv` is the
-M1 web application (DHCPv4, mDNS, HTTP/1.1 with a greeting and uptime), with the disk
-controller (StorVSC). `hello_web_hyperv` is hello-web, `examples/hello-web/hello.cpp` as it
-is, with all that it has on KVM: HTTPS, HTTP/2 and HTTP/3, IPv6, NTP, the error page and the
-event log on the console and the screen.
+nothing that Hyper-V does not promise a guest, the x2APIC among it. `web_app_hyperv` is
+the M1 web application (DHCPv4, mDNS, HTTP/1.1 with a greeting and uptime), with the disk
+controller (StorVSC). `hello_web_hyperv` is hello-web, `examples/hello-web/hello.cpp` as
+it is, with all that it has on KVM: HTTPS, HTTP/2 and HTTP/3, IPv6, NTP, the error page
+and the event log on the console and the screen.
 
 Both images:
 
@@ -20,26 +20,31 @@ Both images:
   and why. With neither the image says what it lacks and finishes with a failure status.
 - An adapter that ends (removed, halted, or its host silent) is started again, for as long
   as it takes; the lease is confirmed and the name announced when it is back.
-- Where the image cannot go on (the host keeps the adapter's channel, or another adapter is
-  there afterwards) it says so, waits a minute and resets the machine; the web app's test
-  image finishes with a failure status.
+- Where the image cannot go on (the host keeps the adapter's channel, or another adapter
+  is there afterwards) it says so, waits a minute and resets the machine; the web app's
+  test image finishes with a failure status.
 
 Where they differ:
 
-- `hello_web_hyperv` runs on KVM too. It takes its clock, timer and interrupts at boot, from
-  Hyper-V if all the parts it needs are offered, else from the CPU, and says which.
+- `hello_web_hyperv` runs on KVM too. It takes its clock, timer and interrupts at boot,
+  from Hyper-V if all the parts it needs are offered, else from the CPU, and says which.
   `web_app_hyperv` runs on Hyper-V alone, and says what is missing and finishes elsewhere.
-- `web_app_hyperv` reads and reports the boot disk's first 4 KiB (`disk` in the counters), and
-  again when the host says that the disks changed. It never writes. Without a disk it serves
-  all the same. `hello_web_hyperv` does not touch a disk.
+- `hello_web_hyperv` starts its clock on Hyper-V from what the Windows host says the time
+  is (its time service, read once), not from the RTC, whose zone is not known; without the
+  service it has no time until NTP's. `/now` calls either what an RTC's is, `rtc`.
+- `web_app_hyperv` reads and reports the boot disk's first 4 KiB (`disk` in the counters),
+  and again when the host says that the disks changed. It never writes. Without a disk it
+  serves all the same. `hello_web_hyperv` does not touch a disk.
 
-`web_app_hyperv` is the shipped image, `web_app_hyperv_test` the one with the test services
-(TCP discard, chargen, `/stats`). The application's part is `examples/web-app/hyperv.cpp`.
+`web_app_hyperv` is the shipped image, `web_app_hyperv_test` the one with the test
+services (TCP discard, chargen, `/stats`). The application's part is
+`examples/web-app/hyperv.cpp`.
 
-Build and run with the `kvm-x86_64` preset (`tools/check.py test -p kvm-x86_64 m1_hyperv`).
-For Hyper-V, `tools/image-builder/mkvhdx.py web_app_hyperv.img web_app_hyperv.vhdx` makes the
-disk: a Generation 2 VM with Secure Boot off boots it (decision 0204). `tools/hyperv` does
-that from WSL.
+Build and run with the `kvm-x86_64` preset
+(`tools/check.py test -p kvm-x86_64 m1_hyperv`). For Hyper-V,
+`tools/image-builder/mkvhdx.py web_app_hyperv.img web_app_hyperv.vhdx` makes the disk: a
+Generation 2 VM with Secure Boot off boots it (decision 0204). `tools/hyperv` does that
+from WSL.
 
 Untrusted input: none of its own (the network input is parsed by netstack, dhcp, mdns and http, the host's messages by hyperv and virtio, each fuzzed by its own targets)
 Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hello_web_hyperv_footprint`
@@ -55,42 +60,44 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hell
 
 ## Known hazards
 
-- **A lasting fault makes a loop of resets.** Nothing outlives a reset, so the image cannot
-  know that it has tried before. A host that keeps the channel every time makes it reset
-  once a minute, for ever; the wait is what keeps the loop slow. Hyper-V's log has a line
-  for each (event 18514).
+- **A lasting fault makes a loop of resets.** Nothing outlives a reset, so the image
+  cannot know that it has tried before. A host that keeps the channel every time makes it
+  reset once a minute, for ever; the wait is what keeps the loop slow. Hyper-V's log has a
+  line for each (event 18514).
 - **An adapter replaced by another costs a minute.** The stack keeps the address it was
-  built with. Hyper-V gives an adapter that is added a new one, unless its address is set by
-  hand, so "remove the adapter, add an adapter" always ends in the wait and the reset, and
-  usually in another DHCP lease. An adapter that is only disconnected and connected again
-  keeps its address, and its connections.
+  built with. Hyper-V gives an adapter that is added a new one, unless its address is set
+  by hand, so "remove the adapter, add an adapter" always ends in the wait and the reset,
+  and usually in another DHCP lease. An adapter that is only disconnected and connected
+  again keeps its address, and its connections.
 - **The network device is chosen once.** While virtio-net serves, an adapter that the host
   offers later is not taken.
-- **A console that nobody empties loses text.** The console, COM1, is the image's one channel
-  beside the network: the boot's lines, the counters every 30 s, a panic. It is one-way, and
-  a Generation 2 VM has it only if `Set-VMComPort` gives it a pipe. When the port takes
-  nothing the image waits once, 50 to 300 ms, and then drops text until it takes some again;
-  a line says how much was lost. On Hyper-V that is a pipe whose reader is connected and does
-  not read; one that nobody has connected to takes everything, and discards it. A reader that
-  takes a little within each such wait is waited for every time, so a dump of the counters
-  can hold the single core for many seconds.
-- **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as on
-  the other devices (`netvsc.send_full`).
+- **A console that nobody empties loses text.** The console, COM1, is the image's one
+  channel beside the network: the boot's lines, the counters every 30 s, a panic. It is
+  one-way, and a Generation 2 VM has it only if `Set-VMComPort` gives it a pipe. When the
+  port takes nothing the image waits once, 50 to 300 ms, and then drops text until it
+  takes some again; a line says how much was lost. On Hyper-V that is a pipe whose reader
+  is connected and does not read; one that nobody has connected to takes everything, and
+  discards it. A reader that takes a little within each such wait is waited for every
+  time, so a dump of the counters can hold the single core for many seconds.
+- **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as
+  on the other devices (`netvsc.send_full`).
 
 ## Not supported
 
-More than one core or network queue, more than one adapter or disk, writes to the disk or a
-file system on it, checksum and segmentation offloads on NetVSC, Hyper-V's integration
-services (shutdown, time, heartbeat), saving and restoring the VM, Secure Boot. The web app
-has neither TLS nor IPv6 here. Machines that offer only some of Hyper-V's parts run
-`hello_web_hyperv` on the CPU's clock and timer, never on a mixture.
+More than one core or network queue, more than one adapter or disk, writes to the disk or
+a file system on it, checksum and segmentation offloads on NetVSC, Hyper-V's integration
+services other than the time's first reading (shutdown, heartbeat), saving and restoring
+the VM, Secure Boot. The web app has neither TLS nor IPv6 here. Machines that offer only
+some of Hyper-V's parts run `hello_web_hyperv` on the CPU's clock and timer, never on a
+mixture.
 
 ## Verification
 
-- On a real Hyper-V (`tests/README.md` has the runs and their numbers): the boot, requests,
-  bulk transfers both ways (what the image sent compared byte for byte, what it received
-  counted), a disconnected switch, a suspended VM and an adapter that comes back under load,
-  an adapter replaced, up to serving after the reset, two cores, and a console that stalls.
+- On a real Hyper-V (`tests/README.md` has the runs and their numbers): the boot,
+  requests, bulk transfers both ways (what the image sent compared byte for byte, what it
+  received counted), a disconnected switch, a suspended VM and an adapter that comes back
+  under load, an adapter replaced, up to serving after the reset, two cores, and a console
+  that stalls.
 - On QEMU/KVM with the `hv-*` enlightenments: `m1_hyperv`, `m1_hyperv_shipped` (from a
   VHDX) and `m1_hyperv_no_bus`, the whole M1 test over virtio-net; four boots that are
   refused by name, `web_app_hyperv_absent_qemu`, `web_app_hyperv_without_synic_qemu`,
@@ -106,7 +113,8 @@ has neither TLS nor IPv6 here. Machines that offer only some of Hyper-V's parts 
 
 ## Benchmarks
 
-`hyperv_guest_bench` times, in the guest, what the hypervisor costs the image: a read of its
-clock beside one of the CPU's, a hypercall that does nothing, and how late a sleeper resumes.
-`hyperv_guest_bench_qemu` runs it. Its numbers have not been taken in a quiet window yet. The
-rates in `tests/README.md` are what a check on a shared PC happened to show.
+`hyperv_guest_bench` times, in the guest, what the hypervisor costs the image: a read of
+its clock beside one of the CPU's, a hypercall that does nothing, and how late a sleeper
+resumes. `hyperv_guest_bench_qemu` runs it. Its numbers have not been taken in a quiet
+window yet. The rates in `tests/README.md` are what a check on a shared PC happened to
+show.
