@@ -6,18 +6,6 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 
-#include <winternl.h>
-
-// Waits of a kernel object delivered to a completion port. ntdll exports them and Microsoft
-// documents them (Windows 8 and later), but no SDK header declares them.
-extern "C" {
-NTSTATUS NTAPI NtCreateWaitCompletionPacket(HANDLE* packet, ACCESS_MASK access,
-                                            POBJECT_ATTRIBUTES attributes);
-NTSTATUS NTAPI NtAssociateWaitCompletionPacket(HANDLE packet, HANDLE port, HANDLE object, void* key,
-                                               void* overlapped, NTSTATUS status,
-                                               ULONG_PTR information, BOOLEAN* already_signaled);
-}
-
 namespace vtr::iocp {
 
 namespace {

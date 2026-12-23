@@ -145,7 +145,8 @@ public:
 
   // blocking_event_source. wait() returns as long after `deadline` as timer() says, never
   // before it unless something completed or an earlier deadline's timer fired. With nothing
-  // in flight and no deadline it blocks for good: nothing else can end it.
+  // in flight and no deadline it blocks for good: only a doorbell being waited on
+  // (vtr/iocp/doorbell.hpp) lets another thread end it.
   bool poll() noexcept;
   void wait(time::instant deadline) noexcept;
   [[nodiscard]] wait_timer timer() const noexcept {

@@ -243,8 +243,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           machine; `hal/windows/iocp/README.md`).
     - [ ] The exchange stream contract does not run over it: iocp has no native exchange
           stream (uring has one). It could run through `byte_stream_as_stream`.
-    - [ ] Another thread cannot wake the port: a doorbell over
-          `PostQueuedCompletionStatus`, the counterpart of uring's (decision 0029).
+    - [x] Another thread wakes the port through `iocp::doorbell` (decision 0214), an event
+          tied to the port, the counterpart of uring's (decision 0029).
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
           layered socket provider, an accept without a free descriptor, multicast, a gather
           over 1 GiB, a wildcard port held against another program.
@@ -319,7 +319,9 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
       iocp/rio work"): `hello.cpp`, unchanged, as a Windows program
       (`plan/adhoc/app-host-proposal.md`, "The Windows host"). The first five sub-items
       touch no web host and may start now; the composition waits for phase 12i's A1.
-  - [ ] The doorbell: another thread wakes the port (decision 0029's counterpart).
+  - [x] The doorbell, `iocp::doorbell`: another thread wakes the port (decision 0214,
+        decision 0029's counterpart). `iocp_doorbell_test`, 2026-12-23.
+    - [ ] `iocp_bench`'s two doorbell cases have no numbers from a quiet machine yet.
   - [ ] An entropy component, `random-linux`'s counterpart.
   - [ ] `web`, `web-json`, `json`, `log`, `mdns`, `http3`, `qpack`, `stability` and what
         they need, in the registry's Windows list; `vtr/dns/connect.hpp` compiling there.

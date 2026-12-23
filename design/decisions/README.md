@@ -160,9 +160,10 @@ record needs only its file; the record holds the full status.
 | [0211](0211-iocp-backend.md) | The I/O completion port backend | proposed |
 | [0212](0212-windows-io-rings.md) | Files on Windows I/O rings | proposed |
 | [0213](0213-windows-registered-io.md) | TCP and UDP on Windows Registered I/O | proposed |
+| [0214](0214-windows-threads-beside-the-loop.md) | Threads beside the loop on Windows | proposed |
 | [0215](0215-bcm2835-interrupts-and-dma-ownership.md) | The BCM2835's DMA and buses by interrupt, and memory the engine may still write | proposed |
 | [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md) | The BCM2835's clock outputs, PWM and PCM | proposed |
 | [0217](0217-one-tls-server-for-tcp-and-quic.md) | One TLS server type for TCP and QUIC (with_quic_option) | proposed |
 
-Proposed, waiting on the owner (17): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0207](0207-hyper-v-composition.md), [0208](0208-machine-found-at-boot.md), [0209](0209-hyper-v-host-time.md), [0210](0210-windows-toolchain.md), [0211](0211-iocp-backend.md), [0212](0212-windows-io-rings.md), [0213](0213-windows-registered-io.md), [0215](0215-bcm2835-interrupts-and-dma-ownership.md), [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md), [0217](0217-one-tls-server-for-tcp-and-quic.md).
+Proposed, waiting on the owner (18): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0207](0207-hyper-v-composition.md), [0208](0208-machine-found-at-boot.md), [0209](0209-hyper-v-host-time.md), [0210](0210-windows-toolchain.md), [0211](0211-iocp-backend.md), [0212](0212-windows-io-rings.md), [0213](0213-windows-registered-io.md), [0214](0214-windows-threads-beside-the-loop.md), [0215](0215-bcm2835-interrupts-and-dma-ownership.md), [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md), [0217](0217-one-tls-server-for-tcp-and-quic.md).
 <!-- end generated -->
