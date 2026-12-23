@@ -43,6 +43,7 @@ if(TARGET x509_crypto_example)
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:x509_crypto_example>
       --forbid "p384_params" --forbid "ed25519" --forbid "rsa_p" --forbid "rsa_public_op"
       --require "p256_params")
-    set_tests_properties(x509_crypto_footprint_p256 PROPERTIES LABELS footprint TIMEOUT 60)
+    set_tests_properties(x509_crypto_footprint_p256 PROPERTIES
+      LABELS "footprint;build-target:x509_crypto_example" TIMEOUT 60)
   endif()
 endif()

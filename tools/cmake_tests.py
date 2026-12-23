@@ -238,6 +238,7 @@ class Interp:
         self.targets = {}  # name -> type
         self.sources = {}  # executable name -> absolute source paths
         self.commands = {}  # test name -> its COMMAND's first word
+        self.wrapped = {}  # test name -> the targets whose files its later words name
         self.dirs = {}  # test name -> the source directory whose CMakeLists added it
         self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
@@ -807,6 +808,7 @@ class Interp:
         name = a[a.index('NAME') + 1] if 'NAME' in a else a[0]
         rest = a[a.index('COMMAND') + 1:] if 'COMMAND' in a else a[1:]
         self.commands[name] = rest[0] if rest else ''
+        self.wrapped[name] = re.findall(r'\$<TARGET_FILE:([^>]+)>', ' '.join(rest[1:]))
         self.dirs[name] = self.dir
         self.node['tests'].append(name)
         self.test_names.add(name)
@@ -820,7 +822,12 @@ class Interp:
 def preset_variables(preset, root=ROOT):
     """(cache variables, toolchain file or None) of a configure preset, inherits resolved."""
     with open(os.path.join(root, 'CMakePresets.json')) as f:
-        presets = {p['name']: p for p in json.load(f)['configurePresets']}
+        return preset_of(f.read(), preset, root)
+
+
+def preset_of(text, preset, root):
+    """preset_variables, from the text of a CMakePresets.json."""
+    presets = {p['name']: p for p in json.loads(text)['configurePresets']}
     if preset not in presets:
         raise Unsupported('no configure preset %r' % preset)
     chain, p = [], presets[preset]
@@ -873,6 +880,12 @@ def dirs_of(it, root=ROOT):
     return {name: os.path.relpath(it.dirs[name], root) for name in it.tests}
 
 
+def wraps_of(it):
+    """{ctest name: whether it is a script run on a binary the preset builds} for every test
+    (a TAP or namespace wrapper of a test binary), from an interpreter that ran."""
+    return {name: any(t in it.sources for t in it.wrapped[name]) for name in it.tests}
+
+
 CASE_RX = re.compile(r'^\s*TEST_CASE\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)', re.M)
 LITERAL_RX = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
@@ -898,20 +911,20 @@ def interpret(preset='linux-gcc', root=ROOT):
     variables = {
         'CMAKE_SOURCE_DIR': root, 'CMAKE_CURRENT_SOURCE_DIR': root, 'PROJECT_SOURCE_DIR': root,
         'CMAKE_BINARY_DIR': os.path.join(root, 'build', preset),
-        'CMAKE_SYSTEM_NAME': 'Linux', 'CMAKE_HOST_SYSTEM_NAME': 'Linux',
-        'CMAKE_SYSTEM_PROCESSOR': platform.machine(), 'CMAKE_COMMAND': 'cmake',
+        'CMAKE_HOST_SYSTEM_NAME': 'Linux', 'CMAKE_SYSTEM_PROCESSOR': platform.machine(),
+        'CMAKE_COMMAND': 'cmake',
     }
     it = Interp(variables, root)
     it.cache.update(MACHINE_PATHS)
     it.cache.update(cache)
     if toolchain:
-        # CMake cross-compiles when the toolchain sets CMAKE_SYSTEM_NAME, even to the host's.
-        del it.scope['CMAKE_SYSTEM_NAME']
         it.run_file(toolchain, new_scope=False)
-        if 'CMAKE_SYSTEM_NAME' in it.scope:
-            it.scope['CMAKE_CROSSCOMPILING'] = 'TRUE'
-        else:
-            it.scope['CMAKE_SYSTEM_NAME'] = 'Linux'
+    # project() does the rest: a toolchain file that names the system cross-compiles, also
+    # for this machine's own system (linux-aarch64).
+    if it.lookup('CMAKE_SYSTEM_NAME'):
+        it.scope['CMAKE_CROSSCOMPILING'] = 'TRUE'
+    else:
+        it.scope['CMAKE_SYSTEM_NAME'] = 'Linux'
     if it.lookup('CMAKE_SYSTEM_NAME') == 'Windows':
         it.scope['WIN32'] = '1'  # project() sets it
     it.run_file(os.path.join(root, 'CMakeLists.txt'), new_scope=True)

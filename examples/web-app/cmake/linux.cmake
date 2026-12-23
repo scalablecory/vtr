@@ -66,3 +66,6 @@ add_test(NAME m1_footprint_tap_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/to
   $<TARGET_FILE:web_app_tap_test> --require "serve_bulk" ${m1_forbid_tls})
 set_tests_properties(m1_footprint_linux m1_footprint_tap m1_footprint_tap_test PROPERTIES
   LABELS "m1;footprint")
+_vtr_build_target(m1_footprint_linux web_app_linux)
+_vtr_build_target(m1_footprint_tap web_app_tap)
+_vtr_build_target(m1_footprint_tap_test web_app_tap_test)

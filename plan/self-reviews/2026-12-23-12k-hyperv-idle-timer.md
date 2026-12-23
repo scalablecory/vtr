@@ -17,8 +17,9 @@
 ## 3. Inefficiency
 
 - The two gates, the platform's lint and `ci.sh deps` took 21 minutes, over the 20 of a
-  batch's end. The same 324 files went through clang-tidy three times, 197 s each: `gate`
-  takes one name, and `vectors.hpp`, of which only a comment changed, reaches most of them.
+  batch's end. The same 324 files went through clang-tidy three times, 197 s each. `gate`
+  takes several names and lints once for all; I gave it one at a time. `vectors.hpp`, of
+  which only a comment changed, reaches most of those files.
 - The count script asked the image for `/stats`, which the shipped image answers with 404.
   One run was lost.
 
@@ -47,7 +48,8 @@
 
 - `count.py` (12k's self-review) was used again, with `/stats` taken out. As
   `tools/perf/exits.py` it should not need the image to have that page.
-- `check.py gate A B` in one run would have saved two of the three tidy passes.
+- `check.py gate hyperv,x86_64,x86_64-uefi` in one run would have saved two of the three
+  tidy passes: read `tools/README.md` before the commands of a batch's end.
 
 ## 7. Instructions
 
@@ -56,5 +58,5 @@
 ## 8. Recommendations
 
 - script: `tools/perf/exits.py`, with the guest's counters optional.
-- tool: `gate` with several names and one lint.
+- agent file: name `gate A,B` where it speaks of a batch's gates.
 - rule (`cmake.md`): begin and end an Edit's text at a line's end, not at a space.

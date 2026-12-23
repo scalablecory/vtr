@@ -32,6 +32,8 @@ Footprint gate: `coro_footprint`
 - `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`,
   the starter that ends a chain with no header, and the panic for an exception that
   leaves a detached task.
+- `include/vtr/coro/task_awaiter.hpp`: `task_awaiter<T>`, a task as an awaiter, for a class
+  whose operations are coroutines and which has to satisfy an I/O concept.
 - `include/vtr/coro/testing/counting_frames.hpp`: a frame allocator for tests that
   counts its calls (the frames in use, the most at once, the largest) and can refuse
   frames, and whether the build elides awaited frames.
@@ -175,7 +177,8 @@ Example: `examples/coro_example.cpp`.
   allocator (freed through the two-word trailer, with the allocated size and the natural
   alignment), an arena, the per-CPU arena and the default pool; an allocator passed by
   type through nested calls and a single-instance pool serving ten calls with one block;
-  frames 64-byte aligned from every source; a kept stateless allocator costs no space.
+  frames 64-byte aligned from every source; a kept stateless allocator costs no space;
+  `task_awaiter`, awaited and not.
 - `tests/coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch
   (every frame unwound, the exception released), a destroyed task releasing its stored
   exception, `when_all` waiting for every child and rethrowing the first, a detached

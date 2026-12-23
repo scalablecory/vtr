@@ -8,13 +8,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   with `corrupt`, its data written and its size not, when the file's entry set crosses a
   sector (a long name): the set's sectors pushed each other out. The cache now keeps the
   sectors used last (`block::slot_to_reuse`; `exfat` depends on `block`).
+- `read` and `write` move two or more whole neighbouring sectors between the device and
+  the caller's lease in one request, not one sector at a time through the cache. File data
+  can so reach the device before `sync()`, as evicted data already could; the order
+  against the bitmap, the FAT and the directory is unchanged.
 - Fixed: `repair()` deleted the sound files that a file with a wrong length ran into. It
   now decides whose each such cluster is before it changes anything, cuts the file that
   does not prove its claim, and changes nothing when it cannot tell
-  (`repair_report::undecided`). It needs `repair_bitmap_words()` words of bitmap, twice what
-  it took. A repair that fails leaves the volume refusing writes and marked dirty. Hazards:
-  two files that claim one cluster alike stop a repair; a wrong length that runs only into
-  free or lost clusters is not cut back.
+  (`repair_report::undecided`). It needs `repair_bitmap_words()` words of bitmap, twice
+  what it took. A repair that fails leaves the volume refusing writes and marked dirty.
+  Hazards: two files that claim one cluster alike stop a repair; a wrong length that runs
+  only into free or lost clusters is not cut back.
 - Fixed: `check()` called an empty file with a first cluster clean, and `repair()` deleted
   it; it is a `size_mismatches`, and loses the cluster only.
 - Fixed: `repair()` deleted a file whose length was more clusters than the volume has; it

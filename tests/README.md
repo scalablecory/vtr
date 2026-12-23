@@ -8,7 +8,8 @@ is tracked in the compliance matrices (`research/protocols/compliance/`), each r
 the test that proves it.
 
 - `freestanding/`: built under every freestanding profile (`VTR_FREESTANDING`).
-  `probe.cpp` compiles the freestanding-capable libraries without a hosted runtime;
+  `probe.cpp` compiles the freestanding-capable libraries without a hosted runtime, and
+  `storage_probe.cpp` every member of a FAT and an exFAT volume, on 32-bit profiles too;
   `link_probe.cpp` links every compiled portable library and driver in whole against the
   profile's platform runtime (no section garbage collection), so a missing runtime symbol
   fails in the library's own phase (`freestanding_link_probe_qemu`). `driver_options.cpp`

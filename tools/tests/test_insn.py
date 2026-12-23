@@ -65,6 +65,40 @@ class Parsing(unittest.TestCase):
         self.assertNotIn('PROGRAM TOTALS', ' '.join(costs))
         self.assertEqual(sum(costs.values()), 1000)
 
+    def base_rev(self, binary, *rev):
+        """The program built for `insn.py BINARY --base-rev REV`, and what is printed."""
+        def revision(root, name=None):
+            self.assertEqual(root, insn.ROOT)
+            return ('the merge base', None) if name is None else ('commit of ' + name, 'moved on')
+        err = io.StringIO()
+        with mock.patch.object(insn.build_at, 'program', return_value='old') as program, \
+                mock.patch.object(insn.merge_base, 'base_revision', revision), \
+                mock.patch.object(insn.shutil, 'which', return_value='x'), \
+                mock.patch.object(insn, 'names', return_value=['op']), \
+                mock.patch.object(insn, 'measure', side_effect=lambda b, *_: (
+                    200.0 if b == 'old' else 100.0, [])), \
+                mock.patch('sys.stderr', err), redirect_stdout(io.StringIO()) as out:
+            insn.main([binary, '--base-rev', *rev])
+        return program.call_args.args[:3], out.getvalue(), err.getvalue()
+
+    def test_base_rev_compares_with_the_same_binary_at_the_revision(self):
+        got, out, err = self.base_rev(insn.ROOT + '/build/linux-clang/vtr/x/x_bench', 'v1')
+        self.assertEqual(got, ('commit of v1', 'linux-clang', 'x_bench'))
+        self.assertIn('(base 200.0, -50.0%)', out)
+        self.assertIn('note: moved on', err)
+
+    def test_base_rev_without_a_revision_is_the_merge_base(self):
+        got, out, err = self.base_rev(insn.ROOT + '/build/linux-clang/vtr/x/x_bench')
+        self.assertEqual(got, ('the merge base', 'linux-clang', 'x_bench'))
+        self.assertIn('(base 200.0, -50.0%)', out)
+        self.assertNotIn('note', err)
+
+    def test_base_rev_needs_a_binary_of_the_build_tree(self):
+        for binary in ('/tmp/x_bench', insn.ROOT + '/build/x_bench'):
+            for rev in (['v1'], []):
+                with self.assertRaises(SystemExit):
+                    self.base_rev(binary, *rev)
+
     def test_iterations_below_one_are_refused(self):
         with self.assertRaises(SystemExit), mock.patch('sys.stderr', io.StringIO()):
             insn.main(['bin', '--iterations', '0'])

@@ -31,6 +31,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   add_test(NAME alloc_config_mismatch_link
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target alloc_config_mismatch)
   set_tests_properties(alloc_config_mismatch_link PROPERTIES
+    LABELS build-nothing # the test is itself the build
     PASS_REGULAR_EXPRESSION
     "undefined symbol: vtr_alloc_config_cpus${VTR_MAX_CORES}_chunk65536_pages2097152")
 

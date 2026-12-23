@@ -1,26 +1,4 @@
 {
  "_doc": "The ctest tests, per preset, for which `check.py test NAME` builds the whole tree: no build-target: label, no build-nothing, and no command that is a binary of the build tree. Held as of 2026-12-15; tools/tests/build_target_labels.py PRESET --check (ci.sh deps, linux-gcc) fails on any other and on an entry that names its targets now (--prune drops those). Count: tools/lint/backlog.py unlabelled-tests.",
- "linux-gcc": [
-  "crypto_footprint_aes_guaranteed",
-  "crypto_footprint_tls_minimal",
-  "http2_hello_no_quic_footprint",
-  "http_hello_no_quic_footprint",
-  "m1_footprint_linux",
-  "m1_footprint_linux_tls",
-  "m1_footprint_tap",
-  "m1_footprint_tap_test",
-  "m1_footprint_tap_tls",
-  "m1_footprint_tap_tls_test",
-  "multicore_footprint",
-  "netstack_all_protocols",
-  "netstack_echo_linked",
-  "netstack_ipv6_linked",
-  "netstack_udp_only",
-  "ntp_full_interop_chrony",
-  "ntp_full_interop_chrony_server",
-  "ntp_interop_chrony",
-  "ntp_sntp_footprint",
-  "tcp_differential_netns",
-  "x509_crypto_footprint_p256"
- ]
+ "linux-gcc": []
 }

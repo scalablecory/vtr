@@ -7,6 +7,7 @@ import sys
 import time
 
 from . import apply
+from . import contain
 
 
 def oracle_env():
@@ -25,14 +26,14 @@ def run_oracle(m, preset, path, timeout, root):
             except SyntaxError as e:
                 return 'mutate: [FAIL] build: the mutant does not compile: %s\n' % e, 1
         try:
-            p = subprocess.run(m['cmd'], shell=True, cwd=root, capture_output=True, text=True,
-                               timeout=timeout, env=oracle_env())
+            p = contain.run(m['cmd'], timeout, cwd=root, env=oracle_env())
         except subprocess.TimeoutExpired:
             return 'check.py: timed out after %d s\n' % timeout, 124
         return p.stdout + p.stderr, p.returncode
-    cmd = [sys.executable, os.path.join(root, 'tools', 'check.py'), 'test', '-p', preset,
-           m['test']] + ([m['filter']] if m.get('filter') else [])
-    p = subprocess.run(cmd, cwd=root, capture_output=True, text=True, env=oracle_env())
+    # --full: a mutant in a core header may rebuild more than check.py builds unasked.
+    cmd = [sys.executable, os.path.join(root, 'tools', 'check.py'), 'test', '--full', '-p',
+           preset, m['test']] + ([m['filter']] if m.get('filter') else [])
+    p = contain.run(cmd, cwd=root, env=oracle_env())
     return p.stdout + p.stderr, p.returncode
 
 
@@ -66,18 +67,25 @@ def limit(m, timeout, baseline_s):
     return DEFAULT_TIMEOUT
 
 
-def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None):
+def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None, log=None):
     """Runs the mutant's oracle and prints its line; returns its verdict. `timeout` is an
-    explicit --timeout or None; `times` ({oracle key: seconds}) the baselines' times."""
+    explicit --timeout or None; `times` ({oracle key: seconds}) the baselines' times; `log`
+    (a times.Recorder) gets the time of a mutant that has a verdict."""
     label = apply.label_of(m, tree.root, index)
     base = (times or {}).get(oracle_key(m, preset, timeout))
     seconds = limit(m, timeout, base)
+    start = time.monotonic()
     got, why = apply.with_mutant(m, tree, lambda path: run_oracle(
         m, m.get('preset') or preset, path, seconds, tree.root))
     if got is None:
         print('[INVALID] %s: %s' % (label, why))
         return 'invalid'
-    verdict, why = classify(*got)
+    took = time.monotonic() - start
+    verdict, why = classify(*got, by_check=not m.get('cmd'))
+    if log and verdict != 'invalid':
+        log.mutant(m, took)
+    elif log:
+        log.untimed()
     if verdict == 'invalid' and 'timed out' in why and seconds != limit(m, timeout, None):
         why += ' (the limit, %d s, is %d times its baseline\'s %.1f s, at least %d s; ' \
                '--timeout S sets it)' % (seconds, SCALE, base, FLOOR)
@@ -105,9 +113,10 @@ def report(verdict, why, label, m, quiet=False):
     return verdict
 
 
-def summarize(results, spec=None):
+def summarize(results, spec=None, left=0, skipped=0):
     """Prints the run's summary line (with `spec`, that spec's, printed as it finishes so a
-    run cut short keeps it); 0 when every entry passed."""
+    run cut short keeps it), which says how many entries --since left out (`left`) and
+    --skip-proven did not run (`skipped`); 0 when every entry passed."""
     killed = results.count('killed')
     passed = killed + results.count('expected')
     extra = ''
@@ -115,9 +124,11 @@ def summarize(results, spec=None):
         extra = ' (%d survived, %d invalid, %d killed but expected to survive)' % (
             results.count('survived'), results.count('invalid'), results.count('unexpected'))
     expected = results.count('expected')
-    print('mutate: %s%d of %d killed%s%s' % (spec + ': ' if spec else '', killed, len(results),
-                                           ', %d expected survivor(s)' % expected
-                                           if expected else '', extra))
+    print('mutate: %s%d of %d killed%s%s%s%s' % (
+        spec + ': ' if spec else '', killed, len(results),
+        ', %d expected survivor(s)' % expected if expected else '', extra,
+        '; %d not run, proven at this code' % skipped if skipped else '',
+        '; %d left out' % left if left else ''))
     return 0 if passed == len(results) else 1
 
 
@@ -129,12 +140,13 @@ def oracle_key(m, preset, timeout):
     return ('test', m['test'], m.get('filter') or '', m.get('preset') or preset)
 
 
-def baseline(muts, preset, timeout, root, seen=None, times=None):
+def baseline(muts, preset, timeout, root, seen=None, times=None, log=None, before=None):
     """Runs each distinct oracle of `muts` once on the unmodified tree; prints a line for
     each that does not pass, and returns how many did not. `seen` ({oracle: verdict})
     carries the oracles an earlier call ran (another spec's): they are not run again, and
     one that failed then counts again. `times` ({oracle: seconds}), when given, gets each
-    run's time, from which `limit` scales a mutant's."""
+    run's time, from which `limit` scales a mutant's; `log` (a times.Recorder) that of each
+    run that passed. `before` is called before each run and may raise."""
     seen = {} if seen is None else seen
     keys = []
     for m in muts:
@@ -144,12 +156,17 @@ def baseline(muts, preset, timeout, root, seen=None, times=None):
         keys.append(key)
         if key in seen:
             continue
+        if before:
+            before()
         start = time.monotonic()
         out, status = run_oracle(m, m.get('preset') or preset, None, m.get('timeout')
                                  or timeout or DEFAULT_TIMEOUT, root)
+        took = time.monotonic() - start
         if times is not None:
-            times[key] = time.monotonic() - start
-        verdict, why = classify(out, status)
+            times[key] = took
+        verdict, why = classify(out, status, by_check=not m.get('cmd'))
+        if log and verdict == 'survived':
+            log.baseline(m, took, out)
         seen[key] = verdict
         if verdict != 'survived':
             tail = ' | '.join(l.strip() for l in out.strip().splitlines()[-3:])
@@ -171,6 +188,8 @@ INVALID_MARKERS = (('no ctest test named', 'no such test'),
                    ('FILTER only applies', 'FILTER on a script test'),
                    ('FILTER applies to one', 'FILTER with several tests'),
                    ('no test case ran', 'the filter matches no test case'),
+                   # Also for a "cmd" that calls check.py: its refusal is no failed test.
+                   ('[REFUSED] ', 'check.py refused the build, so no test ran'),
                    ('SKIPPED', 'the test skipped'),
                    ('check.py: timed out after',
                     'the run timed out (a hang is not a failed check)'),
@@ -179,6 +198,7 @@ INVALID_MARKERS = (('no ctest test named', 'no such test'),
                    ('NO TESTS RAN', 'the command ran no test'))
 # check.py's `[FAIL] build linux-gcc`, not ci.sh's `[FAIL] build-test P` in a test's output.
 BUILD_FAILED = re.compile(r'\[FAIL\] (build|configure)(?![-\w])')
+TEST_FAILED = re.compile(r'^\[FAIL\] test ', re.M)  # its line for a test that ran and failed
 UNITTEST_RAN = re.compile(r'^Ran (\d+) tests? in ', re.M)
 UNITTEST_SKIPPED = re.compile(r'\bskipped=(\d+)')
 # A unittest run's failure reports: from a `====` separator to the `----` line before its
@@ -192,9 +212,12 @@ def oracle_text(out):
     return UNITTEST_REPORTS.sub('', out)
 
 
-def classify(out, returncode):
+def classify(out, returncode, by_check=False):
     """('killed' | 'survived' | 'invalid', why) for check.py's (or a --cmd command's)
-    output and exit status. The markers are not read inside a unittest failure report."""
+    output and exit status. The markers are not read inside a unittest failure report.
+    `by_check`: check.py ran the oracle (an entry's "test"), and it names each test that
+    fails, so a failure without that line (a refusal, a usage error, a crash) is no
+    verdict: the test did not run."""
     own = oracle_text(out)
     if BUILD_FAILED.search(own):
         return 'invalid', 'the mutant did not build'
@@ -210,6 +233,8 @@ def classify(out, returncode):
             return 'invalid', 'every test the command ran was skipped'
     if returncode == 0:
         return 'survived', ''
+    if by_check and not TEST_FAILED.search(own):
+        return 'invalid', 'check.py ended with status %d and ran no test' % returncode
     return 'killed', ''
 
 

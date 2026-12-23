@@ -2,7 +2,7 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec libraries/storage/sd/tests/mutations.json`),
-each killed by `sd_test` with the filter given.
+each killed by the test it names, with the filter given.
 
 ## sd_test
 
@@ -15,8 +15,17 @@ each killed by `sd_test` with the filter given.
   timeout, removal, a controller that never completes, cancellation.
 - Error bits in a CMD13 during and after programming; CMD55 without APP_CMD and a
   version 1 card's ILLEGAL_COMMAND; R6 status bits; a refused init; a failed read's
-  lease; a card pulled and put back with and without card detect; a card gone from a
-  slot without card detect, every later request failing the same way.
+  lease; a card pulled and put back with and without card detect.
+
+`tests/sd_exchange_test.cpp`, in the same binary, over both card classes: a card taken out
+in use. The second card is full of one byte, and is read whole afterwards.
+
+- Another card, put in while idle (seen by the slot, or not), after 3 blocks of an 8-block
+  write, and while the first is switched to high speed again: `not_found` from then on, no
+  command sent, no byte changed, and a working card after `init()`.
+- An unreadable CID, and an empty slot when the card is looked for: the same.
+- The same card, reset within a write: identified again, and the write repeated. A cancel,
+  or a failure after the CID, leaves the identification to the next request.
 
 `tests/sd_high_speed_test.cpp`, in the same binary, over `high_speed_card`. The simulated
 card checks the controller's clock and timing against its own speed at every command:
@@ -28,6 +37,17 @@ card checks the controller's clock and timing against its own speed at every com
 - A card pulled, put back or exchanged, between requests and during the switch.
 - Cancellation at each point of the switch, in `init()` and in a request; a second request
   and an `init()` while one runs.
+
+## sd_volume_test
+
+`tests/sd_volume_test.cpp`: a FAT volume on the simulated card, `legacy::card` and a
+`high_speed_card` in the same old form: formatted, a file of 100,000 bytes written, mounted
+again, read and checked. With the card gone, the volume fails as `io`, twice in a row, and
+a read gives back the failure's code and the borrowed buffer. A card exchanged after the
+first write of a sync: `sync` and `unmount` fail as `io` each time, the destroyed volume
+leaves the second card as it was, and that card, opened and mounted over the same cache
+memory, has its own files, takes another and passes `fat::check`. The same card, reset
+there, takes the rest at the next sync.
 
 ## Other runs of the card driver
 

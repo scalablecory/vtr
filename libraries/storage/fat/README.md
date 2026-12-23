@@ -163,7 +163,7 @@ on a directory of a few thousand slots.
 
 ## Not supported
 
-exFAT (a separate library, open), FAT32 FSVer other than 0.0, rename and move,
+exFAT (a separate library, `exfat`), FAT32 FSVer other than 0.0, rename and move,
 timestamps from a clock (the composition sets one date and time with `set_time()`;
 access dates are not updated), case folding beyond ASCII, OEM code pages (short names
 with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
@@ -174,7 +174,7 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   eviction path), no space, a failing device, a read-only mount, and the checker finding
   each kind of damage.
 - `fat_cache_test`: an append that needs two or four FAT sectors at once, from a cache full
-  of dirty data, usual and smallest.
+  of dirty data, usual and smallest; a miss in one full of dirty FAT sectors.
 - Interop with `mkfs.fat`, mtools and `fsck.fat -n`, both ways (a skip without the
   tools).
 - `fat_crash_test`: a power cut at every write of a workload on FAT12 and FAT16 (every

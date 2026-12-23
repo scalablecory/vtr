@@ -195,6 +195,23 @@ class WindowsPreset(unittest.TestCase):
             'set(CMAKE_SYSTEM_NAME Windows)\n'), ['win'])
 
 
+class CrossCompiling(unittest.TestCase):
+    def test_it_is_set_when_the_toolchain_file_names_the_system(self):
+        # CMake's rule: also for this machine's own system, as linux-aarch64's file does.
+        for toolchain, want in (('set(CMAKE_SYSTEM_NAME Linux)\n', ['cross', 'linux']),
+                                ('set(CMAKE_SYSTEM_NAME Generic)\n', ['cross']),
+                                ('set(CMAKE_CXX_COMPILER g++)\n', ['linux'])):
+            with self.subTest(toolchain), tempfile.TemporaryDirectory() as d:
+                Path(d, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
+                    {'name': 'p', 'toolchainFile': '${sourceDir}/t.cmake'}]}))
+                Path(d, 't.cmake').write_text(toolchain)
+                Path(d, 'CMakeLists.txt').write_text(
+                    'if(CMAKE_CROSSCOMPILING)\n  add_test(NAME cross COMMAND x)\nendif()\n'
+                    'if(CMAKE_SYSTEM_NAME STREQUAL "Linux")\n  add_test(NAME linux COMMAND x)\n'
+                    'endif()\n')
+                self.assertEqual(ct.test_names('p', d), want)
+
+
 class Difference(unittest.TestCase):
     """difference(): what --self-test prints when the reading and ctest disagree."""
 

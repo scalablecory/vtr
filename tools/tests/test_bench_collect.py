@@ -123,6 +123,17 @@ class Collect(unittest.TestCase):
             self.run_main('--ab', 'json_bench', 'json_bench')
         self.assertIn('--ab needs two different binaries', str(e.exception))
 
+    def test_ab_rev_compares_with_the_binary_built_at_the_revision(self):
+        self.built('json_bench', [('parse', 30.0)])
+        old = self.bench('old/json_bench', [('parse', 40.0)])
+        with mock.patch.object(collect.build_at, 'program', return_value=str(old)) as program:
+            code, out = self.run_main('--runs', '1', '--ab-rev', 'v1', 'json_bench')
+            self.assertEqual(program.call_args.args[:3], ('v1', 'linux-clang', 'json_bench'))
+            self.assertIn('A: `json_bench at v1`, B: `json_bench`\n', out)
+            self.assertIn('| parse | 40.0 | 30.0 | 0.750 |\n', out)
+            with self.assertRaisesRegex(SystemExit, 'name no others'):
+                self.run_main('--ab-rev', 'v1', 'json_bench', 'json_bench')
+
     def test_a_missing_binary_is_named(self):
         self.built('json_bench', [('parse', 30.0)])
         with self.assertRaises(SystemExit) as e:

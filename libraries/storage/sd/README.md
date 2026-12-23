@@ -22,7 +22,7 @@ at default speed; `sd::high_speed_card`, a type of its own, raises it to 50 MHz.
   it, for the library's tests and the controllers'.
 
 Entry points: `sd::card(host, timers)`, `init(cancel)`, `geometry()`, `read_blocks`,
-`write_blocks`, `flush`, `info()`, `stats()`; `sd::high_speed_card`, the same with
+`write_blocks`, `flush`, `exchanged()`, `info()`, `stats()`; `sd::high_speed_card`, the same with
 `high_speed()` and `speed_stats()`; for controllers, the `sd::host_controller` and
 `sd::high_speed_host` concepts, `sd::request` and `sd::submit`.
 
@@ -53,7 +53,8 @@ A read appends exactly the requested bytes to it (a controller that reports anot
 fails the request with `io_failure`); a canceled read gives the lease back as it came,
 the blocks that did arrive trimmed off. Cancellation asks the controller to stop the
 request (it completes with `canceled` once the controller let go of the buffer), then
-the card is brought back to the transfer state with CMD13 and CMD12. Nothing allocates.
+the card is brought back to the transfer state with CMD13 and CMD12. Nothing but the
+coroutine frames is allocated.
 
 ### Errors
 
@@ -62,10 +63,12 @@ the card is brought back to the transfer state with CMD13 and CMD12. Nothing all
 in the transfer state (best effort) and with the lease released: `io_failure` for every
 failure of the card or the controller, the code kept (`io_failure` for CRC, status error
 bits and lost data, `timed_out` for a card that stays busy or a command past
-`command_limit`, `not_connected` for a removed card); `state_conflict` (`closed`) before
-`init()` succeeded or over a shut-down controller; `invalid_argument`
+`command_limit`, `not_connected` for a removed card, `not_found` for an exchanged one:
+there is another card in the slot, or none, not a missing file); `state_conflict`
+(`closed`) before `init()` succeeded or over a shut-down controller; `invalid_argument`
 (`invalid_argument`) for a request the checks refuse. A failure leaves the card usable
-(a lost card is identified again by the next request). Values: the bytes moved,
+(a lost card is identified again by the next request), but for an exchange, which lasts
+until `init()` ("Status errors and lost cards"). Values: the bytes moved,
 `canceled`, and `no_buffer_space` while another request runs. `init()` keeps its
 `io::result<void>` until 13j's E9. `legacy::card` (`legacy.hpp`) gives the old form.
 
@@ -75,9 +78,10 @@ bits and lost data, `timed_out` for a card that stays busy or a command past
 - At most 128 blocks (64 KiB) per request; blocks are 512 bytes.
 - Time limits: 1 s per command, 1 s for power-up (ACMD41 every 10 ms), 500 ms of busy
   after a write (CMD13 every 1 ms).
-- Coroutine frames: one task per operation plus one per command it sends (at most two live
-  at once), from the default frame allocator. `high_speed_card` adds one per operation,
-  and at most three more while a request has the card identified.
+- Coroutine frames, from the default frame allocator: a request's own, and under it at
+  most three at once (the cleanup after a transfer, its command, the request to the
+  controller), or five while a lost card is identified again. `high_speed_card` adds one.
+  Counted from the calls, not measured.
 - At high speed: 50 MHz at most; three requests in a row that fail with a transfer error
   or no answer (`errors_before_fall_back`) take the card back to default speed.
 
@@ -93,6 +97,13 @@ bits and lost data, `timed_out` for a card that stays busy or a command past
   not reset fails `init()`.
 - The requests that find out that high speed does not work are lost: up to three fail with
   `io_failure` before the card goes back to default speed.
+- **A card changed elsewhere and put back is not noticed.** The card is known by its CID
+  alone. Taken out, written by another machine and put back before the driver looks for
+  it, it goes on, and a mounted file system writes over it from what it remembers.
+- **Two cards with one CID are one card.** The CID holds a serial number, so no two cards
+  should share one; copies of a card, and some cheap ones, do.
+- What an exchanged card had not been sent is lost. A volume mounted on it cannot be
+  unmounted (`io`): destroy it, call `init()`, and mount another volume object.
 - The command time limit relies on the host completing a request once polled (hal/sdhci
   completes with `closed` after shutdown); a host that is never polled hangs a request.
 
@@ -105,15 +116,20 @@ bits and lost data, `timed_out` for a card that stays busy or a command past
   error bits do. CMD3's R6 status bits (COM_CRC_ERROR, ILLEGAL_COMMAND, ERROR) fail init.
 - A request that timed out, or found the card gone, marks the card lost; the next
   request first asks the card for its status at the old address and, unless it answers
-  in `tran`, identifies the card in the slot again (`card_stats::reidentified`). `init()`
-  refused while a request runs changes nothing.
+  in `tran`, identifies the card in the slot again. The same card, by its whole CID, goes
+  on (`card_stats::reidentified`). `init()` refused while a request runs changes nothing.
+- An exchanged card: another CID, one that cannot be read, or an empty slot when the card
+  is looked for ends its use (`exchanged()`, `card_stats::exchanged`). That request and
+  every later one fails with `not_found` and sends nothing, until `init()`. A card put in
+  has been reset and answers no data command, so an exchange is found at the first request
+  after it, which fails, also where the slot has no card detect.
 
 ## Not supported
 
 UHS modes (1.8 V signalling, tuning), CMD6's other function groups, SDIO, MMC and eMMC,
 the card's cache and command queue (4.17, 4.18), erase and discard, password locking, the
 write-protect commands, SPI mode, card removal events (a removed card is found by the next
-request, and a card put back is identified by the one after).
+request, and looked for by the one after).
 
 ## Verification
 
@@ -122,10 +138,12 @@ each card kind and each init failure, the block contract suite for SDHC and SDSC
 every error path (timeouts, CRC, status error bits, busy, removal, a controller that never
 completes, cancellation), programming errors, and a card pulled and put back; and in
 `sd_high_speed_test.cpp` the switch, its refusals and failures, the contract at 50 MHz and
-the fall-back. `sdhci_test` runs the same card driver behind the SDHCI register model, and
-`rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers.
-Per-test evidence: `tests/README.md`; mutation specs, each killed by `sd_test`:
-`tests/mutations.json`.
+the fall-back; in `sd_exchange_test.cpp` a card exchanged while idle, within a write and
+within the switch. `sd_volume_test`: a FAT volume over either card, through
+`io::legacy_block_device`, and one whose card is exchanged within a sync. `sdhci_test` runs the same card driver behind the SDHCI
+register model, and `rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz`
+feeds hostile answers. Per-test evidence: `tests/README.md`; mutation specs, each killed
+by the test it names: `tests/mutations.json`.
 
 ## Benchmarks
 

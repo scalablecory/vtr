@@ -45,5 +45,32 @@ class Bytecode(unittest.TestCase):
         self.assertEqual(mod.read_text(), 'X = 0\n')
 
 
+class Restore(unittest.TestCase):
+    def test_a_signal_during_the_restore_waits_until_the_file_is_whole(self):
+        # The tool's writer, stopped by SIGTERM between truncating the file and writing it.
+        code = ('import os, signal, sys\n'
+                'sys.path.insert(0, sys.argv[1])\n'
+                'from mutate import apply\n'
+                'class Stop(BaseException): pass\n'
+                'def stop(*_): raise Stop\n'
+                'signal.signal(signal.SIGTERM, stop)\n'
+                'def write(path, data):\n'
+                '    with open(path, "wb") as f:\n'
+                '        if b"alpha" in data: signal.raise_signal(signal.SIGTERM)\n'
+                '        f.write(data)\n'
+                'apply.write_bytes = write\n'
+                'tree = apply.Tree(sys.argv[2])\n'
+                'try:\n'
+                '    apply.with_mutant({"file": "f", "from": "alpha", "to": "omega"}, tree, len)\n'
+                'except Stop:\n'
+                '    print("stopped", open(os.path.join(sys.argv[2], "f")).read(),\n'
+                '          os.listdir(tree.save))\n')
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'f').write_text('alpha')
+            p = subprocess.run([sys.executable, '-c', code, str(TOOL.parent), d],
+                               capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.stdout, 'stopped alpha []\n', p.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

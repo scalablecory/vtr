@@ -70,9 +70,9 @@ if(VTR_FREESTANDING)
   target_link_libraries(vtr_native_stream_layout PRIVATE vtr_netstack vtr_warnings vtr_profile)
 
   add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp
-    tests/freestanding/http3_probe.cpp)
+    tests/freestanding/http3_probe.cpp tests/freestanding/storage_probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
-    vtr_async_io vtr_allocators vtr_http3 vtr_quic vtr_warnings vtr_profile)
+    vtr_async_io vtr_allocators vtr_http3 vtr_quic vtr_block vtr_fat vtr_exfat vtr_warnings vtr_profile)
 
   # Every compiled portable library and driver, linked in whole against the platform
   # runtime, so a missing runtime symbol fails here (tests/freestanding/link_probe.cpp).
@@ -397,7 +397,8 @@ if(TARGET tcp_differential_test)
     ${VTR_ROOT}/tools/netns/run_in_netns.py --tap vtrtap0 --addr 10.0.0.1/24
     --addr6 fd00::1/64 -- ${CMAKE_CROSSCOMPILING_EMULATOR}
     $<TARGET_FILE:tcp_differential_test>)
-  set_tests_properties(tcp_differential_netns PROPERTIES LABELS netns TIMEOUT 300)
+  set_tests_properties(tcp_differential_netns PROPERTIES
+    LABELS "netns;build-target:tcp_differential_test" TIMEOUT 300)
 endif()
 # http's handler boundary (decision 0096 item 19) on the native stack over the simulator
 # and on io_uring sockets: a 500 before the head, a TCP reset after it.

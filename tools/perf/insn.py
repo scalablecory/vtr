@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Instructions per operation of a benchmark, under callgrind: a count the load does not change.
 
-  insn.py BENCH_BINARY [--filter TEXT] [--iterations N] [--by-function K] [--base OTHER]
+  insn.py BENCH_BINARY [--filter TEXT] [--iterations N] [--by-function K]
+          [--base OTHER | --base-rev [REV]]
 
 Runs the binary (a `vtr_benchmark`, whose harness takes `--iterations N`: one run of exactly N
 iterations, no calibration) under `valgrind --tool=callgrind` twice per benchmark: once with N
@@ -12,7 +13,10 @@ filter selects (`--filter`, as the binary takes it; default every benchmark).
 `--by-function K` adds the K functions with the largest self cost per operation (the same
 difference, function by function; names without their file, so a function inlined in several
 places counts once per name), with a line for the rest. `--base OTHER` runs a second binary
-(the code before a change) the same way and prints both counts and the change in percent.
+(the code before a change) the same way and prints both counts and the change in percent;
+`--base-rev REV` builds that binary first, from REV's sources (`check.py build --at`), for a
+BENCH_BINARY of this checkout's build/PRESET. Without a REV (then write it after the binary)
+it is the merge base with main; a note says when a REV counts main's changes as the branch's.
 
 A benchmark with several in one binary is measured one at a time: `--filter` matches by
 substring, so give each run text that selects one (an exact name is safest). Needs valgrind
@@ -28,6 +32,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import build_at  # noqa: E402
+import merge_base  # noqa: E402
 
 LINE = re.compile(r'^\s*([\d,]+)\s+(?:\([^)]*\)\s+)?(.*)$')
 NAME = re.compile(r'^\s*(\S.*?)\s{2,}\d+ iters')
@@ -96,17 +105,33 @@ def main(argv=None):
     p.add_argument('--iterations', type=int, default=10000, help='operations per run')
     p.add_argument('--by-function', type=int, default=0, metavar='K',
                    help='the K functions costing most per operation')
-    p.add_argument('--base', help='a second binary to compare with (before a change)')
+    base = p.add_mutually_exclusive_group()
+    base.add_argument('--base', help='a second binary to compare with (before a change)')
+    base.add_argument('--base-rev', metavar='REV', nargs='?', const='',
+                      help="compare with the same binary built from REV's sources (default: "
+                           'the merge base with main)')
     a = p.parse_args(argv)
     if a.iterations < 1:
         p.error('--iterations takes 1 or more')
+    at = os.path.relpath(os.path.realpath(a.binary), os.path.realpath(ROOT)).split(os.sep)
+    if a.base_rev is not None and (at[0] != 'build' or len(at) < 3):
+        p.error('--base-rev takes a BENCH_BINARY under %s/build/PRESET' % ROOT)
     for tool in ('valgrind', 'callgrind_annotate'):
         if not shutil.which(tool):
             sys.exit(f'insn: {tool} is not on PATH')
     selected = names(a.binary, a.filter)
     if not selected:
         sys.exit(f'insn: no benchmark of {a.binary} matches {a.filter!r}')
-    with tempfile.TemporaryDirectory(prefix='insn.') as tmp:
+    with tempfile.TemporaryDirectory(prefix='insn.') as tmp, \
+            tempfile.TemporaryDirectory(prefix='insn-base.') as old:
+        if a.base_rev is not None:
+            try:
+                sha, note = merge_base.base_revision(ROOT, a.base_rev or None)
+            except LookupError as e:
+                sys.exit(f'insn: {e}')
+            print(f'insn: base {sha[:12]}' + (f'; note: {note}' if note else ''),
+                  file=sys.stderr)
+            a.base = build_at.program(sha, at[1], at[-1], old, ROOT)
         for name in selected:
             per_op, rows = measure(a.binary, name, a.iterations, tmp, a.by_function)
             if a.base:

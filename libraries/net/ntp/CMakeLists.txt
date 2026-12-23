@@ -18,6 +18,7 @@ if(TARGET ntp_example)
     check $<TARGET_FILE:ntp_example> --forbid "clock_discipline" --forbid "clock_filter"
     --forbid "select_sources" --forbid "vtr::ntp::engine" --forbid "vtr::estimation::"
     --forbid "vtr::linalg::" --forbid "xleave" --forbid "transmitted" --require "vtr::ntp::")
-  set_tests_properties(ntp_sntp_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+  set_tests_properties(ntp_sntp_footprint PROPERTIES
+    LABELS "footprint;build-target:ntp_example" TIMEOUT 60)
 endif()
 vtr_benchmark(NAME ntp_bench SOURCES benchmarks/ntp_bench.cpp DEPS ntp)

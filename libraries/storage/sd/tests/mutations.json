@@ -1,5 +1,4 @@
 [
- {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "co_await identify(io::error::timed_out, stop);", "to": "co_await identify(io::error::unsupported, stop);", "test": "sd_test", "filter": "gone from a slot without card detect", "why": "a slot gone silent after a card answered there is timed_out, not an MMC card's unsupported"},
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
   "from": "const std::uint32_t arg = ocr::voltage_window | (info_.version2 ? ocr::ccs : 0);",
@@ -42,7 +41,7 @@
  },
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
-  "from": "if (r && l.size() - before != *bytes) {",
+  "from": "if (r && buffer.size() - before != *bytes) {",
   "to": "if (false) {",
   "test": "sd_test",
   "filter": "loses a block",
@@ -114,18 +113,18 @@
  },
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
-  "from": "if (s && state_of(*s) == card_state::tran) {\n    lost_ = false;",
-  "to": "if (false) {\n    lost_ = false;",
+  "from": "if (s && state_of(*s) == card_state::tran) {\n      lost_ = false;",
+  "to": "if (false) {\n      lost_ = false;",
   "test": "sd_test",
   "filter": "only timed out once",
   "why": "a card still in tran after one timeout is not identified again"
  },
- {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (!ready_) // before the geometry check: no card, no geometry\n    co_return io::block_failed(io::error::closed, std::move(l));", "to": "  if (!ready_) // before the geometry check: no card, no geometry\n    co_return io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(l)};", "test": "sd_test", "filter": "requests before init", "why": "a request before init throws state_conflict (closed), the lease back in its pool"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (!ready_) // before the geometry check: no card, no geometry\n    co_return io::block_failed(io::error::closed, std::move(buffer));", "to": "  if (!ready_) // before the geometry check: no card, no geometry\n    co_return io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(buffer)};", "test": "sd_test", "filter": "requests before init", "why": "a request before init throws state_conflict (closed), the lease back in its pool"},
  {"file": "libraries/io/async-io/include/vtr/io/block.hpp", "from": "                        &is_outcome, &raise_block_failure);", "to": "                        &is_outcome, &raise_failure);", "test": "sd_test", "filter": "removed after init", "why": "a task-based device's failures throw with block kinds: a removed card (not_connected) is io_failure"},
  {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "return (supported & 2) != 0 && selected == 1;", "to": "return selected == 1;", "test": "sd_test", "filter": "a switch status gives", "why": "a function the card does not have is not taken as selected"},
  {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "  return register_bits(csd, 94, 94) != 0;", "to": "  return register_bits(csd, 94, 94) != 2;", "test": "sd_test", "filter": "a card without the switch command", "why": "CMD6 goes only to a card whose CSD has its class"},
  {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "    return (!settled_ || card_.lost_) &&", "to": "    return card_.lost_ &&", "test": "sd_test", "filter": "three requests in a row", "why": "a card whose speed is not known is identified before a request"},
- {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "card_.ready_ && !card_.busy_ && !stop.requested();", "to": "card_.ready_ && !stop.requested();", "test": "sd_test", "filter": "a request or an init while a request runs", "why": "a second request does not identify the card under the first"},
+ {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "card_.ready() && !card_.busy_ && !stop.requested();", "to": "card_.ready() && !stop.requested();", "test": "sd_test", "filter": "a request or an init while a request runs", "why": "a second request does not identify the card under the first"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "  if (card_.busy_) { // refused", "to": "  if (card_.busy_ && false) { // refused", "test": "sd_test", "filter": "a request or an init while a request runs", "why": "init() does not disturb a running request"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "    if (high_ && ++bad_requests_ == errors_before_fall_back) {", "to": "    if (high_ && ++bad_requests_ == errors_before_fall_back + 1) {", "test": "sd_test", "filter": "three requests in a row", "why": "the third failure in a row takes the card to default speed"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "      ++stats_.fallen_back;\n      distrusted_ = card_.info_.cid;", "to": "      ++stats_.fallen_back;", "test": "sd_test", "filter": "three requests in a row", "why": "a card taken back is not raised again"},
@@ -138,5 +137,20 @@
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "    if (stop.requested())\n      co_return std::unexpected(io::error::canceled);\n    ++stats_.failed;", "to": "    ++stats_.failed;", "test": "sd_test", "filter": "a canceled init is canceled at any point", "why": "a cancellation is not the card's failure"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "{check_high_speed, switch_high_speed, check_high_speed}", "to": "{check_high_speed, check_high_speed, check_high_speed}", "test": "sd_test", "filter": "switched to 50 MHz", "why": "the card is switched before the controller"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "    if (got.size() != switch_status_bytes) {", "to": "    if (got.size() > switch_status_bytes) {", "test": "sd_test", "filter": "whose status is lost", "preset": "linux-asan", "why": "a status that did not come is not read"},
- {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "      if (step < 2)\n        co_return false;", "to": "      if (step > 2)\n        co_return false;", "test": "sd_test", "filter": "a card that refuses the switch", "why": "a refusal is not a failure"}
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "      if (step < 2)\n        co_return false;", "to": "      if (step > 2)\n        co_return false;", "test": "sd_test", "filter": "a card that refuses the switch", "why": "a refusal is not a failure"},
+ {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "return transfer(write(lba, std::move(data), stop, how));", "to": "return transfer(write(lba + 1, std::move(data), stop, how));", "test": "sd_volume_test", "filter": "sd high speed", "why": "a FAT volume is really on the high-speed card: a write lands at its LBA"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "return transfer(write(lba, std::move(data), stop, how));", "to": "return transfer(write(lba + 1, std::move(data), stop, how));", "test": "sd_volume_test", "filter": "sd: a FAT volume on the card", "why": "a FAT volume is really on the card: a write lands at its LBA"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "(!found || info_.cid != cid_)", "to": "(!found)", "test": "sd_test", "filter": "put in while idle", "why": "a card with another CID is not used in the place of the first"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "(!found || info_.cid != cid_)", "to": "(!found)", "test": "sd_test", "filter": "within a multi-block write is not written", "why": "a write broken by an exchange is not repeated on the other card"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "(!found || info_.cid != cid_)", "to": "(!found)", "test": "sd_test", "filter": "while the first is raised again", "why": "the identification after a failed switch compares the card too"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "(!found || info_.cid != cid_)", "to": "(!found)", "test": "sd_volume_test", "filter": "a volume with unwritten sectors", "why": "a volume's dirty sectors do not go to another card"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "(!found || info_.cid != cid_)", "to": "(!found || info_.cid == cid_)", "test": "sd_volume_test", "filter": "the same card reset within a sync", "why": "the same card goes on"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (!found && (!ready_ || found.error() == io::error::canceled))", "to": "  if (!found)", "test": "sd_test", "filter": "a card whose CID cannot be read", "why": "a card whose CID cannot be read is another card"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (!found && (!ready_ || found.error() == io::error::canceled))", "to": "  if (!found)", "test": "sd_test", "filter": "no card where it is looked for", "why": "an empty slot when the card is looked for ends its use"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (!found && (!ready_ || found.error() == io::error::canceled))", "to": "  if (!found && !ready_)", "test": "sd_test", "filter": "a request canceled while the card is identified", "why": "a cancellation says nothing about the card"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "    exchanged_ = true;", "to": "    (void)0;", "test": "sd_test", "filter": "no card where it is looked for", "why": "the end of a card's use lasts until init()"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (exchanged_)\n    return std::unexpected(io::error::not_found);", "to": "  if (exchanged_ && false)\n    return std::unexpected(io::error::not_found);", "test": "sd_test", "filter": "put in while idle", "why": "no command goes to the other card before init()"},
+ {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "card_.ready() && !card_.busy_ && !stop.requested();", "to": "card_.ready_ && !card_.busy_ && !stop.requested();", "test": "sd_test", "filter": "put in while idle", "why": "the high-speed card does not look again after an exchange"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "    busy_ = lost_ = exchanged_ = false;", "to": "    busy_ = lost_ = false;", "test": "sd_test", "filter": "put in while idle", "why": "init() opens the other card"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "    cid_ = info_.cid;", "to": "    cid_[0] = info_.cid[0];", "test": "sd_test", "filter": "is identified again", "why": "the card init() found is the one compared with, whole"}
 ]

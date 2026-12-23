@@ -1,13 +1,17 @@
 """tools/mutate/oracle.py: an expected survivor's verdict, `--quiet`'s lines, the run's
 summary, and the verdict on a unittest oracle's output."""
+import contextlib
 import importlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
+import unittest.mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 
@@ -119,6 +123,55 @@ class Classify(unittest.TestCase):
         self.assertEqual(oracle.classify(out, rc)[0], 'killed')
         out, rc = unittest_output('print("[FAIL] build" + " linux-gcc"); self.fail("no")')
         self.assertEqual(oracle.classify(out, rc)[0], 'invalid')
+
+
+class CheckPy(unittest.TestCase):
+    """check.py as the oracle: only a test that ran and failed kills a mutant."""
+
+    def check(self, *args):
+        p = subprocess.run([sys.executable, str(TOOLS / 'check.py')] + list(args),
+                           capture_output=True, text=True, timeout=60)
+        return p.stdout + p.stderr, p.returncode
+
+    def test_a_refusal_or_wrong_usage_is_no_verdict(self):
+        for args in (['test', '--load', '2', 'x_test'], ['test', '--no-such-option', 'x_test'],
+                     ['build', '-p', 'no-such-preset']):
+            out, rc = self.check(*args)
+            self.assertEqual(rc, 2, out)
+            self.assertEqual(oracle.classify(out, rc, by_check=True)[0], 'invalid', out)
+        # The refusal, also when a "cmd" runs check.py; other commands may use 2 as they like.
+        self.assertEqual(oracle.classify(out, rc)[0], 'invalid', out)
+        self.assertEqual(oracle.classify('no\n', 2)[0], 'killed')
+
+    def test_a_crash_of_check_py_is_no_verdict(self):
+        self.assertEqual(oracle.classify('Traceback ...\nKeyError\n', 1, by_check=True)[0],
+                         'invalid')
+
+    def test_a_failed_test_is(self):
+        self.assertEqual(oracle.classify('[ok] build p x\n[FAIL] test p x (1.0 s)\n', 1,
+                                         by_check=True)[0], 'killed')
+
+    def test_both_the_baseline_and_a_mutant_s_run_know_who_ran_the_oracle(self):
+        patched = unittest.mock.patch.object
+        tree = types.SimpleNamespace(root='/r')
+        for m, want in (({'test': 'x_test'}, 'invalid'), ({'cmd': 'x'}, 'killed')):
+            m.update(file='a.txt', why='w')
+            seen = {}
+            with patched(oracle, 'run_oracle', return_value=('usage: ...\n', 2)), \
+                    patched(oracle.apply, 'label_of', return_value='#0'), \
+                    patched(oracle.apply, 'with_mutant',
+                            side_effect=lambda m, tree, run: (run('a.txt'), '')), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(oracle.mutate(m, 'p', tree), want)
+                self.assertEqual(oracle.baseline([m], 'p', None, '/r', seen), 1)
+            self.assertEqual(list(seen.values()), [want])
+
+    def test_the_oracle_may_build_the_whole_tree(self):
+        with unittest.mock.patch.object(oracle.contain, 'run') as run:
+            run.return_value = subprocess.CompletedProcess([], 0, '', '')
+            oracle.run_oracle({'test': 'x_test', 'filter': 'case'}, 'p', None, 9, '/r')
+        self.assertEqual(run.call_args.args[0][1:], [
+            '/r/tools/check.py', 'test', '--full', '-p', 'p', 'x_test', 'case'])
 
 
 class Limit(unittest.TestCase):
