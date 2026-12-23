@@ -36,11 +36,40 @@ No frame received was dropped in either. So the send slots had been too few, and
 not why TCP sent segments again.
 
 Random bytes to the image's echo service (`hv_traffic.py echo`, the same day): 268,435,456
-sent and as many back in 4.0 s, each as it was sent; 217,314 frames received, none dropped,
-290,446 sent, none refused. TCP sent 1,545 segments again, and why is not known. A peer that
+sent and as many back in 4.0 s, each as it was sent; 217,314 frames received, none
+dropped, 290,446 sent, none refused. TCP sent 1,545 segments again (below). A peer that
 sent without waiting saw the exchange stand still after 5 MB. The twin over NetVSC and the
 image on QEMU take such a peer, so it is taken to be the two pipes between WSL and the
 Windows program, both full; with at most 128 KiB on its way it did not happen.
+
+### Why TCP sends segments again there
+
+Nothing is lost: Windows reports each such segment as a duplicate (D-SACK). Images with
+counters in TCP, which are not kept, show two causes (2026-12-23):
+
+- **Windows holds its ACK** while the connection's whole send buffer, 16 KiB, is on its way,
+  and answers the tail loss probe that TCP then sends: in one echo 2,271 of the 2,320
+  segments sent again were such probes. In another run 2,430 of the 2,507 first ACKs past a
+  probe reported the probe itself, so they were made in answer to it and had not waited in
+  the ring. The probes help: without them the echo takes 28.0 s, and 8.6 s with none before
+  10 ms. The same image on KVM, with a Linux peer, sent 5 probes in an echo.
+- **The host reorders**, seldom: a segment sent 304 us after a batch was reported before
+  it. RACK takes the batch for lost, sends it again and cuts the window. One echo with 140
+  such segments took 5.9 s. RFC 8985's adaptive reordering window is for this, and `tcp`
+  does not have it (its README, "Not supported").
+
+With a larger send buffer in the same image:
+
+| Send buffer | 256 MiB echoed | Sent again, each echo | Chargen for 4 s, five times | Sent again, each |
+|---|---|---|---|---|
+| 16 KiB, as it is | 4.1 to 4.9 s (12 runs) | 2,220 to 2,748 | 167 to 175 MB/s | 12 to 23 |
+| 64 KiB | 1.9 to 2.1 s (15 runs) | 106 to 154 | 334 to 359 MB/s | 1 to 45 |
+| 128 KiB | 2.3 s (1 run) | 205 | 293 to 311 MB/s | 0 to 2 |
+
+The load average of the WSL was 2 to 5 for the echoes and under 1 for chargen. Outside these
+ranges were single echoes of 5.2 s at 16 KiB, and of 2.2 s and 5.9 s at 64 KiB. Five of the
+runs at 64 KiB had TCP as it is, ten a RACK with a larger window, and nothing told them
+apart. On KVM an echo took 1.9 s with 16 KiB and 1.4 s with 64 KiB.
 
 With a transfer each way going on:
 

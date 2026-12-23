@@ -126,8 +126,17 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] The content of what is received there, end to end (2026-12-23): 256 MiB of random
         bytes came back from the test image's echo service as they were sent
         (`hv_traffic.py echo`; `m1_sim_hyperv_host` has the service in the twin).
-  - [ ] During that echo TCP sent 1,545 segments again, and about 120 under two bulk
-        transfers with no frame refused or dropped by the driver. Why is not known.
+  - [x] Why TCP sends segments again there, 1,545 in that echo (2026-12-23;
+        `platforms/hyperv-x86_64/tests/README.md`, "Why TCP sends segments again there").
+        The driver has no part in it, and nothing is lost: Windows holds its ACK while the
+        whole send buffer is on its way, and the host reorders now and then.
+  - [ ] The native compositions' send buffer of 16 KiB (`native_tcp_tx`, and `tcp_tx` of
+        the web host) halves what a connection sends to Windows: 167 to 175 MB/s, and 334
+        to 359 with 64 KiB. All boards share the first, so the Linux lead decides.
+  - [ ] RACK takes what the host reorders for lost, as `tcp` has no adaptive reordering
+        window (RFC 8985 6.2 step 4, a SHOULD; `rfc8985.md` #6). In a model where a segment
+        in a hundred comes 3 ms late and none is lost, 8 MiB take 11.3 s; with a window that
+        grows with D-SACKs, 1.9 s. The change is in `libraries/net/tcp`.
   - [x] NVSP versions 6.0 to 1 on that host (2026-12-23), each proposed as the newest by a
         probe that is not kept (decision 0202, "On a real host").
   - [ ] Tagged frames and a larger MTU have not been seen on a real host. This PC cannot
