@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `logger::room()` and `logger::refuse(count)`: a group of records logged as one entry
+  (an mDNS address set a line per address) is logged whole or refused whole, its records
+  counted as drops. `ring::drop` takes a count and `ring::room()` says how many records
+  `reserve` would take.
+
 - `text_target` (`vtr/log/text.hpp`): an output chosen at run time, an object and its
   write function. `paced_console` takes an output parameter `Out` (its window, as before,
   by default; or `text_target`), so a program whose other console sink formats through a

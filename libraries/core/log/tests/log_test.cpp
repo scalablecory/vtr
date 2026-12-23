@@ -244,6 +244,36 @@ TEST_CASE("log: drops with no record after them are reported once every ring is 
   CHECK_EQ(lg.stats().dropped, 2u);
 }
 
+TEST_CASE("log: a group the ring has no room for is refused whole, reported as drops where it "
+          "would have been") {
+  manual_clock clock;
+  using L = log::logger<small_ring, log::sinks<rec_sink>>;
+  L lg(time::clock_ref(clock), log::sinks<rec_sink>(rec_sink{}));
+  CHECK_EQ(lg.room(), 4u);
+  lg.info<log::cat::app, "a">();
+  lg.info<log::cat::app, "b">();
+  CHECK_EQ(lg.room(), 2u);
+  // A group of three: two would fit, so none is logged.
+  REQUIRE(lg.room() < 3u);
+  lg.refuse(3);
+  CHECK_EQ(lg.room(), 2u);
+  CHECK_EQ(lg.stats().dropped, 3u);
+  CHECK_EQ(lg.drain_some(1), 1u); // a
+  CHECK_EQ(lg.room(), 3u);
+  // Now a group of three fits, and is logged whole.
+  for (int i = 0; i < 3; ++i)
+    lg.info<log::cat::app, "g {i}">(i);
+  CHECK_EQ(lg.room(), 0u);
+  CHECK_EQ(lg.drain_some(10), 5u); // b, the warning, g 0 to g 2
+  const rec_sink& s = lg.sinks().get<0>();
+  REQUIRE(s.size() == 6);
+  CHECK_EQ(message(s[1]), std::string("b"));
+  CHECK_EQ(message(s[2]), std::string("dropped 3 records on core 0"));
+  CHECK_EQ(message(s[3]), std::string("g 0"));
+  CHECK_EQ(message(s[5]), std::string("g 2"));
+  CHECK_EQ(lg.room(), 4u);
+}
+
 TEST_CASE("log: a reused slot's text area starts empty") {
   manual_clock clock;
   using L = log::logger<small_ring, log::sinks<rec_sink>>;

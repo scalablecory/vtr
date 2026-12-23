@@ -124,8 +124,10 @@ hello-web example, and phases 11, 11b and 12g.
   every side's additions merge cleanly. Task B adds presets and a toolchain file: name
   them `windows-*`.
 - **Decision record numbers:** task A uses 0200 to 0204 (and 0207 to 0209, free since the
-  heap paused), task B 0210 to 0214, task C 0215 to 0219, so none collides with the
-  lead's. A record is proposed until the owner accepts it (`plan/rules.md`, item 6).
+  heap paused), task B 0210 to 0214, task C 0215, 0216, 0218, 0219 and 0230 to 0234, so
+  none collides with the lead's. 0217 and 0220 to 0229 are the lead's (0217 was taken by
+  the TLS batch on 2026-12-22). A record is proposed until the owner accepts it
+  (`plan/rules.md`, item 6).
 - **Plan files:** task A ticks only in phase 13g's Hyper-V sections, task B only in its
   Windows items, task C only in `plan/phase-13f-peripheral-drivers.md` and phase 13k's
   "Raspberry Pi" section. Run `tools/plan.py write` before each commit that touches a

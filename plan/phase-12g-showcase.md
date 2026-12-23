@@ -173,7 +173,9 @@ line), each part's absence still proven by a footprint gate.
         they do not fit, the change always shown. The twin's, twin_ipv6's and
         `hello_web_qemu`'s line checks, mdns6_test for the observer, and the next GIF
         retake (in a quiet window).
-        - Landed: the observer's `addresses_changed(change, hostname)` gets
+        - Landed (the one-line form below is superseded by the line-per-address form
+          of the last sub-item; the observer is unchanged): the observer's
+          `addresses_changed(change, hostname)` gets
           `mdns::address_change` (the set now, the addresses gained and lost; a new IPv4
           address is both), checked by mdns6_test "an observer is told the whole set of
           addresses after each change, with those gained and lost, before the state it
@@ -191,16 +193,29 @@ line), each part's absence still proven by a footprint gate.
         - [x] In the next event-log GIF retake (the lead's quiet window): retaken
           2026-12-16 at load 0.56, "vtr.local advertises 192.168.100.79 and 1 more
           (192.168.100.79 added)" on the display.
-        - [ ] The line does not give the whole set: "and N more" and "(2 addresses
-          added)" hide addresses (the owner wants the "total list of advertised
-          addresses", 2026-12-15, and wants this fixed, 2026-12-22, in
-          `plan/adhoc/anti-monkeys-paw.md`). The 100-column fit was an agent's
-          addition. After every change the log shows every address now advertised, in
-          full. In the way: a log record's text is 64 bytes (`log::text_capacity`), less
-          than two long IPv6 addresses. Claude's reading: one record per address, or
-          the set over several records, is a suggestion only. Tests that expect the
-          short forms: `events_twin_test.cpp`, `twin_test.cpp` and `twin_ipv6.cpp` in
-          `examples/hello-web/sim/`; the README of `platforms/web-host/`.
+        - [x] The log gives the whole set after every change (the owner wants the "total
+          list of advertised addresses", 2026-12-15, and wants the shortened forms "and N
+          more" and "(2 addresses added)" fixed, 2026-12-22, in
+          `plan/adhoc/anti-monkeys-paw.md`; the 100-column fit was an agent's addition).
+          Claude's reading: a line per address of the set, numbered "k of n", each gained
+          one marked "added", then a line per address lost, all at one level, e.g. "W mdns
+          vtr.local advertises 192.168.100.79 (1 of 2)", "W mdns vtr.local advertises
+          fd00::1 (2 of 2, added)", "W mdns vtr.local no longer advertises fd00::2";
+          "advertises no address" when none is left. Each address is a typed field of its
+          own record (log's ipv4 and ipv6 fields), so `log::text_capacity` cuts none
+          whatever the hostname, and every sink (the console, the display, `/log`, the
+          dashboard's feed) shows each line whole. The lines are one group: the new
+          `log::logger::room()` and `refuse(count)` log them whole or count them all as
+          drops, and with the hosts' one ring nothing comes between them.
+          `address_line.hpp` is deleted. Checked by hello_web_events_twin's six "mDNS
+          address lines" cases (four long IPv6 addresses each named once after a gain, a
+          loss and a mixed change; whole or not at all at the ring's edge; a 63-byte
+          hostname; no address left), log_test's and log_cores_test's group cases, the
+          twin's "mDNS logs every address it advertises", twin_ipv6's two mDNS cases, and
+          `hello_web_qemu`'s MDNS pattern and `address_sets` (each set numbered with no
+          line missing, the ULA marked added, the last set every address the image has).
+          hello_web: .text -2,560 B on kvm-x86_64, -2,048 B on qemu-aarch64; +0 on
+          hello_minimal and hello_web_events (no mDNS).
     - [x] The HTTP server's event lines name the peer's address (the owner, 2026-12-15):
       `web_host::logged_handler`'s request line carries the connection's remote address
       (IPv4 dotted, IPv6 compressed, a mapped IPv4 shown as IPv4), on HTTP/1.1 and HTTP/2
@@ -939,9 +954,33 @@ line), each part's absence still proven by a footprint gate.
       - [x] (f)'s part: `hello_web_mdns` (mdns/hello_mdns.cpp) is now a subset of
             `hello_web`; delete it with (f), its twin cases and `hello_web_mdns_qemu`
             moved into `hello_web_twin` and `hello_web_qemu`.
-      - [ ] The ready line comes once vtr.local is announced, which may be before the
-            lease: `hello_web_qemu` may then see no `/now` 503 (it requires the 503 line
-            only when it saw one; the twin tests the 503).
+      - [x] `/now`'s 503 is seen on QEMU every run: `hello_web_qemu_no_rtc` (kvm-x86_64,
+            24.9 s) boots hello_web with QEMU's RTC at 2000-01-01, which the clock refuses
+            as implausible, and no DHCP server, so nothing can give the image a time. Once
+            vtr.local is served (on its link-local address, before any lease) it requires
+            the RTC's "implausible" line, `/now` at the link-local address answering 503
+            with Retry-After and no Date, and the 503's warning on the console; then it
+            starts dnsmasq and requires the lease and NTP's time. The ready line's timing
+            is unchanged. Claude's reading: in `hello_web_qemu` QEMU's RTC seeds the
+            clock, so `/now` answers with the RTC's time before NTP's and never 503 there;
+            the lead chose this run over making the check optional (2026-12-22).
+        - [ ] The display's 503 line is still checked only when a run saw the 503
+              (`hello_web_qemu`'s screen check, and `hello_web_hyperv_qemu`'s with
+              `--no-rtc`): the new run has no display, so no test sees the 503 on the
+              screen every run.
+        - [ ] The guest may ignore a DHCP OFFER that comes around its link-local bind:
+              in `hello_web_qemu_no_rtc`'s first runs its DISCOVER was backed off,
+              dnsmasq's 3 s ping delayed the OFFER, the link-local address bound at
+              16.3 s, and no lease came by the check; `--no-ping` and a 35 s wait made
+              the test pass without explaining it. Not investigated (2026-12-23).
+              Claude's reading: rerun it without `--no-ping` with a 15 s lease wait
+              until it fails; in `libraries/net/dhcp`'s selecting state, check whether
+              the link-local bind resets the transaction id or the socket, or drops an
+              OFFER; reproduce it in the twin with a server delayed past the claim.
+        - [ ] The event-log GIF at the head of the showcase (retaken 2026-12-16) still
+              shows "advertises 192.168.100.79 and 1 more (192.168.100.79 added)": retake
+              it with the full set, in the lead's quiet window with the other
+              screenshots.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
@@ -1018,30 +1057,58 @@ line), each part's absence still proven by a footprint gate.
               .text, within the 4 to 6 KB estimate.
           - [x] `platforms/web-host/README.md`'s Linux fetcher paragraph says the connector
                 races the addresses (RFC 8305).
-      - [ ] The fetcher's resolver on the UEFI and simulated hosts (`web::fetcher`'s type
-            does not depend on the options) asks A records over IPv4 alone; hello.cpp does
-            not fetch. The Linux host's is dual-stack (above).
+      - [x] With `web::ipv6` the fetcher on the UEFI and simulated hosts asks AAAA too: a
+            handler names `web::fetcher6`, whose resolver is a `listed_resolver` over
+            dual-stack UDP (the lease's DNS server mapped, then DHCPv6's) and whose
+            `dns::connector` runs over dual-stack TCP; `web_host::fetcher_of_set` refuses
+            `web::fetcher6` without `web::ipv6` and `web::fetcher` with it, by
+            `static_assert`. On Linux the two names are one type (above;
+            `hello_web_events6_linux` fetches through `web::fetcher6` there). Claude's
+            reading: the lead chose (B) over a run-time flag (A, +4,880 B .text on every
+            fetching image) and leaving it open (C). `hello_web_events6` (events_app.cpp
+            with `web::ipv6`) now builds for every host; `hello_web_events6_twin` (4
+            cases: AAAA asked and fetched over IPv6 from the SLAAC address, A alone over
+            IPv4, the lease's server alone at its mapped address, DHCPv6's server on an
+            IPv6-only segment); `hello_web_fetcher6_refused` for the two refusals.
+            Footprint: hello_web_events (no `web::ipv6`) +0 on kvm-x86_64 and linux-gcc.
+        - [ ] The UEFI host's `fetcher6_for` is built (hello_web_events6 for kvm-x86_64)
+              but runs in no test: `hello_web_events_qemu` has no IPv6 lab, so no QEMU run
+              fetches over IPv6 or from DHCPv6's server on UEFI.
       - [x] Tested on QEMU: DHCPv6's DNS server used alone on UEFI,
             `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the lease names no DNS server
             (dnsmasq sends no option 6), the routes, then `/now` NTP's time from the IPv6
             source found through DHCPv6's server; its mutation (DHCPv6's servers dropped
             from the NTP part's list) killed there, where `hello_web_qemu` lets it
             survive.
-      - [ ] HTTP/3 over both families, as decision 0108 items 14 and 29 have it (one
-            dual-stack socket under `web::ipv6`, which `host_h3.hpp` binds), untested
-            over IPv6. Claude's reading: this replaced "HTTP/3 listeners per family", an
-            agent's wording against the accepted decision; the gap is a request over
-            HTTP/3 to the IPv6 address and Alt-Svc on an IPv6 connection, in the twin and
-            `hello_web_qemu`.
+      - [x] HTTP/3 over both families, as decision 0108 items 14 and 29 have it (one
+            dual-stack socket under `web::ipv6`, which `host_h3.hpp` binds), tested over
+            IPv6. Claude's reading: this replaced "HTTP/3 listeners per family", an
+            agent's wording against the accepted decision. `hello_web_h3_twin` (10 cases):
+            with a router's advertisement, HTTP/3 at the SLAAC address then at the IPv4
+            one on the same socket (two connections, three answers), and Alt-Svc on IPv6
+            TCP connections to ports 80 and 443, then HTTP/3 there. `hello_web_qemu`
+            (kvm-x86_64, 20.6 s): aioquic reaches the guest's SLAAC address (5 pages on
+            one connection, as at the leased one), and Alt-Svc over IPv6 TCP equals
+            IPv4's on both ports. No HTTP/3 code is IPv6's alone (the socket gives each
+            peer as an IPv6 endpoint, IPv4 ones mapped), so the twin's mutant drops the
+            stack's native IPv6 UDP delivery; a QEMU mutant there fails earlier checks
+            (DHCPv6, NTP over IPv6) first, so none is kept for `hello_web_qemu`.
       - [x] The UEFI lease resolver's report to the event log is tested hosted: the
             resolver moved to the common `lease_resolver.hpp` (over any host), and
             `hello_web_lease_resolver` kills its report mutant, no longer an expected
             survivor. Still no image passes `web::event_log` without `web::ipv6` or
             fetches, so no QEMU test reaches it in an image.
-      - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI set's
-            `ipv6_changed` to the responder (the lab's RA comes while it still probes),
-            kept in `mutations.json` as an expected survivor, the simulated set's same
-            wiring killed in the twin.
+      - [x] Tested on QEMU: the UEFI set's `ipv6_changed` to the responder.
+            `hello_web_qemu_dns6_late` (its RAs start only after vtr.local is served,
+            when the responder waits with nothing due) now waits for the console's SLAAC
+            line, then up to 5 s for the responder's address set marking that address
+            added and its probing after (`check_announced_late`). The mutant (the
+            `watch.watch(&ipv6_changed, this)` call removed) is no longer an expected
+            survivor: killed 10 runs in 10 on kvm-x86_64 (`mutate.py --only 119`, each
+            baseline and mutant boot under a minute; the passing run 22.1 s). Claude's
+            reading: the test's waits were ordered, not the lab's RA timing, and the code
+            under test is unchanged; hello_web_qemu's RA still comes while the responder
+            probes, so that run does not see the wiring.
   - [x] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
     and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
     (examples/hello-web/https/) and `hello_web_mdns` (examples/hello-web/mdns/)

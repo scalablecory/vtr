@@ -9,6 +9,7 @@
 #include <vtr/core/panic.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/limits_report.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
@@ -243,6 +244,44 @@ fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {
   static connector_type connector(following, streams, m.ex);
   static fetcher fetch(connector, m.ex, pools.client);
   following.report_to(reports);
+  return fetch;
+}
+
+namespace {
+
+// What fetcher6_for's resolver reads its servers from: the machine's lease and the IPv6
+// part's view, both alive as the image.
+struct fetch6_sources {
+  const machine* running = nullptr;
+  const web_host::ipv6_view* view = nullptr;
+};
+// The DNS servers now (web_host::server_list_fn): the lease's, mapped, then DHCPv6's.
+std::size_t fetch6_servers(const void* context,
+                           std::span<io::ipv6_address, web_host::max_listed_servers> out) noexcept {
+  const auto* from = static_cast<const fetch6_sources*>(context);
+  std::size_t count = 0;
+  const io::ipv4_address leased = from->running->host.dns_server();
+  if (leased != io::ipv4_address{})
+    out[count++] = io::ipv6_address::mapped(leased);
+  for (const io::ipv6_address& server : from->view->dns_servers())
+    if (count < out.size())
+      out[count++] = server;
+  return count;
+}
+
+} // namespace
+
+fetcher6& fetcher6_for(machine& m, web_host::dns_hook reports,
+                       const web_host::ipv6_view& view) noexcept {
+  fetch_pools& pools = fetch_storage();
+  static const fetch6_sources sources{&m, &view};
+  static net::legacy::udp6_socket_source sockets(net::udp6_socket_source{&m.stack});
+  static net::legacy::tcp6_stream_source streams(net::tcp6_stream_source{&m.stack});
+  static base_resolver6 resolver(sockets, m.ex, pools.resolver, dns::config{.seed = new_key()});
+  static resolver6_type listed(resolver, &fetch6_servers, &sources);
+  static connector6_type connector(listed, streams, m.ex);
+  static fetcher6 fetch(connector, m.ex, pools.client);
+  listed.report_to(reports);
   return fetch;
 }
 
