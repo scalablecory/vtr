@@ -72,8 +72,9 @@ ends within its limit. A canceled `start` leaves the bus not started, and a canc
 `enable` disables the function again. A task that has begun an operation must not be
 destroyed before it ends.
 
-Nothing is allocated but coroutine frames: one for each operation, and up to three under
-it. A waiting operation is linked through its own frame.
+Nothing is allocated but coroutine frames: one for each operation, and under it up to
+three for a read or a write, five for `enable` and six for `start`. A waiting operation is
+linked through its own frame.
 
 ### Errors
 - Every operation throws `state_conflict` (`closed`) for a function of an earlier
