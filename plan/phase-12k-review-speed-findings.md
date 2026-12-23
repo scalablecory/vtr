@@ -249,21 +249,27 @@ instead, and 12k runs one worker.
     s sleep (the comment above the function) is the hazard here: a deadline that has fired
     must not count as armed. `tick_demo` on KVM, and both x86-64 presets.
   - **Given up:** at most one early wake for each timer that moved later.
-  - **Landed** (2026-12-23, the PC; `hal/x86_64/src/deadline.hpp`, `x86_64_deadline_test`,
-    `tick_demo_qemu`). A request with one connection leaves the guest 3.02 times, 4.02
-    before; with 24 connections 0.25, 0.31 before. Of 170,000 writes 634 would have
-    remained, 99.6% fewer. The write takes 2.9 us in the guest on the PC, whose KVM runs
-    under Hyper-V, so its time says nothing about a KVM on the machine itself. +27 bytes
-    of code in `hello_minimal`, 8 for each core. The timer's interrupt handler also clears
-    the tick, so a shot that a hypervisor delivers early does not count as armed.
+  - **Landed** (2026-12-23, the PC; `hal/x86_64/include/vtr/x86_64/deadline.hpp`,
+    `x86_64_deadline_test`, `tick_demo_qemu`). A request with one connection leaves the
+    guest 3.02 times, 4.02 before; with 24 connections 0.26, 0.30 before. Of 170,000
+    writes 634 would have remained, 99.6% fewer. The write takes 3.0 to 3.2 us in the
+    guest on the PC, whose KVM runs under Hyper-V, so its time says nothing about a KVM on
+    the machine itself. +27 bytes of code in `hello_minimal`, 8 for each core. The timer's
+    interrupt handler also clears the tick, so a shot that a hypervisor delivers early
+    does not count as armed.
+  - **What it gave:** no more requests a second and no lower latency at one connection,
+    which is what the item is measured by (12,351 before, 12,345 after, p50 76 us both),
+    nor at 24 (+1%, within the noise): the write comes after the answer has left. The core
+    works less for each request: 24.3 us, 27.8 before, and at 24 connections 2.42, 2.66
+    before. The tables are in `hal/x86_64/README.md`.
   - [ ] Not measured: the write's time, and requests a second, on a KVM that is not nested
         (the i7 of the Basis). `runtime_bench`'s first rows time the write.
   - [ ] `hal/hyperv`'s idle source (`hal/hyperv/src/timer.cpp`) arms its synthetic timer
         at every idle too: 1.004 writes and 4.02 exits a request with one connection (the
         web app under QEMU's `hv-stimer`). The same rule would fit it. AArch64's
         (`hal/aarch64/src/machine.cpp`) writes the compare and control registers at every
-        idle as well, but its timer is level-triggered and stays pending past the deadline;
-        whether the write leaves the guest there was not counted.
+        idle as well, but its timer is level-triggered and stays pending past the
+        deadline; whether the write leaves the guest there was not counted.
 
 - [x] 6. A P-256 signature multiplies the generator by a table the compiler makes, and
       SHA-2 wipes its schedule once a call, by words (WR-S5, WR-S4).

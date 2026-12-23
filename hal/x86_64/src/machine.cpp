@@ -1,9 +1,9 @@
 // CPU and machine setup after ExitBootServices: GDT, IDT, identity paging, x2APIC with the
 // TSC-deadline timer, the TSC clock and the idle source.
 #include "core_setup.hpp"
-#include "deadline.hpp"
 #include <algorithm>
 #include <atomic>
+#include <vtr/x86_64/deadline.hpp>
 #include <vtr/x86_64/hypervisor.hpp>
 #include <vtr/x86_64/local_apic.hpp>
 #include <vtr/x86_64/tsc_math.hpp>
@@ -494,11 +494,11 @@ void idle_source::wait(time::instant deadline) noexcept {
     const auto ns = deadline.ns <= 0 ? 0 : static_cast<std::uint64_t>(deadline.ns);
     const std::uint64_t target = detail::scale.deadline_tick(ns);
     const std::uint64_t now = cpu::rdtsc();
-    detail::arm_by(core->timer_armed, target > now ? target : now + 1, now,
-                   [](std::uint64_t tick) { cpu::wrmsr(detail::ia32_tsc_deadline, tick); });
+    arm_by(core->timer_armed, target > now ? target : now + 1, now,
+           [](std::uint64_t tick) { cpu::wrmsr(detail::ia32_tsc_deadline, tick); });
   }
   cpu::cli();
-  if (timed && detail::shot_spent(core->timer_armed, cpu::rdtsc())) {
+  if (timed && shot_spent(core->timer_armed, cpu::rdtsc())) {
     cpu::sti();
     return;
   }

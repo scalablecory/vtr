@@ -59,14 +59,15 @@ image does at boot).
   interrupt was taken). A soak run found the earlier version idling 100 s past a 20 ms
   timer: the tick multiplier was 1e-6 short, so deadlines fired early by an amount growing
   with uptime, and an early fire just before `cli` was mistaken for "not yet".
+- `include/vtr/x86_64/deadline.hpp`: `arm_by` and `shot_spent`, when an idle source writes
+  its timer's register, a VM exit in a guest: only for a deadline earlier than the tick
+  still armed. A deadline that moved later therefore wakes the core once too early, and
+  never late.
 - `include/vtr/x86_64/crypto_features.hpp`: `crypto_features()`, the CPUID bits the
   crypto library's providers use.
 - `src/machine.cpp`: `setup_cpu` and the machine services after ExitBootServices: GDT,
   IDT, paging and MMIO mappings, the x2APIC and its timer, the TSC clock and calibration,
   the idle source, PCI configuration.
-- `src/deadline.hpp`: when the idle source writes the timer's register, a VM exit in a
-  guest: only for a deadline earlier than the tick still armed. A deadline that moved later
-  therefore wakes the core once too early, and never late.
 - `src/core_setup.hpp`: internal; the per-core GDT, TSS and IDT setup shared by
   `machine.cpp` (the boot core) and `smp.cpp` (the others).
 - `src/isr.cpp`: the interrupt and exception entry stubs, compiled with
@@ -217,16 +218,36 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
 | TSC ticks to nanoseconds | 0.73 |
 | deadline to TSC tick | 3.72 |
 
+The compiler knew the inputs of those. With them hidden (`bench::hide`), as in an image,
+which learns its scale at boot (2026-12-23, AMD Ryzen 9 5950X under WSL2, clang 20
+optimized, pinned to CPU 8, median of 5 runs, three times, load average 0.3 to 0.5):
+
+| Benchmark | ns/op | instructions | instructions with the inputs known |
+|---|---|---|---|
+| TSC ticks to nanoseconds | 1.07 | 12 | 6 |
+| deadline to TSC tick | 3.73 | 61 | 127 |
+
 What one request costs the web app's image in VM exits, with the timer's register written
 at every idle and as it is now (2026-12-23, AMD Ryzen 9 5950X, KVM nested under Hyper-V,
-`wrk` for 5 s, KVM's counters from QEMU's `info stats vcpu`; counts, so the machine's load
-does not matter):
+`wrk` for 5 s, five rounds, KVM's counters from QEMU's `info stats vcpu`):
 
 | Connections | Exits a request, before | now | Halts a request |
 |---|---|---|---|
 | 1 | 4.02 | 3.02 | 1.00 |
-| 24 | 0.31 | 0.25 | 0.05 |
+| 24 | 0.30 | 0.26 | 0.05 |
 
-The write takes 2.9 us in that guest (`runtime_bench`, `platforms/x86_64-uefi`; three
-boots, 2.87 to 2.96), a CPUID 3.1 to 3.2. A KVM that is not nested leaves the guest in
-much less; it was not measured.
+The write takes 3.01 to 3.17 us in that guest (`runtime_bench`, `platforms/x86_64-uefi`;
+three boots), a CPUID 3.28 to 3.48. A KVM that is not nested was not measured.
+
+What the change gave (medians; the first two rows on the quiet machine, load average 0.3
+to 2.9, five rounds in turn; the last at a load of 2 to 3, three rounds, the vCPU thread's
+time without KVM's polling while the guest is halted):
+
+| | 1 connection, before | now | 24 connections, before | now |
+|---|---|---|---|---|
+| Requests a second | 12,351 | 12,345 | 187,254 | 189,266 |
+| p50 latency, us | 76 | 76 | 112 | 111 |
+| The core's time a request, us | 27.8 | 24.3 | 2.66 | 2.42 |
+
+Requests a second and latency did not change: the write comes after the answer has left,
+so the client does not wait for it, and the core has time to spare in these runs.

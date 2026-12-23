@@ -40,7 +40,7 @@ struct core_block {
   std::uint64_t device_interrupts = 0;
   // The tick the TSC-deadline register was last given by idle_source::wait, the only code
   // that arms it while a loop runs; 0 once the timer's interrupt was taken, which its handler
-  // stores, and before the first (src/deadline.hpp).
+  // stores, and before the first (deadline.hpp).
   volatile std::uint64_t timer_armed = 0;
   void* sink = nullptr; // exec::interrupt_source*
   std::uint64_t msi_address = 0xfee00000;

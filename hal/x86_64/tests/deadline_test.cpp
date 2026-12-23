@@ -1,14 +1,11 @@
-// Host test of when the idle source writes the TSC-deadline register (src/deadline.hpp),
-// over a register that records its writes. A shot can be taken before a write reaches the
+// Host test of when the idle source writes the TSC-deadline register (deadline.hpp), over
+// a register that records its writes. A shot can be taken before a write reaches the
 // register, right after it, or later, and by the guest's clock a little early, as a
 // hypervisor may deliver it. What the model leaves out: the interrupt flag, the halt and
 // other interrupts (tick_demo_qemu has them).
-#include "../src/deadline.hpp"
-
 #include <vtr/random/entropy.hpp>
 #include <vtr/testing/testing.hpp>
-
-namespace detail = vtr::x86_64::detail;
+#include <vtr/x86_64/deadline.hpp>
 
 namespace {
 
@@ -25,7 +22,7 @@ struct core {
     armed = 0;
   }
   void arm(std::uint64_t target, std::uint64_t now, shot when = shot::stays) {
-    detail::arm_by(armed, target, now, [&](std::uint64_t tick) {
+    vtr::x86_64::arm_by(armed, target, now, [&](std::uint64_t tick) {
       if (when == shot::before_write)
         take_shot();
       ++writes;
@@ -34,7 +31,7 @@ struct core {
         take_shot();
     });
   }
-  bool spent(std::uint64_t now) const { return detail::shot_spent(armed, now); }
+  bool spent(std::uint64_t now) const { return vtr::x86_64::shot_spent(armed, now); }
 };
 
 } // namespace
