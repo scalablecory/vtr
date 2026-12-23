@@ -26,8 +26,34 @@ extern "C" [[noreturn]] void vtr_panic_handler(const char* message, const char* 
 
 namespace vtr {
 
+#ifdef _WIN32
+// Asked before a panic prints: false when printing would never end, because standard error
+// is a console that takes nothing. A panic then aborts without its message on the screen
+// (decision 0214). Null prints always. Called on the panicking thread, which may hold any
+// lock, and by several threads at once if several panic; it takes no lock and allocates
+// nothing. Set and read atomically.
+using panic_hook_function = bool (*)(const char* message, const char* file, unsigned line) noexcept;
+inline constinit panic_hook_function panic_hook = nullptr;
+
+namespace detail {
+// Ends the process with the message in this frame, where a dump of the stacks has it.
+[[noreturn, gnu::noinline, gnu::cold]] inline void abort_unprinted(const char* message) noexcept {
+  char kept[256] = "vtr panic: ";
+  for (unsigned at = 11; at < sizeof kept - 1 && *message != '\0'; ++at)
+    kept[at] = *message++;
+  __asm__ volatile("" : : "r"(&kept[0]) : "memory"); // or the compiler drops the unread copy
+  std::abort();
+}
+} // namespace detail
+#endif
+
 [[noreturn]] inline void
 panic(const char* message, std::source_location loc = std::source_location::current()) noexcept {
+#ifdef _WIN32
+  if (const auto hook = __atomic_load_n(&panic_hook, __ATOMIC_ACQUIRE);
+      hook != nullptr && !hook(message, loc.file_name(), static_cast<unsigned>(loc.line())))
+    detail::abort_unprinted(message);
+#endif
 #if __STDC_HOSTED__
   std::fprintf(stderr, "vtr panic: %s (%s:%u)\n", message, loc.file_name(),
                static_cast<unsigned>(loc.line()));

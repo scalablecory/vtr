@@ -10,6 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `panic.hpp` refuses Clang on Windows, which can miscompile coroutines there, unless
   `VTR_CATCH_ON_STACK` is defined. vtr's Windows toolchain file cures the defects and
   defines it (decision 0210 item 9).
+- `vtr::panic_hook`, on Windows only: asked before a panic prints, so that a console output
+  can say that printing would never end (decision 0214). Known hazard: A Windows program can
+  hang in a panic.
 
 - Added (decision 0124): `errc::no_descriptors` ("no descriptors"), the process or system
   out of descriptors (EMFILE, ENFILE): a value of an accept, which waits for one of the

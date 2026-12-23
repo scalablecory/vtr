@@ -3,13 +3,17 @@
 - Status: proposed (decided by Claude under the owner's delegation of 2026-12-13)
 - Date: 2026-12-23
 - Phase: 13g
-- Governs: `hal/windows/iocp/`
+- Governs: `hal/windows/iocp/`, `libraries/core/core/`
 
 ## Context
 
 A Windows web host needs help from outside its loop's thread. Another thread must be able
 to wake a loop asleep on its completion port (decision 0029's targeted wakeup; on Linux an
 eventfd read through the ring).
+
+A console's writes wait for the console. A user who selects text in its window, or a parent
+that does not read, stops them. `vtr::panic` prints before it aborts, so on a stuck console
+it never aborts.
 
 ## Alternatives
 
@@ -44,10 +48,19 @@ For the doorbell:
 - **6. A program without a doorbell pays nothing:** it is one more `packet_source`, in a
   header and a source file of its own.
 
+### A panic on a stuck console
+
+- **7. `vtr/core/panic.hpp` has a hook, on Windows only:** one pointer, tested before the
+  message is printed. It answers whether to print. Without one a panic is as before. If the
+  answer is no, the panic goes straight to `abort()`, with its message copied to the
+  panicking thread's stack, where a dump would show it.
+
 ## Consequences
 
 - A doorbell that nobody waits on does not wake the port. Its rings are counted for the
   next wait.
+- **A Windows program that sets no hook still hangs when it panics on a stuck console.** It
+  neither ends nor leaves a dump.
 
 ## Evidence
 
@@ -61,3 +74,17 @@ Probes on the owner's PC (Windows 11 build 26300), 2026-12-23, machine not quiet
   1,000,000 rings by four threads all were counted, in 118,880 wakes.
 - **4. Cost,** one run: a ring on an event already set 282 ns; tie, set and take 990;
   post and take 606.
+- **5. A stuck console,** a pseudoconsole whose output nobody read. After 3 writes of 1,000
+  bytes, `WriteFile` and `WriteConsoleW` wait. `CancelSynchronousIo` ends either with 995.
+  The next write waits again.
+- **6. Ending the process.** With one write stuck, a return from `main`, `_Exit`, `abort`
+  and `TerminateProcess` end it. With a second one stuck, a return from `main` and `_Exit`
+  hang; `abort` and `TerminateProcess` end it.
+- **7. A panic,** two runs alike. The print as `vtr::panic` makes it: still there after 6 s.
+  The same with `abort()` from another thread after 1 s: ended. No print and `abort()` at
+  once: ended, with the other thread's write canceled or still stuck. `abort()` on the
+  writing thread, and on both at the same moment: ended.
+
+**Not verified: that `abort()` leaves a dump here,** which is the reason to prefer it to
+`TerminateProcess`. The exit code was 0xC0000409, the one that Windows' error reporting
+handles, but the probes turn that reporting off, and it stays off on the owner's PC.

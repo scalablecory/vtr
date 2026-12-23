@@ -76,5 +76,23 @@
   "to": "void raise(E code) {\n  asm volatile(\"nop\");\n  throw Kind(",
   "test": "core_raise_footprint",
   "why": "code added to raise's library-code form is paid by every program"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/panic.hpp",
+  "from": "    detail::abort_unprinted(message);",
+  "to": "    if (false) detail::abort_unprinted(message);",
+  "test": "core_test",
+  "filter": "core: a panic asks its hook whether to print, and aborts either way",
+  "preset": "windows-clang",
+  "why": "a panic prints to a console that is known to be stuck, and never ends"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/panic.hpp",
+  "from": "hook != nullptr && !hook(",
+  "to": "hook != nullptr && hook(",
+  "test": "core_test",
+  "filter": "core: a panic asks its hook whether to print, and aborts either way",
+  "preset": "windows-clang",
+  "why": "a panic loses its message on a console that works"
  }
 ]

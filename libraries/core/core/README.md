@@ -51,9 +51,10 @@ Footprint gate: `core_footprint`
 Intrusive containers never own their elements; an element must be unlinked before
 destruction (`intrusive_list` asserts empty on destruction). Loads and stores take raw
 pointers and do no bounds checks: callers check lengths first. Nothing allocates, blocks
-or is cancellable; single owner, no synchronization. Hosted builds' panic prints and
-calls `abort()`; freestanding builds call `vtr_panic_handler`, which the platform
-defines. Header-only: nothing is instantiated unless used.
+or is cancellable; single owner, no synchronization. Hosted builds' panic prints and calls
+`abort()`; on Windows it first asks `panic_hook`, if one is set, whether printing would
+end (`log-windows` sets it; decision 0214); freestanding builds call `vtr_panic_handler`,
+which the platform defines. Header-only: nothing is instantiated unless used.
 
 ### Errors
 
@@ -72,6 +73,9 @@ None: no containers with capacity, no coroutines, no allocation.
 ## Known hazards
 - **Unchecked loads and stores.** The byte-order helpers take raw pointers and do no
   bounds checks; every caller checks lengths first (the parsers are fuzzed).
+- **A Windows program can hang in a panic.** A console that is stuck (its user selects
+  text, or nobody reads it) never takes the message, and the process does not end. A
+  program with `log-windows`'s console output does not.
 - **Intrusive elements must be unlinked before destruction.** A list asserts it is
   empty when destroyed, but an element destroyed while linked is not detected.
 
