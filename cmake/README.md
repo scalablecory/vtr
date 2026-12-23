@@ -98,6 +98,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | `VTR_TEST_TIME_SCALE` | `vtr.cmake` | 20 under an emulator, 3 under ASan, else 1; a hand-written `add_test` multiplies its own `TIMEOUT` |
 | `VTR_URING_RUNS` | `vtr.cmake` | false under qemu-user and on Windows (no io_uring); tests that need a ring are not registered |
 | `VTR_WINDOWS_VC_ROOT`, `VTR_WINDOWS_SDK_ROOT`, `VTR_WINDOWS_SDK_VERSION` | `windows-x86_64.cmake`, unless the user or the environment does | where Microsoft's compiler tools and the Windows SDK are on this machine (decision 0210) |
+| `VTR_WINDOWS_PLUGIN` | `windows-x86_64.cmake` | the compiler plugin it builds from `toolchains/catch_on_stack.cpp` and every compile loads (decision 0210 item 9; needs LLVM 20's development headers) |
 | `Python3_EXECUTABLE`, `Python3::Interpreter` | `vtr.cmake`, its one `find_package(Python3)` | the interpreter for generators and script tests; no other file finds it again (`check.py lint`: `find-python`) |
 | `VTR_NETSTACK_IPV6_SYMBOLS` (global property) | `netstack` | the symbols the web app's footprint gates forbid in IPv4-only builds |
 

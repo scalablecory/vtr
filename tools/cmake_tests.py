@@ -865,10 +865,11 @@ def case_names(text):
         yield text.count('\n', 0, m.start()) + 1, ''.join(LITERAL_RX.findall(m.group(1)))
 
 
-# Where cmake/toolchains/windows-x86_64.cmake finds Microsoft's files. No test's name depends
-# on it, so a machine without them reads that preset too.
+# Where cmake/toolchains/windows-x86_64.cmake finds Microsoft's files and puts the compiler
+# plugin it builds. No test's name depends on them, so a machine without them reads that
+# preset too.
 MACHINE_PATHS = {'VTR_WINDOWS_VC_ROOT': '/unused/14.0', 'VTR_WINDOWS_SDK_ROOT': '/unused',
-                 'VTR_WINDOWS_SDK_VERSION': '10.0.0.0'}
+                 'VTR_WINDOWS_SDK_VERSION': '10.0.0.0', 'VTR_WINDOWS_PLUGIN': '/unused.so'}
 
 
 def interpret(preset='linux-gcc', root=ROOT):

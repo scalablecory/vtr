@@ -168,7 +168,7 @@ and `qemu-riscv32` build the constrained profile, which has no heap.
 Toolchains:
 - GCC 14 and Clang 20 on Linux;
 - Clang 20 for the images, and for Windows with the headers and libraries of Visual
-  Studio's Build Tools (decision 0210);
+  Studio's Build Tools, and LLVM 20's development headers (decision 0210);
 - `arm-none-eabi` and `riscv-none-elf` GCC for the microcontrollers.
 
 The language baseline is C++23. Testing runs in three tiers, under `tools/ci.sh`:

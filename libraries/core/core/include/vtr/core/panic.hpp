@@ -3,6 +3,18 @@
 
 #include <source_location>
 
+// Clang before 22.1.7 can compile a handler called from a coroutine wrongly on Windows, with
+// no warning: the handler reads garbage (llvm/llvm-project#186728). vtr's own Windows
+// toolchain, cmake/toolchains/windows-x86_64.cmake, cures it with a compiler plugin and
+// defines VTR_CATCH_ON_STACK. Define it yourself only if no coroutine of the program calls,
+// itself or through a library, a function that catches a named exception.
+#if defined(_WIN32) && defined(__clang__) && !defined(VTR_CATCH_ON_STACK)
+#if __clang_major__ * 10000 + __clang_minor__ * 100 + __clang_patchlevel__ < 220107
+#error                                                                                             \
+    "Clang before 22.1.7 miscompiles exception handlers in coroutines on Windows: use Clang 22.1.7 or vtr's toolchain file windows-x86_64.cmake, or see vtr/core/panic.hpp"
+#endif
+#endif
+
 #if __STDC_HOSTED__
 #include <cstdio>
 #include <cstdlib>

@@ -25,4 +25,9 @@ if(WIN32 AND VTR_BUILD_TESTS)
       PASS_REGULAR_EXPRESSION "panics.hpp.*this test program ends here"
       FAIL_REGULAR_EXPRESSION "test\\(s\\)" LABELS "build-target:testing_child_steps_test")
   endforeach()
+  # The compiler plugin the toolchain file builds and loads (decision 0210 item 9).
+  add_test(NAME catch_on_stack_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/catch_on_stack_windows.py ${CMAKE_CXX_COMPILER}
+    "${CMAKE_CXX_FLAGS}" ${CMAKE_CURRENT_BINARY_DIR}/catch_on_stack)
+  set_tests_properties(catch_on_stack_test PROPERTIES TIMEOUT 120 LABELS "build-nothing")
 endif()

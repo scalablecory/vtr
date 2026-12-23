@@ -172,21 +172,20 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
   - [x] The Windows toolchain (2026-12-22, decision 0210): Clang 20 with the Microsoft ABI
         and Microsoft's library, the `windows-clang` preset, built from WSL2. Tests run on
         Windows itself, on the owner's PC, which stands in for Wine and for the VM. `core`,
-        `coro`, `executor` and `allocators` pass there, with the new `allocators-windows`.
-    - [ ] `async-io` on Windows: six of its 106 cases fail, all of `vtr/io/legacy.hpp`. Clang
-          before 22 misplaces the object a handler catches when the function is inlined into
-          a coroutine (decision 0210 item 9), so its four functions that catch by name
-          need `[[gnu::noinline]]` there. With that in a scratch copy all 106 pass.
-    - [ ] Nothing finds the next such function: a check of the compiled code for a caught
-          object that is not on the stack.
+        `coro`, `executor`, `allocators` and `async-io` pass there, with the new
+        `allocators-windows`. Clang before 22.1.7 misplaces the object a handler catches
+        when its function is inlined into a coroutine; a compiler plugin prevents that and
+        fails the compile where it finds one (decision 0210 item 9).
+    - [ ] Built at `-O0`, `coro_test`, `async_io_test` and
+          `async_io_adapter_allocation_test` crash on Windows: `start_detached` resumes a
+          frame whose resume pointer is null. The preset is optimized and passes.
   - [x] IOCP (GAP-32; moved here from phase 14; 2026-12-22, decision 0211):
         `hal/windows/iocp`, TCP streams and listeners, UDP sockets, deadlines and the clock
         over a completion port. Each passes the shared contracts over IPv4 and IPv6, on
         Windows.
     - [ ] `iocp_bench` and `iocp_wait_bench` have no numbers: they need a quiet window.
     - [ ] The exchange stream contract does not run over it: iocp has no native exchange
-          stream (uring has one), and through `byte_stream_as_stream` it waits for
-          async-io's handlers to be fixed for Clang 20 on Windows (decision 0210 item 9).
+          stream (uring has one). It could run through `byte_stream_as_stream`.
     - [ ] The tests of `buffer`, `time` and `pools` do not build on Windows: they include
           `sys/mman.h` or `sys/wait.h`. A panic case can use `vtr/testing/panics.hpp`.
     - [ ] Another thread cannot wake the port: a doorbell over

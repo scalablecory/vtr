@@ -17,6 +17,8 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   `fork` and on Windows by starting the program again (decision 0210 item 6). There a case
   that takes other steps the second time fails the program
   (`tests/child_steps_windows.cpp`).
+- `tests/catch_on_stack_windows.py`: the Windows preset's compiler plugin and the guard in
+  `vtr/core/panic.hpp` (decision 0210 item 9). Its mutations: `tests/mutations.json`.
 - `include/vtr/testing/model.hpp`: a model checker for cross-core algorithms, which runs a
   small scenario once for each order its threads' atomic operations can take; its header
   says what it covers (hosted only; tested by `sync_model_test` in `libraries/core/sync`).

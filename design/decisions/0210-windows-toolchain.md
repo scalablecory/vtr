@@ -3,10 +3,10 @@
 - Status: proposed (decided by Claude under the owner's delegation of 2026-12-13)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `cmake/toolchains/windows-x86_64.cmake`, `cmake/vtr.cmake`,
-  `cmake/registry.json`, `CMakeLists.txt`, `tools/testing/`, `tools/tidy_profiles.py`,
-  `hal/windows/allocators-windows/`, `hal/windows/iocp/`, `libraries/core/core/`,
-  `libraries/core/coro/`
+- Governs: `cmake/toolchains/windows-x86_64.cmake`, `cmake/toolchains/catch_on_stack.cpp`,
+  `cmake/vtr.cmake`, `cmake/registry.json`, `CMakeLists.txt`, `tools/testing/`,
+  `tools/tidy_profiles.py`, `hal/windows/allocators-windows/`, `hal/windows/iocp/`,
+  `libraries/core/core/`, `libraries/core/coro/`
 
 ## Context
 
@@ -61,11 +61,29 @@ PC itself through WSL's interop.
 - **8. Symbol checks stay on Linux.** A Windows program has no symbol table and its object
   files give no sizes, so a footprint check would pass without looking at anything. None is
   registered.
-- **9. A function that catches a named exception and may be called from a coroutine is not
-  inlined on Windows**, until the tree's Clang is 22 or later. Clang 20 inlines it, then puts
-  the caught object on the coroutine's frame, where Windows' unwinder does not look
-  (llvm/llvm-project#186728). The handler reads garbage or the program crashes. A
-  coroutine's own handlers are not affected.
+- **9. A compiler plugin keeps caught objects on the stack**, until the tree's Clang is
+  22.1.7 or later. Clang before that can inline a function that catches a named exception
+  into a coroutine and move the handler's slot, which holds the caught object or a pointer
+  to it, to the coroutine's frame. Windows' unwinder does not look there, and the handler
+  reads garbage (llvm/llvm-project#186728; the fix is in 22.1.7 and not in 22.1.6).
+  - `cmake/toolchains/catch_on_stack.cpp` marks every such slot, before any inlining, with
+    `coro.outside.frame`, which Clang 20's coroutine splitter obeys. No library is edited.
+  - The mark says that the slot is not needed across a suspension. That holds for every
+    caught object: the slot is used only inside its handler, C++ allows no `co_await` or
+    `co_yield` in a handler, and a function inlined with its handler cannot suspend its
+    caller. The object of a handler that catches by reference is on the thrower's stack
+    until the handler ends. A `std::exception_ptr` is a variable of its own, unmarked, which
+    may live on the frame. LLVM's fix keeps the same slots off the frame.
+  - The plugin then checks the finished code. A handler whose object is not on the stack,
+    or a marked slot read or written in a function without its handler, fails the compile
+    and is named with its function and line. It sees all that the preset compiles, templates
+    included, and nothing compiled elsewhere, such as Microsoft's libraries.
+  - The toolchain file builds it at configure with the compiler that loads it, against LLVM
+    20's development headers, which only this preset needs. A plugin that does not build or
+    load ends the configure.
+  - Whoever builds a vtr library for Windows with another toolchain file gets an error from
+    `vtr/core/panic.hpp` when the Clang is affected. Defining `VTR_CATCH_ON_STACK` overrides
+    it; the header says when that is safe.
 
 ## Consequences
 
@@ -74,8 +92,8 @@ PC itself through WSL's interop.
   still read its test names there, and lint names the Windows sources it left unchecked.
 - Clang's frontend with Microsoft's library is a second reading of every header, and has
   already found code that relied on libstdc++ alone.
-- Item 9 is easy to forget, and nothing checks it: the compiler gives no warning. A newer
-  Clang ends it.
+- The plugin is tied to LLVM's internal interface: a new Clang version may need it changed,
+  and 22.1.7 or later lets it go.
 - The static runtime means a program and a DLL would each have their own heap. The tree
   builds no DLL.
 - Revisit item 5 when a Windows version other than this PC's matters.
@@ -92,6 +110,8 @@ All on 2026-12-22, on the PC (Windows build 26300, WSL2).
   second after SIGTERM and after SIGKILL. So was a test whose child process slept: the test
   program and its children share a job object that ends with it.
 - Item 9: a 60-line program that catches `const fail&` in an always-inlined function
-  crashes when a coroutine calls it, at `-O0`, and is right when the function is not
-  inlined. In `async_io_legacy_test.cpp` at `-O2`, 11 of 72 handlers had their object off
-  the stack, and the six cases that failed pass with the function kept out of line.
+  crashes when a coroutine calls it, at `-O0`, and is right with the plugin. In
+  `async_io_legacy_test.cpp`, 11 of 72 handlers had their object off the stack, and none
+  with the plugin. `async_io_test` crashed without it and passes with it, its sources
+  unchanged. The three async-io programs compared have the same size either way, and the
+  build took 15.0 s both ways.

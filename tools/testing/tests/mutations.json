@@ -1,0 +1,9 @@
+[
+ {"file": "cmake/toolchains/catch_on_stack.cpp", "from": "          slot->setMetadata(outside_frame,", "to": "          if (module.empty()) slot->setMetadata(outside_frame,", "test": "catch_on_stack_test", "preset": "windows-clang", "why": "no slot is marked: a handler inlined into a coroutine reads garbage"},
+ {"file": "cmake/toolchains/catch_on_stack.cpp", "from": "slot && !llvm::isa<llvm::AllocaInst>(slot))", "to": "slot && !llvm::isa<llvm::AllocaInst>(slot) && module.empty())", "test": "catch_on_stack_test", "preset": "windows-clang", "why": "a caught object off the stack compiles without a word"},
+ {"file": "cmake/toolchains/catch_on_stack.cpp", "from": "    if (access)\n", "to": "    if (access && false)\n", "test": "catch_on_stack_test", "preset": "windows-clang", "why": "a marked slot used after a suspension is not reported"},
+ {"file": "cmake/toolchains/windows-x86_64.cmake", "from": "      message(FATAL_ERROR \"The Clang plugin", "to": "      message(WARNING \"The Clang plugin", "test": "catch_on_stack_test", "preset": "windows-clang", "why": "a plugin that does not build is a warning, and its message is lost behind the compiler's"},
+ {"file": "cmake/toolchains/windows-x86_64.cmake", "from": "add_compile_options(\"-fpass-plugin=${VTR_WINDOWS_PLUGIN}\")", "to": "set(unused \"-fpass-plugin=${VTR_WINDOWS_PLUGIN}\")", "test": "catch_on_stack_test", "preset": "windows-clang", "why": "the preset compiles without the plugin and still says it is loaded"},
+ {"file": "libraries/core/core/include/vtr/core/panic.hpp", "from": "< 220107", "to": "< 220106", "test": "catch_on_stack_test", "preset": "windows-clang", "why": "Clang 22.1.6, which has the defect, is let through"},
+ {"file": "libraries/core/core/include/vtr/core/panic.hpp", "from": "< 220107", "to": "< 230107", "test": "catch_on_stack_test", "preset": "windows-clang", "why": "a Clang without the defect is refused"}
+]

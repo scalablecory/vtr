@@ -12,7 +12,7 @@
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
-  VTR_WINDOWS_VC_ROOT VTR_WINDOWS_SDK_ROOT VTR_WINDOWS_SDK_VERSION)
+  VTR_WINDOWS_VC_ROOT VTR_WINDOWS_SDK_ROOT VTR_WINDOWS_SDK_VERSION VTR_WINDOWS_PLUGIN)
 
 # vtr_windows_find(VAR GLOB...): VAR from the cache, the environment, or the newest match.
 function(vtr_windows_find var)
@@ -72,3 +72,35 @@ set(windows_flags
 list(JOIN windows_flags " " windows_flags)
 set(CMAKE_CXX_FLAGS_INIT "${windows_flags} -fms-compatibility-version=19.${CMAKE_MATCH_1}")
 set(CMAKE_C_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT}")
+
+# Every compile loads catch_on_stack.cpp beside this file, which keeps caught objects on the
+# stack and refuses code where one is not (decision 0210 item 9). It is built here, at each
+# configure that finds it changed, against the LLVM 20 headers: a plugin works only with the
+# compiler version it was built for. VTR_CATCH_ON_STACK tells vtr/core/panic.hpp it is loaded.
+# (CMake's own compiler tests get the path in VTR_WINDOWS_PLUGIN.)
+if(NOT VTR_WINDOWS_PLUGIN)
+  set(plugin_source "${CMAKE_CURRENT_LIST_DIR}/catch_on_stack.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${plugin_source}")
+  execute_process(COMMAND ${CMAKE_CXX_COMPILER} --version
+    OUTPUT_VARIABLE compiler_version RESULT_VARIABLE failed)
+  file(READ "${plugin_source}" plugin_key)
+  string(SHA256 plugin_key "${compiler_version}${plugin_key}")
+  string(SUBSTRING "${plugin_key}" 0 12 plugin_key)
+  # The name changes with the source and the compiler, so objects are then rebuilt.
+  set(VTR_WINDOWS_PLUGIN "${CMAKE_BINARY_DIR}/catch_on_stack-${plugin_key}.so")
+  if(NOT EXISTS "${VTR_WINDOWS_PLUGIN}")
+    execute_process(COMMAND /usr/bin/llvm-config-20 --includedir
+      OUTPUT_VARIABLE llvm_include OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND ${CMAKE_CXX_COMPILER} -std=c++20 -O1 -fPIC -shared -fno-rtti
+      -fno-exceptions -isystem "${llvm_include}" "${plugin_source}" -o "${VTR_WINDOWS_PLUGIN}"
+      RESULT_VARIABLE failed ERROR_VARIABLE plugin_errors)
+    if(failed)
+      file(REMOVE "${VTR_WINDOWS_PLUGIN}")
+      message(FATAL_ERROR "The Clang plugin ${plugin_source} does not build. It needs LLVM "
+        "20's development headers (Ubuntu: llvm-20-dev). Without it, handlers called from "
+        "coroutines read garbage (decision 0210 item 9).\n${plugin_errors}")
+    endif()
+  endif()
+endif()
+add_compile_options("-fpass-plugin=${VTR_WINDOWS_PLUGIN}")
+add_compile_definitions(VTR_CATCH_ON_STACK=1)
