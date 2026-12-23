@@ -44,9 +44,10 @@ test.
 
 A cancel (a token, or destroying the awaiter) asks Windows, and the operation still
 completes, from a later pass of the port. A transfer from a disk usually ends with its
-result all the same: the disk does not give it back. A network file's does. A flush cannot be canceled. Closing a
-file ends its operations as `closed`, or with the result that came first, and Windows'
-handle is closed after the last. A file may be moved with operations under way.
+result all the same: the disk does not give it back. A network file's does. A flush cannot
+be canceled. Closing a file ends its operations as `closed`, or with the result that came
+first, and Windows' handle is closed after the last. A file may be moved with operations
+under way.
 
 **The ring's destructor blocks** until every operation has ended, since Windows goes on
 writing into the buffers of a ring that is closed. The port outlives its rings, and a ring

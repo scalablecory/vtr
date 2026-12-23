@@ -115,10 +115,11 @@ An engine has two limits, set when it is made, and none by default:
 
 Without them it grows until Windows or the system refuses:
 
-- **Buffers.** A read that brings data takes one, and so does each copied piece of a write.
-  The leases that readers keep come from the same pool. When none is free, the engine
-  registers as much memory again as it has, from 64 KiB to 2 MiB at a time, and less
-  where that much is refused. 2 MiB hold the loop for about 0.07 ms ("Benchmarks"). It gives nothing back before its end.
+- **Buffers.** A read that brings data takes one, and so does each copied piece of a
+  write. The leases that readers keep come from the same pool. When none is free, the
+  engine registers as much memory again as it has, from 64 KiB to 2 MiB at a time, and
+  less where that much is refused. 2 MiB hold the loop for about 0.07 ms ("Benchmarks").
+  It gives nothing back before its end.
 - **Slots.** Each stream has `stream_options::slot_bytes` of registered memory (1,024 by
   default) for its life, and waits for data there: an idle connection holds no buffer.
   They grow in the same way, in a pool of their own for each size. 0, or as much as a
