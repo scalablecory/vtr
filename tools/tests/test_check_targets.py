@@ -183,6 +183,14 @@ class GateBinary(unittest.TestCase):
                          '/b/vtr/core/core_raise_probe')
         self.assertIsNone(check.gate_binary(command, {}, self.PREFIX))
 
+    def test_a_device_tree_is_not_the_binary(self):
+        # Another component's image, booted with this component's tree.
+        command = ['/usr/bin/python3', 'qemu_run.py', '--image', '/b/vtr/other/app.img',
+                   '--dtb', '/b/vtr/core/board.dtb']
+        props = {'LABELS': ['qemu', 'build-target:app', 'build-target:board_dtb']}
+        self.assertEqual(check.gate_binary(command, props, self.PREFIX), '/b/vtr/core/app')
+        self.assertIsNone(check.gate_binary(command, {'LABELS': ['qemu']}, self.PREFIX))
+
     def test_a_command_naming_nothing_of_the_component_is_not_its_test(self):
         props = {'LABELS': ['build-target:other']}
         self.assertIsNone(check.gate_binary(['/usr/bin/python3', 'x.py'], props, self.PREFIX))
