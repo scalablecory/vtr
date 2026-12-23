@@ -55,6 +55,12 @@ a page still held once the driver is gone.
   unaligned CAPLENGTH, a window without the capability registers, and extended
   capabilities and speed IDs cut by the window's end.
 
+## xhci_storage_test
+
+`tests/xhci_storage_test.cpp`: a USB stick (`usb::msc::disk` over `usb`'s stick model) on
+the register model: the block contract at super and high speed, a stick pulled out during
+a read, and a status that never comes, with the recovery after it.
+
 ## Fuzz targets
 
 - `xhci_event_fuzz`: hostile transfer, command and port events against a driver with
@@ -73,6 +79,9 @@ a page still held once the driver is gone.
 - `kernel_xhci_hotplug_virt_qemu`: devices added to and removed from usb-hub's ports
   through the monitor, seen on its status-change endpoint; a usb-net put in a removed
   keyboard's place, at its address, answers ARP;
+- `kernel_xhci_storage_virt_qemu` and six more (`4k`, `3tib`, `readonly`, `empty`,
+  `units`, `pull`): usb-storage as a block device with FAT and exFAT on it
+  (`libraries/platform/usb/tests/README.md`);
 - the footprint checks `kernel_xhci_footprint` (the PCI demo has no xHCI code),
   `kernel_xhci_dwc2_footprint` and `kernel_xhci_demo_footprint`.
 

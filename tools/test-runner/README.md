@@ -47,6 +47,9 @@ architectures use the system QEMU on `PATH`.
 | `--dtb FILE` | the device tree for a kernel image (`VTR_DTB_<name>` in CMake) |
 | `--serial N` | which serial port is the console on a kernel image (raspi: 1 is the mini UART) |
 | `--device D`, `--blockdev B` | an extra QEMU `-device` or `-blockdev` (repeatable) |
+| `--drive D` | an extra QEMU `-drive` (repeatable); `{tmp}` in it, as in `--input`, is the run's own directory |
+| `--blank-disk MIB`, `--disk-text OFFSET=TEXT` | a sparse image of zeros at `{tmp}/disk.img` for a `--drive`, with TEXT at byte OFFSET (repeatable) |
+| `--disk-holds OFFSET=TEXT`, `--disk-unchanged` | after the run that image must have TEXT at byte OFFSET (repeatable), or be as it was in every byte (it is read whole) |
 | `--sd-pattern MIB` | a kernel image's SD card of MIB MiB (a power of two), a pattern per block |
 | `--flash-check MIB` | `sifive_u`'s NOR flash, full of old data; after the run its file must hold what `nor_flash.py` says the guest writes |
 | `--input TEXT`, `--input-after RE` | text typed into the console (backslash escapes), once the output matches RE |
