@@ -1,6 +1,6 @@
 // dhcp_test: the client against a server whose lease time, T1 or T2 are too short to work
 // with: how soon it renews, what a lease of a few seconds is worth, and that no such value
-// makes it ask without a pause.
+// makes it ask without a pause. And what a connection sees when its address's lease ends.
 #include <vtr/net/testing/sim_network.hpp>
 
 #include <vtr/dhcp/dhcp.hpp>
@@ -25,6 +25,7 @@ struct lease_times {
 // Grants 10.0.0.50 to whoever asks, for `times`.
 struct timed_server {
   lease_times times;
+  bool naks_renewals = false;
   std::vector<instant> discovers, requests; // when each arrived; renewals are requests
   io::cancel_source stop;
 
@@ -37,11 +38,15 @@ struct timed_server {
     store_be32(out.data() + 16, addr(50).value);
     std::memcpy(out.data() + 28, to.chaddr.bytes.data(), to.chaddr.bytes.size());
     store_be32(out.data() + 236, dhcp::magic_cookie);
-    const bool offer = to.type == dhcp::message_type::discover;
+    dhcp::message_type type = dhcp::message_type::ack;
+    if (to.type == dhcp::message_type::discover)
+      type = dhcp::message_type::offer;
+    else if (naks_renewals && !to.ciaddr.is_any())
+      type = dhcp::message_type::nak;
     std::byte* at = out.data() + 240;
     *at++ = std::byte{53};
     *at++ = std::byte{1};
-    *at++ = static_cast<std::byte>(offer ? dhcp::message_type::offer : dhcp::message_type::ack);
+    *at++ = static_cast<std::byte>(type);
     const auto number = [&at](std::uint8_t code, std::uint32_t value) {
       *at++ = std::byte{code};
       *at++ = std::byte{4};
@@ -232,4 +237,65 @@ TEST_CASE("dhcp: a renewal answered with a lease of zero leaves the lease that w
   CHECK(held <= seconds(121));
   CHECK_EQ(world.client.stats().expirations, 1u);
   CHECK(world.server.requests.size() <= 4u); // at T1 and T2, with the least wait between
+}
+
+namespace {
+// A connection opened from the leased address, and how its read ended.
+struct leased_connection {
+  net::tcp_stream stream, peer;
+  std::optional<io::error> error;
+  instant ended{};
+};
+
+task<void> accept_one(net::tcp_listener& listener, leased_connection& out) {
+  if (auto accepted = co_await listener.accept())
+    out.peer = std::move(*accepted);
+}
+
+task<void> open_and_read(net::stack& st, leased_connection& out) {
+  fixed_buffer_pool<2048, 1> pool;
+  try {
+    auto opened = co_await st.tcp_connect({addr(1), 80});
+    REQUIRE(opened.has_value());
+    out.stream = std::move(*opened);
+    const auto got = co_await out.stream.read(pool.try_acquire());
+    if (!got.status)
+      out.error = got.status.error();
+  } catch (const vtr::failure& f) {
+    out.error = f.code();
+  }
+  out.ended = st.now();
+}
+
+// Opens a connection in the first lease, lets the server end that lease (`end`), and checks
+// that the connection ends with it, before the client has the same address again.
+void check_connection_ends(void (*end)(timed_server&)) {
+  lease_world world({.lease = 120, .t1 = {}, .t2 = {}});
+  auto listener = world.server_host.net.tcp_listen(80);
+  leased_connection connection;
+  REQUIRE(world.network.run_until([&] { return world.configured(); }, seconds(60)));
+  world.network.ex.spawn(accept_one(listener, connection));
+  world.network.ex.spawn(open_and_read(world.client_host.net, connection));
+  REQUIRE(world.network.run_until([&] { return connection.peer.valid(); }, seconds(5)));
+  end(world.server);
+  REQUIRE(world.network.run_until([&] { return !world.configured(); }, seconds(200)));
+  const instant lost = world.network.ex.now();
+  world.server.naks_renewals = false;
+  world.server.times.lease = 120;
+  REQUIRE(world.network.run_until([&] { return world.configured(); }, seconds(60)));
+  CHECK(connection.error == io::error::connection_aborted);
+  CHECK(connection.ended <= lost + milliseconds(1));
+  connection.stream = {};
+  connection.peer = {};
+}
+} // namespace
+
+TEST_CASE("dhcp: a lease ended by a NAK ends the connections from its address at once (RFC 2131 "
+          "4.4.5)") {
+  check_connection_ends([](timed_server& server) { server.naks_renewals = true; });
+}
+
+TEST_CASE("dhcp: a lease that expires ends the connections from its address at once (RFC 2131 "
+          "4.4.5)") {
+  check_connection_ends([](timed_server& server) { server.times.lease = 0; });
 }

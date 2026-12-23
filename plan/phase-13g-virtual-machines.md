@@ -263,10 +263,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         (2026-12-23; decision 0207, item 8; `stack::set_mac`, `dhcp::client::set_mac`). On
         the real host: 12.1 s without an answer, where it was a minute and a boot.
         `hello_web_hyperv` +800 bytes of `.text`, `hello_web` +0.
-  - [ ] A lease that ends by a NAK or by its time leaves the stack's IPv4 connections open:
-        they may go on from an address that is no longer the machine's once there is
-        another lease. Found by reading `dhcp_impl.hpp` (`lose_lease`), not shown by a test;
-        it is every composition's, not Hyper-V's alone.
+  - [x] A lease that ends by a NAK or by its time ends the stack's IPv4 connections at once,
+        with an error and without a frame from the old address; an address that is replaced
+        resets them first (2026-12-23; `stack::configure`, netstack's README, "Addresses
+        that end"). It holds for every composition, not Hyper-V's alone.
   - [x] The twin runs what the image does from an end of the adapter to the reset (the
         cause, the minute, one reset: `serve_to_end` and `reset_after`,
         `m1_sim_hyperv_host`). `hyperv.cpp` hands it `platform::reset`, which only the

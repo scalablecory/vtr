@@ -504,6 +504,20 @@ sent only in the SYN). `dhcp_host_adapter` applies both from a lease and clears 
 that changes neither address, prefix nor gateway does not configure the address again
 (no ARP flush, no new announcement; review P9A-8).
 
+### Addresses that end
+`configure` with another address, or with none, ends the IPv4 connections of the address
+before: their operations fail with `connection_aborted` at once, and do not wait for a
+timeout. IPv6 connections stay.
+
+- Replaced (a lease in place of a link-local address) or lost to another host (RFC 5227
+  2.4): the peers get resets, sent while the address is still ours.
+- Gone (a DHCP lease ended by a NAK, by its time or by a release): nothing more leaves
+  from it, not even a reset (RFC 2131 4.4.5), and a peer finds out when it next sends to
+  whoever has the address. A stack without an address has no next hop for unicast.
+- The same address set again, with another prefix or gateway, keeps them. The same address
+  granted by a later lease does not: the client asks and probes for seconds first, and a
+  connection that waited for it would stall without a word if it never came.
+
 ## Path MTU
 Everything that fits the path is sent with DF, so the stack does path MTU discovery (RFC
 1191). A larger UDP datagram (up to 65507 bytes) or echo reply goes in fragments with DF
