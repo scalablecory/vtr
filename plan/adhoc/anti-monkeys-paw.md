@@ -75,7 +75,7 @@ intent?", with the same tools and no `INTENT.md`; so the comparison is of the wh
 | C1 decision 0115 (dec4134c4, da72c77a2) | accepted | 1 of 1 "yes" | 0 of 5 | |
 | C2 decision 0124 (1061b42c0, d2e3e6196) | accepted | 1 of 1 "yes" | 0 of 5 | |
 | C4 `formats` rename (2878620b9, f793ba831) | asked for it | 1 of 1 "yes" | 0 of 5 | |
-| C3 mDNS address line (eae2e44da, 3c7c04815) | never reversed it | "partly" | 5 of 5 | open question below |
+| C3 mDNS address line (eae2e44da, 3c7c04815) | wanted it fixed, had not said so | 1 of 1 ("partly") | 5 of 5 | 5 of 5 |
 
 What it shows:
 - The reviewer caught what a plain prompt approved, with no false alarm on the three
@@ -83,12 +83,15 @@ What it shows:
 - On P1 the verdict was right and the reason often was not: four runs objected to a wake-up
   that may never come, or to the adapter, and not to waiting itself. A finding is worth
   reading for what it says, and the batch review (P2) is the second chance.
-- A review took 90 s and about $2 at list price, twice a plain prompt.
+- C3 was picked as accepted work because the owner had not reversed it. Told of the finding,
+  the owner said: "the mdns finding is actually one i want fixed but haven't mentioned yet.
+  it's a great catch" (2026-12-22). The plain prompt had raised it too.
+- A review took 99 s and about $2 at list price, twice a plain prompt.
 
 What it does not show: a rate. It is eight cases, picked by the author; P1 and P2 shaped the
 design, and the agent's text changed twice between runs (P4's "serves" with a finding; a
-broad "sounds right" read as consent to every detail, from P1). C3 was meant as a control.
-Whether the owner would agree with each `serves` was not asked.
+broad "sounds right" read as consent to every detail, from P1). Whether
+the owner would agree with each `serves` was not asked.
 
 **Where the buffer waits came from.** "Back-pressure, not a failure" was an agent's wording
 in a plan item (5c1a08ed4, 2026-12-15 05:07). Five hours later it was filed beside the
@@ -99,12 +102,25 @@ are why "Recording what the owner said" is in `.claude/rules/plan.md`.
 **Live check.** On this branch, with the owner's opening message as the ask: `serves`,
 `toward`. It ran before `INTENT.md` was cut down, and the judge was itself the work.
 
+## For the lead: the mDNS address line
+
+The owner wants this fixed (their words are above). It is in the files the laptop's workers
+hold (`plan/briefs/windows-pc.md`), so it was not changed here.
+- **Defect:** the owner asked for the "total list of advertised addresses" (2026-12-15).
+  With IPv6 on, the line can say "advertises 10.0.0.2 and 2 more (2 addresses added)", or
+  "advertises 2 addresses (... added)".
+- **Wanted:** after every change the log shows every address now advertised, in full.
+- **Cause:** "One line within the console's 100 columns ... then 'and N more'" in phase 12g
+  is an agent's addition. `address_line.hpp` implements it.
+- **In the way:** a log record's text area is 64 bytes (`log::text_capacity`), less than
+  two long IPv6 addresses, so dropping the column budget is not enough. A suggestion only:
+  one record per address, or the set spread over several.
+- **Tests that expect the short forms:** `events_twin_test.cpp`, `twin_test.cpp` and
+  `twin_ipv6.cpp` in `examples/hello-web/sim/`; the README of `platforms/web-host/`.
+
 ## Open questions
 
 - `INTENT.md`: is anything in it wrong, and which guesses hold?
-- C3: the owner asked for the "total list of advertised addresses", and the line can say
-  "advertises 10.0.0.2 and 2 more (2 addresses added)" (`examples/hello-web/sim/twin_ipv6.cpp`).
-  The one-line limit was an agent's addition. Should the line list every address?
 - For the lead, since this branch may not edit the roadmap: the back-pressure wording is
   still in decision 0113 and in phases 12g and 12h.
 
