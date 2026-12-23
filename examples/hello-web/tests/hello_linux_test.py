@@ -36,7 +36,8 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 6. SIGTERM: the process exits 0; with --https, after a curl load over HTTP/2 (eight
    multiplexed GETs on one connection, then three POSTs with a body on another; curl
    counts one connection opened per run), its exit lines say it served one HTTP/2
-   connection per curl run over HTTP/2 (self_signed_check.h2_runs), and one held at
+   connection per curl run over HTTP/2 and per ALTSVC probe (h2_altsvc.py; both
+   counted in self_signed_check.h2_runs), and one held at
    most its input, output and one request body's buffers from the host's connection
    pool, and at least the three a POST needs.
 
@@ -104,14 +105,14 @@ H2_BUFFERS_PER_CONNECTION = 2 + 4 + 1
 
 def check_h2_connections(output, wanted):
     """Why the host's exit line on the HTTP/2 connections it served is missing or not
-    WANTED (curl's HTTP/2 runs, each one connection), or None."""
+    WANTED (curl's HTTP/2 runs and the ALTSVC probes, each one connection), or None."""
     found = re.search(r'^h2 connections: (\d+)$', output, re.M)
     if not found:
         return 'no "h2 connections" line at exit in %r' % output[-500:]
     if int(found.group(1)) != wanted:
-        return 'the host served %s HTTP/2 connections, wanted %d (one per curl run)' % (
+        return 'the host served %s HTTP/2 connections, wanted %d (one per HTTP/2 run)' % (
             found.group(1), wanted)
-    print('hello_linux: the host served %d HTTP/2 connections, one per curl run' % wanted)
+    print('hello_linux: the host served %d HTTP/2 connections, one per HTTP/2 run' % wanted)
     return None
 
 

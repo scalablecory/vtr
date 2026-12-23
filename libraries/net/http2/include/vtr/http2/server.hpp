@@ -45,6 +45,8 @@
 // prepared HPACK set (http2::prepare). An http::prepared_head it uses that its handler lists
 // (the member type prepared_heads, an http::head_list) goes as that head's HPACK image
 // (http2::prepared_head), :status included; one it does not list is encoded field by field.
+// A handler that names alternative services (alt_svc_handler) has them sent once per
+// connection in an ALTSVC frame on stream 0 (RFC 7838 4), before a response's HEADERS.
 //
 // A handler may throw anything (decision 0096 item 19: the per-stream boundary). The
 // throw is caught where the handler is called or awaited, counted (handler_failures), and
@@ -94,6 +96,7 @@
 #include <exception>
 #include <new>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vtr/allocators/pool.hpp>
@@ -212,6 +215,21 @@ public:
 private:
   prepared_view h2_{};
 };
+
+// A handler that names alternative services (RFC 7838) for the origins it answers:
+// `alt_svc()` returns an Alt-Svc field value (`h3=":443"; ma=86400`), or nothing. A server
+// connection sends it once, in an ALTSVC frame on stream 0 (RFC 7838 4) at the first
+// request it has room for, for the origin "https://" and that request's :authority, in
+// lower case and without a default port (RFC 6454 6.2). An authority with an octet that is
+// not a host's, a bracketed address's or a port's, or longer than max_altsvc_authority,
+// is not announced (nor is an empty value). The scheme is always https: a handler for
+// cleartext HTTP/2 does not name one.
+template <class Handler>
+concept alt_svc_handler = requires(const Handler& h) {
+  { h.alt_svc() } noexcept -> std::convertible_to<std::string_view>;
+};
+// The longest :authority an ALTSVC frame names: a 255-octet host name and ":65535".
+inline constexpr std::size_t max_altsvc_authority = 255 + 6;
 
 namespace detail {
 // The task an awaited handler runs in (server.hpp's header comment): lazy, its frame from
@@ -569,6 +587,13 @@ private:
   };
   [[no_unique_address]] std::conditional_t<tasked, waking, not_running> wake_{};
   [[no_unique_address]] std::conditional_t<pulled, parked_data, not_running> parked_{};
+  // Whether the ALTSVC frame went out (alt_svc_handler), set once by announce.
+  struct not_announcing {};
+  [[no_unique_address]] std::conditional_t<alt_svc_handler<Handler>, bool, not_announcing>
+      announced_{};
+  // The ALTSVC frame for a request's `authority` (alt_svc_handler), unless one went out or
+  // out_ lacks room for it and a response head after it.
+  void announce(std::string_view authority) noexcept;
   // Wakes the loop: its read (or its wait on parked DATA) is canceled, and it looks again.
   void wake() noexcept;
 };

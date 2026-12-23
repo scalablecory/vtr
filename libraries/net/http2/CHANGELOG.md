@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a streaming handler that asks for the peer (`http::peer_streaming_handler`) gets
+  it, as a buffered one does.
+- Added: ALTSVC frames (RFC 7838 4). A handler with `alt_svc()` (`alt_svc_handler`) has
+  its Alt-Svc value sent once per connection on stream 0 before a response's HEADERS, for
+  the origin `https://` and the first announceable request's `:authority`;
+  `frame_type::altsvc` and `write_altsvc` in `frame.hpp`, `max_altsvc_authority`. A
+  received ALTSVC is ignored, as before. A handler without the member compiles to the
+  same code.
+
 - Changed (decision 0125 item 1): HPACK's integers, string literals and Huffman code moved
   to `field-coding` (`vtr/field_coding/integer.hpp`, `huffman.hpp`), which QPACK shares:
   `hpack::encode_integer`, `decode_integer`, `integer_size`, `huffman_*`, `string_size`,

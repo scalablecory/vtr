@@ -99,6 +99,18 @@ vtr::task<void> bad_batch(web::event_writer& events, feed& f) {
   co_return;
 }
 
+// Takes the request's head before its state, in either order: sends the request's
+// Last-Event-ID and target, after the head's first await (the stream's own head sent).
+vtr::task<void> resume(web::event_writer& events, const http::request_head& head, feed& f) {
+  ++f.calls;
+  const std::string text =
+      "last " + std::string(head.find("Last-Event-ID")) + " at " + std::string(head.target);
+  (void)co_await events.send({.data = text});
+}
+vtr::task<void> resume_after(web::event_writer& events, feed& f, const http::request_head& head) {
+  return resume(events, head, f);
+}
+
 // Sends one event, then fails: after the event stream's head.
 vtr::task<void> fails(web::event_writer& events, feed& f) {
   ++f.calls;
@@ -120,7 +132,8 @@ static_assert(web::error_handler<page_errors>);
 using api =
     web::routes<web::get<"/", hello>, web::events<"/numbers", numbers>, web::events<"/idle", idle>,
                 web::events<"/flood", flood>, web::events<"/bad", bad>,
-                web::events<"/bad_batch", bad_batch>, web::events<"/fails", fails>>;
+                web::events<"/bad_batch", bad_batch>, web::events<"/fails", fails>,
+                web::events<"/resume", resume>, web::events<"/resume_after", resume_after>>;
 using router_t = web::router<api, feed, page_errors>;
 
 struct fixture {
@@ -335,6 +348,19 @@ TEST_CASE("web events: a route that fails after its first event resets the strea
   CHECK_EQ(f.errors.answered, 0);
   CHECK_EQ(f.stats.handler_failures, 1u);
   CHECK_EQ(f.app.stats().failures, 1u);
+}
+
+TEST_CASE("web events: a route that names const http::request_head& gets the request's head, "
+          "beside its state in either order") {
+  for (const std::string_view path : {"/resume", "/resume_after"}) {
+    fixture f;
+    std::string reply;
+    REQUIRE(f.run(exchange(
+        f, "GET " + std::string(path) + "?x HTTP/1.1\r\nHost: a\r\nLast-Event-ID: 41\r\n\r\n",
+        &reply)));
+    CHECK_EQ(dechunk(reply), "data:last 41 at " + std::string(path) + "?x\n\n");
+    CHECK_EQ(f.state.calls, 1);
+  }
 }
 
 TEST_CASE("web events: only a table with an events route is a mixed handler") {

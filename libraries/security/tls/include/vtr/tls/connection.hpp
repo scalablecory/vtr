@@ -312,9 +312,13 @@ public:
     if (quic_.handler == nullptr)
       return quit(s, alert::internal_error);
     // 4.1.3: TLS reads one level at a time. Bytes at an earlier level extend a flow that
-    // already ended; QUIC cannot open a later one before TLS gives it the keys.
+    // already ended; QUIC cannot open a later one before TLS gives it the keys. A KeyUpdate
+    // is unexpected_message at any level (RFC 9001 6): the earlier flow ended at a message
+    // boundary, so its next byte is a message's type.
     if (level != quic_.read) {
-      quic_.violation = level < quic_.read;
+      quic_.violation =
+          level < quic_.read &&
+          (data.empty() || data.front() != static_cast<std::byte>(handshake_type::key_update));
       return quit(s, alert::unexpected_message);
     }
     if (data.empty())

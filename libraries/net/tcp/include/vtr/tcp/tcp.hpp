@@ -77,6 +77,8 @@
   VTR_TCP_ABI_NAME(VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK, VTR_TCP_CUBIC,     \
                    VTR_TCP_PACING)
 
+#include <vtr/tcp/detail/send_buffer.hpp> // IWYU pragma: export (byte_ring, send_buffer)
+
 namespace vtr::tcp {
 inline namespace VTR_TCP_ABI {
 
@@ -180,79 +182,6 @@ constexpr std::size_t header_length(const segment& s) noexcept {
 // device that completes the checksum.
 void write(std::span<std::byte> out, const segment& s, io::ipv4_address src, io::ipv4_address dst,
            bool offload = false) noexcept;
-
-// Fixed-capacity byte ring over caller storage.
-class byte_ring {
-public:
-  byte_ring() noexcept = default;
-  explicit byte_ring(std::span<std::byte> storage) noexcept : buf_(storage) {}
-  [[nodiscard]] std::size_t capacity() const noexcept { return buf_.size(); }
-  [[nodiscard]] std::size_t size() const noexcept { return size_; }
-  [[nodiscard]] std::size_t free() const noexcept { return buf_.size() - size_; }
-  std::size_t push(std::span<const std::byte> d) noexcept;
-  // Copies bytes at logical offset `off` (from the head) into `out`; returns bytes copied.
-  std::size_t peek(std::size_t off, std::span<std::byte> out) const noexcept;
-  // Writes `d` at logical offset `off` beyond the current size (out-of-order data). Does
-  // not change size. Bytes past capacity are dropped; returns bytes written.
-  std::size_t write_at(std::size_t off, std::span<const std::byte> d) noexcept;
-  void grow(std::size_t n) noexcept { size_ += n; } // makes write_at bytes part of the ring
-  void consume(std::size_t n) noexcept;
-  void clear() noexcept { head_ = size_ = 0; }
-
-private:
-  [[nodiscard]] std::size_t wrap(std::size_t i) const noexcept;
-  std::span<std::byte> buf_{};
-  std::size_t head_ = 0;
-  std::size_t size_ = 0;
-};
-
-// The send buffer: bytes written by copy go to a ring; bytes the caller lends (an external
-// span, named by a token) are sent from where they are. Both are kept in write order as a
-// queue of ranges. When acknowledged data finishes an external range, its token is
-// released (`take_released`) and the caller may reuse the memory.
-class send_buffer {
-public:
-  static constexpr unsigned max_ranges = 8;
-
-  send_buffer() noexcept = default;
-  explicit send_buffer(std::span<std::byte> ring) noexcept : ring_(ring) {}
-  [[nodiscard]] std::size_t size() const noexcept { return size_; }
-  [[nodiscard]] std::size_t ring_free() const noexcept {
-    return count_ == max_ranges && !ranges_[last()].ring ? 0 : ring_.free();
-  }
-  // A free range, and room in the released list for its token (tokens wait there until
-  // the caller takes them).
-  [[nodiscard]] bool external_room() const noexcept {
-    return count_ < max_ranges && count_ + released_count_ < max_ranges;
-  }
-  std::size_t push(std::span<const std::byte> d) noexcept;
-  bool push_external(std::span<const std::byte> d, std::uint16_t token) noexcept;
-  std::size_t peek(std::size_t off, std::span<std::byte> out) const noexcept;
-  void consume(std::size_t n) noexcept;
-  // Every external range goes to the released list, as if acknowledged.
-  void clear() noexcept;
-  std::optional<std::uint16_t> take_released() noexcept {
-    if (released_count_ == 0)
-      return std::nullopt;
-    return released_[--released_count_];
-  }
-
-private:
-  struct range {
-    const std::byte* data; // external bytes not yet consumed; unused for ring ranges
-    std::uint32_t len;
-    std::uint16_t token;
-    bool ring;
-  };
-  unsigned last() const noexcept { return (head_ + count_ - 1) % max_ranges; }
-  void release(std::uint16_t t) noexcept { released_[released_count_++] = t; }
-  byte_ring ring_;
-  range ranges_[max_ranges]{};
-  unsigned head_ = 0, count_ = 0;
-  std::size_t size_ = 0;
-  std::uint16_t released_[max_ranges]{};
-  unsigned released_count_ = 0;
-};
 
 // Congestion control interface: Reno is the default; replacements are selected at
 // compile time (no runtime dispatch).
@@ -738,6 +667,28 @@ public:
   // once on abort or reset).
   bool write_external(std::span<const std::byte> in, std::uint16_t token) noexcept;
   [[nodiscard]] bool external_room() const noexcept { return can_write() && tx_.external_room(); }
+  // Room for the next lent write: a free range, and what waits unsent is less than a
+  // segment and part of the newest range (Nagle's tail; not a range of which a window probe
+  // took a byte). The peer's window and ACKs pace lent writes, so a reader that stops
+  // reading leaves at most one unsent range queued beside what its window took, however
+  // many ranges are free and however small each write (decision 0117 item 5, amendment A1).
+  [[nodiscard]] bool lend_room() const noexcept {
+    const std::size_t queued = tx_.size(), out = flight();
+    return external_room() &&
+           (queued <= out || queued - out < std::min<std::size_t>(tx_.back_size(), mss_));
+  }
+  // Whether an owned write of `bytes` is copied into the send ring instead of lent: one of
+  // at most a segment that the ring can hold. Its buffer goes back as the write completes,
+  // so a stream of small flushes (an event stream's) cannot pin a pool's buffers in flight
+  // while the ACKs come back (decision 0117 amendment A1).
+  [[nodiscard]] bool copies_owned(std::size_t bytes) const noexcept {
+    return bytes <= mss_ && bytes <= tx_.ring_capacity();
+  }
+  // Room for an owned write of `bytes`: ring room for all of it when it is copied
+  // (copies_owned), else lend_room().
+  [[nodiscard]] bool owned_room(std::size_t bytes) const noexcept {
+    return copies_owned(bytes) ? writable_bytes() >= bytes : lend_room();
+  }
   std::optional<std::uint16_t> take_released() noexcept { return tx_.take_released(); }
   // Marks everything written so far as urgent: segments carrying it set URG with the
   // pointer at its end (RFC 6093 semantics).

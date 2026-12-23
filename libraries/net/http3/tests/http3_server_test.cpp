@@ -427,6 +427,36 @@ TEST_CASE("http3 server: a streaming handler's writes arrive as DATA frames, in 
   CHECK(x.field("content-length").empty());
 }
 
+namespace {
+// Streams the peer it was given ("peer <address>"), or "no peer" when called without one.
+struct peer_streamer {
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head&, Body&, Out& out) {
+    (void)co_await out.write("no peer");
+    (void)co_await out.finish();
+  }
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head&, Body&, Out& out, io::ipv6_address peer) {
+    char text[46];
+    const std::string line = "peer " + std::string(text, io::format(peer, text));
+    (void)co_await out.write(line);
+    (void)co_await out.finish();
+  }
+};
+} // namespace
+
+TEST_CASE("http3 server: a streaming handler that asks for the peer gets the QUIC connection's "
+          "remote address") {
+  peer_streamer h;
+  scenario<peer_streamer> sc(h);
+  sc.app.requests.push_back(get("/events"));
+  REQUIRE(sc.run());
+  const auto& x = sc.app.requests[0];
+  CHECK_EQ(x.status, 200u);
+  REQUIRE(x.response_body.starts_with("peer "));
+  CHECK(x.response_body != "peer ::");
+}
+
 TEST_CASE("http3 server: a streaming handler that returns without finish is ended for it") {
   streaming_handler h{.pieces = 2, .size = 10, .implicit_end = true};
   scenario<streaming_handler> sc(h);

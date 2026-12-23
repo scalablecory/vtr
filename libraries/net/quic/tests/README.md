@@ -62,13 +62,15 @@ pressure, a spoofed Initial that cannot hold the only slot, the handshake deadli
 
 The simulated twin: a client and an endpoint on the simulator's datagram sockets and the
 executor's timers, a clean link and four seeds of jitter, 8% loss and 5% duplication; a
-datagram runs only its own connection's handler; and the same with the TLS library's
-handshake (`quic_hq`'s composition: certificates, ALPN hq-interop), clean and lossy. An
-empty datagram pool (decision 0124): five datagrams each dropped into the reserve and
-counted, no timer armed and no virtual time spent, then a handshake once buffers are back;
-a send the socket refuses with `no_buffer_space` dropped with the receive posted at once,
-while a refused receive still backs off; with no buffer at all, the wait is on the
-connection's own timer.
+datagram runs only its own connection's handler; a connection the idle timeout closes, its
+client gone without a CONNECTION_CLOSE and no other slot or datagram to turn the loop,
+runs its handler once more, which sees the closed event; and the same with the TLS
+library's handshake (`quic_hq`'s composition: certificates, ALPN hq-interop), clean and
+lossy. An empty datagram pool (decision 0124): five datagrams each dropped into the
+reserve and counted, no timer armed and no virtual time spent, then a handshake once
+buffers are back; a send the socket refuses with `no_buffer_space` dropped with the
+receive posted at once, while a refused receive still backs off; with no buffer at all,
+the wait is on the connection's own timer.
 
 ## quic_tls_test
 

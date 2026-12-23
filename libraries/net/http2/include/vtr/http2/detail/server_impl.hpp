@@ -218,6 +218,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::on_request(const event& ev) noexcept {
   ++stats_->requests;
+  if constexpr (alt_svc_handler<Handler>)
+    announce(ev.authority); // before the response's HEADERS
+
   stream_ctx* entry = new_ctx(ev.stream);
   if (!entry) { // only while reset streams' awaited handlers still hold slots
     ++stats_->refused_no_slot;

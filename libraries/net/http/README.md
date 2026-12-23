@@ -197,6 +197,8 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/peer.hpp`: `peer_handler` and `peer_stream`: a handler callable as
   `h(rq, rs, peer)` gets the connection's remote address from both servers when the stream
   has `peer_endpoint()` (an IPv4 peer mapped); every other call is `h(rq, rs)`, unchanged.
+  `peer_streaming_handler` and `detail::call_stream` do the same for the streaming kind's
+  `stream(head, body, out, peer)`, in http's, http2's and http3's servers.
 - `include/vtr/http/prepared.hpp`: `prepare`, `prepare_request_fields` and
   `prepare_response`: header sets validated and serialized once, at compile time where
   possible; `head_type`, `prepared_head`, `head_list`, `heads_of_t`,

@@ -38,6 +38,7 @@
 #include <vtr/web_host/ntp_service.hpp>
 
 #include "../../web-app/test_credentials.hpp"
+#include "h2_frames.hpp"
 #include "ipv6_link.hpp"
 #include "logged.hpp"
 #include "now_json.hpp"
@@ -374,6 +375,59 @@ TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/
   CHECK(over_h2[0].body.find(R"("h3":{"connections":0,"refused_connections":0,)"
                              R"("refused_requests":0,"slot_refusals":0,"no_datagram_buffer":0})") !=
         std::string::npos);
+}
+
+TEST_CASE("hello-web https twin: an HTTP/2 field list over the limit and a malformed request "
+          "are /metrics' HTTP/2 bad_requests") {
+  twin host;
+  // Stream 1: a GET whose fields come to more than max_header_list_size (RFC 9113 6.5.2:
+  // each field costs its octets and 32), in 90 fields so that the block still fits the
+  // server's block storage (16384 octets) and the list its field count. Stream 3: a field
+  // name in upper case, a malformed request (8.2.1), as a HEADERS frame written by hand:
+  // :method GET, :scheme https and :path / indexed, :authority a literal of its indexed
+  // name, then "Bad: x" a literal with a new name.
+  const std::size_t limit = http2::config{}.max_header_list_size;
+  const std::string value(150, 'v');
+  std::vector<std::string> names;
+  for (int i = 0; i < 90; ++i)
+    names.push_back("x-" + std::to_string(10 + i));
+  std::vector<http::field> fields;
+  std::size_t listed = 0;
+  for (const std::string& name : names) {
+    fields.push_back({name, value});
+    listed += name.size() + value.size() + 32;
+  }
+  CHECK(listed > limit);
+  const std::string authority = "vtr.local";
+  std::string block = {'\x82', '\x87', '\x84', '\x41', static_cast<char>(authority.size())};
+  block += authority;
+  block += {'\x00', '\x03', 'B', 'a', 'd', '\x01', 'x'};
+  // The frame header: the length, HEADERS, END_STREAM | END_HEADERS, stream 3.
+  std::string raw = {'\0', '\0',  static_cast<char>(block.size()), '\x01', '\x05', '\0', '\0',
+                     '\0', '\x03'};
+  raw += block;
+  hello_tls::h2_seen seen;
+  REQUIRE(host.sim.run(hello_tls::h2_frames(host.sim.hosts[3]->net, *host.tls_side,
+                                            io::ipv4_endpoint{addr(2), 443},
+                                            {{"vtr.local", "/", fields}}, raw, 2, &seen),
+                       seconds(120)));
+  REQUIRE(seen.h2);
+  // What the client saw: an answer on stream 1 (the server's 431), and
+  // RST_STREAM(PROTOCOL_ERROR) on stream 3; what the server counted. Neither reached the
+  // handler, so the status classes stay 0: the row counts both in bad_requests alone.
+  CHECK_EQ(seen.payloads(http2::frame_type::headers, 1).size(), 1u);
+  const auto resets = seen.payloads(http2::frame_type::rst_stream, 3);
+  REQUIRE(resets.size() == 1u);
+  CHECK_EQ(resets[0], std::string("\0\0\0\x01", 4));
+  REQUIRE(host.env.h2 != nullptr);
+  CHECK_EQ(host.env.h2->too_large, 1u);
+  CHECK_EQ(host.env.h2->protocol.stream_errors, 1u);
+  const auto doc = host.request("/metrics");
+  CHECK_EQ(doc.code, 200);
+  const std::size_t row = doc.body.find(R"("http2":{)");
+  REQUIRE(row != std::string::npos);
+  const std::string got = doc.body.substr(row, doc.body.find('}', row) + 1 - row);
+  CHECK_EQ(got, R"("http2":{"1xx":0,"2xx":0,"3xx":0,"4xx":0,"5xx":0,"bad_requests":2})"sv);
 }
 
 TEST_CASE("hello-web https twin: an HTTP/2 POST body several times the connection buffer "
