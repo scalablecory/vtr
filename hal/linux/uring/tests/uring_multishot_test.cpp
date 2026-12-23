@@ -7,15 +7,20 @@
 // their connect).
 #include <vtr/allocators/pages.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/io/testing/listener_contract.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/multishot.hpp>
 
 #include <cerrno>
+#include <cstdio>
 #include <netinet/in.h>
+#include <optional>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <type_traits>
 #include <unistd.h>
 
 using namespace vtr;
@@ -314,4 +319,74 @@ TEST_CASE("uring multishot: a second accept while one waits panics") {
     start_detached(accept_one(listener, {}, &a));
     start_detached(accept_one(listener, {}, &b));
   }));
+}
+
+namespace {
+// The listener contract (vtr/io/testing/listener_contract.hpp) over `Listener` on
+// loopback, its clients from a uring::tcp_stream_source on the same ring.
+template <class Listener>
+struct listener_fixture {
+  using source_type = uring::tcp_stream_source;
+  uring::ring ring;
+  fixed_buffer_pool<2048, 16> pool;
+  source_type src{&ring};
+  std::optional<Listener> under_test;
+  listener_fixture() {
+    VTR_ASSERT(ring.init().has_value());
+    if constexpr (std::is_same_v<Listener, listener_type>)
+      under_test.emplace(listen_on(ring, 8));
+    else
+      under_test.emplace(Listener::listen(ring, {loopback, 0}));
+  }
+  source_type& source() { return src; }
+  Listener& listener() { return *under_test; }
+  io::ipv4_endpoint listener_endpoint() const { return under_test->local_endpoint(); }
+  lease buffer() { return pool.try_acquire(); }
+  // Parks the case until run's loop has waited on the ring a few times, so the kernel's
+  // completions for the connections made reach the listener.
+  struct settling {
+    listener_fixture* fixture;
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> h) noexcept { fixture->parked = h; }
+    void await_resume() const noexcept {}
+  };
+  settling settle() { return {this}; }
+  std::coroutine_handle<> parked; // the case, parked by settle until run resumes it
+  bool run(task<void> t) {
+    bool done = false;
+    start_detached(mark_done(std::move(t), &done));
+    for (int round = 0; round < 200 && !done; ++round) {
+      ring.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+      if (parked && round % 5 == 4)
+        std::exchange(parked, {}).resume();
+    }
+    return done;
+  }
+  static task<void> mark_done(task<void> t, bool* done) {
+    co_await std::move(t);
+    *done = true;
+  }
+};
+template <class Listener>
+bool listener_case(const char* name) {
+  listener_fixture<Listener> f;
+  const auto report = io::testing::run_listener_case(f, name);
+  if (!report.ok())
+    std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n", report.suite_case,
+                 report.expr, report.line);
+  f.under_test.reset();
+  (void)wait_for(f.ring, [&] { return f.ring.table().in_use() == 0; });
+  return report.ok() && f.ring.table().in_use() == 0;
+}
+} // namespace
+
+// The same contract on the plain listener (one accept request per connection) and the
+// multishot one; the native stack's runs in netstack's tests.
+TEST_CASE("uring: listener contract: connections no accept waits for are accepted in order") {
+  CHECK(listener_case<uring::tcp_listener>("queued_in_order"));
+  CHECK(listener_case<listener_type>("queued_in_order"));
+}
+TEST_CASE("uring: listener contract: a canceled accept ends canceled and loses no connection") {
+  CHECK(listener_case<uring::tcp_listener>("cancels"));
+  CHECK(listener_case<listener_type>("cancels"));
 }

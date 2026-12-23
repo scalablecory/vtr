@@ -363,12 +363,12 @@ at once; a persistent submission error panicking with its message),
 descriptor until their terminal completions, the next socket never shut down by a stale
 linked shutdown; several receives on one socket each ended by close; at once with none; at
 the ring's destruction; `descriptor_freed` firing at the deferred close, not at `close()`;
-an accept with no descriptor free returning `no_descriptors`), `uring_multishot_test` (9
-cases: several connections from one submission; connections no accept waits for queued
-in order; past the limit, and with the queue's memory refused, closed and counted at once;
-a canceled accept and a close each ending the request with its slot freed, queued
-connections closed; EMFILE ending the request and the next accept rearming it; a second
-accept panicking),
+an accept with no descriptor free returning `no_descriptors`), `uring_multishot_test` (11
+cases: the listener contract over the plain and the multishot listener; several
+connections from one submission; connections no accept waits for queued in order; past the
+limit, and with the queue's memory refused, closed and counted at once; a canceled accept
+and a close each ending the request with its slot freed, queued connections closed; EMFILE
+ending the request and the next accept rearming it; a second accept panicking),
 `uring_ipv6_test` (the stream, datagram, socket source and stream source contracts over
 ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the port taken in
 both families, IPv4 still through them with `net.ipv6.bindv6only` set), `uring_tap_netns`
@@ -394,8 +394,8 @@ under load; set_ttl's closed check, equivalent because the closed handle's EBADF
 `closed`; a buffer returned between an empty ring and its ENOBUFS completion; a slot
 leaving its descriptor's list after its handler; the buffer ring's full-ring and 16-bit id
 guards, which no case reaches; multishot's close of a connection completed between an
-abandon and its cancel, and its error check on a CQE flagged F_MORE, which the kernel never
-posts).
+abandon and its cancel, and its error check on a CQE flagged F_MORE, which the kernel
+never posts).
 
 ## Benchmarks
 

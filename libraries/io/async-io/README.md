@@ -78,6 +78,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   implementation's tests run.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
   for sources of fresh datagram sockets and of TCP connections.
+- `testing/listener_contract.hpp`: the suite of a listener's queue (connections no accept
+  waits for kept and taken in order; a canceled accept losing none), run over the native
+  stack's listener and uring's plain and multishot ones.
 - `testing/stream_exchange_contract.hpp` (cases in `testing/detail/stream_exchange_cases.hpp`):
   the contract suite of `stream`, with its panic cases.
 - `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
