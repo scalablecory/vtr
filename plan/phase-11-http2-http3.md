@@ -147,10 +147,12 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           through it.
       - [ ] With `web::h3`, each TCP TLS connection carries 32 bytes of QUIC state and
             tests a handler pointer in each `receive`, `write`, `update_key` and `close`
-            (decision 0217); unmeasured. Claude's reading: a `tls_stream_bench` case over
-            `with_quic_option` first; then the state behind a pointer (8 bytes) or passed
-            through `provide()` and `start()`, and typed stream and QUIC handles so the
-            record path needs no test.
+            (decision 0217); unmeasured. 0217 is accepted only once a `tls_stream_bench`
+            case shows the record path of `with_quic_option` within noise of the plain
+            provider (its "Acceptance condition", decided by Claude under the owner's
+            2026-12-22 delegation); if slower, typed stream and QUIC handles make the
+            record path test nothing first. Claude's reading: the 32 bytes could then go
+            behind a pointer (8) or through `provide()` and `start()`.
       - [ ] No 32-bit preset instantiates `tls::server` (any provider) or quic's
             `tls_server_session`: `vtr_freestanding_probe` has no tls file. Claude's
             reading: a `tests/freestanding/` probe of the client and server over
@@ -237,9 +239,15 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
     h2o.
   - [ ] Claude's reading (`research/protocols/test-suites.md`, sections 3 and 9): h2spec
         is wired already (`http2_interop`, `http2_stream_interop`, `https_h2_interop`),
-        but it is written to RFC 7540, so RFC 9113's changes are a checklist's. The QUIC
-        interop runner takes minutes per case, past the one-minute test rule: it runs as
-        a scheduled job on a Docker image of a vtr endpoint, not as a ctest test.
+        but it is written to RFC 7540, so RFC 9113's changes are a checklist's.
+  - [ ] The QUIC interop runner, on a Docker image of a vtr endpoint, stays in M5 (decided
+        by Claude under the owner's 2026-12-22 delegation, "make the best decisions for
+        these three questions"; GAP-36 makes a protocol's known suites part of
+        "implemented"). Each of its test cases is a ctest test under a minute, unchanged
+        from the suite (a case over a minute is dropped by name and listed, not
+        shrunk), in the last-line tier, the whole set within that tier's budget; each
+        failure is a finding. If Docker cannot be used here, M5's QUIC is declared
+        `partial: the interop runner` and the owner is asked.
 
 ## HTTP/1.1 pipelining and the shared send path
 

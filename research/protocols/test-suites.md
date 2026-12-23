@@ -225,7 +225,7 @@ Gaps: the client role has no suite: the HTTP/2 client rests on our checklist and
 
 | Suite | License | Covers | Role, attach | Maintained | Here | Verdict |
 |---|---|---|---|---|---|---|
-| [QUIC Interop Runner](https://github.com/quic-interop/quic-interop-runner) | Apache-2.0 | Every pair of implementations through an ns-3 network simulator: handshake, transfer, Retry, resumption, 0-RTT, HTTP/3, multiplexing, version 2, ChaCha20, key update, ECN, amplification limit, handshake and transfer loss, black hole, long RTT, migration, rebinding, IPv6 | both; Docker images, an endpoint script per role | 2026 | not used | adopt: the industry's interop matrix. Needs a Docker image of a vtr endpoint (server and client); Docker is on PATH here. A run takes minutes per case, over the one-minute test rule: a scheduled job, not a ctest test |
+| [QUIC Interop Runner](https://github.com/quic-interop/quic-interop-runner) | Apache-2.0 | Every pair of implementations through an ns-3 network simulator: handshake, transfer, Retry, resumption, 0-RTT, HTTP/3, multiplexing, version 2, ChaCha20, key update, ECN, amplification limit, handshake and transfer loss, black hole, long RTT, migration, rebinding, IPv6 | both; Docker images, an endpoint script per role | 2026 | not used | adopt: the industry's interop matrix. Needs a Docker image of a vtr endpoint (server and client); Docker is on PATH here. A run takes minutes per case, over the one-minute test rule: each case a ctest test in the last-line tier, a case over a minute dropped by name (section 9) |
 | [h3spec](https://github.com/kazu-yamamoto/h3spec) | BSD-3-Clause | Error cases of QUIC transport and HTTP/3: frame and stream errors, transport parameters, flow control, the expected error codes | server, UDP port | v0.1.15, 2026 | not used, not installed | adopt: the h2spec of QUIC. Phase 11 names it |
 | aioquic as peer (`quic_interop`, `hello_web_linux`, `hello_web_qemu`) | BSD-3-Clause | hq-interop and h3 both ways, resumption, HelloRetryRequest | both, UDP | 1.9.3 installed; 2026 | peer only | the evidence today |
 
@@ -251,9 +251,9 @@ aioquic and our checklist.
 
 | Suite | License | Covers | Role, attach | Maintained | Here | Verdict |
 |---|---|---|---|---|---|---|
-| [tlsfuzzer](https://github.com/tlsfuzzer/tlsfuzzer) at 51aad6e | GPL-2.0 (the pinned commit's LICENSE and setup.py; decision 0089 says LGPL-2.1) | A script per behaviour: malformed and fragmented records and handshakes, alerts, key update, resumption, downgrade, timing | server, TCP port | no releases; commits 2026 | wired: `https_tlsfuzzer_1` to `_3`, and `_m5` variants; `test-tls13-minerva` deferred to M6 (`tools/ci/scope.py`) | adopt (done for the server) |
+| [tlsfuzzer](https://github.com/tlsfuzzer/tlsfuzzer) at 51aad6e | GPL-2.0 (the pinned commit's LICENSE and setup.py; decision 0089 corrected to match) | A script per behaviour: malformed and fragmented records and handshakes, alerts, key update, resumption, downgrade, timing | server, TCP port | no releases; commits 2026 | wired: `https_tlsfuzzer_1` to `_3`, and `_m5` variants; `test-tls13-minerva` deferred to M6 (`tools/ci/scope.py`) | adopt (done for the server) |
 | [testssl.sh](https://github.com/testssl/testssl.sh) 3.2.5 | GPL-2.0 | Protocols, suites, groups, certificate, known vulnerabilities | server, TCP port | 3.2.5, 2026 | wired: `https_testssl_1`, `https_testssl_2`, `https_testssl_2_m5`; part 2's `-U` deferred to M6 | adopt (done) |
-| [TLS-Anvil](https://github.com/tls-attacker/TLS-Anvil) | no licence file at the root; check before use | About 400 test templates from RFC 8446's and 5246's MUSTs, combinatorially parameterized; both roles (a client is triggered per test) | both; Java or Docker, TCP | 1.7.1, 2026 | not used | adopt for the client role: the only maintained suite that tests a TLS client (tlsfuzzer and testssl.sh test servers). Its full run takes hours; a reduced strength fits a scheduled job |
+| [TLS-Anvil](https://github.com/tls-attacker/TLS-Anvil) | no licence file at the root; check before use | About 400 test templates from RFC 8446's and 5246's MUSTs, combinatorially parameterized; both roles (a client is triggered per test) | both; Java or Docker, TCP | 1.7.1, 2026 | not used | adopt for the client role: the only maintained suite that tests a TLS client (tlsfuzzer and testssl.sh test servers). Its full run takes hours; each test class a ctest test at the lowest strength that runs every template once, in the last-line tier (section 9) |
 | [BoGo](https://github.com/google/boringssl) (ssl/test/runner) | ISC and Apache-2.0 | The largest TLS suite, both roles, through a shim speaking its flags | both; a shim binary, Go | 2026 | not used; its TLS 1.3 tests surveyed (`research/protocols/compliance/surveys/rfc8446.md`) | consider: decision 0089 records why not (a shim of several hundred flags; most tests are TLS 1.2, DTLS or BoringSSL extensions); rustls runs it, so it is reachable |
 | [TLS-Attacker](https://github.com/tls-attacker/TLS-Attacker) | Apache-2.0 | The framework under TLS-Anvil: custom message flows | both | 2026 | not used | skip: use TLS-Anvil |
 | [badssl.com](https://github.com/chromium/badssl.com) | Apache-2.0 | Servers with bad certificates and configurations | client, online | 2026 | not used | skip: online; x509-limbo covers its certificate cases offline |
@@ -377,10 +377,13 @@ test evidence" item 4).
 
 The adopt list, in the order to adopt them (the hello-web protocols first, then the rest),
 with the wiring each needs. It is a proposal, not scope: only what a phase of M5 already
-lists (h3spec, the QUIC interop runner in phase 11) is M5's; the owner decides the rest,
-and running a long suite as a scheduled job outside the three tiers is unsettled. Done
-already: h2spec, hpack-test-case, qifs, tlsfuzzer, testssl.sh, x509-limbo (with BetterTLS
-sampled), Wycheproof, CAVP and JSONTestSuite.
+lists (h3spec, the QUIC interop runner in phase 11) is M5's; the owner decides the rest. A
+long suite runs inside the three tiers: each of its cases is a ctest test under a minute,
+unchanged from the suite (a case over a minute is dropped by name and listed), in the
+last-line tier within its budget, each failure a finding; no scheduled job outside the
+tiers (decided by Claude under the owner's 2026-12-22 delegation). Done already: h2spec,
+hpack-test-case, qifs, tlsfuzzer, testssl.sh, x509-limbo (with BetterTLS sampled),
+Wycheproof, CAVP and JSONTestSuite.
 
 1. **h3spec** (QUIC and HTTP/3 server error cases): a release binary, pinned by digest,
    run against `quic_hq` and hello-web's HTTP/3 port by a script shaped like
@@ -394,10 +397,10 @@ sampled), Wycheproof, CAVP and JSONTestSuite.
    turns each host case into a matrix row and, where missing, a twin or lab test. Medium,
    no tool.
 5. **QUIC Interop Runner** (QUIC, HTTP/3, both roles): a Docker image of a vtr endpoint
-   and its run_endpoint script, run as a scheduled job outside ctest (minutes per case).
-   Medium to large.
+   and its run_endpoint script, each case a ctest test (above). Medium to large. M5.
 6. **TLS-Anvil** (the TLS client): a trigger script that makes the client connect per
-   test, at a reduced strength, as a scheduled job. Medium to large.
+   test, each test class a ctest test at the lowest strength that runs every template
+   once. Medium to large. Phase 11d (M7), where the TLS client ships.
 7. **Apple's Bonjour Conformance Test** (mDNS, DNS-SD, link-local): a Mac on an isolated
    link with an image on hardware or a bridged QEMU. Large; it needs a Mac.
 
