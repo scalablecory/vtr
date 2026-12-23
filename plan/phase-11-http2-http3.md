@@ -131,13 +131,23 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           on linux-clang too).
     - [x] The twin runs quic's `driver` over the simulated stack's UDP sockets
           (`net::legacy::udp_socket`), no new driver needed.
-    - [ ] hello_web grows .text by 262,400 bytes and .rodata by 11,348 on kvm-x86_64
-          (219,136 and 10,976 on qemu-aarch64). At least 51.5 KB of that is a second
-          `tls::server` instance: QUIC's `tls_server_session` uses
-          `tls::server<quic_provider<P>, Signer>` beside TCP's `tls::server<P, Signer>`
-          (`finish` +12,052, `answer` +23,232 over three, `derive_handshake_secrets`
-          +6,547, `send_ticket` +6,015, `choose_psk` +3,676). One instance for both
-          transports needs a change to quic's provider shape.
+    - [x] One `tls::server` instance for TCP and QUIC (decision 0217): with `web::h3` the
+          HTTPS part and QUIC's `tls_server_session` both run over
+          `tls::with_quic_option<P>`, a connection QUIC's once `set_quic()` gives it a
+          handler (`over_quic()`). HTTP/3 had grown hello_web by .text 262,400 and
+          .rodata 11,348 on kvm-x86_64 (219,136 and 10,976 on qemu-aarch64), with a second
+          `tls::server<with_quic<P>, Signer>` in it. Against 53cb8b8a2: hello_web on
+          kvm-x86_64 .text -66,944, .rodata +368 (`finish` -12,141, `answer` -10,427,
+          -6,705 and -6,414, `derive_handshake_secrets` -6,547, `send_ticket` -6,015,
+          `choose_psk` -3,676); on qemu-aarch64 .text -51,200, .rodata +376 (`finish`
+          -9,440, `answer` -6,084, -5,748 and -5,120, `send_ticket` -4,772);
+          hello_web_events (kvm-x86_64, linux-gcc) and hello_minimal (kvm-x86_64) +0.
+          `tls_connection_option_test` (39 cases) and `tls_quic_option_test` (25) run
+          both suites with every server over the option; `quic_tls_test` a handshake
+          through it.
+      - [ ] quic_hq (QUIC only, `with_quic<P>`) grows .text by 16 bytes on linux-clang:
+            the QUIC ClientHello checks moved into `server::check_quic_hello`, which that
+            build does not inline (+101 there, `on_client_hello` -91).
     - [x] Request bodies over HTTP/3 stream to the pulled kinds (pulling, streaming,
           mixed): `http3::config::offer_heads` offers a request at its head and
           `server_connection::read_body` takes DATA from QUIC as the reader asks, so the

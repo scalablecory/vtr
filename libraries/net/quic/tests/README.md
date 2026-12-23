@@ -72,7 +72,8 @@ connection's own timer.
 ## quic_tls_test
 
 QUIC over the TLS library (`tls_adapter.hpp`) in the in-memory harness: a
-certificate-authenticated handshake and 100 KB each way, each of the three suites, a
+certificate-authenticated handshake and 100 KB each way, the server over
+`tls::with_quic_option` (its machine the TCP server's type), each of the three suites, a
 HelloRetryRequest, six lossy seeds, Retry (retry_source_connection_id authenticated),
 resumption with a ticket from a CRYPTO frame at 1-RTT; no ALPN protocol in common
 (CRYPTO_ERROR 0x178 on both sides), an unknown CA and a wrong name (the client's alert),
