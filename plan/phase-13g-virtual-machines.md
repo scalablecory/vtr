@@ -392,6 +392,10 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           (`testing_thrown`). No run crashed.
       - [ ] Under load a bind can still fail 8 times in a row: once in about 935 runs, soon
             after a load that left 8,359 TCP ports in TIME_WAIT, and in none of 2,738 later.
+      - [ ] The TCP tests under that load, 32 programs at once for five minutes: of 2,308
+            runs 185 failed, 58 of them by not ending within 60 s (`rio_stream_test`,
+            `iocp_contract_test`). The failures read were connections not made in time.
+            Whether the hangs are the tests' or the libraries' was not looked into.
     - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
           before its peer's end, and that the close avoids it, is measured on loopback.
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
