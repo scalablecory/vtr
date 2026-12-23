@@ -42,7 +42,7 @@ void run_before_stack(hyperv_bus& on, vtr::task<void> work) noexcept {
 
 hyperv_core::hyperv_core(const hyperv::features& offered)
     : calls(offered, hypercall_code), clock(offered, reference_page), vp(hyperv::vp_index(offered)),
-      synic(offered, message_page, event_page), idle(offered, synic) {
+      synic(offered, message_page, event_page), idle(offered, clock, synic) {
   synic.enable_source(hyperv::vmbus_source, x86_64::msi_vector_base + hyperv_guest::vmbus_line);
 }
 
