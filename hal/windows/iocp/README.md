@@ -90,6 +90,10 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   out, so later writes throw `state_conflict` (`closed`). Close the stream.
 - **A refused connection takes two seconds**, because Windows tries three times. Use a
   deadline.
+- **One peer's port unreachable ends another peer's receive.** On a UDP socket that serves
+  many peers, a message about a datagram sent to one of them ends the next receive with
+  `connection_refused`, whoever that receive was for. No datagram is lost. The loop receives
+  again and does not take it as the socket's end.
 - **A wait without a deadline and without an operation never ends**: no signal or other
   thread can end it.
 
@@ -109,7 +113,7 @@ anywhere else. Mutations: `tests/mutations.json`.
 - `iocp_contract_test` (34 cases): the stream, datagram, listener, socket source, stream
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
   4 KiB socket buffers.
-- `iocp_ownership_test` (19 cases): the promises of decision 0211.
+- `iocp_ownership_test` (20 cases): the promises of decision 0211.
 - `iocp_port_test` (21 cases): deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine, addresses, options and error codes.
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no

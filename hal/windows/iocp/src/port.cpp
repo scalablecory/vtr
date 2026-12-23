@@ -296,12 +296,16 @@ void port::ended(op_slot& s, std::int64_t result) noexcept {
 }
 
 void port::deliver(op_slot& s, std::int64_t result) noexcept {
+  const bool opened = s.payload.accepted != no_socket;
   if (s.payload.on_terminal != nullptr)
     result = s.payload.on_terminal(s, result);
+  const bool freed = opened && s.payload.accepted == no_socket;
   if (s.payload.owner != nullptr)
     s.payload.owner->untrack(s);
   if (auto waiter = table_.complete(table_.id_of(s), result))
     waiter.resume();
+  if (freed) // an accept closed the socket it had opened
+    closed();
 }
 
 bool port::deliver_ready() noexcept {

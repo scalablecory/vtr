@@ -9,4 +9,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   IPv4 and IPv6.
 - Known hazards (README): A canceled large send ends the write side;
   A refused connection takes two seconds;
+  One peer's port unreachable ends another peer's receive;
   A wait without a deadline and without an operation never ends.

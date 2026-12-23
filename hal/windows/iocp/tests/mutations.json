@@ -117,6 +117,24 @@
   "why": "after the first close every later wait for a descriptor ends at once: a spin"
  },
  {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  if (freed) // an accept",
+  "to": "  if (freed && false) // an accept",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: an accept that closes the socket it had opened fires descriptor_freed",
+  "preset": "windows-clang",
+  "why": "the descriptor an abandoned accept gives back wakes nobody"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "opened && s.payload.accepted == no_socket;",
+  "to": "opened;",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: an accept that closes the socket it had opened fires descriptor_freed",
+  "preset": "windows-clang",
+  "why": "an accept whose stream keeps the descriptor wakes a wait for a free one"
+ },
+ {
   "file": "hal/windows/iocp/src/net.cpp",
   "from": "side::open : side::lost);",
   "to": "side::open : side::open);",

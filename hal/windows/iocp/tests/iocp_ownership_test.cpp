@@ -380,6 +380,32 @@ TEST_CASE("iocp: an abandoned accept closes the socket it had opened") {
   CHECK(open_handles() < before + 25);
 }
 
+TEST_CASE("iocp: an accept that closes the socket it had opened fires descriptor_freed") {
+  port p;
+  auto listener = tcp_listener::listen(p, loopback<ipv4_endpoint>());
+  static int fired;
+  fired = 0;
+  io::cancel_registration freed;
+  REQUIRE(p.descriptor_freed().register_callback(
+      freed, [](io::cancel_registration*) noexcept { ++fired; }));
+  seen got;
+  tcp_stream client, server;
+  {
+    auto t = accept(listener, &got, &server);
+    VTR_ASSERT(drive(p, connect_into(p, listener.local_endpoint(), &client)));
+    CHECK(drive(p, std::move(t)));
+  }
+  CHECK(got.ok);
+  CHECK_EQ(fired, 0); // the stream has the socket: nothing was closed
+  {
+    auto t = accept(listener, &got, &server);
+    t.handle().resume();
+  }
+  CHECK_EQ(fired, 0); // canceled, and Windows still holds it
+  CHECK(turn_until(p, [&] { return p.in_flight() == 0; }));
+  CHECK_EQ(fired, 1);
+}
+
 TEST_CASE("iocp: an accept abandoned after its connection came closes the connection") {
   port p;
   fixed_buffer_pool<256, 2> pool;

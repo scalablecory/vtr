@@ -141,8 +141,10 @@ public:
   void cancel(op_slot& slot) noexcept;
 
   table_type& table() noexcept { return table_; }
-  // Fired each time the port closes a socket, for a wait for a free descriptor
-  // (io::accept_loop). A registration runs once; register again after it fired.
+  // Fired each time a socket of the port is closed, an accept's unused one included, for a
+  // wait for a free descriptor (io::accept_loop). A registration runs once; register again
+  // after it fired. Not fired when opening a socket fails half way: what it gives back is
+  // what it had just taken, and waking whoever tried would make it try again for good.
   [[nodiscard]] io::cancel_token descriptor_freed() noexcept { return freed_.token(); }
   // Operations Windows still holds.
   [[nodiscard]] std::size_t in_flight() const noexcept { return in_flight_; }
