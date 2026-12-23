@@ -22,23 +22,24 @@
 // a file (invalid_directories, 8.2; one the root holds unknown fails the mount). Not an
 // error: VolumeDirty (`dirty`).
 //
-// repair() fixes what a power cut can leave (README "Crash consistency") and what a
-// damaged volume shows in the same shapes, so that check() then finds it clean: an entry
-// set whose first cluster is out of range or already reached (the second of two names
-// for one file, or a cross-link) is deleted; a chain is ended at its last cluster before
-// an unusable or already reached one, and a data length is cut to the clusters there are
-// (a chain longer than the length is cut to it); a valid data length past the length is
-// cut to it; a wrong NameHash is recomputed; broken sets and orphan secondary entries are
-// deleted (a benign primary's SecondaryCount secondaries are its set, kept), and so is a
-// critical primary that makes a subdirectory invalid (its files keep; its secondaries are
-// orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed. A
-// damaged boot region is left (the mount already chose the good one), and a volume whose
-// root holds an unknown critical primary does not mount, so repair never deletes an entry
-// a newer implementation may need. It needs the whole tree: with a directory
-// deeper than max_check_depth it frees nothing and fails with unsupported. On success the
-// volume takes writes again (volume::needs_repair()). The entry changes are made durable
-// before any cluster is freed, so a power cut during the repair leaves a volume the next
-// repair finishes.
+// repair() fixes what a power cut can leave (README "Crash consistency") and what a damaged volume
+// shows in the same shapes, so that check() then finds it clean: an entry set whose first cluster
+// is out of range or already reached (the second of two names for one file, or a cross-link) is
+// deleted; a chain is ended at its last cluster before an unusable or already reached one, and a
+// data length is cut to the clusters there are (a chain longer than the length is cut to it; a
+// contiguous file of more clusters than the volume has is cut to its valid data length, all that
+// was written to it); a valid data length past the length is cut to it; a wrong NameHash is
+// recomputed; broken sets and orphan secondary entries are deleted (a benign primary's
+// SecondaryCount secondaries are its set, kept), and so is a critical primary that makes a
+// subdirectory invalid (its files keep; its secondaries are orphans then); a cluster in use is
+// marked in the bitmap, and lost clusters are freed. A damaged boot region is left (the mount
+// already chose the good one), and a volume whose root holds an unknown critical primary does not
+// mount, so repair never deletes an entry a newer implementation may need. It needs the whole tree:
+// with a directory deeper than max_check_depth it frees nothing and fails with unsupported. It
+// fails with corrupt, freeing nothing, for a contiguous file whose valid data length is more than
+// the volume holds too: nothing says where it ends. On success the volume takes writes again
+// (volume::needs_repair()). The entry changes are made durable before any cluster is freed, so a
+// power cut during the repair leaves a volume the next repair finishes.
 //
 // The volume is synced first, so the cache and the device agree. Like the volume, the
 // checker works on cached sectors with plain functions and awaits only to load one.
@@ -142,7 +143,8 @@ struct checker {
 
   // Marks the `n` clusters of a file or directory from `first`: consecutive, or along the
   // FAT, whose chain must end at the n-th. The count marked (n when all are). Repairing,
-  // a chain is ended at its last good cluster, or at the n-th when it goes on.
+  // a chain is ended at its last good cluster, or at the n-th when it goes on. An `n` past
+  // the volume's clusters marks nothing (a caller that can cut the length does so first).
   task<result<std::uint32_t>> clusters(std::uint32_t first, std::uint64_t n, bool contiguous) {
     const layout& l = v.l_;
     if (n == 0)

@@ -108,28 +108,28 @@ be lost, torn or reordered):
    holds the old or new flag. VolumeDirty is set while mounted for writing (written and
    flushed at mount) and cleared by `unmount()`, so a volume that was not unmounted says
    so (`was_dirty()`).
-7. **A volume found dirty is not written until it is repaired.** Point 3's two names
-   for one file are one `remove` away from a cross-link: removing either name frees
-   clusters the other still names, and the next file takes them. So a
-   writable mount of a dirty volume sets `needs_repair()`, and every write (`open` with
-   create or truncate, `write`, `truncate`, `mkdir`, `remove`, `rename`) fails with
-   `needs_repair` until `exfat::repair()` succeeds; reads work throughout. Repair walks
-   the tree as the checker does: of two entry sets reaching one cluster, the one found
-   second in the walk (depth first, in directory order) is deleted whole, so the file
-   keeps exactly one name (which one is not chosen: an application that renamed it
-   looks for both); broken entry sets and orphan secondary entries are deleted; a chain
-   ending early is cut, a length the chain cannot hold or a NameHash that is wrong is
-   rewritten (with the set checksum); clusters in use are marked in the bitmap; the
-   entry changes are synced before lost clusters are freed, so a cut during repair
-   never leaves a freed cluster named. Then the volume takes writes, and `unmount()`
-   clears VolumeDirty. Repair refuses (`corrupt`, `unsupported`) a volume whose bitmap,
-   up-case table or root chain is broken, or whose tree is deeper than
-   `max_check_depth`: it stays readable and refuses writes. The sweeps below check,
-   after every cut, that repair leaves a clean volume and that writes after it (the
-   other name and two files removed, a file that reuses what they freed) keep it so.
-   A clean volume whose bitmap calls a cluster of the bitmap, the up-case table or the
-   root free (damage, not a power cut) needs repair as well, so the allocator never
-   hands one out.
+7. **A volume found dirty is not written until it is repaired.** Point 3's two names for
+   one file are one `remove` away from a cross-link: removing either name frees clusters
+   the other still names, and the next file takes them. So a writable mount of a dirty
+   volume sets `needs_repair()`, and every write (`open` with create or truncate, `write`,
+   `truncate`, `mkdir`, `remove`, `rename`) fails with `needs_repair` until
+   `exfat::repair()` succeeds; reads work throughout. Repair walks the tree as the checker
+   does: of two entry sets reaching one cluster, the one found second in the walk (depth
+   first, in directory order) is deleted whole, so the file keeps exactly one name (which
+   one is not chosen: an application that renamed it looks for both); broken entry sets
+   and orphan secondary entries are deleted; a chain ending early is cut, a length the
+   chain cannot hold or a NameHash that is wrong is rewritten (with the set checksum); a
+   length of more clusters than the volume has is cut to the chain, or to the valid data
+   length of a file without one, and the file stays; clusters in use are marked in the
+   bitmap; the entry changes are synced before lost clusters are freed, so a cut during
+   repair never leaves a freed cluster named. Then the volume takes writes, and
+   `unmount()` clears VolumeDirty. Repair refuses (`corrupt`, `unsupported`) a volume
+   whose bitmap, up-case table or root chain is broken, or whose tree is deeper than
+   `max_check_depth`: it stays readable and refuses writes. The sweeps below check, after
+   every cut, that repair leaves a clean volume and that writes after it (the other name
+   and two files removed, a file that reuses what they freed) keep it so. A clean volume
+   whose bitmap calls a cluster of the bitmap, the up-case table or the root free (damage,
+   not a power cut) needs repair as well, so the allocator never hands one out.
 
 ## Ownership, cancellation, allocation
 
@@ -172,6 +172,11 @@ come from the default pool (the deepest chain is a create in a growing directory
   A directory's set is copied rather than updated (point 3), except when its parent is
   full and not the root: then a torn sector during that one update loses the directory
   until repair.
+- **A contiguous file with both lengths past the volume stops a repair** (`corrupt`): it
+  has no chain, so nothing says where it ends, and a guess could take the next file's
+  clusters. The volume stays readable and refuses writes. One whose wrong length still
+  fits the volume is taken at its word: it runs into the files after it, whose entries
+  are then deleted as cross-links.
 - **Two handles to one file** (or a handle to a removed or renamed file) can corrupt the
   volume; the API does not track open files.
 - **A caller's loop of awaits that complete at once grows the stack** in a debug build:

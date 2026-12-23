@@ -214,5 +214,21 @@
   "test": "exfat_check_test",
   "filter": "makes a subdirectory invalid",
   "why": "invalid_directories counts directories, not entries"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
+  "from": "      walk = geo.cluster_count;  // a chain",
+  "to": "      walk = n;                  // a chain",
+  "test": "exfat_check_test",
+  "filter": "length is past the volume",
+  "why": "a length of more clusters than the volume has is cut, not taken for a bad first cluster"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "    return (bytes >> l_.cluster_shift) + ((bytes & (l_.cluster_bytes - 1)) != 0); // cannot wrap",
+  "to": "    return (bytes + l_.cluster_bytes - 1) >> l_.cluster_shift; // cannot wrap",
+  "test": "exfat_check_test",
+  "filter": "length is past the volume",
+  "why": "the cluster count of a length within a cluster of 2^64 does not wrap to 0"
  }
 ]

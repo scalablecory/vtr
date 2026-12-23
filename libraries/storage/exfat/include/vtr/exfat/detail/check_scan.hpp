@@ -85,7 +85,21 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
       }
     }
     const std::uint64_t n = v.clusters_for(size);
-    auto got = co_await clusters(set.first_cluster, n, set.contiguous);
+    std::uint64_t walk = n;
+    if (n > geo.cluster_count) { // more than the volume has: the length is wrong
+      walk = geo.cluster_count;  // a chain ends before that, and says where
+      if (set.contiguous) {      // without one, only the valid data length may
+        ++r.size_mismatches;
+        const std::uint64_t written = v.clusters_for(set.valid);
+        if (written > geo.cluster_count) {
+          if (fix) // where the file ends is not known: a guess could take the next one's
+            co_return std::unexpected(error::corrupt);
+          continue;
+        }
+        walk = written == 0 ? 1 : written;
+      }
+    }
+    auto got = co_await clusters(set.first_cluster, walk, set.contiguous);
     if (!got)
       co_return std::unexpected(got.error());
     if (*got == 0) { // the first cluster is unusable: this set goes, the other keeps it

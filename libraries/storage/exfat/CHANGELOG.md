@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `repair()` deleted a file whose length was more clusters than the volume has; it
+  now cuts the length to the file's chain, or to its valid data length when it has none.
+  A length within a cluster of 2^64 passed `check()` uncounted, its cluster count wrapped
+  to 0. Hazard: a contiguous file with both lengths past the volume stops a repair.
 - The bodies of `volume` move to `detail/exfat_impl.hpp`, `exfat_table_impl.hpp` and
   `exfat_dir_impl.hpp` (a pure move: `exfat.hpp` keeps the declarations and their
   contracts).

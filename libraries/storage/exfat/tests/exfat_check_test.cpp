@@ -187,6 +187,74 @@ TEST_CASE("exfat: the checker finds each kind of damage, and repair fixes it") {
 }
 
 namespace {
+// Sets the data length and the valid data length of `e`.
+void set_lengths(damaged& v, const exfat::entry_info& e, std::uint64_t size, std::uint64_t valid) {
+  store_le64(v.drive.media.data() + entry_offset(e, 1) + 24, size);
+  store_le64(v.drive.media.data() + entry_offset(e, 1) + 8, valid);
+  v.reseal(e);
+}
+// Repairs v's medium (through a disk of its own: v.drive's device has its own copy).
+exfat::result<exfat::check_report> repair_in_place(damaged& v, exfat::repair_report& fixed) {
+  disk copy(v.drive.media);
+  fs f(copy);
+  REQUIRE(f.mount());
+  std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.vol.geometry()));
+  auto r = wait(copy.dev, exfat::repair(f.vol, std::span(bits), &fixed));
+  REQUIRE(f.unmount());
+  v.drive.media = copy.media;
+  return r;
+}
+} // namespace
+
+// The length of a file is damaged, its clusters are not: a repair keeps them. Lengths just
+// past the volume, and up to the last cluster of 2^64 (whose cluster count must not wrap).
+TEST_CASE("exfat: repair shortens a file whose length is past the volume, and keeps its data") {
+  for (const bool chained : {true, false}) {
+    for (const bool wraps : {false, true}) {
+      damaged v;
+      const exfat::entry_info& e = chained ? v.chain : v.contig;
+      const std::uint64_t size =
+          wraps ? ~std::uint64_t{0} : (std::uint64_t{v.geo.cluster_count} + 1) * v.cb;
+      // A chain says where the file ends, whatever the valid length; else that does.
+      set_lengths(v, e, size, chained ? size : 2 * v.cb + 1);
+      CHECK_EQ(v.check().size_mismatches, 1u);
+      exfat::repair_report fixed;
+      REQUIRE(repair_in_place(v, fixed));
+      CHECK_EQ(fixed.sets_removed, 0u);
+      CHECK_EQ(fixed.sets_rewritten, 1u);
+      CHECK_EQ(fixed.clusters_freed, 0u);
+      expect_clean(v.check());
+      disk copy(v.drive.media);
+      fs f(copy);
+      REQUIRE(f.mount({.read_only = true}));
+      auto data = chained ? pattern(2, v.cb) : pattern(1, 3 * v.cb);
+      if (chained) {
+        const auto rest = pattern(4, 2 * v.cb);
+        data.insert(data.end(), rest.begin(), rest.end());
+      } else { // past the valid length a file reads as zeros
+        std::fill(data.begin() + static_cast<std::ptrdiff_t>(2 * v.cb + 1), data.end(),
+                  std::byte{0});
+      }
+      const auto back = f.get(chained ? "/chain" : "/contig");
+      REQUIRE(back);
+      CHECK(*back == data);
+    }
+  }
+}
+
+TEST_CASE("exfat: repair refuses a contiguous file when no length says where it ends") {
+  damaged v;
+  set_lengths(v, v.contig, ~std::uint64_t{0}, ~std::uint64_t{0});
+  CHECK(v.check().size_mismatches >= 1);
+  exfat::repair_report fixed;
+  const auto r = repair_in_place(v, fixed);
+  REQUIRE(!r);
+  CHECK(r.error() == exfat::error::corrupt);
+  CHECK_EQ(fixed.sets_removed, 0u);
+  CHECK_EQ(fixed.clusters_freed, 0u);
+}
+
+namespace {
 // Writes `types` as entries after /dir/inner's set (in its directory's one sector), byte 1
 // of each its SecondaryCount (for a label, its CharacterCount); returns their offset.
 std::size_t put_after_inner(damaged& v, std::initializer_list<std::pair<int, int>> types) {
