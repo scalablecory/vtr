@@ -304,6 +304,23 @@ inline void peer_ack(harness& h, tcp::seq ack, std::uint16_t window) {
   s.window = window;
   h.c[0].on_segment(s, h.now);
 }
+// Side 0 sends more than 2 GiB, half the sequence space, a round trip for each 8000 bytes,
+// and nothing is lost. Its last segment is the only one in `sent`. Returns its SND.UNA.
+inline tcp::seq send_half_the_space(harness& h) {
+  const std::vector<std::byte> data = pattern(8000, 5);
+  tcp::seq una{};
+  for (std::uint64_t sent = 0; sent < 0x80002000u; sent += data.size()) {
+    VTR_ASSERT(h.c[0].write(data) == data.size());
+    while (const auto o = h.c[0].next_output(h.now)) {
+      una = o->seg.sequence + static_cast<std::uint32_t>(o->payload_length);
+      h.sent[0].assign(1, *o);
+    }
+    h.now = h.now + milliseconds(10);
+    peer_ack(h, una, h.last[1].window);
+  }
+  return una;
+}
+
 } // namespace vtr::tcp_testing
 
 using namespace vtr::tcp_testing;

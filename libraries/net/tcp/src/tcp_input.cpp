@@ -396,6 +396,14 @@ void connection::ack_new_data(const segment& s, bool grow, time::instant now) no
   }
   dup_acks_ = 0;
 }
+  // The marks of the last loss and the last ECN cut, once passed, go along with SND.UNA:
+  // left 2 GiB behind, they would compare as ahead of it, and nothing would start recovery.
+  if (recover_ < a)
+    recover_ = a;
+#if VTR_TCP_ECN
+  if (ecn_recover_ < a)
+    ecn_recover_ = a;
+#endif
 
 // A duplicate ACK of `a`, SND.UNA (process_ack): fast retransmit on the third (or on
 // IsLost with SACK), and in recovery each one clocks out a segment.

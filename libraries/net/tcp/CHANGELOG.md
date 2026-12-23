@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a connection that had sent more than 2 GiB since its last loss (or since it
+  opened) started no fast retransmit, no RACK recovery and no tail loss probe, and one
+  that had sent as much since its last ECN cut ignored ECN echoes, until a retransmission
+  timeout: the marks of the last recovery and cut compared as ahead of SND.UNA.
 - `challenge_limiter` is in a header of its own, `challenge_limiter.hpp`, which `tcp.hpp`
   includes.
 - Fixed: orphaned connections report lost application data with a reset for pending

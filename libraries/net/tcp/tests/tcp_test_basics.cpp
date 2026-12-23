@@ -707,6 +707,42 @@ TEST_CASE("tcp: a refused pure ACK is owed again") {
   CHECK(ack2->seg.acknowledgment == ack->seg.acknowledgment);
 }
 
+TEST_CASE("tcp: after more than 2 GiB without a loss, three duplicate ACKs still start recovery") {
+  harness h(test_config(), test_config(), 8192, 32768, 32768);
+  h.connect();
+  const tcp::seq una = send_half_the_space(h);
+  h.c[0].write(pattern(5000, 9));
+  while (h.c[0].next_output(h.now)) {
+  }
+  for (int i = 0; i < 3; ++i)
+    peer_ack(h, una, h.last[1].window);
+  CHECK_EQ(h.c[0].stats().fast_retransmits, 1u);
+  const auto again = h.c[0].next_output(h.now);
+  REQUIRE(again.has_value());
+  CHECK_EQ(again->seg.sequence, una);
+}
+
+#if VTR_TCP_ECN
+TEST_CASE("tcp: after more than 2 GiB without a cut, an ECE still cuts the congestion window") {
+  tcp::config cfg = test_config();
+  cfg.ecn = tcp::config::ecn_use::request;
+  harness h(cfg, cfg, 8192, 32768, 32768);
+  h.connect();
+  const tcp::seq una = send_half_the_space(h);
+  h.c[0].write(pattern(5000, 9));
+  while (h.c[0].next_output(h.now)) {
+  }
+  const std::uint32_t before = h.c[0].cwnd();
+  tcp::segment echo = h.last[1];
+  echo.sequence = {5001};
+  echo.acknowledgment = una + 1000;
+  echo.flags = tcp::flag::ack | tcp::flag::ece;
+  h.c[0].on_segment(echo, h.now);
+  CHECK_EQ(h.c[0].stats().ecn_reductions, 1u);
+  CHECK(h.c[0].cwnd() < before);
+}
+#endif
+
 TEST_CASE("tcp: reset forgets a previous connection's lent spans; the lender reclaims them") {
   // connection::reset does not hand back tokens: the lender (netstack's release_conn)
   // frees what it lent before reusing the connection, so a stale token never surfaces.
