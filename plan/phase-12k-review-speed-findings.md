@@ -103,7 +103,11 @@ instead, and 12k runs one worker.
   - The round keys were also copied to the stack and not wiped; they are now read from the
     key. A test searches the stack for them, the key stream and the powers.
   - A cipher eight blocks wide was measured and left out: 3,147 ns for 16 KiB and 301 for
-    1,200 octets, but 88.4 for 64, and 462 more bytes.
+    1,200 octets, but 88.4 and 88.3 (two runs) for 64, and 462 more bytes.
+  - Browser processes were alive on the Windows side during the window, outside WSL's load
+    average, so differences under about 3% are not shown. That holds for the 64-octet
+    cases above all: the new kernel is no slower there, not faster, and the loss with
+    eight blocks (2.4%) is likely, not proven.
   - [ ] HTTPS and HTTP/2 large answers on KVM, before and after: no image selects the
         CPU's AES until `web-host-crypto.patch` lands.
   - [ ] The AArch64 path has no number: it has run only under qemu-user. Take one with the

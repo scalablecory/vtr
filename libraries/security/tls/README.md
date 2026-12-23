@@ -219,7 +219,8 @@ The suites with the CPU's AES instructions, and the handshakes. 2026-12-23, AMD 
 5950X (32 hardware threads, not pinned) under WSL2, another machine than the one above;
 linux-clang (clang 20, optimized), under the measurement lock on a quiet machine (1-minute
 load 0.46 to 1.02, the benchmark's own), `tools/bench/collect.py --runs 5`, fastest median
-of five:
+of five. Browser processes were alive on the Windows side, outside WSL's load average:
+differences under about 3% are not shown.
 
 | Suite | seal (µs) | seal and open (µs) |
 |---|---|---|

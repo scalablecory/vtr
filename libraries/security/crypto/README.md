@@ -259,8 +259,14 @@ measurement lock on a quiet machine (1-minute load 0.35 to 1.12, the benchmark's
 | GHASH of 16 KiB (additional data, no text) | 5,938 | 1,852 |
 | AES-256-GCM seal of 16 KiB | 9,009 | 3,984 |
 
-GHASH was 72% of a 16 KiB seal and is 54%. A 64-byte seal keeps the single-block loop.
-Ciphering eight blocks side by side instead of four was measured and left out: 3,147 ns
-for 16 KiB, but 88.4 for 64 bytes, and 462 more bytes. The AArch64 path has no number: it
-has run only under qemu-user. The portable AES-GCM and ChaCha20-Poly1305 are timed through
-`tls_bench` (a 16 KiB record sealed and opened with each suite), in the `tls` README.
+Idle-looking browser processes were alive on the Windows side of the machine, outside
+WSL's load average and not measured, so a difference under about 3% is not shown by these
+numbers. The 64-byte seal keeps the single-block loop: read its row as no slower, not as a
+gain.
+
+GHASH was 72% of a 16 KiB seal and is 54%. Ciphering eight blocks side by side instead of
+four was measured and left out: 3,147 ns for 16 KiB, but 88.4 and 88.3 in two runs for 64
+bytes against 86.3 (2.4%, so a loss there is likely and not shown), and 462 more bytes.
+The AArch64 path has no number: it has run only under qemu-user. The portable AES-GCM and
+ChaCha20-Poly1305 are timed through `tls_bench` (a 16 KiB record sealed and opened with
+each suite), in the `tls` README.

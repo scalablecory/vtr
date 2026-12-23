@@ -110,8 +110,9 @@ optimized, not pinned, under the machine lock with the 1-minute load average 0.0
 
 The table for short codes, before and after, on another machine: AMD Ryzen 9 5950X (32
 hardware threads, not pinned) under WSL2, 2026-12-23, Clang 20.1.2, optimized, under the
-machine lock with the 1-minute load average 0.92 to 0.98 (the benchmark's own), `--runs 5
---ab`:
+machine lock with the 1-minute load average 0.92 to 0.98 (the benchmark's own),
+`--runs 5 --ab`. Browser processes were alive on the Windows side, outside WSL's load
+average: differences under about 3% are not shown.
 
 | Benchmark | Before (ns/op) | After (ns/op) |
 |---|---|---|
