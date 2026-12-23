@@ -107,7 +107,7 @@ and 9 on each side, 2^256 - 1, each single bit, runs of ones across the teeth's 
 (`vtr/testing/own_stack.hpp`; not under a sanitizer): RFC 6979 A.2.5's signature leaves
 neither the key, the nonce (as octets, limbs, recoded or in Montgomery form), its inverse
 nor the K and V it came from, nor k G's projective coordinates or 1/z; a multiplication
-neither its result (x, y, z) nor the entry its last digit chose, and its conversion neither
+not its result (x, y, z), the comb no table entry or its negative, and the conversion neither
 1/z nor the affine point; a P-256 agreement neither key, point, 1/z nor secret; an X25519
 agreement neither scalar, secret, 1/z nor the ladder's four last coordinates; an Ed25519
 signature neither key, prefix, nonce (nor its hash and that hash's reduced halves), k G,

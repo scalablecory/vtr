@@ -3,6 +3,7 @@
 // Wycheproof and RFC 6979 sets of ecdsa_test.cpp check. And what a signature leaves on the
 // stack.
 #include "vectors.hpp"
+#include <algorithm>
 #include <cstring>
 #include <random>
 #include <vtr/crypto/detail/curve25519.hpp>
@@ -436,8 +437,14 @@ TEST_CASE("crypto ec: a multiplication leaves no result, and its conversion no 1
   CHECK(!combing.holds_object(by_comb.z));
   CHECK(!combing.holds_object(generator_comb<W>::recode(k)));
   for (const auto& table : generator_comb<W>::table)
-    for (std::size_t j = 0; j < generator_comb<W>::entries; ++j)
-      CHECK(!combing.holds(std::as_bytes(std::span(table).subspan(2 * W::N * j, W::N))));
+    for (std::size_t j = 0; j < generator_comb<W>::entries; ++j) {
+      const auto entry = std::span(table).subspan(2 * W::N * j, 2 * W::N);
+      W::fe entry_y;
+      std::ranges::copy(entry.last(W::N), entry_y.begin());
+      CHECK(!combing.holds(std::as_bytes(entry.first(W::N))));
+      CHECK(!combing.holds_object(entry_y));
+      CHECK(!combing.holds_object(W::sub(W::fe{}, entry_y))); // for a negative digit
+    }
 
   W::fe x, y, inverse;
   auto convert = [&] { W::to_affine(x, y, r); };

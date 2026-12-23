@@ -187,13 +187,15 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
 - What is wiped: private keys, nonces and what they are made from, a nonce's inverse,
   shared secrets, the DRBG's state and output, SHA-2's message schedules, and the
   projective result of every secret multiplication with its z and 1/z: z tells bits of the
-  scalar (Naccache, Smart and Stern, 2004), and a few bits of many nonces give the key.
+  scalar (Naccache, Smart and Stern, 2004), and a few bits of many nonces give the key. The
+  table entry a multiplication's last digit chose is wiped too, and its negative.
 - `crypto_signing_test` searches the stack for these after a P-256 signature and agreement,
   an X25519 agreement, an Ed25519 signature and their parts, with 64-bit limbs and one key
   each, on linux-gcc, linux-clang and linux-aarch64: evidence for those builds, no
   guarantee. It does not search for P-384's secrets (the same templates), for the points and
-  field elements inside a multiplication before the last step, or for registers. A stack
-  that outlives its secrets should still be cleared by the caller.
+  field elements inside a multiplication before the last step, for single words such as the
+  last digit, or for registers. A stack that outlives its secrets should still be cleared
+  by the caller.
 - Ed25519 verification is cofactorless and accepts small- and mixed-order public keys
   (RFC 8032 allows both): a signer who chooses such a key can make signatures that
   cofactored verifiers judge differently. Protocols that need strong unforgeability

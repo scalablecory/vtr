@@ -63,8 +63,8 @@
  },
  {
   "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
-  "from": "    wipe_object(chosen);\n    wipe_object(term);",
-  "to": "",
+  "from": "    wipe_object(chosen); // these three tell the last digit\n    wipe_object(minus_y);\n    wipe_object(term);",
+  "to": "    wipe_object(minus_y);",
   "test": "crypto_signing_test",
   "filter": "a multiplication leaves",
   "why": "the entry the last digit chose is left on the stack"
@@ -122,6 +122,7 @@
  {"file": "libraries/security/crypto/include/vtr/crypto/detail/curve25519.hpp", "from": "    mp::cover_product(l);\n    wipe_object(lo); // in signing, the two give the nonce\n    wipe_object(hi);", "to": "", "test": "crypto_signing_test", "filter": "ed25519: a nonce's reduction", "why": "the reduction leaves the nonce of an Ed25519 signature on the stack"},
  {"file": "libraries/security/crypto/include/vtr/crypto/detail/curve25519.hpp", "from": "    mp::cover_product(l);\n    wipe_object(prod); // in signing, b is public and c the key", "to": "", "test": "crypto_signing_test", "filter": "ed25519: a signature", "why": "the key times a public number is left on the stack"},
  {"file": "libraries/security/crypto/include/vtr/crypto/detail/weierstrass.hpp", "from": "    mp::cover_product(p);\n", "to": "", "test": "crypto_signing_test", "filter": "a multiplication leaves no result", "why": "the last product's working space keeps an ECDH secret"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp", "from": "    wipe_object(minus_y);\n", "to": "", "test": "crypto_signing_test", "filter": "a multiplication leaves no result", "why": "the negative of the entry the last digit chose is left on the stack"},
  {"file": "libraries/security/crypto/include/vtr/crypto/detail/ec.hpp", "from": "assign_secret(V, hmac<H>::mac(K, V));\n      for", "to": "V = hmac<H>::mac(K, V);\n      for", "test": "crypto_signing_test", "filter": "no key and no nonce", "why": "the MAC that is the nonce is left on the stack"},
  {"file": "libraries/security/crypto/src/sha2.cpp", "from": "  wipe_object(w); // the schedule of a block that may hold a key", "to": "", "test": "crypto_signing_test", "filter": "message schedule", "why": "SHA-256 leaves a message schedule, which may hold a key, on the stack"},
  {"file": "libraries/security/crypto/src/sha2.cpp", "from": "  wipe_object(w); // as above", "to": "", "test": "crypto_signing_test", "filter": "message schedule", "why": "SHA-512 leaves a message schedule on the stack"},

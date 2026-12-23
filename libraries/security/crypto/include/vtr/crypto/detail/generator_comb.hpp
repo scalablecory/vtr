@@ -153,6 +153,7 @@ struct generator_comb {
   static void mul(point& r, const fe& k) noexcept {
     fe d = recode(k);
     entry chosen;
+    fe minus_y;
     point term;
     r = W::infinity();
     for (std::size_t column = columns; column-- > 0;) {
@@ -170,7 +171,7 @@ struct generator_comb {
           term.x[i] = chosen[i];
           term.y[i] = chosen[limbs + i];
         }
-        const fe minus_y = W::sub(fe{}, term.y);
+        minus_y = W::sub(fe{}, term.y);
         mp::select(term.y.data(), minus_y.data(), term.y.data(), negative, limbs);
         term.z = W::p.one;
         W::add(r, r, term);
@@ -178,7 +179,8 @@ struct generator_comb {
     }
     W::cover_working_space();
     wipe_object(d);
-    wipe_object(chosen);
+    wipe_object(chosen); // these three tell the last digit
+    wipe_object(minus_y);
     wipe_object(term);
   }
 };
