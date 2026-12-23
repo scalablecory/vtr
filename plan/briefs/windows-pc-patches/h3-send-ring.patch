@@ -1,141 +1,566 @@
 diff --git a/libraries/net/quic/CHANGELOG.md b/libraries/net/quic/CHANGELOG.md
-index 1d3c1aae9..d0f98e5df 100644
+index 1d3c1aae9..037fee749 100644
 --- a/libraries/net/quic/CHANGELOG.md
 +++ b/libraries/net/quic/CHANGELOG.md
 @@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
  
  ## Unreleased
  
-+- `connection_storage` takes the send rings' size apart from the receive rings', as its
-+  last parameter (`SendBuffer`; the same size by default).
++- `config::send_rings`: a pool of larger send rings, lent to the streams that their own holds
++  back and given back when they end. Without one nothing is lent.
  - The stream and CRYPTO rings are copied in at most two pieces, not byte by byte.
  - `tls_server_session<P, Signer>` runs over `P` itself when it is
    `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
 diff --git a/libraries/net/quic/README.md b/libraries/net/quic/README.md
-index efd201933..5cbece6e3 100644
+index efd201933..790f0a89d 100644
 --- a/libraries/net/quic/README.md
 +++ b/libraries/net/quic/README.md
-@@ -149,7 +149,7 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
+@@ -113,6 +113,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
+ - `max_pending_retires` (16) of the peer's connection IDs retired and not yet
+   acknowledged (RFC 9000 5.1.2 asks for twice `active_connection_id_limit`); a peer
+   that makes us retire more is CONNECTION_ID_LIMIT_ERROR, a lost retirement never is.
++- A stream has at most its send ring on its way in a round trip, the peer's delay of its
++  ACKs included. The ring is `StreamBuffer`; with `config::send_rings` a stream that has had
++  one ring acknowledged and is held back by it borrows a larger one until it ends.
+ - When every sent-packet record of a space is live, new data waits as for the congestion
+   window; a PTO probe then evicts the oldest record, whose frames are sent again.
+ - The TLS flight of each level must fit `CryptoBuffer` (a certificate chain at the
+@@ -149,7 +152,7 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
  - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
    packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
    9002's arithmetic (`quic_recovery_test`).
 -- `quic_connection_test` (34 cases): handshakes, transfers, twelve lossy and corrupting
-+- `quic_connection_test` (35 cases): handshakes, transfers, twelve lossy and corrupting
++- `quic_connection_test` (39 cases): handshakes, transfers, lent send rings, twelve lossy and corrupting
    link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
    the test link's `link_config::valid`.
    `quic_misbehaviour_test` (38): each nameable peer misbehaviour closes with RFC 9000's
 diff --git a/libraries/net/quic/include/vtr/quic/connection.hpp b/libraries/net/quic/include/vtr/quic/connection.hpp
-index 3ac5d5e9c..add80ce65 100644
+index 3ac5d5e9c..5c3fb177a 100644
 --- a/libraries/net/quic/include/vtr/quic/connection.hpp
 +++ b/libraries/net/quic/include/vtr/quic/connection.hpp
-@@ -309,23 +309,28 @@ struct connection_memory {
- // same slots). StreamBuffer: each stream's send ring and receive ring (the receive ring
- // is the stream's flow-control window). CryptoBuffer: each level's CRYPTO rings (a
- // certificate chain must fit the Handshake level). SentPackets: sent-packet records of
--// the application space (Initial and Handshake get a quarter, at least 8).
-+// the application space (Initial and Handshake get a quarter, at least 8). SendBuffer: the
-+// send ring, when it is not the receive ring's size. A stream sends at most this much per
-+// round trip, the peer's delay of its acknowledgements included.
- template <std::size_t Streams = 16, std::size_t StreamBuffer = 16384,
--          std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128>
-+          std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128,
-+          std::size_t SendBuffer = StreamBuffer>
- struct connection_storage {
-   static_assert(Streams > 0 && StreamBuffer >= 64 && CryptoBuffer >= 1024 && SentPackets >= 8);
-   static_assert(StreamBuffer <= (1u << 30) && CryptoBuffer <= (1u << 30));
-+  static_assert(SendBuffer >= 64 && SendBuffer <= (1u << 30));
-   static constexpr std::size_t small_sent = SentPackets / 4 < 8 ? 8 : SentPackets / 4;
+@@ -23,8 +23,10 @@
+ #include <cstdint>
+ #include <expected>
+ #include <span>
++#include <vtr/buffer/lease.hpp>
+ #include <vtr/crypto/cpu_features.hpp>
+ #include <vtr/io/concepts.hpp>
++#include <vtr/pools/buffer_pool.hpp>
+ #include <vtr/quic/frame.hpp>
+ #include <vtr/quic/packet.hpp>
+ #include <vtr/quic/protection.hpp>
+@@ -82,6 +84,12 @@ struct config {
+   // AEAD limits (RFC 9001 6.6); 0 uses the suite's. Lower values are for tests.
+   std::uint64_t confidentiality_limit = 0;
+   std::uint64_t integrity_limit = 0;
++  // Larger send rings, lent to the streams that have sent a whole ring of the storage's size,
++  // had it acknowledged and have more to send: a stream has at most its ring on its way in a
++  // round trip. Its buffers' size is the largest ring. A stream gives its ring back when it
++  // ends; a dry pool leaves it the storage's. Null: every stream keeps that. Must outlive the
++  // connection's storage.
++  buffer_pool* send_rings = nullptr;
+ };
  
-   std::array<detail::stream_slot, Streams> streams{};
--  std::array<std::array<std::byte, StreamBuffer>, Streams> tx{}, rx{};
-+  std::array<std::array<std::byte, SendBuffer>, Streams> tx{};
-+  std::array<std::array<std::byte, StreamBuffer>, Streams> rx{};
-   std::array<detail::sent_packet, small_sent> sent_initial{}, sent_handshake{};
-   std::array<detail::sent_packet, SentPackets> sent_app{};
-   std::array<std::array<std::byte, CryptoBuffer>, level_count> ctx{}, crx{};
+ struct stats {
+@@ -181,6 +189,8 @@ struct send_buffer {
+   void on_lost(std::uint64_t lo, std::uint64_t hi) noexcept;
+   void copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept;
+   [[nodiscard]] bool has_lost() const noexcept { return !lost.empty(); }
++  // Goes on in the larger ring `m`; the bytes kept move there.
++  void move_to(std::byte* m, std::uint32_t c) noexcept;
+   void reset(std::byte* m, std::uint32_t c) noexcept {
+     *this = send_buffer{};
+     mem = m;
+@@ -255,6 +265,18 @@ struct stream_slot {
+   bool ev_opened = false, ev_readable = false, ev_writable = false, ev_reset = false,
+        ev_stop = false;
+   bool was_blocked = false; // a write found no room or credit: report writable later
++  // The ring from config::send_rings that `tx` works in, and the storage's, which waits
++  // meanwhile. Both empty while tx has the storage's.
++  vtr::lease lent;
++  std::span<std::byte> own_ring;
++
++  // Takes a ring of `rings` if this one is what holds the stream back: a ring's worth was
++  // acknowledged, and less than `packet` bytes wait to be sent.
++  void grow(buffer_pool& rings, std::size_t packet) noexcept;
++  // Gives a lent ring back. What `tx` held is gone.
++  void shrink() noexcept;
++  // A fresh slot over the storage's rings.
++  void clear() noexcept;
+ };
  
-   connection_memory memory() noexcept {
-     for (std::size_t i = 0; i < Streams; ++i) {
--      streams[i].tx.reset(tx[i].data(), StreamBuffer);
-+      streams[i].tx.reset(tx[i].data(), SendBuffer);
-       streams[i].rx.reset(rx[i].data(), StreamBuffer);
+ enum class frame_kind : std::uint8_t {
+diff --git a/libraries/net/quic/src/buffers.cpp b/libraries/net/quic/src/buffers.cpp
+index 6a94433a2..e53f78ce2 100644
+--- a/libraries/net/quic/src/buffers.cpp
++++ b/libraries/net/quic/src/buffers.cpp
+@@ -1,5 +1,6 @@
+ // Stream and CRYPTO send and receive rings (decision 0063's overflow rules).
+ #include <algorithm>
++#include <utility>
+ #include <vtr/quic/connection.hpp>
+ 
+ namespace vtr::quic::detail {
+@@ -36,6 +37,44 @@ std::size_t send_buffer::write(std::span<const std::byte> d) noexcept {
+   return n;
+ }
+ 
++void send_buffer::move_to(std::byte* m, std::uint32_t c) noexcept {
++  for (std::uint64_t at = base; at < end;) { // piece by piece of the new ring
++    const auto to = static_cast<std::size_t>(at % c);
++    const std::size_t n = std::min(static_cast<std::size_t>(end - at), c - to);
++    copy_out(at, std::span(m + to, n));
++    at += n;
++  }
++  mem = m;
++  cap = c;
++}
++
++void stream_slot::grow(buffer_pool& rings, std::size_t packet) noexcept {
++  if (!lent.empty() || tx.base < tx.cap || tx.end - tx.next >= packet)
++    return;
++  vtr::lease ring = rings.try_acquire();
++  if (ring.capacity() <= tx.cap) // none, or none larger
++    return;
++  own_ring = {tx.mem, tx.cap};
++  tx.move_to(ring.storage(), ring.capacity());
++  lent = std::move(ring);
++}
++
++void stream_slot::shrink() noexcept {
++  if (lent.empty())
++    return;
++  tx.reset(own_ring.data(), static_cast<std::uint32_t>(own_ring.size()));
++  own_ring = {};
++  lent.reset();
++}
++
++void stream_slot::clear() noexcept {
++  shrink();
++  const std::span<std::byte> send(tx.mem, tx.cap), receive(rx.mem, rx.cap);
++  *this = stream_slot{};
++  tx.reset(send.data(), static_cast<std::uint32_t>(send.size()));
++  rx.reset(receive.data(), static_cast<std::uint32_t>(receive.size()));
++}
++
+ bool send_buffer::next_range(std::uint64_t limit, std::size_t max, std::uint64_t& off,
+                              std::size_t& len, bool& resend) const noexcept {
+   if (max == 0)
+diff --git a/libraries/net/quic/src/connection.cpp b/libraries/net/quic/src/connection.cpp
+index af61a9564..dba83dfa8 100644
+--- a/libraries/net/quic/src/connection.cpp
++++ b/libraries/net/quic/src/connection.cpp
+@@ -27,14 +27,8 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
+     for (auto& p : spaces_[l].ring)
+       p = detail::sent_packet{};
+   }
+-  for (auto& s : mem_.streams) {
+-    std::byte* t = s.tx.mem;
+-    std::byte* r = s.rx.mem;
+-    const std::uint32_t tc = s.tx.cap, rc = s.rx.cap;
+-    s = detail::stream_slot{};
+-    s.tx.reset(t, tc);
+-    s.rx.reset(r, rc);
+-  }
++  for (auto& s : mem_.streams)
++    s.clear();
+ }
+ 
+ void connection::reset() noexcept {
+@@ -1113,16 +1107,10 @@ detail::stream_slot* connection::new_slot(stream_id id) noexcept {
+   for (auto& s : mem_.streams) {
+     if (s.used)
+       continue;
+-    std::byte* t = s.tx.mem;
+-    std::byte* r = s.rx.mem;
+-    const std::uint32_t tc = s.tx.cap, rc = s.rx.cap;
+-    s = detail::stream_slot{};
+-    s.tx.reset(t, tc);
+-    s.rx.reset(r, rc);
++    s.clear();
+     s.used = true;
+     s.id = id;
+-    s.tx.base = s.tx.end = s.tx.next = 0;
+-    s.rx_limit = rc;
++    s.rx_limit = s.rx.cap;
+     return &s;
+   }
+   return nullptr;
+@@ -1400,6 +1388,8 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
+     return std::unexpected(stream_error::reset);
+   if (s->fin)
+     return std::unexpected(stream_error::finished);
++  if (cfg_.send_rings != nullptr && data.size() > s->tx.room())
++    s->grow(*cfg_.send_rings, cfg_.max_datagram_size);
+   const std::size_t n = s->tx.write(data);
+   if (n < data.size())
+     s->was_blocked = true;
+@@ -1510,6 +1500,7 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
+       max_streams_bidi_pending_ = true;
      }
-     connection_memory m;
+   }
++  s.shrink();
+   s.used = false;
+ }
+ 
 diff --git a/libraries/net/quic/tests/README.md b/libraries/net/quic/tests/README.md
-index 0930908f9..bf0293d6a 100644
+index 0930908f9..f5927a4e3 100644
 --- a/libraries/net/quic/tests/README.md
 +++ b/libraries/net/quic/tests/README.md
-@@ -19,7 +19,7 @@ transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arith
+@@ -19,9 +19,11 @@ transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arith
  
  ## quic_connection_test
  
 -33 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
-+35 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
++39 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
  byte for byte, and a server opens A.2's packet and hands the exact ClientHello to TLS;
- handshakes; 100 KB transfers each way; the write options; twelve fixed seeds of a link
+-handshakes; 100 KB transfers each way; the write options; twelve fixed seeds of a link
++handshakes; 100 KB transfers each way; a long stream's larger send ring, lent when its own
++holds it back, given back at its end and at a reset, over six lossy seeds, and with a pool
++that has none; the write options; twelve fixed seeds of a link
  with 10% loss, 5% duplication, 20% reordering and 3% corruption, and one with 30% loss;
+ small flow-control windows; stream limits; RESET_STREAM and STOP_SENDING; key updates by
+ either side and by interval; migration; idle timeout; closing; stateless reset; Version
 diff --git a/libraries/net/quic/tests/connection_test.cpp b/libraries/net/quic/tests/connection_test.cpp
-index 2bc97ce3e..30aaebe7f 100644
+index 2bc97ce3e..442eef2b8 100644
 --- a/libraries/net/quic/tests/connection_test.cpp
 +++ b/libraries/net/quic/tests/connection_test.cpp
-@@ -193,6 +193,24 @@ TEST_CASE("quic streams: a 100 KB transfer each way with FIN, over a clean link"
+@@ -4,6 +4,7 @@
+ // idle timeout, closing, stateless reset, Version Negotiation and Retry.
+ #include <limits>
+ #include <memory>
++#include <vtr/pools/paged_buffer_pool.hpp>
+ #include <vtr/quic/testing/harness.hpp>
+ #include <vtr/testing/testing.hpp>
+ 
+@@ -193,6 +194,133 @@ TEST_CASE("quic streams: a 100 KB transfer each way with FIN, over a clean link"
    CHECK_EQ(h.client.statistics().lost_packets, 0u);
  }
  
-+TEST_CASE("quic streams: a send ring of its own size is what a stream has in flight") {
-+  // The receive ring, which is the peer's credit, is larger: only the send ring limits.
-+  constexpr std::size_t ring = 16384;
-+  basic_harness<connection_storage<16, 65536, 4096, 64, ring>> h;
-+  REQUIRE(h.handshake());
-+  const auto id = *h.client.open_stream(stream_kind::uni);
-+  transfer up{h.client, h.server, id, pattern(200'000, 7)};
-+  std::uint64_t most = 0;
-+  REQUIRE(h.run_until([&] {
++namespace {
++constexpr std::uint32_t own_ring = 8192, large_ring = 32768;
++
++// Streams that send from 8 KiB. The receive rings, which are the peer's credit, are larger:
++// only the send ring limits what is on its way.
++struct small_sender : connection_storage<16, 65536, 4096, 64> {
++  connection_memory memory() noexcept {
++    const connection_memory laid_out = connection_storage::memory();
++    for (auto& s : laid_out.streams)
++      s.tx.reset(s.tx.mem, own_ring);
++    return laid_out;
++  }
++};
++
++// A client whose streams borrow from `rings`.
++struct lender {
++  explicit lender(std::uint32_t ring = large_ring, harness_options options = {})
++      : rings(ring), net(std::move(options)) {
++    net.ccfg->send_rings = &rings;
++  }
++  // Sends `size` bytes on a stream of its own. The most that was on its way at once, or 0 if
++  // they did not arrive as they were sent.
++  std::uint64_t send(std::size_t size) {
++    const auto id = net.client.open_stream(stream_kind::uni);
++    if (!id)
++      return 0;
++    transfer up{net.client, net.server, *id, pattern(size, 7)};
++    std::uint64_t most = 0;
++    const bool arrived = net.run_until([&] {
++      up.pump();
++      most = std::max(most, net.client.congestion().in_flight());
++      return up.fin;
++    });
++    return arrived && up.got == up.data ? most : 0;
++  }
++  [[nodiscard]] std::size_t lent() const { return rings.stats().live_bytes; }
++
++  paged_buffer_pool<> rings; // outlives the harness, whose storage holds what is lent
++  basic_harness<small_sender> net;
++};
++constexpr std::uint64_t with_overhead(std::uint64_t bytes) { return bytes + bytes / 4; }
++} // namespace
++
++TEST_CASE("quic streams: a long one goes on in a larger ring, and gives it back at its end") {
++  lender from;
++  REQUIRE(from.net.handshake());
++  const std::uint64_t whole_ring = from.send(own_ring); // nothing waits for room
++  CHECK(whole_ring != 0);
++  CHECK(whole_ring < with_overhead(own_ring));
++  CHECK_EQ(from.rings.stats().high_water_live, 0u);
++  for (int i = 0; i < 2; ++i) { // the second stream takes the first one's slot
++    const std::uint64_t most = from.send(200'000);
++    CHECK(most > large_ring);
++    CHECK(most < with_overhead(large_ring));
++    CHECK(from.net.run_until([&] { return from.lent() == 0; }, time::seconds(5)));
++  }
++  CHECK_EQ(from.rings.stats().high_water_live, std::size_t{large_ring});
++}
++
++TEST_CASE("quic streams: a larger ring goes only to the stream that its own holds back") {
++  constexpr std::size_t packet = 200;
++  paged_buffer_pool<> rings(large_ring);
++  std::array<std::byte, 1000> ring{};
++  quic::detail::stream_slot stream;
++  stream.tx.reset(ring.data(), ring.size());
++  const auto data = pattern(2 * ring.size(), 3);
++  const auto first = std::span(data).first(ring.size()), second = std::span(data).last(ring.size());
++  CHECK_EQ(stream.tx.write(first), ring.size());
++  stream.tx.sent(0, ring.size(), false);
++  stream.grow(rings, packet);
++  CHECK(stream.lent.empty()); // nothing is acknowledged: a short stream looks like this too
++  REQUIRE(stream.tx.on_ack(0, ring.size()));
++  CHECK_EQ(stream.tx.write(second), ring.size());
++  stream.tx.sent(ring.size(), ring.size() - packet, false);
++  stream.grow(rings, packet);
++  CHECK(stream.lent.empty()); // a packet still waits: something else holds it back
++  stream.tx.sent(2 * ring.size() - packet, packet, false);
++  stream.grow(rings, packet);
++  CHECK(!stream.lent.empty());
++  std::vector<std::byte> kept(second.size());
++  stream.tx.copy_out(ring.size(), kept);
++  CHECK(std::ranges::equal(kept, second));
++}
++
++TEST_CASE("quic streams: the bytes on their way when the ring grows are sent again if lost") {
++  for (const std::uint64_t seed : {1, 2, 3, 4, 5, 6}) {
++    lender from(large_ring, {.seed = seed, .link = {.loss = 0.1, .reorder = 0.2}});
++    REQUIRE(from.net.handshake());
++    CHECK(from.send(200'000) != 0);
++    CHECK_EQ(from.rings.stats().high_water_live, std::size_t{large_ring});
++  }
++}
++
++TEST_CASE("quic streams: a pool without a larger ring leaves a stream its own") {
++  lender same(own_ring);
++  REQUIRE(same.net.handshake());
++  const std::uint64_t most = same.send(100'000);
++  CHECK(most != 0);
++  CHECK(most < with_overhead(own_ring));
++  CHECK_EQ(same.lent(), 0u);
++  // A pool with nothing to lend: the harness's client asks it, and goes on.
++  std::array<std::byte, buffer_pool::memory_required(large_ring, 0)> no_buffers{};
++  buffer_pool dry(no_buffers, large_ring, 0);
++  lender none;
++  none.net.ccfg->send_rings = &dry;
++  REQUIRE(none.net.handshake());
++  CHECK(none.send(100'000) != 0);
++  CHECK(dry.stats().acquire_failures > 0);
++}
++
++TEST_CASE("quic streams: a connection that is reset gives the lent rings back, and goes on in "
++          "its own") {
++  lender from;
++  REQUIRE(from.net.handshake());
++  const auto id = from.net.client.open_stream(stream_kind::uni);
++  REQUIRE(id.has_value());
++  transfer up{from.net.client, from.net.server, *id, pattern(200'000, 7)};
++  REQUIRE(from.net.run_until([&] {
 +    up.pump();
-+    most = std::max(most, h.client.congestion().in_flight());
-+    return up.fin;
++    return from.lent() != 0;
 +  }));
-+  CHECK(up.got == up.data);
-+  CHECK(most > ring); // with the packets' overhead
-+  CHECK(most < ring + ring / 4);
++  from.net.client.reset();
++  CHECK_EQ(from.lent(), 0u);
++  const auto& slots = from.net.cs.front().streams;
++  CHECK(std::ranges::all_of(slots, [](const auto& s) { return s.tx.cap == own_ring; }));
 +}
 +
  TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STREAM frame") {
    harness h;
    REQUIRE(h.handshake());
 diff --git a/libraries/net/quic/tests/mutations.json b/libraries/net/quic/tests/mutations.json
-index 10b5275a3..83c068d11 100644
+index 10b5275a3..2286f486b 100644
 --- a/libraries/net/quic/tests/mutations.json
 +++ b/libraries/net/quic/tests/mutations.json
-@@ -1,4 +1,12 @@
+@@ -1,4 +1,52 @@
  [
 + {
-+  "file": "libraries/net/quic/include/vtr/quic/connection.hpp",
-+  "from": "      streams[i].tx.reset(tx[i].data(), SendBuffer);",
-+  "to": "      streams[i].tx.reset(tx[i].data(), SendBuffer / 2);",
++  "file": "libraries/net/quic/src/buffers.cpp",
++  "from": "  if (!lent.empty() || tx.base < tx.cap || tx.end - tx.next >= packet)",
++  "to": "  if (!lent.empty() || tx.end - tx.next >= packet)",
 +  "test": "quic_connection_test",
-+  "why": "a stream's send ring is not the size its storage asks for",
-+  "filter": "quic streams: a send ring of its own size is what a stream has in flight"
++  "why": "a stream that has had nothing acknowledged takes a larger ring",
++  "filter": "a larger ring goes only to the stream that its own holds back"
++ },
++ {
++  "file": "libraries/net/quic/src/buffers.cpp",
++  "from": "  if (!lent.empty() || tx.base < tx.cap || tx.end - tx.next >= packet)",
++  "to": "  if (!lent.empty() || tx.base < tx.cap || packet == 0)",
++  "test": "quic_connection_test",
++  "why": "a stream that the congestion window holds back takes a larger ring",
++  "filter": "a larger ring goes only to the stream that its own holds back"
++ },
++ {
++  "file": "libraries/net/quic/src/buffers.cpp",
++  "from": "    const auto to = static_cast<std::size_t>(at % c);",
++  "to": "    const auto to = static_cast<std::size_t>((at - base) % c);",
++  "test": "quic_connection_test",
++  "why": "the bytes kept move to another place than their offset's",
++  "filter": "a larger ring goes only to the stream that its own holds back"
++ },
++ {
++  "file": "libraries/net/quic/src/buffers.cpp",
++  "from": "  if (ring.capacity() <= tx.cap) // none, or none larger",
++  "to": "  if (ring.empty())",
++  "test": "quic_connection_test",
++  "why": "a stream moves to a ring that is no larger",
++  "filter": "a pool without a larger ring leaves a stream its own"
++ },
++ {
++  "file": "libraries/net/quic/src/connection.cpp",
++  "from": "  s.shrink();\n  s.used = false;",
++  "to": "  s.used = false;",
++  "test": "quic_connection_test",
++  "why": "a stream that has ended keeps its larger ring until the slot is used again",
++  "filter": "gives it back at its end"
++ },
++ {
++  "file": "libraries/net/quic/src/buffers.cpp",
++  "from": "  shrink();\n  const std::span<std::byte> send(",
++  "to": "  const std::span<std::byte> send(",
++  "test": "quic_connection_test",
++  "why": "a slot that starts anew goes on in the ring that it gives back",
++  "filter": "a connection that is reset gives the lent rings back, and goes on in its own"
 + },
   {
    "file": "libraries/net/quic/src/buffers.cpp",
    "from": "  std::copy_n(from.data() + first, from.size() - first, mem);",
+diff --git a/platforms/web-host/README.md b/platforms/web-host/README.md
+index 9e78162b3..30509c6a2 100644
+--- a/platforms/web-host/README.md
++++ b/platforms/web-host/README.md
+@@ -309,19 +309,20 @@ TCP server and QUIC's TLS sessions then run over `tls_quic_provider`
+ `web::h3` the TCP server keeps `tls_provider`. Its `.connections` slots (`h3_storage`
+ each, `h3_service::slot_bytes`) are one block taken from the request arenas' memory while
+ it serves: a refused block leaves HTTP/3 unserved and unannounced and counts
+-`slot_refusals`. Its datagrams come from a `paged_buffer_pool` of its own (listed for
+-`/metrics` as `h3 datagrams`), its responses from the host's response pool, a dry one
+-answered 503 at once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`,
+-`announced_handler`, through `http::fielded_handler`'s `always_fields`): TCP at the HTTPS
+-port announces `h3=":PORT"; ma=86400`, the plain port every TLS alternative
+-(`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing. A
+-host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain port
+-alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
+-client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
+-its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
+-environment, Linux's binds an io_uring socket (`--https-port`) and prints
+-`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
+-port cannot be bound.
++`slot_refusals`. An answer longer than its stream's 8 KiB send ring goes on in one of 32
++KiB (`h3_send_ring`) from a pool that holds none until then. Its datagrams come from a
++`paged_buffer_pool` of its own (listed for `/metrics` as `h3 datagrams`), its responses
++from the host's response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108
++item 17; `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s
++`always_fields`): TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port
++every TLS alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`),
++HTTP/3 itself nothing. A host with `web::h2` and no `web::h3` announces
++`h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`, `serve_announcing_h2`); one
++with neither announces nothing, so a client is never sent to a version it does not serve.
++Each host specializes `h3_side_of` in its `host_h3.hpp`: the simulated host's binds the
++stack's UDP and seeds from the environment, Linux's binds an io_uring socket
++(`--https-port`) and prints `serving on h3://...`, UEFI's is a static over the image's
++entropy that panics when the port cannot be bound.
+ 
+ ### The event log
+ 
 diff --git a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
-index e1cf68ebf..f4d8ea146 100644
+index e1cf68ebf..302660112 100644
 --- a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
 +++ b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
-@@ -61,9 +61,11 @@ inline constexpr std::string_view h3_alpn[] = {"h3"};
- // ones (its control stream and QPACK's two, and one spare).
- inline constexpr std::uint64_t h3_request_streams = 8;
- inline constexpr std::uint64_t h3_unidirectional_streams = 4;
--// A QUIC connection's buffers: 16 streams (the peer's 8 + 4 and our 3), 8 KiB each way per
--// stream, 4 KiB of crypto data per level each way, 64 packets in flight.
--using h3_storage = quic::connection_storage<16, 8192, 4096, 64>;
-+// A QUIC connection's buffers: 16 streams (the peer's 8 + 4 and our 3), each with
-+// 8 KiB to receive in and 32 KiB to send from, 4 KiB of crypto data per level each way, 64
-+// packets in flight. A response sends at most the 32 KiB in each of the client's rounds of
-+// acknowledgements, which clients delay.
-+using h3_storage = quic::connection_storage<16, 8192, 4096, 64, 32768>;
+@@ -6,17 +6,17 @@
+ // announces HTTP/3 by Alt-Svc on TCP (<vtr/web_host/alt_svc.hpp>). Included by
+ // <vtr/web/h3.hpp> only: an application without web::h3 links no QUIC, QPACK or HTTP/3.
+ //
+-// Memory: the endpoint's connection slots (h3_slot: a QUIC connection, its stream and
+-// crypto buffers, and its TLS session; `web::h3::connections` of them) are one block from
+-// the heap of the arena memory serve is given, taken when serve starts and given back when
+-// it returns (refused: nothing is served over HTTP/3, counted in slot_refusals). Each
+-// connection's HTTP/3 state, request records and arenas come from that memory too, the
+-// datagrams from the host's datagram pool, the responses' buffers from its response pool
+-// (http3::server, "Memory"). A dry pool or heap is answered at once (decision 0124): a
+-// refused connection state closes it, a refused request is a 503. A free slot is what
+-// admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused).
+-// A dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
+-// (`no_datagram_buffer`).
++// Memory: the endpoint's connection slots (h3_slot: a QUIC connection, its stream and crypto
++// buffers, and its TLS session; `web::h3::connections` of them) are one block from the heap of the
++// arena memory serve is given, taken when serve starts and given back when it returns (refused:
++// nothing is served over HTTP/3, counted in slot_refusals). Each connection's HTTP/3 state, request
++// records and arenas come from that memory too, the datagrams from the host's datagram pool, the
++// responses' buffers from its response pool (http3::server, "Memory"). A long answer's send ring
++// comes from a pool of h3_send_ring buffers, which holds nothing until one is that long. A dry pool
++// or heap is answered at once (decision 0124): a refused connection state closes it, a refused
++// request is a 503. A free slot is what admits a QUIC connection; the endpoint refuses one past
++// them (endpoint_stats::refused). A dry datagram pool drops the datagram (quic::driver's reserve
++// buffer) and counts it (`no_datagram_buffer`).
+ #pragma once
+ 
+ #include <array>
+@@ -64,6 +64,9 @@ inline constexpr std::uint64_t h3_unidirectional_streams = 4;
+ // A QUIC connection's buffers: 16 streams (the peer's 8 + 4 and our 3), 8 KiB each way per
+ // stream, 4 KiB of crypto data per level each way, 64 packets in flight.
+ using h3_storage = quic::connection_storage<16, 8192, 4096, 64>;
++// The send ring of a stream with more to send than its own: what a long answer has on its
++// way in each round of the client's acknowledgements, which clients delay.
++inline constexpr std::uint32_t h3_send_ring = 32768;
  // Over the HTTPS part's provider (tls_provider_for<true>): its tls::server type is this
  // session's, linked once (decision 0217).
  using h3_tls = quic::tls_server_session<tls_quic_provider, tls_signer>;
+@@ -83,8 +86,11 @@ template <io::datagram_socket Socket, io::timer_service Timers>
+ class h3_service {
+ public:
+   // The memory one connection slot holds while serve runs (the slot and the pointer to its
+-  // connection the endpoint reads): what the boot report counts per connection.
++  // connection the endpoint reads).
+   static constexpr std::size_t slot_bytes = sizeof(h3_slot) + sizeof(quic::connection*);
++  // The most it can hold, a long answer on each of its request streams: what the boot report
++  // counts per connection.
++  static constexpr std::size_t slot_most = slot_bytes + h3_request_streams * h3_send_ring;
+ 
+   // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
+   // must outlive the service, as must the source behind `entropy` (the DRBG reseeds from it,
+@@ -197,10 +203,11 @@ public:
+ private:
+   // The slots' block: the slots, then a pointer to each one's connection.
+   [[nodiscard]] std::size_t slots_bytes() const noexcept { return connections_ * slot_bytes; }
+-  quic::config quic_config() const noexcept {
++  quic::config quic_config() noexcept {
+     quic::config c{.entropy = entropy_, .static_key = static_key_, .cpu = cpu_crypto_features()};
+     c.max_streams_bidi = h3_request_streams;
+     c.max_streams_uni = h3_unidirectional_streams;
++    c.send_rings = &send_rings_;
+     return c;
+   }
+   // The endpoint's TLS factory: a fresh handshake in slot `index` for each connection.
+@@ -217,12 +224,13 @@ private:
+   random::entropy_ref entropy_;
+   std::array<std::byte, 32> static_key_{}; // QUIC's stateless reset and Retry token key
+   unsigned connections_;
+-  h3_slot* slots_ = nullptr;                 // while serve runs
+-  const quic::endpoint* endpoint_ = nullptr; // while serve runs
+-  quic::endpoint_stats endpoint_stats_{};    // the endpoint's, when serve returned
+-  http3::server_stats stats_{};              // the HTTP/3 server's, over every run
+-  quic::driver_stats driver_stats_{};        // the datagram driver's
+-  std::uint64_t slot_refusals_ = 0;          // serve runs whose slots the heap refused
++  paged_buffer_pool<> send_rings_{h3_send_ring}; // the long answers'
++  h3_slot* slots_ = nullptr;                     // while serve runs
++  const quic::endpoint* endpoint_ = nullptr;     // while serve runs
++  quic::endpoint_stats endpoint_stats_{};        // the endpoint's, when serve returned
++  http3::server_stats stats_{};                  // the HTTP/3 server's, over every run
++  quic::driver_stats driver_stats_{};            // the datagram driver's
++  std::uint64_t slot_refusals_ = 0;              // serve runs whose slots the heap refused
+ };
+ 
+ // What a host's HTTPS part holds for web::h3: the Alt-Svc sets for its HTTPS port, the
+diff --git a/platforms/web-host/uefi/include/vtr/web_host/uefi_services.hpp b/platforms/web-host/uefi/include/vtr/web_host/uefi_services.hpp
+index 3c9ad25a2..10460fcba 100644
+--- a/platforms/web-host/uefi/include/vtr/web_host/uefi_services.hpp
++++ b/platforms/web-host/uefi/include/vtr/web_host/uefi_services.hpp
+@@ -299,7 +299,7 @@ public:
+     requires h3_served
+   {
+     const auto& h3 = std::get<part_type<typename context_type::https_type>>(parts_).h3_part();
+-    return std::uint64_t{h3.service.connections()} * h3.service.slot_bytes;
++    return std::uint64_t{h3.service.connections()} * h3.service.slot_most;
+   }
+   [[nodiscard]] frames_type& frames() noexcept {
+     if constexpr (owns_frames)
