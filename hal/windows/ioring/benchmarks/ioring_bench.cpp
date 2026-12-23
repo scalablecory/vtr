@@ -31,8 +31,13 @@ std::uint64_t scattered(std::uint64_t i) { return i * 1657 % blocks; }
 
 // The one file, made before main() so that no benchmark pays for it. The write at its end
 // makes Windows write the rest too: it does not go to the disk for a part never written.
+// The pause: for about a second after a file was made, unbuffered reads of it are served one
+// at a time, whatever asks for them (README, "Benchmarks").
 struct written_file : ioring::testing::scratch_file {
-  written_file() : scratch_file(blocks * block) { put(blocks * block - 1, "x"); }
+  written_file() : scratch_file(blocks * block) {
+    put(blocks * block - 1, "x");
+    ::Sleep(3000);
+  }
 };
 const written_file file_used;
 
