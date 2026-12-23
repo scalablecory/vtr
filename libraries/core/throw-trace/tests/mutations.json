@@ -1,4 +1,11 @@
 [
+ {"file": "libraries/core/throw-trace/src/causes_microsoft.cpp", "from": ".exception = held}", "to": ".exception = &copy}", "test": "throw_trace_causes_test", "preset": "windows-clang", "why": "the answer points to the rethrow's copy, which ended with the handler"},
+ {"file": "libraries/core/throw-trace/src/causes_microsoft.cpp", "from": "object_in(inner) + base)", "to": "object_in(inner) + 0 * base)", "test": "throw_trace_causes_test", "filter": "wherever in it the std::exception is", "preset": "windows-clang", "why": "an object whose std::exception is not at its start is read from its start"},
+ {"file": "libraries/core/throw-trace/src/causes_microsoft.cpp", "from": "    return {.nested = true, .exception = nullptr};", "to": "    return {};", "test": "throw_trace_causes_test", "preset": "windows-clang", "why": "a cause that is no std::exception is not reported"},
+ {"file": "libraries/core/throw-trace/src/causes_microsoft.cpp", "from": "  if (!inner)\n    return {};", "to": "  if (!inner && false)\n    return {};", "test": "throw_trace_causes_test", "preset": "windows-clang", "why": "a nest made outside a handler has an empty pointer to rethrow"},
+ {"file": "libraries/core/throw-trace/src/causes_microsoft.cpp", "from": "starts_with(\".?AU?$_With_nested@\")", "to": "starts_with(\".?A\")", "test": "throw_trace_causes_test", "filter": "derives from nested_exception is named as itself", "preset": "windows-clang", "why": "an application's own nest is named by its first base"},
+ {"file": "libraries/core/throw-trace/src/causes_microsoft.cpp", "from": "image + read<std::int32_t>(list, sizeof(std::int32_t));", "to": "image + read<std::int32_t>(list, 0);", "test": "throw_trace_causes_test", "preset": "windows-clang", "why": "a nest is named by the library's own class, not the one it was made around"},
+ {"file": "libraries/core/throw-trace/src/untraced_microsoft.cpp", "from": "return std::nullopt;", "to": "return record{};", "test": "throw_trace_causes_test", "preset": "windows-clang", "why": "find answers with an empty trace where nothing was captured"},
  {
   "file": "libraries/core/throw-trace/src/causes.cpp",
   "from": "  if (!std::string_view(type.name()).starts_with(nest))",

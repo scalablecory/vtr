@@ -10,16 +10,17 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # src/awaited.cpp is the wrap of coro's boundary (decision 0107 item 3): an archive member
 # of its own, taken only by a program with the capture whose coroutines reach it.
 #
-# Not on Windows: all but the name table rest on the Itanium C++ ABI. A program that calls
-# them there does not link, which matters for cause_of: Microsoft's library may rethrow a
-# copy, and the pointer to it would dangle.
-set(throw_trace_itanium src/capture.cpp src/awaited.cpp src/causes.cpp)
+# On Windows the C++ ABI is Microsoft's: causes are read from its layout, and there is no
+# capture, so find() has no record of any throw (throw_trace::captures is false).
+set(throw_trace_abi src/capture.cpp src/awaited.cpp src/causes.cpp)
 if(WIN32)
-  set(throw_trace_itanium "")
+  set(throw_trace_abi src/untraced_microsoft.cpp src/causes_microsoft.cpp)
 endif()
 vtr_library(NAME throw-trace KIND portable DEPS coro cxxabi
-  SOURCES src/names.cpp ${throw_trace_itanium})
+  SOURCES src/names.cpp ${throw_trace_abi})
 if(WIN32)
+  vtr_test(NAME throw_trace_causes_test SOURCES tests/throw_trace_causes_test.cpp
+    DEPS throw-trace core)
   return()
 endif()
 

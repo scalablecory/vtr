@@ -407,12 +407,16 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         they need are in the registry's Windows list, and `vtr/dns/connect.hpp` (Happy
         Eyeballs) compiles and passes its tests there, 2026-12-23. `windows_unported_tests`
         names the tests left out, each with its reason.
-    - [ ] web's default error page does not link on Windows, so neither will `hello.cpp`: it
-          asks throw-trace for the trace and the causes (`find`, `cause_of`), which rest on
-          the Itanium ABI. A Windows program needs a `find` that says there is no trace, or a
-          capture of its own, and a `cause_of` that does not point into the copy
-          `std::rethrow_exception` may throw. `web_error_test` and `dns_connect_trace_test`
-          wait for it.
+    - [x] web's default error page links and renders on Windows, with every cause of a nest
+          and their classes (2026-12-23): throw-trace reads causes from the Microsoft ABI
+          and has no trace there. `throw_trace_causes_test`, `windows_error_page_test`.
+      - [ ] A throw has no trace on Windows: it would take a capture for the Microsoft ABI.
+            `web_error_test` and `dns_connect_trace_test` wait for one.
+      - [ ] The page gives a wrong reason for the missing trace ("never thrown, or its
+            record overwritten") until
+            `plan/briefs/windows-pc-patches/web-no-traces.patch` is applied.
+      - [ ] The page names an application's class there as Microsoft's `type_info` does,
+            with `struct` and the namespace. A Windows host's symbols could shorten it.
     - [ ] Left out there for want of a means: `fmath_test` (its references need a long
           double wider than a double), `sync_model_test` and `sync_rings_test` (the model
           checker's fibers are ucontext's; Windows has fibers of its own).

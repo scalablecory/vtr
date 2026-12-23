@@ -81,6 +81,8 @@ Footprint gate: `throw-trace_footprint`.
 - `src/causes.cpp`: `cause_of` and `made_around` (which reads the Itanium ABI's type-info
   layout), an archive member of its own (only a program that asks for a cause links it,
   and the runtime's `std::nested_exception`).
+- `src/causes_microsoft.cpp`: the same two on Windows, from the Microsoft ABI's layout.
+- `src/untraced_microsoft.cpp`: `find` and `counters` on Windows, which has no capture.
 
 ## Ownership, cancellation, allocation
 Storage is static: images have one record per exception slot per configured core;
@@ -127,8 +129,14 @@ thrown, or whose hosted capture was dropped because the table was full.
   made in the child's own body records no chain at the child (its resume function is in
   the machine frames) and gets the chain of the coroutine that rethrows it, the connect's
   (`dns_connect_trace_test`).
-- `made_around` knows libstdc++'s nest type by its mangled name
-  (`St17_Nested_exceptionI`); another standard library's nest is named as it is.
+- `made_around` knows the nest types of libstdc++ (`St17_Nested_exceptionI`) and
+  Microsoft's library (`_With_nested`) by their mangled names; another standard library's
+  nest is named as it is.
+- On Windows `cause_of` finds the nest's own object through a `std::exception_ptr`, whose
+  first word points to a record of the exception. Microsoft's headers describe the record
+  but not that word. It panics on a record that is no C++ exception's, and
+  `throw_trace_causes_test` fails on a toolset that changed it. The rethrow makes a copy
+  there: a cause whose copy constructor throws another type ends the program.
 - On Linux, a C++ runtime that binds its own throws inside the library (built with
   `-Bsymbolic`) throws them untraced; `throw_trace_test`'s `vector::at` case fails on one.
 
@@ -142,9 +150,9 @@ thrown, or whose hosted capture was dropped because the table was full.
   only if it calls `__cxa_throw` through its PLT, as libstdc++.so does.
 - A hosted program that opts in and links libstdc++ statically (`throw-trace-linux`'s
   README).
-- Windows, but for the name table: the capture, the awaited part and `cause_of` rest on the
-  Itanium C++ ABI, and Microsoft's `std::rethrow_exception` may throw a copy. The library
-  has none of the three there, so a program that calls one does not link.
+- Traces on Windows: the capture and the awaited part rest on the Itanium C++ ABI. There
+  `captures` is false, and `find` links in every program and finds nothing; a printer
+  that says why there is no trace asks `captures` first. Causes and the name table work.
 
 ## Verification
 - `throw_trace_test` (16 cases): a raise through two named functions, an application's
@@ -167,12 +175,14 @@ thrown, or whose hosted capture was dropped because the table was full.
   handoff. Identical slot indices on distinct cores keep independent records;
   dependents name their primary; foreign-core access and an invalid platform index
   panic. This complements the five real image profiles and preserves core locality.
-- `throw_trace_causes_test` (8 cases): two wraps give three exceptions, each with its own
-  trace (the cause's deeper); a cause found twice is one object; none outside a nest or in
+- `throw_trace_causes_test` (9 cases): two wraps give three exceptions, each with its own
+  trace (the cause's deeper); a cause found twice is one object, whole after the call,
+  also where the `std::exception` is not at its start; none outside a nest or in
   a nest made outside a handler; a cause of another type is there, unnamed; each level
   named by the class it was made around, an application's own `nested_exception` class by
   itself; a failure kind (final) thrown with `throw_with_nested` drops its cause.
-  linux-gcc and linux-clang.
+  linux-gcc, linux-clang, and windows-clang, where it checks that there is no trace.
+  `windows_error_page_test` (`tests/windows/`) renders web's error page there.
 - `throw_causes_qemu` (`tests/freestanding/throw_causes.cpp`) wraps twice in an image and
   prints three traces, each level named by its class, the nest holding three pool slots
   and none after: kvm-x86_64,

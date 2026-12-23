@@ -45,7 +45,8 @@ struct cause {
 // The class `thrown` names to a reader: for a nest `std::throw_with_nested` threw, the class
 // it was given (libstdc++ throws `std::_Nested_exception<T>`, derived from T and
 // `std::nested_exception`: T, read from that type-info's first base, Itanium C++ ABI
-// 2.9.5); for any other exception its own dynamic type.
+// 2.9.5; Microsoft's `std::_With_nested<T&&, T>` likewise, from its run-time type data);
+// for any other exception its own dynamic type.
 [[nodiscard]] const std::type_info& made_around(const std::exception& thrown) noexcept;
 
 } // namespace vtr::throw_trace

@@ -31,6 +31,7 @@ vtr_test(NAME iocp_http_failure_test SOURCES
   DEPS http netstack executor simulation iocp)
 over_iocp(iocp_http_failure_test)
 
+vtr_test(NAME windows_error_page_test SOURCES error_page_test.cpp DEPS web executor simulation)
 vtr_test(NAME iocp_layers_test SOURCES layers_test.cpp ${iocp_tests}/loopback_only.cpp
   DEPS dns ntp dhcp executor pools iocp)
 vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp ${iocp_tests}/loopback_only.cpp

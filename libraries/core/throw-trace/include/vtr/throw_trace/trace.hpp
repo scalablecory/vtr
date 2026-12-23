@@ -16,8 +16,8 @@
 // address. Records live until final exception release; hosted table exhaustion drops a
 // new trace and counts it rather than replacing a live record. The allocation wrap
 // clears reused storage, including never-thrown objects. A call without the capture
-// does not link (the undefined
-// `__real___cxa_allocate_exception`), so a forgotten opt-in is never a silent "no trace".
+// does not link (the undefined `__real___cxa_allocate_exception`), so a forgotten opt-in is
+// never a silent "no trace"; a system that has no capture says so (`captures`).
 //
 // Rethrow: `throw;`, `std::rethrow_exception` and a copy of a `std::exception_ptr` raise
 // the same object again without `__cxa_throw`, so `find` answers the original throw's
@@ -42,6 +42,15 @@
 #include <optional>
 
 namespace vtr::throw_trace {
+
+// Whether this system has a capture at all. On Windows none is written for the Microsoft
+// ABI: `find` and `counters` link in every program there and answer that nothing was
+// captured, so a printer says "this system keeps no traces", not "never thrown".
+#ifdef _WIN32
+inline constexpr bool captures = false;
+#else
+inline constexpr bool captures = true;
+#endif
 
 // The frames a record holds; a deeper stack keeps the innermost ones (record::truncated).
 inline constexpr std::size_t max_frames = 16;

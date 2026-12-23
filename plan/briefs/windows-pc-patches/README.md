@@ -23,6 +23,10 @@ limit comes with the `windows` branch.
   algorithm.
 - `quic-ring-copy.patch`: QUIC's rings copied in at most two pieces, not byte by byte.
 - `h3-send-ring.patch`: HTTP/3 answers three times as fast, for more memory.
+- `web-no-traces.patch`, added after those eight and independent of them: the error page
+  says "trace: none (not kept on this system)" on Windows, where it said "never thrown,
+  or its record overwritten". It needs the `windows` branch. No other system's page or
+  image changes. `windows_error_page_test` checks it.
 
 An "entry" is one of `windows_unported_tests` in `cmake/registry.json`, which goes in the
 same commit as the patch that makes it needless. With the first four applied, the tests

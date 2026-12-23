@@ -2,6 +2,7 @@
 // level's trace found by find.
 #include <cstdint>
 #include <exception>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <vtr/core/failure.hpp>
@@ -62,6 +63,39 @@ void (*volatile wrap_with_kind_fn)() = wrap_with_kind;
 }
 void (*volatile wrap_int_fn)() = wrap_int;
 
+// A failure whose std::exception is not at its start.
+struct number_first {
+  virtual ~number_first() = default;
+  int number = 42;
+};
+struct numbered_failure : number_first, std::exception {
+  const char* what() const noexcept override { return "numbered"; }
+  int number_after = 43;
+};
+[[gnu::noinline]] void wrap_numbered() {
+  try {
+    throw numbered_failure{};
+  } catch (const numbered_failure&) {
+    std::throw_with_nested(load_failed{});
+  }
+}
+void (*volatile wrap_numbered_fn)() = wrap_numbered;
+
+// Writes over what earlier calls left on the stack.
+[[gnu::noinline]] void overwrite_stack() {
+  volatile unsigned char used[32768];
+  for (volatile unsigned char& byte : used)
+    byte = 0xdd;
+}
+void (*volatile overwrite_stack_fn)() = overwrite_stack;
+
+// `thrown`'s trace. A system without a capture has none, and says so.
+std::optional<trace::record> trace_of(const std::exception& thrown) {
+  const auto found = trace::find(thrown);
+  CHECK_EQ(found.has_value(), trace::captures);
+  return found;
+}
+
 // Whether `pc` (a return address) lies in the `size` bytes after `fn`'s entry.
 template <class F>
 bool within(std::uintptr_t pc, F* fn, std::uintptr_t size = 256) {
@@ -105,20 +139,21 @@ TEST_CASE("throw-trace causes: two wraps give three exceptions, each with its ow
   } catch (const std::exception& outer) {
     caught = true;
     CHECK(dynamic_cast<const request_failed*>(&outer) != nullptr);
-    const auto outer_trace = trace::find(outer);
-    REQUIRE(outer_trace.has_value());
-    CHECK(passes(*outer_trace, &serve));
+    const auto outer_trace = trace_of(outer);
+    if (outer_trace)
+      CHECK(passes(*outer_trace, &serve));
 
     const trace::cause middle = trace::cause_of(outer);
     REQUIRE(middle.nested);
     REQUIRE(middle.exception != nullptr);
     CHECK(dynamic_cast<const load_failed*>(middle.exception) != nullptr);
     CHECK_EQ(std::string_view(middle.exception->what()), std::string_view("load failed"));
-    const auto middle_trace = trace::find(*middle.exception);
-    REQUIRE(middle_trace.has_value());
-    CHECK(passes(*middle_trace, &load));
-    // Each cause was thrown deeper than what it caused: its own trace, not the outer's.
-    CHECK(middle_trace->count > outer_trace->count);
+    const auto middle_trace = trace_of(*middle.exception);
+    if (middle_trace && outer_trace) {
+      CHECK(passes(*middle_trace, &load));
+      // Each cause was thrown deeper than what it caused: its own trace, not the outer's.
+      CHECK(middle_trace->count > outer_trace->count);
+    }
 
     const trace::cause inner = trace::cause_of(*middle.exception);
     REQUIRE(inner.nested);
@@ -126,12 +161,13 @@ TEST_CASE("throw-trace causes: two wraps give three exceptions, each with its ow
     const auto* kind = dynamic_cast<const vtr::io_failure*>(inner.exception);
     REQUIRE(kind != nullptr);
     CHECK(kind->code() == vtr::errc::io_failure);
-    const auto inner_trace = trace::find(*inner.exception);
-    REQUIRE(inner_trace.has_value());
-    REQUIRE(inner_trace->count >= 2);
-    CHECK(within(inner_trace->frames[0], &vtr::raise<vtr::io_failure>));
-    CHECK(within(inner_trace->frames[1], &read_block));
-    CHECK(inner_trace->count > middle_trace->count);
+    const auto inner_trace = trace_of(*inner.exception);
+    if (inner_trace && middle_trace) {
+      REQUIRE(inner_trace->count >= 2);
+      CHECK(within(inner_trace->frames[0], &vtr::raise<vtr::io_failure>));
+      CHECK(within(inner_trace->frames[1], &read_block));
+      CHECK(inner_trace->count > middle_trace->count);
+    }
 
     const trace::cause none = trace::cause_of(*inner.exception);
     CHECK(!none.nested);
@@ -148,9 +184,25 @@ TEST_CASE("throw-trace causes: a cause stays the same object, its trace found ag
     const trace::cause again = trace::cause_of(outer);
     REQUIRE(first.exception != nullptr);
     CHECK(first.exception == again.exception);
-    const auto r = trace::find(*again.exception);
-    REQUIRE(r.has_value());
-    CHECK(r->object == static_cast<const void*>(first.exception));
+    if (const auto r = trace_of(*again.exception))
+      CHECK(r->object == static_cast<const void*>(first.exception));
+  }
+}
+
+TEST_CASE("throw-trace causes: a cause is the nest's own object, whole after the call returns, "
+          "wherever in it the std::exception is") {
+  try {
+    wrap_numbered_fn();
+  } catch (const std::exception& outer) {
+    const trace::cause c = trace::cause_of(outer);
+    REQUIRE(c.exception != nullptr);
+    overwrite_stack_fn();
+    const auto* whole = dynamic_cast<const numbered_failure*>(c.exception);
+    REQUIRE(whole != nullptr);
+    CHECK_EQ(whole->number, 42);
+    CHECK_EQ(whole->number_after, 43);
+    CHECK_EQ(std::string_view(whole->what()), std::string_view("numbered"));
+    CHECK(static_cast<const void*>(whole) != static_cast<const void*>(c.exception));
   }
 }
 
