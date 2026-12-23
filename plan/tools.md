@@ -26,6 +26,14 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the test-suites research self-review (2026-12-22):
+  - [ ] `tools/research/repo_facts.py`: one line per repository (canonical name, licence
+    with the LICENSE file as fallback, last release, last commit) on GitHub, GitLab and
+    Codeberg.
+  - [ ] Backticked ctest names in `research/` checked to exist (`docs_check.py` or
+    `compliance.py cases`); four were wrong from memory.
+  - [ ] An inventory of the tests that run an external suite or peer.
+
 - [ ] From the HTTP/3 follow-ups self-review (2026-12-22):
   - [ ] `mutate.py` takes several specs in one run, and `--only rewritten` selects older
     entries whose `from` lines the branch rewrote (`--only branch` missed five).
