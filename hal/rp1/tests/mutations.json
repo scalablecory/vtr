@@ -470,10 +470,10 @@
   "test": "rp1_gpio_test", "filter": "an edge is an MSI on vector 0",
   "why": "a handled edge stays latched: the source never drops"},
  {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp",
-  "from": "      const gpio::edge seen = latched == (st_edge_low | st_edge_high) ? gpio::edge::both",
-  "to": "      const gpio::edge seen = latched == (st_edge_low | st_edge_high) ? gpio::edge::rising",
+  "from": "      gpio::edge seen = detail::edges_of(latched);",
+  "to": "      gpio::edge seen = detail::edges_of(latched == (st_edge_low | st_edge_high) ? st_edge_low : latched);",
   "test": "rp1_gpio_test", "filter": "STATUS's two edge bits",
-  "why": "both edges latched are reported as one rise"},
+  "why": "both edges latched are reported as one fall"},
  {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp",
   "from": "    io_.template write<std::uint32_t>(clr_alias + ctrl(n), level_bit(w->high_));\n    w->result_ = {};",
   "to": "    w->result_ = {};",
@@ -854,5 +854,10 @@
  {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "    if (base_ == nullptr || at < lo || at - lo > bytes_ || region.size() > bytes_ - (at - lo) ||", "to": "    if (base_ == nullptr || at < lo ||", "test": "rp1_dma_test", "filter": "SRAM domain maps only", "why": "a span past the mapping's end translated"},
  {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "        offset_ + bytes_ > sram_bytes)", "to": "        false)", "test": "rp1_dma_test", "filter": "SRAM domain maps only", "why": "a mapping past the SRAM's end accepted"},
  {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "dma_addr{spi.system_address() + designware::ssi_regs::dr0},", "to": "dma_addr{spi.system_address()},", "test": "rp1_dma_test", "filter": "SPI0 over DMA", "why": "the engine pointed at CTRLR0 instead of DR"},
- {"file": "hal/rp1/include/vtr/rp1/spi.hpp", "from": "           std::move(selects), std::move(dma)) {}", "to": "           std::move(selects), (static_cast<void>(dma), Dma{})) {}", "test": "rp1_dma_test", "filter": "SPI0 over DMA", "why": "the DMA path not passed to the controller"}
+ {"file": "hal/rp1/include/vtr/rp1/spi.hpp", "from": "           std::move(selects), std::move(dma)) {}", "to": "           std::move(selects), (static_cast<void>(dma), Dma{})) {}", "test": "rp1_dma_test", "filter": "SPI0 over DMA", "why": "the DMA path not passed to the controller"},
+ {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp", "from": "        seen = seen | last_before_reset(n);", "to": "        (void)last_before_reset(n);", "test": "rp1_gpio_test", "filter": "between STATUS's read and IRQRESET is delivered", "why": "an edge that IRQRESET cleared is lost"},
+ {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp", "from": "      if ((seen & armed) != armed)", "to": "      if (armed != gpio::edge::none)", "test": "rp1_gpio_test", "filter": "STATUS is read again only when", "why": "every edge costs a second PCIe read"},
+ {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp", "from": "  if (since == gpio::edge::both)\n    return gpio::edge::none;", "to": "  (void)0;", "test": "rp1_gpio_test", "filter": "between STATUS's read and IRQRESET is delivered", "why": "two edges after IRQRESET are taken for one before it"},
+ {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp", "from": "      since == gpio::edge::none ? (st & st_level_high) != 0 : since == gpio::edge::falling;", "to": "      (st & st_level_high) != 0;", "test": "rp1_gpio_test", "filter": "between STATUS's read and IRQRESET is delivered", "why": "an edge after IRQRESET is reported twice, and one before it hidden by the next"},
+ {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp", "from": "    ++e_.gone;\n    return gpio::edge::none;", "to": "    (void)0;", "test": "rp1_gpio_test", "filter": "a link that drops after IRQRESET", "why": "a link that dropped before the second STATUS is not counted"}
 ]

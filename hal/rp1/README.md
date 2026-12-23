@@ -294,8 +294,9 @@ block that is not the DMA controller, before any access.
 - GPIO: 28 pins (bank 0); one edge waiter and one level waiter per pin. A bank without
   edges is its blocks, three windows and 4 bytes of claims; with them, 28 edge latches and
   28 waiter pointers more. A poll while anything is armed reads PCIE_INTS, one STATUS per
-  flagged pin, and posts the acknowledge (each read a PCIe round trip, 3.3.1.1); an idle
-  bank's poll touches no register.
+  flagged pin (two when the pin is armed for both kinds and showed one), and posts the
+  acknowledge (each read a PCIe round trip, 3.3.1.1); an idle bank's poll touches no
+  register.
 - PWM: 4 channels a block; periods of 2 to 2^32 - 1 counts of clk_pwm (at its 50 MHz default,
   40 ns to 85.9 s, held to 0088's 4.29 s); SET_UPDATE waited for 1 ms, polled every 10 us;
   an overflow waited for twice the old period plus 2 ms. A poll reads INTR only while a
@@ -318,10 +319,12 @@ block that is not the DMA controller, before any access.
   the composition must call `chip::set_clock_hz`, or drivers attached after compute
   dividers from the old rate. clk_dma, clk_i2s and clk_adc start unknown (0).
 - **Several sources on one line** each cost their drivers a poll per MSI on that line.
-- **An edge between STATUS's read and IRQRESET is lost.** IRQRESET clears both of a pin's
-  edge latches (Table 8) and there is no per-bit write-one-to-clear, so an edge landing in
-  that window (one PCIe round trip) is not delivered. Edges are latched, not counted
-  (decision 0088); a protocol needing every edge uses PIO or PWM capture.
+- **A pulse between STATUS's read and IRQRESET is lost.** IRQRESET clears both of a pin's
+  edge latches (Table 8) and there is no per-bit write-one-to-clear. On a pin armed for
+  both kinds the driver therefore reads STATUS again after it, and delivers an edge whose
+  latch went but whose level stayed. An edge and the one back, both within that window
+  (about one PCIe round trip), leave no trace. Edges are latched, not counted (decision
+  0088); a protocol needing every edge uses PIO or PWM capture.
 - **BAR2 must be mapped non-cacheable for DMA.** `sram_domain` says coherent and does no
   cache maintenance: a cacheable mapping of the SRAM would let the host read stale data
   the engine wrote, or the engine miss what the host wrote.
@@ -351,8 +354,10 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   synchronised input; that FUNCSEL a5 hands the pin's output and enable to RIO.
 - That RIO_IN and the interrupts follow the pad's input before INOVER, and read 0 while
   IE is off (the model's reading of Figure 4).
-- That IRQRESET written through the set alias clears both edge latches and only them, and
-  that reserved bits of STATUS, PCIE_INTS and the pad registers read 0 on a live link.
+- That IRQRESET written through the set alias clears both edge latches and only them, that
+  a STATUS read after it sees them cleared, that STATUS's levels are at least as new as
+  its edge latches, and that reserved bits of STATUS, PCIE_INTS and the pad registers read
+  0 on a live link.
 - That PCIE_INTS and PCIE_INTE (Tables 16 and 18) drive IO_BANK0's source 0, and that a
   level interrupt held there re-sends its MSI at IACK (3.1.2's note).
 - Which pads reset with a pull-up ("varies", Table 21): the driver never relies on it.
@@ -439,9 +444,10 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
 - `rp1_gpio_test`: decision 0088's GPIO contract with static pins polled and run-time pins
   over MSI-X; the order a pin is set up in (its line moves once); claims and give-back;
   Table 4 cell by cell; the pads, overrides and VOLTAGE_SELECT; an edge as an MSI re-armed
-  by the acknowledge; IRQRESET per pin; an edge during the handler; a level wait's one
-  interrupt, cancel, busy, give-back and destruction; spurious, stray and dropped-link
-  interrupts; polled operation; an idle poll touching nothing.
+  by the acknowledge; IRQRESET per pin; an edge during the handler, one between STATUS's
+  read and IRQRESET delivered once, and a pulse there lost; a level wait's one interrupt,
+  cancel, busy, give-back and destruction; spurious, stray and dropped-link interrupts;
+  polled operation; an idle poll touching nothing.
 - `rp1_i2c_test` and `rp1_spi_test`: decision 0088's I²C and SPI contracts over designware's
   models attached as I2C1 and SPI0, polled and by MSI (native and GPIO selects); a poll per
   MSI and the acknowledge; clk_sys's rate; the bus clear through the pads (pulses seen on

@@ -231,6 +231,37 @@ void gpio_bank<W, Edges>::end_level_wait(std::uint32_t n) noexcept
   update_enable(n);
 }
 
+namespace detail {
+// STATUS's latched edges as gpio::edge.
+[[nodiscard]] constexpr gpio::edge edges_of(std::uint32_t status) noexcept {
+  return ((status & gpio_regs::st_edge_high) != 0 ? gpio::edge::rising : gpio::edge::none) |
+         ((status & gpio_regs::st_edge_low) != 0 ? gpio::edge::falling : gpio::edge::none);
+}
+} // namespace detail
+
+// The last edge before the IRQRESET just written, which the STATUS read before it may have
+// missed: the one that led to the level IRQRESET found. A second STATUS gives that level: the
+// one it shows, or the one before the edge it has latched since. none when both kinds were
+// latched since (the level is not known; the next poll delivers both) and for a dropped link
+// (counted).
+template <window W, bool Edges>
+gpio::edge gpio_bank<W, Edges>::last_before_reset(std::uint32_t n) noexcept
+  requires Edges
+{
+  using namespace gpio_regs;
+  const std::uint32_t st = io_.template read<std::uint32_t>(status(n));
+  if ((st & st_reserved) != 0) {
+    ++e_.gone;
+    return gpio::edge::none;
+  }
+  const gpio::edge since = detail::edges_of(st);
+  if (since == gpio::edge::both)
+    return gpio::edge::none;
+  const bool at_reset =
+      since == gpio::edge::none ? (st & st_level_high) != 0 : since == gpio::edge::falling;
+  return at_reset ? gpio::edge::rising : gpio::edge::falling;
+}
+
 // One pin whose PCIE_INTS bit was set: its edges cleared and delivered, its level wait done.
 template <window W, bool Edges>
 void gpio_bank<W, Edges>::handle_pin(std::uint32_t n) noexcept
@@ -246,10 +277,11 @@ void gpio_bank<W, Edges>::handle_pin(std::uint32_t n) noexcept
   if (const std::uint32_t latched = st & (st_edge_low | st_edge_high); latched != 0) {
     io_.template write<std::uint32_t>(set_alias + ctrl(n), ctrl_irqreset);
     if ((e_.armed & (1u << n)) != 0) {
-      const gpio::edge seen = latched == (st_edge_low | st_edge_high) ? gpio::edge::both
-                              : latched == st_edge_high               ? gpio::edge::rising
-                                                                      : gpio::edge::falling;
-      used = (seen & e_.latches[n].armed()) != gpio::edge::none;
+      gpio::edge seen = detail::edges_of(latched);
+      const gpio::edge armed = e_.latches[n].armed();
+      if ((seen & armed) != armed)
+        seen = seen | last_before_reset(n);
+      used = (seen & armed) != gpio::edge::none;
       e_.latches[n].deliver(seen);
     }
   }

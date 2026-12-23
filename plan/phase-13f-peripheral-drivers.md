@@ -610,10 +610,12 @@ RP1's peripheral specification is public, so its blocks get models.
             interrupt on only while waiting), taken from `rp1::gpio_bank::pin::wait_level`
             (decision 0097 item 8) and implemented by BCM2835's GPHEN/GPLEN, with a case
             in the GPIO contract suite.
-      - [ ] The edge lost between STATUS's read and IRQRESET (README, "Known hazards"):
-            read RIO_IN after IRQRESET and, when it differs from the level the delivered
-            edge implies, deliver the missed edge if armed. One more PCIe read per
-            delivering pin; catches an odd number of lost edges, never an even number.
+      - [x] An edge between STATUS's read and IRQRESET is delivered: STATUS is read again
+            after IRQRESET, only when it lacked a kind the pin is armed for (one more PCIe
+            read an edge on a pin armed for both, none on a pin armed for one). RIO_IN,
+            which this item proposed, cannot tell an edge before IRQRESET from one after
+            it, and would have reported the second one twice. An even number of edges
+            within the window stays unseen (README, "Known hazards").
 - [x] RP1 DesignWare SSI (SPI) and DesignWare I²C. (done: plan/done/phase-13f-peripheral-drivers.md)
       - [x] DMA for SSI: landed with the RP1 DMA item (`ssi_dma.hpp`).
       - [ ] DMA for I²C (IC_DMA_CR, IC_DMA_TDLR, IC_DMA_RDLR and the model's handshakes).

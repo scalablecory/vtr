@@ -6,7 +6,8 @@ Usage: rp1_gpio_seeds.py [OUT_DIR]
 A seed is byte 0 (pins: a = b0 % 28 an input armed for rising edges with a level wait for
 high, b = b0 / 28 % 28 an output armed for both), then one little-endian dword per BAR read,
 in the order rp1_gpio_fuzz.cpp makes them: CHIP_ID, pad a, pad b, RIO_IN, then per poll
-PCIE_INTS and a STATUS for each flagged pin, lowest first.
+PCIE_INTS and a STATUS for each flagged pin, lowest first (a second one at once when the
+first showed an edge but not every kind the pin is armed for).
 """
 import os
 import struct
@@ -30,6 +31,8 @@ SEEDS = {
     'seed-edges': seed(*PREFIX, (1 << PIN_B) | (1 << PIN_A), EDGE_LOW | EDGE_HIGH,
                        EDGE_LOW | EDGE_HIGH),
     'seed-falling-on-rising-pin': seed(*PREFIX, 1 << PIN_A, EDGE_LOW),
+    'seed-edge-taken-by-reset': seed(*PREFIX, 1 << PIN_B, EDGE_HIGH | LEVEL_HIGH, 0,
+                                     1 << PIN_B, EDGE_LOW, 0xffffffff),
     'seed-level-high': seed(*PREFIX, 1 << PIN_A, LEVEL_HIGH),
     'seed-ints-all-ones': seed(*PREFIX, 0xffffffff, 1 << PIN_A, EDGE_HIGH),
     'seed-ints-reserved': seed(*PREFIX, 0x10000000 | (1 << PIN_A)),

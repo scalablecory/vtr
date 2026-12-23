@@ -139,6 +139,123 @@ TEST_CASE("rp1 gpio irq: an edge during the handler sends a new MSI at the ackno
   CHECK(r.clean());
 }
 
+namespace {
+// Pin 4, armed for `armed`, makes one edge; while the poll handles it the line changes
+// `before_reset` times between STATUS's read and IRQRESET, and `after_reset` times after it.
+struct window_run {
+  irq_rig rig;
+  unsigned before_reset = 0, after_reset = 0;
+  bool level = false;
+  edge first = edge::none, second = edge::none; // what the first poll and the next one report
+  unsigned status_reads = 0;                    // the first poll's
+
+  void flip(unsigned times) {
+    for (; times != 0; --times) {
+      level = !level;
+      rig.gm.drive(4, level);
+    }
+  }
+  edge polled() {
+    (void)rig.bank.poll();
+    auto wait = rig.a->wait_edge();
+    if (!wait.await_ready())
+      return edge::none;
+    const auto got = wait.await_resume();
+    return got ? got->seen : edge::none;
+  }
+  void run(bool start_high, edge armed) {
+    level = start_high;
+    rig.gm.drive(4, level);
+    CHECK(rig.a->arm(armed).has_value());
+    rig.gm.hook_ctx = this;
+    rig.gm.on_status_read = [](void* ctx, std::uint32_t) {
+      auto* self = static_cast<window_run*>(ctx);
+      self->flip(std::exchange(self->before_reset, 0));
+    };
+    rig.gm.on_irqreset = [](void* ctx, std::uint32_t) {
+      auto* self = static_cast<window_run*>(ctx);
+      self->flip(std::exchange(self->after_reset, 0));
+    };
+    flip(1);
+    const unsigned reads = rig.gm.status_reads;
+    first = polled();
+    status_reads = rig.gm.status_reads - reads;
+    second = polled();
+    CHECK_EQ(polled(), edge::none);
+    CHECK_EQ(rig.bank.stray(), 0u);
+    CHECK_EQ(rig.bank.gone(), 0u);
+    CHECK(rig.clean());
+  }
+};
+} // namespace
+
+TEST_CASE("rp1 gpio irq: an edge between STATUS's read and IRQRESET is delivered, once") {
+  struct expected {
+    unsigned before_reset, after_reset;
+    bool missed_first; // the first poll reports the edge that IRQRESET cleared
+    unsigned later;    // edges the next poll finds latched
+  };
+  for (const bool start_high : {false, true})
+    for (const expected& e :
+         {expected{1, 0, true, 0}, expected{0, 1, false, 1}, expected{1, 1, true, 1},
+          expected{0, 2, false, 2}, expected{0, 0, false, 0}}) {
+      window_run w;
+      w.before_reset = e.before_reset;
+      w.after_reset = e.after_reset;
+      REQUIRE(w.rig.ready());
+      w.run(start_high, edge::both);
+      const edge away = start_high ? edge::falling : edge::rising;
+      const edge back = start_high ? edge::rising : edge::falling;
+      CHECK_EQ(w.first, e.missed_first ? edge::both : away);
+      CHECK_EQ(w.second, e.later == 0     ? edge::none
+                         : e.later == 2   ? edge::both
+                         : e.missed_first ? away
+                                          : back);
+      CHECK_EQ(w.status_reads, 2u);
+    }
+}
+
+TEST_CASE("rp1 gpio irq: a pulse between STATUS's read and IRQRESET leaves no trace") {
+  window_run w;
+  w.before_reset = 2;
+  REQUIRE(w.rig.ready());
+  w.run(false, edge::both);
+  CHECK_EQ(w.first, edge::rising); // the fall and the second rise are lost
+  CHECK_EQ(w.second, edge::none);
+}
+
+TEST_CASE("rp1 gpio irq: STATUS is read again only when an armed kind was not in it") {
+  window_run one;
+  REQUIRE(one.rig.ready());
+  one.run(false, edge::rising);
+  CHECK_EQ(one.first, edge::rising);
+  CHECK_EQ(one.status_reads, 1u);
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::both).has_value());
+  r.gm.drive(4, true);
+  r.gm.drive(4, false);
+  (void)r.bank.poll();
+  CHECK_EQ(r.gm.status_reads, 1u);
+}
+
+TEST_CASE("rp1 gpio irq: a link that drops after IRQRESET is counted, and the edge kept") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::both).has_value());
+  r.gm.drive(4, true);
+  r.gm.hook_ctx = &r;
+  r.gm.on_irqreset = [](void* ctx, std::uint32_t) {
+    static_cast<irq_rig*>(ctx)->fx.rp1.link_down();
+  };
+  (void)r.bank.poll();
+  CHECK_EQ(r.bank.gone(), 1u);
+  auto wait = r.a->wait_edge();
+  REQUIRE(wait.await_ready());
+  const auto got = wait.await_resume();
+  CHECK(got.has_value() && got->seen == edge::rising);
+}
+
 TEST_CASE("rp1 gpio irq: a level wait interrupts once and turns its interrupt off") {
   irq_rig r;
   REQUIRE(r.ready());

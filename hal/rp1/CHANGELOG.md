@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: on a pin armed for both kinds, an edge between STATUS's read and IRQRESET was
+  lost. The driver reads STATUS once more and delivers it. The read costs one PCIe round
+  trip an edge, on such pins only. Hazard: a pulse between STATUS's read and IRQRESET is
+  lost.
+
 ## 0.5.0
 
 The DMA controller (decision 0095's ordering): `dma_block` (the DMA block on designware's

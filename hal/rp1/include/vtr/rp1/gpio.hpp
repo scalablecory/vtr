@@ -31,9 +31,12 @@
 // not routed, reads PCIE_INTS, then each flagged pin's STATUS; it clears a pin's latched
 // edges with IRQRESET, delivers them to its edge_latch, completes a level wait, and last
 // acknowledges source 0, so a pin still asserting sends a new MSI. STATUS keeps one bit per
-// direction: two rising edges between polls are one observation (decision 0088's count). A
-// level wait enables its pin's level interrupt only while a task waits, and poll disables it
-// before the acknowledge, so a level that stays does not interrupt again.
+// direction: two rising edges between polls are one observation (decision 0088's count).
+// IRQRESET clears both, an edge since the STATUS read included: when STATUS lacked a kind the
+// pin is armed for, poll reads it once more and delivers an edge the level shows was cleared.
+// An edge and the one back, both between the read and IRQRESET, are not seen. A level wait
+// enables its pin's level interrupt only while a task waits, and poll disables it before the
+// acknowledge, so a level that stays does not interrupt again.
 //
 // A dropped link reads all ones. PCIE_INTS (bits 31:28 reserved) or a STATUS with a reserved
 // bit set is counted in gone() and delivers nothing; a pad or CTRL read so is a fault.
@@ -465,6 +468,8 @@ private:
   gpio::result<void> arm(std::uint32_t n, gpio::edge e) noexcept
     requires Edges;
   void handle_pin(std::uint32_t n) noexcept
+    requires Edges;
+  [[nodiscard]] gpio::edge last_before_reset(std::uint32_t n) noexcept
     requires Edges;
   bool service_level(std::uint32_t n) noexcept
     requires Edges;
