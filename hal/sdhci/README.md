@@ -34,8 +34,8 @@ in their comments. The composition binds the controller's interrupt and calls `p
 when it fires (all status enables and signal enables are on, so a level line asserts while
 anything is pending).
 
-Untrusted input: the controller's interrupt status while a request runs, fuzzed by
-`sdhci_status_fuzz` Footprint gate: `sdhci_footprint`
+Untrusted input: the controller's interrupt status while a request runs, fuzzed by `sdhci_status_fuzz`
+Footprint gate: `sdhci_footprint`
 
 ## Files
 

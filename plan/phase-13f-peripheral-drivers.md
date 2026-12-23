@@ -99,8 +99,17 @@ under the delegation; each item's history is in the 13b file):
 - [x] The USB hub's status-change endpoint read, for hot-plug on any port:
       `usb::hub_watcher` (decision 0070 item 6), with polling as its fall-back; run on the
       model and, over xHCI, on QEMU (`kernel_xhci_hotplug_virt_qemu`).
-      - [ ] No composition uses it: the Pi 3B's web image keeps `hub_path`, which watches
-            its function's port only and stops when the bring-up finds no function.
+      - [ ] No composition uses it. The one that should is the Pi 3B's web image
+            (`web_app_rpi_3b`, `web_app_rpi_3b_lan`), the only one with a hub. It keeps
+            `hub_path`, which watches its function's port only, and the image stops when
+            the bring-up finds no function. Claude's reading: not a small change.
+            `usb::cdc::supervisor` answers a loss with a reset of the root port, which
+            takes the hub and all behind it, and the two may not share a hub; so the hub
+            needs an owner that outlives the function, and the supervisor a path that
+            waits for the watcher's sink. It is worth it once a second device on the hub
+            has a driver in the image (`usb-storage`, a keyboard). Starting without a
+            function needs no watcher: the image could go on with the supervisor's
+            attempts, but its stack is built with the function's MAC.
       - [ ] A hub behind a hub is not watched by any test.
 - [ ] USB classes: the HID keyboard against QEMU's `usb-kbd` (key events sent through
       the QEMU monitor), mass storage under `block` (`usb-storage`), and NCM against a
