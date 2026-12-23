@@ -10,8 +10,10 @@
 //    "routes":{"not_found":3,"method_not_allowed":0,"not_acceptable":1,"bad_request":0,
 //              "refused":0,"failures":2},
 //    "requests":{"http1":{"1xx":0,"2xx":80,"3xx":0,"4xx":4,"5xx":2,"bad_requests":0},
-//                "http2":{...},"unknown":{"refused":0}},
+//                "http2":{...},"http3":{...},"unknown":{"refused":0}},
 //    "tls":{"handshakes":12,"failures":1,"slot_refusals":0},
+//    "h3":{"connections":3,"refused_connections":0,"refused_requests":0,"slot_refusals":0,
+//          "no_datagram_buffer":0},
 //    "ip":{...},"tcp":{...},"dhcp":{...},"mdns":{...},
 //    "memory":{"page_heap":{"page_bytes":4096,"taken":1023,"held":700,"free":322},
 //              "default_pool":{"chunks":3,"given_back":1},
@@ -24,14 +26,15 @@
 // counters (http::server_stats; over HTTPS too, which shares them), `routes` the router's refusals
 // (web::router_stats); `requests` the handler's answers by HTTP version and status class
 // (web_host::request_counter: every host), with the server's own refusals per version and those
-// made before a version was known (amendment A5); `tls` the HTTPS part's (with web::https); `ip`
-// and `tcp` the native stack's (net::stack_stats: the UEFI host and the twin; the Linux host's
-// kernel stack gives none); `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host, the only
-// one that runs one); `mdns` the responder's (mdns::responder_stats, with web::mdns); `memory` the
-// memory gauges (web_host::fill_memory, amendment A3: every host): the page heap's pages, the
-// default pool's chunks, each of the host's buffer pools and the request arenas. An object is
-// absent when the host has no source for it, so a client reads the objects it knows. Without
-// web::metrics the handler answers 404. An application that does not include this has none of it.
+// made before a version was known (amendment A5); `tls` the HTTPS part's (with web::https); `h3`
+// HTTP/3's service's (web_host::h3_service, with web::h3: amendment A6); `ip` and `tcp` the native
+// stack's (net::stack_stats: the UEFI host and the twin; the Linux host's kernel stack gives none);
+// `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host, the only one that runs one);
+// `mdns` the responder's (mdns::responder_stats, with web::mdns); `memory` the memory gauges
+// (web_host::fill_memory, amendment A3: every host): the page heap's pages, the default pool's
+// chunks, each of the host's buffer pools and the request arenas. An object is absent when the host
+// has no source for it, so a client reads the objects it knows. Without web::metrics the handler
+// answers 404. An application that does not include this has none of it.
 #pragma once
 
 #include <cstdint>
@@ -77,7 +80,8 @@ struct route_metrics {
 // One HTTP version's answered requests by status class (web_host::request_counts), and the
 // requests the server refused itself before routing them (`bad_requests`, amendment A5:
 // over HTTP/1.1 the parser's refusals, over HTTP/2 the 431s and the streams reset for a
-// stream error).
+// stream error, over HTTP/3 the 413s, 431s and 503s its connections answered and the streams
+// they reset for a stream error: http3::server_stats' protocol_answers, amendment A6).
 struct status_classes {
   std::uint64_t c1xx = 0, c2xx = 0, c3xx = 0, c4xx = 0, c5xx = 0, bad_requests = 0;
   static constexpr auto json =
@@ -96,11 +100,25 @@ struct unknown_version_metrics {
 // The handler's answers by HTTP version (web_host::request_counter: what the router and its
 // routes answered, a throw as 5xx), and the server's own refusals by version where known.
 struct request_metrics {
-  status_classes http1, http2;
+  status_classes http1, http2, http3;
   unknown_version_metrics unknown;
   static constexpr auto json =
-      vtr::json::fields("http1", &request_metrics::http1, "http2", &request_metrics::http2,
-                        "unknown", &request_metrics::unknown);
+      vtr::json::fields("http1", &request_metrics::http1, "http2", &request_metrics::http2, "http3",
+                        &request_metrics::http3, "unknown", &request_metrics::unknown);
+};
+
+// HTTP/3's service (web_host::h3_service, with web::h3; amendment A6): the QUIC connections
+// it served and refused for want of their state, the requests refused for want of a record,
+// the serve runs whose slots the heap refused (HTTP/3 then neither served nor announced), and
+// the datagrams dropped or not sent for want of a buffer (quic::driver_stats' no_buffer).
+struct h3_metrics {
+  std::uint64_t connections = 0, refused_connections = 0, refused_requests = 0, slot_refusals = 0,
+                no_datagram_buffer = 0;
+  static constexpr auto json =
+      vtr::json::fields("connections", &h3_metrics::connections, "refused_connections",
+                        &h3_metrics::refused_connections, "refused_requests",
+                        &h3_metrics::refused_requests, "slot_refusals", &h3_metrics::slot_refusals,
+                        "no_datagram_buffer", &h3_metrics::no_datagram_buffer);
 };
 
 // The HTTPS part's handshakes (web_host::https_stats).
@@ -210,6 +228,7 @@ struct server_metrics {
   route_metrics routes;
   std::optional<request_metrics> requests;
   std::optional<tls_metrics> tls;
+  std::optional<h3_metrics> h3;
   std::optional<ip_metrics> ip;
   std::optional<tcp_metrics> tcp;
   std::optional<dhcp_metrics> dhcp;
@@ -218,8 +237,8 @@ struct server_metrics {
   static constexpr auto json = vtr::json::fields(
       "uptime_s", &server_metrics::uptime_s, "http", &server_metrics::http, "routes",
       &server_metrics::routes, "requests", &server_metrics::requests, "tls", &server_metrics::tls,
-      "ip", &server_metrics::ip, "tcp", &server_metrics::tcp, "dhcp", &server_metrics::dhcp, "mdns",
-      &server_metrics::mdns, "memory", &server_metrics::memory);
+      "h3", &server_metrics::h3, "ip", &server_metrics::ip, "tcp", &server_metrics::tcp, "dhcp",
+      &server_metrics::dhcp, "mdns", &server_metrics::mdns, "memory", &server_metrics::memory);
 };
 
 // A handler: the host's counters as JSON, or 404 when the host shows none (no

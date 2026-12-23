@@ -50,12 +50,18 @@ bool pseudo(std::string_view name) noexcept { return !name.empty() && name[0] ==
 
 void server_connection::read_request(stream_record& s) noexcept {
   const quic::stream_id id = s.id;
+  // A pulled body is read by read_body only, until its request is released answered.
+  if (s.pulled && (s.claimed || s.at != stream_record::phase::answered)) {
+    if (s.claimed && !s.gone)
+      note_body(s);
+    return;
+  }
   // Input kept while the section was blocked goes first.
   if (!s.blocked && !s.held.empty()) {
     detail::byte_queue held(*memory_);
     held.append(s.held.bytes()); // a copy: request_frames may hold again
     s.held.release();
-    if (!request_frames(s, held.bytes()))
+    if (!request_frames(s, held.bytes()) || s.pulled)
       return;
   }
   while (!closed_ && !s.blocked) {
@@ -79,8 +85,8 @@ void server_connection::read_request(stream_record& s) noexcept {
     }
     if (!request_frames(s, {buf, *r}))
       return;
-    if (*r == 0 && !s.fin_read)
-      return;
+    if (s.pulled || (*r == 0 && !s.fin_read))
+      return; // pulled: offered at its head, the rest held for read_body
   }
 }
 
@@ -88,8 +94,20 @@ void server_connection::read_request(stream_record& s) noexcept {
 // HEADERS. False when the record is gone (a stream error) or the connection failed.
 bool server_connection::request_frames(stream_record& s, std::span<const std::byte> in) noexcept {
   while (!in.empty()) {
-    if (s.at == stream_record::phase::answered)
-      return true;   // answered here: the rest is not read
+    if (s.at == stream_record::phase::answered && s.pull_out == nullptr)
+      return true; // answered here: the rest is not read
+    if (s.pulled && s.pull_out == nullptr) {
+      // Offered at its head: the rest is read_body's (credit not yet extended past it).
+      if (s.held.append(in))
+        return true;
+      ++stats_.memory_refusals;
+      fail(error_code::internal_error);
+      return false;
+    }
+    if (s.blocked && s.pulled) { // read_body keeps what the trailers' section left
+      s.pull_left = in.size();
+      return true;
+    }
     if (s.blocked) { // the rest waits for the section
       if (s.held.append(in))
         return true;
@@ -114,8 +132,8 @@ bool server_connection::request_frames(stream_record& s, std::span<const std::by
       }
       if (!known) {
         ++stats_.skipped_frames; // 9
-      } else if (s.at == stream_record::phase::trailers_done ||
-                 (s.at == stream_record::phase::headers && type == frame_type::data)) {
+      } else if (s.input_phase() == stream_record::phase::trailers_done ||
+                 (s.input_phase() == stream_record::phase::headers && type == frame_type::data)) {
         fail(error_code::frame_unexpected); // 4.1: an invalid sequence of frames
         return false;
       } else if (type == frame_type::headers) {
@@ -201,8 +219,11 @@ bool server_connection::decode_section(stream_record& s) noexcept {
       return false;
   }
   s.section_unread = false;
-  const bool trailers = s.at != stream_record::phase::headers;
-  s.at = trailers ? stream_record::phase::trailers_done : stream_record::phase::body;
+  const bool trailers = s.pulled || s.at != stream_record::phase::headers;
+  if (s.pulled)
+    s.trailers_read = true; // `at` is the response's
+  else
+    s.at = trailers ? stream_record::phase::trailers_done : stream_record::phase::body;
   s.section.release();
   if (trailers)
     return true;
@@ -216,6 +237,10 @@ bool server_connection::decode_section(stream_record& s) noexcept {
   if (built == head_result::no_memory) {
     ++stats_.memory_refusals;
     return answer_here(s, 503);
+  }
+  if (cfg_.offer_heads) { // offered now, its body pulled (the input after it held)
+    s.pulled = true;
+    list_ready(s);
   }
   return true;
 }
@@ -358,6 +383,11 @@ bool server_connection::data_payload(stream_record& s,
   }
   if (payload.empty())
     return true;
+  if (s.pulled) { // into read_body's buffer, which the input came in (at or behind it)
+    std::memmove(s.pull_out + s.pull_have, payload.data(), payload.size());
+    s.pull_have += payload.size();
+    return true;
+  }
   if (s.body_size + payload.size() > cfg_.max_body)
     return answer_here(s, 413);
   if (s.body_capacity - s.body_size < payload.size()) {
@@ -394,7 +424,10 @@ void server_connection::request_end(stream_record& s) noexcept {
     stream_error(s, error_code::message_error); // 4.1.2
     return;
   }
-  offer(s);
+  if (s.pulled)
+    s.body_ended = true; // offered already
+  else
+    offer(s);
 }
 
 void server_connection::offer(stream_record& s) noexcept {
@@ -402,14 +435,123 @@ void server_connection::offer(stream_record& s) noexcept {
   list_ready(s);
 }
 
-// Puts `s` at the back of the list poll() reads.
+// Puts `s` at the back of the list poll() reads, unless it is on it.
 void server_connection::list_ready(stream_record& s) noexcept {
+  if (s.ready != nullptr || ready_tail_ == &s)
+    return;
   s.ready = nullptr;
   if (ready_tail_ != nullptr)
     ready_tail_->ready = &s;
   else
     ready_head_ = &s;
   ready_tail_ = &s;
+}
+
+// --- Pulled bodies (connection.hpp's "Pulled bodies") ----------------------------------
+
+// A claimed pulled request's stream has input: poll says so (event_kind::body) once until
+// read_body runs.
+void server_connection::note_body(stream_record& s) noexcept {
+  if (s.body_ready)
+    return;
+  s.body_ready = true;
+  list_ready(s);
+}
+
+bool server_connection::body_pulled(quic::stream_id stream) const noexcept {
+  const stream_record* s = find(stream);
+  return s != nullptr && s->pulled;
+}
+
+body_piece server_connection::read_body(quic::stream_id stream, std::span<std::byte> out) noexcept {
+  body_piece got;
+  stream_record* s = find(stream);
+  if (s == nullptr || !s->pulled || !s->claimed || out.empty()) {
+    got.failed = true;
+    return got;
+  }
+  s->pull_begun = true;
+  s->body_ready = false;
+  while (got.size < out.size()) {
+    if (s->gone || closed_) {
+      got.failed = got.size == 0; // what came before goes first
+      return got;
+    }
+    if (s->body_ended) {
+      got.ended = true;
+      return got;
+    }
+    if (s->blocked) // the trailers' section waits on the encoder stream
+      return got;
+    if (s->held.empty() && s->fin_read) {
+      request_end(*s); // the end checked: body_ended, or a stream or connection error
+      continue;
+    }
+    std::size_t taken = 0;
+    bool drained = false;
+    if (!pull(*s, out.subspan(got.size), taken, drained)) {
+      got = {.size = 0, .ended = false, .failed = true};
+      return got;
+    }
+    got.size += taken;
+    if (drained)
+      return got; // nothing more has arrived
+  }
+  return got;
+}
+
+// One step of read_body: input into `room` (the held input first, else what QUIC has, at
+// most room's size, so credit grows by what is read), its frames read in place and the
+// payloads moved to room's front (`out_size` of them); `out_drained` when QUIC had less
+// than the room and no end. False on a stream error (the record kept, gone) or the
+// connection's failure.
+bool server_connection::pull(stream_record& s, std::span<std::byte> room, std::size_t& out_size,
+                             bool& out_drained) noexcept {
+  out_drained = false;
+  std::size_t n = 0;
+  const bool from_held = !s.held.empty();
+  if (from_held) {
+    n = std::min(room.size(), s.held.size());
+    std::memcpy(room.data(), s.held.bytes().data(), n);
+  } else {
+    bool fin = false;
+    const auto r = quic_->read(s.id, room, fin);
+    if (!r)
+      return false; // gone from QUIC (its reset is on its way)
+    if (fin)
+      s.fin_read = true;
+    n = *r;
+    out_drained = !fin && n < room.size();
+  }
+  s.pull_out = room.data();
+  s.pull_have = 0;
+  s.pull_left = 0;
+  const bool kept = request_frames(s, {room.data(), n});
+  s.pull_out = nullptr;
+  if (!kept)
+    return false;
+  out_size = s.pull_have;
+  if (from_held) {
+    s.held.consume(n - s.pull_left);
+  } else if (s.pull_left != 0 && !s.held.append(room.subspan(n - s.pull_left, s.pull_left))) {
+    ++stats_.memory_refusals;
+    fail(error_code::internal_error);
+    return false;
+  }
+  return true;
+}
+
+void server_connection::gather(quic::stream_id stream) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr || !s->pulled || !s->claimed || s->pull_begun || s->gone || closed_)
+    return;
+  s->pulled = false;
+  s->claimed = false;
+  s->regathered = true;
+  s->body_ready = false;
+  if (s->trailers_read)
+    s->at = stream_record::phase::trailers_done;
+  read_request(*s);
 }
 
 } // namespace vtr::http3

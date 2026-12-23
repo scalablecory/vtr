@@ -138,22 +138,61 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           (`finish` +12,052, `answer` +23,232 over three, `derive_handshake_secrets`
           +6,547, `send_ticket` +6,015, `choose_psk` +3,676). One instance for both
           transports needs a change to quic's provider shape.
-    - [ ] Request bodies over HTTP/3 are gathered whole before the handler's body reader
-          sees them, not streamed with flow control as back-pressure.
-    - [ ] `/metrics` counts HTTP/3 requests in its `http2` row (`request_counter` counts
-          every version from 2 there), and `h3_service`'s counters are not in the page;
-          the boot report's worst case leaves out HTTP/3's slots and connections.
-    - [ ] A coroutine frame refused by the default pool (`no_frame`) in the HTTP/3 server
-          has no test; `vtr_http3`'s server template is not built on a 32-bit preset.
-    - [ ] `quic::driver` waits on an empty datagram pool (1 ms doubling to 1 s) instead of
-          answering at once (decision 0124); the hosts' datagram pools are paged, so the
-          wait is out of memory only.
+    - [x] Request bodies over HTTP/3 stream to the pulled kinds (pulling, streaming,
+          mixed): `http3::config::offer_heads` offers a request at its head and
+          `server_connection::read_body` takes DATA from QUIC as the reader asks, so the
+          stream's credit is extended only by what it reads; a reader that stops holds the
+          client back. The buffered and awaited kinds (and a mixed handler's requests it
+          does not stream, through `gather`) keep the gathered body up to `max_body`
+          (413). A pulled body past `max_body` is answered 413, one that stops arriving for
+          `read_timeout` 408, an answer before the body's end refuses the rest with
+          STOP_SENDING H3_NO_ERROR; the web host passes its `max_body` and `body_timeout`.
+          `http3_pulled_test` (11 cases), `http3_server_test` (7 new cases),
+          `hello_web_h3_twin` (a POST past the stream's window, one past `max_body`).
+          hello_web against item 2's commit: kvm-x86_64 .text +3,952, .rodata +4,640,
+          .data +32 (largest: `body_reader::read`'s resume +1,126, `pull` +415,
+          `run_streamed` +377, `read_body` +325); qemu-aarch64 .text +4,096, .rodata
+          +4,592, .data +24.
+      - [ ] hello_web's .rodata grows about 4.6 KB with the pulled bodies on both
+            presets, which the symbol diff does not attribute (likely the image's name
+            table).
+    - [x] `/metrics` counts HTTP/3's answers in a `requests.http3` row, its refusals as
+          that row's `bad_requests` (`http3::server_stats::protocol_answers`), and the
+          service's counters in an `h3` object (connections, refused connections and
+          requests, slot refusals, datagrams without a buffer); the dashboard's panel
+          renders both as it does every object; the UEFI boot report's worst case adds
+          `HTTP/3 N KiB` (the QUIC connection slots) with web::h3 alone (decision 0116
+          amendment A6, proposed). `hello_web_h3_twin` (a new case), `hello_web_twin`'s
+          `/metrics` cases over HTTP/1.1 and HTTP/2. With item 1, hello_web against the
+          merge base: kvm-x86_64 .text +1,904, .rodata +80, .data +48; qemu-aarch64 .text
+          +0, .rodata +112, .data +168; hello_minimal and hello_web_events +0 (kvm-x86_64;
+          hello_web_events on linux-gcc too).
+      - [ ] HTTP/3's datagram buffers and request streams are not in the boot report's
+            worst case: no limit of the report bounds them.
+    - [x] A handler task's frame refused (`no_frame`) is tested: `http3::server` takes its
+          tasks' frames from a fourth template argument, `Frames` (the default pool unless
+          named), and `http3_server_test` refuses one through `testing::counting_frames`
+          (503 at once, the response buffer back, the next request served). The server
+          template is built on every freestanding preset, qemu-cortex-m and qemu-riscv32
+          included (`vtr_freestanding_probe`, `tests/freestanding/http3_probe.cpp`). The
+          datagram driver's and `serve`'s frames stay the default pool's.
+    - [x] `quic::driver` answers an empty datagram pool at once (decision 0124): a send
+          stays with its connection, an arriving datagram is received into the driver's
+          one reserve buffer and dropped, a send the socket refuses with `no_buffer_space`
+          is dropped, each counted in `driver_stats::no_buffer`; the driver suspends on the
+          next receive, not a timer, and with no buffer at all on its connections' timer
+          (`quic_adapter_test`, 3 cases, linux-asan too). hello_web on kvm-x86_64: .text
+          +624, .rodata -16 (`driver::wait` +732, `send_all` -378).
   - [x] Alt-Svc advertisement from the HTTP/1.1 and HTTP/2 servers (decision 0108 item 17;
         `web_host::alt_svc`, `announced_handler` through `http::fielded_handler`): TCP 443
         `h3=":443"; ma=86400`, port 80 every TLS alternative, nothing over HTTP/3, nothing
         when HTTP/3's slots were refused (`hello_web_h3_twin`, `hello_web_linux`,
         `hello_web_qemu`).
-    - [ ] A host with `web::h2` and no `web::h3` announces nothing on port 80.
+    - [x] A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on port
+          80 and nothing on HTTPS (`web_host::h2_alt_svc`, `serve_announcing_h2`, on every
+          host); `hello_web_events_h2` (tests/events_app.cpp with `HELLO_EVENTS_H2`) and
+          `hello_web_events_h2_twin` (2 cases). hello_web_events, which has neither, is
+          +0 bytes (kvm-x86_64, linux-gcc).
   - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12; aioquic is
         decision 0063's development test input).
     - [x] aioquic 1.9.3 (`examples/hello-web/tests/h3_client.py`) fetches `/`, an item, a

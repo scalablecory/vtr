@@ -17,7 +17,9 @@
 // over IPv4 though the name has an AAAA record (hello_web_events_linux). Built with
 // HELLO_EVENTS_IPV6 (hello_web_events6, Linux only) it passes web::ipv6 too: its fetch asks
 // AAAA and A and connects over IPv6, or over IPv4 when IPv6 refuses
-// (hello_web_events6_linux). It passes web::connection_limit, which the HTTPS server's
+// (hello_web_events6_linux). Built with HELLO_EVENTS_H2 (hello_web_events_h2) it passes
+// web::h2 and no web::h3: port 80 announces HTTP/2 by Alt-Svc and the HTTPS port nothing
+// (hello_web_events_h2_twin). It passes web::connection_limit, which the HTTPS server's
 // connection budget reads.
 #include <cstdint>
 #include <span>
@@ -30,6 +32,9 @@
 #include <vtr/web/log.hpp>
 #ifdef HELLO_EVENTS_IPV6
 #include <vtr/web/ipv6.hpp>
+#endif
+#ifdef HELLO_EVENTS_H2
+#include <vtr/web/h2.hpp>
 #endif
 
 #include "../../web-app/test_credentials.hpp"
@@ -81,9 +86,12 @@ int vtr::platform::app_main() noexcept {
   // Linux test holds six plain ones and sees the seventh answered 503 while HTTPS still
   // serves (events_linux_test.py's LIMIT: change both).
   const web::connection_limit limit{8};
-#ifdef HELLO_EVENTS_IPV6
+#if defined(HELLO_EVENTS_IPV6)
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
                        web::event_log{}, live, web::ipv6{}, limit);
+#elif defined(HELLO_EVENTS_H2)
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h2{},
+                       web::event_log{}, live, limit);
 #else
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
                        web::event_log{}, live, limit);

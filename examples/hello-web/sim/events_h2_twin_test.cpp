@@ -1,0 +1,110 @@
+// hello_web_events_h2 (tests/events_app.cpp with HELLO_EVENTS_H2: web::https and web::h2,
+// no web::h3) on the simulated web host: what it announces by Alt-Svc (decision 0108 item
+// 17). Port 80 names every TLS alternative the host serves, HTTP/2 alone here; the HTTPS
+// port names none. Host 2 is the application, 4 the client; one segment, fixed seeds.
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vtr/net/testing/sim_network.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/web/h2.hpp>
+#include <vtr/web/https.hpp>
+#include <vtr/x509/certificate.hpp>
+
+#include "../../web-app/test_credentials.hpp"
+#include "tls_client.hpp"
+
+using namespace vtr;
+using namespace vtr::time;
+using net::testing::addr;
+
+namespace {
+
+using hello_tls::get;
+using hello_tls::get_secure;
+using hello_tls::reply;
+using authenticator = tls::x509_authenticator<hello_tls::provider::schemes>;
+
+// Wall time in the simulation: a fixed start plus the virtual time, inside the test
+// certificates' validity (events_twin_test.cpp's).
+struct virtual_wall_clock {
+  exec::executor* ex;
+  std::uint64_t unix_ms() const noexcept {
+    return 1'796'083'200'000ull + static_cast<std::uint64_t>(ex->now().ns / 1'000'000);
+  }
+};
+
+// The test root, the client's one trust anchor: parsed once, alive to the program's end.
+std::span<const x509::certificate> test_root() {
+  static const x509::certificate anchors[1] = {
+      *x509::parse_trust_anchor(std::as_bytes(std::span(web_app::credentials::root)))};
+  return anchors;
+}
+
+using client_tls = hello_tls::client_tls<authenticator, virtual_wall_clock>;
+
+struct twin {
+  twin() : env(random::key{5, 2}), sim(5) {
+    for (std::uint8_t host = 1; host <= 4; ++host)
+      sim.add_host(host);
+    env.stack = &sim.hosts[1]->net;
+    env.ex = &sim.ex;
+    env.dns_server = addr(1);
+    env.stop = stop.token();
+    web::sim_host::current = &env;
+    started = vtr::platform::app_main();
+    web::sim_host::current = nullptr;
+  }
+  ~twin() {
+    stop.request_cancel();
+    (void)sim.run_until([&] { return sim.ex.stats().live_tasks == 0; }, seconds(60));
+  }
+  reply request(std::string path) {
+    reply out;
+    REQUIRE(sim.run(get(sim.hosts[3]->net, client_pool, std::move(path), &out), seconds(120)));
+    return out;
+  }
+  reply request_secure(std::string path) {
+    reply out;
+    REQUIRE(sim.run(get_secure(sim.hosts[3]->net, client_pool, *tls_side,
+                               io::ipv4_endpoint{addr(2), 443}, std::move(path), &out),
+                    seconds(120)));
+    return out;
+  }
+
+  // The pool and the environment (which owns the application's pools) before the network:
+  // its stacks hold buffers until they are destroyed.
+  fixed_buffer_pool<4096, 32> client_pool;
+  web::sim_host::environment env;
+  net::testing::sim_network sim;
+  std::optional<client_tls> tls_side{std::in_place, sim.ex, authenticator{test_root()}};
+  io::cancel_source stop;
+  int started = -1;
+};
+
+constexpr std::string_view h2_line = "\r\nAlt-Svc: h2=\":443\"; ma=86400\r\n";
+
+} // namespace
+
+TEST_CASE("hello-web events h2 twin: with web::h2 and no web::h3 port 80 announces h2 by "
+          "Alt-Svc, an error answer too") {
+  twin t;
+  REQUIRE(t.started == 0);
+  const auto plain = t.request("/");
+  CHECK_EQ(plain.code, 200);
+  CHECK(plain.head.find(h2_line) != std::string::npos);
+  CHECK(plain.head.find("h3=") == std::string::npos);
+  const auto missing = t.request("/nowhere");
+  CHECK_EQ(missing.code, 404);
+  CHECK(missing.head.find(h2_line) != std::string::npos);
+}
+
+TEST_CASE("hello-web events h2 twin: the HTTPS port announces nothing") {
+  twin t;
+  REQUIRE(t.started == 0);
+  const auto secure = t.request_secure("/");
+  CHECK(secure.handshake);
+  CHECK_EQ(secure.code, 200);
+  CHECK(secure.head.find("Alt-Svc") == std::string::npos);
+}

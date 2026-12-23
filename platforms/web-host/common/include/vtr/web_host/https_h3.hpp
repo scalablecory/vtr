@@ -15,9 +15,8 @@
 // (http3::server, "Memory"). A dry pool or heap is answered at once (decision 0124): a
 // refused connection state closes it, a refused request is a 503. A free slot is what
 // admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused).
-//
-// Decision 0124 caveat: quic::driver waits (1 ms doubling to 1 s) when its datagram pool
-// is dry; the hosts' datagram pools take pages on demand, so that wait is out of memory.
+// A dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
+// (`no_datagram_buffer`).
 #pragma once
 
 #include <array>
@@ -29,6 +28,7 @@
 #include <string_view>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/http/server_config.hpp>
 #include <vtr/http3/server.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -79,8 +79,9 @@ struct h3_slot {
 template <io::datagram_socket Socket, io::timer_service Timers>
 class h3_service {
 public:
-  // The memory one connection slot holds while serve runs.
-  static constexpr std::size_t slot_bytes = sizeof(h3_slot);
+  // The memory one connection slot holds while serve runs (the slot and the pointer to its
+  // connection the endpoint reads): what the boot report counts per connection.
+  static constexpr std::size_t slot_bytes = sizeof(h3_slot) + sizeof(quic::connection*);
 
   // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
   // must outlive the service, as must the source behind `entropy` (the DRBG reseeds from it,
@@ -120,11 +121,14 @@ public:
   // Serves HTTP/3 on `socket` until `stop`, answering through `handler` (which must
   // outlive the call), its datagrams from `datagrams`, its responses' buffers from
   // `responses`, its state and arenas from `memory`, whose block reserve took (returns at
-  // once without one); `server_name` on every response. Gives the block back.
+  // once without one); of `http` (the TCP server's, which must outlive the call) the
+  // server field on every response, the request bodies' limit (limits.max_body: 413
+  // past it) and how long a pulled body's read waits (body_timeout: 408). Gives the block
+  // back.
   template <class Handler>
   vtr::task<void> serve(Socket& socket, Timers& timers, buffer_pool& datagrams,
                         buffer_pool& responses, Handler& handler, alloc::arena_memory& memory,
-                        std::string_view server_name, io::cancel_token stop) {
+                        const http::server_config& http, io::cancel_token stop) {
     if (slots_ == nullptr)
       co_return;
     const std::size_t bytes = slots_bytes();
@@ -135,7 +139,9 @@ public:
       quic::endpoint ep(quic::endpoint_config{.connection = quic_config(), .tls = {this, &make}},
                         std::span<quic::connection* const>(connections, connections_));
       http3::server_config cfg{};
-      cfg.server_name = server_name;
+      cfg.server_name = http.server_name;
+      cfg.protocol.max_body = http.limits.max_body;
+      cfg.read_timeout = http.body_timeout;
       http3::server<Socket, Timers, Handler> server(socket, timers, datagrams, responses, handler,
                                                     memory, cfg, stats_, driver_stats_);
       endpoint_ = &ep;
@@ -179,12 +185,12 @@ public:
     return endpoint_ != nullptr ? endpoint_->statistics() : endpoint_stats_;
   }
   [[nodiscard]] unsigned connections() const noexcept { return connections_; }
+  // Serve runs whose slots the heap refused (reserve).
+  [[nodiscard]] std::uint64_t slot_refusals() const noexcept { return slot_refusals_; }
 
 private:
   // The slots' block: the slots, then a pointer to each one's connection.
-  [[nodiscard]] std::size_t slots_bytes() const noexcept {
-    return connections_ * (sizeof(h3_slot) + sizeof(quic::connection*));
-  }
+  [[nodiscard]] std::size_t slots_bytes() const noexcept { return connections_ * slot_bytes; }
   quic::config quic_config() const noexcept {
     quic::config c{.entropy = entropy_, .static_key = static_key_};
     c.max_streams_bidi = h3_request_streams;
@@ -238,10 +244,9 @@ struct h3_side {
     const bool served = service.reserve(memory);
     announced_handler<Handler> on_plain(handler, served ? alt.plain() : nothing),
         on_tls(handler, served ? alt.tls() : nothing);
-    co_await when_all(
-        tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop, frames,
-                  memory),
-        service.serve(*socket, timers, datagrams, rp, handler, memory, cfg.server_name, stop));
+    co_await when_all(tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop,
+                                frames, memory),
+                      service.serve(*socket, timers, datagrams, rp, handler, memory, cfg, stop));
   }
 
   alt_svc alt;
