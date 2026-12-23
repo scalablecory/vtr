@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `runtime_bench` times the write of the timer's register, and `tick_demo` checks the idle
+  source's timer: left armed for a later deadline, written for a nearer one, woken early
+  with nothing due, delivered early, and already past.
 - `reset()`: a cold reset through the firmware, which boots the image again (`reset_qemu`,
   `hyperv_reset_qemu`).
 - A panic before the firmware's code may execute (a CPU without the x2APIC) halts. It

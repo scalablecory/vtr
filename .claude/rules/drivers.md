@@ -60,6 +60,11 @@ as a coroutine's local or by-value parameter.
 - Read the commit messages behind the peer's failure handling (`git log -S`, or a search
   for the message's name), not only the code.
 
+## Loops and interrupt handlers
+
+- State shared by a loop and an interrupt handler is checked line by line: the handler
+  taken before and after each access, with a test that injects it there.
+
 ## Demos that write
 
 - A demo or check that writes to a medium (a disk, a stick, a card) writes only to one

@@ -1,9 +1,10 @@
 // Fuzzes the AEADs with attacker-chosen input, as a TLS record layer feeds them: the
 // input, split into aad and a sealed record, must be refused (no forgery under a fixed
 // key) without writing plaintext, and the same bytes sealed as plaintext must open back.
-// The first byte also picks the AEAD: ChaCha20-Poly1305, or AES-128/256-GCM on the
-// portable path (the accelerated paths depend on the CPU, and their agreement with the
-// portable one is crypto_aes_gcm_test's).
+// The last byte picks the AEAD: ChaCha20-Poly1305, or AES-128/256-GCM on the portable path
+// or on the CPU's instructions where the machine has them. What one AES path sealed the
+// other opens: the tag and every octet agree.
+#include "host_features.hpp"
 #include <cstdint>
 #include <cstring>
 #include <vtr/crypto/aes_gcm.hpp>
@@ -17,8 +18,10 @@ constexpr std::byte key[32] = {std::byte{7}, std::byte{1}, std::byte{4}};
 constexpr std::byte nonce_bytes[12] = {std::byte{9}};
 std::byte sealed[4096 + 16], out[4096 + 16];
 
+// `opener` holds a's key; it opens what a seals.
 template <class A>
-void check(const A& a, std::span<const std::byte> aad, std::span<const std::byte> record) {
+void check(const A& a, const A& opener, std::span<const std::byte> aad,
+           std::span<const std::byte> record) {
   const std::span<const std::byte, 12> nonce(nonce_bytes);
   // A forgery: a random record must not open (a 2^-128 chance per input).
   std::memset(out, 0xa5, sizeof out);
@@ -35,10 +38,20 @@ void check(const A& a, std::span<const std::byte> aad, std::span<const std::byte
   const auto s = std::span(sealed).first(record.size() + A::tag_size);
   if (!a.seal(nonce, aad, record, s))
     __builtin_trap();
-  if (!a.open(nonce, aad, s, std::span(out).first(record.size())))
-    __builtin_trap();
-  if (record.size() != 0 && std::memcmp(out, record.data(), record.size()) != 0)
-    __builtin_trap();
+  for (const A* by : {&a, &opener}) {
+    if (!by->open(nonce, aad, s, std::span(out).first(record.size())))
+      __builtin_trap();
+    if (record.size() != 0 && std::memcmp(out, record.data(), record.size()) != 0)
+      __builtin_trap();
+  }
+}
+
+template <class A>
+void check_aes(bool accelerated, std::span<const std::byte> aad,
+               std::span<const std::byte> record) {
+  const std::span<const std::byte, A::key_size> k(key, A::key_size);
+  const A portable{k}, host{k, testing::host_features()};
+  check(accelerated ? host : portable, accelerated ? portable : host, aad, record);
 }
 
 } // namespace
@@ -50,16 +63,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t aad_len = size == 0 ? 0 : data[0] % (size + 1);
   const auto aad = in.first(aad_len);
   const auto record = in.subspan(aad_len);
-  switch (size == 0 ? 0 : data[size - 1] % 3) {
-  case 0:
-    check(chacha20_poly1305{std::span<const std::byte, 32>(key)}, aad, record);
-    break;
-  case 1:
-    check(aes128_gcm{std::span<const std::byte, 16>(key, 16)}, aad, record);
-    break;
-  default:
-    check(aes256_gcm{std::span<const std::byte, 32>(key)}, aad, record);
-    break;
+  const unsigned pick = size == 0 ? 0 : data[size - 1] % 5u;
+  if (pick == 0) {
+    const chacha20_poly1305 a{std::span<const std::byte, 32>(key)};
+    check(a, a, aad, record);
+  } else if (pick % 2 == 1) {
+    check_aes<aes128_gcm>(pick > 2, aad, record);
+  } else {
+    check_aes<aes256_gcm>(pick > 2, aad, record);
   }
   return 0;
 }

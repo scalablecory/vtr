@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `idle_source::wait` leaves an earlier tick armed when the next deadline is later, instead
+  of writing the TSC-deadline register at every idle: one VM exit fewer a request in a guest
+  with one connection. A wait may end once too early for it, never late.
 - `print` and `write` wait once for a serial port that takes nothing, then drop text and say
   how much, where each byte waited for up to 100,000 reads of the port. New:
   `console_try_again`, for a panic. New hazard: "A console that nobody empties loses text".

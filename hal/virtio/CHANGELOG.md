@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `virtio_bench`: bursts of 1, 8 and 64 frames each way, and the notifications for each.
 - Fixed: a block read into a lease that holds bytes already is mapped both ways. A domain
   with bounce buffers lost those bytes.
 - `pci_transport::probe` passes over a structure at an offset VIRTIO 1.2 forbids (the
