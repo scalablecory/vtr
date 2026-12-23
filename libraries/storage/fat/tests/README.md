@@ -6,7 +6,7 @@ each killed by the test it names. The sync group order and the two syncs before 
 (in `remove` and a shrinking `truncate`) survived the crash sweep, whose fresh volume's
 free clusters are zero, until the write-order tests were added.
 
-`tests/harness.hpp` holds what the two test binaries share: the disk, the volume helpers
+`tests/harness.hpp` holds what the four test binaries share: the disk, the volume helpers
 that run each operation to completion, format, and the disk sizes.
 
 ## fat_test
@@ -72,6 +72,31 @@ bitmap. It fails without ASan when the range check before `marked()` is removed.
 cluster whose FAT entry is in another sector than that of its last one: two sectors on
 FAT16, four on FAT12 (clusters 341 and 1365, each entry across two), with 16 slots and
 with 4. It ends within the reads of one scan of the FAT, and the volume checks clean.
+## fat_run_test
+
+`tests/fat_run_test.cpp`: file data that goes between the device and the caller's buffer
+in runs of sectors (the rules themselves are `block_run_test`'s,
+`libraries/storage/block`).
+
+- Requests: a contiguous 1 MiB file on FAT12, FAT16, FAT32 and with 4 KiB blocks, written,
+  then read by a new mount with a cold cache: at most one for each device limit, plus a
+  few for each FAT sector.
+- A cached sector inside a run: a dirty one at the first, a middle and the last sector of
+  a read, and two of them, with 512-byte and 4 KiB sectors, is taken from the cache and
+  still reaches the disk at `sync()`; a write replaces clean and dirty copies; a write
+  that fails drops the clean ones, as the device may hold other bytes there, and keeps the
+  dirty.
+- Failures in a later run: a read returns the bytes before it in the lease; a write leaves
+  the size, and made again through the same handle gives the file.
+- What a run does not fit: transfer limits of 1, 3, 8 and 32 blocks; a buffer off the
+  device's alignment; a chain that enters a free cluster, a cluster past the volume or an
+  early end (the good part, then `corrupt`), or turns back (its own bytes, up to the
+  size).
+- Order: a growing write cut at every one of its writes, on a volume whose free sectors
+  hold `0xEE`, write-through and with a volatile cache (8 seeds of lost, torn and
+  reordered writes): the entry never has the new size without the new bytes. Three writes:
+  one that starts inside a sector, one of whole sectors, and one inside the file's last
+  cluster, after which the run alone asks for the flush.
 
 ## fat_crash_test
 

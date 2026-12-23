@@ -6,6 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - New: `sector_cache.hpp`, a file system's cache slot and which one it gives up (used by
   `fat` and `exfat`).
+- New: `sector_run.hpp`, what a file system with a sector cache needs to move a run of
+  sectors in one request past that cache (used by `fat`).
 - New: `testing/overwrite_mark.hpp`, the mark by which a disk's owner lets a demo
   overwrite it.
 - 13j E8 Block devices (decision 0096): `memory_device` throws its failures

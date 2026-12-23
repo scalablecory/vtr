@@ -1,4 +1,4 @@
-// What fat_test and fat_crash_test share: a disk (the simulated block device with its
+// What the fat tests share: a disk (the simulated block device with its
 // storage), a mounted volume whose helpers run each operation to completion over the
 // device's completions, format, the clean-report check, seeded file contents, and the disk
 // sizes for each FAT type.
@@ -29,9 +29,11 @@ using small_vol = fat::volume<device, 4>; // the smallest cache a volume takes
 // A disk of `blocks` blocks: its media, the device's volatile cache when it has one, and
 // the device's write log; `dev` works on the three.
 struct disk {
+  disk(std::size_t blocks, const block::memory_options& o)
+      : media(blocks * o.block_size), cache(o.volatile_cache ? media.size() : 0),
+        log(512 * std::size_t{o.block_size}), dev(o, media, cache, log) {}
   explicit disk(std::size_t blocks, bool volatile_cache = true, std::uint32_t bs = 512)
-      : media(blocks * bs), cache(volatile_cache ? blocks * bs : 0), log(512 * std::size_t{bs}),
-        dev({.block_size = bs, .volatile_cache = volatile_cache}, media, cache, log) {}
+      : disk(blocks, {.block_size = bs, .volatile_cache = volatile_cache}) {}
   disk(const std::vector<std::byte>& image, bool volatile_cache = true, std::uint32_t bs = 512)
       : media(image), cache(volatile_cache ? image.size() : 0), log(512 * std::size_t{bs}),
         dev({.block_size = bs, .volatile_cache = volatile_cache}, media, cache, log) {

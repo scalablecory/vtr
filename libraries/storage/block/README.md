@@ -22,6 +22,10 @@ does not depend on this library.
 - `vtr/block/sector_cache.hpp`, for a file system's cache of a few sectors: a slot's state
   (`cached_sector`) and which slot to give up for another sector (`slot_to_reuse`), so that
   a step which needs up to four sectors at the same time gets them.
+- `vtr/block/sector_run.hpp`, for a file system with a cache of sectors: `run_sectors`
+  (how many sectors one request may move past that cache: the device's limit and
+  alignment, a dirty sector in a read's way), `transfer` (the request), `run_written`
+  (what a write makes of the cached copies).
 - `vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old form
   (every failure a code) for the file systems' tests until 13j's E9.
 - `vtr/block/testing/overwrite_mark.hpp`, for demos and tests: the text by which the owner
@@ -76,7 +80,8 @@ write has still been applied, which the contract allows.
   full the device writes every unflushed write back first, as a cache may at any time.
   A write larger than the whole log (any write, with no log) stays unflushed with the
   cache holding its data; a later write over it writes the unflushed writes back first.
-- No allocation; no coroutine frames of its own.
+- No allocation; no coroutine frames of its own, but one for each `transfer`
+  (`sector_run.hpp`), which the caller's frame may hold.
 
 ## Not supported
 
@@ -98,6 +103,8 @@ the test injects).
   `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
   (`sd_test`, `sdhci_test`).
 - `block_cache_test`: which slot a full cache gives up, and that a step gets four sectors.
+- `block_run_test`: the length of a run at every limit and with cached sectors in its way,
+  what a write leaves cached, and the request itself.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 

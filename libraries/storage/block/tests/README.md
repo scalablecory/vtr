@@ -37,6 +37,14 @@ The FUA write-back mutation survived until the FUA test overwrote an unflushed b
 clean, data or metadata, the oldest of each, and never one of the three used last; a model
 of a step run again after each load gets two and four sectors from a cache of 4 or 16
 dirty ones with a load for each, and five from a cache of 4 never.
+## block_run_test
+
+`tests/block_run_test.cpp`, on `vtr/block/sector_run.hpp`: a run's length at the transfer
+limit, one byte short of a sector, below one sector, with 4 KiB sectors, and at an address
+one alignment step off; a dirty sector at the first, the last and the first place past a
+read run, two of them in either order, and none in a write's way; the cached copies after
+a write that succeeded and one that failed, with the sectors just before and after it
+kept; one request in each direction, and a failure of each told.
 
 ## The same contract on the drivers
 

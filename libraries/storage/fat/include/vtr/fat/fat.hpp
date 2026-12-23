@@ -19,8 +19,9 @@
 //
 // Ownership: the volume owns its cache memory (the caller's span, which must outlive it)
 // and lends sectors to the device one request at a time, awaiting each; operations are
-// not cancellable and must each run to completion before the volume is destroyed. Data
-// moves through the cache between the device and the caller's leases. A file handle is
+// not cancellable and must each run to completion before the volume is destroyed. File data
+// moves between the device and the caller's leases, two or more whole neighbouring sectors
+// in one request, and the rest through the cache. A file handle is
 // a plain value; two handles writing one file, or a handle to a removed file, are not
 // supported (the README lists it). Operations on one volume must not run concurrently
 // (one at a time: the API does not lock).
@@ -46,6 +47,7 @@
 #include <string_view>
 #include <utility>
 #include <vtr/block/sector_cache.hpp>
+#include <vtr/block/sector_run.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/panic.hpp>
@@ -292,13 +294,18 @@ public:
 
   // --- files -------------------------------------------------------------------------------------
   // Appends up to lease.tailroom() bytes of `f` from `offset` to the lease; the count (0
-  // at or past the end).
+  // at or past the end). After an error the lease holds the bytes read before it. Two or more
+  // whole sectors are read into the lease directly when its memory meets the device's
+  // alignment there (offset and lease both at a multiple of it).
   task<std::pair<result<std::size_t>, vtr::lease>> read(file& f, std::uint64_t offset,
                                                         vtr::lease l);
 
   // Writes the lease's active region at `offset`, extending the file (a gap from the old
   // end is zero-filled). All clusters are allocated before any byte is written: with no
-  // space, nothing changes. The lease comes back.
+  // space, nothing changes. The lease comes back. Two or more whole sectors go to the device
+  // directly, as read() says, before sync(). After an io error the size and the entry are as
+  // before, the bytes in the range may have changed, and clusters it took stay with the
+  // handle: write again through it, or they are lost until a repair.
   task<std::pair<result<std::size_t>, vtr::lease>> write(file& f, std::uint64_t offset,
                                                          vtr::lease l) {
     auto r = co_await write_bytes(f, offset, l.bytes(), false);
@@ -326,6 +333,8 @@ private:
   // zeroed for overwrite), or for overwrite a free or clean slot taken; else nullptr.
   std::byte* fast(std::uint64_t lba, kind k, access a) noexcept;
 
+  // Writes the sector in slot `i`: a FAT sector to each copy (copy 0's LBA, then a FAT's size
+  // on), or to the active one alone when mirroring is off (its LBA is already that one's).
   task<result<void>> write_back(std::size_t i);
 
   // The cache slot for `lba`, read from the device unless `a` is overwrite (zero-filled
@@ -341,6 +350,14 @@ private:
       co_return std::unexpected(s.error());
     co_return result<void>{};
   }
+
+  // A run: whole sectors that go between the device and the caller's buffer in one request, not
+  // through the cache. Returns how many one request may move to or from the start of `buffer`,
+  // from byte `pos` of `f` (sector `lba`, in the handle's current cluster): what
+  // block::run_sectors allows, through neighbouring clusters, as far as the cached FAT shows
+  // them. 0 when that is fewer than two or `pos` is inside a sector: the cache then moves one.
+  std::uint32_t run_at(file& f, std::uint64_t pos, std::uint64_t lba,
+                       std::span<const std::byte> buffer, block::direction way) noexcept;
 
   // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
   // written back, and before a dirty metadata one everything is synced.
@@ -418,8 +435,10 @@ private:
   // Clusters in the chain from `first` (bounded).
   task<result<std::uint32_t>> chain_length(std::uint32_t first);
 
-  task<result<std::size_t>> write_bytes(file& f, std::uint64_t offset,
-                                        std::span<const std::byte> data, bool zeros_only);
+  // Extends `f` as needed, zeroes from its old end to `offset` and writes `data` there; with
+  // `zeros_only` (`data` is then empty) the zeros alone, for truncate().
+  task<result<std::size_t>> write_bytes(file& f, std::uint64_t offset, std::span<std::byte> data,
+                                        bool zeros_only);
 
   // Releases clusters an extension took past the chain's first `had` clusters.
   task<result<void>> undo_extend(file& f, std::uint32_t old_first, std::uint32_t had);
@@ -499,6 +518,7 @@ private:
   D* dev_ = nullptr;
   std::span<std::byte> mem_{};
   std::uint32_t ss_ = 512;
+  block::transfer_limits limits_{}; // of one request, from the device's geometry
   layout l_{};
   std::array<cache_entry, CacheSectors> cache_{};
   std::uint64_t clock_ = 0;

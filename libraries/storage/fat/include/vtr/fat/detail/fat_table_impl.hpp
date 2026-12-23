@@ -70,13 +70,12 @@ task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
   for (std::uint64_t c = 0; c < copies; ++c) {
     // A FAT sector is written to each copy (copy 0's LBA plus c FATs), or to the active
     // copy alone when mirroring is off (its LBA is already the active one's).
-    vtr::lease w = vtr::lease::borrow({memory(i), ss_});
-    w.commit(ss_);
     const std::uint64_t lba = e.lba + c * l_.fat_sectors;
     need_flush_ = true;
-    auto r = co_await dev_->write_blocks(lba, std::move(w));
+    const bool written =
+        co_await block::transfer(*dev_, block::direction::write, lba, 1, {memory(i), ss_});
     ++stats_.sector_writes;
-    if (!r.status)
+    if (!written)
       co_return std::unexpected(error::io);
     // A cached copy of that sector (the checker reads the other copies) stays current.
     if (c != 0)
@@ -109,14 +108,38 @@ task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lba, kind
   if (a == access::overwrite) {
     std::memset(memory(*slot), 0, ss_);
   } else {
-    vtr::lease r = vtr::lease::borrow({memory(*slot), ss_});
-    auto c = co_await dev_->read_blocks(lba, 1, std::move(r));
+    const bool filled =
+        co_await block::transfer(*dev_, block::direction::read, lba, 1, {memory(*slot), ss_});
     ++stats_.sector_reads;
-    if (!c.status)
+    if (!filled)
       co_return std::unexpected(error::io);
   }
   e = {lba, ++clock_, k, true, a != access::read, a == access::overwrite};
   co_return memory(*slot);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+std::uint32_t volume<D, CacheSectors>::run_at(file& f, std::uint64_t pos, std::uint64_t lba,
+                                              std::span<const std::byte> buffer,
+                                              block::direction way) noexcept {
+  if (dev_ == nullptr || pos % ss_ != 0)
+    return 0;
+  // Final before the chain is walked, so that the handle's position never passes the cluster
+  // the caller goes on with.
+  const std::uint32_t most =
+      block::run_sectors(std::span<const cache_entry>(cache_), limits_, way, lba, buffer);
+  std::uint32_t c = f.cached_cluster;
+  auto count = static_cast<std::uint32_t>(l_.cluster_sector(c + 1) - lba);
+  while (count < most) {
+    std::uint32_t next = 0;
+    std::uint64_t miss = 0;
+    if (cluster_step(f, f.cached_index + 1, false, next, miss) != step::ok || next != ++c)
+      break;
+    count += l_.sectors_per_cluster;
+  }
+  if (count > most)
+    count = most;
+  return count < 2 ? 0 : count;
 }
 
 template <io::block_device D, std::size_t CacheSectors>
