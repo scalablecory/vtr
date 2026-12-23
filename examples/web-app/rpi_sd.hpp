@@ -28,7 +28,7 @@ public:
   using print_fn = void (*)(const char* fmt, ...) noexcept;
   static constexpr std::uint32_t boot_blocks = 8; // 4 KiB
 
-  // FNV-1a, 32 bits, over `b`.
+  // FNV-1a, 32 bits, over `b` (mirrored in hyperv_disk.hpp: change both).
   static constexpr std::uint32_t digest_of(std::span<const std::byte> b) noexcept {
     std::uint32_t h = 2166136261u;
     for (std::byte x : b)

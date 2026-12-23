@@ -6,13 +6,13 @@
 //   app_host(network&, std::uint64_t seed)
 //   static constexpr: nic_group (the /stats group of the device), device_segments (the
 //     stack hands the device large frames), brings_up (the stack waits for a bring-up:
-//     bring_up(), usb_up and build_stack(network&), as the Pi images do), client_divisor
-//     (the world's clients divided by it), idle_polls_per_minute (the board's own wakeups
-//     when idle), long_run_period, long_run_periods and long_run_clients (`_long`'s shape,
-//     smaller under ASan), work_per_frame
-//     (passes a frame may cost)
-//   own_ex (the app's executor), st, dhcp, a, mac, port, bridge_pool, bridged (frames
-//     from the segment), vouch_all (checksum vouching where the device offers it)
+//     bring_up(), brought_up and build_stack(network&), as the Pi images do),
+//     client_divisor (the world's clients divided by it), idle_polls_per_minute (the
+//     board's own wakeups when idle), long_run_period, long_run_periods and
+//     long_run_clients (`_long`'s shape, smaller under ASan), work_per_frame (passes a
+//     frame may cost)
+//   own_ex (the app's executor), st, dhcp, service (the app), mac, port, bridge_pool,
+//     bridged (frames from the segment), vouch_all (checksum vouching where the device offers it)
 //   link_changes(): the link changes the board's link path passed to DHCP and mDNS
 //   pool(resource): the pool of that name, or nullptr where the board has none
 //   pages (host_pages: every pool's slabs, the TCP pools' included), heap (host_heap: the
@@ -33,7 +33,9 @@
 // of the image of that name over its register model), VTR_WEB_APP_SIM_GEM (board_gem.hpp:
 // the GEM driver and the PHY over the GEM's register model, as kernel.cpp on
 // xlnx-zcu102), VTR_WEB_APP_BOARD_RPI_3B or _ZERO_2W (board_rpi.hpp: rpi.cpp's
-// composition over the DWC2 register model), otherwise virtio-net (board_nic.hpp).
+// composition over the DWC2 register model), VTR_WEB_APP_SIM_HYPERV (board_hyperv.hpp:
+// hyperv.cpp's composition over the simulated VMBus host), otherwise virtio-net
+// (board_nic.hpp).
 #pragma once
 
 #include "../app.hpp"
@@ -260,6 +262,8 @@ inline void refuse_growth_of(std::initializer_list<twin_pool*> pools, const buff
 #include "board_gem.hpp"
 #elif defined(VTR_WEB_APP_BOARD_RPI_3B) || defined(VTR_WEB_APP_BOARD_RPI_ZERO_2W)
 #include "board_rpi.hpp"
+#elif defined(VTR_WEB_APP_SIM_HYPERV)
+#include "board_hyperv.hpp"
 #else
 #include "board_nic.hpp"
 #endif

@@ -161,7 +161,7 @@ struct app_host {
   std::optional<net::legacy::tcp_listener> secure;
 #endif
   env e{};
-  std::optional<web_app::app<env>> a;
+  std::optional<web_app::app<env>> service;
   unsigned link_events = 0;
   // Mark every frame DATA_VALID, corrupted ones included: what the stack sees of a hostile
   // peer that sends garbage headers with correct checksums (virtio-net only).

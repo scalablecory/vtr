@@ -3,6 +3,7 @@
 
 usage: m1_test.py linux-sockets|linux-tap|uefi|kernel <binary or image> [--shipped] [--idle]
                   [--arch x86_64|aarch64] [--nic virtio|e1000e|igb] [--https] [--ca PEM]
+                  [--cpu MODEL] [--device DEVICE]... [--vhdx]   (uefi, x86_64)
                   [--machine xlnx-zcu102 --dtb TREE | --board zero2w|3b --dtb TREE]   (kernel)
 
 Starts the composition in an unprivileged network namespace, resolves its name with mDNS (a legacy
@@ -359,6 +360,13 @@ def main():
     # instead of virtio-net.
     nic = sys.argv[sys.argv.index('--nic') + 1] if '--nic' in sys.argv[3:] else 'virtio'
     nic_device = {'virtio': 'virtio-net-pci', 'e1000e': 'e1000e', 'igb': 'igb'}[nic]
+    # uefi, x86_64: --cpu, QEMU's CPU model (host, with a hypervisor's enlightenments:
+    # host,hv-time,...); --device, another device (repeatable); --vhdx, the image on a SCSI
+    # disk, as a Generation 2 VM has it (qemu_run.vhdx_of).
+    cpu = sys.argv[sys.argv.index('--cpu') + 1] if '--cpu' in sys.argv[3:] else 'host'
+    devices = [arg for i, word in enumerate(sys.argv) if word == '--device'
+               for arg in ('-device', sys.argv[i + 1])]
+    vhdx = '--vhdx' in sys.argv[3:]
     # kernel --board: a Raspberry Pi kernel image on QEMU raspi3b (--dtb its tree), the
     # network QEMU's usb-net on the DWC2 root port (--board zero2w) or behind a usb-hub
     # (--board 3b).
@@ -444,17 +452,19 @@ def main():
                     mac='02:76:74:72:00:02', arch='aarch64') + [
                     '-monitor', 'unix:%s,server,nowait' % mon]
             if kind == 'uefi' and arch == 'x86_64':
+                disk = (qemu_run.boot_disk_args(qemu_run.vhdx_of(target, tmp)) if vhdx
+                        else ['-drive', 'format=raw,snapshot=on,file=' + target])
                 cmd = [qemu_run.qemu_binary('qemu-system-x86_64'), '-machine', 'q35,accel=kvm',
-                       '-cpu', 'host', '-m', '256',
+                       '-cpu', cpu, '-m', '256',
                        '-display', 'none', '-serial', 'stdio', '-no-reboot',
                        '-drive', 'if=pflash,format=raw,readonly=on,'
                        'file=/usr/share/OVMF/OVMF_CODE_4M.fd',
                        '-drive', 'if=pflash,format=raw,file=' + vars_,
-                       '-drive', 'format=raw,snapshot=on,file=' + target,
+                       *disk,
                        '-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no',
                        '-device', nic_device + ',netdev=n0,mac=02:76:74:72:00:02,romfile=',
                        '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
-                       '-monitor', 'unix:%s,server,nowait' % mon]
+                       '-monitor', 'unix:%s,server,nowait' % mon] + devices
             app = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
             procs.append(('app', app, out))
 

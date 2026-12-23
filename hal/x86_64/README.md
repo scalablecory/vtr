@@ -76,7 +76,8 @@ image does at boot).
   linked only by an image that calls it.
 - `src/entropy.cpp`: RDSEED and RDRAND with the feature probe; also built for the host
   tests.
-- `src/console.cpp`: the COM1 serial console over `vtr/core/printf.hpp`.
+- `src/console.cpp`: the COM1 serial console over `vtr/core/printf.hpp`;
+  `src/serial_line.hpp`: what it does when the port takes nothing.
 - `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
   register save and restore of the `unwind` library (decision 0096 item 2); also built
   for the host, where `x86_64_unwind_frames_test` walks the test binary's own frames.
@@ -124,6 +125,12 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
 - The IST stacks have no guard pages: an NMI or machine-check handler that overflows
   corrupts `.bss` silently. The handlers only print and panic; an interrupt hook on one
   of those vectors runs on that stack too.
+- A console that nobody empties loses text. `print` and `write` wait for a port that takes
+  nothing once, 50 to 300 ms (by the CPU's frequency), and then drop text at one look at
+  the port each, until it takes some again; a line then says how many characters were lost.
+  A panic waits once more. Nothing is lost on a UART that sends, at any baud rate. A far end
+  that takes as little as one character within each such wait counts as live, and holds the
+  core for as long as the text takes: minutes, at worst, for 4 KB.
 - An interrupt hook's route saves the x87 and SSE state only: a hook built with AVX
   would corrupt the interrupted code's upper vector halves. The images target the
   baseline x86-64 instruction set, which has none.
@@ -167,9 +174,11 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
 
 - Host tests: `tsc_math_test` (tick and nanosecond conversions and deadline ticks over a
   day of uptime at several frequencies), `x86_64_hypervisor_test` (the leaf search on a
-  scripted CPUID, the bounds on a published frequency), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
-  through the shared entropy contract), `x86_64_crypto_features_test` (the CPUID bit
-  mapping; this host's probe against `__builtin_cpu_supports`, selecting AES-NI).
+  scripted CPUID, the bounds on a published frequency), `x86_64_serial_line_test` (the
+  console's line on a modelled UART: slow, stalled, back again), `x86_64_entropy_test`
+  (this CPU's RDSEED/RDRAND through the shared entropy contract),
+  `x86_64_crypto_features_test` (the CPUID bit mapping; this host's probe against
+  `__builtin_cpu_supports`, selecting AES-NI).
 - Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
   self-IPI handoff), `entropy_contract_qemu`, `fault_demo_qemu`, `stack_overflow_qemu`,
   `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and
@@ -178,7 +187,8 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
   guard page) and `mq_echo_uefi` (one virtio-net queue pair per core). The interrupt
   hook: `interrupt_hook_qemu` and `interrupt_hook_throw_qemu`
   (`tests/freestanding/interrupt_hook.cpp`, the same on every no-OS HAL). `write_some`
-  under a serial reader that stops: `hello_web_serial_stall_qemu` (`examples/hello-web`).
+  under a serial reader that stops: `hello_web_serial_stall_qemu` (`examples/hello-web`);
+  `write`, `print` and a panic under one: `console_stall_qemu`.
   A missing x2APIC or TSC-deadline timer: `no_x2apic_qemu` and `no_tsc_deadline_qemu` (the
   panics); the memory-mapped APIC, and the leaves behind Hyper-V's: `hal/hyperv`'s booted
   tests.

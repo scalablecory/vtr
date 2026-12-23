@@ -90,11 +90,11 @@ void fault_matrix(fault f) {
   const bool segmented = app_host::device_segments
                              ? w.app->st->stats().tso_frames > tso0 && w.app->gso_pieces() > gso0
                              : w.app->st->stats().tso_frames == tso0;
-  const auto reprobes0 = w.app->a->responder.stats().reprobes;
+  const auto reprobes0 = w.app->service->responder.stats().reprobes;
   w.flap(seconds(30));
   w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
   // The link's return reached mDNS: the name probed and announced again (RFC 6762 13).
-  const bool reprobed = w.app->a->responder.stats().reprobes > reprobes0;
+  const bool reprobed = w.app->service->responder.stats().reprobes > reprobes0;
   // One more column: every pool of the app empty for 10 s; after it, sessions succeed
   // again within five minutes.
   w.starve_all_pools();
@@ -263,7 +263,7 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   w.run_for(minutes(10));
   const snapshot before = w.quiet_snapshot();
   const auto ok_before = w.sh.ok;
-  const auto& hs = w.app->a->http_stats;
+  const auto& hs = w.app->service->http_stats;
   const auto& ns = w.app->st->stats();
   const auto rejected_before = hs.rejected_connections, timeouts_before = hs.timeouts;
 
@@ -360,11 +360,11 @@ struct refusals {
     const net::stack_stats& ns = a.st->stats();
     refusals out{.pages = a.pages.refusals(),
                  .syns_unheld = ns.tcp_syn_dropped + ns.tcp_syn_cookies_sent,
-                 .arenas = a.a->http_stats.arena_refusals,
+                 .arenas = a.service->http_stats.arena_refusals,
                  .unavailable = w.sh.unavailable,
                  .tcp_slabs = a.tcp_buffers.rx.slabs().refusals,
-                 .no_buffer = a.a->http_stats.no_buffer,
-                 .timeouts = a.a->http_stats.timeouts};
+                 .no_buffer = a.service->http_stats.no_buffer,
+                 .timeouts = a.service->http_stats.timeouts};
     for (resource q : {resource::nic_rx_pool, resource::rx_pool})
       if (const buffer_pool* p = a.pool(q))
         out.rx += p->stats().acquire_failures;
@@ -390,7 +390,7 @@ void start_shortage(sim_world& w, resource r) {
   case resource::request_arenas:
     // The spare page an arena gave back would serve the next request without the heap.
     a.heap.fail_after = 0;
-    a.a->arena_pages.spare.drain();
+    a.service->arena_pages.spare.drain();
     break;
   default: { // a pool: the board has it (ctest names only those it has)
     buffer_pool* p = a.pool(r);
@@ -565,12 +565,12 @@ void exhaust(resource r) {
   // A link flap after the shortage: noticed both ways, and the lease confirmed on return.
   const unsigned events = w.app->link_changes();
   const auto reboots = w.app->dhcp->stats().reboots;
-  const auto reprobes = w.app->a->responder.stats().reprobes;
+  const auto reprobes = w.app->service->responder.stats().reprobes;
   w.flap(seconds(30));
   w.run_for(seconds(30));
   CHECK_EQ(w.app->link_changes(), events + 2);
   CHECK_EQ(w.app->dhcp->stats().reboots, reboots + 1);
-  CHECK(w.app->a->responder.stats().reprobes > reprobes);
+  CHECK(w.app->service->responder.stats().reprobes > reprobes);
   const snapshot after = w.quiet_snapshot();
   CHECK(after == before);
   if (!(after == before))

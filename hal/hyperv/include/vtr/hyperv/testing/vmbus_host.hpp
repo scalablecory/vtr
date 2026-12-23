@@ -41,24 +41,33 @@ namespace vtr::hyperv::testing {
 // Virtual time: a clock, and the event source a loop sleeps on. Sleeping moves the clock to
 // the next event or the deadline. Sleeping with neither is a guest that waits for good: it
 // panics.
+// In a simulation with a clock of its own the loop starts at that clock's time and is told of
+// it with follow(), and the simulation sleeps no longer than next_event().
 class virtual_loop {
 public:
+  explicit virtual_loop(vtr::time::instant start = vtr::time::instant{1'000'000'000}) noexcept
+      : now_(start) {}
   [[nodiscard]] vtr::time::instant now() const noexcept { return now_; }
+  void follow(vtr::time::instant now) noexcept { now_ = std::max(now_, now); }
+  // When poll() has something to do; instant::max() for never.
+  [[nodiscard]] vtr::time::instant next_event() const noexcept {
+    return events_.empty() ? vtr::time::instant::max() : events_.begin()->first;
+  }
   void after(vtr::time::duration delay, std::function<void()> event) {
     events_.emplace(now_ + delay, std::move(event));
   }
   bool poll();
   void wait(vtr::time::instant deadline) {
     ++sleeps;
-    const auto next = events_.empty() ? deadline : std::min(deadline, events_.begin()->first);
+    const auto next = std::min(deadline, next_event());
     if (next == vtr::time::instant::max())
       vtr::panic("virtual_loop: nothing will ever happen");
-    now_ = std::max(now_, next);
+    follow(next);
   }
   std::uint64_t sleeps = 0;
 
 private:
-  vtr::time::instant now_{1'000'000'000};
+  vtr::time::instant now_;
   std::multimap<vtr::time::instant, std::function<void()>> events_;
 };
 

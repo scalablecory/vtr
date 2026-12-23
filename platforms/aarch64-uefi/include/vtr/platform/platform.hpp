@@ -133,5 +133,7 @@ config_access pci_config() noexcept;
 // Where BARs are seen by the CPU: the device tree's host bridge windows (decision 0039).
 inline const pci::host_bridge& pci_bridge() noexcept { return info().pci_bridge; }
 inline void disable_interrupts() noexcept { cpu::irq_disable(); }
+// The panic handler's (uefi-common): this console has no stalled state to try again.
+inline void console_try_again() noexcept {}
 
 } // namespace vtr::platform

@@ -240,7 +240,9 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
            '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
-           *boot_disk_args(image), '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
+           *boot_disk_args(image)]
+    if semihosting:  # here, the port whose writes end QEMU
+        cmd += ['-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
     if netdev:
         cmd += ['-netdev', netdev, '-device', nic_device(mac, queues)]
     else:
@@ -327,7 +329,9 @@ class Guest:
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
                  sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
-                 vhdx=False):
+                 vhdx=False, pause_after=None, pause_seconds=0.0):
+        self.pause_after = re.compile(pause_after) if pause_after else None
+        self.pause_seconds = pause_seconds
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         sd_card = None
         if sd_mib:
@@ -388,6 +392,8 @@ class Guest:
             if self.echo:
                 sys.stdout.write('[%6.2f] %s' % (time.monotonic() - self.start, line))
                 sys.stdout.flush()
+            if self.pause_after and self.pause_after.search(line):
+                time.sleep(self.pause_seconds)
 
     def wait_for(self, pattern, timeout):
         deadline = time.monotonic() + timeout
@@ -563,8 +569,9 @@ def arg_parser():
     ap.add_argument('--queues', type=int, default=1,
                     help='virtio-net queue pairs (the --netdev needs queues=N too)')
     ap.add_argument('--halts', action='store_true',
-                    help='riscv32 without semihosting: the guest must print every --expect '
-                         'and then go quiet without exiting (a halted hart)')
+                    help='riscv32 and x86-64, without semihosting or the debug-exit port: the '
+                         'guest must print every --expect and then go quiet without exiting '
+                         '(a halted hart)')
     ap.add_argument('--machine', default=None,
                     choices=['q35', 'pc'] + sorted(KERNEL_MACHINES),
                     help="x86-64: q35 (PCIe, MCFG, the default) or pc (i440FX, no MCFG); "
@@ -583,6 +590,10 @@ def arg_parser():
                          'driver=null-co,node-name=d0,size=1M for a usb-storage, say')
     ap.add_argument('--input', help='text typed into the console (backslash escapes: \\n)')
     ap.add_argument('--input-after', help='type --input once the output matches this regex')
+    ap.add_argument('--pause-after', metavar='REGEX',
+                    help='stop reading the console for --pause-seconds after each line that '
+                         'matches: its pipe fills, and the serial port takes nothing more')
+    ap.add_argument('--pause-seconds', type=float, default=3.0)
     ap.add_argument('--monitor', action='store_true',
                     help='multiplex the console with the QEMU monitor (-serial mon:stdio): '
                          '--input "\\x01c...\\x01c" types monitor commands')
@@ -648,7 +659,8 @@ def main(argv=None):
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
               monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve,
-              no_vga=args.no_vga, vhdx=args.vhdx)
+              no_vga=args.no_vga, vhdx=args.vhdx, pause_after=args.pause_after,
+              pause_seconds=args.pause_seconds)
     try:
         if args.serve:
             return serve(g, args.forward)

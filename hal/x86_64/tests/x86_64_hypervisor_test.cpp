@@ -29,7 +29,7 @@ struct scripted_cpuid {
   }
 };
 
-constexpr x86_64::hypervisor_signature microsoft{0x7263694d, 0x666f736f, 0x76482074};
+constexpr auto microsoft = x86_64::microsoft_signature;
 
 } // namespace
 
@@ -45,6 +45,20 @@ TEST_CASE("KVM's leaves are found behind Hyper-V's") {
                            {0x40000100, 0x40000101, x86_64::kvm_signature}};
   CHECK_EQ(x86_64::find_hypervisor_leaves(cpu, x86_64::kvm_signature), 0x40000100u);
   CHECK_EQ(x86_64::find_hypervisor_leaves(cpu, microsoft), 0x40000000u);
+}
+
+TEST_CASE("a Hyper-V without KVM's leaves is asked twice, not 256 times") {
+  int reads = 0;
+  const scripted_cpuid cpu{{0x40000000, 0x4000000b, microsoft}, {}, &reads};
+  CHECK_EQ(x86_64::find_hypervisor_leaves(cpu, x86_64::kvm_signature), 0u);
+  CHECK_EQ(reads, 2);
+}
+
+TEST_CASE("another hypervisor's leaves in front do not shorten the search") {
+  constexpr x86_64::hypervisor_signature xen{0x566e6558, 0x65584d4d, 0x4d4d566e};
+  const scripted_cpuid cpu{{0x40000000, 0x40000005, xen},
+                           {0x40000200, 0x40000201, x86_64::kvm_signature}};
+  CHECK_EQ(x86_64::find_hypervisor_leaves(cpu, x86_64::kvm_signature), 0x40000200u);
 }
 
 TEST_CASE("the last base of the range is searched, and none past it") {

@@ -525,7 +525,7 @@ TEST_CASE("m1-sim https: a refused TLS slot closes the connection and leaks noth
   REQUIRE(srv.budget().active[1] == 0u);
   CHECK_EQ(srv.slots_in_use(), 0u); // every slot the sessions held came back
   const auto refusals0 = srv.stats().slot_refusals;
-  auto& heap = w.app->a->arena_pages;
+  auto& heap = w.app->service->arena_pages;
   const auto take = heap.take;
   heap.take = &refuse_take;
   w.start_hogs(443, 1);

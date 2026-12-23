@@ -11,10 +11,44 @@ python3 tools/hyperv/hv_run.py IMAGE.vhdx --seconds 60 --expect "demo ok"
 
 - `--until TEXT` ends the run as soon as the console says it. Text after it is lost.
 - `--network` gives the VM an adapter on the Default Switch (NAT, with DHCP).
-- `--event SECONDS:ACTION` does something to the running VM: `remove-adapter`,
-  `add-adapter`, `disconnect-adapter`, `connect-adapter`, `add-disk` (blank, 64 MiB),
-  `remove-disk`, `suspend`, `resume`, `reset`.
+- `--event SECONDS:ACTION` does something to the running VM ("Actions").
+- `--cores N` and `--memory MB` give it 1 to 8 processors and 64 to 4096 MiB.
+- `--console-closed` starts it with nothing connected to its console.
 - The VM is deleted after each run, and one run goes on at a time.
+- WSL cannot reach the VM's address: Windows does not route between the two networks. A
+  client on Windows can, such as its `curl.exe`. What the console has said so far is in
+  `out\ID\console.txt` in the runner's folder while the run goes on.
+
+## Actions
+
+Each acts on `vtr-test` alone, and what it makes goes with the VM.
+
+| Action | What it does to the VM |
+|---|---|
+| `remove-adapter` | takes its network adapter away |
+| `add-adapter` | gives it one on the Default Switch, with a new address |
+| `restore-adapter` | the same, with the address of the one removed last |
+| `disconnect-adapter` | unplugs the adapter from the switch |
+| `connect-adapter` | plugs it into the Default Switch |
+| `tag-adapter` | puts the adapter's port into VLAN 2, so that nothing on the switch answers; the VM sees no tag |
+| `trunk-adapter` | lets the adapter's port carry tags 1 to 100, and untagged frames as before |
+| `untag-adapter` | takes both back |
+| `add-disk` | adds a blank disk of 64 MiB, which the VM may write |
+| `add-read-only-disk` | the same, from a file marked read-only; Hyper-V refused it |
+| `swap-disk` | puts another blank disk in the added one's place; Hyper-V refused it |
+| `grow-disk` | makes the added disk 64 MiB larger, at most 512 MiB |
+| `remove-disk` | takes the added disk away |
+| `add-dvd` | adds a DVD drive with nothing in it |
+| `remove-dvd` | takes that drive away |
+| `suspend` | pauses the VM |
+| `resume` | lets it go on |
+| `reset` | resets it |
+| `stop-reading` | nothing: the runner stays connected to its console and stops reading |
+| `read-again` | nothing: the runner reads on |
+| `close-console` | nothing: the runner disconnects from its console |
+| `open-console` | nothing: the runner connects to it again, or for the first time |
+
+What a refused action said is in the result's `events`.
 
 ## What the runner may do
 
@@ -26,6 +60,28 @@ which has to be a fixed VHDX with no parent. It and its results are in
 
 So any program of that user can boot an image in that VM, on the Default Switch. That is
 the whole of what installing it gives away.
+
+## What the installed runner cannot do
+
+The installed runner is the copy here (2026-12-22, Windows build 26300).
+
+- **The first text after a reset** is lost, until the runner has found the pipe again: the
+  first lines of the boot were missing in one run.
+- **A clean-up may fail when the VM is just turning off.** Seen once, after `--until` had
+  ended a run at the image's last line: "The operation cannot be performed while the virtual
+  machine is in its current state", and the run counts as failed. The next run deleted what
+  was left and went on. Without the `--until` the runner waits for the VM to turn off.
+  To do when `runner.ps1` is next replaced, and no reason to replace it: `remove_ours`
+  waits, with a bound, until the VM is off before it removes it.
+- **A disk that changes in place, or is write-protected.** Hyper-V refuses `swap-disk` and
+  `add-read-only-disk`.
+- **A larger MTU** is a setting of the host's switch, which the runner does not touch.
+- **Saving the VM and starting it again**: deleting a saved VM is not tried, and a failure
+  there would leave `vtr-test` behind.
+
+An image that resets by itself does so for as long as the run lasts, and each reset is a
+line in the host's event log. Let it wait before each, and give the run a short `--seconds`
+and an `--until`.
 
 ## Installing it
 
@@ -44,5 +100,11 @@ of `runner.ps1` is installed by removing the old one first.
 ## Files
 
 - `hv_run.py`: the half in WSL. Tests: `tools/tests/test_hv_run.py`.
+- `hv_traffic.py`: boots `web_app_hyperv_test` with it and sends it traffic with Windows'
+  `curl.exe`, unelevated, to the address of that run only. Tests:
+  `tools/tests/test_hv_traffic.py`.
 - `runner.ps1`: the elevated half.
+- `runner_check.ps1`: runs it unelevated on Windows, by hand, against a fake Hyper-V and a
+  fake console: the order of the events, the console's resets and stalls, the clean-up. It
+  does not show whether the real Hyper-V accepts each command.
 - `install.ps1`: installs or removes it.
