@@ -397,7 +397,7 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
       n = static_cast<std::size_t>(left - done);
     const std::byte* s = fast(lba, kind::data, access::read);
     if (s == nullptr) {
-      const auto rest = l.spare().first(left - done);
+      const auto rest = l.spare().first(static_cast<std::size_t>(left - done));
       if (const std::uint32_t run = run_at(f, pos, lba, rest, block::direction::read)) {
         // Lent apart from `l`, which holds only what was read, also after a failure.
         n = std::size_t{run} * ss_;
