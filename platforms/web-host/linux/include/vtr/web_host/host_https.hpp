@@ -7,7 +7,8 @@
 // with web::mdns its label as commonName and `<label>.local` as dNSName) at start and prints its
 // fingerprint and key pin on stdout, and again after reissuing it for the label a conflict made the
 // responder take (named); given credentials must cover `<label>.local` with web::mdns, or the host
-// panics at start. With web::h2 the server offers HTTP/2 by ALPN. With web::ipv6 the HTTPS listener
+// panics at start. With web::h2 the server offers HTTP/2 by ALPN, and without web::h3 announces it
+// on the plain port by Alt-Svc (web_host::serve_announcing_h2). With web::ipv6 the HTTPS listener
 // is dual-stack, as the HTTP one.
 #pragma once
 
@@ -17,6 +18,7 @@
 #include <utility>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/web/app.hpp>
+#include <vtr/web_host/alt_svc.hpp>
 #include <vtr/web_host/https.hpp>
 #include <vtr/web_host/linux_tls.hpp>
 #include <vtr/web_host/self_signed.hpp>
@@ -149,6 +151,10 @@ public:
     if constexpr (H3)
       co_await h3_.side().serve(*server_, listener, *listener_, ex, ex, conn_pool, resp_pool,
                                 router, cfg, stats_, stop.token(), vtr::default_frames, memory);
+    else if constexpr (!std::is_same_v<Versions, web_host::h1_only>)
+      co_await web_host::serve_announcing_h2(*server_, listener, *listener_, ex, ex, conn_pool,
+                                             resp_pool, router, cfg, stats_, stop.token(),
+                                             vtr::default_frames, memory);
     else
       co_await server_->serve(listener, *listener_, ex, ex, conn_pool, resp_pool, router, cfg,
                               stats_, stop.token(), vtr::default_frames, memory);
@@ -175,11 +181,11 @@ public:
   {
     return server_->versions().stats;
   }
-  // With web::h3, its side (the service's counters; only after open).
-  [[nodiscard]] const auto& h3_side() const noexcept
+  // With web::h3, its service (web::metrics reads its counters; null until open built it).
+  [[nodiscard]] const auto* h3_service() const noexcept
     requires H3
   {
-    return h3_.side();
+    return h3_.service();
   }
 
 private:

@@ -13,13 +13,15 @@
 // printing the certificate's fingerprint and the key's pin on the console. Given credentials
 // (https<tls_credentials>) none of that is compiled. With web::h2 in the set the server offers
 // HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>); with web::h3 the part serves HTTP/3 on UDP at
-// the HTTPS port too (<vtr/web_host/host_h3.hpp>), and the TCP ports announce it by Alt-Svc.
+// the HTTPS port too (<vtr/web_host/host_h3.hpp>), and the TCP ports announce it by Alt-Svc;
+// with web::h2 and no web::h3, port 80 announces HTTP/2 (web_host::serve_announcing_h2).
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <type_traits>
 #include <utility>
+#include <vtr/web_host/alt_svc.hpp>
 #include <vtr/web_host/https.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/self_signed.hpp>
@@ -135,6 +137,10 @@ public:
     if constexpr (h3)
       return h3_->serve(*server_, plain, listener_, machine_->ex, machine_->ex, conn_pool(),
                         resp_pool(), handler, cfg, stats, stop, *frames_, arena_memory());
+    else if constexpr (Context::template has<web::h2>)
+      return web_host::serve_announcing_h2(*server_, plain, listener_, machine_->ex, machine_->ex,
+                                           conn_pool(), resp_pool(), handler, cfg, stats, stop,
+                                           *frames_, arena_memory());
     else
       return server_->serve(plain, listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
                             handler, cfg, stats, stop, *frames_, arena_memory());

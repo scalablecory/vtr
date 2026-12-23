@@ -502,5 +502,62 @@
   "test": "quic_connection_test",
   "why": "link_config::valid refuses a negative latency",
   "filter": "fault probabilities lie in"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
+  "from": "    if (dropping && reserve_.empty()) {",
+  "to": "    if (dropping) {",
+  "test": "quic_adapter_test",
+  "why": "with the pool empty a wait receives into the reserve (and drops what comes) rather than waiting without a receive",
+  "filter": "empty datagram pool drops and counts"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
+  "from": "      reserve_ = std::move(c.buffer);",
+  "to": "      (void)c.buffer;",
+  "test": "quic_adapter_test",
+  "why": "the reserve comes back from each dropping receive. Survives: without it the buffer goes back to the pool and the next wait takes it again as the reserve; only a send between the two (a live connection's, under an empty pool) could take it first, which no case stages",
+  "filter": "empty datagram pool drops and counts",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
+  "from": "      ++stats_->no_buffer;\n      co_return wait_result::dropped;",
+  "to": "      co_return wait_result::dropped;",
+  "test": "quic_adapter_test",
+  "why": "each datagram dropped for want of a buffer is counted",
+  "filter": "empty datagram pool drops and counts"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
+  "from": "    if (reserve_.empty())\n      reserve_ = pool_->try_acquire();",
+  "to": "    if (false)\n      reserve_ = pool_->try_acquire();",
+  "test": "quic_adapter_test",
+  "why": "the first wait that finds a buffer takes the reserve",
+  "filter": "empty datagram pool drops and counts"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
+  "from": "        ++stats_->no_buffer;\n        co_return;",
+  "to": "        ++stats_->no_buffer;\n        co_await back_off(backoff, stop);\n        co_return;",
+  "test": "quic_adapter_test",
+  "why": "a send with no buffer is not waited out: the wait follows at once (decision 0124)",
+  "filter": "with no buffer at all"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
+  "from": "      ++stats_->no_buffer; // no buffer at all: only a timer, wake() or stop ends the wait",
+  "to": "      (void)0;",
+  "test": "quic_adapter_test",
+  "why": "a wait begun with no buffer at all is counted",
+  "filter": "with no buffer at all"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
+  "from": "      if (e == io::error::no_buffer_space) {",
+  "to": "      if (e == io::error::no_buffer_space && false) {",
+  "test": "quic_adapter_test",
+  "why": "a send refused with no_buffer_space is dropped and counted, not backed off (decision 0124)",
+  "filter": "refused for want of space"
  }
 ]

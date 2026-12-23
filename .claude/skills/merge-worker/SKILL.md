@@ -75,7 +75,11 @@ that land under a running worker's plan section go to a new worker, under anothe
   (`~/.local/opt/<tool>-<version>`). A size target on a witness that also links a change
   the plan asks for (the Linux host's multishot listener) says which wins; a change to a
   shared backend (the ring) names a witness that links the backend without the feature.
-  A brief says whether a contract suite it names exists (`ls`), or asks for one.
+  A brief says whether a contract suite it names exists (`ls`), or asks for one. An item
+  that adds state or public API is a feature, briefed as one (its design, its own
+  tests), not listed among follow-ups. A twin or route test names the request's required
+  headers (content type). A gate already runs `ci.sh deps`: ask for it alone only after
+  a change since the gate.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not

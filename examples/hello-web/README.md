@@ -114,7 +114,8 @@ not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited rou
 fetches, and one that throws after its await, for the host wiring hello.cpp does not
 reach. Its variant macro `HELLO_EVENTS_IPV6`, set by `examples/hello-web/CMakeLists.txt`
 on `hello_web_events6` (Linux alone), adds `web::ipv6`, so the Linux fetcher's IPv6 path
-runs too.
+runs too; `HELLO_EVENTS_H2`, set on `hello_web_events_h2` (every host), adds `web::h2`
+without `web::h3`, so a host's HTTP/2-only Alt-Svc is built and tested.
 
 ### HTTPS
 
@@ -271,10 +272,13 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 6 cases): hello.cpp over HTTP/3 on the simulated
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 8 cases): hello.cpp over HTTP/3 on the simulated
   UDP with `http3::testing::client` pinning the key: the greeting, an item, a 404 and
-  `/metrics`, no Alt-Svc over HTTP/3 and the service's counts; Alt-Svc on port 80 (every
-  TLS alternative) and on TCP 443 (h3 alone); a POST answered 201 and read back, `/fail` a
+  `/metrics`, no Alt-Svc over HTTP/3 and the service's counts; `/metrics`' `http3` row (a
+  200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on port
+  80 (every TLS alternative) and on TCP 443 (h3 alone); a POST past the QUIC stream's
+  window pulled as it arrives (201), one past `max_body` 413; a POST answered 201 and read
+  back, `/fail` a
   500 counted as a handler failure, `/log` streaming until the client cancels; three seeds
   of link loss, jitter and duplication; a connection whose state the heap refuses closed
   at once (`refused_connections`), the next one served; HTTP/3's slots refused at start,
@@ -401,7 +405,9 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   IPv6 refuses. `hello_web_events_refused_0` to `_2` (`tests/events_refused.cpp`,
   compile-only): `host_events` takes a sink with the two-argument UTC setters or none, and
   refuses one whose `set_utc_offset` or `set_approximate_utc_offset` takes the offset
-  alone.
+  alone. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 2 cases), the program
+  built with `HELLO_EVENTS_H2`: port 80 announces `h2=":443"; ma=86400` by Alt-Svc, an
+  error answer too, and the HTTPS port nothing (decision 0108 item 17).
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose
