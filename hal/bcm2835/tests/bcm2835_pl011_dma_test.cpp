@@ -670,6 +670,10 @@ TEST_CASE("bcm2835 pl011 dma: the constructor refuses what the engine cannot do"
   CHECK(refused([](auto& c) { c.tx_channel = 15; }) == error::bad_config);
   CHECK(refused([](auto& c) { c.rx_channel = 15; }) == error::bad_config);
   CHECK(refused([](auto& c) { c.poll_every = {}; }) == error::bad_config);
+  CHECK(refused([](auto& c) { c.tx_dreq = 32; }) == error::bad_config);
+  CHECK(refused([](auto& c) { c.rx_dreq = 32; }) == error::bad_config);
+  CHECK(refused([](auto& c) { c.rx_priority = 16; }) == error::bad_config);
+  CHECK(first_uart().valid());
   for (const unsigned channel : {1u, 3u}) { // the firmware's
     auto config = first_uart();
     config.tx_channel = channel;

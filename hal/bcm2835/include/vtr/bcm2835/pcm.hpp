@@ -92,6 +92,11 @@ struct pcm_config {
   std::uint8_t mash = 1;
   std::uint32_t rate_tolerance_ppm = 500;        // a frame rate missed by more is unsupported
   time::duration slack = time::milliseconds(10); // added to every bound; not negative
+
+  // A MASH the generator has, and no negative slack. The constructor refuses the rest.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return mash <= 3 && slack >= time::duration::zero();
+  }
 };
 
 // What the controller counted since it was built.

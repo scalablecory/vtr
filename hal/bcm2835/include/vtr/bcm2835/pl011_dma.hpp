@@ -74,6 +74,14 @@ struct pl011_dma_config {
   std::uint8_t tx_dreq = 12, rx_dreq = 14; // UART0's requests (the manual, 4.2.1.3)
   std::uint8_t rx_priority = 8;            // 0 to 15; the transmit channel has 0
   time::duration poll_every = time::milliseconds(1); // while characters arrive
+
+  // Two channels the engine has, requests and a priority its fields hold, and a positive
+  // poll_every. The constructor refuses the rest; the mask is its to check too.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return tx_channel != rx_channel && tx_channel < dma_legacy_channels &&
+           rx_channel < dma_legacy_channels && tx_dreq < 32 && rx_dreq < 32 && rx_priority < 16 &&
+           poll_every > time::duration::zero();
+  }
 };
 
 // What the device counted since it was built.
@@ -92,8 +100,8 @@ public:
   // aligned, whole lines and at least two of them: 4 bytes a character, less one line of
   // `staging` for the control blocks. `domain` and `clock` outlive the device. The UART is
   // not touched until open().
-  // Throws: invalid_argument (`bad_config`) for channels that are the same or past 14, memory
-  // that is not as above or that the engine cannot reach, or a poll_every that is not positive;
+  // Throws: invalid_argument (`bad_config`) for a config that is not valid(), or memory
+  // that is not as above or that the engine cannot reach;
   // state_conflict (`in_use`) for a channel that is not the ARM's; io_failure (`stuck`)
   // when a channel's earlier writes are still outstanding. The leases are then released.
   pl011_dma(B uart, B dma, Domain& domain, Clock& clock, vtr::lease ring, vtr::lease staging,

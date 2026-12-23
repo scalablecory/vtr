@@ -43,7 +43,7 @@ template <regs::bus B, time::clock Clock, std::size_t Depth>
 pcm_controller<B, Clock, Depth>::pcm_controller(B bus, cprman<B>& clocks, Clock& clock,
                                                 const pcm_config& config)
     : bus_(bus), clocks_(&clocks), clock_(&clock), config_(config) {
-  if (config.slack < time::duration::zero() || config.mash > 3)
+  if (!config.valid())
     raise<invalid_argument>(error::bad_config);
   if (const clock_state now = clocks.state(clocks::pcm); now.enabled || now.busy)
     raise<state_conflict>(error::in_use);

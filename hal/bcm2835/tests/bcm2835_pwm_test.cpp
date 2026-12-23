@@ -112,6 +112,12 @@ TEST_CASE("bcm2835 pwm: the clock is the block's from construction to destructio
   CHECK(thrown_by<invalid_argument>([&] {
           block_t(bus, clk, regs.clock, {.source = bcm2835::clock_source::plld, .hz = 250'000'000});
         }) == bcm2835::error::too_fast);
+  CHECK(bcm2835::pwm_config{}.valid());
+  for (const bcm2835::pwm_config& config : {bcm2835::pwm_config{.hz = 0}, {.mash = 4}}) {
+    CHECK(!config.valid());
+    CHECK(thrown_by<invalid_argument>([&] { block_t(bus, clk, regs.clock, config); }) ==
+          bcm2835::error::bad_config);
+  }
   CHECK(!clk.state(clocks::pwm).enabled);
   CHECK_EQ(regs.writes, 0u);
   {

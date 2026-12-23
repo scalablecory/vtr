@@ -12,16 +12,17 @@ vtr_test(NAME bcm2835_test SOURCES tests/bcm2835_test.cpp DEPS bcm2835 regs)
 # board detection and the framebuffer.
 vtr_test(NAME bcm2835_gpio_test SOURCES tests/gpio_test.cpp DEPS bcm2835 regs gpio coro)
 vtr_test(NAME bcm2835_soc_test SOURCES tests/soc_test.cpp DEPS bcm2835 regs)
-vtr_test(NAME bcm2835_gpclk_test SOURCES tests/gpclk_test.cpp DEPS bcm2835 regs gpio core)
-vtr_test(NAME bcm2835_pwm_test SOURCES tests/pwm_test.cpp DEPS bcm2835 regs pwm coro)
-vtr_test(NAME bcm2835_pcm_test SOURCES tests/pcm_test.cpp DEPS bcm2835 regs i2s coro pools)
+vtr_test(NAME bcm2835_gpclk_test SOURCES tests/bcm2835_gpclk_test.cpp DEPS bcm2835 regs gpio core)
+vtr_test(NAME bcm2835_pwm_test SOURCES tests/bcm2835_pwm_test.cpp DEPS bcm2835 regs pwm coro)
+vtr_test(NAME bcm2835_pcm_test SOURCES tests/bcm2835_pcm_test.cpp
+  DEPS bcm2835 regs i2s coro pools)
 vtr_test(NAME bcm2835_firmware_test SOURCES tests/firmware_test.cpp DEPS bcm2835 regs)
 # Phase 13f: the buses (decision 0088's contracts over register models) and DMA.
 vtr_test(NAME bcm2835_bsc_test SOURCES tests/bsc_test.cpp DEPS bcm2835 regs i2c coro pools)
 vtr_test(NAME bcm2835_spi_test SOURCES tests/spi0_test.cpp DEPS bcm2835 regs spi coro pools)
 vtr_test(NAME bcm2835_aux_spi_test SOURCES tests/aux_spi_test.cpp DEPS bcm2835 regs spi coro pools)
 vtr_test(NAME bcm2835_dma_test SOURCES tests/dma_test.cpp DEPS bcm2835 regs machine coro pools)
-vtr_test(NAME bcm2835_pl011_dma_test SOURCES tests/pl011_dma_test.cpp
+vtr_test(NAME bcm2835_pl011_dma_test SOURCES tests/bcm2835_pl011_dma_test.cpp
   DEPS bcm2835 arm regs machine coro pools)
 if(TARGET bcm2835_dma_test) # the model checks a store barrier before each start (0095)
   target_compile_definitions(bcm2835_dma_test PRIVATE VTR_BARRIER_TRACE)

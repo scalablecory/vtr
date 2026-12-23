@@ -22,9 +22,7 @@ pl011_dma<B, Domain, Clock, Interrupts>::pl011_dma(B uart, B dma, Domain& domain
     : uart_(uart), regs_(uart), domain_(&domain), clock_(&clock), config_(config),
       ring_(std::move(ring)), staging_(std::move(staging)), tx_(dma, config.tx_channel),
       rx_(dma, config.rx_channel) {
-  if (config.tx_channel == config.rx_channel || config.tx_channel >= dma_legacy_channels ||
-      config.rx_channel >= dma_legacy_channels || config.poll_every <= time::duration::zero() ||
-      !usable(ring_) || !usable(staging_))
+  if (!config.valid() || !usable(ring_) || !usable(staging_))
     raise<invalid_argument>(error::bad_config);
   if ((config.channel_mask >> config.tx_channel & 1u) == 0 ||
       (config.channel_mask >> config.rx_channel & 1u) == 0)

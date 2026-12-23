@@ -134,6 +134,10 @@ struct pwm_config {
   clock_source source = clock_source::osc;
   std::uint32_t hz = 19'200'000;
   std::uint8_t mash = 0; // 1 to 3: a fractional divisor, whose jitter the output shows
+
+  // A rate, and a MASH the generator has: `bad_config` from the constructor otherwise.
+  // Whether the source reaches the rate is the constructor's to find.
+  [[nodiscard]] constexpr bool valid() const noexcept { return hz != 0 && mash <= 3; }
 };
 
 // The controller (see the header comment). Neither copied nor moved: its channels point at

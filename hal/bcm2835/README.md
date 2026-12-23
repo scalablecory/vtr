@@ -58,6 +58,8 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `pwm.hpp`: the PWM block's two channels (decision 0088's PWM controller).
 - `pcm.hpp`: the PCM block (decision 0088's I2S controller).
 - `pcm_format.hpp`: a stream's format as the PCM block's mode and channel positions.
+- `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`, `detail/pwm_impl.hpp` and
+  `detail/pcm_impl.hpp`: the bodies of those headers' functions.
 - `error.hpp`: the codes the drivers throw, with their descriptions.
 - `intc.hpp`: the BCM2835 interrupt controller and the BCM2836 per-core local one.
 - `system_timer.hpp`: the 1 MHz system timer and its four compare channels.
