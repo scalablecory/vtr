@@ -48,7 +48,8 @@ each design consequence below is an inference from a neighbouring result.
 - **Asking for explanations and fixes raises false alarms.** The first study found a large
   effect (F for the design, S for the figures: arXiv 2603.00539); a replication with
   current models found the same direction and a third of the size, false rejections 10.6%
-  against 16.0% (F: arXiv 2611.39209). 28 of 167 rejections flipped on a second sample (S).
+  against 16.0% (F: arXiv 2611.39209). 28 of 167 rejections flipped on a second sample
+  (S).
 - **Structure alone moves the threshold; checked evidence improves both sides.** Unchecked
   structured evidence raised catches and false rejections together, and naming the exact
   missing item raised catches sharply (F: arXiv 2610.01023). Its checked evidence is test

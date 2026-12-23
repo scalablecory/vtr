@@ -33,9 +33,9 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 | `agents/intent-reviewer.md` | the prompt of the judge that `anti-monkeys-paw` starts | what counts as the owner's intent, the two steps, what a finding needs, the verdict |
 | `skills/anti-monkeys-paw/intent-file.md` | read before `INTENT.md` is written | what goes in `INTENT.md`, how a statement is refined and confirmed, how to ask the user |
 
-`INTENT.md`, at the root, is what the owner wants the project to be; no session loads it by
-itself. `plan/rules.md` is outside this directory and loads with neither: it holds the plan's
-policy (scope and who decides it, what a claim needs, the quality bar, library
+`INTENT.md`, at the root, is what the owner wants the project to be; no session loads it
+by itself. `plan/rules.md` is outside this directory and loads with neither: it holds the
+plan's policy (scope and who decides it, what a claim needs, the quality bar, library
 obligations, the owner's standing directions), and `CLAUDE.md` and the worker file send
 agents to it. This directory holds how the work is done; a policy repeated here is a
 pointer to its home there. When documents disagree, the order in `CLAUDE.md` ("When

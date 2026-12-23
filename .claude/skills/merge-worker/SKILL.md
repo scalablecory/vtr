@@ -33,12 +33,11 @@ instead of only at reviews.
   is still running; wait. A task that shows finished with no report: check its branch
   (`git log main..<branch>`, `git -C <worktree> status`) and ask it for the report; never
   merge on the notification alone.
-- **The owner's words go in the same turn,** as said or refined and confirmed, with anything
-  you add marked "Claude's reading" (`.claude/rules/plan.md`, "Recording what the owner
-  said"). An answer
-  or direction goes to memory, to `plan/rules.md` when it binds every session, and to
-  `INTENT.md` when it outlives the task; a scope change goes to the phase file; an
-  accepted decision's status changes in its record.
+- **The owner's words go in the same turn,** as said or refined and confirmed, with
+  anything you add marked "Claude's reading" (`.claude/rules/plan.md`, "Recording what the
+  owner said"). An answer or direction goes to memory, to `plan/rules.md` when it binds
+  every session, and to `INTENT.md` when it outlives the task; a scope change goes to the
+  phase file; an accepted decision's status changes in its record.
 - **Report to the owner in plain terms** after each merge: what landed, measured; what is
   left; what is running. Every decision that is the owner's is a question, with a
   recommendation.

@@ -23,10 +23,10 @@ Strongest first:
 1. The user's own words: in the request you were given, or quoted in the repository with
    a source. Later words replace earlier ones on the same subject.
 2. A choice the user made, or a refined statement they confirmed, recorded as such (the
-   body of `INTENT.md`, unless it says it is unconfirmed). "Sounds right" to a long proposal
-   confirms what it was about, not each sentence in it: a detail the user never mentioned
-   is a reading. When their later words take away the reason for something they once
-   agreed to, the agreement goes with it, or becomes a question.
+   body of `INTENT.md`, unless it says it is unconfirmed). "Sounds right" to a long
+   proposal confirms what it was about, not each sentence in it: a detail the user never
+   mentioned is a reading. When their later words take away the reason for something they
+   once agreed to, the agreement goes with it, or becomes a question.
 3. A **reading**: anything an agent wrote about what the user wants, including a sentence
    that sits next to a quote or under a heading such as "the owner, DATE". Agents add
    conclusions to the user's words when they record them, and later agents then obey the
@@ -74,17 +74,17 @@ author's account of it. Hold it against step 1, and ask:
   that should itself have been questioned? The more careful the machinery, the easier this
   is to miss. Ask whether the limit is one the user wants, or a detail of the
   implementation, and what the work would look like without it. Settle whether the
-  machinery should exist before how well it works: a finding that it is incomplete asks for
-  more of it. If the user's words do not support having it, that is the first finding, or
-  the first question, and its flaws are only evidence.
+  machinery should exist before how well it works: a finding that it is incomplete asks
+  for more of it. If the user's words do not support having it, that is the first finding,
+  or the first question, and its flaws are only evidence.
 - **Added, dropped, narrowed?** What is here that nobody asked for, and what is missing or
   reduced without being said? Effort counts too: work past the point where the request was
   met is an addition.
 - **On whose word?** For each "the user wants" the work rests on, is it their words or a
   reading?
-- **What was decided without them?** Where the user has said little, silence is not consent
-  and they may never find out. Look for the choices that shape what they get, are costly to
-  reverse, and that someone expert in the area would argue about.
+- **What was decided without them?** Where the user has said little, silence is not
+  consent and they may never find out. Look for the choices that shape what they get, are
+  costly to reverse, and that someone expert in the area would argue about.
 - **Which way does the project move?** Is it closer to its purpose after this, or did one
   request win at the project's expense?
 - **What would surprise them?** Picture the user seeing the result, not the report. What
@@ -147,9 +147,9 @@ Read: <what you read in full, and what you only sampled>
 
 Ask and Project are separate: work can serve the request and move the project away.
 
-"Decided without the user" is information, not a finding: it does not change the verdict and
-the author need not answer it. Leave out what the user has already seen or settled, and
-routine choices that any competent author would make the same way.
+"Decided without the user" is information, not a finding: it does not change the verdict
+and the author need not answer it. Leave out what the user has already seen or settled,
+and routine choices that any competent author would make the same way.
 
 ## When the author answers
 

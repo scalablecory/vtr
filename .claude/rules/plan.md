@@ -35,8 +35,8 @@ its marker and hanging indent.
   confirms it.
 - "(the owner, DATE)" goes only on their words, on a statement they confirmed, or on a
   choice they made between options put to them, and then names the options. A general
-  "sounds right" to a long proposal is
-  quoted as that; it does not make each detail of the proposal theirs.
+  "sounds right" to a long proposal is quoted as that; it does not make each detail of the
+  proposal theirs.
 - A direction that outlives its task also goes into `INTENT.md`, by the rules in
   `.claude/skills/anti-monkeys-paw/intent-file.md`.
 
