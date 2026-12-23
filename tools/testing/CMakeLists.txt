@@ -12,3 +12,17 @@ add_library(vtr_testing_main STATIC src/main.cpp)
 target_link_libraries(vtr_testing_main PUBLIC vtr_testing)
 target_link_libraries(vtr_testing_main PRIVATE vtr_warnings vtr_profile)
 add_library(vtr_fuzz_replay STATIC src/fuzz_replay.cpp)
+if(WIN32 AND VTR_BUILD_TESTS)
+  vtr_test(NAME testing_child_steps_test SOURCES tests/child_steps_windows.cpp DEPS core
+    ARGS "steps repeated")
+  # A case whose child takes other steps must end the program and say so; a program that went
+  # on would report its cases instead.
+  foreach(steps IN ITEMS "another call" "another order" "no call" "an early panic"
+      "an early crash")
+    string(REPLACE " " "_" name "testing_child_steps_${steps}")
+    add_test(NAME ${name} COMMAND testing_child_steps_test ${steps})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 60
+      PASS_REGULAR_EXPRESSION "panics.hpp.*this test program ends here"
+      FAIL_REGULAR_EXPRESSION "test\\(s\\)" LABELS "build-target:testing_child_steps_test")
+  endforeach()
+endif()

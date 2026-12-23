@@ -22,4 +22,8 @@ void run_child_case(unsigned position) noexcept;
 // has already done and reported.
 bool replaying_child() noexcept;
 
+// Ends a child that got to its call by other steps than its parent, or not at all, with a
+// message saying `what` it did; the parent then fails its whole program.
+[[noreturn]] void end_out_of_step(const char* what) noexcept;
+
 } // namespace vtr::testing

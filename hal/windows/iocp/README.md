@@ -1,0 +1,121 @@
+# iocp
+
+Status: experimental (0.1.0). Windows only.
+
+Names: target `vtr::iocp`, include `<vtr/iocp/...>`, namespace `vtr::iocp`.
+
+Windows' sockets over an I/O completion port, under the async-io concepts (decision 0211):
+the counterpart of `hal/linux/uring`. A program drives the port alone or hands it to an
+executor. It does no name resolution and no file I/O.
+
+- The port (`io::blocking_event_source`): completions, and deadlines from a high-resolution
+  timer. Its operations in flight grow with the memory it can get (decision 0124).
+- TCP streams (`io::byte_stream`, owned and gather writes, abort) and listeners.
+- UDP sockets with each datagram's destination, multicast options and TTL, and the socket
+  sources a DNS resolver takes.
+- Everything over IPv4 and over IPv6, where sockets are dual-stack: an IPv4 peer appears as
+  a mapped address.
+
+API: `vtr/iocp/port.hpp` (`port`, `monotonic_clock`, `from_win32`), `vtr/iocp/net.hpp`
+(`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`, `udp_socket_source`,
+`tcp_stream_source`, and `tcp6_stream` and the others for IPv6). Example:
+`examples/iocp_echo.cpp`, with the port as the only loop.
+
+Untrusted input: none (Windows parses the network; the ancillary data comes from it)
+Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
+
+## Files
+
+- `include/vtr/iocp/port.hpp`: `port`, `socket_handle` (a socket and its operations in
+  flight), `op_payload` (what an operation keeps), addresses and error codes.
+- `include/vtr/iocp/net.hpp`: the sockets, their options and sources, and `connect`.
+- `src/native.hpp`: an operation's storage as Windows sees it.
+- `src/port.cpp`: the port, its timer, cancellation and close.
+- `src/net.cpp`: the operations and the sockets' opening.
+
+## Ownership, cancellation, allocation
+
+An operation's lease, and everything else Windows reads or writes for it, is in the port's
+slot until the terminal completion, even when the coroutine that waited is gone. Decision
+0211 lists each promise with what ends it and its test.
+
+A cancel (a token, or destroying the awaiter) asks Windows, and the operation still
+completes, from a later `poll()`: with `canceled`, or with its result if that came first.
+Closing a socket cancels all its operations, which complete as `closed`, and closes it at
+once. A socket may be moved with operations in flight. A port outlives its sockets, and its
+destructor waits for the last completions.
+
+A port belongs to one thread. Its slots come from `alloc::pages` in 16 KiB chunks, or from
+the `io::op_page_source` it is given. An operation that cannot get one fails at once with
+`no_buffer_space`, its buffer kept by the caller. `connect` is a coroutine; every other
+operation is an awaiter with no frame.
+
+### Errors
+
+Windows' codes become `io::error` in `from_win32`, whether a call or a completion reported
+them.
+
+- Reads and writes throw `connection_failure` (reset, aborted, timed out),
+  `state_conflict` (`closed`: a stream closed before or during the operation, a write after
+  the shutdown or after a canceled one), `invalid_argument` for a read into a full lease,
+  and `io_failure`. Values: the bytes moved, 0 at end of stream, `canceled`,
+  `no_buffer_space`.
+- `shutdown_write()` throws `state_conflict` (`closed`, or `not_connected` after a reset).
+- `connect` throws `connection_failure` (`connection_refused`, `timed_out`, no route,
+  reset), `invalid_argument` (`address_unavailable`) and `io_failure`. Values: the stream,
+  `canceled`, `no_buffer_space`.
+- `listen` and `bind` throw `state_conflict` (`address_in_use`), `invalid_argument`
+  (`address_unavailable`) and `io_failure`, the socket closed first.
+- `accept`'s values are the stream and `io::is_accept_outcome`'s codes: `closed` for the
+  listener's end, a connection lost before it was taken, `no_descriptors`.
+- A UDP receive and send keep `io::is_datagram_outcome`'s codes as values, since any host
+  can forge the ICMP message behind them: a port unreachable is `connection_refused`, once,
+  on the next receive. They throw `invalid_argument` (`message_too_long`),
+  `state_conflict` (`closed`) and `io_failure`.
+- `port`'s constructor throws `io_failure`, or `invalid_argument` (`unsupported`) where a
+  layered socket provider is installed.
+
+A lease goes back to its pool before the throw. A write that threw may have sent a part.
+
+## Limits and frames
+
+- A deadline is met about 0.5 ms late with the high-resolution timer. A Windows without one
+  (before 10 version 1803) ends waits with its 15.6 ms tick; `port::timer()` says which.
+- A gather write sends at most 1 GiB in one operation and reports the part it sent.
+- One poll takes at most 64 completions from Windows.
+
+## Known hazards
+
+- **A canceled large send ends the write side.** Windows does not say how much of it went
+  out, so later writes throw `state_conflict` (`closed`). Close the stream.
+- **A refused connection takes two seconds**, because Windows tries three times. Use a
+  deadline.
+- **A wait without a deadline and without an operation never ends**: no signal or other
+  thread can end it.
+
+## Not supported
+
+- Waking the port from another thread.
+- Windows' zero-copy paths (Registered I/O, `TransmitFile`), and sockets under a layered
+  provider without real handles.
+- The error queue of a UDP socket beyond what a receive reports.
+
+## Verification
+
+All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on loopback.
+`tests/loopback_only.cpp` ends a test program that would bind a UDP socket or listen
+anywhere else. Mutations: `tests/mutations.json`.
+
+- `iocp_contract_test` (34 cases): the stream, datagram, listener, socket source, stream
+  source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
+  4 KiB socket buffers.
+- `iocp_ownership_test` (19 cases): the promises of decision 0211.
+- `iocp_port_test` (21 cases): deadlines, slots, a refused connect with a deadline, a
+  cancel and an abandoned coroutine, addresses, options and error codes.
+- **Not tested**: a layered provider, no descriptor for an accept, a gather over 1 GiB,
+  multicast options, an address not ours, a wildcard port held against another program.
+
+## Benchmarks
+
+`iocp_bench` compares the awaiters with plain blocking calls; `iocp_wait_bench` prints how
+late waits end. No numbers yet: they need a quiet machine.

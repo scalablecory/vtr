@@ -102,12 +102,51 @@
  },
  {
   "file": "tools/testing/src/child_windows.cpp",
-  "from": "  past_ends.push_back({end.how, end.code});",
-  "to": "",
-  "test": "executor_test",
-  "filter": "raising an interrupt line past max_lines panics",
+  "from": "    if (++calls_made < calls.size()) {",
+  "to": "    if (++calls_made < 1) {",
+  "test": "testing_child_steps_test",
   "preset": "windows-clang",
   "why": "the child for a case's second call makes the first one again"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "    if (expected.function != place_of(call))",
+  "to": "    if (expected.function != place_of(call) && false)",
+  "test": "testing_child_steps_another_call",
+  "preset": "windows-clang",
+  "why": "a child that makes another call than its parent answers for it"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "    if (expected.function != place_of(call))",
+  "to": "    if (expected.function != place_of(call) && false)",
+  "test": "testing_child_steps_another_order",
+  "preset": "windows-clang",
+  "why": "two child calls exchanged answer for each other"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "  if (status == out_of_step_status) {",
+  "to": "  if (status == out_of_step_status + 1) {",
+  "test": "testing_child_steps_no_call",
+  "preset": "windows-clang",
+  "why": "the parent takes a child that never made its call for one that exited"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "  if (replaying_child())\n    end_out_of_step(\"panicked before the call this child was started for\");",
+  "to": "",
+  "test": "testing_child_steps_an_early_panic",
+  "preset": "windows-clang",
+  "why": "a panic on the way to the call passes for the call's own"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "  ::SetUnhandledExceptionFilter(&end_crashed);",
+  "to": "  (void)&end_crashed;",
+  "test": "testing_child_steps_an_early_crash",
+  "preset": "windows-clang",
+  "why": "a crash on the way to the call passes for the call's own"
  },
  {
   "file": "libraries/core/coro/include/vtr/coro/detached.hpp",

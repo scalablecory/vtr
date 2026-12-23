@@ -1,0 +1,12 @@
+# Changelog: iocp
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## Unreleased
+
+- First version (decision 0211): the completion port as an event source with
+  high-resolution deadlines, and TCP streams, TCP listeners and UDP sockets over it, over
+  IPv4 and IPv6.
+- Known hazards (README): A canceled large send ends the write side;
+  A refused connection takes two seconds;
+  A wait without a deadline and without an operation never ends.

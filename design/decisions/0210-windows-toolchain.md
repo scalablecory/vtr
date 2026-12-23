@@ -5,7 +5,8 @@
 - Phase: 13g
 - Governs: `cmake/toolchains/windows-x86_64.cmake`, `cmake/vtr.cmake`,
   `cmake/registry.json`, `CMakeLists.txt`, `tools/testing/`, `tools/tidy_profiles.py`,
-  `hal/windows/allocators-windows/`, `libraries/core/core/`, `libraries/core/coro/`
+  `hal/windows/allocators-windows/`, `hal/windows/iocp/`, `libraries/core/core/`,
+  `libraries/core/coro/`
 
 ## Context
 

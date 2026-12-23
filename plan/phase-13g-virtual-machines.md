@@ -179,7 +179,17 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           need `[[gnu::noinline]]` there. With that in a scratch copy all 106 pass.
     - [ ] Nothing finds the next such function: a check of the compiled code for a caught
           object that is not on the stack.
-  - [ ] IOCP (GAP-32; moved here from phase 14).
+  - [x] IOCP (GAP-32; moved here from phase 14; 2026-12-22, decision 0211):
+        `hal/windows/iocp`, TCP streams and listeners, UDP sockets, deadlines and the clock
+        over a completion port. Each passes the shared contracts over IPv4 and IPv6, on
+        Windows.
+    - [ ] `iocp_bench` and `iocp_wait_bench` have no numbers: they need a quiet window.
+    - [ ] Another thread cannot wake the port: a doorbell over
+          `PostQueuedCompletionStatus`, the counterpart of uring's (decision 0029).
+    - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
+          layered socket provider, an accept without a free descriptor, multicast, a gather
+          over 1 GiB, a wildcard port held against another program.
+    - [ ] The upper layers over it (this phase's exit criteria).
   - [ ] Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the probe
         in the gap review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a
         file".

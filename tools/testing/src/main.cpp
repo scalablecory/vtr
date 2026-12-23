@@ -14,8 +14,7 @@ int main(int argc, char** argv) {
   vtr::testing::quiet_failures();
   if (unsigned position = 0; argc == 2 && vtr::testing::parse_child(argv[1], &position)) {
     vtr::testing::run_child_case(position);
-    std::fputs("a test case made other child calls when it was run again (panics.hpp)\n", stderr);
-    return 1;
+    vtr::testing::end_out_of_step("ended without the call this child was started for");
   }
 #else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
