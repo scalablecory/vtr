@@ -46,6 +46,10 @@ raspi3b. Recovery is not tested on QEMU: unplugging usb-net from raspi3b (`devic
 makes QEMU 11.1.4's DWC2 model assert in `usb_ep_get` on a channel it still retries after
 a NAK (`dwc2_work_bh`), whatever the guest does.
 
+The keyboard: keys typed through QEMU's monitor over DWC2, on the root port and behind a
+hub, and over xHCI (`kernel_usb_kbd_raspi3b_qemu`, `kernel_usb_kbd_hub_raspi3b_qemu`,
+`kernel_xhci_kbd_virt_qemu`).
+
 `kernel_xhci_hotplug_virt_qemu` (`platforms/aarch64-kernel`): a keyboard plugged into and
 pulled from a usb-hub through the monitor, seen by the hub watcher over xHCI. QEMU's hub
 never sets bit 0 of its report and has no over-current, so those run on the model only.

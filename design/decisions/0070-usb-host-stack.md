@@ -86,10 +86,10 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   it (the board's LAN9514 hub; `usb-hub` on QEMU); the Zero 2 W composition does not, and
   its footprint gate checks that.
 - **7.** Split transactions, isochronous transfers and other classes are not in this decision:
-  QEMU's raspi3b runs the bus at full speed, so a hub there needs no split transactions;
-  a high-speed hub with a full- or low-speed function is refused with `unsupported`. On
-  a Pi 3B the LAN9514's hub is high speed, so the board path needs a high-speed function
-  behind it (or split transactions, not designed here).
+  QEMU's `usb-hub` is full speed, so a hub there needs no split transactions; a high-speed
+  hub with a full- or low-speed function is refused with `unsupported`. On a Pi 3B the
+  LAN9514's hub is high speed, so the board path needs a high-speed function behind it, or
+  the DWC2's split transactions (decision 0231).
 - **8.** Transmit deadline (review P13BU-12): each ECM send arms a deadline (`tx_limit`, 2 s)
   on its slot's own cancel source; at the deadline the transfer is canceled like any
   other (the controller halts the channel), and the slot and its lease are free only at

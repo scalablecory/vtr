@@ -82,7 +82,22 @@ under the delegation; each item's history is in the 13b file):
       - [ ] SDHOST at high speed: it is not an `sd::high_speed_host`.
       - [ ] UHS modes: 1.8 V signalling and tuning, on a model.
       - [x] The `sdhci-pci` composition, on `virt`: `kernel_sd_pci_demo`.
-- [ ] DWC2 split transactions: a full- or low-speed device behind a high-speed hub.
+- [x] DWC2 split transactions, control, bulk and interrupt: a full- or low-speed device
+      behind a high-speed hub. An option of the driver, `dwc2::host<dwc2::splits<Bus>,
+      Dma>` (`hal/dwc2`, `splits.hpp`, decision 0231, proposed), `dwc2_split_test`.
+      - [ ] Only the register model has run them: QEMU's DWC2 ignores HCSPLT and its hub is
+            full speed. To verify on hardware (phase 15, a Pi 3B): a keyboard and a
+            full-speed network adapter behind the LAN9514's hub; which halt reasons the
+            core gives for each step; that it takes a status IN of a whole packet; the
+            `late` and `abandoned` counts under load; a low-speed device behind a
+            full-speed hub on the root port (PRE).
+      - [ ] Clear_TT_Buffer is not sent, so a packet given up may keep the hub's buffer
+            until its reset (`abandoned`).
+      - [ ] No budget of a hub's periodic traffic: two interrupt endpoints behind one hub
+            may ask for the same microframe. The second then counts a failed try.
+      - [ ] The Pi 3B's web image does not select the option: it has a driver for one
+            network function, and the board's own (LAN9514) is high speed. It would
+            select it with a keyboard's driver, or for a full-speed CDC-ECM adapter.
 - [ ] USB isochronous transfers (Claude, 2026-12-13: kept). USB audio is the use, and
       audio is one of the project's areas. It is testable on QEMU, so it stays out of
       phase 15. The transfer type lands in the usb core:
@@ -112,9 +127,14 @@ under the delegation; each item's history is in the 13b file):
             function needs no watcher: the image could go on with the supervisor's
             attempts, but its stack is built with the function's MAC.
       - [ ] A hub behind a hub is not watched by any test.
-- [ ] USB classes: the HID keyboard against QEMU's `usb-kbd` (key events sent through
-      the QEMU monitor), mass storage under `block` (`usb-storage`), and NCM against a
-      model written from the USB class specification.
+- [ ] USB classes:
+      - [x] The HID keyboard against QEMU's `usb-kbd`, keys sent through the QEMU monitor:
+            over xHCI (`kernel_xhci_kbd_virt_qemu`) and over the DWC2, on the root port
+            and behind a hub (`kernel_usb_kbd_raspi3b_qemu`,
+            `kernel_usb_kbd_hub_raspi3b_qemu`). Behind a high-speed hub, as on a Pi 3B,
+            only the register model has it (`dwc2_split_test`).
+      - [ ] Mass storage under `block`, against QEMU's `usb-storage`.
+      - [ ] NCM, against a model written from the USB class specification.
 
 Moved at 13b's close (2026-12-13, Claude under the delegation):
 

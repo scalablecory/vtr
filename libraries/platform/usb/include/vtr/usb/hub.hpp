@@ -18,14 +18,13 @@
 // takes none. With the pool empty a read fails with no_buffer_space and is counted
 // (no_buffer()); the caller waits before it asks again.
 //
-// Not supported over a controller the core schedules packet by packet (DWC2): a
-// high-speed hub with a full- or low-speed device behind it (split transactions:
-// unsupported), a low-speed device behind a full-speed hub (PRE packets: unsupported). A
-// controller that reaches them itself (xHCI: the hub's transaction translator from the
-// slot context) says so with `static constexpr bool translates_transactions = true`
-// (decision 0091), and then they are enumerated like any other. Hubs behind hubs beyond
-// what the caller wires itself are not supported (each hub_device is one hub; a device
-// behind it gets its own address from the caller).
+// Refused as unsupported over a controller that does not do it: a high-speed hub with a full-
+// or low-speed device behind it (split transactions), a low-speed device behind a full-speed
+// hub (PRE packets). A controller driver that reaches them (xHCI's, and DWC2's with
+// dwc2::splits) says so with `static constexpr bool translates_transactions = true`
+// (decisions 0091 and 0231), and then they are enumerated like any other. Hubs behind hubs
+// beyond what the caller wires itself are not supported (each hub_device is one hub; a
+// device behind it gets its own address from the caller).
 #pragma once
 
 #include <cstddef>
@@ -46,8 +45,8 @@ namespace vtr::usb {
 inline constexpr std::uint8_t class_hub = 9;
 inline constexpr std::uint8_t hub_max_ports = 15; // what this driver keeps state for
 
-// Whether controller H reaches full- and low-speed devices behind hubs itself (split
-// transactions and PRE handled by the controller and the hubs' TTs).
+// Whether controller driver H reaches full- and low-speed devices behind hubs (split
+// transactions and PRE).
 template <class H>
 inline constexpr bool translates_transactions = requires { requires H::translates_transactions; };
 

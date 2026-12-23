@@ -77,7 +77,7 @@ Footprint gate: `usb_footprint`
 - `include/vtr/usb/detail/cdc_ecm_impl.hpp`: the bodies of `ecm_device`'s member
   functions.
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
-  `parse_report`, `to_ascii`, `keyboard` (its model is in `tests/hid_test.cpp`).
+  `parse_report`, `to_ascii`, `keyboard`.
 - `include/vtr/usb/recovery.hpp`: `find_function` (the ECM function of an enumerated
   device) and `ecm_finder`, `root_path`, `supervisor` (`ecm_supervisor`).
 - `include/vtr/usb/hub_path.hpp`: `hub_path`, the function behind a hub on the root port
@@ -87,6 +87,7 @@ Footprint gate: `usb_footprint`
   with faults.
 - `include/vtr/usb/testing/detail/sim_host_impl.hpp`: the bodies of the test doubles'
   member functions.
+- `include/vtr/usb/testing/sim_keyboard.hpp`: a HID boot keyboard function model.
 - `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs),
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) and
   `tests/usb_hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
@@ -243,12 +244,12 @@ not reported to the sender. The callers' conversion boundary is netstack's
 Hot-plug in the compositions beyond the recovery of the one function (none uses
 `hub_watcher`; they stop when the bring-up finds no function), address allocation (the
 sink hands out addresses), hubs behind hubs in the compositions (the class driver allows
-it; nothing tests it), split transactions over DWC2 (a high-speed hub with a full- or
-low-speed function is refused with `unsupported`: on a Pi 3B, whose LAN9514 hub is high
-speed, only a high-speed function behind it works), low-speed functions behind a hub over
-DWC2 (a controller with `translates_transactions`, xHCI, enumerates both: `xhci_test`),
-isochronous transfers, suspend and remote wake-up, device mode, RNDIS, NCM, multiple
-configurations in use at once, string languages other than the first offered.
+it; nothing tests it), full- and low-speed functions behind a high-speed hub, and
+low-speed ones behind any hub, over a controller without `translates_transactions` (they
+are refused with `unsupported`; xHCI has it, and DWC2 as an option,
+`vtr/dwc2/splits.hpp`), isochronous transfers, suspend and remote wake-up, device mode,
+RNDIS, NCM, multiple configurations in use at once, string languages other than the first
+offered.
 
 ## Verification
 

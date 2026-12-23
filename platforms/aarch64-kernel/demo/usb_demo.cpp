@@ -8,6 +8,10 @@
 // and try_transmit are caught (catching.hpp): a failure is printed and the demo fails.
 // Before the ARP a frame over the segment size and a receive into an empty lease show the
 // catches hold (each invalid_argument).
+// With VTR_USB_DEMO_KBD the device is a boot keyboard, on the root port or on port 1 of a hub
+// there, and keys the test types arrive as characters. That build's driver has split
+// transactions, as a Pi 3B needs for a keyboard; QEMU's hub is full speed and needs none, so
+// the run shows only that the driver works with the option.
 #include "catching.hpp"
 
 #include <cstring>
@@ -20,16 +24,25 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
-#ifdef VTR_USB_DEMO_HUB
+#if defined(VTR_USB_DEMO_HUB) || defined(VTR_USB_DEMO_KBD)
 #include <vtr/usb/hub.hpp>
+#endif
+#ifdef VTR_USB_DEMO_KBD
+#include "typing.hpp"
+
+#include <vtr/dwc2/splits.hpp>
 #endif
 
 namespace {
 using namespace vtr;
 using bus = regs::mmio_bus<>;
 using dma_t = machine::linear_dma_domain<aarch64::noncoherent_memory>;
+#ifdef VTR_USB_DEMO_KBD
+using host_t = dwc2::host<dwc2::splits<bus>, dma_t>;
+#else
 using host_t = dwc2::host<bus, dma_t>;
 using ecm_t = usb::cdc::ecm_device<host_t, exec::executor, 8>;
+#endif
 
 constexpr unsigned usb_line = 3;
 // The pool's slots are 2048 bytes from 64-byte aligned memory, so cache-line aligned: a
@@ -37,7 +50,7 @@ constexpr unsigned usb_line = 3;
 // on first use (decision 0113 item 7).
 paged_buffer_pool<> pool{2048};
 host_t hc;
-bool arp_ok = false;
+bool arp_ok = false; // the exchange succeeded (with VTR_USB_DEMO_KBD, the keys arrived)
 
 // The controller's interrupt: wakes this task, which lets the driver service the core
 // before the (level-triggered) line is unmasked again.
@@ -51,6 +64,50 @@ task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
   }
 }
 
+void describe(const usb::device& dev) {
+  platform::print("usb: device %04x:%04x at address %u, %s speed, %u configurations\n",
+                  dev.descriptor.vendor, dev.descriptor.product, dev.address,
+                  dev.speed == usb::speed::high   ? "high"
+                  : dev.speed == usb::speed::full ? "full"
+                                                  : "low",
+                  dev.descriptor.configurations);
+}
+
+#ifdef VTR_USB_DEMO_KBD
+// The class driver lends the controller its own members, so it is not in a task's frame.
+std::optional<usb::hid::keyboard<host_t, exec::executor>> keys;
+
+task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
+  io::cancel_source stop;
+  exec::task_scope s(ex);
+  s.spawn(service(irq, stop.token()));
+  usb::device root, behind;
+  usb::hub_device<host_t, exec::executor, paged_buffer_pool<>> hub(hc, ex, pool);
+  lease scratch = pool.try_acquire();
+  usb::device* found = &root;
+  auto speed = co_await usb::reset_root_port(hc, ex, {});
+  io::result<void> r = speed ? co_await usb::enumerate(hc, ex, *speed, 1, scratch, root, {})
+                             : io::result<void>(std::unexpected(speed.error()));
+  if (r && root.descriptor.device_class == usb::class_hub) {
+    describe(root);
+    r = co_await hub.start(root, {});
+    if (r)
+      r = co_await hub.enumerate_port(1, 2, scratch, behind, {});
+    found = &behind;
+  }
+  if (!r) {
+    platform::print("usb: enumeration failed (%d)\n", static_cast<int>(r.error()));
+  } else {
+    describe(*found);
+    arp_ok =
+        co_await demo::typed_vtr("usb", hc, ex, keys.emplace(hc, ex), *found, std::move(scratch));
+  }
+  platform::print("usb: %llu packets by split transactions\n",
+                  static_cast<unsigned long long>(hc.split_counts().packets));
+  stop.request_cancel();
+  co_await s.join();
+}
+#else
 void put16(std::byte* p, std::uint16_t v) {
   p[0] = static_cast<std::byte>(v >> 8);
   p[1] = static_cast<std::byte>(v);
@@ -148,12 +205,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   if (!r) {
     platform::print("usb: enumeration failed (%d)\n", static_cast<int>(r.error()));
   } else {
-    platform::print("usb: device %04x:%04x at address %u, %s speed, %u configurations\n",
-                    d.descriptor.vendor, d.descriptor.product, d.address,
-                    d.speed == usb::speed::high   ? "high"
-                    : d.speed == usb::speed::full ? "full"
-                                                  : "low",
-                    d.descriptor.configurations);
+    describe(d);
     std::optional<usb::cdc::ecm_function> f;
     for (std::uint8_t i = 0; i < d.descriptor.configurations && !f; ++i)
       if (co_await usb::read_configuration(hc, ex, d, i, scratch, {}))
@@ -178,6 +230,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   stop.request_cancel();
   co_await s.join();
 }
+#endif
 
 std::optional<devicetree::node> node_of(const char* compatible) {
   std::optional<devicetree::node> found;

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `splits.hpp`: `host<splits<Bus>, Dma>` reaches full- and low-speed devices behind a
+  high-speed hub (decision 0231). A `host<Bus, Dma>` has nothing of it. Hazards: splits
+  have run on the register model only; a split that is waited for costs an interrupt each
+  microframe; a late interrupt handler loses an interrupt endpoint's packet; a packet given
+  up may keep the hub's buffer.
 - Fixed: an IN into a lease that holds bytes already is mapped both ways. A domain that is
   not coherent (the BCM283x's) could lose those bytes.
 - `dwc2.hpp` keeps the declarations and their contracts; the member functions' bodies

@@ -1,7 +1,8 @@
 # dwc2 tests
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
-`mutations.json` (`tools/mutate.py --spec hal/dwc2/tests/mutations.json`).
+`mutations.json` and, for split transactions, `split_mutations.json` (`tools/mutate.py
+--spec hal/dwc2/tests/mutations.json`).
 
 ## dwc2_test
 
@@ -21,12 +22,36 @@ device does.
   re-enumerating it; a teardown that waits for a channel that does not halt, and a
   restart refused meanwhile.
 
+## dwc2_split_test
+
+`tests/dwc2_split_test.cpp`, 27 cases (linux-gcc, linux-clang, linux-asan), over the same
+model with a high-speed hub on the root port and `tests/sim_tt.hpp` as its transaction
+translator. The model also fails on a full- or low-speed device addressed without a split,
+a split that names another hub or port, a complete split of a packet the hub does not have,
+an OUT's with data, and an interrupt split outside its microframes.
+
+- Enumeration at full and low speed, behind a second hub too; an address used again behind
+  another port, or on the root port once the hub is gone; a high-speed device, whole.
+- CDC-ECM frames of six sizes both ways; 26 keys typed at low and at full speed.
+- A hub that needs time, has no free buffer, shares its one buffer between two devices, or
+  never answers; an idle bulk read asked once a frame.
+- Lost start and complete splits, at each stage of a control request; a stall.
+- Interrupt reads begun in each of the eight microframes; one fetched too late; a driver
+  that always is.
+- Cancellation at each of the first 24 microframes, with the hub's buffer free after it; a
+  port loss and a shutdown while a channel waits.
+
+Only this model covers splits: QEMU's DWC2 ignores HCSPLT.
+
 ## dwc2_channel_fuzz
 
 `fuzz/channel_fuzz.cpp` feeds hostile halt status (HCINT, HCTSIZ) to running channels and
-checks that no transfer reports more than it asked for (a control read: wLength).
+checks that no transfer reports more than it asked for (a control read: wLength). An
+input with a byte after its last whole step drives a host with splits, its pipes behind a
+hub.
 
 ## QEMU
 
-On QEMU raspi3b: `kernel_usb_raspi3b_qemu` and the Pi compositions (`platforms/rpi-3b`,
-`platforms/rpi-zero-2w`).
+On QEMU raspi3b: `kernel_usb_raspi3b_qemu`, a keyboard on the root port and behind a hub
+(`kernel_usb_kbd_raspi3b_qemu`, `kernel_usb_kbd_hub_raspi3b_qemu`), and the Pi compositions
+(`platforms/rpi-3b`, `platforms/rpi-zero-2w`).

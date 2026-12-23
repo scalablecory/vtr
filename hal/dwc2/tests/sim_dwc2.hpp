@@ -15,7 +15,12 @@
 //    usb::testing::function, counting HCTSIZ's PKTCNT and XFERSIZE down and HCDMA up, and
 //    halts the channel (CHHLTD with XFERCOMPL, STALL, NAK on an interrupt endpoint,
 //    XACTERR or BBLERR) as the core does. NAKs on bulk and control endpoints are retried.
-//    Writing CHDIS with CHENA halts the channel at the next step.
+//    Writing CHDIS with CHENA halts the channel at the next step;
+//  - each step() is a (micro)frame: HFNUM counts and GINTSTS.SOF is raised. A channel with
+//    HCSPLT.SPLTENA does one start or complete split with the TT of the hub that HCSPLT names
+//    (sim_tt.hpp) and halts: ACK, NYET, NAK, or how the packet ended. An interrupt endpoint's
+//    waits for a microframe of ODDFRM's parity. A full- or low-speed device behind a
+//    high-speed hub that is spoken to without a split is a violation.
 // The model keeps every endpoint's data toggle as a device does (DATA0 after
 // configuration and after CLEAR_FEATURE(ENDPOINT_HALT), flipped by each packet it
 // accepts) and records a packet whose PID is not the one expected: the toggle the driver
@@ -30,6 +35,8 @@
 // describe it: it encodes the same reading of the core as the driver, so the driver's
 // independent checks are QEMU's raspi3b (kernel_usb_raspi3b_qemu) and, in phase 15, a Pi.
 #pragma once
+
+#include "sim_tt.hpp"
 
 #include <cstring>
 #include <map>
@@ -149,6 +156,9 @@ public:
   std::uint32_t frozen = 0;       // channels (bits) that neither move, nor halt, nor see CHDIS
   std::uint64_t packets = 0, naks = 0, toggle_mismatches = 0, halts_by_disable = 0;
   unsigned max_enabled = 0;
+  std::uint64_t repeats = 0; // split INs with the other data PID than the driver asked for
+  tt_model tt;               // the high-speed hubs' transaction translators
+  std::uint32_t microframe = bits::hfnum_mask;
 
   typename space::bus_type bus() noexcept { return s.bus(); }
   void attach(usb::testing::function* f) {
@@ -172,16 +182,21 @@ public:
     return (hcchar_[c] & bits::hcchar_chena) != 0;
   }
 
-  // One packet on each enabled channel; true if anything moved or halted.
+  // One microframe: a packet on each enabled channel. True if anything moved or halted, or the
+  // driver waits for the start of a frame.
   bool step() {
-    bool any = false;
+    s.poke(dwc2::reg::hfnum::offset, ++microframe & bits::hfnum_mask);
+    s.raise(dwc2::reg::gintsts::offset, bits::gintsts_sof);
+    bool any = (s.peek(dwc2::reg::gintmsk::offset) & bits::gintsts_sof) != 0;
     unsigned on = 0;
     for (unsigned c = 0; c < channels; ++c)
       on += enabled(c);
     max_enabled = std::max(max_enabled, on);
     for (unsigned c = 0; c < channels; ++c)
       if (enabled(c) && !(frozen & (1u << c)))
-        any |= step_channel(c);
+        any |= (s.peek(at(c, dwc2::reg::hcsplt)) & bits::hcsplt_spltena) != 0 ? step_split(c)
+               : needs_split(c)                                               ? refuse_whole(c)
+                                                                              : step_channel(c);
     return any;
   }
 
@@ -370,7 +385,196 @@ private:
       violations.push_back("HCDMA not 4-byte aligned");
   }
 
+  std::optional<tt_route> route_of(unsigned c) {
+    if ((hprt_ & bits::hprt0_ena) == 0 || f_ == nullptr)
+      return std::nullopt;
+    return route_to(*f_, (hcchar_[c] >> bits::hcchar_devaddr_shift) & 0x7f);
+  }
+  bool needs_split(unsigned c) { return route_of(c).value_or(tt_route{}).port != 0; }
+  bool refuse_whole(unsigned c) {
+    violations.push_back("a device behind a TT addressed without a split");
+    halt(c, bits::hcint_xacterr);
+    return true;
+  }
+  // An IN packet the device sends and nobody keeps: how it answered.
+  usb::testing::reply lose_in(const tt_model::packet& k, std::size_t max) {
+    usb::testing::bytes data;
+    usb::testing::function* f = f_ != nullptr ? f_->find(k.address) : nullptr;
+    const auto r = f != nullptr ? f->in(k.endpoint, max, data) : usb::testing::reply::error;
+    if (r == usb::testing::reply::ack) {
+      bool& toggle = toggles_[endpoint_key{k.address, k.endpoint, true}];
+      toggle = !toggle;
+    }
+    return r;
+  }
+  // step_channel for one packet of a stage, whose end it cannot tell from HCTSIZ.
+  void split_packet(unsigned c, const tt_model::packet& k) {
+    control_state& cs = control_[k.address];
+    const bool data_stage = !cs.data_done;
+    const std::size_t before = cs.sent;
+    if (k.in && k.endpoint == 0 && (cs.data_done || cs.setup.length == 0)) {
+      // A status IN split asks for a packet, as every IN split does; the device sends none.
+      const std::uint64_t room =
+          s.peek(at(c, dwc2::reg::hctsiz)) & std::uint64_t{bits::hctsiz_xfersize_mask};
+      s.poke(at(c, dwc2::reg::hctsiz), s.peek(at(c, dwc2::reg::hctsiz)) - room);
+      step_channel(c);
+      s.poke(at(c, dwc2::reg::hctsiz), s.peek(at(c, dwc2::reg::hctsiz)) + room);
+      return;
+    }
+    step_channel(c);
+    if (k.endpoint != 0 || !data_stage || !cs.data_done || cs.setup.length == 0)
+      return;
+    cs.data_done = k.in ? cs.sent - before < (hcchar_[c] & 0x7ff) || cs.sent >= cs.setup.length
+                        : cs.out.size() >= cs.setup.length;
+  }
+
+  // One start or complete split on channel c.
+  bool step_split(unsigned c) {
+    const auto hc = static_cast<std::uint32_t>(hcchar_[c]);
+    const auto splt = static_cast<std::uint32_t>(s.peek(at(c, dwc2::reg::hcsplt)));
+    const auto tsiz = static_cast<std::uint32_t>(s.peek(at(c, dwc2::reg::hctsiz)));
+    const bool in = (hc & bits::hcchar_epdir_in) != 0;
+    const bool periodic = static_cast<usb::transfer_type>((hc >> bits::hcchar_eptype_shift) & 3) ==
+                          usb::transfer_type::interrupt;
+    if (periodic && ((hc & bits::hcchar_oddfrm) != 0) != ((microframe & 1) != 0))
+      return true;
+    const auto way = route_of(c);
+    if (!way) {
+      halt(c, bits::hcint_xacterr);
+      return true;
+    }
+    const tt_route named{static_cast<std::uint8_t>((splt >> bits::hcsplt_hubaddr_shift) & 0x7f),
+                         static_cast<std::uint8_t>(splt & 0x7f)};
+    if (*way != named)
+      violations.push_back("a split that names another hub or port than the device's");
+    if (((tsiz >> bits::hctsiz_pktcnt_shift) & bits::hctsiz_pktcnt_mask) != 1 ||
+        (tsiz & bits::hctsiz_xfersize_mask) > (hc & 0x7ff) ||
+        (splt & bits::hcsplt_xactpos_all) != bits::hcsplt_xactpos_all)
+      violations.push_back("a split of more than one whole packet");
+    tt_model::packet k{static_cast<std::uint8_t>((hc >> bits::hcchar_devaddr_shift) & 0x7f),
+                       static_cast<std::uint8_t>((hc >> bits::hcchar_epnum_shift) & 0xf), in,
+                       microframe, 0};
+    if ((splt & bits::hcsplt_compsplt) != 0)
+      complete_split(c, k, way->hub, periodic, tsiz);
+    else
+      start_split(c, k, way->hub, periodic, tsiz);
+    return true;
+  }
+
+  void start_split(unsigned c, tt_model::packet k, std::uint8_t hub, bool periodic,
+                   std::uint32_t tsiz) {
+    ++tt.starts;
+    if (tt.lose_starts > 0) {
+      --tt.lose_starts;
+      halt(c, bits::hcint_xacterr);
+      return;
+    }
+    const std::pair place{k.address, k.endpoint};
+    if (periodic) {
+      if ((microframe & 7) > 3)
+        violations.push_back("an interrupt start split whose frame ends before its answer");
+      if (tt.frames.contains(place) && k.in) {
+        ++tt.expired;
+        lose_in(k, hcchar_[c] & 0x7ff);
+      }
+    } else if (const auto held = tt.buffer.find(hub);
+               tt.refuse_starts > 0 || (held != tt.buffer.end() && !(held->second == k))) {
+      tt.refuse_starts -= tt.refuse_starts > 0;
+      ++tt.start_naks;
+      halt(c, bits::hcint_nak);
+      return;
+    }
+    if (!k.in) { // the device's answer now; the core sees it at the complete split
+      const auto dma = s.peek(at(c, dwc2::reg::hcdma));
+      capture_ = &k.outcome;
+      split_packet(c, k);
+      capture_ = nullptr;
+      if (k.outcome == 0)
+        k.outcome = bits::hcint_nak;
+      s.poke(at(c, dwc2::reg::hctsiz), tsiz);
+      s.poke(at(c, dwc2::reg::hcdma), dma);
+    }
+    if (periodic)
+      tt.frames[place] = k;
+    else
+      tt.buffer[hub] = k;
+    halt(c, bits::hcint_ack);
+  }
+
+  void complete_split(unsigned c, const tt_model::packet& k, std::uint8_t hub, bool periodic,
+                      std::uint32_t tsiz) {
+    ++tt.completes;
+    if (!k.in && (tsiz & bits::hctsiz_xfersize_mask) != 0)
+      violations.push_back("a complete split of an OUT with data");
+    if (tt.lose_completes > 0) {
+      --tt.lose_completes;
+      halt(c, bits::hcint_xacterr);
+      return;
+    }
+    const std::pair place{k.address, k.endpoint};
+    const auto held = tt.buffer.find(hub);
+    const bool there =
+        periodic ? tt.frames.contains(place) : held != tt.buffer.end() && held->second == k;
+    if (!there) {
+      violations.push_back("a complete split of a packet the TT does not have");
+      halt(c, bits::hcint_xacterr);
+      return;
+    }
+    const tt_model::packet mine = periodic ? tt.frames[place] : held->second;
+    const std::uint32_t apart = microframe - mine.started;
+    if (periodic && apart < 2)
+      violations.push_back("an interrupt complete split before its answer can be there");
+    if (tt.never || (!periodic && apart <= tt.slow)) {
+      ++tt.nyets;
+      halt(c, bits::hcint_nyet);
+      return;
+    }
+    if (periodic && apart > 4) {
+      ++tt.expired;
+      ++tt.nyets;
+      tt.frames.erase(place);
+      if (k.in)
+        lose_in(k, hcchar_[c] & 0x7ff);
+      halt(c, bits::hcint_nyet);
+      return;
+    }
+    if (periodic)
+      tt.frames.erase(place);
+    else
+      tt.buffer.erase(held);
+    if (!k.in) {
+      if (mine.outcome & bits::hcint_xfercompl)
+        s.poke(at(c, dwc2::reg::hctsiz),
+               tsiz & ~(bits::hctsiz_pktcnt_mask << bits::hctsiz_pktcnt_shift));
+      halt(c, mine.outcome);
+      return;
+    }
+    const bool device_at_data1 = toggles_[endpoint_key{k.address, k.endpoint, true}];
+    if (k.endpoint != 0 && ((tsiz >> bits::hctsiz_pid_shift) & 3) !=
+                               (device_at_data1 ? bits::pid_data1 : bits::pid_data0)) {
+      switch (lose_in(k, hcchar_[c] & 0x7ff)) {
+      case usb::testing::reply::ack: // of a packet the core does not want
+        ++repeats;
+        halt(c, bits::hcint_datatglerr);
+        return;
+      case usb::testing::reply::nak:
+        halt(c, bits::hcint_nak);
+        return;
+      default:
+        halt(c, bits::hcint_stall);
+        return;
+      }
+    }
+    split_packet(c, k);
+    if (enabled(c)) // step_channel's NAK on a bulk endpoint, which the core would retry
+      halt(c, bits::hcint_nak);
+  }
+
   void halt(unsigned c, std::uint32_t why) {
+    if (capture_ != nullptr) {
+      *capture_ = why;
+      return;
+    }
     hcchar_[c] &= ~std::uint64_t{bits::hcchar_chena};
     s.raise(at(c, dwc2::reg::hcint), why | bits::hcint_chhltd);
   }
@@ -587,6 +791,7 @@ private:
   std::map<std::uint8_t, control_state> control_;
   std::uint64_t hprt_ = bits::hprt0_pwr;
   std::uint64_t hcchar_[channels]{};
+  std::uint32_t* capture_ = nullptr; // where halt() says why, for a packet the TT runs
 };
 
 } // namespace vtr::dwc2::testing

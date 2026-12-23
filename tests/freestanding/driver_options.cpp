@@ -6,6 +6,7 @@
 #include <expected>
 #include <span>
 #include <vtr/dwc2/dwc2.hpp>
+#include <vtr/dwc2/splits.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/sdhci/adma2.hpp>
 #include <vtr/sdhci/sdhci.hpp>
@@ -44,3 +45,5 @@ struct direct_domain {
 template class vtr::sdhci::host<vtr::sdhci::sdio_slot<
     vtr::sdhci::adma2<driver_options::register_bus, driver_options::direct_domain>>>;
 template class vtr::dwc2::host<driver_options::register_bus, driver_options::direct_domain>;
+template class vtr::dwc2::host<vtr::dwc2::splits<driver_options::register_bus>,
+                               driver_options::direct_domain>;

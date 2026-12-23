@@ -75,8 +75,9 @@ live for the image's lifetime.
 - **Sends have a 2 s deadline**: a function that never takes data
   does not keep the transmit slots (`ecm.tx_timeouts` in `/stats`).
 - **A full-speed function behind the LAN9514 is refused.** The board's hub is high
-  speed and split transactions are not supported, so only a high-speed CDC-ECM adapter
-  works there (QEMU's hub is full speed, which is why `usb-net` works on raspi3b).
+  speed and the image does not select the driver's split transactions (`dwc2::splits`,
+  decision 0231), so only a high-speed CDC-ECM adapter works there (QEMU's hub is full
+  speed, which is why `usb-net` works on raspi3b).
 - **Untested on the board** (phase 15): the USB power domain is switched on through the
   firmware mailbox before the controller is touched (QEMU answers the call); the device's
   connect is waited for up to 2 s after power-on (`root_connect_limit`) and debounced
@@ -86,10 +87,10 @@ live for the image's lifetime.
 
 ## Not supported
 
-Writes to the SD card or a file system on it in the web application (`rpi_3b_sd` writes), Wi-Fi
-and Bluetooth, split transactions (a high-speed hub with a
-full-speed function), more than one function behind the hub (a lost one is looked for
-again on every port, the first ECM function taken), TLS, IPv6.
+Writes to the SD card or a file system on it in the web application (`rpi_3b_sd` writes),
+Wi-Fi and Bluetooth, a full- or low-speed function behind the board's hub, more than one
+function behind the hub (a lost one is looked for again on every port, the first ECM
+function taken), TLS, IPv6.
 
 ## Verification
 

@@ -52,6 +52,10 @@ were not recorded.
   throws, prints its kind and code, and fails the image; `kernel_usb_raspi3b_qemu` and
   `kernel_xhci_{net,hub}_virt_qemu` show a refused frame and a refused receive caught
   before their ARP exchange.
+- A USB boot keyboard typed on through QEMU's monitor (`demo/typing.hpp`): over the DWC2 on
+  the root port and behind a hub (`kernel_usb_kbd_raspi3b_qemu`,
+  `kernel_usb_kbd_hub_raspi3b_qemu`), over xHCI (`kernel_xhci_kbd_virt_qemu`). The DWC2
+  image's driver has split transactions and makes none, since QEMU's hub is full speed.
 
 ## Footprint gates
 

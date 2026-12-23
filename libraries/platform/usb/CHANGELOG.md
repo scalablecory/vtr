@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `testing/sim_keyboard.hpp`: the boot keyboard model that `usb_hid_test` and `xhci_test`
+  each had, now one. No change in the class drivers.
 - `hub_watch.hpp`: `hub_watcher`, hot-plug on every port of a hub from its status-change
   endpoint. Hazards: one owner of a hub's changes; a hub whose status-change endpoint
   failed three reads in a row is polled; a port whose requests failed three times is not
