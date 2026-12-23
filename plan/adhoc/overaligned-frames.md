@@ -86,3 +86,9 @@ What the scan does not see:
    to a shared header when a second component uses it.
 3. The scan as a tool, run by hand before a milestone: it compiles the whole tree, so it does
    not belong in a tier.
+
+## Decision (the Linux lead, 2026-12-22)
+
+All three accepted. Item 2 is a rule now, `.claude/rules/drivers.md`, "Over-aligned
+objects". Items 1 and 3 are tool requests in `plan/tools.md`, under the Windows PC's
+StorVSC, heap round 2 and over-aligned frames notes.

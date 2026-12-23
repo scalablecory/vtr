@@ -82,19 +82,18 @@ public:
   static constexpr free_link* take() noexcept { return nullptr; }
 };
 
-// The descriptor. deallocate, link_remote, push_remote, block_bytes and looks_free are any
-// heap's that holds a block of the page; the rest and the constructor are the owning heap's.
+// The descriptor. deallocate_remote, link_remote, push_remote, block_bytes, looks_free and holds
+// are any heap's that has a block of the page; the rest and the constructor are the owner's.
 // Neither copied nor moved: other cores hold its address.
 template <class Sync = build_sync, class Hardening = hardened>
 class block_page {
 public:
-  using id = heap_id<Sync>;
   using page_key = typename Hardening::page_key;
 
   // A page of `capacity` blocks of `block_bytes`, a multiple of a link's alignment that holds
   // what the policy writes in a free block. Touches no block.
   constexpr block_page(std::uint32_t block_bytes, std::uint32_t capacity, page_key key) noexcept
-      : capacity_(capacity), block_bytes_(block_bytes), key_(key) {
+      : bytes_(capacity * block_bytes), block_bytes_(block_bytes), key_(key) {
     VTR_ASSERT(block_bytes >= Hardening::link_bytes && block_bytes % alignof(free_link) == 0);
   }
   block_page(const block_page&) = delete;
@@ -110,25 +109,20 @@ public:
   // The same from the list of blocks at hand only: nullptr says to call allocate.
   [[nodiscard]] void* pop() noexcept { return free_ == nullptr ? nullptr : take_top(); }
 
-  // Takes back a block of this page. `owner` is the page's heap, `self` the caller's.
-  void deallocate(void* block, id owner, id self) noexcept {
-    if (owner != self) {
-      free_link* const link = ::new (block) free_link;
-      push_remote(link, link);
-      return;
-    }
-    deallocate_own(block);
-  }
-  // The same for the owner.
-  void deallocate_own(void* block) noexcept {
+  // The owner takes back a block of this page.
+  void deallocate(void* block) noexcept {
     free_link* const link = ::new (block) free_link;
     Hardening::link(key_, link, local_free_);
     local_free_ = link;
     --used_;
   }
-
-  // Another heap's free, in chains: link_remote puts a block before `next` (nullptr: the
-  // chain's last) and returns the chain's new first; push_remote hands a chain over.
+  // Any other heap, or a thread that has none, does.
+  void deallocate_remote(void* block) noexcept {
+    free_link* const link = ::new (block) free_link;
+    push_remote(link, link);
+  }
+  // The same in chains: link_remote puts a block before `next` (nullptr: the chain's last) and
+  // returns the chain's new first; push_remote hands a chain over.
   free_link* link_remote(void* block, free_link* next) noexcept {
     free_link* const link = ::new (block) free_link;
     Hardening::link(key_, link, next);
@@ -151,7 +145,7 @@ public:
 
   // Blocks out, those freed by other heaps and not yet taken back included.
   [[nodiscard]] std::uint32_t used() const noexcept { return used_; }
-  [[nodiscard]] std::uint32_t capacity() const noexcept { return capacity_; }
+  [[nodiscard]] std::uint32_t capacity() const noexcept { return bytes_ / block_bytes_; }
   [[nodiscard]] std::uint32_t block_bytes() const noexcept { return block_bytes_; }
 
   // Whether a hardened page finds in `block`, which is being freed, what only a free block
@@ -165,24 +159,26 @@ public:
     return true;
   }
 
-  // Whether the block `offset` bytes into the page was ever handed out.
-  [[nodiscard]] bool ever_used(std::size_t offset) const noexcept {
-    return offset < std::size_t{carved_} * block_bytes_;
-  }
+  // Whether the block `offset` bytes into the page is one of its blocks, and not what is left
+  // over behind them. Any thread.
+  [[nodiscard]] bool holds(std::size_t offset) const noexcept { return offset < bytes_; }
+  // Whether it was ever handed out. The owner only.
+  [[nodiscard]] bool ever_used(std::size_t offset) const noexcept { return offset < carved_bytes_; }
 
   // Whether the owner's lists are what they should be: each link in one of the blocks, their
   // number what is neither out nor never used. Walks them; for tests.
   [[nodiscard]] bool consistent(const std::byte* blocks) const noexcept {
+    const std::uint32_t carved = carved_bytes_ / block_bytes_;
     std::uint32_t found = 0;
     for (const free_link* list : {free_, local_free_})
       for (const free_link* at = list; at != nullptr; at = Hardening::decode(key_, at->bits)) {
         const auto offset =
             reinterpret_cast<std::uintptr_t>(at) - reinterpret_cast<std::uintptr_t>(blocks);
-        if (offset >= std::size_t{carved_} * block_bytes_ || offset % block_bytes_ != 0 ||
-            !Hardening::marked(key_, at) || ++found > carved_)
+        if (offset >= carved_bytes_ || offset % block_bytes_ != 0 || !Hardening::marked(key_, at) ||
+            ++found > carved)
           return false;
       }
-    return carved_ <= capacity_ && found + used_ == carved_;
+    return carved_bytes_ <= bytes_ && found + used_ == carved;
   }
 
 private:
@@ -226,20 +222,20 @@ private:
         return true;
       }
     }
-    if (free_ == nullptr && carved_ < capacity_) {
-      std::byte* const fresh = blocks + std::size_t{carved_} * block_bytes_;
+    if (free_ == nullptr && carved_bytes_ < bytes_) {
+      std::byte* const fresh = blocks + carved_bytes_;
       free_ = ::new (static_cast<void*>(fresh)) free_link;
       Hardening::link(key_, free_, nullptr);
-      ++carved_;
+      carved_bytes_ += block_bytes_;
     }
     return free_ != nullptr;
   }
 
   free_link* free_ = nullptr;
   free_link* local_free_ = nullptr;
-  std::uint32_t used_ = 0;   // blocks out
-  std::uint32_t carved_ = 0; // blocks ever handed out, the first ones
-  std::uint32_t capacity_;
+  std::uint32_t used_ = 0;         // blocks out
+  std::uint32_t carved_bytes_ = 0; // of the blocks ever handed out, the first ones
+  std::uint32_t bytes_;            // of all its blocks
   std::uint32_t block_bytes_;
   [[no_unique_address]] page_key key_;
   [[no_unique_address]] remote_list<Sync> remote_;

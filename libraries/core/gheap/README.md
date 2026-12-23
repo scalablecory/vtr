@@ -69,7 +69,7 @@ Footprint gate: `gheap_heap_footprint`
 - `include/vtr/gheap/classes.hpp`: the segment shapes and size classes.
 - `include/vtr/gheap/hardening.hpp`: `hardened` and `no_hardening`.
 - `include/vtr/gheap/abandoned.hpp`: the heaps of threads that exited.
-- `include/vtr/gheap/spin_lock.hpp`: the store's and that list's lock; nothing on one core.
+- `include/vtr/gheap/spin_lock.hpp`: the store's and that list's locks; nothing on one core.
 - `tests/gheap_page_probe.cpp`, `tests/gheap_heap_probe.cpp`: the footprint gates' objects,
   each operation beside the same one written by hand.
 - `tests/recording_provider.hpp`, `tests/heap_fixture.hpp`: the tests' provider and clock,
@@ -81,9 +81,10 @@ Footprint gate: `gheap_heap_footprint`
 
 A block is the caller's from `allocate` to `deallocate`, whichever thread frees it. A heap is
 used by one thread or core at a time. The provider outlives the store and the store its
-heaps; a `system_heap` is never destroyed. Nothing waits but for a spin lock, which is held
-across a provider's call; nothing throws. An allocation that finds no memory answers null at
-once, leaves the heap as it was and is counted (`store_stats::refusals`). A free never fails.
+heaps; a `system_heap` is never destroyed. Nothing waits but for two spin locks: one held for
+a few steps, one across a provider's call, which only a call that needs the provider takes.
+Nothing throws. An allocation that finds no memory answers null at once, leaves the heap as
+it was and is counted (`store_stats::refusals`). A free never fails.
 
 With `hardened`, each of these panics: a double free, or a `reallocate` of a free block; a
 pointer the heap never gave out, or one into a block's middle; a block freed with a size
@@ -137,10 +138,11 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 
 ## Verification
 
-- `gheap_page_test` (6 cases), `gheap_heap_test` (9), `gheap_store_test` (11): every policy
+- `gheap_page_test` (7 cases), `gheap_heap_test` (9), `gheap_store_test` (15): every policy
   and shape, on both compilers, linux-asan and linux-tsan: blocks whole and apart under
-  random churn, refusals at every provider call, the cache, delay and memory target.
-- `gheap_hardening_test` (17): a panic for each check, by name, from every way to give up a
+  random churn, refusals at every provider call, the cache, delay and memory target, and who
+  waits for the provider.
+- `gheap_hardening_test` (19): a panic for each check, by name, from every way to give up a
   block; no link or mark left in a block handed out; and no key drawn twice.
 - `gheap_remote_test` (5) and `gheap_system_test` (14): threads freeing each other's blocks,
   exits, takeover, exiting threads, refusals and whose an address is, under linux-tsan for
@@ -159,7 +161,7 @@ pages, or huge ones when that wastes at most an eighth. No coroutines, no frames
 `gheap_bench`: one allocation and its free of a page alone, blocks going out and back in
 rounds of 64. The heap around it is measured in `hal/linux/gheap-linux`.
 2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized
-(linux-clang), under the measurement lock at a 1-minute load average of 0.52 to 0.81,
+(linux-clang), under the measurement lock at a 1-minute load average of 0.96 to 0.99,
 fastest of 5 runs. Reproduce with
 `tools/bench/collect.py --preset linux-clang --runs 5 gheap_bench`.
 
@@ -168,4 +170,4 @@ fastest of 5 runs. Reproduce with
 | one core, no hardening | 1.5 |
 | one core, hardened | 1.9 |
 | concurrent, hardened, freed by the owner | 1.9 |
-| concurrent, hardened, freed by another heap (one thread, so no contention) | 4.6 |
+| concurrent, hardened, freed by another heap (one thread, so no contention) | 4.5 |

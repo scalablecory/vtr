@@ -26,6 +26,22 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the Windows PC's StorVSC, heap round 2 and over-aligned frames notes
+  (2026-12-22):
+  - [ ] A lint: an `alignas` above 64, or a type that has one, as a coroutine's local or
+    by-value parameter is refused (`.claude/rules/drivers.md`, "Over-aligned objects").
+  - [ ] The over-aligned locals scan (each Clang unit to IR before optimization, locals
+    aligned above 64 listed) as a tool, run by hand before a milestone; the request is
+    `plan/adhoc/overaligned-frames.md`.
+  - [ ] `cmake/vtr.cmake`'s functions refuse arguments they cannot place, and a target
+    without `SOURCES`.
+  - [ ] `gheap_compare` takes `--builds A,B,C --rounds N` (rotated order, medians and
+    spread, raw lines kept, exit 1 when a side or round is missing).
+  - [ ] `tools/mutate/estimate.py` takes build time from the spec's last run, does not
+    count baseline builds twice, and prints a range.
+  - [ ] `footprint.py`: where several symbols share an address, a regex matches against all
+    of them (a hole in `--atomics-only-in` gates).
+
 - [ ] From the web::h3 batch self-review (2026-12-22):
   - [ ] `footprint.py diff --by-template`: groups a diff's symbols by template, so a
     doubled instance (QUIC's second `tls::server`) shows as one line; `footprint.py

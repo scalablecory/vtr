@@ -317,7 +317,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   seeds: check that they are still in the corpus. Run `ci.sh deps` alone: a concurrent run
   overwrites `build/ci-logs/deps.log`, and a failure's only record with it. A script that
   runs gates exits with their status. A new component's item list includes its linux-asan
-  test.
+  test. After an edit to a component's `CMakeLists.txt`, or a commit that removes a name,
+  build the component's whole set once (`check.py test --component-set NAME`, or
+  `check.py build -k`, examples included) before the commit. A closing mutation run is the
+  whole spec, unless the last run's seconds per entry show it does not fit the tier.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
   a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
   public header runs that library's gate before its item is ticked. In a sweep, gate only

@@ -91,14 +91,34 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         (0205 item 16), so the owner field needs no atomic.
   - [x] A member that only ever holds null in the single-core build still costs its
         store: the footprint gate's reference takes the same form as the code.
-  - [x] The heap's own numbers, from `gheap_linux_bench` on a quiet machine: 7.2 ns for 64
-        bytes and their free, 18.7 for 4 KiB, 78.0 for 100 KiB.
+  - [x] The heap's own numbers, from `gheap_linux_bench` on a quiet machine: 4.7 ns for 64
+        bytes and their free, 5.5 with the size, 17.4 for 4 KiB, 79.6 for 100 KiB.
   - [x] With `hardened`, a free with the size looks its run up once (`run_given`, 0205 item
-        17), and the look at the map is inline with one probe: an allocation and its free of
-        64 bytes take 175 instructions with the size and 172 without (`tools/perf/insn.py`,
-        linux-clang), not 314 and 201.
-  - [ ] 100 KiB takes 1,275 instructions, not 1,136, since a page's key is SipHash (0205
-        item 17): 12% more for a block that is a page run of its own.
+        17), and the look at the map is inline with one probe: that took an allocation and
+        its free of 64 bytes from 314 instructions to 175 with the size, and from 201 to 172
+        without (`tools/perf/insn.py`, linux-clang).
+  - [x] A second round on the calls themselves (2026-12-22): small sizes find their class in
+        a table of 258 bytes, a free calls nothing on its usual way and so saves no
+        registers, and a page keeps its counts in bytes. 64 bytes take 117 instructions, 137
+        with the size; 4 KiB 293, 100 KiB 1,262. Three builds in turn on a quiet machine,
+        before and after: frames 12.7 to 9.4 ns, 64 bytes 7.6 to 5.7, `mixed` 10.7 to 9.2.
+        Blocks freed by other threads hardly gain: `exchange` on 2 to 16 threads 0 to 4%,
+        `handoff` to 4 threads 2% slower.
+  - [x] A page's descriptor split over two cache lines, the owner's and the others', was
+        tried and taken out again: frees across threads 10 to 17% faster, local ones of 64
+        and 256 bytes 0.4 and 0.5 ns slower (0205 item 8 has the numbers).
+  - [x] The provider's calls have a lock of their own (0205 item 20): another thread's
+        `munmap` of 2 GiB kept every thread that took a segment or a large block waiting 6
+        ms, and now only one that needs the provider too.
+  - [x] Two defects found on the way: a pointer behind a page's last block was taken for a
+        block, and a search of the map for an address that is not there grew with every
+        address ever removed.
+  - [ ] 4 KiB: a page run that empties goes to its segment at once and is taken again a
+        round later, a third of the pair's instructions. Keeping eight such pages saves
+        them but holds 24 MiB more after a burst, so it is not in (0205 item 10, which
+        names the form not tried).
+  - [ ] 100 KiB takes 1,262 instructions, about 140 of them because a page's key is SipHash
+        (0205 item 17), for a block that is a page run of its own.
 - [x] Remote frees (decision 3), with the bounded model checker on the protocol and
       TSan. The checker (`vtr/testing/model.hpp`) tries every interleaving of up to 3
       preemptions in `gheap_model_test`; it sees atomics only, so races on plain data are
@@ -171,17 +191,18 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         frees across up to 16 threads that contend for the same pages.
   - [x] Its numbers, on a quiet machine (2026-12-22), are in the README of `gheap-linux`,
         the losses stated first.
-  - [ ] Re-basing `default_pool` on the heap's size classes (0205 item 1), as the heap
-        stands, would slow coroutine frames down: 13.1 ns a frame hardened, against 9.8. The
-        unhardened heap takes 6.7, so the checks are the cost. Decide it only once hardened
-        frames are at least as fast; the check of a free's size, below, is a part of it.
-  - [ ] 100 KiB takes 80 ns, tcmalloc 6.5: ours makes a page run of it each time.
+  - [ ] Re-basing `default_pool` on the heap's size classes (0205 item 1) was to wait until
+        hardened frames are at least as fast. They are: 9.3 ns a frame, against 10.4 with
+        `default_pool` in the same run (2026-12-22, hosted, one thread). The re-basing is
+        not begun, and frames freed on another core or in an image are not measured.
+  - [ ] 100 KiB takes 80 ns, tcmalloc 6.6: ours makes a page run of it each time.
   - [ ] Frees of other threads' small blocks: tcmalloc, which keeps such a block in the
         freeing thread's cache, is three to four times faster in `exchange` from 2 to 16
         threads. A trade of 0205 item 3; work only if a program of ours frees that way.
-  - [ ] A free with a size the compiler does not know computes its class to compare it: some
-        32 instructions, 2.5 to 3 ns of a coroutine frame's round trip. A table of each
-        class's least size would do with two compares, for half a KiB of constants.
+  - [x] A free with a size the compiler does not know looks its class up in the table that
+        allocation uses: 20 instructions more than one without the size, where it computed
+        the class in 32. A second table, of each class's least size, was not built for the
+        rest.
 - [ ] Linux `malloc` shim (`hal/linux/malloc-shim`, decision 2): fork-safe,
       initial-exec TLS; the hosted test suite and a mimalloc-bench subset run under it.
   - [x] The shim: the C family with glibc's answers and `errno`, blocks from before it was

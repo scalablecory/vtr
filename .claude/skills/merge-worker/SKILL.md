@@ -128,31 +128,32 @@ distinguish that API contract from an observed upload and download on a real run
 footprint check of a program without a feature names one that links the code it changes
 (`nm` first). A brief for a protocol driver lists the deviations it expects one by one,
 for the worker to report each as an item of its own, and asks what each expired bound
-leaves behind. A brief asks for a closing run's mutation specs by command, not by name. A
-brief whose goal step sits behind library changes puts the goal in its own worker, or
-orders it first where it can stand alone. A "bytes gone" target names an image that has
-the shape it describes. A size target names `footprint.py diff --symbols` against the
-merge base: the footprint gates only forbid and require symbols. A size expectation states
-its basis, or asks only for the bytes and the largest symbols (code that run-time paths
-reach links into every server, cold or not). A "no larger" promise names the change it
-excludes or the bytes it accepts (a catch every spawning server needs adds code to each).
-A batch holds one design item at most: a footprint win-back or a new mechanism (multishot
-accept) beside a large rewrite is its own batch. A brief names only tools that exist
-(`ls tools/`), and for a missing one the scratch recipe. It states what the result must
-do, not the method a scratch script used ("modules the guest can load", not
-"decompressed"). A requested log or status line names the getter whose value fills it, and
-for a line with a width budget the worker reports its worst case in columns before the
-design. Plan items are anchored by their quoted first line (with its parent when it
-repeats), never a line number, and destinations by the receiving phase's section heading;
-a brief that cites plan line numbers tells the worker to merge main first. A brief that
-changes a function's signature names the mutation entries quoting its call sites (`grep`
-the specs), and one with a footprint target says each layout fix needs another diff of the
-unselected image. A standing rule that changes mid-batch is sent to the running worker,
-not left for it to find in a merge. A brief that deletes a public API asks for its caller
-count and a stop point before the deletion, and the lead `git grep`s the users before
-writing it, so the scope it states is the real one (`frame_pool_set` held every web-app
-frame, not only mDNS's). A brief resting on an owner decision made on numbers asks for
-them retaken against the current base.
+leaves behind. A brief asks for a closing run's mutation specs by command, not by name,
+and states a failure condition as a number. A request to pause a worker says whether it is
+to report or only to stop. A brief whose goal step sits behind library changes puts the
+goal in its own worker, or orders it first where it can stand alone. A "bytes gone" target
+names an image that has the shape it describes. A size target names
+`footprint.py diff --symbols` against the merge base: the footprint gates only forbid and
+require symbols. A size expectation states its basis, or asks only for the bytes and the
+largest symbols (code that run-time paths reach links into every server, cold or not). A
+"no larger" promise names the change it excludes or the bytes it accepts (a catch every
+spawning server needs adds code to each). A batch holds one design item at most: a
+footprint win-back or a new mechanism (multishot accept) beside a large rewrite is its own
+batch. A brief names only tools that exist (`ls tools/`), and for a missing one the
+scratch recipe. It states what the result must do, not the method a scratch script used
+("modules the guest can load", not "decompressed"). A requested log or status line names
+the getter whose value fills it, and for a line with a width budget the worker reports its
+worst case in columns before the design. Plan items are anchored by their quoted first
+line (with its parent when it repeats), never a line number, and destinations by the
+receiving phase's section heading; a brief that cites plan line numbers tells the worker
+to merge main first. A brief that changes a function's signature names the mutation
+entries quoting its call sites (`grep` the specs), and one with a footprint target says
+each layout fix needs another diff of the unselected image. A standing rule that changes
+mid-batch is sent to the running worker, not left for it to find in a merge. A brief that
+deletes a public API asks for its caller count and a stop point before the deletion, and
+the lead `git grep`s the users before writing it, so the scope it states is the real one
+(`frame_pool_set` held every web-app frame, not only mDNS's). A brief resting on an owner
+decision made on numbers asks for them retaken against the current base.
 
 A model-based regression names the publicly permitted state and distinguishes its
 generic contract claim from an observed concrete backend event order. Its fixture

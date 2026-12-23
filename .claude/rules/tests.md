@@ -45,6 +45,8 @@ to 4). This file is how tests are written here.
   effect (several words cleared) gets a mutant per part, not one for the whole call.
 - A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void.
 - A shared model that needs an OS API lives in `tools/testing`.
+- In a fixture on virtual time every wait has a bound, so that adding a periodic timer
+  cannot turn a failure into a hang.
 - Sequence fixture calls that change counters or protocol state before combining
   their results. For example, store `first = fixture.sealed("first")` and then
   `second = fixture.sealed("second")` before concatenating `first + second`.

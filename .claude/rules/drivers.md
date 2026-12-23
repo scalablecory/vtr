@@ -33,6 +33,24 @@ indexed in `hal/README.md`; a new one gets a row there.
   measured time, as a footprint states its bytes.
 - A driver for a bound that expires says what the expiry leaves behind (a slot, a lease,
   shared memory), and a test repeats it more often than there are slots.
+- For each promise a driver keeps across calls (an unflushed write, a filter, a
+  registration), the decision record lists what ends it, each with a test, and the
+  simulated device can do each of those things: what the model cannot do, no test or fuzz
+  run says anything about.
+- Before a driver sends something no known guest sends, read the peer's source or
+  specification for its answer, and cite it in the record.
+
+## Over-aligned objects
+
+A coroutine frame is aligned to at most 64 (`coro/frame.hpp`), and Clang and GCC place a
+coroutine's locals and by-value parameters there, and Clang also the locals of functions
+inlined into it, at any alignment the type asks for: a hypercall input, a page or a DMA
+descriptor aligned above 64 can end up misaligned. Where a device or hypervisor needs an
+alignment above 64, build the object in a function that is never inlined
+(`[[gnu::noinline]]`) or take it from the caller, and assert the address past the
+compiler's belief (`checked_address` in `hal/hyperv/include/vtr/hyperv/access.hpp`, through
+an empty `asm`; it moves to a shared header with its second user). Never hold such an object
+as a coroutine's local or by-value parameter.
 
 ## Protocols without a full specification
 
