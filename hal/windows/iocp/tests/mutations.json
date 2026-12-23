@@ -559,5 +559,14 @@
   "filter": "iocp: the tests' pair of streams ends with the connection's failure, not in a wait",
   "preset": "windows-clang",
   "why": "the accept beside a failed connection waits for good, and so does the port's destructor"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "      s->payload.owner = nullptr;\n      s = std::exchange(s->payload.op_next",
+  "to": "      s = std::exchange(s->payload.op_next",
+  "test": "iocp_ownership_test",
+  "filter": "iocp: an owner destroyed with an accept in flight ends it, and the port goes",
+  "preset": "windows-clang",
+  "why": "a server destroyed in the right order panics"
  }
 ]

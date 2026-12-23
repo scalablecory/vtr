@@ -109,6 +109,8 @@ engine::~engine() {
     if (!collect())
       ::SwitchToThread();
   }
+  for (const registered_pool* each : slots_)
+    delete each;
   port_.withdraw(*notice_);
   functions().RIOCloseCompletionQueue(static_cast<RIO_CQ>(queue_));
   if (!notified_) {
@@ -118,6 +120,15 @@ engine::~engine() {
   // The packet was asked for with a request outstanding, and that request has ended, so
   // the packet is on its way. The notice frees itself when the port takes it.
   notice_->self = nullptr;
+}
+
+registered_pool& engine::slots(std::uint32_t size) {
+  for (registered_pool* each : slots_)
+    if (each->buffer_size() == size)
+      return *each;
+  slots_.reserve(slots_.size() + 1);
+  slots_.push_back(new registered_pool(size, account_, refused_));
+  return *slots_.back();
 }
 
 // Resets the closing connection that has waited longest. False when there is none.

@@ -13,9 +13,11 @@
 // coroutine never continues inside the call and a stream that is always ready does not keep
 // the thread from its other work.
 //
-// Lifetime: a port outlives its sockets, and closing a socket cancels its operations.
-// Destroying the port blocks until Windows has finished with the buffers of the last ones,
-// and panics when a socket with an operation is still open.
+// Lifetime: before a port is destroyed, each of its sockets is closed or destroyed, or has
+// no operation in flight. A coroutine that waits in connect or accept holds such a socket.
+// Closing a socket cancels its operations, and destroying the port then blocks until Windows
+// has finished with their buffers, and delivers their ends. A socket that is still open with
+// an operation is a panic: that operation may never end.
 //
 // No Windows header is included here: Windows' types are held as sized storage, checked in
 // src/native.hpp.
