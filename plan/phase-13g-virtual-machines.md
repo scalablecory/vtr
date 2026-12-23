@@ -430,20 +430,37 @@ need the owner's Windows machine. Like the hardware phases, they write no new dr
 features; what the machine shows is fixed with a test that fails without the fix.
 
 - From phase 15, Hyper-V and x86-64:
-  - [ ] Hyper-V, on the owner's Windows machine: the `hyperv-x86_64` composition (13g)
-        on a Generation 2 VM, verifying the enlightenments, VMBus, NetVSC, StorVSC and the
-        out-of-band channel. Correct the simulated host where it was wrong. The KVM
-        counterpart already runs in CI.
-    - [x] The enlightenments, VMBus, NetVSC and StorVSC, one core, Windows build 26300,
-          2026-12-22: decisions 0200 to 0203 and 0207 ("On a real host") say what was seen
-          and what was not.
-    - [ ] The out-of-band channel is the serial console, COM1 on a named pipe, one-way.
-          Each run there was read through it, and `m1_hyperv` reads it on QEMU. A pipe
-          that nobody empties costs the image one wait of at most 300 ms, then a look at
-          the port for each text (`x86_64_serial_line_test`, `console_stall_qemu`). On
-          Hyper-V the image without that stopped answering while its reader stalled, and
-          with it did not; a pipe that nobody connects holds nothing. A channel that takes
-          commands does not exist here: phase 14's virtio-console is not on Hyper-V.
+  - [x] Hyper-V, on the owner's Windows machine: the `hyperv-x86_64` composition (13g)
+        ran on a Generation 2 VM there, with the enlightenments, VMBus, NetVSC, StorVSC and
+        the out-of-band channel, on Windows build 26300, 2026-12-22 and 23
+        (`platforms/hyperv-x86_64/tests/README.md`). The simulated host was corrected where
+        it was wrong. The KVM counterpart already runs in CI. What that machine has not
+        shown is open below, each with what it needs.
+    - [x] The enlightenments (one core and four), VMBus (a channel on the bus's core and on
+          another), NetVSC and StorVSC (one core): decisions 0200 to 0203 and 0207 say what
+          was seen there and what was not.
+    - [x] The out-of-band channel is the serial console, COM1 on a named pipe, one-way.
+          That is enough: the owner's answer on 2026-12-23 was "yes" to the PC's lead's
+          question "Is a log-only console enough for Hyper-V?". Each run there was read
+          through it, and `m1_hyperv` reads it on QEMU. A pipe that nobody empties costs
+          the image one wait of at most 300 ms, then a look at the port for each text
+          (`machine_serial_line_test`, `console_stall_qemu`). On Hyper-V the image without
+          that stopped answering while its reader stalled, and with it did not; a pipe that
+          nobody connects holds nothing.
+    - [ ] Not seen: the README's steps at Hyper-V's own tools
+          (`platforms/x86_64-uefi/README.md`, "On Hyper-V"). Needs a person there.
+    - [ ] Not seen: a host that answers late or not at all, or keeps a channel. Needs a
+          host that can be made to; nothing in the runner does it, and no change to the
+          runner is known that would. The simulated host has them.
+    - [ ] Not seen: a tagged frame, and an MTU over 1500. Needs a change to the runner: a
+          second machine on the switch that sends tags, and a switch with a larger MTU.
+    - [ ] Not seen: what a live migration tells the disk driver. Needs a second host.
+    - [ ] Not seen: a disk without a cache, and a command that the host itself reports as
+          timed out. Needs other hardware (such a disk, and one that stalls), and a change
+          to the runner to attach it.
+    - [ ] Not seen: a disk swapped in place, and a write-protected one. Hyper-V refused
+          both from the runner (`swap-disk`, `add-read-only-disk`). Needs a host that
+          allows them, or another way to do it, and then a change to the runner.
 - From phase 15, The owner's items:
   - [ ] Windows (phase 11c): the IOCP, Registered I/O and I/O-ring backends, developed and
         tested under Wine in 11c, run their contract suites in the owner's Windows VM, the
