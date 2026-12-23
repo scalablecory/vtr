@@ -78,6 +78,8 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A0.** `mutate.py --append-batch FILE`: run a list of proposed entries and append
+  the killed ones to their spec. (From the M5 dashboard-gaps self-review, 2026-12-23.)
 - [ ] **A1.** `mutate.py --since` selects by what changed at the line or function, not by
   file: entries added, entries whose quoted line or enclosing function changed, and
   entries whose oracle lost an assertion or was removed; not those whose shared test file
@@ -444,6 +446,11 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C0.** A gate runs the `interop-runner` label (40 Docker cases, serial, 921 s on
+  linux-gcc) on linux-gcc only, and only when the QUIC path changed since the merge base
+  (`libraries/net/quic`, `tools/interop`, the qns program): a gate over quic spent about
+  2200 s on it across gcc, clang and asan, which add no evidence about the peers. Also
+  `check.py gate --slowest N`. (From the M5 dashboard-gaps self-review, 2026-12-23.)
 - [ ] **C1.** A gate's standalone step builds less: a header-only library's packaging and
   component-consumer checks without unrelated dependency consumers or their test targets,
   the selected component and dependency targets reported, the test-dependency expansion

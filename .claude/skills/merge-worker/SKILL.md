@@ -74,7 +74,10 @@ design choice in it skips this.
   can be stale). A check that code is "as before" a feature names the revision before the
   feature's first commit, not the brief's base. A brief that lists a defect's known causes
   quotes the item's whole "Done when" beside them, so the worker sees what else it covers.
-  A pay-for-use brief names both programs to measure: one that uses the changed code
+  A brief never asks the worker for `ci.sh outer` or `status outer` (`vtr-worker.md`
+  forbids running them): it names the gates and tests, and the lead runs outer on main
+  after the merge. A brief that runs the interop runner (`interop-runner` label, 40
+  Docker cases, about 15 minutes) runs it once, on linux-gcc. A pay-for-use brief names both programs to measure: one that uses the changed code
   without the optional feature, and one that links the feature without using the changed
   code. Where the brief departs from a plan sub-item's text, it says which wins. It quotes
   a decision's failure-path consequences (what is announced or refused when a resource is

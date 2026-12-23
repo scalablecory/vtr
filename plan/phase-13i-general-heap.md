@@ -140,6 +140,18 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         falls back. It needs `nr_hugepages` set (root), for 2 MiB and for 1 GiB.
   - [ ] No churn test on `raspi4b`: QEMU models no entropy source there, and the heap
         does not start without one.
+  - [ ] `gheap_linux_test`'s two huge-page cases fail under load: in `ci.sh outer` on
+        linux-gcc (load 9 to 16, 2026-12-23), `full.huge >= full.resident / 2`
+        (`tests/gheap_linux_test.cpp:89`) and `full.huge >= 16 * mib` (line 115) failed,
+        and passed alone (1.3 s). With THP on `madvise`, the kernel may have no free huge
+        page to give; the case asserts a machine state, not the heap's behaviour.
+        Suggested: check that the heap asked for huge pages (`MADV_HUGEPAGE` on its
+        segments, smaps' `THPeligible`) and that a segment it got whole stays whole,
+        not how many the kernel gave. This blocks M5's outer tier.
+- [ ] Two gheap tests are over the minute under the outer tier's load (`CLAUDE.md`):
+      `gheap_model_test` takes 39.8 s and `gheap_hardening_test` 28.6 s alone, and both
+      timed out in `ci.sh outer` on linux-gcc (2026-12-23), as did `malloc_shim_programs`
+      (16.8 s alone). Shrink or split them. This blocks M5's outer tier.
 - [ ] Memory return: bounded purge from the slow path and `collect()` at the executor's
       idle point; no background thread.
   - [x] The bounded purge, `collect()` and `collect_all()`, with a delay and a memory
