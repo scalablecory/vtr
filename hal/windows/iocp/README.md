@@ -112,6 +112,8 @@ anywhere else. Mutations: `tests/mutations.json`.
 - `iocp_ownership_test` (19 cases): the promises of decision 0211.
 - `iocp_port_test` (21 cases): deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine, addresses, options and error codes.
+- **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
+  native exchange stream.
 - **Not tested**: a layered provider, no descriptor for an accept, a gather over 1 GiB,
   multicast options, an address not ours, a wildcard port held against another program.
 

@@ -184,6 +184,11 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         over a completion port. Each passes the shared contracts over IPv4 and IPv6, on
         Windows.
     - [ ] `iocp_bench` and `iocp_wait_bench` have no numbers: they need a quiet window.
+    - [ ] The exchange stream contract does not run over it: iocp has no native exchange
+          stream (uring has one), and through `byte_stream_as_stream` it waits for
+          async-io's handlers to be fixed for Clang 20 on Windows (decision 0210 item 9).
+    - [ ] The tests of `buffer`, `time` and `pools` do not build on Windows: they include
+          `sys/mman.h` or `sys/wait.h`. A panic case can use `vtr/testing/panics.hpp`.
     - [ ] Another thread cannot wake the port: a doorbell over
           `PostQueuedCompletionStatus`, the counterpart of uring's (decision 0029).
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
