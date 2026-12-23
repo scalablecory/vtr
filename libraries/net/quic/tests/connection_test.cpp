@@ -901,6 +901,45 @@ TEST_CASE("quic handshake: a large server flight (8 KB) with loss completes") {
   REQUIRE(h.handshake(time::seconds(120)));
 }
 
+TEST_CASE("quic handshake: a client Initial repeating the ClientHello resends the server's "
+          "flight at once, at most three times (RFC 9002 6.2.3)") {
+  harness h;
+  h.record = true;
+  int n = 0;
+  // The client's first datagram reaches the server; the server's flight, and the client's
+  // own retransmissions, are lost.
+  h.tap = [&](dir d, std::vector<std::byte>&) { return d == dir::to_server && ++n == 1; };
+  REQUIRE(h.start());
+  REQUIRE(h.run_until([&] { return h.server.statistics().datagrams_sent > 0; },
+                      time::milliseconds(100)));
+  const auto first_sent = h.server.statistics().datagrams_sent;
+  header hd;
+  REQUIRE(parse_header(h.log[0].second, 0, hd) == header_status::ok); // the client's first
+  packet_key read, write;
+  initial_keys(h.client.original_dcid(), role::client, read, write);
+  std::vector<std::byte> again(64);
+  writer w(again);
+  const std::byte hello_start[8] = {};
+  write_crypto(w, 0, hello_start); // bytes the server read already
+  REQUIRE(w.ok());
+  again.resize(w.size());
+  std::uint64_t resent = 0;
+  for (std::uint64_t pn = 7; pn < 12; ++pn) {
+    h.inject(dir::to_server, seal_packet(write, packet_type::initial, h.client.original_dcid(),
+                                         hd.scid, pn, again, 1200));
+    (void)h.flush();
+    const auto& s = h.server.statistics();
+    CHECK_EQ(s.pto_count, 0u); // before the server's own probe timeout
+    if (pn < 7 + max_handshake_speedups) {
+      CHECK(s.retransmitted_bytes > resent); // its Initial and Handshake data again
+      CHECK(s.datagrams_sent > first_sent);
+    } else {
+      CHECK_EQ(s.retransmitted_bytes, resent); // the limit: an ACK only
+    }
+    resent = s.retransmitted_bytes;
+  }
+}
+
 TEST_CASE("quic suites: the handshake and a transfer under AES-256-GCM and ChaCha20") {
   for (const auto s : {cipher_suite::aes256_gcm_sha384, cipher_suite::chacha20_poly1305_sha256}) {
     harness_options o;

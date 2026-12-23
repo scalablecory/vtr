@@ -157,14 +157,16 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
 - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
   packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
   9002's arithmetic (`quic_recovery_test`).
-- `quic_connection_test` (34 cases): handshakes, transfers, twelve lossy and corrupting
+- `quic_connection_test` (35 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
   the test link's `link_config::valid`.
-  `quic_misbehaviour_test` (38): each nameable peer misbehaviour closes with RFC 9000's
+  `quic_misbehaviour_test` (39): each nameable peer misbehaviour closes with RFC 9000's
   error, and resource exhaustion leaves the connection working. `quic_endpoint_test`
   (16): routing, slots, stateless reset, Retry tokens, records of closed connections.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
-  and interop with aioquic in both directions (`quic_interop`).
+  and interop with aioquic in both directions (`quic_interop`); h3spec's QUIC group
+  (`quic_h3spec`, decision 0220); the QUIC interop runner's cases against quic-go and
+  ngtcp2 (`quic_runner_<peer>_<case>`, decision 0221).
 - Fuzz target `quic_packet_fuzz`, 22 seeds; matrices `rfc9000.md`, `rfc9001.md`,
   `rfc9002.md`.
 - Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in

@@ -19,7 +19,7 @@ transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arith
 
 ## quic_connection_test
 
-33 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
+35 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
 byte for byte, and a server opens A.2's packet and hands the exact ClientHello to TLS;
 handshakes; 100 KB transfers each way; the write options; twelve fixed seeds of a link
 with 10% loss, 5% duplication, 20% reordering and 3% corruption, and one with 30% loss;
@@ -31,14 +31,15 @@ timeout's three-PTO floor; the server's padding of ack-eliciting Initials; the
 confidentiality limit forcing key updates; failed path validation on either side
 (RFC 9000 9.3.2), a server with disable_active_migration, NAT rebinding against
 intentional migration (9.5); a lost RETIRE_CONNECTION_ID; a long outage detected as
-persistent congestion.
+persistent congestion; a server resending its lost flight when a client Initial repeats
+the ClientHello, at most three times (RFC 9002 6.2.3).
 
 The harness fails a run that floods (256 datagrams from one side at one instant) or
 stops virtual time, so a send loop is a failed check, not a hang.
 
 ## quic_misbehaviour_test
 
-38 cases (the integrity limit among them): each nameable peer misbehaviour (flow control
+39 cases (the integrity limit among them): each nameable peer misbehaviour (flow control
 at both levels, stream limits, stream states, final sizes, ACKs of unsent packets, frames
 only a server sends, CID retirement and issue abuse, a repeated NEW_CONNECTION_ID for an
 ID we retired, unknown and truncated frames, reserved bits, empty packets, CRYPTO
@@ -93,6 +94,17 @@ Exit 77 without the pinned h3spec 0.1.15 (decision 0220). h3spec's "QUIC servers
 against `quic_hq serve` through `tools/interop/h3spec.py`: 42 cases pass; the KeyUpdate
 in Handshake case is a finding (RFC 9001 4.1.3) and the 0-RTT case pending (no early
 data), as the driver lists them.
+
+## quic_runner_<peer>_<case>
+
+Exit 77 without the QUIC interop runner, its pinned images or Docker (decision 0221;
+`tools/interop/fetch-interop-runner.sh`). Each is one runner case with `quic_hq serve`
+in its image as the server and quic-go's or ngtcp2's client, through
+`tools/interop/interop_runner.py`; labelled `interop-runner`, run in the last line's
+stage of that name, one at a time. 40 tests (20 cases against each peer), 571.9 s in
+all on 2026-12-23. Thirteen cases succeed against both; ecn, rebind-port, rebind-addr,
+zerortt, http3, v2 and connectionmigration are findings (the driver's `FINDINGS`, phase
+11); handshakeloss and handshakecorruption take over a minute and are not registered.
 
 ## Fuzzing and examples
 

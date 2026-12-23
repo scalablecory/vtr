@@ -674,6 +674,8 @@ bool connection::process_frames(level l, std::span<const std::byte> payload, std
 
 bool connection::on_crypto(level l, const frame& f) noexcept {
   auto& s = spaces_[lvl(l)];
+  if (l == level::initial && !f.data.empty() && f.offset + f.data.size() <= s.crx.read)
+    speed_up_handshake();
   const auto r = s.crx.insert(f.offset, f.data);
   if (r == detail::recv_buffer::insert_result::beyond) {
     fail(transport_error::crypto_buffer_exceeded, static_cast<std::uint64_t>(f.type));
@@ -693,6 +695,26 @@ bool connection::on_crypto(level l, const frame& f) noexcept {
     return false;
   }
   return true;
+}
+
+void connection::speed_up_handshake() noexcept {
+  if (role_ != role::server || handshake_speedups_ >= max_handshake_speedups)
+    return;
+  bool resent = false;
+  for (const level l : {level::initial, level::handshake}) {
+    auto& s = spaces_[lvl(l)];
+    if (s.discarded || !s.write.valid())
+      continue;
+    for (std::size_t i = 0; i < s.count; ++i) {
+      const auto& rec = s.ring[(s.head + i) % s.ring.size()];
+      if (rec.live && rec.ack_eliciting) {
+        requeue(l, rec);
+        resent = true;
+      }
+    }
+  }
+  if (resent)
+    ++handshake_speedups_;
 }
 
 bool connection::deliver_crypto(level l) noexcept {

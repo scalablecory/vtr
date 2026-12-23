@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A server receiving a client Initial that repeats CRYPTO data it has sends its
+  unacknowledged Initial and Handshake packets again at once, at most
+  `max_handshake_speedups` times a connection (RFC 9002 6.2.3). Found by the QUIC interop
+  runner's handshakeloss case: quic-go's client otherwise gave up the handshake before the
+  server's backed-off PTO.
+- `quic_hq serve`: `--any` binds one dual-stack socket, the server's Handshake flight
+  has room for 32 KiB of certificates, and `--slots` and `--trace` serve the interop
+  runner's image (decision 0221), whose cases run as `quic_runner_<peer>_<case>`.
 - `endpoint` takes an optional span of `closed_connection` records: when its slots run
   out, a closing or draining connection's slot goes to the new client and its record
   answers the old peer with the same CONNECTION_CLOSE, rate-limited and within three times
