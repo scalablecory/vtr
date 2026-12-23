@@ -101,8 +101,11 @@ const steps full_recovery{msc::request_reset, 0x81, 0x02};
 
 // The next command's status is `fault`: its request fails, and the one after it recovers the
 // device first and works.
-void recovers_from(status_fault fault, io::error code = io::error::io_failure) {
-  rig f;
+void recovers_from(status_fault fault, io::error code = io::error::io_failure,
+                   std::uint16_t packet = 512) {
+  storage_options o = at_speed(packet == 512 ? speed::high : speed::full);
+  o.bulk_packet = packet;
+  rig f(o);
   REQUIRE(f.start().has_value());
   REQUIRE(f.write(7, 1, 0x5a).ok());
   f.stick.recovery.clear();
@@ -257,6 +260,34 @@ TEST_CASE("mass storage: a stick passes the block contract at full, high and sup
 TEST_CASE("mass storage: 4 KiB blocks pass the block contract") {
   contract(at_speed(speed::full, 4096));
   contract(at_speed(speed::super, 4096));
+}
+
+TEST_CASE("mass storage: every packet size of full speed passes the block contract") {
+  for (const std::uint16_t size : {std::uint16_t{8}, std::uint16_t{16}, std::uint16_t{32}}) {
+    storage_options o = at_speed(speed::full); // whose own size is 64
+    o.bulk_packet = size;
+    contract(o);
+    o.blocks = 0x1'0000'0000 + 100; // the 32-byte capacity too comes in several packets
+    rig f(o);
+    REQUIRE(f.start().has_value());
+    CHECK_EQ(f.drive.geometry().block_count, o.blocks);
+    CHECK(std::string_view(f.drive.info().id.product.data()) == "simulated stick");
+    REQUIRE(f.write(3, 128, 0x61).ok());
+    CHECK(f.reads_as(130, 0x61));
+    f.stick.failures = {{scsi::sense_key::medium_error, 0x11, 0x04}};
+    CHECK(f.read(3).kind == thrown::io_failure);
+    REQUIRE(f.drive.last_sense().has_value());
+    CHECK_EQ(f.drive.last_sense()->qualifier, 4); // byte 13 of the sense data
+    CHECK_EQ(f.drive.stats().recoveries, 0u);
+  }
+}
+
+TEST_CASE("mass storage: a status of several packets that is wrong needs a reset recovery") {
+  for (const std::uint16_t size : {std::uint16_t{8}, std::uint16_t{16}})
+    for (const status_fault fault :
+         {status_fault::signature, status_fault::truncated, status_fault::too_long,
+          status_fault::phase_error, status_fault::stall_always})
+      recovers_from(fault, io::error::io_failure, size);
 }
 
 TEST_CASE("mass storage: start identifies the stick, its medium and its units") {

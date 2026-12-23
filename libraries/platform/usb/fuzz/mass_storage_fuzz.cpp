@@ -177,6 +177,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if ((data[0] & 2) != 0) {
     shape.speed = usb::speed::super;
     shape.bulk_packet = 1024;
+  } else if ((data[0] & 4) != 0) { // full speed: 8, 16, 32 or 64
+    shape.speed = usb::speed::full;
+    shape.bulk_packet = static_cast<std::uint16_t>(8u << ((data[0] >> 3) & 3));
   }
   static usb::testing::storage_buffers buffers;
   hostile_stick stick(shape);

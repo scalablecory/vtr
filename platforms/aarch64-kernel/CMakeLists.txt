@@ -206,17 +206,22 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     DEPS aarch64-kernel bcm2835 dwc2 usb pools block fat exfat)
   target_compile_definitions(kernel_usb_storage_demo PRIVATE VTR_USB_DEMO_KBD VTR_USB_DEMO_STORAGE)
   set(stick_file --drive "if=none,id=d0,format=raw,file={tmp}/disk.img" --blank-disk)
+  # The demo writes only to a stick that carries the mark (demo/storage_check.hpp's stick_mark,
+  # the same text), and puts it back.
+  set(stick_mark --disk-text "0=vtr: overwrite this stick")
+  set(stick_marked ${stick_mark} --disk-holds "0=vtr: overwrite this stick")
   set(stick_checked "64 KiB at block [0-9]+ and the last block, [0-9]+: written and read back"
     "FAT on the stick: a file written, mounted again and read, the check clean"
     "exFAT on the stick: a file written, mounted again and read, the check clean"
-    "blocks read, [0-9]+ written, 0 recoveries")
+    "the stick is marked again" "blocks read, [0-9]+ written, 0 recoveries")
   vtr_qemu_test(NAME kernel_usb_storage_raspi3b_qemu IMAGE kernel_usb_storage_demo TIMEOUT 120
-    ARGS ${raspi3b} ${stick_file} 64 --device usb-storage,drive=d0,port=1
+    ARGS ${raspi3b} ${stick_file} 64 ${stick_marked} --device usb-storage,drive=d0,port=1
     --disk-holds "67108352=vtr: the last block"
     EXPECT "usb: stick 'QEMU' 'QEMU HARDDISK', unit 0 of 1, 131072 blocks of 512 bytes, writable"
     ${stick_checked} "usb demo ok")
   vtr_qemu_test(NAME kernel_usb_storage_hub_raspi3b_qemu IMAGE kernel_usb_storage_demo TIMEOUT 120
-    ARGS ${raspi3b} ${stick_file} 64 --device usb-hub,port=1 --device usb-tablet,port=1.1
+    ARGS ${raspi3b} ${stick_file} 64 ${stick_marked} --device usb-hub,port=1
+    --device usb-tablet,port=1.1
     --device usb-storage,drive=d0,port=1.2 --disk-holds "67108352=vtr: the last block"
     EXPECT "usb: device 46f4:0001 at address 3, full speed" ${stick_checked} "usb demo ok")
   # The console UART's interrupt through bind_irq: a GIC SPI on raspi4b, virt and
@@ -385,37 +390,58 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   target_compile_definitions(kernel_xhci_storage_demo PRIVATE VTR_XHCI_STORAGE)
   set(xhci_stick --device usb-storage,id=stick,drive=d0,bus=xhci.0,port=1)
   vtr_qemu_test(NAME kernel_xhci_storage_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
-    ARGS ${virt} ${xhci_bus} ${stick_file} 64 ${xhci_stick}
+    ARGS ${virt} ${xhci_bus} ${stick_file} 64 ${stick_marked} ${xhci_stick}
     --disk-holds "67108352=vtr: the last block"
     EXPECT "xhci: port 1: device 46f4:0001 class 00 at address 1 .slot [0-9]+., super speed"
     "xhci: stick 'QEMU' 'QEMU HARDDISK', unit 0 of 1, 131072 blocks of 512 bytes, writable"
     ${stick_checked} "xhci demo ok")
   vtr_qemu_test(NAME kernel_xhci_storage_4k_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
-    ARGS ${virt} ${xhci_bus} ${stick_file} 64
+    ARGS ${virt} ${xhci_bus} ${stick_file} 64 ${stick_marked}
     --device usb-storage,drive=d0,bus=xhci.0,port=1,logical_block_size=4096,physical_block_size=4096
     --disk-holds "67104768=vtr: the last block"
     EXPECT "unit 0 of 1, 16384 blocks of 4096 bytes, writable" ${stick_checked} "xhci demo ok")
   vtr_qemu_test(NAME kernel_xhci_storage_3tib_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
-    ARGS ${virt} ${xhci_bus} ${stick_file} 3145728 ${xhci_stick}
+    ARGS ${virt} ${xhci_bus} ${stick_file} 3145728 ${stick_marked} ${xhci_stick}
     --disk-holds "3298534882816=vtr: the last block"
     EXPECT "unit 0 of 1, 6442450944 blocks of 512 bytes, writable" ${stick_checked} "xhci demo ok")
   vtr_qemu_test(NAME kernel_xhci_storage_readonly_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
-    ARGS ${virt} ${xhci_bus} --blank-disk 16
+    ARGS ${virt} ${xhci_bus} --blank-disk 16 ${stick_mark} --disk-unchanged
     --drive "if=none,id=d0,format=raw,readonly=on,file={tmp}/disk.img" ${xhci_stick}
     EXPECT "32768 blocks of 512 bytes, write-protected"
     "xhci: a write to the protected medium is refused" "blocks read, 0 written" "xhci demo ok")
   vtr_qemu_test(NAME kernel_xhci_storage_empty_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
-    ARGS ${virt} ${xhci_bus} --blank-disk 64 --drive if=none,id=d0
+    ARGS ${virt} ${xhci_bus} --blank-disk 64 ${stick_marked} --drive if=none,id=d0
     --device usb-storage,drive=d0,bus=xhci.0,port=1,removable=on --monitor
     --input "\\x01cchange d0 {tmp}/disk.img raw\\n\\x01c"
     --input-after "xhci: the stick has no medium" --disk-holds "67108352=vtr: the last block"
     EXPECT "unit 0 of 1, 131072 blocks of 512 bytes, writable" ${stick_checked} "xhci demo ok")
   vtr_qemu_test(NAME kernel_xhci_storage_units_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
-    ARGS ${virt} ${xhci_bus} ${stick_file} 64 --blockdev driver=null-co,node-name=d1,size=1048576
+    ARGS ${virt} ${xhci_bus} ${stick_file} 64 ${stick_marked}
+    --blockdev driver=null-co,node-name=d1,size=1048576
     --device usb-bot,id=bot,bus=xhci.0,port=1 --device scsi-hd,bus=bot.0,scsi-id=0,lun=0,drive=d0
     --device scsi-hd,bus=bot.0,scsi-id=0,lun=1,drive=d1 --monitor
     --input "\\x01cqom-set bot attached true\\n\\x01c" --input-after "xhci: waiting for a stick"
     EXPECT "unit 0 of 2, 131072 blocks of 512 bytes, writable" ${stick_checked} "xhci demo ok")
+  # Sticks that are only read, every byte of them as before: an empty one, one whose first block
+  # is zeros with data after it (ext4 on a whole stick starts so), one with data 4 KiB after an
+  # old mark (as mdadm leaves it), and a marked one whose first block cannot be read.
+  set(stick_only_read "the stick does not carry the mark: it was only read"
+    "printf 'vtr: overwrite this stick' . sudo dd of=/dev/sdX bs=64K conv=sync,fsync"
+    "blocks read, 0 written, 0 recoveries" "xhci demo ok")
+  vtr_qemu_test(NAME kernel_xhci_storage_unmarked_virt_qemu IMAGE kernel_xhci_storage_demo
+    TIMEOUT 120 ARGS ${virt} ${xhci_bus} ${stick_file} 64 --disk-unchanged ${xhci_stick}
+    EXPECT ${stick_only_read})
+  vtr_qemu_test(NAME kernel_xhci_storage_ext4_virt_qemu IMAGE kernel_xhci_storage_demo
+    TIMEOUT 120 ARGS ${virt} ${xhci_bus} ${stick_file} 64 --disk-text "1024=a superblock"
+    --disk-unchanged ${xhci_stick} EXPECT ${stick_only_read})
+  vtr_qemu_test(NAME kernel_xhci_storage_old_mark_virt_qemu IMAGE kernel_xhci_storage_demo
+    TIMEOUT 120 ARGS ${virt} ${xhci_bus} ${stick_file} 64 ${stick_mark}
+    --disk-text "4096=a superblock" --disk-unchanged ${xhci_stick} EXPECT ${stick_only_read})
+  vtr_qemu_test(NAME kernel_xhci_storage_unreadable_virt_qemu IMAGE kernel_xhci_storage_demo
+    TIMEOUT 120 ARGS ${virt} ${xhci_bus} --blank-disk 64 ${stick_mark} --disk-unchanged
+    --drive "if=none,id=d0,driver=blkdebug,image.driver=raw,image.file.driver=file,image.file.filename={tmp}/disk.img,inject-error.0.event=read_aio,inject-error.0.sector=0"
+    ${xhci_stick} --expect-status 35
+    EXPECT "the stick failed: io_failure" "blocks read, 0 written")
   vtr_kernel_image(NAME kernel_xhci_storage_pull_demo SOURCES demo/xhci_demo.cpp
     DEPS aarch64-kernel xhci usb pools executor block fat exfat)
   target_compile_definitions(kernel_xhci_storage_pull_demo PRIVATE VTR_XHCI_STORAGE VTR_STORAGE_PULL)

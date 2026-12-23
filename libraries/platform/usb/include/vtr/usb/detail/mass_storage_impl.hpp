@@ -64,6 +64,18 @@ namespace detail {
 // The most packets of one bulk transfer (DWC2 takes 1023).
 inline constexpr std::uint32_t max_packets = 512;
 
+// A lease of `memory` for `bytes` from an endpoint that sends `packet` at a time: with room for
+// whole packets and no more, or the transfer would take the next stage's too. It is at the end
+// of whole cache lines, the unit a controller that is not coherent is lent.
+inline vtr::lease packets_for(std::uint32_t bytes, std::uint32_t packet,
+                              std::span<std::byte> memory) noexcept {
+  const std::uint32_t room = (bytes + packet - 1) / packet * packet;
+  const std::uint32_t lines = (room + 63) / 64 * 64;
+  vtr::lease part = vtr::lease::borrow(memory.first(lines));
+  part.set_region(lines - room, 0);
+  return part;
+}
+
 // A pipe's failure as the disk's: what an endpoint or a controller refuses is not the caller's
 // mistake.
 constexpr io::error transport_error(io::error e) noexcept {
@@ -146,8 +158,7 @@ task<io::result<std::uint32_t>> disk<H, T>::data_in(const request& q, io::cancel
       capacity = q.data->capacity();
       into = detail::cut(std::move(*q.data), whole);
     } else { // whole packets again: `left` is less than one, or a small answer
-      const std::uint32_t room = (left + packet - 1) / packet * packet;
-      into = vtr::lease::borrow(std::span(reply_.bytes).first(room));
+      into = detail::packets_for(left, packet, reply_.bytes);
     }
     auto c = co_await submit(*h_, in_, std::move(into), stop);
     if (straight)
@@ -162,9 +173,10 @@ task<io::result<std::uint32_t>> disk<H, T>::data_in(const request& q, io::cancel
     }
     const auto got = static_cast<std::uint32_t>(std::min<std::size_t>(*c.status, asked));
     if (!straight && q.data != nullptr)
-      std::memcpy(q.data->append(got).data(), reply_.bytes, got);
+      std::memcpy(q.data->append(got).data(), c.buffer.bytes().data(), got);
     else if (!straight)
-      std::memcpy(answer_.data(), reply_.bytes, std::min<std::size_t>(got, answer_.size()));
+      std::memcpy(answer_.data(), c.buffer.bytes().data(),
+                  std::min<std::size_t>(got, answer_.size()));
     moved += got;
     more = got == asked;
   }
@@ -199,8 +211,8 @@ task<io::result<std::uint32_t>> disk<H, T>::data_out(const request& q, io::cance
 template <host_controller H, io::timer_service T>
 task<io::result<command_status>> disk<H, T>::status(io::cancel_token stop) {
   for (bool again = true;; again = false) {
-    auto c = co_await submit(
-        *h_, in_, vtr::lease::borrow(std::span(reply_.bytes).first(in_.max_packet)), stop);
+    auto c = co_await submit(*h_, in_,
+                             detail::packets_for(status_bytes, in_.max_packet, reply_.bytes), stop);
     if (!c.status) {
       if (c.status.error() != io::error::unsupported || !again)
         co_return std::unexpected(detail::transport_error(c.status.error()));

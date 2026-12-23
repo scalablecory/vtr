@@ -99,6 +99,16 @@ TEST_CASE("dwc2: a USB stick passes the block contract at high and full speed") 
     }
 }
 
+TEST_CASE("dwc2: a USB stick with 8-byte packets is read and written") {
+  storage_options o = at_speed(usb::speed::full);
+  o.bulk_packet = 8; // the status takes two packets, the command block four
+  rig f(o);
+  REQUIRE(f.start().has_value());
+  REQUIRE(f.write(10, 16, 0x2d).ok());
+  CHECK(f.reads_as(25, 0x2d));
+  CHECK_EQ(f.drive.stats().recoveries, 0u);
+}
+
 TEST_CASE("dwc2: a 64 KiB request to a full-speed stick is more than one channel program") {
   rig f(at_speed(usb::speed::full)); // 1024 packets, over the channel's 1023
   REQUIRE(f.start().has_value());

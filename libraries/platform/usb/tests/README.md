@@ -42,33 +42,40 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/usb_mass_storage_test.cpp`, 39 cases on linux-gcc, linux-clang and linux-asan, over
+`tests/usb_mass_storage_test.cpp`, 41 cases on linux-gcc, linux-clang and linux-asan, over
 the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super
-  speed, with 512-byte and 4 KiB blocks.
+  speed, with 512-byte and 4 KiB blocks, and with full speed's packets of 8, 16 and 32
+  bytes, where a command block, a status and most answers take several.
 - Media: over 2 TiB, exactly 2^32 - 1 blocks, capacities that make no sense, protected,
   protected without saying so, absent and put in later, becoming ready, changed in use.
 - Commands that fail: each kind of sense in both formats, unit attentions once and without
   end, a stick without a cache command, data that ends early with a STALL or a short
   packet, and one that says passed and moved less.
-- The transport: seven kinds of wrong status, a status that stalls or is empty once and
-  for ever, one that never comes, a stick that stops answering and comes back, a
-  controller that hangs in the recovery, a bus error at each stage, a stick pulled out
-  while it reads and while it writes, a canceled request, two requests at once.
+- The transport: seven kinds of wrong status, five of them in several packets too, a
+  status that stalls or is empty once and for ever, one that never comes, a stick that
+  stops answering and comes back, a controller that hangs in the recovery, a bus error at
+  each stage, a stick pulled out while it reads and while it writes, a canceled request,
+  two requests at once.
 
-`dwc2_storage_test` (4 cases) and `xhci_storage_test` (3) run the contract, a stick pulled
-out and a lost status over the register models. Their entries are in
-`mass_storage_mutations.json`.
+`dwc2_storage_test` (5 cases) and `xhci_storage_test` (3) run the contract, a stick pulled
+out and a lost status over the register models, the first also 8-byte packets. Their
+entries are in `mass_storage_mutations.json`.
 
 `usb_mass_storage_fuzz` drives the parsers and a whole disk against a stick whose every
-answer comes from the input; 60 s found nothing. Its 16 seeds are made by hand.
+answer comes from the input, at super, high and full speed, there with each packet size;
+60 s found nothing. Its 18 seeds are made by hand.
 
 ## On QEMU
 
-`usb-storage` (`platforms/aarch64-kernel`), a blank disk image each time. The demo writes
-and reads 64 KiB and the last block, then makes, uses, checks and mounts again a FAT and
-an exFAT volume; the runner looks for the last block's text in the image file afterwards.
+`usb-storage` (`platforms/aarch64-kernel`), a new disk image each time. The demo writes
+only to a disk with its mark at the start. There it writes and reads 64 KiB and the last
+block, then makes, uses, checks and mounts again a FAT and an exFAT volume, and puts the
+mark back; the runner looks for the last block's text and the mark in the image file
+afterwards. A disk that is empty, has data after a first block of zeros (as ext4), has
+data after an old mark, or whose mark cannot be read is not changed by a byte
+(`kernel_xhci_storage_{unmarked,ext4,old_mark,unreadable}_virt_qemu`).
 Over DWC2 on the root port and behind a hub (`kernel_usb_storage_raspi3b_qemu`,
 `kernel_usb_storage_hub_raspi3b_qemu`), and over xHCI (`kernel_xhci_storage_virt_qemu`)
 also with 4 KiB blocks, 3 TiB, write protection, a medium inserted later, two logical

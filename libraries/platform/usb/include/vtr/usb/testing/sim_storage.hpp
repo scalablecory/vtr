@@ -21,6 +21,7 @@
 #include <map>
 #include <set>
 #include <span>
+#include <utility>
 #include <vector>
 #include <vtr/core/endian.hpp>
 #include <vtr/usb/mass_storage.hpp>
@@ -31,7 +32,7 @@ namespace vtr::usb::testing {
 // The stick's shape.
 struct storage_options {
   usb::speed speed = usb::speed::high;
-  std::uint16_t bulk_packet = 512; // 64 at full speed, 1024 at super speed
+  std::uint16_t bulk_packet = 512; // 8 to 64 at full speed, 1024 at super speed
   std::uint32_t block_size = 512;
   std::uint64_t blocks = 4096;
   std::uint8_t units = 1;
@@ -188,6 +189,8 @@ private:
     wedged_ = false;
     received_.clear();
     answer_.clear();
+    wrapper_.clear();
+    status_left_.clear();
   }
   // Only the class's reset ends this (6.6.1).
   void break_down() { wedged_ = halted_in_ = halted_out_ = true; }
@@ -197,7 +200,12 @@ private:
     return reply::stall;
   }
 
-  reply take_command(std::span<const std::byte> packet) {
+  // A packet of a command block; packets of 8 or 16 bytes carry it in several.
+  reply take_command(std::span<const std::byte> part) {
+    wrapper_.insert(wrapper_.end(), part.begin(), part.end());
+    if (wrapper_.size() < msc::command_bytes && part.size() == o_.bulk_packet)
+      return reply::ack;
+    const bytes packet = std::exchange(wrapper_, {});
     if (packet.size() != msc::command_bytes || load_le32(packet.data()) != msc::command_signature ||
         packet[13] != std::byte{0})
       return wedge();
@@ -289,7 +297,24 @@ private:
     return reply::ack;
   }
 
+  // The next packet of the status; the command is over with its last.
   reply send_status(bytes& data) {
+    if (status_left_.empty())
+      if (const reply r = make_status(status_left_); r != reply::ack || status_left_.empty())
+        return r;
+    const std::size_t n = std::min(status_left_.size(), std::size_t{o_.bulk_packet});
+    data.assign(status_left_.begin(), status_left_.begin() + static_cast<std::ptrdiff_t>(n));
+    status_left_.erase(status_left_.begin(), status_left_.begin() + static_cast<std::ptrdiff_t>(n));
+    if (!status_left_.empty())
+      return reply::ack;
+    phase_ = phase::command;
+    if (break_after_status_)
+      break_down();
+    break_after_status_ = false;
+    return reply::ack;
+  }
+
+  reply make_status(bytes& data) {
     const status_fault f = status_faults.empty() ? status_fault::none : status_faults.front();
     if (f == status_fault::never)
       return reply::nak;
@@ -315,10 +340,7 @@ private:
       data.resize(msc::status_bytes - 1);
     if (f == status_fault::too_long)
       data.push_back(std::byte{0});
-    phase_ = phase::command;
-    if (f != status_fault::none || break_after_status_)
-      break_down();
-    break_after_status_ = false;
+    break_after_status_ |= f != status_fault::none;
     return reply::ack;
   }
 
@@ -359,6 +381,7 @@ private:
   std::byte block_[16]{};
   std::uint64_t lba_ = 0;
   bytes answer_, received_;
+  bytes wrapper_, status_left_; // what came of a command block, and is still to go of a status
   std::size_t sent_ = 0;
   scsi::sense sense_{};
 };

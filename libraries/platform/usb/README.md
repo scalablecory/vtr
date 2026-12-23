@@ -302,7 +302,8 @@ No real stick has been used, only the model and QEMU's `usb-storage`, which answ
 once and never breaks a rule. On a board: a full-size read and write at high speed, a
 stick pulled out during a write, a card reader's empty slot and changed card, and which
 sticks refuse SYNCHRONIZE CACHE or MODE SENSE.
-`platforms/aarch64-kernel/demo/storage_check.hpp` is the image for it.
+`platforms/aarch64-kernel/demo/storage_check.hpp` is the image for it; it writes only to a
+stick marked for it.
 
 ## Not supported
 
@@ -326,7 +327,7 @@ register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` thro
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (39 cases, the
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (41 cases, the
 block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
 models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it. The cases
 each test covers are in `tests/README.md`; the mutation specs, each killed, are in
