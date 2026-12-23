@@ -131,7 +131,8 @@ function turn_off($vm) {
 
 # Hyper-V's own picture of this VM's screen, scaled to $screen's size, as a file of the run:
 # rows from the top, two bytes a pixel, the low byte first, 5 bits red, 6 green, 5 blue, and
-# four bytes more, of which nothing says what they are. Hyper-V's cmdlets have none, so this asks its management interface, for the VM by its id.
+# four bytes more, of which nothing says what they are. Hyper-V's cmdlets have no picture, so
+# this asks its management interface, for the VM by its id.
 function save_screen($vm) {
   if ($script:screens -ge $screen.most) { throw 'no more pictures in one run' }
   $space = 'root\virtualization\v2'
