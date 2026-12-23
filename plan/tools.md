@@ -859,11 +859,6 @@ Done:
 
 ## G. Docs, release and source checks
 
-- [ ] **G1.** The tools the documents run by path are executable: `tools/perf/insn.py`,
-  `tools/lint/py_lint.py`, `tools/lint/move_entries.py` and `tools/lint/split_header.py`
-  (mode 100644 at bb844ffd4). (From tools batch 5, 2026-12-15: each fails "Permission
-  denied"; also console cut, 2026-12-18; 12g (g), 2026-12-17; upkeep-after-HTTP,
-  2026-12-21.)
 - [ ] **G2.** Headroom before an edit: `size_check.py` and `source_lint.py` report each
   file's and function's size against its limit or entry (`--headroom COMPONENT`,
   `--report`), not only `[ok]`, which they also say at exactly the limit. (From the
@@ -991,6 +986,15 @@ Done:
 
 Done:
 
+- [x] **G1.** The tools under `tools/` that start with `#!` are executable (43 files were
+  mode 100644, `tools/perf/insn.py`, `tools/lint/py_lint.py`, `tools/lint/move_entries.py`
+  and `tools/lint/split_header.py` among them), and `py_lint.py` refuses a changed one that
+  is not (2026-12-23; `tools/tests/test_py_lint.py`, `tools/tests/py_lint_mutations.json`).
+  (From tools batch 5, 2026-12-15; also console cut, 2026-12-18; 12g (g), 2026-12-17;
+  upkeep-after-HTTP, 2026-12-21.)
+  - [ ] Seven more have the fault in directories other tasks held then:
+    `tools/interop/fetch-hpack.sh`, `fetch-ordinary.sh`, `fetch-qifs.sh`, `h3spec.py` and
+    `interop_runner.py` there, and `tools/hyperv/hv_hello.py` and `hv_traffic.py`.
 - [x] `check_release.py` reads every preset's test names from its CMake files
   (`tools/cmake_tests.py`) and reports an unreadable preset as unchecked.
 - [x] `check_release.py` checks each README "(N cases)" (the `case-counts` scan,
