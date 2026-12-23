@@ -31,6 +31,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/hyperv/detail/condition_wait.hpp>
+#include <vtr/hyperv/detail/slot_table.hpp>
 #include <vtr/hyperv/synic.hpp>
 #include <vtr/hyperv/vmbus_channel.hpp>
 #include <vtr/hyperv/vmbus_message.hpp>
@@ -43,7 +44,7 @@ namespace vtr::hyperv {
 // the host answers.
 inline constexpr time::duration rescind_linger = time::seconds(1);
 
-// One offer the bus remembers, in memory the caller provides. The members are the bus's.
+// One offer the bus remembers. The members are the bus's.
 struct offer_slot {
   // An OPEN: none; to be posted; posted; answered yes; answered no; posted, and whoever
   // asked is gone, so a yes is followed by a CLOSE.
@@ -63,8 +64,7 @@ struct offer_slot {
   bool wedged = false;    // a CLOSE could not be: the host may still use the rings
 };
 
-// One piece of memory shared with the host, in memory the caller provides. The members are
-// the bus's.
+// One piece of memory shared with the host. The members are the bus's.
 struct gpadl_slot {
   // How far the sharing has got, and so whose the memory is.
   enum class stage : std::uint8_t {
@@ -115,12 +115,15 @@ class vmbus {
 public:
   // `hypercalls` and `controller` (this core's SynIC) outlive the object, as do the slots,
   // which are nothing else's: one per offer to remember, and one per GPADL, of which an open
-  // channel has one and a network device two more. The caller has enabled vmbus_source on
+  // channel has one and a network device one more. When they are used up the bus takes more
+  // from `more`, a page at a time, on its core and from poll() too; either span may be empty.
+  // Without `more` what is given is all there is. The caller has enabled vmbus_source on
   // `controller`, with a vector whose handler makes this core's loop go round.
   template <partition_access Access>
   vmbus(exec::executor& executor, port_ref hypercalls, basic_synic<Access>& controller,
-        std::span<offer_slot> offers, std::span<gpadl_slot> gpadls) noexcept
-      : vmbus(executor, hypercalls, offers, gpadls) {
+        std::span<offer_slot> offers, std::span<gpadl_slot> gpadls,
+        io::op_page_source more = {}) noexcept
+      : vmbus(executor, hypercalls, offers, gpadls, more) {
     controller_ = &controller;
     take_ = [](void* erased) noexcept {
       return static_cast<basic_synic<Access>*>(erased)->take(vmbus_source);
@@ -197,7 +200,8 @@ public:
   [[nodiscard]] bool connected() const noexcept { return phase_ == phase::connected; }
   [[nodiscard]] vmbus_version version() const noexcept { return version_; }
   // Host messages that were malformed or about nothing the bus knows, and offers there was no
-  // slot for: dropped.
+  // slot for and no memory for more: dropped. The host makes an offer once, so the device behind
+  // one that is dropped is not seen until the next connection.
   [[nodiscard]] std::uint64_t unexpected() const noexcept { return unexpected_; }
   [[nodiscard]] std::uint64_t offers_dropped() const noexcept { return offers_dropped_; }
   // Pages the host still holds that no caller has any use for: until it answers their teardown.
@@ -218,7 +222,7 @@ private:
   class open_guard;
 
   vmbus(exec::executor& executor, port_ref hypercalls, std::span<offer_slot> offers,
-        std::span<gpadl_slot> gpadls) noexcept;
+        std::span<gpadl_slot> gpadls, io::op_page_source more) noexcept;
 
   // vmbus.cpp: what callers ask.
   void ask(request what) noexcept;
@@ -259,8 +263,8 @@ private:
   port_ref port_;
   void* controller_ = nullptr;
   std::optional<message> (*take_)(void*) noexcept = nullptr;
-  std::span<offer_slot> offers_;
-  std::span<gpadl_slot> gpadls_;
+  detail::slot_table<offer_slot> offers_;
+  detail::slot_table<gpadl_slot> gpadls_;
   detail::condition_list waits_;
 
   phase phase_ = phase::idle;

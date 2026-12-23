@@ -133,8 +133,12 @@ tests.
 
 - An image pays for VMBus only if it names it: `hello_web` on kvm-x86_64 is the same to the
   byte with and without this work.
-- The caller's slots bound what the bus remembers: one per offer, one per piece of shared
-  memory. Offers beyond them are dropped and counted.
+- The bus remembers every offer and every piece of shared memory in a slot. The caller may
+  give some; when they are used up the bus takes pages of more from the source it was given
+  (decision 0124's `op_page_source`) and keeps them. The host's channel ids end at 2047, so
+  its offers take less than 200 pages at the worst. Only with no memory left, or no source, is an
+  offer dropped, and counted. The host makes it once, so the images say it on the console:
+  what is lost may be the network.
 - A host that stops answering costs the guest the memory it held, a loss that the README
   states. A rescind costs nothing but the second if the host answers: neither memory, nor a
   slot, nor the channel id. If it does not, each costs the memory, and never the device.

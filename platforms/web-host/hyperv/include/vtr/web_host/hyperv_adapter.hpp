@@ -5,10 +5,10 @@
 // the memory that the host lets go of, and the adapter offered then is started, each cause
 // said on the console and counted.
 //
-// Two ends it cannot recover from, which keep() returns: the host does not let go of a channel that
-// it still offers, so its memory and the device are lost; and the adapter that came back has
-// another address than the one the stack was built with. Decision 0207 says what an image does then
-// (hyperv_boot.hpp's reset_after).
+// Two ends it cannot recover from, which keep() returns: the host does not let go of a
+// channel that it still offers, so its memory and the device are lost; and the adapter that
+// came back has another address than the one the stack was built with. Decision 0207 says what
+// an image does then (hyperv_boot.hpp's reset_after).
 #pragma once
 
 #include <algorithm>
@@ -129,8 +129,19 @@ public:
     }
   }
 
+  // Says so if the bus dropped offers since the last call: an adapter may be behind one.
+  void say_dropped_offers() noexcept {
+    const std::uint64_t dropped = bus_->offers_dropped();
+    if (dropped == offers_dropped_)
+      return;
+    offers_dropped_ = dropped;
+    print_("vmbus: no memory for the host's offers: %llu dropped\n",
+           static_cast<unsigned long long>(dropped));
+  }
+
   // For the event loop, after the device: takes the receive loop off a device that ended.
   bool poll() noexcept {
+    say_dropped_offers();
     if (receiving_ == nullptr || nic.running())
       return false;
     std::exchange(receiving_, nullptr)->request_cancel();
@@ -245,6 +256,7 @@ private:
   vtr::io::cancel_source* receiving_ = nullptr; // the receive loop's, while it runs
   vtr::time::instant started_{};
   retry_pause pause_;
+  std::uint64_t offers_dropped_ = 0; // of the bus's, those said
   std::uint64_t losses_ = 0, recoveries_ = 0, failed_starts_ = 0, no_memory_ = 0;
 };
 

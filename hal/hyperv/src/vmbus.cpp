@@ -58,8 +58,8 @@ private:
 };
 
 vmbus::vmbus(exec::executor& executor, port_ref hypercalls, std::span<offer_slot> offers,
-             std::span<gpadl_slot> gpadls) noexcept
-    : ex_(&executor), port_(hypercalls), offers_(offers), gpadls_(gpadls) {
+             std::span<gpadl_slot> gpadls, io::op_page_source more) noexcept
+    : ex_(&executor), port_(hypercalls), offers_(offers, more), gpadls_(gpadls, more) {
   for (offer_slot& slot : offers_)
     VTR_ASSERT(!slot.live);
   for (gpadl_slot& share : gpadls_)
@@ -226,8 +226,9 @@ gpadl_slot& vmbus::begin_share(offer_slot& offer, lease memory) {
   if (bytes == 0 || !whole_pages(bytes) || bytes / shared_page_bytes > gpadl_pages_max ||
       !whole_pages(reinterpret_cast<std::uintptr_t>(memory.storage())))
     raise<invalid_argument>(error::bad_shared_memory);
-  const auto slot = std::ranges::find(gpadls_, stage::free, &gpadl_slot::state);
-  if (slot == gpadls_.end())
+  const auto found = std::ranges::find(gpadls_, stage::free, &gpadl_slot::state);
+  gpadl_slot* const slot = found != gpadls_.end() ? &*found : gpadls_.grow();
+  if (slot == nullptr)
     raise<out_of_space>(error::too_many_shares);
   const auto taken = [&](std::uint32_t id) noexcept {
     return id == 0 || std::ranges::any_of(gpadls_, [id](const gpadl_slot& other) noexcept {

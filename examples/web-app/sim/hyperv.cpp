@@ -163,6 +163,43 @@ TEST_CASE("m1-sim hyperv: memory that is refused at a start is waited for") {
   CHECK(w.app->booted == boot::netvsc);
 }
 
+TEST_CASE("m1-sim hyperv: offers there is no memory for are said on the console") {
+  {
+    sim_world w(alone());
+    w.app->refuse_records = true;
+    w.app->own_ex.spawn(w.app->bring_up());
+    w.run_for(seconds(10));
+    CHECK(w.app->booted == boot::no_adapter);
+    CHECK(said("vmbus: no memory for the host's offers: 2 dropped\n"));
+  }
+  sim_world w(alone());
+  w.start();
+  w.run_for(seconds(30));
+  REQUIRE(w.app->booted == boot::netvsc);
+  CHECK_EQ(times_said("no memory for the host's offers"), 0u);
+  // More than fit in the page that holds the first two.
+  constexpr std::size_t more = 60;
+  static_assert(more > hv::detail::slot_table<hv::offer_slot>::per_page);
+  std::array<model::host_device, more> devices;
+  for (std::size_t i = 0; i < more; ++i) {
+    devices[i].type = hv::parse_guid("00000001-0002-0003-0405-060708090a0b");
+    devices[i].instance.bytes[0] = static_cast<std::uint8_t>(i);
+  }
+  w.app->refuse_records = true;
+  for (auto& device : devices)
+    w.app->host.add(device);
+  w.run_for(seconds(5));
+  const std::uint64_t dropped = w.app->bus.offers_dropped();
+  CHECK_EQ(dropped, more + 2 - hv::detail::slot_table<hv::offer_slot>::per_page);
+  CHECK(said("vmbus: no memory for the host's offers: " + std::to_string(dropped) + " dropped\n"));
+  const unsigned lines = times_said("no memory for the host's offers");
+  w.run_for(seconds(5));
+  CHECK_EQ(times_said("no memory for the host's offers"), lines); // each loss once
+  for (auto& device : devices)
+    w.app->host.rescind(device);
+  w.run_for(seconds(5));
+}
+
 TEST_CASE("m1-sim hyperv: an adapter taken away and offered again is recovered") {
   lose_and_recover(
       41, seconds(90), "", [](app_host& h) { h.host.rescind(h.port_model.device); },

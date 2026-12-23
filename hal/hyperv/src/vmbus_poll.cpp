@@ -99,8 +99,9 @@ offer_slot* vmbus::find_relid(std::uint32_t relid) noexcept {
 bool vmbus::accept_offer(const channel_offer& offer) noexcept {
   if (find_relid(offer.relid) != nullptr)
     return false;
-  const auto slot = std::ranges::find(offers_, false, &offer_slot::live);
-  if (slot == offers_.end()) {
+  const auto found = std::ranges::find(offers_, false, &offer_slot::live);
+  offer_slot* const slot = found != offers_.end() ? &*found : offers_.grow();
+  if (slot == nullptr) {
     ++offers_dropped_;
     return true;
   }

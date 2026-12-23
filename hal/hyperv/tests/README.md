@@ -29,6 +29,8 @@ VMBus:
   rings, late answers once the channel id and the slots are used again, and a disconnect
   meanwhile. The host checks the guest as it goes: no message out of turn, and no shared
   page released before the host let go of it.
+- `hyperv_vmbus_growth_test`: offers and shared memory beyond the caller's slots, over three
+  pages of the bus's own; no slots of the caller's at all; and no memory for more.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for
   space at once; completions that answer nothing; ids checked by an `io::op_table`; the
   end of a channel seen from its own core and another; corrupt rings; the Dynamic Memory

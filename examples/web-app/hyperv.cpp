@@ -22,7 +22,6 @@
 // (sim/board_hyperv.hpp) compiles too; this file holds the platform's part.
 #include "hyperv_app.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -67,7 +66,8 @@ struct device_counters {
       network->report(emit);
     disk->report(emit);
     const telemetry::counter v[] = {telemetry::gauge("withheld_pages", bus->withheld_pages()),
-                                    {"unexpected", bus->unexpected()}};
+                                    {"unexpected", bus->unexpected()},
+                                    {"offers_dropped", bus->offers_dropped()}};
     emit("vmbus", std::span<const telemetry::counter>(v));
   }
 
@@ -112,9 +112,7 @@ struct guest {
   exec::interrupt_source irq{ex};
   platform::interrupt_lines lines;
   hyperv::vmbus_interrupts interrupts{synic};
-  std::array<hyperv::offer_slot, 32> offers;
-  std::array<hyperv::gpadl_slot, 8> gpadls;
-  hyperv::vmbus bus{ex, calls, synic, offers, gpadls};
+  hyperv::vmbus bus{ex, calls, synic, {}, {}, app::record_pages()};
   network_adapter network{ex, bus, interrupts, vp, shared_pages{}, &platform::print};
   boot_disk disk{ex, bus, interrupts, vp, shared_pages{}, &platform::print};
   composition machine{ex,        root_rng, &platform::print, device_counters{&bus, &network, &disk},

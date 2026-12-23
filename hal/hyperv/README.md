@@ -60,7 +60,7 @@ VMBus on top of that, with `bus` and `interrupts` polled by the core's loop besi
 
 ```cpp
 synic.enable_source(vtr::hyperv::vmbus_source, vector);
-vtr::hyperv::vmbus bus(executor, hypercalls, synic, offer_slots, gpadl_slots);
+vtr::hyperv::vmbus bus(executor, hypercalls, synic, {}, {}, page_source); // or slots of yours
 vtr::hyperv::vmbus_interrupts interrupts(synic);
 // in a coroutine:
 co_await bus.connect({.vp = vp});
@@ -117,6 +117,7 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `src/vmbus_poll.cpp`, its exchange with the host.
 - `include/vtr/hyperv/detail/condition_wait.hpp`: waits for a condition that a poll makes
   true.
+- `include/vtr/hyperv/detail/slot_table.hpp`: the bus's slots, and the pages of more.
 - `include/vtr/hyperv/netvsc_message.hpp`, `src/netvsc_message.cpp`: the adapter's
   messages, NVSP and RNDIS: writers, and parsers of the host's.
 - `include/vtr/hyperv/netvsc_error.hpp`: the adapter's error codes, in a domain of their
@@ -171,7 +172,8 @@ host never lets go of is never used again, and `withheld_pages()` counts it; a s
 `disconnect` frees it. A `vmbus` destroyed with memory still at the host drops those
 leases unreleased, so what they came from must live as long as the program.
 
-`vmbus` keeps offers and shared memory in slots the caller provides, and lives on one
+`vmbus` keeps offers and shared memory in slots: those the caller provides, then pages of
+more from the source it was given, which go back when the bus is destroyed. It lives on one
 core. A channel belongs to the core of the virtual processor it was opened for: that core
 attaches it to its `vmbus_interrupts` once it is open and detaches it before it is closed.
 No channel is open, and nothing waits, when a `vmbus` is destroyed. Cancelling an
@@ -253,7 +255,7 @@ the packets. Canceling it or destroying its coroutine closes the channel.
   sense, which is passed over.
 - Malformed frames and messages, frames beyond the slots and answers to nothing are
   dropped and counted in `netvsc_stats`; the device goes on.
-- Host messages about nothing the bus knows, offers beyond the slots, completions nobody
+- Host messages about nothing the bus knows, offers there is no memory for, completions nobody
   asked for and packets longer than the caller's memory are dropped and counted
   (`unexpected`, `offers_dropped`, `stray_completions`, `oversized`): the host sends them
   at will.
@@ -370,7 +372,7 @@ What each test covers is in `tests/README.md`; in short:
 - On the scripted hypervisor: `hyperv_test` (22 cases), `hyperv_synic_test` (14 cases).
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
   `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (60 cases),
-  `hyperv_vmbus_channel_test` (22 cases).
+  `hyperv_vmbus_growth_test` (5 cases), `hyperv_vmbus_channel_test` (22 cases).
 - NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (22 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases),
   `hyperv_netvsc_keepalive_test` (23 cases).

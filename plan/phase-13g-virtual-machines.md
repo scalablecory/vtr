@@ -84,6 +84,9 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         host's answer, 1 s after the rescind at the earliest, which OpenVMM needs
         (`hyperv_vmbus_test`). A silent host keeps the memory for good, and the device can
         come back all the same (decision 0201, item 4).
+  - [x] Offers and shared memory beyond the caller's slots get pages of the bus's own
+        (`hyperv_vmbus_growth_test`), so none is dropped while there is memory. An offer that
+        is dropped is said on the console (`m1_sim_hyperv_host`).
   - [x] The channel carries a packet device (NetVSC, below) and a `block_device` (StorVSC,
         below). Both keep the buffers of packets in flight at a rescind until the channel
         is closed, as no completion for them may come.
