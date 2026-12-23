@@ -9,7 +9,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   New fuzz target `usb_mass_storage_fuzz`, and a stick model in `testing/`. Hazards: a
   stick that stops answering holds a request for up to 30 s; a stick that says it has no
   SYNCHRONIZE CACHE is taken to have no cache; a stick pulled out loses the writes since
-  the last `flush()`.
+  the last `flush()`; a changed medium can be missed.
+- Fixed: `msc::disk` went on over the medium after a failed command whose REQUEST SENSE
+  failed too, which may have been the only report of a change. The use of the medium now
+  ends, until `find_medium()`.
 - `hub.hpp`: `clear_tt_buffer` and `tt_buffer`, the request that has a high-speed hub drop a
   split packet. `transfer_queue::next` takes an optional condition on what may run. The hub
   model of `testing/sim_host.hpp` answers the request when it is high speed.

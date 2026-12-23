@@ -540,10 +540,19 @@ QEMU models the blocks of the first six items; the last has register models.
           `io::block_device`s, asserted in each. Their requests were tasks, which are no
           awaiters (now `vtr/coro/task_awaiter.hpp`), and no test had asked. The SD numbers
           above went through a wrapper in a scratch image.
-      - [ ] **A card exchanged under a mounted volume is written to:** the request after a
-            lost card identifies whatever card is in the slot and runs on it (a hazard in
-            `sd`'s README). `usb::msc::disk` fails with `not_connected` until its owner calls
-            `find_medium()`; the card wants the same when the CID differs.
+      - [x] A card exchanged under a mounted volume is not written to
+            (`sd_exchange_test.cpp`, `sd_volume_test`): a lost card is compared by its CID,
+            and another card, an unreadable one or none fails every request with
+            `not_found` until `init()`. The same card, changed elsewhere and put back, and
+            two cards with one CID are not told apart (hazards in `sd`'s README).
+      - [x] `usb::msc::disk` ends the use of a medium when a command failed and its sense
+            cannot be read. It ended it on a reported change (28h, 2Ah/09h, 3Ah) before.
+      - [ ] **`usb::msc::disk` can miss a changed medium** in a reader. The sequence: the
+            medium is exchanged; the next command fails with the unit attention (28h); a bus
+            error or a time limit loses that command's status; the reset recovery succeeds;
+            the unit has reported the change and carries out the next write, on the new
+            medium. Ending the use at every broken command would close it, and would end a
+            volume at each bus error, since a medium has no identity to compare.
 
 ## Precision-time hardware
 

@@ -26,8 +26,10 @@
 // A command the unit failed is explained by REQUEST SENSE, kept in last_sense(). A unit
 // attention repeats the command, at most `attention_tries` times, except for one that says the
 // medium or its capacity changed: that, like a medium that is not there, ends the use of the
-// medium. Requests then fail with not_connected until find_medium() succeeds, so that a file
-// system never goes on over another medium.
+// medium, and so does a failed command whose sense cannot be read, since the unit reports a
+// change once. Requests then fail with not_connected until find_medium() succeeds, so that a
+// file system does not go on over another medium. Not found: a change whose report was lost
+// with the failed command's own status (a bus error, or a time limit).
 //
 // read_blocks, write_blocks and flush throw as every block device's (concepts.hpp):
 // io_failure, its code kept, for a failure of the bus, the device or the medium (io_failure,
@@ -215,6 +217,11 @@ private:
   task<io::result<command_status>> status(io::cancel_token stop);
   task<io::result<void>> clear(pipe& p, io::cancel_token stop);
   task<io::result<void>> recover(io::cancel_token stop);
+  // The medium is gone, another one, or not known to be the same: find_medium() comes first.
+  void lose_medium() noexcept {
+    stats_.media_lost += ready_;
+    ready_ = false;
+  }
   // The code of a failed command whose sense is `sense_`; nothing if it goes again.
   std::optional<io::error> judge() noexcept;
   task<io::result<void>> become_ready(io::cancel_token stop);
