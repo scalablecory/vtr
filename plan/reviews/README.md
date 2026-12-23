@@ -84,7 +84,7 @@ phase 13h by backlog item).
 | [2026-12-20-m5-prototype-read-inventory.md](2026-12-20-m5-prototype-read-inventory.md) | Supporting read inventory for the M5 prototype review | 2026-12-20 | unnumbered | not counted |
 | [2026-12-20-m5-prototype.md](2026-12-20-m5-prototype.md) | M5 I/O prototype functional correctness | 2026-12-20 | 4 (PRV-) | 0 |
 | [2026-12-20-vtune-profile.md](2026-12-20-vtune-profile.md) | Ad-hoc VTune profiling wrapper | 2026-12-20 | 3 (VTP-) | 0 |
-| [2026-12-23-sdio-xhci-pcie.md](2026-12-23-sdio-xhci-pcie.md) | the SDIO bus and `sdio_slot`, xHCI's tables as pages, PCIe enumeration | 2026-12-23 | 12 (SXP-) | 1: SXP-11 (phase 13f) |
+| [2026-12-23-sdio-xhci-pcie.md](2026-12-23-sdio-xhci-pcie.md) | the SDIO bus and `sdio_slot`, xHCI's tables as pages, PCIe enumeration | 2026-12-23 | 12 (SXP-) | 0 |
 <!-- end generated -->
 
 ## How the open findings are counted

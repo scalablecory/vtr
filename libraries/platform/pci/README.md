@@ -81,6 +81,8 @@ or is cancellable.
   that lies below it or nothing: a device that asks for more than the aperture has takes
   every function behind the same bridge with it, and so does the bridge's own BAR of that
   kind (memory or I/O). They are counted, and `node::complete()` is false for them.
+  Without an IOMMU a hostile device there can do worse by DMA; support for one would be
+  the reason to give each device a share.
 - **BAR sizing briefly disables decoding** (`read_bar`): meant for boot.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
   bridge); a cooperative caller at run time drives `secondary_reset` from its timer.

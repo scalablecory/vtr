@@ -125,6 +125,10 @@ and an existing test fixes the behaviour (`a window too large for the aperture t
 everything below it out`), so it is a choice; a hostile device can use it to disable the
 others behind its bridge.
 
+Accepted, a documented hazard (`libraries/platform/pci/README.md`): without an IOMMU such
+a device can do worse by DMA, and a share for each device would refuse a legitimate large
+BAR. To be looked at again if an IOMMU is supported.
+
 ## SXP-12 — hazard: what an SDIO caller is not told
 
 Low, reasoned only.
