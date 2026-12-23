@@ -93,12 +93,13 @@ and checks the model's `violations` and `faults()` at zero.
   copy whose leases come back when it ends.
 - By interrupt (decision 0215): the bus tests run their contract suite again with the
   driver polled only when the model's line is high or at `next_due()`, and check that the
-  line ends low; the BSC queues every repeated START in time. `bcm2835_dma_test`: one line
-  rise per chain, the line shared by channels 11 to 14, a lost interrupt (the bound finds
-  the end), and writes that do not land: the leases kept, given back when they land,
-  leaked when the driver is destroyed first, a new driver refused until then, the control
-  blocks overwritten and never read again, and a `paged_buffer_pool` that never lends a
-  leaked buffer.
+  line ends low; with the interrupts lost, a transfer the FIFO holds completes at the
+  bound and a longer one is timeout; the BSC queues every repeated START in time.
+  `bcm2835_dma_test`: one line rise per chain, the line shared by channels 11 to 14, a
+  lost interrupt (the bound finds the end), and writes that do not land: the leases kept,
+  given back when they land, leaked when the driver is destroyed first, a new driver
+  refused until then, the control blocks overwritten and never read again, and a
+  `paged_buffer_pool` that never lends a leaked buffer.
 - `bcm2835_pl011_dma_test`: two `arm::pl011::port`s over two PL011 models
   (`vtr/arm/testing/pl011_model.hpp`) and one engine model with the non-coherent memory.
   The byte stream contract by interrupt, with the engine's interrupts lost, and without

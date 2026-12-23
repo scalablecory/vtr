@@ -95,9 +95,11 @@ struct irq_fixture : fixture {
   using controller_type = irq_spi_t;
   irq_spi_t irq_ctl{m.s.bus(), m.clock, board};
   bcm2835::model::line_run last;
+  bool dead = false; // the line never reaches the CPU
   irq_spi_t& controller() { return irq_ctl; }
   bool run(task<void> t) {
-    last = bcm2835::model::drive_on_line(irq_ctl, m, [this] { return m.irq(); }, std::move(t));
+    last = bcm2835::model::drive_on_line(
+        irq_ctl, m, [this] { return !dead && m.irq(); }, std::move(t));
     return last.done;
   }
 };
@@ -131,6 +133,30 @@ TEST_CASE("spi0: interrupts refill at three quarters full, and the end is one mo
   CHECK_EQ(f.m.clock.t.ns, 1'600'000);
   // The write that released the chip select left neither interrupt on.
   CHECK_EQ(f.m.cs & (bcm2835::spi0_regs::cs_intd | bcm2835::spi0_regs::cs_intr), 0u);
+}
+
+TEST_CASE("spi0: its interrupts lost, a transfer the FIFO holds ends at the bound") {
+  irq_fixture f;
+  f.dead = true;
+  auto d = f.irq_ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 40), message::exchange(40), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(c.transferred, 40u);
+  CHECK_EQ(f.last.polls, 2u);
+  CHECK(f.m.clock.t.ns > 2 * 40 * 8 * 1'000);
+  // Longer than the FIFO, nobody refills it: timeout at the bound, the buffer back.
+  CHECK(f.run(send(*d, filled(f, 200), message::exchange(200), c)));
+  REQUIRE(!c.status.has_value());
+  CHECK_EQ(c.status.error(), error::timeout);
+  CHECK_EQ(c.buffer.size(), 200u);
+  CHECK(c.transferred < 200u);
+  CHECK_EQ(f.irq_ctl.timeouts(), 1u);
+  // With the line back, the next transfer is whole.
+  f.dead = false;
+  CHECK(f.run(send(*d, filled(f, 200), message::exchange(200), c)));
+  CHECK(c.status.has_value());
 }
 
 TEST_CASE("spi0: the divider is the smallest even one at or below the device's rate") {

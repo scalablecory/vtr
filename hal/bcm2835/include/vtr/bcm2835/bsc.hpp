@@ -40,7 +40,9 @@
 // worked out from DLEN: about four and a half SCL clocks (11 us at 400 kHz) either way. A
 // composition that polls later than that gets STOP and START (missed_restarts()), as a
 // late polled one does. It polls the driver when the line fires, re-arms the line
-// afterwards, and disables it before it destroys the driver. The bound stays.
+// afterwards, and disables it before it destroys the driver. The bound stays: with its
+// interrupts lost, a transfer that the FIFO holds completes there, and a longer one is
+// timeout.
 // Failures:
 //   ERR (a NACK) and CLKT (a stretch past TOUT) end it, then C = CLEAR and the status
 //   cleared. DLEN tells which byte: the model reads it as decremented when a byte leaves

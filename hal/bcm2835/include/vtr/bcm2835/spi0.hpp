@@ -27,8 +27,9 @@
 // rest of the transaction. Both are levels: poll() clears what raised them, by moving
 // bytes or by ending the transaction, whose CS write has neither bit. The composition polls
 // the driver when the line fires, re-arms the line afterwards, and disables it before it
-// destroys the driver. The bound stays, for a lost interrupt. Between two of them the clock
-// stops rather than lose a byte, so a late poll costs only time.
+// destroys the driver. Between two interrupts the clock stops rather than lose a byte, so a
+// late poll costs only time. The bound stays: with its interrupts lost, a transfer that the
+// FIFO holds completes there, and a longer one is timeout.
 // The block does 8-bit words, most significant bit first, all four modes, active-low or
 // active-high chip selects 0 and 1, full duplex; its chip select leads the first clock
 // edge and trails the last by about half a clock, so cs_setup_ns and cs_hold_ns above

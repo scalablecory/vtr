@@ -96,9 +96,11 @@ struct irq_fixture : fixture {
   using controller_type = irq_aux_t;
   irq_aux_t irq_ctl{m.aux.bus(), m.s.bus(), m.clock, cfg(1)};
   bcm2835::model::line_run last;
+  bool dead = false; // the line never reaches the CPU
   irq_aux_t& controller() { return irq_ctl; }
   bool run(task<void> t) {
-    last = bcm2835::model::drive_on_line(irq_ctl, m, [this] { return m.irq(); }, std::move(t));
+    last = bcm2835::model::drive_on_line(
+        irq_ctl, m, [this] { return !dead && m.irq(); }, std::move(t));
     return last.done;
   }
 };
@@ -128,6 +130,30 @@ TEST_CASE("aux spi: interrupts refill every three words, and the end is one more
   // The start with four words, a wake for each three after, and the idle interrupt.
   CHECK_EQ(f.last.polls, 1u + 4u + 1u);
   CHECK_EQ(f.m.words, 16u);
+}
+
+TEST_CASE("aux spi: its interrupts lost, a transfer the FIFO holds ends at the bound") {
+  irq_fixture f;
+  f.dead = true;
+  auto d = f.irq_ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 4), message::write(4), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(c.transferred, 4u);
+  CHECK_EQ(f.last.polls, 2u);
+  CHECK(f.m.clock.t.ns > 2 * 4 * 8 * 1'000);
+  // Longer than the FIFO, nobody refills it: timeout at the bound, the buffer back.
+  CHECK(f.run(send(*d, filled(f, 16), message::write(16), c)));
+  REQUIRE(!c.status.has_value());
+  CHECK_EQ(c.status.error(), error::timeout);
+  CHECK_EQ(c.buffer.size(), 16u);
+  CHECK(c.transferred < 16u);
+  CHECK_EQ(f.irq_ctl.timeouts(), 1u);
+  // With the line back, the next transfer is whole.
+  f.dead = false;
+  CHECK(f.run(send(*d, filled(f, 16), message::write(16), c)));
+  CHECK(c.status.has_value());
 }
 
 TEST_CASE("aux spi: a poll that comes late finds no word lost") {

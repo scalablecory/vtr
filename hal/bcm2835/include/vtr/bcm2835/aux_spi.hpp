@@ -29,8 +29,9 @@
 // are queued: one at a time, since both are levels and an empty transmit FIFO stays empty
 // when nothing is left for it. Ending the transaction turns both off. The two masters and
 // the mini UART share one line: poll every driver on it when it fires, re-arm it
-// afterwards, and disable it before destroying the last of them. The bound stays, for a
-// lost interrupt.
+// afterwards, and disable it before destroying the last of them. The bound stays: with
+// its interrupts lost, a transfer that the FIFO holds completes there, and a longer one is
+// timeout.
 //
 // The block shifts MSB first only; it has modes 0 and 2 (CPOL, data out on one edge and in
 // on the other; no CPHA), active-low chip selects 0 to 2, full duplex, words of 1 to 24

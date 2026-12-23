@@ -41,8 +41,10 @@ through the same engine. Two questions are not answered by adding an enable bit:
   The polled instantiation has the code and fields it would have without the option. The
   composition binds the line, polls the driver when it fires, re-arms it, and disables it
   before it destroys the driver.
-- **2. An interrupt is for promptness, the bound stays.** `next_due()` is what it was: a
-  lost interrupt costs the wait until then, never the operation.
+- **2. An interrupt is for promptness, the bound stays.** `next_due()` is what it was. With
+  its interrupts lost, a DMA chain, or a bus transfer that the FIFO holds, completes whole
+  at the bound. A longer bus transfer has nobody to move its bytes: it ends there as
+  `timeout`, its buffer returned and the controller usable.
 - **3. INTEN goes on a chain's last block only,** which every source agrees interrupts. No
   driver counts on an interrupt from an earlier block, or on its absence.
 - **4. Memory goes back when the engine is done with it.** Every stop (an error, a bound,
@@ -88,6 +90,7 @@ The tests are `bcm2835_dma_test` (D), `bcm2835_pl011_dma_test` (U), `bcm2835_bsc
 | The control blocks are the engine's | a pause, or END | D "destroying a wedged driver" (overwritten, never read) |
 | The channel's line is high | the poll that ends the transfer | D "the driver releases the line", "a stopped transfer leaves the line low" |
 | A bus transaction's line is high | the poll that moves bytes or ends it | B, S, A "interrupt-driven, it passes the ... contract and releases its line" |
+| An operation waits for its interrupt | the interrupt, or the bound | D "a lost interrupt"; B, S, A "its interrupts lost" |
 | The PL011's ring is written | `stop()`, an error or a lap, writes landed | U "stop pauses both channels", "a stopped ring whose writes are out" |
 | The PL011's staging words are read | END, or a stop | U "a transmission whose write is out keeps its words" |
 | Both, device destroyed wedged | the ring leaked; the rest released | U "destroying it wedged" |
@@ -126,5 +129,5 @@ nothing to its PL011, so these rest on the manual and the register models:
   register access that starts it, so an operation waited for by its interrupt is shown on
   the models only, and SPI0's line not at all.
 - `kernel_bus_demo` against the merge base (`footprint.py diff --symbols`,
-  `qemu-aarch64-kernel`): .text +0, .data +0, .bss +0, .rodata +16; by symbol +36 bytes,
-  all of it item 4's.
+  `qemu-aarch64-kernel`): .text +0, .data +0, .bss +0, .rodata +16; by symbol +40 bytes,
+  item 4's and a load barrier before the CPU reads what the engine wrote.

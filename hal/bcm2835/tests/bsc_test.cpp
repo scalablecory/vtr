@@ -114,10 +114,11 @@ struct irq_fixture : fixture {
   irq_bsc_t irq_ctl{m.s.bus(), m.clock, board};
   bcm2835::model::line_run last;
   time::duration latency{}; // from the line or next_due() to the poll
+  bool dead = false;        // the line never reaches the CPU
   irq_bsc_t& controller() { return irq_ctl; }
   bool run(task<void> t) {
     last = bcm2835::model::drive_on_line(
-        irq_ctl, m, [this] { return m.irq(); }, std::move(t), 20000, latency);
+        irq_ctl, m, [this] { return !dead && m.irq(); }, std::move(t), 20000, latency);
     return last.done;
   }
 };
@@ -153,6 +154,29 @@ TEST_CASE("bsc: interrupts refill and drain a long transfer, and DONE is one mor
   CHECK(c.status.has_value());
   CHECK_EQ(f.last.polls, 1u + 3u + 1u); // at 12, 24 and 36 bytes
   CHECK_EQ(f.ctl.timeouts() + f.irq_ctl.timeouts(), 0u);
+}
+
+TEST_CASE("bsc: its interrupts lost, a transfer the FIFO holds ends at the bound") {
+  irq_fixture f;
+  f.dead = true;
+  auto d = f.irq_ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 10), message::write(10), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(c.transferred, 10u);
+  CHECK_EQ(f.last.polls, 2u);
+  CHECK(f.m.clock.t.ns > 2 * 10 * 9 * 10'000);
+  // Longer than the FIFO, nobody refills it: timeout at the bound, the buffer back.
+  CHECK(f.run(send(*d, filled(f, 40), message::write(40), c)));
+  REQUIRE(!c.status.has_value());
+  CHECK_EQ(c.status.error(), error::timeout);
+  CHECK_EQ(c.buffer.size(), 40u);
+  CHECK_EQ(f.irq_ctl.timeouts(), 1u);
+  // With the line back, the next transfer is whole.
+  f.dead = false;
+  CHECK(f.run(send(*d, filled(f, 40), message::write(40), c)));
+  CHECK(c.status.has_value());
 }
 
 TEST_CASE("bsc: interrupt-driven, a repeated START is queued in time after any write length") {
