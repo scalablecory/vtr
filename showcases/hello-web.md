@@ -403,14 +403,14 @@ A ctest test boots the image under QEMU on a lab network with DHCP, IPv6 router
 advertisements, DHCPv6 and an NTP server. The image leases an address, takes an IPv6
 address, sets its clock from NTP and serves each route over IPv4 and IPv6, on HTTP and on
 HTTPS (curl pinning the certificate the image printed, over HTTP/1.1 and HTTP/2, an item
-posted and read back among them) and over HTTP/3 (aioquic pinning the same key, a client
-following `Alt-Svc` from HTTP/2 to it); the test reaches it as `vtr.local` through mDNS
-and reads its screen. The twin test covers the same routes on IPv4-only, IPv6-only and
-dual-stack networks, adds packet loss, reordering and NTP servers that refuse or lie, and
-posts each body `add` refuses and a ninth item. A separate test program exercises awaited
-fetches and throws on all three hosts, including both UEFI architectures: upstream and DNS
-failures recover, and a request after a 500 uses the same TCP connection. The other tests
-are listed in
+posted and read back among them) and over HTTP/3 (aioquic and curl `--http3-only` pinning
+the same key, clients following `Alt-Svc` to it); the test reaches it as `vtr.local`
+through mDNS and reads its screen. The twin test covers the same routes on IPv4-only,
+IPv6-only and dual-stack networks, adds packet loss, reordering and NTP servers that
+refuse or lie, and posts each body `add` refuses and a ninth item. A separate test program
+exercises awaited fetches and throws on all three hosts, including both UEFI
+architectures: upstream and DNS failures recover, and a request after a 500 uses the same
+TCP connection. The other tests are listed in
 [examples/hello-web/README.md](../examples/hello-web/README.md#verification).
 
 ## What is in the image

@@ -476,18 +476,20 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `tests/h3_fetch.py`) GETs `/`, `/items/1`, `/items/9`, `/metrics` and the dashboard over
   HTTP/3 on one connection pinning the key, both Alt-Svc values checked, HTTP/2's ALTSVC
   frame read raw at each address (`tests/h2_altsvc.py`) and a client following Alt-Svc
-  from curl's HTTP/2 answer to HTTP/3 (kvm-x86_64 20.3 s, qemu-aarch64 24.8 s for the
-  whole test); each handshake's log line with its ALPN; it prints the ready time since
-  power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it OVMF and the link). On a
-  display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's lines are on
-  the console and the QMP screendump equals, pixel for pixel, the grid those coloured
-  lines draw (`tools/test-runner/screen_text.py --console`), its status line read back
-  from the pixels and matched (naming chronyd's address as its server wherever the
-  display's columns hold it: q35's VGA, not the 100 of AArch64's ramfb);
-  `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice. Last,
-  after 3 s idle, `/metrics`' memory gauges: the page heap's pages held, the default
-  pool's chunks, each host and service pool listed in order (none unlisted) with its
-  buffers held and leased, printed, and the request arenas back to their spare.
+  from curl's HTTP/2 answer to HTTP/3, then decision 0222's curl `--http3-only` over the
+  routes on one QUIC connection at each address and its `--alt-svc` follow from TCP to
+  HTTP/3 (kvm-x86_64 20.9 s, qemu-aarch64 24.3 s for the whole test); each handshake's log
+  line with its ALPN; it prints the ready time since power-on (kvm-x86_64: 7 to 17 s on a
+  loaded machine, most of it OVMF and the link). On a display (q35's VGA at 1280x800,
+  AArch64's ramfb at 800x600) the event log's lines are on the console and the QMP
+  screendump equals, pixel for pixel, the grid those coloured lines draw
+  (`tools/test-runner/screen_text.py --console`), its status line read back from the
+  pixels and matched (naming chronyd's address as its server wherever the display's
+  columns hold it: q35's VGA, not the 100 of AArch64's ramfb); `--save-screen PNG` or
+  `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice. Last, after 3 s idle,
+  `/metrics`' memory gauges: the page heap's pages held, the default pool's chunks, each
+  host and service pool listed in order (none unlisted) with its buffers held and leased,
+  printed, and the request arenas back to their spare.
 - `hello_web_qemu_no_rtc` (kvm-x86_64, 25 s): QEMU's RTC at 2000-01-01, which the clock
   refuses as implausible, and no DHCP server until `/now` at the link-local address has
   answered 503 with Retry-After and no Date, and the console has its warning; then the

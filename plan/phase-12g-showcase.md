@@ -464,11 +464,14 @@ line), each part's absence still proven by a footprint gate.
         once) and in `hello_web_qemu --h3` (kvm-x86_64 and qemu-aarch64) and
         `hello_web_linux --h3`; a client that follows `Alt-Svc` from h2 to h3
         (`tests/h3_fetch.py`: curl's HTTP/2 answer, then aioquic at the announced port).
-        - [ ] curl `--http3-only` (and curl's `--alt-svc` cache) on QEMU: the system curl
-          8.5.0 has no HTTP/3, so `hello_web_qemu --h3` still uses aioquic. On Linux it is
-          done: decision 0222's curl 8.24.0 (ngtcp2, `~/.local/opt/curl-8.24.0`) runs in
-          `hello_web_linux` (`tests/h3_fetch.py`'s `check_curl`: the pages over
-          `--http3-only` on one connection, then the h2-to-h3 follow by `--alt-svc`).
+        - [x] curl `--http3-only` (and curl's `--alt-svc` cache) on QEMU and Linux:
+          decision 0222's curl 8.24.0 (ngtcp2, `~/.local/opt/curl-8.24.0`) runs in
+          `hello_web_linux` and, after aioquic's checks, in `hello_web_qemu --h3`
+          (`tests/h3_fetch.py`'s `check_curl`: the pages over `--http3-only` on one QUIC
+          connection, each `%{http_version}` 3, from the IPv4 and the SLAAC address, then
+          the follow from HTTPS over TCP to HTTP/3 by `--alt-svc`). Without that curl the
+          QEMU test is skipped, as Linux's is. aioquic stays for what curl cannot do (the
+          ALTSVC frame on h2, `/metrics` and the dashboard on one connection).
     - [x] `http2`'s server gains `http`'s awaited handler kind (decision 0102): each
       stream's handler a child task of the connection, at most
       `SETTINGS_MAX_CONCURRENT_STREAMS` at once, with 13j's per-stream failure table
