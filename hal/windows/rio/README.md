@@ -115,11 +115,14 @@ An engine has two limits, set when it is made, and none by default:
 
 Without them it grows until Windows or the system refuses:
 
-- **Buffers.** A stream with a read waiting holds one, and each copied piece of a write
-  another. The leases that readers keep come from the same pool. When none is free, the
-  engine registers as much memory again as it has, from 64 KiB to 64 MiB at a time, and
-  less where that much is refused. It gives nothing back before its end. The first stream
-  operation takes the first region.
+- **Buffers.** A read that brings data takes one, and so does each copied piece of a write.
+  The leases that readers keep come from the same pool. When none is free, the engine
+  registers as much memory again as it has, from 64 KiB to 64 MiB at a time, and less
+  where that much is refused. It gives nothing back before its end.
+- **Slots.** Each stream has `stream_options::slot_bytes` of registered memory (1,024 by
+  default) for its life, and waits for data there: an idle connection holds no buffer.
+  They grow in the same way, in a pool of their own for each size. 0, or as much as a
+  buffer, gives a stream none.
 - **The completion queue** has room for each request that the sockets may have under way:
   1 plus its `stream_options::sends` for a stream, `receives` plus `sends` for a UDP
   socket. It doubles when a socket is made that does not fit. Windows' own maximum is
@@ -135,10 +138,16 @@ waiting. A consumer that keeps leases takes nothing from it: each datagram is co
 the caller's lease, and its receive is posted again at the next pass. "Benchmarks" has the
 loss by depth.
 
-**Locked memory.** Windows keeps registered memory in RAM: the engine's buffers, 64 bytes
-for an engine with streams, and for each UDP socket
+**When a stream waits with a buffer.** What arrives in the slot is copied into a buffer.
+Bytes that fill the slot are more than it holds, so the reads after that receive straight
+into buffers. The stream goes back to its slot after a receive that the slot would have
+held, and at a write that follows a receive which did not fill its buffer: an answer to all
+that came.
+
+**Locked memory.** Windows keeps registered memory in RAM: the engine's buffers, the slots,
+64 bytes for an engine with streams, and for each UDP socket
 `receives * (receive_size + 64) + sends * (send_size + 128)`, each size rounded up to 64
-bytes. `locked_bytes()` says it for both.
+bytes. `locked_bytes()` says it for all of them.
 
 ## Known hazards
 
@@ -147,7 +156,13 @@ bytes. `locked_bytes()` says it for both.
 - **A datagram without a posted receive is lost, and nobody counts it.** Windows reports
   no such drop, and `SO_RCVBUF` does not help. `datagram_stats::dry` counts the times that
   every receive was used up, when drops were possible.
-- **A waiting read holds a buffer**, on an idle connection too.
+- **A waiting read may hold a buffer** on a connection that has gone idle: after much data
+  with no answer, after a last receive that exactly filled the slot or its buffer, or where
+  the next read was issued before the answer. Windows cannot take that receive back, so it
+  lasts until the peer sends again or the stream closes. With `slot_bytes` 0 every waiting
+  read holds one.
+- **A read may end `no_buffer_space` when its data arrives**, not only when it is issued.
+  The bytes stay in the slot for the next read.
 - **Registered memory is not given back** before the engine's end, and Windows cannot page
   it out. Without `engine_options::locked_bytes`, a peak of use takes as much RAM for
   good.
@@ -158,7 +173,7 @@ bytes. `locked_bytes()` says it for both.
   such a socket. Whether it applies it is not known: over loopback it coalesces for no
   socket.
 - Sockets of an ordinary listener or `connect`: open them with `registered_io`.
-- Waiting for data without a buffer: Windows fails a receive of zero bytes.
+- Waiting for data with no registered memory at all: Windows fails a receive of zero bytes.
 
 ## Verification
 
@@ -168,6 +183,8 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 - `rio_contract_test` (20 cases): the stream and datagram contracts of `vtr/io/testing/`,
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
+- `rio_slot_test` (12 cases): when a stream waits in its slot and when with a buffer, a
+  message longer than the slot, no buffer when data arrives, and the slots' memory.
 - `rio_growth_test` (9 cases): growth of the buffers and the queue, and what a refusal
   says; Windows' refusals **by injection only**.
 - `rio_datagram_test` (16 cases): bursts up to and past the depth, batches, segments,

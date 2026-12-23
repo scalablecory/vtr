@@ -409,8 +409,19 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           Windows without Registered I/O, loss on the way, a multicast datagram's destination.
     - [ ] A file's blocks into a socket without a copy: one region can serve both, and the
           ring takes it (decision 0212 item 9), but the engine does not hand its regions out.
-    - [ ] An idle connection with a read waiting holds a whole buffer. A receive of one byte
-          first would hold 64 bytes, for one more request per message; not built.
+    - [x] An idle connection with a read waiting holds a slot of 1 KiB, not a buffer
+          (2026-12-23; `stream_options::slot_bytes`, decision 0213 item 3). `rio_slot_test`.
+          10,000 connections register 16 MiB, where buffers of 16 KiB took 192 (from the
+          pool alone; 1,000 real ones agree).
+      - [ ] `rio_bench`'s numbers with the slot are not from a quiet machine yet.
+      - [ ] Bulk that follows one earlier bulk transfer, with both ends on one thread, takes
+            17.4 us per 64 KiB against 14.5 without a slot (load 2). After 20 exchanges there
+            is no such loss, and with a sender on its own thread it is 1 to 4%. A second
+            receive posted during a flow closes it, but would leave a buffer posted on every
+            connection that took an upload; tried, not kept.
+      - [ ] A connection goes on holding a buffer while idle after much data that got no
+            answer, after a last receive that exactly filled the slot or a buffer, or when
+            the next read was issued before the answer.
 - [ ] A Windows web host (the owner, 2026-12-23: "a windows web host should be added with
       iocp/rio work"): `hello.cpp`, unchanged, as a Windows program
       (`plan/adhoc/app-host-proposal.md`, "The Windows host"). The first five sub-items

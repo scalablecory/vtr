@@ -144,7 +144,8 @@ anywhere else. Mutations: `tests/mutations.json`.
 - `iocp_contract_test` (34 cases): the stream, datagram, listener, socket source, stream
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
   4 KiB socket buffers.
-- `iocp_ownership_test` (20 cases): the promises of decision 0211.
+- `iocp_ownership_test` (21 cases): the promises of decision 0211, and a server destroyed
+  with an accept in flight.
 - `iocp_port_test` (29 cases): deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine, a machine without a free port, a port destroyed
   before its socket, addresses, options, packet sources and error codes.

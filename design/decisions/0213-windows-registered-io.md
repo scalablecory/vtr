@@ -47,8 +47,14 @@ socket's own memory and copy. The second.
 - **2. The composition chooses.** `tcp_options::registered_io` opens a socket for RIO, and
   `rio::tcp_stream::adopt` takes the connection over. The listener is opened with it too:
   with an ordinary listener, receives on the accepted socket did not complete.
-- **3. A stream receives into the engine's buffers and lends them to the reader.** A write
-  from such a buffer is sent in place; any other is copied into one.
+- **3. A stream waits for data in a small registered slot of its own,** so an idle
+  connection holds no buffer; what arrives there is copied into one of the engine's
+  buffers. Bytes that fill the slot move the stream to receiving straight into buffers,
+  which it lends to the reader. It goes back to the slot after a receive that would have
+  fitted, or a write that answers all that came. A write from an engine's buffer is sent in
+  place; any other is copied into one. A second receive posted during a flow was tried and
+  left out: it helped only with both ends on one thread, and would leave each connection
+  that took an upload with a buffer, since a receive cannot be taken back.
 - **4. A closed stream keeps its socket until the peer's end arrives.** It sends its own
   end first. Three things cut the wait short with a reset: `engine_options::close_wait`,
   which has no default; a new socket that would be refused, by the limit of connections or
@@ -88,7 +94,8 @@ What the backend promises, and what ends each promise (cases of
 | Buffers are Windows' until each request has completed | the engine's destructor, which collects them all | "an engine destroyed with connections closing ends them and frees its memory" |
 | A packet still on its way finds live memory | its arrival at the port | "engines come and go on one port with their packets on the way" |
 | A write's bytes are the caller's again when it ends | the write's end, by a reset if need be | "canceling a write sent from the engine's buffers gives them back by a reset" |
-| A canceled read loses no bytes | the next read, which gets them | "a canceled read's receive serves the next read, with one buffer in all" |
+| A canceled read loses no bytes | the next read, which gets them | "a canceled read's receive serves the next read, with one buffer in all"; `rio_slot_test`: "bytes in the slot wait for a canceled read's successor" |
+| An idle connection holds no buffer | bytes that fill its slot, until a small receive or an answer | `rio_slot_test`: "a read waiting on an idle connection holds no buffer", "after an answer to all that came, the stream waits in its slot again" |
 | A burst no deeper than the posted receives arrives | the first datagram past the depth | UDP: "a burst as deep as the posted receives arrives whole and in order", "a burst deeper than the posted receives loses its end; the socket goes on" |
 | No deferred request waits for a sleeping port | the pass that commits it | UDP: "sends and receives go to Windows in batches, all before the port sleeps" |
 | A closed UDP socket's memory is not reused too early | its last request | UDP: "a socket closed with receives posted and waiting ends them; its share is free"; with requests not committed, "a socket closed right after a send, before the loop turned, ends it", "a socket closed right after it took a datagram ends the receive it posted again", "an engine destroyed with requests that no pass committed ends" |
@@ -98,7 +105,7 @@ both backends unchanged. They differ in this, and only here:
 
 - After `close()` a registered connection holds its place until the peer closes, and may
   end in a reset. An ordinary socket's close leaves both to Windows.
-- A canceled read keeps its receive posted, and with it a buffer.
+- A canceled read keeps its receive posted, in the slot or with a buffer.
 - A UDP datagram without a posted receive is lost. An ordinary socket has a receive
   buffer.
 - A write canceled in part ends the write side on both; one sent from the engine's own
@@ -111,9 +118,8 @@ both backends unchanged. They differ in this, and only here:
 - When `close_wait` runs out, the peer loses what it has not read. A short bound cuts off
   slow readers; a long one holds places for silent ones, until a new connection takes
   them.
-- An idle connection with a read waiting holds a buffer. A server with many idle
-  connections needs as many buffers, and the engine keeps them in RAM after the peak.
-  Windows refuses the receive of zero bytes that would avoid it.
+- An idle connection holds its slot in RAM, since Windows refuses a receive of zero bytes.
+  One whose peer sent much, got no answer and fell silent holds a buffer instead.
 - UDP drops are invisible: Windows' counters do not move. `datagram_stats::dry` says only
   when drops were possible.
 - A program that does not link the library pays for two hooks in the port: a deadline
