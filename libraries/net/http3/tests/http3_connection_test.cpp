@@ -203,23 +203,53 @@ TEST_CASE("http3 server: Cookie crumbs are joined for the handler (4.2.1)") {
 
 TEST_CASE("http3 server: requests that break 4.2 or 4.3.1 are reset with H3_MESSAGE_ERROR") {
   using fields = std::initializer_list<std::pair<std::string_view, std::string_view>>;
+  // Each breaks one rule: the others name an authority.
   const fields bad[] = {
-      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}},            // no :path
-      {{":method", "GET"}, {":authority", "x"}, {":path", "/"}},                  // no :scheme
-      {{":scheme", "https"}, {":authority", "x"}, {":path", "/"}},                // no :method
-      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {":path", "/"}}, // twice
-      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {":status", "200"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}}, // no :path
+      {{":method", "GET"}, {":authority", "x"}, {":path", "/"}},       // no :scheme
+      {{":scheme", "https"}, {":authority", "x"}, {":path", "/"}},     // no :method
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {":path", "/"}},
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {":status", "2"}},
       {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"a", "b"}, {":authority", "x"}},
-      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"connection", "close"}},
-      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"te", "gzip"}},
-      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"x", "a\nb"}},
-      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"content-length", "1x"}},
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"connection", "c"}},
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"te", "gzip"}},
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"x", "a\nb"}},
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"content-length", "1x"}},
       {{":method", "GET"},
        {":scheme", "https"},
        {":authority", "a"},
        {":path", "/"},
        {"host", "b"}},
       {{":method", "CONNECT"}, {":scheme", "https"}, {":authority", "a"}, {":path", "/"}},
+      // 4.3.1: http and https need an authority, by :authority or Host, and not an empty one.
+      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", ""}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"host", ""}},
   };
   for (const fields& line : bad) {
     fixture fx;
@@ -232,6 +262,36 @@ TEST_CASE("http3 server: requests that break 4.2 or 4.3.1 are reset with H3_MESS
     CHECK(fx.offered.empty());
     CHECK(!fx.server->closed());
     CHECK_EQ(fx.server->statistics().stream_errors, 1u);
+  }
+}
+
+TEST_CASE("http3 server: Host names the authority when :authority is absent (4.3.1)") {
+  using fields = std::initializer_list<std::pair<std::string_view, std::string_view>>;
+  // Host alone for https; a scheme without a mandatory authority needs neither.
+  // Two arrays: an initializer_list inside a pair would outlive its elements.
+  const fields good[] = {
+      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"host", "h.example"}},
+      {{":method", "GET"}, {":scheme", "urn"}, {":path", "/"}},
+  };
+  const std::string_view hosts[] = {"h.example", ""};
+  for (std::size_t i = 0; i < std::size(good); ++i) {
+    const fields& line = good[i];
+    const std::string_view want = hosts[i];
+    fixture fx;
+    REQUIRE(fx.start());
+    std::string host = "unset";
+    fx.handler = [&](stream_id id) {
+      const auto* head = fx.server->request_head(id);
+      REQUIRE(head != nullptr);
+      host = std::string(head->host);
+      CHECK(fx.server->respond(id, 204, {}, text("")));
+    };
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    fx.send(id, fx.headers(id, line), true);
+    REQUIRE(fx.run([&] { return fx.fin[id]; }));
+    CHECK_EQ(host, std::string(want));
+    CHECK_EQ(fx.server->statistics().stream_errors, 0u);
+    CHECK_EQ(fx.read_response(id).status, std::string("204"));
   }
 }
 

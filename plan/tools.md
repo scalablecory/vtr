@@ -27,6 +27,14 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the QUIC/HTTP/3 suites self-review (2026-12-23):
+  - [ ] `interop_runner.py --sweep`: every case's seconds and the total, refusing to
+    start while old runner containers or networks exist.
+  - [ ] `check.py labels LABEL`: every place under `tools/` that selects or excludes a
+    ctest label.
+  - [ ] One runner case list, read by CMake, `interop_runner.py` and the image's
+    `run_endpoint.sh` (today three copies kept in step by hand).
+
 - [ ] From the mDNS and IPv6 self-review (2026-12-23):
   - [ ] `check.py hosts TARGET [--build]`: list and build every host a target is defined
     for (a missing Linux alias failed the gate after the edited hosts passed).

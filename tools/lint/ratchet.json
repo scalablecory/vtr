@@ -161,7 +161,7 @@
   "libraries/net/quic/include/vtr/quic/adapter.hpp": ["comment: P11Q-40"],
   "libraries/net/quic/include/vtr/quic/endpoint.hpp": ["comment: P11Q-2"],
   "libraries/net/quic/include/vtr/quic/tls_adapter.hpp": ["comment: P11T-2", "comment: P11T-7"],
-  "libraries/net/quic/src/connection.cpp": ["comment: P11Q-2", "comment: P11Q-20", "comment: P11Q-3", "comment: P11Q-34", "comment: P11T-10"],
+  "libraries/net/quic/src/connection.cpp": ["comment: P11Q-20", "comment: P11Q-3", "comment: P11Q-34", "comment: P11T-10"],
   "libraries/net/quic/src/endpoint.cpp": ["comment: P11Q-2"],
   "libraries/net/quic/tests/adapter_test.cpp": ["comment: P11Q-40"],
   "libraries/net/quic/tests/connection_test.cpp": ["comment: P11Q-21", "comment: P11Q-30", "comment: P11Q-30", "comment: P11Q-34"],

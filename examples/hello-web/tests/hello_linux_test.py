@@ -5,9 +5,10 @@ ports and its /etc/resolv.conf are its own. The namespace has a real NTP peer (c
 serving its local clock on 127.0.0.1, ntp_peer.py) and dnsmasq on 127.0.0.1 naming it
 pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 
-0. --arena-page refuses a page size out of range (exit 2), and the runs below take pages
-   of 8192 bytes; the host raises RLIMIT_NOFILE's soft limit to the hard one, and exits 2
-   when the limit cannot hold its connection limit (EMFILE never reaches accept);
+0. --arena-page refuses a page size out of range (exit 2), and the runs below take pages of 8192
+   bytes; --h3-connections refuses a count outside 1 to 4096 (exit 2); the host raises
+   RLIMIT_NOFILE's soft limit to the hard one, and exits 2 when the limit cannot hold its connection
+   limit (EMFILE never reaches accept);
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
 2. GET /now is 503 with Retry-After (or already the time) until web::ntp's clock is set,
    then 200 with the time (JSON, "synchronized") within 2 s of the system's; GET /ntp
@@ -25,7 +26,9 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    connection, pinning the key, from each host address; port 8080 announces
    `h3=":8443"; ma=86400, h2=":8443"; ma=86400` by Alt-Svc and TCP 8443 `h3=":8443";
    ma=86400` (decision 0108 item 17); and a client follows Alt-Svc from curl's HTTP/2
-   answer to HTTP/3 for the same body;
+   answer to HTTP/3 for the same body; curl with HTTP/3 (decision 0222; exit 77 without
+   it) GETs the same three over HTTP/3 alone from each host address on one connection,
+   pinning the key, and follows Alt-Svc from TCP to HTTP/3 itself;
 5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
    the page (the exception and the trace of its throw, each frame named and classed by the
    executable's appended name table), else a bare 500;
@@ -89,6 +92,8 @@ import h3_fetch  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
           ('/items/9', 404, None)]
+# The checks this run could not make (a peer not installed): exit 77 at the end, never a pass.
+skipped = []
 
 
 # The most connection buffers one HTTP/2 connection may hold under h2_load (one body at a
@@ -573,6 +578,14 @@ def check_page_option(binary):
             return '--arena-page %s: exit %d, stderr %r; wanted 2 and the refusal' % (
                 bad, run.returncode, run.stderr[-300:])
     print('hello_linux: --arena-page refuses a size out of range')
+    for bad in ('0', '4097', '00001', 'x'):
+        run = subprocess.run([binary, '--port', '8081', '--h3-connections', bad],
+                             capture_output=True, text=True, timeout=10, check=False)
+        wanted = '--h3-connections: not a connection count (1 to 4096): %s\n' % bad
+        if run.returncode != 2 or run.stderr != wanted:
+            return '--h3-connections %s: exit %d, stderr %r; wanted 2 and %r' % (
+                bad, run.returncode, run.stderr[-300:], wanted)
+    print('hello_linux: --h3-connections refuses a count out of range')
     return None
 
 
@@ -697,6 +710,16 @@ def main():
                     lambda path: get(8080, path))
             if problem is None and h3:
                 problem = check_h3(hosts, pem, pin, tls)
+            if problem is None and h3:
+                curl_h3 = h3_fetch.curl_h3()
+                if curl_h3 is None:
+                    skipped.append('curl with HTTP/3 is not built (tools/interop/'
+                                   'fetch-curl-h3.sh, decision 0222)')
+                else:
+                    problem = h3_fetch.check_curl(
+                        curl_h3, hosts, 8443, CHECKS, pem, pin,
+                        lambda s: print('hello_linux: ' + s),
+                        tempfile.mkdtemp(prefix='vtr-hello-'))
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
@@ -767,6 +790,10 @@ def main():
             print('--- TCP controls before application cleanup ---\n' + capture.evidence(problem))
         print_failure_output(proc, event_log)
         sys.exit('hello_linux FAILED: ' + problem)
+    if skipped:
+        for why in skipped:
+            print('SKIP: ' + why)
+        sys.exit(77)
     print('hello_linux ok')
 
 

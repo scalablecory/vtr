@@ -6,7 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # TLS handshake plugs in through vtr/quic/tls.hpp. `tls` is used for HKDF-Expand-Label.
 vtr_library(NAME quic KIND portable DEPS core crypto tls random time async-io coro buffer pools
   SOURCES src/protection.cpp src/packet.cpp src/frame.cpp src/transport_params.cpp
-  src/recovery.cpp src/buffers.cpp src/connection.cpp src/send.cpp src/endpoint.cpp)
+  src/recovery.cpp src/buffers.cpp src/connection.cpp src/closing.cpp src/send.cpp src/endpoint.cpp)
 vtr_test(NAME quic_protection_test SOURCES tests/protection_test.cpp DEPS quic)
 vtr_test(NAME quic_codec_test SOURCES tests/codec_test.cpp DEPS quic)
 vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
@@ -48,6 +48,34 @@ if(TARGET quic_hq)
     # leaves it out (tools/ci/run.py).
     set_tests_properties(quic_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
       LABELS "uring;build-target:quic_hq")
+    # h3spec's QUIC group (decision 0220) against quic_hq's server; exit 77, a skip, without
+    # the pinned binary (tools/interop/fetch-h3spec.sh). x86-64 only: the binary is.
+    if(NOT CMAKE_CROSSCOMPILING)
+      add_test(NAME quic_h3spec COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/interop/h3spec.py quic quic-hq $<TARGET_FILE:quic_hq>)
+      set_tests_properties(quic_h3spec PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+        LABELS "uring;build-target:quic_hq")
+      # The QUIC interop runner (decision 0221): each case with quic_hq's server against
+      # each peer's client, one test a case, in the last line's interop-runner stage alone
+      # (tools/ci/run.py), one at a time (the runner's containers have fixed names); exit
+      # 77, a skip, without the runner, its images or Docker
+      # (tools/interop/fetch-interop-runner.sh). A case's findings are
+      # tools/interop/interop_runner.py's FINDINGS. Left out, as runs here take over a
+      # minute against both peers: handshakeloss and handshakecorruption (decision 0221).
+      set(quic_runner_cases handshake transfer longrtt chacha20 multiplexing retry resumption
+        blackhole keyupdate ecn amplificationlimit transferloss transfercorruption ipv6
+        rebind-port rebind-addr zerortt http3 v2 connectionmigration)
+      foreach(peer quic-go ngtcp2)
+        foreach(case ${quic_runner_cases})
+          string(REPLACE "-" "_" test_name "quic_runner_${peer}_${case}")
+          add_test(NAME ${test_name} COMMAND ${Python3_EXECUTABLE}
+            ${VTR_ROOT}/tools/interop/interop_runner.py ${case} ${peer} $<TARGET_FILE:quic_hq>)
+          set_tests_properties(${test_name} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+            RESOURCE_LOCK quic_interop_runner
+            LABELS "interop-runner;uring;build-target:quic_hq")
+        endforeach()
+      endforeach()
+    endif()
   endif()
 endif()
 # Pay-for-use (phase 11, decision 0063): HTTP/1.1 and HTTP/2 servers link no QUIC.
