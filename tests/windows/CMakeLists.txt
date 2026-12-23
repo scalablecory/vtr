@@ -1,14 +1,13 @@
-# The layers above the sockets over Windows' completion port (phase 13g's exit criterion).
+# The layers above the sockets over Windows' completion port.
 #
 # Programs written for io_uring, compiled from their own files without a change:
 # include/ gives `vtr::uring`'s names to `vtr::iocp`. Their --self-test serves and fetches
 # on loopback in one process: HTTP/1.1, HTTP over TLS, and HTTP/2 over TLS.
 set(iocp_tests ${VTR_ROOT}/hal/windows/iocp/tests)
-set(tls_examples ${VTR_ROOT}/libraries/security/tls/examples)
 function(over_iocp target)
   if(TARGET ${target})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
-      ${VTR_ROOT}/hal/linux/uring/include ${tls_examples})
+      ${VTR_ROOT}/hal/linux/uring/include)
     target_link_libraries(${target} PRIVATE bcrypt)
   endif()
 endfunction()
@@ -36,5 +35,5 @@ vtr_test(NAME iocp_layers_test SOURCES layers_test.cpp ${iocp_tests}/loopback_on
 vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp ${iocp_tests}/loopback_only.cpp
   DEPS quic tls executor pools iocp)
 if(TARGET iocp_quic_test)
-  target_include_directories(iocp_quic_test PRIVATE ${tls_examples})
+  target_include_directories(iocp_quic_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 endif()

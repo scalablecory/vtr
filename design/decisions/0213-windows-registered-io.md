@@ -130,7 +130,9 @@ Probes on the owner's PC (Ryzen 9 5950X, Windows 11 build 26300), loopback, 2026
 - **6. UDP.** Datagrams beyond the posted receives were lost at every `SO_RCVBUF`. Seven lost
   ones moved no counter of Windows' UDP statistics. A segment size of 100 as control data of one
   350-byte send arrived as 100, 100, 100 and 50. `UDP_RECV_MAX_COALESCED_SIZE` was accepted and
-  had no effect. Deferred requests did nothing for 300 ms, and ran at `RIO_MSG_COMMIT_ONLY`.
+  had no effect; over loopback it has none on an ordinary socket either, even with 128
+  datagrams waiting, so this says nothing about a network card's traffic. Deferred requests
+  did nothing for 300 ms, and ran at `RIO_MSG_COMMIT_ONLY`.
 - **7. Memory.** A socket's queues take 544 bytes of non-paged pool at depth 1 and 2,352 at
   depth 16. Registering 16, 64, 256 and 1024 MB took 114, 395, 1,722 and 8,793 microseconds, with
   no privilege.

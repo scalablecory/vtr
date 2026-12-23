@@ -154,7 +154,8 @@ endfunction()
 # added again: a dependency's tests may need it (x509's tests use x509-crypto, which
 # depends on x509), and its target exists by the time the build is generated.
 # On Windows a component the registry does not list (components.windows) comes as a library
-# alone, without its tests, benchmarks and examples: nothing is claimed of it there.
+# alone, without its tests, benchmarks and examples: nothing is claimed of it there. The
+# helpers in tools/ are in no list and keep theirs.
 function(vtr_require name)
   vtr_target_name(${name} t)
   get_property(defining GLOBAL PROPERTY VTR_DEFINING_${t})
@@ -164,7 +165,7 @@ function(vtr_require name)
       foreach(kind TESTS BENCHMARKS EXAMPLES)
         # The cache's value, whatever the component that asks for this one was given.
         set(VTR_BUILD_${kind} "$CACHE{VTR_BUILD_${kind}}")
-        if(NOT name IN_LIST VTR_WINDOWS_COMPONENTS)
+        if(NOT name IN_LIST VTR_WINDOWS_COMPONENTS AND NOT dir STREQUAL "${VTR_ROOT}/tools/${name}")
           set(VTR_BUILD_${kind} OFF)
         endif()
       endforeach()

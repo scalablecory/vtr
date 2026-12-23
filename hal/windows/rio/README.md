@@ -120,7 +120,7 @@ No limit has a default. Each is answered at once when it is reached.
 ## Not supported
 
 - Receiving several datagrams coalesced into one buffer: Windows accepts the option on such a
-  socket and does not apply it.
+  socket. Whether it applies it is not known: over loopback it coalesces for no socket.
 - Sockets of an ordinary listener or `connect`: open them with `registered_io`.
 - Waiting for data without a buffer: Windows fails a receive of zero bytes.
 
