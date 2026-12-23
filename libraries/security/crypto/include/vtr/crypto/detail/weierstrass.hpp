@@ -24,6 +24,7 @@ namespace vtr::crypto::detail {
 
 struct p256_params {
   static constexpr std::size_t bits = 256;
+  static constexpr bool generator_table = true; // key generation and signing: generator_comb.hpp
   static constexpr char p[] = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff";
   static constexpr char n[] = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551";
   static constexpr char b[] = "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b";
@@ -33,6 +34,7 @@ struct p256_params {
 
 struct p384_params {
   static constexpr std::size_t bits = 384;
+  static constexpr bool generator_table = false;
   static constexpr char p[] = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeff"
                               "ffffff0000000000000000ffffffff";
   static constexpr char n[] = "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf58"
@@ -49,6 +51,7 @@ template <class C, class L = mp::limb>
 struct weierstrass {
   static constexpr std::size_t bytes = C::bits / 8;
   static constexpr std::size_t N = mp::limbs_for<L>(C::bits);
+  static constexpr bool has_generator_table = C::generator_table;
   static_assert(N * mp::limb_bits<L> == C::bits, "the windows cover the scalar exactly");
   using fe = std::array<L, N>;
   using modulus = mp::modulus<L, N>;
@@ -66,25 +69,25 @@ struct weierstrass {
   static constexpr point infinity() noexcept { return {fe{}, p.one, fe{}}; }
   static constexpr point generator() noexcept { return {gx, gy, p.one}; }
 
-  static fe mul(const fe& a, const fe& c) noexcept {
+  static constexpr fe mul(const fe& a, const fe& c) noexcept {
     fe r;
     mp::mont_mul(r.data(), a.data(), c.data(), p);
     return r;
   }
-  static fe add(const fe& a, const fe& c) noexcept {
+  static constexpr fe add(const fe& a, const fe& c) noexcept {
     fe r;
     mp::mod_add(r.data(), a.data(), c.data(), p);
     return r;
   }
-  static fe sub(const fe& a, const fe& c) noexcept {
+  static constexpr fe sub(const fe& a, const fe& c) noexcept {
     fe r;
     mp::mod_sub(r.data(), a.data(), c.data(), p);
     return r;
   }
-  static fe triple(const fe& a) noexcept { return add(add(a, a), a); }
+  static constexpr fe triple(const fe& a) noexcept { return add(add(a, a), a); }
 
   // RCB 2016 algorithm 4 (a = -3): r = a + c for any two points. r may alias either.
-  static void add(point& r, const point& a, const point& c) noexcept {
+  static constexpr void add(point& r, const point& a, const point& c) noexcept {
     const fe xx = mul(a.x, c.x), yy = mul(a.y, c.y), zz = mul(a.z, c.z);
     const fe xy = sub(mul(add(a.x, a.y), add(c.x, c.y)), add(xx, yy));
     const fe yz = sub(mul(add(a.y, a.z), add(c.y, c.z)), add(yy, zz));
@@ -100,7 +103,7 @@ struct weierstrass {
   }
 
   // RCB 2016 algorithm 6 (a = -3): r = 2a. r may alias a.
-  static void dbl(point& r, const point& a) noexcept {
+  static constexpr void dbl(point& r, const point& a) noexcept {
     const fe xx = mul(a.x, a.x), yy = mul(a.y, a.y), zz = mul(a.z, a.z);
     fe xy2 = mul(a.x, a.y);
     xy2 = add(xy2, xy2);
@@ -139,17 +142,19 @@ struct weierstrass {
       else
         add(table[i], table[i - 1], P);
     }
-    point acc = infinity();
+    point acc = infinity(), chosen;
     for (std::size_t w = C::bits / 4; w-- > 0;) {
       for (int i = 0; i < 4; ++i)
         dbl(acc, acc);
       const L nibble = (k[(4 * w) / mp::limb_bits<L>] >> ((4 * w) % mp::limb_bits<L>)) & 15;
-      point chosen = infinity();
+      chosen = infinity();
       for (std::size_t j = 0; j < 16; ++j)
         select(chosen, table[j], chosen, mp::eq_mask<L>(L(j), nibble));
       add(acc, acc, chosen);
     }
     r = acc;
+    wipe_object(acc);
+    wipe_object(chosen); // it tells the scalar's last digit
   }
 
   // All ones when P is the point at infinity.
@@ -163,6 +168,7 @@ struct weierstrass {
     y = mul(P.y, zinv);
     mp::from_mont(x.data(), x.data(), p);
     mp::from_mont(y.data(), y.data(), p);
+    wipe_object(zinv); // z depends on the scalar's digits, not on the point alone
   }
 
   // y^2 == x^3 - 3x + b, for x and y in Montgomery form.

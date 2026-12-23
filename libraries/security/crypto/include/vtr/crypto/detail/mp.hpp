@@ -21,6 +21,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vtr/crypto/bytes.hpp>
 
 namespace vtr::crypto::detail::mp {
 
@@ -290,6 +291,14 @@ constexpr void mont_pow(L* r, const L* a, const std::array<L, E>& e, std::size_t
   }
   for (std::size_t i = 0; i < md.n; ++i)
     r[i] = acc[i];
+  // The result is a secret where the base is (the inverse of a nonce), and the working space
+  // of the last product still holds it: a product of public values covers that, and the read
+  // through a volatile keeps the compiler from leaving it out.
+  if !consteval {
+    mont_mul(acc, md.one.data(), md.one.data(), md);
+    [[maybe_unused]] volatile L used = acc[0];
+    wipe_object(acc);
+  }
 }
 
 // The modulus m[0..n) (odd, above 1) with its constants. Public data: variable time.

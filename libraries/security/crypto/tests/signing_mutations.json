@@ -1,0 +1,112 @@
+[
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "        mp::table_select(chosen.data(), table[comb].data(), entries, 2 * limbs, index);",
+  "to": "        for (std::size_t i = 0; i < 2 * limbs; ++i)\n          chosen[i] = table[comb][2 * limbs * index + i];",
+  "test": "crypto_ct_test",
+  "why": "a digit of the nonce indexes the table"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "        mp::table_select(chosen.data(), table[comb].data(), entries, 2 * limbs, index);",
+  "to": "        for (std::size_t i = 0; i < 2 * limbs; ++i)\n          chosen[i] = table[comb][2 * limbs * index + i];",
+  "test": "crypto_ct_test_limb32",
+  "preset": "linux-clang",
+  "why": "the same with 32-bit limbs"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "        mp::select(term.y.data(), minus_y.data(), term.y.data(), negative, limbs);",
+  "to": "        if (negative != 0)\n          term.y = minus_y;",
+  "test": "crypto_ct_test",
+  "why": "a branch on a digit's sign"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "power<Comb>, power<Comb + combs>, power<Comb + 2 * combs>,",
+  "to": "power<Comb>, power<Comb + combs>, power<Comb + combs>,",
+  "test": "crypto_signing_test",
+  "filter": "each entry of P-256's generator table",
+  "why": "one tooth's power is wrong"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "  static constexpr comb_table table[combs] = {make_table<0>(), make_table<1>()};",
+  "to": "  static constexpr comb_table table[combs] = {make_table<0>(), make_table<0>()};",
+  "test": "crypto_signing_test",
+  "filter": "each entry of P-256's generator table",
+  "why": "the second comb reads the first one's table"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "    mp::mod_add(d.data(), d.data(), offset.data(), W::n);",
+  "to": "    if (k[0] != 0)\n      mp::mod_add(d.data(), d.data(), offset.data(), W::n);",
+  "test": "crypto_signing_test",
+  "filter": "0, 1, the order and its neighbours",
+  "why": "a scalar whose low limb is zero, zero included, is recoded wrong"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "bit_of(comb, tooth, column)) << tooth;",
+  "to": "bit_of(comb, tooth == 3 && column == 31 ? 2 : tooth, column)) << tooth;",
+  "test": "crypto_signing_test",
+  "filter": "random scalars",
+  "why": "the top bit of the scalar is not read"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "    wipe_object(d);\n",
+  "to": "",
+  "test": "crypto_signing_test",
+  "filter": "a multiplication leaves",
+  "why": "the recoded scalar is left on the stack"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/generator_comb.hpp",
+  "from": "    wipe_object(chosen);\n    wipe_object(term);",
+  "to": "",
+  "test": "crypto_signing_test",
+  "filter": "a multiplication leaves",
+  "why": "the entry the last digit chose is left on the stack"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/weierstrass.hpp",
+  "from": "    wipe_object(acc);\n    wipe_object(chosen); // it tells the scalar's last digit",
+  "to": "",
+  "test": "crypto_signing_test",
+  "filter": "a multiplication leaves",
+  "why": "the general multiplication leaves its result, an ECDH secret, on the stack"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/weierstrass.hpp",
+  "from": "    wipe_object(zinv); // z depends on the scalar's digits, not on the point alone",
+  "to": "",
+  "test": "crypto_signing_test",
+  "filter": "a multiplication leaves",
+  "why": "1/z is left on the stack"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/detail/mp.hpp",
+  "from": "    mont_mul(acc, md.one.data(), md.one.data(), md);\n    [[maybe_unused]] volatile L used = acc[0];",
+  "to": "",
+  "test": "crypto_signing_test",
+  "filter": "no key and no nonce",
+  "why": "the last product's working space keeps the nonce's inverse"
+ },
+ {
+  "file": "libraries/security/crypto/include/vtr/crypto/bytes.hpp",
+  "from": "  to = from;\n  wipe_object(from);",
+  "to": "  to = from;",
+  "test": "crypto_signing_test",
+  "filter": "no key and no nonce",
+  "why": "the MAC a nonce comes from is left on the stack"
+ },
+ {
+  "file": "libraries/security/crypto/src/hmac_drbg.cpp",
+  "from": "    assign_secret(v_, mac::mac(k_, v_));\n    const",
+  "to": "    v_ = mac::mac(k_, v_);\n    const",
+  "test": "crypto_signing_test",
+  "filter": "a generated secret",
+  "why": "the DRBG leaves its output, a new private key, on the stack"
+ }
+]

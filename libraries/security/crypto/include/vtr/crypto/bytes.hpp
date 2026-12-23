@@ -55,6 +55,13 @@ template <class T>
 void wipe_object(T& t) noexcept {
   wipe(std::span<std::byte>(reinterpret_cast<std::byte*>(&t), sizeof t));
 }
+// Assigns a secret a function returned and wipes the returned object, which a plain
+// assignment would leave on the stack. By reference: a parameter by value may be a copy.
+template <class T>
+void assign_secret(T& to, T&& from) noexcept {
+  to = from;
+  wipe_object(from);
+}
 
 // True when `a` and `b` hold the same bytes, in time that depends only on the length.
 // Different lengths compare unequal (the lengths are public).
