@@ -27,8 +27,15 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] Two `ci.sh deps` tool tests fail under load (load 7.5, a 338 s deps run,
+  2026-12-22) and pass alone: test_screenshots_dashboard's "a log stream that ends is
+  stale whatever it showed" (its 2 s fill wait) and test_tcp_control's "successful
+  collector reaps and reports packet cap and kernel drops" (1 != 0). Neither may depend on
+  wall-clock time.
+
 - [ ] From the test-suites research self-review (2026-12-22):
-  - [ ] A new script, repo_facts.py: one line per repository (canonical name, licence
+  - [ ] A script, tools/research/repo_facts.py: one line per repository (canonical name,
+        licence
     with the LICENSE file as fallback, last release, last commit) on GitHub, GitLab and
     Codeberg.
   - [ ] Backticked ctest names in `research/` checked to exist (`docs_check.py` or
