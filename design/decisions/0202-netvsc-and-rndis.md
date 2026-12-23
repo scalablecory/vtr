@@ -172,6 +172,20 @@ closing the channel is the reset, and no peer sends RESET.
   guest we read asks it, but a real host answered each one (below). One that did not would
   lose every idle adapter after 10 to 12.5 s.
 
+### What ends each promise
+
+Each end is one that the simulated host brings about, in a case of `hal/hyperv`'s NetVSC
+tests. Nothing survives the end of the device: the next `start` asks for all of it again.
+
+| Promise | Ended by | The case |
+|---|---|---|
+| The device runs: its receive filter, its buffer at the host, its keepalives | `stop()` | "stopping takes leave in order, returns everything, and the device starts again" |
+| | a rescind | "a rescind fails the device; frames being sent come back only after the margin" |
+| | a silent host | "a keepalive that is not answered ends the device, after another idle time" |
+| | a host that refuses the keepalive | "a keepalive answered with a failure ends the device" |
+| `link_up()` | an indication from the host, or the device's end | "the link's state follows what the host says, wherever it puts the buffer" |
+| A frame being sent stays with the device | the host's completion, or the end of the channel | "a send completed twice releases one lease, and its slot's next user is safe" |
+
 ### On a real host
 
 Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core on the Default

@@ -118,6 +118,23 @@ One clause of the block contract holds only in part:
   comes or `stop()` has closed the channel. Handing it back would let a late read
   overwrite whatever used the memory next.
 
+### What ends each promise
+
+Each end is one that the simulated host brings about, in a case of `hal/hyperv`'s StorVSC
+tests.
+
+| Promise | Ended by | The case |
+|---|---|---|
+| A completed write is durable after the next flush | a reset | "a disk reset with writes in its cache fails the next flush, once" |
+| | another disk in its place | "writes unflushed when a request hears of another disk fail the next flush" |
+| | the disk taken away | "writes unflushed when the disk was taken away fail the next flush once it is back" |
+| | a stop | "writes unflushed at a stop() fail the next flush, though the stop was orderly" |
+| | a rescind | "writes unflushed at a rescind fail the next flush on the new channel" |
+| | a request timed out | "writes unflushed at a timeout fail the next flush after the restart" |
+| The size that `open()` read | a disk that shrank or grew | "a disk that shrinks fails what lies past its end, and says that it changed" |
+| An open disk takes requests | the disk gone, a new life of the controller | "a disk takes requests only once it is open, and again after each start" |
+| A failure gives the lease back | a host that may still have it (i, above) | "a stop gives up on what the host does not complete, and gets its data back" |
+
 ### Where hosts differ
 
 "Hyper-V" is what the guests' code and comments say of it. The simulated host can do both.

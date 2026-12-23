@@ -176,6 +176,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         what removing and adding an adapter always does.
   - [ ] That `hyperv.cpp` waits and resets after an end has no automatic test: QEMU offers
         no adapter that could end. The wait and each end have theirs in the twin.
+  - [ ] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, in a quiet
+        window.
 
 ## Windows I/O backends (from phase 11c)
 
@@ -203,6 +205,15 @@ features; what the machine shows is fixed with a test that fails without the fix
         on a Generation 2 VM, verifying the enlightenments, VMBus, NetVSC, StorVSC and the
         out-of-band channel. Correct the simulated host where it was wrong. The KVM
         counterpart already runs in CI.
+    - [x] The enlightenments, VMBus, NetVSC and StorVSC, one core, Windows build 26300,
+          2026-12-22: decisions 0200 to 0203 and 0207 ("On a real host") say what was seen
+          and what was not.
+    - [ ] The out-of-band channel is the serial console, COM1 on a named pipe, one-way. Each
+          run there was read through it, and `m1_hyperv` reads it on QEMU. Not covered: a
+          pipe that nobody connects or empties, where a write could hold the core
+          (`platforms/hyperv-x86_64/README.md`, "Known hazards"); the runner in
+          `tools/hyperv/` always reads. A channel that takes commands does not exist here:
+          phase 14's virtio-console is not on Hyper-V.
 - From phase 15, The owner's items:
   - [ ] Windows (phase 11c): the IOCP, Registered I/O and I/O-ring backends, developed and
         tested under Wine in 11c, run their contract suites in the owner's Windows VM, the

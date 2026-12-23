@@ -55,6 +55,12 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`
   keeps its address, and its connections.
 - **The network device is chosen once.** While virtio-net serves, an adapter that the host
   offers later is not taken.
+- **A console that nobody empties may hold the core.** The console, COM1, is the image's one
+  channel beside the network: the boot's lines, the counters every 30 s, a panic. It is
+  one-way, and a Generation 2 VM has it only if `Set-VMComPort` gives it a pipe. A write
+  waits for room, at most 100,000 looks at the port for each byte, and each look leaves the
+  VM. What Hyper-V does with a pipe that is connected and not read, or never connected, has
+  not been seen.
 - **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as on
   the other devices (`netvsc.send_full`).
 
