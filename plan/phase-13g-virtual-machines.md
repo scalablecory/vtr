@@ -126,8 +126,68 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] The content of what is received there, end to end (2026-12-23): 256 MiB of random
         bytes came back from the test image's echo service as they were sent
         (`hv_traffic.py echo`; `m1_sim_hyperv_host` has the service in the twin).
-  - [ ] During that echo TCP sent 1,545 segments again, and about 120 under two bulk
-        transfers with no frame refused or dropped by the driver. Why is not known.
+  - [x] Why TCP sends segments again there, 1,545 in that echo (2026-12-23;
+        `platforms/hyperv-x86_64/tests/README.md`, "Why TCP sends segments again there").
+        The driver has no part in it, and nothing is lost: Windows holds its ACK while the
+        whole send buffer is on its way, and the host reorders now and then.
+  - [ ] A send buffer that follows use, for the Linux lead. A raw stream to Windows sends 167
+        to 175 MB/s with the native compositions' 16 KiB (`native_tcp_tx`, and `tcp_tx` of
+        the web host) and 334 to 359 with 64 KiB. hello-web does not follow: neither its
+        large answers nor its requests a second gain clearly
+        (`platforms/hyperv-x86_64/tests/README.md`, "hello-web and the send buffer"). A
+        connection holds its buffer from the SYN on, so 64 KiB costs each idle one 48 KiB
+        more, and the size stays 16 KiB (the PC's lead, 2026-12-23).
+        An outline: `tcp::connection` takes and gives back its ring; `stack::write_now`
+        leases one at the first byte, and the ACK that empties it gives it back; a refused
+        lease is a new outcome of the write (`no_buffer_space`), with a case in the stream
+        contract suite. The receive buffer of 128 KiB could follow at the first data.
+  - [ ] What limits hello-web's large answers, for the Linux lead: found on 2026-12-23
+        (`platforms/hyperv-x86_64/tests/README.md`, "hello-web's large answers"), not fixed.
+        The patches are in `plan/briefs/windows-pc-patches/`.
+    - [ ] TLS and QUIC run portable AES-GCM on every host, since nothing passes them
+          `crypto_features()`: 21 MB/s of HTTPS on KVM, 157 with it. `web-host-crypto.patch`;
+          +256 of `.text` in `hello_web` on kvm-x86_64.
+    - [ ] The silent default behind that: `cpu` is `{}` in the configs of TLS's server and
+          client and of QUIC, and in `ticket_keys`, `aes_gcm` and QUIC's `packet_key`.
+    - [ ] A server on a CPU without AES still prefers AES-GCM: it takes the first suite of
+          its provider's list that the client offers, and does not look at `cpu`. Portable
+          AES-128-GCM seals 16 KiB at 22.8 MB/s, ChaCha20-Poly1305 at 456.
+    - [ ] The Linux process holds an answer's last segment until the client's delayed ACK, up
+          to 48 ms: `io::no_delay` finds no `set_nodelay` on `uring`'s streams and does
+          nothing, without a word. HTTP over loopback: 97 to 155 MB/s, 469 to 488 without
+          Nagle's algorithm. `linux-nodelay.patch`.
+    - [ ] A response buffer and a TLS record of 4 KiB: with 16 KiB, HTTP on Hyper-V goes
+          from 168 to 207 MB/s to 252 to 314. The memory that it costs was not measured.
+    - [ ] HTTP/3 gives 4 MB/s, whatever the cipher: a stream has at most its send ring of 8
+          KiB on its way for each delayed ACK of the client. With 32 KiB, 13.9 MB/s on KVM,
+          where the Python client is the limit. `h3-send-ring.patch`; it costs 1,536 KiB more
+          with HTTP/3's four connections, which is the Linux lead's to weigh. An upload has
+          the same limit in the receive ring, which the patch leaves at 8 KiB.
+    - [ ] QUIC copies its rings byte by byte, with a division for each: some 60% of the
+          instructions of the Linux process during large HTTP/3 answers.
+          `quic-ring-copy.patch`.
+  - [ ] An object from ccache names the source files of the worktree that compiled it: the
+        presets set `hash_dir=false` and nothing maps the source root. A test that matches a
+        path in a trace then fails in another worktree (`coro_exceptions_detached_qemu`,
+        2026-12-23; it passed once its object was compiled with `CCACHE_DISABLE=1`). The
+        presets need `-ffile-prefix-map` for the source root; what reads the paths
+        (`symbolize.py`, the images' name tables) must then expect them mapped.
+  - [x] RACK's reordering window adapts to what the host reorders (2026-12-23; decision
+        0234; `rfc8985.md` #6; `tcp_test_reordering.cpp`). In a model with a segment in a
+        hundred late and none lost, 2 MiB take 710 ms in the mean, and took 2,881; with 1%
+        and 5% lost it is 4% and 10% faster too. `hello_web` on kvm-x86_64: +1,024 of
+        `.text`.
+    - [x] Measured on the real host (2026-12-23): one echo of 256 MiB each, 2,253 segments
+          resent in 4.2 s before and 2,026 in 3.9 s after. Earlier runs spread as widely, so
+          that is no proof of a gain. Most resent segments there are tail loss probes, which
+          the change does not touch.
+  - [x] What segmentation offload would save NetVSC, measured and not built (2026-12-23;
+        `platforms/hyperv-x86_64/tests/README.md`, "What segmentation offload would save"):
+        at most 2 to 19% of the core's time in a one-way stream, during which the core is
+        idle for a third of the time or more. Recommended: leave it out.
+  - [x] TCP recovers from a loss after more than 2 GiB without one (2026-12-23; found with
+        the item above): the mark of the last recovery compared as ahead of SND.UNA, so that
+        only the retransmission timeout was left, and an ECN echo went unanswered.
   - [x] NVSP versions 6.0 to 1 on that host (2026-12-23), each proposed as the newest by a
         probe that is not kept (decision 0202, "On a real host").
   - [ ] Tagged frames and a larger MTU have not been seen on a real host. This PC cannot

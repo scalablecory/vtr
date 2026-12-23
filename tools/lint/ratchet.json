@@ -1079,7 +1079,7 @@
   "libraries/net/tcp/tests/tcp_test_congestion.cpp": ["local `h` in `TEST_CASE(\"tcp: congestion window rules of RFC 5681\")`"],
   "libraries/net/tcp/tests/tcp_test_peers.cpp": ["member `c` of `full_receiver`", "member `c` of `scripted`", "member `c` of `zero_window_sender`"],
   "libraries/net/tcp/tests/tcp_test_rfc9293.cpp": ["local `h` in `TEST_CASE(\"tcp: an unacceptable ACK in SYN-RECEIVED draws <SEQ=SEG.ACK><CTL=RST>\")`"],
-  "libraries/net/tcp/tests/tcp_test_sack_rack.cpp": ["local `d` in `TEST_CASE(\"tcp: with SACK the receiver never forgets a SACKed range: a fifth range's data is \")`", "local `h` in `TEST_CASE(\"tcp: with SACK the receiver never forgets a SACKed range: a fifth range's data is \")`", "local `o` in `TEST_CASE(\"tcp: RACK: in recovery a hole is lost at once, unless reordering was seen: a \")`"],
+  "libraries/net/tcp/tests/tcp_test_sack_rack.cpp": ["local `d` in `TEST_CASE(\"tcp: with SACK the receiver never forgets a SACKed range: a fifth range's data is \")`", "local `h` in `TEST_CASE(\"tcp: with SACK the receiver never forgets a SACKed range: a fifth range's data is \")`"],
   "libraries/net/udp/include/vtr/udp/udp.hpp": ["member `h` of `parsed`"],
   "libraries/platform/acpi/include/vtr/acpi/acpi.hpp": ["parameter `f` of `tables::for_each_processor`", "parameter `n` of `checksum_ok`", "parameter `p` of `checksum_ok`", "parameter `p` of `load`", "parameter `t` of `tables::init`"],
   "libraries/platform/devicetree/fuzz/devicetree_fuzz.cpp": ["local `b` in `LLVMFuzzerTestOneInput`"],

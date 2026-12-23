@@ -1,0 +1,141 @@
+diff --git a/libraries/net/quic/CHANGELOG.md b/libraries/net/quic/CHANGELOG.md
+index 1d3c1aae9..d0f98e5df 100644
+--- a/libraries/net/quic/CHANGELOG.md
++++ b/libraries/net/quic/CHANGELOG.md
+@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
+ 
+ ## Unreleased
+ 
++- `connection_storage` takes the send rings' size apart from the receive rings', as its
++  last parameter (`SendBuffer`; the same size by default).
+ - The stream and CRYPTO rings are copied in at most two pieces, not byte by byte.
+ - `tls_server_session<P, Signer>` runs over `P` itself when it is
+   `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
+diff --git a/libraries/net/quic/README.md b/libraries/net/quic/README.md
+index efd201933..5cbece6e3 100644
+--- a/libraries/net/quic/README.md
++++ b/libraries/net/quic/README.md
+@@ -149,7 +149,7 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
+ - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
+   packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
+   9002's arithmetic (`quic_recovery_test`).
+-- `quic_connection_test` (34 cases): handshakes, transfers, twelve lossy and corrupting
++- `quic_connection_test` (35 cases): handshakes, transfers, twelve lossy and corrupting
+   link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
+   the test link's `link_config::valid`.
+   `quic_misbehaviour_test` (38): each nameable peer misbehaviour closes with RFC 9000's
+diff --git a/libraries/net/quic/include/vtr/quic/connection.hpp b/libraries/net/quic/include/vtr/quic/connection.hpp
+index 3ac5d5e9c..add80ce65 100644
+--- a/libraries/net/quic/include/vtr/quic/connection.hpp
++++ b/libraries/net/quic/include/vtr/quic/connection.hpp
+@@ -309,23 +309,28 @@ struct connection_memory {
+ // same slots). StreamBuffer: each stream's send ring and receive ring (the receive ring
+ // is the stream's flow-control window). CryptoBuffer: each level's CRYPTO rings (a
+ // certificate chain must fit the Handshake level). SentPackets: sent-packet records of
+-// the application space (Initial and Handshake get a quarter, at least 8).
++// the application space (Initial and Handshake get a quarter, at least 8). SendBuffer: the
++// send ring, when it is not the receive ring's size. A stream sends at most this much per
++// round trip, the peer's delay of its acknowledgements included.
+ template <std::size_t Streams = 16, std::size_t StreamBuffer = 16384,
+-          std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128>
++          std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128,
++          std::size_t SendBuffer = StreamBuffer>
+ struct connection_storage {
+   static_assert(Streams > 0 && StreamBuffer >= 64 && CryptoBuffer >= 1024 && SentPackets >= 8);
+   static_assert(StreamBuffer <= (1u << 30) && CryptoBuffer <= (1u << 30));
++  static_assert(SendBuffer >= 64 && SendBuffer <= (1u << 30));
+   static constexpr std::size_t small_sent = SentPackets / 4 < 8 ? 8 : SentPackets / 4;
+ 
+   std::array<detail::stream_slot, Streams> streams{};
+-  std::array<std::array<std::byte, StreamBuffer>, Streams> tx{}, rx{};
++  std::array<std::array<std::byte, SendBuffer>, Streams> tx{};
++  std::array<std::array<std::byte, StreamBuffer>, Streams> rx{};
+   std::array<detail::sent_packet, small_sent> sent_initial{}, sent_handshake{};
+   std::array<detail::sent_packet, SentPackets> sent_app{};
+   std::array<std::array<std::byte, CryptoBuffer>, level_count> ctx{}, crx{};
+ 
+   connection_memory memory() noexcept {
+     for (std::size_t i = 0; i < Streams; ++i) {
+-      streams[i].tx.reset(tx[i].data(), StreamBuffer);
++      streams[i].tx.reset(tx[i].data(), SendBuffer);
+       streams[i].rx.reset(rx[i].data(), StreamBuffer);
+     }
+     connection_memory m;
+diff --git a/libraries/net/quic/tests/README.md b/libraries/net/quic/tests/README.md
+index 0930908f9..bf0293d6a 100644
+--- a/libraries/net/quic/tests/README.md
++++ b/libraries/net/quic/tests/README.md
+@@ -19,7 +19,7 @@ transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arith
+ 
+ ## quic_connection_test
+ 
+-33 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
++35 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
+ byte for byte, and a server opens A.2's packet and hands the exact ClientHello to TLS;
+ handshakes; 100 KB transfers each way; the write options; twelve fixed seeds of a link
+ with 10% loss, 5% duplication, 20% reordering and 3% corruption, and one with 30% loss;
+diff --git a/libraries/net/quic/tests/connection_test.cpp b/libraries/net/quic/tests/connection_test.cpp
+index 2bc97ce3e..30aaebe7f 100644
+--- a/libraries/net/quic/tests/connection_test.cpp
++++ b/libraries/net/quic/tests/connection_test.cpp
+@@ -193,6 +193,24 @@ TEST_CASE("quic streams: a 100 KB transfer each way with FIN, over a clean link"
+   CHECK_EQ(h.client.statistics().lost_packets, 0u);
+ }
+ 
++TEST_CASE("quic streams: a send ring of its own size is what a stream has in flight") {
++  // The receive ring, which is the peer's credit, is larger: only the send ring limits.
++  constexpr std::size_t ring = 16384;
++  basic_harness<connection_storage<16, 65536, 4096, 64, ring>> h;
++  REQUIRE(h.handshake());
++  const auto id = *h.client.open_stream(stream_kind::uni);
++  transfer up{h.client, h.server, id, pattern(200'000, 7)};
++  std::uint64_t most = 0;
++  REQUIRE(h.run_until([&] {
++    up.pump();
++    most = std::max(most, h.client.congestion().in_flight());
++    return up.fin;
++  }));
++  CHECK(up.got == up.data);
++  CHECK(most > ring); // with the packets' overhead
++  CHECK(most < ring + ring / 4);
++}
++
+ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STREAM frame") {
+   harness h;
+   REQUIRE(h.handshake());
+diff --git a/libraries/net/quic/tests/mutations.json b/libraries/net/quic/tests/mutations.json
+index 10b5275a3..83c068d11 100644
+--- a/libraries/net/quic/tests/mutations.json
++++ b/libraries/net/quic/tests/mutations.json
+@@ -1,4 +1,12 @@
+ [
++ {
++  "file": "libraries/net/quic/include/vtr/quic/connection.hpp",
++  "from": "      streams[i].tx.reset(tx[i].data(), SendBuffer);",
++  "to": "      streams[i].tx.reset(tx[i].data(), SendBuffer / 2);",
++  "test": "quic_connection_test",
++  "why": "a stream's send ring is not the size its storage asks for",
++  "filter": "quic streams: a send ring of its own size is what a stream has in flight"
++ },
+  {
+   "file": "libraries/net/quic/src/buffers.cpp",
+   "from": "  std::copy_n(from.data() + first, from.size() - first, mem);",
+diff --git a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
+index e1cf68ebf..f4d8ea146 100644
+--- a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
++++ b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
+@@ -61,9 +61,11 @@ inline constexpr std::string_view h3_alpn[] = {"h3"};
+ // ones (its control stream and QPACK's two, and one spare).
+ inline constexpr std::uint64_t h3_request_streams = 8;
+ inline constexpr std::uint64_t h3_unidirectional_streams = 4;
+-// A QUIC connection's buffers: 16 streams (the peer's 8 + 4 and our 3), 8 KiB each way per
+-// stream, 4 KiB of crypto data per level each way, 64 packets in flight.
+-using h3_storage = quic::connection_storage<16, 8192, 4096, 64>;
++// A QUIC connection's buffers: 16 streams (the peer's 8 + 4 and our 3), each with
++// 8 KiB to receive in and 32 KiB to send from, 4 KiB of crypto data per level each way, 64
++// packets in flight. A response sends at most the 32 KiB in each of the client's rounds of
++// acknowledgements, which clients delay.
++using h3_storage = quic::connection_storage<16, 8192, 4096, 64, 32768>;
+ // Over the HTTPS part's provider (tls_provider_for<true>): its tls::server type is this
+ // session's, linked once (decision 0217).
+ using h3_tls = quic::tls_server_session<tls_quic_provider, tls_signer>;
