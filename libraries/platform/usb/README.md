@@ -103,7 +103,7 @@ Footprint gate: `usb_footprint`
   and sense; `include/vtr/usb/testing/detail/sim_storage_impl.hpp` has its bodies.
 - `include/vtr/usb/testing/storage_rig.hpp`: a disk, a stick model and their buffers over
   any controller's test bed.
-- `tests/mass_storage_test.cpp`: `usb_mass_storage_test`; `tests/hid_test.cpp`:
+- `tests/usb_mass_storage_test.cpp` is a test of its own, as is `tests/hid_test.cpp`:
   `usb_hid_test`.
 - `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs),
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) and

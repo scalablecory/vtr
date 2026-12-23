@@ -42,8 +42,8 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/mass_storage_test.cpp`, 39 cases on linux-gcc, linux-clang and linux-asan, over the
-simulated host and stick, in virtual time with a bound on the loop's turns:
+`tests/usb_mass_storage_test.cpp`, 39 cases on linux-gcc, linux-clang and linux-asan, over
+the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super
   speed, with 512-byte and 4 KiB blocks.

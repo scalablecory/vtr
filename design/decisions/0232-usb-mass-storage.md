@@ -87,6 +87,6 @@ Where the SCSI commands live: a library of their own, shared with Hyper-V's stor
 - S2: SCSI Primary Commands 4 (INQUIRY, REQUEST SENSE, MODE SENSE, sense codes) and SCSI
   Block Commands 3 (READ, WRITE, READ CAPACITY, SYNCHRONIZE CACHE).
 - S3: QEMU 11.1.4 `hw/usb/dev-storage.c`, `dev-storage-bot.c`, `hw/scsi/scsi-disk.c`.
-- `libraries/platform/usb/tests/mass_storage_test.cpp`,
+- `libraries/platform/usb/tests/usb_mass_storage_test.cpp`,
   `hal/dwc2/tests/dwc2_storage_test.cpp`, `hal/xhci/tests/xhci_storage_test.cpp`; the
   `kernel_*storage*_qemu` tests of `platforms/aarch64-kernel`.
