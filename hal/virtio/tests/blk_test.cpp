@@ -282,6 +282,38 @@ TEST_CASE("virtio-blk: a used length too short for the data is a failure, nothin
   CHECK_EQ(committed, 512u);
 }
 
+TEST_CASE("virtio-blk: a read after bytes a lease holds keeps them behind a bounce pool") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dma.bounce = true;
+  REQUIRE(write_sync(f, 5, 512, 0x22).has_value());
+  struct reader {
+    static task<void> run(driver& d, lease l, lease& out) {
+      try {
+        auto c = co_await d.read_blocks(5, 1, std::move(l));
+        out = std::move(c.buffer);
+      } catch (const vtr::failure&) {
+        out.reset();
+      }
+    }
+  };
+  const auto with_bytes = [&f] {
+    lease held = f.buffer();
+    std::memset(held.append(512).data(), 0x11, 512);
+    return held;
+  };
+  lease got;
+  REQUIRE(f.run(reader::run(f.drv, with_bytes(), got)));
+  REQUIRE(got.size() == 1024u);
+  CHECK(got.bytes()[0] == std::byte{0x11} && got.bytes()[511] == std::byte{0x11});
+  CHECK(got.bytes()[512] == std::byte{0x22} && got.bytes()[1023] == std::byte{0x22});
+  // One in flight at a shutdown: unmapped as it was mapped (the fixture checks).
+  f.dev.hold = true;
+  start_detached(reader::run(f.drv, with_bytes(), got));
+  f.drv.shutdown();
+  CHECK(got.empty());
+}
+
 TEST_CASE("virtio-blk: used entries naming no request in flight are counted and ignored") {
   fixture f;
   REQUIRE(f.ok);

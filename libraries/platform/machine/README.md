@@ -4,10 +4,12 @@ Status: experimental (0.1.0).
 
 `vtr/machine/machine.hpp` declares the machine-service concepts a HAL backend implements
 ([decision 0025](../../../design/decisions/0025-compile-time-hal.md)). `dma_domain` is one
-device's view of memory ([decision 0039](../../../design/decisions/0039-typed-addresses-and-dma-domains.md)):
-typed `dma_addr`s for leases and driver-owned memory, mappings that carry a direction and
-can fail, and a `coherent` trait. `linear_dma_domain<Memory>` is the portable domain: one
-`phys_addr` to `dma_addr` window over a platform's `dma_memory` policy, with the cache
+device's view of memory ([decision
+0039](../../../design/decisions/0039-typed-addresses-and-dma-domains.md)): typed
+`dma_addr`s for leases and driver-owned memory, mappings that carry a direction and can
+fail, and a `coherent` trait. `dma_read_direction` is the direction for a read into a
+lease, which may hold bytes already. `linear_dma_domain<Memory>` is the portable domain:
+one `phys_addr` to `dma_addr` window over a platform's `dma_memory` policy, with the cache
 maintenance a non-coherent policy asks for. The others are `mmio_mapper` (uncached
 mappings of a `phys_addr`), `interrupt_lines` (MSI messages per line and the registration
 of the sink they are delivered to) and `console`. A backend is a type the composition

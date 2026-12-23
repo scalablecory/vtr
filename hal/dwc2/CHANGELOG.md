@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: an IN into a lease that holds bytes already is mapped both ways. A domain that is
+  not coherent (the BCM283x's) could lose those bytes.
 - `dwc2.hpp` keeps the declarations and their contracts; the member functions' bodies
   moved, unchanged, into `detail/dwc2_impl.hpp`, which it includes. No change in
   behaviour or API.

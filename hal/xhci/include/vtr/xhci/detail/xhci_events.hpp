@@ -175,7 +175,7 @@ void host<B, Dma, A>::td_done(slot& s, unsigned d, std::size_t moved) noexcept {
     e.need_stop = false;
   if (e.mapped)
     dma_->unmap(t.buffer,
-                e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
+                e.in ? machine::dma_read_direction(t.buffer) : machine::dma_direction::to_device);
   e.mapped = false;
   const bool control = t.p->type == usb::transfer_type::control;
   if (e.in) {
@@ -477,8 +477,8 @@ void host<B, Dma, A>::on_stopped(endpoint& e, std::uint8_t code, unsigned state)
   if (again && e.moved == 0 && !e.need_reset) {
     ++stats_.set_aside;
     if (e.mapped)
-      dma_->unmap(e.current->buffer,
-                  e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
+      dma_->unmap(e.current->buffer, e.in ? machine::dma_read_direction(e.current->buffer)
+                                          : machine::dma_direction::to_device);
     e.mapped = e.queued = false;
     return;
   }

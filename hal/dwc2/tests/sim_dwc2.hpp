@@ -55,7 +55,11 @@ struct host_dma {
     std::byte* host;
     std::size_t size;
     direction dir;
+    std::vector<std::byte> copy; // with `bounce`: what the device sees
   };
+  // The device sees only a copy, made at map and written back at unmap, as on a domain that
+  // is not coherent: bytes a from_device mapping covers and the device does not write are lost.
+  bool bounce = false;
   long live = 0, refused = 0, mismatched = 0;
   long capacity = -1;                  // mappings available (-1: unlimited)
   std::map<std::uint32_t, entry> held; // by bus address
@@ -74,7 +78,11 @@ struct host_dma {
         static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(r.data()) & 0xfff);
     const std::uint32_t bus = next + page;
     next += static_cast<std::uint32_t>((r.size() + page + 0x1fff) & ~std::size_t{0xfff});
-    held.emplace(bus, entry{r.data(), r.size(), d});
+    entry& e = held.emplace(bus, entry{r.data(), r.size(), d, {}}).first->second;
+    if (bounce && d == direction::from_device)
+      e.copy.assign(r.size(), std::byte{0xd3});
+    else if (bounce)
+      e.copy.assign(r.begin(), r.end());
     ++live;
     return dma_addr{bus};
   }
@@ -85,8 +93,11 @@ struct host_dma {
       ++it;
     if (it == held.end() || it->second.dir != d || it->second.size != r.size())
       ++mismatched;
-    if (it != held.end())
+    if (it != held.end()) {
+      if (d != direction::to_device)
+        std::copy(it->second.copy.begin(), it->second.copy.end(), it->second.host);
       held.erase(it);
+    }
     --live;
   }
   std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte>) noexcept {
@@ -94,16 +105,16 @@ struct host_dma {
   }
   void unmap_static(std::span<const std::byte>) noexcept {}
   // The host bytes [bus, bus + n) are, if one mapping of direction d covers them.
-  std::byte* resolve(std::uint32_t bus, std::size_t n, direction d) const noexcept {
+  std::byte* resolve(std::uint32_t bus, std::size_t n, direction d) noexcept {
     auto it = held.upper_bound(bus);
     if (it == held.begin())
       return nullptr;
     --it;
-    const entry& e = it->second;
+    entry& e = it->second;
     const std::uint64_t off = bus - it->first;
     if (off + n > e.size || (e.dir != d && e.dir != direction::both))
       return nullptr;
-    return e.host + off;
+    return (e.copy.empty() ? e.host : e.copy.data()) + off;
   }
 };
 static_assert(machine::dma_domain<host_dma>);

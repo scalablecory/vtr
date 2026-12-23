@@ -2,6 +2,7 @@
 // way the model reaches memory.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -24,7 +25,11 @@ struct host_dma {
     direction dir;
     bool fixed;
     std::uint64_t bus;
+    std::vector<std::byte> copy{}; // a transfer's, with `bounce`: what the device sees
   };
+  // A transfer's buffer is seen through a copy, made at map and written back at unmap, as with
+  // a bounce pool: bytes a from_device mapping covers and the device does not write are lost.
+  bool bounce = false;
   std::vector<entry> maps;
   long refused = 0, mismatched = 0;
   long capacity = -1; // transfer mappings available (-1: unlimited)
@@ -42,12 +47,19 @@ struct host_dma {
     if (capacity > 0)
       --capacity;
     const auto r = machine::dma_range(buffer);
-    return add(r.data(), r.size(), d, false);
+    const dma_addr at = add(r.data(), r.size(), d, false);
+    if (bounce && d == direction::from_device)
+      maps.back().copy.assign(r.size(), std::byte{0xd3});
+    else if (bounce)
+      maps.back().copy.assign(r.begin(), r.end());
+    return at;
   }
   void unmap(const lease& buffer, direction d) {
     const auto r = machine::dma_range(buffer);
     for (auto it = maps.begin(); it != maps.end(); ++it)
       if (!it->fixed && it->data == r.data() && it->size == r.size() && it->dir == d) {
+        if (d != direction::to_device)
+          std::copy(it->copy.begin(), it->copy.end(), r.begin());
         maps.erase(it);
         return;
       }
@@ -74,7 +86,7 @@ struct host_dma {
       if (a >= m.bus && a + n <= m.bus + m.size &&
           (m.dir == direction::both ||
            (write ? m.dir == direction::from_device : m.dir == direction::to_device)))
-        return const_cast<std::byte*>(m.data) + (a - m.bus);
+        return const_cast<std::byte*>(m.copy.empty() ? m.data : m.copy.data()) + (a - m.bus);
     return nullptr;
   }
   [[nodiscard]] long live() const { return static_cast<long>(maps.size()); }

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `dma_read_direction(lease)`: the direction for a device's write into a lease's tailroom,
+  `both` when the lease holds bytes that the mapping covers too.
 - `serial_line.hpp`: `serial_line<Port>`, a console's text on a UART whose far end may stop
   reading; from `hal/x86_64`, with a bound for each text where it had one for each
   character. New hazard: "A `serial_line` whose far end takes a little now and then holds

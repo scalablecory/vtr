@@ -87,7 +87,7 @@ if(VTR_FREESTANDING)
     endif()
   endforeach()
   vtr_image(NAME freestanding_link_probe SOURCES tests/freestanding/link_probe.cpp
-    DEPS ${probe_deps})
+    tests/freestanding/driver_options.cpp DEPS ${probe_deps})
   # Whole-archive retains the optional capture's __real_* references too.
   target_link_libraries(freestanding_link_probe PRIVATE vtr_throw_trace_capture)
   # --no-gc-sections: lld does not report undefined symbols in sections it discards.

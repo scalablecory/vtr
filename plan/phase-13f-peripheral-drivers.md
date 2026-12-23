@@ -67,10 +67,11 @@ under the delegation; each item's history is in the 13b file):
       - [ ] ADMA2 with 64-bit descriptors, for memory above 4 GiB: such a request goes
             through the data port today.
       - [ ] SDMA, for a controller that has no ADMA2.
-      - [ ] The same mistake in `hal/nvme` and `hal/virtio`'s block driver, by reading: a
-            read into a lease that holds bytes already is mapped `from_device`, whose
-            range starts at those bytes, so a domain that is not coherent may drop them.
-            No composition runs either on such a domain.
+      - [x] A read into a lease that holds bytes already keeps them on every DMA domain, in
+            `hal/nvme`, `hal/virtio`'s block driver, `hal/dwc2` and `hal/xhci` too
+            (`machine::dma_read_direction`). The network drivers empty a lease before they
+            map it, and the DMA engines (`bcm2835`, `designware`) write a destination
+            whole.
 - [ ] SD speed modes above default speed (CMD6 switch, high speed; UHS where a model
       can stand for the signalling), and an `sdhci-pci` composition on `q35` or `virt`.
       - [x] High speed, 50 MHz by CMD6: `sd::high_speed_card` over a controller that is an

@@ -357,7 +357,7 @@ void host<B, Dma>::begin_data(unsigned c, bool in, std::uint32_t bytes, bool tog
   const auto dir = in ? machine::dma_direction::from_device : machine::dma_direction::to_device;
   std::expected<dma_addr, machine::dma_error> a;
   if (aligned && !t.buffer.empty()) {
-    a = dma_->map(t.buffer, dir);
+    a = dma_->map(t.buffer, in ? machine::dma_read_direction(t.buffer) : dir);
     if (a) {
       ch.mapped_lease = true;
       a = dma_addr{a->value + static_cast<std::uint64_t>(at - t.buffer.bytes().data())};
@@ -430,7 +430,7 @@ std::uint32_t host<B, Dma>::end_stage(unsigned c) noexcept {
   std::uint32_t moved = ch.in ? (left <= ch.bytes ? ch.bytes - left : 0) : ch.bytes;
   const auto dir = ch.in ? machine::dma_direction::from_device : machine::dma_direction::to_device;
   if (ch.mapped_lease)
-    dma_->unmap(ch.t->buffer, dir);
+    dma_->unmap(ch.t->buffer, ch.in ? machine::dma_read_direction(ch.t->buffer) : dir);
   if (ch.mapped_small)
     dma_->unmap(ch.buf, dir);
   if (ch.bounced && ch.in && ch.stage != stage_kind::status) {

@@ -99,13 +99,9 @@ public:
   adma2_stats stats;
 
 private:
-  // A read into a lease that holds bytes already is `both`: from_device alone would let a
-  // domain that is not coherent drop them.
   static machine::dma_direction direction_of(const sd::request& asked) noexcept {
-    if (asked.data != sd::data_direction::read)
-      return machine::dma_direction::to_device;
-    return asked.buffer.size() == 0 ? machine::dma_direction::from_device
-                                    : machine::dma_direction::both;
+    return asked.data == sd::data_direction::read ? machine::dma_read_direction(asked.buffer)
+                                                  : machine::dma_direction::to_device;
   }
   lease table_lease() const noexcept { return lease::borrow(table_.first(used_)); }
   void unmap(const lease& data, machine::dma_direction direction) noexcept {

@@ -5,7 +5,7 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-113 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
+114 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
 `tests/xhci_pages_test.cpp`, `tests/xhci_hub_loss_test.cpp`,
 `tests/xhci_configure_test.cpp`, `tests/xhci_quarantine_test.cpp` and
 `tests/xhci_restart_test.cpp`: 104 over the register model `tests/sim_xhci.hpp`, which

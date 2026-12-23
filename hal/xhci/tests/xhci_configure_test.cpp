@@ -31,6 +31,7 @@ struct notified : pipes {
     r.pipe.interval = 4;
     r.p = &r.pipe;
     r.buffer = pool.try_acquire();
+    r.buffer.append(1); // so it is mapped both ways, and has to be unmapped so
     r.token = r.stop.token();
     r.on_complete = [](usb::transfer& t) noexcept { static_cast<read&>(t).done = true; };
     drv.submit(r);
@@ -242,7 +243,7 @@ TEST_CASE("xhci: a read canceled while it is stopped for a request is canceled")
   REQUIRE(read.done);
   REQUIRE(!read.status);
   CHECK(read.status.error() == io::error::canceled);
-  CHECK(read.buffer.size() == 0u);
+  CHECK(read.buffer.size() == 1u); // what it held before
   CHECK(f.set.status.has_value());
   CHECK(f.notified_once());
 }

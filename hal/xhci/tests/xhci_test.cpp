@@ -351,6 +351,19 @@ TEST_CASE("xhci: an IN spanning several TRBs reports the bytes before the short 
   CHECK(std::memcmp(r.buffer.bytes().data(), frame.data(), 1500) == 0);
 }
 
+TEST_CASE("xhci: a receive after bytes a lease holds keeps them behind a bounce pool") {
+  bulk_fixture f;
+  f.dma.bounce = true;
+  f.fn.to_host.emplace_back(20, std::byte{0x22});
+  lease held = f.pool.try_acquire();
+  std::memset(held.append(20).data(), 0x11, 20);
+  const auto r = f.transfer(f.in, std::move(held));
+  REQUIRE(r.status.has_value());
+  REQUIRE(r.buffer.size() == 40u);
+  CHECK(r.buffer.bytes()[0] == std::byte{0x11} && r.buffer.bytes()[19] == std::byte{0x11});
+  CHECK(r.buffer.bytes()[20] == std::byte{0x22} && r.buffer.bytes()[39] == std::byte{0x22});
+}
+
 TEST_CASE("xhci: a zero-length OUT is one TRB that moves no data") {
   bulk_fixture f;
   auto r = f.transfer(f.out, f.pool.try_acquire());

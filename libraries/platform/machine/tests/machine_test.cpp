@@ -127,6 +127,14 @@ TEST_CASE("machine: a lease's mapping covers its data and tailroom") {
   CHECK_EQ(r.size(), 56u);
 }
 
+TEST_CASE("machine: a read into a lease that holds bytes is mapped both ways") {
+  alignas(64) std::array<std::byte, 64> buf{};
+  lease held = lease::borrow(buf);
+  CHECK(machine::dma_read_direction(held) == machine::dma_direction::from_device);
+  held.append(1);
+  CHECK(machine::dma_read_direction(held) == machine::dma_direction::both);
+}
+
 TEST_CASE("machine: a linear domain translates through its window") {
   alignas(64) std::array<std::byte, 64> buf{};
   const lease l = make_lease(buf);
