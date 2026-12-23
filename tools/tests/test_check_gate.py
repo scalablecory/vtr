@@ -228,6 +228,7 @@ class Standalone(unittest.TestCase):
         out = io.StringIO()
         with patch.object(check, 'standalone_skip', return_value=skip), \
                 patch.object(check, 'gate_script', return_value=True) as script, \
+                patch.object(check, 'gate_tests_on', side_effect=AssertionError), \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 contextlib.redirect_stdout(out):
             ok = check.gate_component('tcp', 'libraries/net/tcp', None, set(steps))

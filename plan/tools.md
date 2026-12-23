@@ -202,6 +202,11 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   15 exFAT entries, never timed, are said to take 9 to 81 s and took the Pi worker about
   2 min (the estimator before A5 said 14 min). (From the Windows PC's tools batches 2 and
   3, 2026-12-23.)
+- [ ] **A37.** `mutate.py --check-spec` says when an entry's `from` now lies in another
+  function than at main: a new function with the same line took over two entries of
+  `check_mutations.json` when `cmd_gate`'s own line was reworded, the check passed, and
+  both mutants survived only in the closing run. It also prints a stale entry's `why`
+  (nine were looked up by index). (From the Windows PC's tools batch 4, 2026-12-23.)
 
 Done:
 
