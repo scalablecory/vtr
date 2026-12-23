@@ -59,8 +59,12 @@ class Image:
                       '/log.js': (APP / 'log.js').read_bytes()}
         self.files.update(files or {})
         self.requests, self.log, self.stop = 0, queue.Queue(), threading.Event()
-        self.log_ends = False  # /log ends once its lines are sent
+        # /log ends a second after its lines are sent. Until then the page is as if the log
+        # had filled, so /stability is answered only once the browser asks for /log again:
+        # it has marked the panel stale by then.
+        self.log_ends = False
         self.log_ended = False
+        self.reconnected = threading.Event()
         for line in lines:
             self.log.put(line)
         image = self
@@ -94,6 +98,8 @@ class Image:
                                                   'bytes': 65536, 'failures': 0}],
                                        'pools_unlisted': 0}}
                 elif self.path in image.routes:
+                    if image.log_ends and self.path == '/stability':
+                        image.reconnected.wait(60)
                     body = image.routes[self.path]
                 else:
                     return self.send(404, 'text/plain', b'not found\n')
@@ -109,17 +115,20 @@ class Image:
 
     def stream(self, handler):
         if self.log_ended:  # the browser's reconnection: held, so the panel stays stale
+            self.reconnected.set()
             self.stop.wait()
             handler.close_connection = True
             return
         handler.send_response(200)
         handler.send_header('Content-Type', 'text/event-stream')
         handler.end_headers()
+        if self.log_ends:  # the browser waits this many ms, not ~3 s, to ask again
+            handler.wfile.write(b'retry: 50\n\n')
         while not self.stop.is_set():
             try:
-                line = self.log.get(timeout=0.2)
+                line = self.log.get(timeout=1 if self.log_ends else 0.2)
             except queue.Empty:
-                if self.log_ends:  # the stream ends: the browser waits ~3 s to reconnect
+                if self.log_ends:
                     self.log_ended = True
                     handler.close_connection = True
                     return

@@ -766,21 +766,22 @@ Done:
 - [ ] **E16.** `ci.sh build-test linux-clang` took 1770 s, near the outer tier's budget on
   its own (linux-gcc 1028 s): find what makes clang's build twice as slow and shrink it.
   (From the 13j T4 interposition self-review, 2026-12-14.)
-- [ ] **E17.** test_ci_sh's `DepsLogs` cases read the checkout's build tree: after a merge
-  made `hal/dwc2/CMakeLists.txt` newer than `build/linux-gcc/vtr-manifest.json`, the
-  reconfigure note landed in the fixture's log and both cases failed
-  (`test_a_failed_log_survives_the_runs_after_it`,
-  `test_a_run_beside_a_failing_one_leaves_its_log_whole`); they passed once deps had
-  run. Give them a fixture tree (`.claude/rules/tools.md`). (The lead, merging `tools`,
-  2026-12-23.)
-- [ ] **E18.** test_screenshots_dashboard's
-  `test_a_log_stream_that_ends_is_stale_whatever_it_showed` failed once in the full
-  discovery run under a worker's build load (it waited 20 s where it expects its 2 s
-  bound), and passed alone (1.6 s): E4's fix still has a load-dependent path. (The lead,
-  merging `tools`, 2026-12-23.)
 
 Done:
 
+- [x] **E17.** test_ci_sh's `DepsLogs` cases run `ci.sh` in a repository of their own. In
+  the checkout, a CMake file newer than `build/linux-gcc/vtr-manifest.json` (a merge) put
+  the reconfigure note in the fixture's log and failed two of them; with a file made
+  newer, the old cases failed 2 of 20 and the new ones pass. (2026-12-23;
+  `tools/tests/test_ci_sh.py`.) (The lead, merging `tools`, 2026-12-23.)
+- [x] **E18.** test_screenshots_dashboard's case of a log stream that ends does not depend
+  on the load. The stand-in ended `/log` 0.2 s after its lines; a page seen with every
+  panel filled inside that gap passed the first wait, drove its traffic and waited the
+  second one's 20 s. `/stability` is now answered only once the browser has asked for
+  `/log` again, so no look can find the page filled; with the gap made 1 s the old case
+  failed at once. Its browser cases ran through E4's relay on the PC. (2026-12-23;
+  `tools/tests/test_screenshots_dashboard.py`, `screenshots_mutations.json` there.) (The
+  lead, merging `tools`, 2026-12-23.)
 - [x] `tools/cmake_tests.py` takes a toolchain that sets `CMAKE_SYSTEM_NAME` as
   cross-compiling, as CMake does: a freshly configured linux-aarch64 tree failed `ci.sh
   deps` with 44 host-only tests counted (c9b4af913, 2026-12-23).
