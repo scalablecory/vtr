@@ -39,7 +39,9 @@ to 4). This file is how tests are written here.
   there are slots, and checks slots, ids and memory after each round; what comes back
   after a cancellation is checked lease by lease, not only by count.
 - A predicate over addresses or ranges is tested at the last value inside and the first
-  outside, both placed by the test.
+  outside, both placed by the test. Code that accepts a range (packet or block sizes) is
+  also run at the smallest accepted value, not only the usual ones.
+- A test that injects a fault also checks something only the fault can cause.
 - For checks that guard an interface, write the table of entry points against checks
   before the mutants: an empty cell is a missing check or a stated reason. A compound
   effect (several words cleared) gets a mutant per part, not one for the whole call.
@@ -154,7 +156,8 @@ baseline run's log shows: read the log before choosing.
   a condition that was a parameter's only use): GCC rejects a local set but unused where
   Clang does not. A self-assignment (`x = x;`) fails Clang's `-Wself-assign`.
 - A mutant of a wait's deadline keeps the bound finite (`idle_timeout * 720`, not `||
-  false`): a hang counts as invalid, not killed.
+  false`): a hang counts as invalid, not killed. So does a loop's bound: code a mutant
+  could make loop forever answers instead (a stand-in clock moves on at each reading).
 - A test loop that takes from a pool until it is empty asserts a bound on what it holds
   (a panic past N leases): under a growing pool, or a mutant that stops refusing, it
   otherwise runs until memory is gone.

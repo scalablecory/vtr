@@ -368,7 +368,8 @@ Merge main into your branch (main gains checks and conventions while you work), 
   `tools/readme_image.py measure --build --check`). A change to `hal/` interrupt, ISR or
   atomic code, or to any library an image links (netstack, http, web, a host), adds
   `kvm-x86_64-1core` to the no-OS presets: `check.py test hello_web_qemu,m1_uefi -p
-  kvm-x86_64-1core`;
+  kvm-x86_64-1core`. A component with an Arm-specific path (an intrinsic kernel) adds
+  `linux-aarch64`;
 - `tools/ci.sh deps` (on dependency errors in files you did not touch, run `cmake
   --preset linux-gcc` and rerun);
 - `tools/ci.sh compliance` only when your branch or the merge changed a matrix

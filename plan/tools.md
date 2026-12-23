@@ -420,6 +420,9 @@ Done:
 - [ ] **B24.** `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a
   change in ninja's wording fails loudly. (From the 13h split-tooling self-review,
   2026-12-14.)
+- [ ] **B25.** `tools/check.py`'s `run` calls `subprocess.run` with a timeout, which ends
+  only the child, not its process group: end the group, as `mutate.py` now does for its
+  oracle. (From the Windows PC's tools self-review, 2026-12-23.)
 
 Done:
 
@@ -693,6 +696,8 @@ Done:
 - [ ] **D27.** No gate passes `--max-text` yet: a budget on a program that opts out of
   the `raise` hook (hello-web's images, an example's), set from its measured `.text` plus
   a margin. (From the 12d error-handler self-review, 2026-12-14; needs the images built.)
+- [ ] **D28.** `footprint.py diff --match REGEX`, to compare only the symbols that match.
+  (From the 12k AES-GCM and Huffman self-review, 2026-12-23.)
 
 Done:
 
@@ -756,9 +761,24 @@ Done:
 - [ ] **E16.** `ci.sh build-test linux-clang` took 1770 s, near the outer tier's budget on
   its own (linux-gcc 1028 s): find what makes clang's build twice as slow and shrink it.
   (From the 13j T4 interposition self-review, 2026-12-14.)
+- [ ] **E17.** test_ci_sh's `DepsLogs` cases read the checkout's build tree: after a merge
+  made `hal/dwc2/CMakeLists.txt` newer than `build/linux-gcc/vtr-manifest.json`, the
+  reconfigure note landed in the fixture's log and both cases failed
+  (`test_a_failed_log_survives_the_runs_after_it`,
+  `test_a_run_beside_a_failing_one_leaves_its_log_whole`); they passed once deps had
+  run. Give them a fixture tree (`.claude/rules/tools.md`). (The lead, merging `tools`,
+  2026-12-23.)
+- [ ] **E18.** test_screenshots_dashboard's
+  `test_a_log_stream_that_ends_is_stale_whatever_it_showed` failed once in the full
+  discovery run under a worker's build load (it waited 20 s where it expects its 2 s
+  bound), and passed alone (1.6 s): E4's fix still has a load-dependent path. (The lead,
+  merging `tools`, 2026-12-23.)
 
 Done:
 
+- [x] `tools/cmake_tests.py` takes a toolchain that sets `CMAKE_SYSTEM_NAME` as
+  cross-compiling, as CMake does: a freshly configured linux-aarch64 tree failed `ci.sh
+  deps` with 44 host-only tests counted (c9b4af913, 2026-12-23).
 - [x] **E1.** `tools/ci/run.py` and `tools/ci.sh` print their usage for `--help` in any
   position and refuse, with exit 2 and before any stage, an option, mode or extra argument
   they do not know. So do two forms nobody had filed: `run.py nightly` ran the last line,
@@ -1093,6 +1113,8 @@ Done:
 - [ ] **H13.** An inline_count.py in tools/perf: the instructions in one function's body
   as compiled, for fast-path claims (with D9 for choosing the image). (From the 12g arena
   self-review, 2026-12-16.)
+- [ ] **H14.** `bench/collect.py --filter TEXT`, passed on to each benchmark binary. (From
+  the 12k AES-GCM and Huffman self-review, 2026-12-23.)
 
 Done:
 
