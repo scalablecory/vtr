@@ -24,9 +24,18 @@
 // asked `streams(head)` for each request: a request it claims is served as the streaming
 // kind's, the others as the awaited (or pulling) kind's.
 //
-// A pulled body (body_reader, request::streamed_body) is the body server_connection
-// gathered (up to config::max_body, past it 413) handed out as one piece: HTTP/3 requests
-// are offered at their stream's end, so no handler reads a body as it arrives here.
+// Bodies: a buffered or awaited handler's request is offered at its stream's end, its body
+// gathered (up to config::max_body, past it 413). The pulled kinds (pulling, streaming,
+// mixed: every server_connection's config::offer_heads) are started at the request's head
+// and read the body as it arrives (body_reader, request::streamed_body): each read takes
+// what QUIC holds into a piece of the request's arena, so the stream's credit grows only
+// as the handler reads, and a handler that stops reading holds its peer back. A mixed
+// handler that does not pull bodies has a request it does not stream gathered first, as
+// an awaited one's. A pulled body's read fails, and the server answers it if the handler
+// has not begun a response (a streaming response begun is reset): past config::max_body
+// (invalid_argument, 413, oversized_bodies), nothing arriving for read_timeout (timed_out,
+// 408, read_timeouts), no memory for the piece (no_buffer_space, 503), the stream reset or
+// failed (connection_reset), the server's stop or the connection's end (canceled).
 //
 // The response's head: :status, a prepared set's fields (an HTTP/1.1 set's lines), then
 // content-type, server, date, the handler's always_fields (http::fielded_handler; the HTTP/1.1
@@ -88,9 +97,13 @@ struct server_config {
   time::duration write_timeout = time::seconds(10);
   // A streaming write waits while more than this many octets of its stream are queued.
   std::size_t write_window = 32768;
+  // A pulled body's read waits for input at most this long; past it the read fails
+  // (read_timeouts, 408).
+  time::duration read_timeout = time::seconds(30);
 
   [[nodiscard]] constexpr bool valid() const noexcept {
-    return protocol.valid() && write_window != 0 && write_timeout > time::duration{};
+    return protocol.valid() && write_window != 0 && write_timeout > time::duration{} &&
+           read_timeout > time::duration{};
   }
 };
 
@@ -108,6 +121,8 @@ struct server_stats {
   std::uint64_t oversized_heads = 0;     // more fields than a head holds: 500
   std::uint64_t invalid_status = 0;      // a status outside 200 to 599: 500
   std::uint64_t write_timeouts = 0;      // streaming writes that waited write_timeout: reset
+  std::uint64_t read_timeouts = 0;       // pulled body reads that waited read_timeout: 408
+  std::uint64_t oversized_bodies = 0;    // pulled bodies past config::max_body: 413
   std::uint64_t running_peak = 0;        // the most handler tasks at once
   // Requests the connections answered without the handler (http3::stats' answered_here:
   // 413, 431 and 503) or reset with a stream error (stream_errors): added after each turn
@@ -209,6 +224,8 @@ private:
   static constexpr bool pulling = awaited && http::pulling_handler<Handler>;
   static constexpr bool tasked = awaited || streaming;
   static constexpr bool streamed = streaming || mixed;
+  // Requests offered at their heads, bodies pulled (the header comment's "Bodies").
+  static constexpr bool pulled = streaming || pulling || mixed;
 
   // The driver's turn for one QUIC connection (detail/server_impl.hpp).
   void on_turn(quic::connection& c) noexcept;
@@ -221,6 +238,7 @@ private:
   void count_answers(session& s) noexcept;
   void on_reset(session& s, quic::stream_id id) noexcept;
   void wake_writers(session& s) noexcept;
+  void wake_reader(session& s, quic::stream_id id) noexcept;
   // Requests: started, answered (detail/server_impl.hpp).
   void start(session& s, quic::stream_id id) noexcept;
   void refuse(session& s, quic::stream_id id, std::uint16_t status) noexcept;

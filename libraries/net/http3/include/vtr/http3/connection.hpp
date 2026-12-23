@@ -37,6 +37,19 @@
 // body is gathered into the arena (the buffered handler kind, decision 0125 item 8); a
 // request is offered (poll) once its stream's end is read.
 //
+// Pulled bodies (config::offer_heads, the pulled handler kinds): a request is offered once
+// its head is decoded, and its stream is read no further than read_body asks: QUIC
+// extends the stream's credit only for what has been read, so a caller that stops reading
+// holds the peer back (RFC 9000 4.1). read_body moves the DATA payloads into the caller's
+// buffer; poll reports event_kind::body when more input came after a read found none.
+// max_body is the caller's to enforce on a pulled body. The head says how the body is
+// framed: length (content-length), none (the stream ended with the head) or chunked
+// (until the stream's end). Trailers are decoded and dropped, as a gathered body's; ones
+// too large or refused memory reset the stream (H3_EXCESSIVE_LOAD, H3_INTERNAL_ERROR). A
+// request answered or released before its body ended is refused the rest with
+// STOP_SENDING (H3_NO_ERROR, 4.1.2). gather() turns an offered request back to gathering:
+// it is offered again at its stream's end, its body whole (max_body: 413).
+//
 // Errors are values throughout (decision 0096 item 4.3: a peer sends them at line rate):
 // a connection error closes the QUIC connection with its code (close_code() says which);
 // a stream error resets the stream. Nothing here throws, and every function is noexcept.
@@ -81,6 +94,10 @@ struct config {
   std::size_t encoder_sections = 32;
   // A request body gathered for the handler, in octets: past it the answer is 413.
   std::uint64_t max_body = 1u << 20;
+  // Offers each request once its head is decoded instead of at its stream's end: its body
+  // is then read by read_body as the caller asks (the header comment's "Pulled bodies"),
+  // or gathered after all once the caller calls gather().
+  bool offer_heads = false;
 
   // False for a value no SETTINGS frame can carry (past QUIC's 62-bit integers), a field
   // section limit of 0 or one whose four-fold gathering bound overflows, or a table whose
@@ -103,12 +120,24 @@ enum class event_kind : std::uint8_t {
   // The peer reset `stream`, or asked us to stop sending on it, while its request was
   // offered and not yet released: its response can no longer go; release() it.
   reset,
+  // A pulled body's stream has input (or its end) for read_body, after a read found none.
+  body,
 };
 
 // One event.
 struct event {
   event_kind kind = event_kind::none;
   quic::stream_id stream = 0;
+};
+
+// What one read_body call gave: `size` octets of the body; `ended` once its end has been
+// read and checked; `failed` when it never will (a stream or connection error, the peer's
+// reset, a request no longer offered). Neither and no octets: nothing yet (event_kind::body
+// says when to read again).
+struct body_piece {
+  std::size_t size = 0;
+  bool ended = false;
+  bool failed = false;
 };
 
 // What the connection did; written only by its own calls.
@@ -150,6 +179,21 @@ public:
   [[nodiscard]] std::span<const std::byte> request_body(quic::stream_id stream) const noexcept;
   // The stream's arena, which holds the head and body (for the handler's allocations).
   [[nodiscard]] alloc::arena* request_arena(quic::stream_id stream) noexcept;
+
+  // Pulled bodies (the header comment; config::offer_heads). Whether the request offered
+  // on `stream` was offered at its head, its body to read with read_body.
+  [[nodiscard]] bool body_pulled(quic::stream_id stream) const noexcept;
+  // Reads the next octets of the pulled body of the request offered on `stream` into `out`
+  // (not empty), as many as have arrived and fit: the DATA payloads, frames removed. The
+  // octets read from QUIC are those `out` holds at most, so the stream's credit grows by
+  // what the caller takes. Valid for a claimed request until its release, whether its
+  // response has gone or not; anything else is `failed`.
+  body_piece read_body(quic::stream_id stream, std::span<std::byte> out) noexcept;
+  // Gathers the body of the pulled request offered on `stream` after all, as offer_heads
+  // false would: the request is no longer the caller's (nothing to release), and is
+  // offered again (poll) once its stream has ended, its body whole. Nothing for a request
+  // not pulled or whose body read_body has begun.
+  void gather(quic::stream_id stream) noexcept;
 
   // Answers the request on `stream`: `status` (200 to 599, or the caller's error), the
   // fields (lowercase names; connection-specific fields are dropped), and the body as one
@@ -261,6 +305,9 @@ private:
   void offer(stream_record& s) noexcept;
   void list_ready(stream_record& s) noexcept;
   void drop_claimed(stream_record& s) noexcept;
+  void note_body(stream_record& s) noexcept;
+  bool pull(stream_record& s, std::span<std::byte> room, std::size_t& out_size,
+            bool& out_drained) noexcept;
 
   quic::connection* quic_;
   alloc::arena_memory* memory_;

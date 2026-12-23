@@ -13,23 +13,69 @@
 
 namespace vtr::http3 {
 
-// A request body a handler pulls (http::connection::body_reader's shape): the whole body,
-// which server_connection gathered before offering the request, as one piece; then an
-// empty piece (the end). No trailers are given (HTTP/3's are dropped).
+// A request body a handler pulls (http::connection::body_reader's shape), as it arrives:
+// each piece is what server_connection::read_body moved from the stream into a buffer of
+// chunk_bytes in the request's arena (taken at the first read), borrowed until the next
+// read(); an empty piece means the body ended. The stream's credit grows only by what has
+// been read. An error ends the body for good, as server.hpp's "Bodies" says. No trailers
+// are given (HTTP/3's are dropped).
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
 class server<Socket, Timers, Handler>::body_reader {
 public:
+  static constexpr std::size_t chunk_bytes = 4096;
+
   vtr::task<io::result<std::span<const std::byte>>> read() {
-    if (handed_ || body_.empty()) {
-      finish();
-      co_return std::span<const std::byte>{};
+    for (;;) {
+      if (finished_)
+        co_return std::span<const std::byte>{};
+      if (failed_)
+        co_return std::unexpected(error_);
+      if (chunk_ == nullptr)
+        chunk_ = static_cast<std::byte*>(arena_->allocate(chunk_bytes, 1));
+      if (chunk_ == nullptr) {
+        fail(io::error::no_buffer_space, 503);
+        continue;
+      }
+      const body_piece got = r_->gone ? body_piece{.size = 0, .ended = false, .failed = true}
+                                      : r_->owner->h3.read_body(r_->stream, {chunk_, chunk_bytes});
+      if (got.failed) {
+        fail(io::error::connection_reset, 0);
+        continue;
+      }
+      if (got.size != 0 || got.ended)
+        self_->wake(); // the stream's credit may be due (MAX_STREAM_DATA)
+      if (got.size != 0) {
+        received_ += got.size;
+        if (received_ > self_->cfg_->protocol.max_body) {
+          ++self_->stats_->oversized_bodies;
+          fail(io::error::invalid_argument, 413);
+          continue;
+        }
+        co_return std::span<const std::byte>(chunk_, got.size);
+      }
+      if (got.ended) {
+        finish();
+        continue;
+      }
+      // Nothing yet: the turn that brings input wakes the wait (wake_reader).
+      const time::instant until = self_->timers_->now() + self_->cfg_->read_timeout;
+      {
+        io::linked_cancel_source woken(stop_);
+        r_->pull.reading = &woken.source();
+        co_await io::pause_until(*self_->timers_, until, woken.token());
+        r_->pull.reading = nullptr;
+      }
+      if (r_->gone || stop_.requested()) {
+        fail(r_->gone ? io::error::connection_reset : io::error::canceled, 0);
+      } else if (self_->timers_->now() >= until) {
+        ++self_->stats_->read_timeouts;
+        fail(io::error::timed_out, 408);
+      }
     }
-    handed_ = true;
-    co_return body_;
   }
   [[nodiscard]] bool done() const noexcept { return finished_; }
-  // Body bytes taken by read() so far.
-  [[nodiscard]] std::uint64_t received() const noexcept { return handed_ ? body_.size() : 0; }
+  // Body bytes taken by read() so far (the piece it last returned included).
+  [[nodiscard]] std::uint64_t received() const noexcept { return received_; }
   [[nodiscard]] std::span<const http::field> trailers() const noexcept { return {}; }
   // The request's arena (as http::request::arena()): it lives, with the head, until the
   // request ends, unless taken.
@@ -48,8 +94,16 @@ public:
 
 private:
   friend class server;
-  body_reader(run& r, std::span<const std::byte> body, alloc::arena& arena) noexcept
-      : r_(&r), body_(body), arena_(&arena), finished_(body.empty()) {}
+  // `stop` is the handler's (its stream's reset, the connection's end, the server's stop).
+  body_reader(server& self, run& r, alloc::arena& arena, io::cancel_token stop) noexcept
+      : self_(&self), r_(&r), arena_(&arena), stop_(stop) {}
+  // The body fails with `error`, answered `status` (0: not answered) unless a response has
+  // begun.
+  void fail(io::error error, std::uint16_t status) noexcept {
+    failed_ = true;
+    error_ = error;
+    r_->pull.failed_status = status;
+  }
   void finish() noexcept {
     finished_ = true;
     if (take_into_ != nullptr) {
@@ -59,12 +113,16 @@ private:
     }
   }
 
-  run* r_;
-  std::span<const std::byte> body_; // in the request's arena
+  server* self_;
+  run* r_; // valid while the task runs
   alloc::arena* arena_;
+  io::cancel_token stop_;
   alloc::arena* take_into_ = nullptr; // where take_arena asked the blocks to go at the end
-  bool handed_ = false;
-  bool finished_;
+  std::byte* chunk_ = nullptr;        // the pieces' buffer, in the request's arena
+  std::uint64_t received_ = 0;
+  io::error error_{};
+  bool finished_ = false;
+  bool failed_ = false;
 };
 
 // The response of a streaming handler (http::connection::response_stream's shape): set
@@ -218,7 +276,8 @@ server<Socket, Timers, Handler>::run_streamed(server& self, run& r, const http::
                                               io::cancel_token stop) {
   io::linked_cancel_source handler_stop(stop);
   r.stop = &handler_stop.source();
-  body_reader reader(r, body, arena);
+  (void)body; // pulled (body_reader)
+  body_reader reader(self, r, arena, handler_stop.token());
   response_stream out(self, r, handler_stop.token());
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   bool ended = false;
@@ -230,8 +289,18 @@ server<Socket, Timers, Handler>::run_streamed(server& self, run& r, const http::
   } catch (...) {
     self.stream_failed(r, r.taken ? http::request_head{} : head, nullptr, out);
   }
-  if (ended)
-    (void)out.end(); // a handler that returned without finish()
+  if (ended) {
+    const std::uint16_t refused = r.pull.failed_status; // a pulled body's failure
+    if (refused == 0) {
+      (void)out.end(); // a handler that returned without finish()
+    } else if (!out.started() && !r.gone) {
+      out.finished_ = true;
+      out.failed_ = true;
+      self.refuse(*r.owner, r.stream, refused);
+    } else if (!out.finished_) {
+      out.abort();
+    }
+  }
   r.stop = nullptr;
   co_await end_of_run{&self, &r};
 }

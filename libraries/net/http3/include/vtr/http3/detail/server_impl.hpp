@@ -6,6 +6,7 @@
 #include <array>
 #include <cstring>
 #include <new>
+#include <type_traits>
 #include <utility>
 #include <vtr/http3/server.hpp> // IWYU pragma: keep
 
@@ -84,6 +85,14 @@ struct server<Socket, Timers, Handler>::run {
   bool taken = false;                   // the handler took the request's arena (its head is gone)
   io::cancel_source* stop = nullptr;    // the handler's stop, in the task's frame
   io::cancel_source* waiting = nullptr; // a streaming write waiting for room, in its frame
+  // A pulled body's: the read waiting for input (in its frame; the turn's event_kind::body
+  // cancels it), and the status its failure is answered with (0: none).
+  struct pull_part {
+    io::cancel_source* reading = nullptr;
+    std::uint16_t failed_status = 0;
+  };
+  struct no_pull {};
+  [[no_unique_address]] std::conditional_t<pulled, pull_part, no_pull> pull{};
 };
 
 // The quic driver's handler: one turn of one connection.
@@ -152,36 +161,38 @@ vtr::task<void> server<Socket, Timers, Handler>::serve(quic::endpoint& ep, io::c
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
 void server<Socket, Timers, Handler>::on_turn(quic::connection& c) noexcept {
   sweep();
-  session* s = live_of(c);
+  session* state = live_of(c);
   quic::event e;
   while (c.poll_event(e)) {
     if (e.kind == quic::event_kind::connected) {
-      if (s != nullptr)
-        close_session(*s);
-      s = open_session(c);
-      if (s == nullptr) { // no memory for the connection's state: refused at once
+      if (state != nullptr)
+        close_session(*state);
+      state = open_session(c);
+      if (state == nullptr) { // no memory for the connection's state: refused at once
         ++stats_->refused_connections;
         c.close(code(error_code::internal_error));
         continue;
       }
       ++stats_->connections;
     }
-    if (s != nullptr)
-      s->h3.on_quic_event(e);
+    if (state != nullptr)
+      state->h3.on_quic_event(e);
   }
-  if (s != nullptr) {
+  if (state != nullptr) {
     event ev;
-    while (s->live && s->h3.poll(ev)) {
+    while (state->live && state->h3.poll(ev)) {
       if (ev.kind == event_kind::request)
-        start(*s, ev.stream);
+        start(*state, ev.stream);
       else if (ev.kind == event_kind::reset)
-        on_reset(*s, ev.stream);
+        on_reset(*state, ev.stream);
+      else if (ev.kind == event_kind::body)
+        wake_reader(*state, ev.stream);
       else if (ev.kind == event_kind::closed)
-        close_session(*s);
+        close_session(*state);
     }
-    if (s->live)
-      wake_writers(*s);
-    count_answers(*s);
+    if (state->live)
+      wake_writers(*state);
+    count_answers(*state);
   }
   free_dead();
 }
@@ -210,7 +221,14 @@ auto server<Socket, Timers, Handler>::open_session(quic::connection& c) noexcept
   void* at = memory_->take(memory_->ctx, sizeof(session), alignof(session));
   if (at == nullptr)
     return nullptr;
-  auto* s = new (at) session(c, *memory_, cfg_->protocol);
+  session* s = nullptr;
+  if constexpr (pulled) {
+    config protocol = cfg_->protocol;
+    protocol.offer_heads = true;
+    s = new (at) session(c, *memory_, protocol);
+  } else {
+    s = new (at) session(c, *memory_, cfg_->protocol);
+  }
   s->next = sessions_;
   sessions_ = s;
   ++session_count_;
@@ -290,6 +308,15 @@ void server<Socket, Timers, Handler>::wake_writers(session& s) noexcept {
         r->waiting->request_cancel();
 }
 
+// The pulled body on `id` has input: its waiting read, if any, tries again.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
+void server<Socket, Timers, Handler>::wake_reader(session& s, quic::stream_id id) noexcept {
+  if constexpr (pulled)
+    for (run* r = s.runs; r != nullptr; r = r->next)
+      if (r->stream == id && r->pull.reading != nullptr)
+        r->pull.reading->request_cancel();
+}
+
 // --- Requests ----------------------------------------------------------------------------
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
@@ -305,6 +332,12 @@ void server<Socket, Timers, Handler>::start(session& s, quic::stream_id id) noex
   alloc::arena* arena = s.h3.request_arena(id);
   if (head == nullptr || arena == nullptr)
     return;
+  if constexpr (mixed && !pulling) {
+    // A request it does not stream is awaited with its body whole: gathered first, then
+    // offered (and started) again at its stream's end.
+    if (s.h3.body_pulled(id) && !h_->streams(*head))
+      return s.h3.gather(id);
+  }
   const std::span<const std::byte> body = s.h3.request_body(id);
   ++stats_->requests;
   if constexpr (!tasked) {
@@ -422,15 +455,15 @@ server<Socket, Timers, Handler>::run_awaited(server& self, run& r, const http::r
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   try {
     if constexpr (pulling) {
-      body_reader reader(r, body, arena);
-      http::body_stream pulled(reader);
+      body_reader reader(self, r, arena, handler_stop.token());
+      http::body_stream source(reader);
       vtr::lease none;
       http::detail::detach_state d{.in = &none,
                                    .pool = nullptr,
                                    .body_from = 0,
                                    .body_size = 0,
                                    .consumed = 0,
-                                   .stream = body.empty() ? nullptr : &pulled,
+                                   .stream = head.body == http::framing::none ? nullptr : &source,
                                    .gathered = true};
       const http::request rq(head, {}, &d, arena, handler_stop.token(), &r.taken);
       co_await http::detail::call_handler(*self.h_, rq, rs, *r.owner);
@@ -444,8 +477,15 @@ server<Socket, Timers, Handler>::run_awaited(server& self, run& r, const http::r
     self.handler_failed(r.taken ? http::request_head{} : head, nullptr, rs, rb);
   }
   r.stop = nullptr;
-  if (!r.gone)
-    self.answer(*r.owner, r.stream, rs, rb);
+  if (!r.gone) {
+    std::uint16_t refused = 0; // a pulled body's failure is answered instead
+    if constexpr (pulled)
+      refused = r.pull.failed_status;
+    if (refused != 0)
+      self.refuse(*r.owner, r.stream, refused);
+    else
+      self.answer(*r.owner, r.stream, rs, rb);
+  }
   co_await end_of_run{&self, &r};
 }
 

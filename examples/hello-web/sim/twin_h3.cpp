@@ -227,6 +227,29 @@ TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h
   CHECK(secure.head.find("h2=") == std::string::npos);
 }
 
+TEST_CASE("hello-web h3 twin: a POST past the stream's credit is pulled as it arrives, one past "
+          "max_body is 413") {
+  h3_twin host;
+  // JSON whitespace pads the item past the QUIC stream's window (h3_storage's ring, 8192),
+  // which the client can only fill as the route's reads extend its credit.
+  exchange posted = get("/items");
+  posted.method = "POST";
+  posted.fields = {{"content-type", "application/json"}};
+  posted.body = R"({"name":"rope")" + std::string(20000, ' ') + "}";
+  REQUIRE(posted.body.size() > 2 * 8192);
+  exchange too_large = posted;
+  too_large.body = R"({"name":"rope")" + std::string(70000, ' ') + "}";
+  REQUIRE(too_large.body.size() > http::limits{}.max_body);
+  const auto got = host.fetch_all({posted});
+  REQUIRE(got.size() == 1);
+  CHECK_EQ(got[0].status, 201u);
+  CHECK_EQ(got[0].response_body, R"({"id":3,"name":"rope"})"sv);
+  const auto refused = host.fetch_all({too_large});
+  CHECK_EQ(refused[0].status, 413u);
+  CHECK_EQ(host.env.h3->oversized_bodies, 1u);
+  CHECK_EQ(host.env.h3->requests, 2u);
+}
+
 TEST_CASE("hello-web h3 twin: the awaited, pulling and streaming routes run over HTTP/3") {
   h3_twin host;
   exchange posted = get("/items");

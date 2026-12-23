@@ -296,7 +296,8 @@ refused. The most one connection held is `h2.buffers_peak`. Its connection stora
 With `web::h3{}` (decision 0125 item 8; `https_h3.hpp`, `h3_service`, `h3_side`) the HTTPS
 part also binds UDP at its port (dual-stack with `web::ipv6`) and serves the same handler
 there with `http3::server` over `quic::driver`, ALPN `h3`, on the same credentials (a
-self-signed leaf's reissue included), under one `when_all` with the TCP server. Its
+self-signed leaf's reissue included), under one `when_all` with the TCP server, with the
+host's `server_name`, `limits.max_body` (413 past it) and `body_timeout` (408). Its
 `.connections` slots (`h3_storage` each, `h3_service::slot_bytes`) are one block taken
 from the request arenas' memory while it serves: a refused block leaves HTTP/3 unserved
 and unannounced and counts `slot_refusals`. Its datagrams come from a `paged_buffer_pool`

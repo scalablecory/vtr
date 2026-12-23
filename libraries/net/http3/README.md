@@ -15,7 +15,9 @@ Field sections go through `qpack`. It is not a client and does not push.
 - The control stream and the SETTINGS exchange; the QPACK encoder and decoder streams,
   blocked sections included; the peer's streams by type, each critical one at most once.
 - Request streams: HEADERS, DATA and trailers in order, decoded and checked (RFC 9114
-  4.2, 4.3.1) into `http::request_head`, the body gathered in the stream's arena.
+  4.2, 4.3.1) into `http::request_head`, the body gathered in the stream's arena, or,
+  offered at the head (`config::offer_heads`), read as it arrives with QUIC's credit
+  following the reads.
 - Responses encoded through QPACK as HEADERS and one DATA frame, or in steps (a head,
   then DATA pieces) with the queued output reported for back-pressure.
 - Every connection and stream error with its H3 or QPACK code; 413, 431 and 503 answered
@@ -24,7 +26,8 @@ Field sections go through `qpack`. It is not a client and does not push.
   pulling, streaming, mixed) per request, the same handler object HTTP/1.1 and HTTP/2
   serve (decision 0125 item 8), with the head's prepared and always-sent fields.
 
-API: `vtr/http3/connection.hpp` (`server_connection`, `config`, `event`, `stats`),
+API: `vtr/http3/connection.hpp` (`server_connection`, `config`, `event`, `body_piece`,
+`stats`),
 `vtr/http3/server.hpp` (`server`, `server_config`, `server_stats`), `vtr/http3/frame.hpp`
 (`frame_reader`, `frame_piece`, `settings`, `error_code`, the type constants,
 `write_settings`, `write_frame_header`, `write_integer_frame`), and for tests and twins
@@ -56,8 +59,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
   kinds over `quic::driver`).
 - `include/vtr/http3/detail/server_impl.hpp`: the server's sessions, request runs, the
   awaited and pulling kinds, and the response head.
-- `include/vtr/http3/detail/server_stream.hpp`: the streaming kind's body reader and
-  response stream.
+- `include/vtr/http3/detail/server_stream.hpp`: the pulled kinds' body reader and the
+  streaming kind's response stream.
 - `include/vtr/http3/testing/client.hpp`: `testing::exchange` and `testing::client`, a
   hosted HTTP/3 client for tests and twins.
 - `include/vtr/http3/detail/bytes.hpp`: `byte_queue`, a growing octet queue on the heap.
@@ -66,7 +69,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
 - `include/vtr/http3/detail/stream_record.hpp`: the per-stream record the sources share.
 - `src/frame.cpp`: the frame codecs and reader.
 - `src/connection.cpp`: start, stream records, events, the control and QPACK streams.
-- `src/request.cpp`: request streams: frames, field sections, the request head, the body.
+- `src/request.cpp`: request streams: frames, field sections, the request head, the body
+  gathered or pulled (`read_body`, `gather`).
 - `src/response.cpp`: responses, answers made here, stream errors, output queues.
 
 ## Ownership, cancellation, allocation
@@ -87,7 +91,12 @@ all of which must outlive `serve`. Each awaited or streaming request is a corout
 frame comes from the default pool (a refused frame: 503 at once); each takes one
 response buffer from the responses pool (none free: 503 at once, `no_response_buffer`).
 A streaming write waits while the stream's queued output is over `write_window`, bounded
-by `write_timeout` (then the stream is reset). A peer's reset or the connection's end
+by `write_timeout` (then the stream is reset). The pulled kinds (pulling, streaming,
+mixed) start at the request's head; their body reader takes a 4096-octet piece buffer
+(`body_reader::chunk_bytes`) from the request's arena at its first read, reads QUIC no
+further than that buffer, and waits for input at most `read_timeout` (408); a body past
+`max_body` is 413. A mixed handler's request it does not stream is gathered first. A
+peer's reset or the connection's end
 cancels the request's stop token; `serve` returns after the driver's loop and every
 request's task has ended.
 
@@ -132,8 +141,6 @@ memory.
 ## Not supported
 
 - A client side, and server push (no MAX_PUSH_ID is acted on; push streams are refused).
-- Request bodies as they arrive: a request is offered once its body is whole, so a
-  pulling or streaming handler reads the gathered body as one piece.
 - Trailers in either direction: a request's trailers are decoded for QPACK's state and
   dropped; no response trailers.
 - Extended CONNECT, WebTransport, datagrams, priorities (RFC 9218) and ORIGIN frames.
@@ -154,10 +161,17 @@ memory.
 - `http3_steps_test` (9 cases): a response in steps, lowercased, its declared length and a
   caller's never, HEAD, steps out of order, the heap refused, back-pressure, claimed
   requests and release.
-- `http3_server_test` (16 cases, over the simulator's datagrams with QUIC's test
+- `http3_pulled_test` (11 cases, the same harness): a request offered at its head, its
+  body read in pieces with credit following the reads, a read past frame octets, the
+  framing the head says, trailers (blocked on the encoder stream, past the limit), a
+  Content-Length broken, the rest refused after an early answer, a reset, `gather`.
+- `http3_server_test` (23 cases, over the simulator's datagrams with QUIC's test
   handshake): each handler kind, fields, a throw before and after the head, 503 on no
-  response buffer (buffered and awaited), a 431 counted in `protocol_answers`,
-  back-pressure and its timeout, a peer's reset, stop, a lossy link at three seeds.
+  response buffer (buffered and awaited), a 431 counted in `protocol_answers`, a pulled
+  body past the stream's credit, a stalled reader holding the client back, 413 and 408
+  on a pulled body, an early answer's STOP_SENDING, a mixed handler's gathered and pulled
+  bodies and a gathered 413, back-pressure and its timeout, a peer's reset, stop, a lossy
+  link at three seeds.
 - `http3_frame_fuzz`: the frame reader, chunked reading equal to whole reading.
 - `http3_hello_runs`: the example.
 - Mutations: `tests/mutations.json`. Two entries survive by design: the 431 test of a

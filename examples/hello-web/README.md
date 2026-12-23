@@ -272,11 +272,13 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 7 cases): hello.cpp over HTTP/3 on the simulated
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 8 cases): hello.cpp over HTTP/3 on the simulated
   UDP with `http3::testing::client` pinning the key: the greeting, an item, a 404 and
-  `/metrics`, no Alt-Svc over HTTP/3 and the service's counts; `/metrics`' `http3` row
-  (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on port 80 (every
-  TLS alternative) and on TCP 443 (h3 alone); a POST answered 201 and read back, `/fail` a
+  `/metrics`, no Alt-Svc over HTTP/3 and the service's counts; `/metrics`' `http3` row (a
+  200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on port
+  80 (every TLS alternative) and on TCP 443 (h3 alone); a POST past the QUIC stream's
+  window pulled as it arrives (201), one past `max_body` 413; a POST answered 201 and read
+  back, `/fail` a
   500 counted as a handler failure, `/log` streaming until the client cancels; three seeds
   of link loss, jitter and duplication; a connection whose state the heap refuses closed
   at once (`refused_connections`), the next one served; HTTP/3's slots refused at start,

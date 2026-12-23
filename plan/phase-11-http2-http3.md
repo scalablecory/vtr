@@ -138,8 +138,24 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           (`finish` +12,052, `answer` +23,232 over three, `derive_handshake_secrets`
           +6,547, `send_ticket` +6,015, `choose_psk` +3,676). One instance for both
           transports needs a change to quic's provider shape.
-    - [ ] Request bodies over HTTP/3 are gathered whole before the handler's body reader
-          sees them, not streamed with flow control as back-pressure.
+    - [x] Request bodies over HTTP/3 stream to the pulled kinds (pulling, streaming,
+          mixed): `http3::config::offer_heads` offers a request at its head and
+          `server_connection::read_body` takes DATA from QUIC as the reader asks, so the
+          stream's credit is extended only by what it reads; a reader that stops holds the
+          client back. The buffered and awaited kinds (and a mixed handler's requests it
+          does not stream, through `gather`) keep the gathered body up to `max_body`
+          (413). A pulled body past `max_body` is answered 413, one that stops arriving for
+          `read_timeout` 408, an answer before the body's end refuses the rest with
+          STOP_SENDING H3_NO_ERROR; the web host passes its `max_body` and `body_timeout`.
+          `http3_pulled_test` (11 cases), `http3_server_test` (7 new cases),
+          `hello_web_h3_twin` (a POST past the stream's window, one past `max_body`).
+          hello_web against item 2's commit: kvm-x86_64 .text +3,952, .rodata +4,640,
+          .data +32 (largest: `body_reader::read`'s resume +1,126, `pull` +415,
+          `run_streamed` +377, `read_body` +325); qemu-aarch64 .text +4,096, .rodata
+          +4,592, .data +24.
+      - [ ] hello_web's .rodata grows about 4.6 KB with the pulled bodies on both
+            presets, which the symbol diff does not attribute (likely the image's name
+            table).
     - [x] `/metrics` counts HTTP/3's answers in a `requests.http3` row, its refusals as
           that row's `bad_requests` (`http3::server_stats::protocol_answers`), and the
           service's counters in an `h3` object (connections, refused connections and

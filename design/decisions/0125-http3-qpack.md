@@ -134,7 +134,11 @@ Dynamic tables:
   http::response&)`) with the body gathered into the request's arena up to
   `limits.max_body` (413 past it), the handler asking for the whole body by being of that
   kind. The awaited kind (decision 0108 item 16), the streaming and pulling kinds, with
-  `web::h3{}`, are the next unit of work: a plan sub-item, not offered until then.
+  `web::h3{}`, are the next unit of work: a plan sub-item, not offered until then. Once
+  they came, the pulled kinds (pulling, streaming, mixed) are offered at the request's
+  head (`http3::config::offer_heads`) and read the body as it arrives through
+  `server_connection::read_body`, QUIC's stream credit extended only by what they read;
+  the buffered and awaited kinds keep the gathered body (2026-12-22).
 - **9. Pay-for-use.** An image that names neither `qpack` nor `http3` links none of
   either; `field-coding` is code HPACK already had (moved, not grown). Footprint gates:
   `http3_footprint` on the example, and the HTTP/1.1 and HTTP/2 examples forbid

@@ -29,8 +29,12 @@ struct exchange {
   std::string authority = "vtr";
   std::vector<std::pair<std::string, std::string>> fields; // lowercase names
   std::string body;
+  bool open_ended = false; // the request's stream is left open after its frames (no FIN)
   // What came back: the status (0 until a HEADERS frame decoded), the response's fields,
-  // its body; `done` at the stream's end or reset (`reset`, `reset_code`).
+  // its body; `done` at the stream's end or reset (`reset`, `reset_code`), or at the
+  // server's STOP_SENDING with a code other than H3_NO_ERROR, whose code `stop_code` keeps
+  // (0: none; with H3_NO_ERROR the response is still read, RFC 9114 4.1.2).
+  std::uint64_t stop_code = 0;
   std::uint16_t status = 0;
   std::vector<std::pair<std::string, std::string>> response_fields;
   std::string response_body;
@@ -62,16 +66,30 @@ public:
     return true;
   }
   [[nodiscard]] bool closed() const { return closed_; }
+  // Request octets (frames included) not yet taken by QUIC: what the server's credit holds
+  // back.
+  [[nodiscard]] std::size_t unsent() const {
+    std::size_t n = 0;
+    for (const outgoing& o : queue_)
+      n += o.bytes.size();
+    return n;
+  }
 
   void operator()(quic::connection& c) {
     quic::event e;
     while (c.poll_event(e)) {
       if (e.kind == quic::event_kind::stream_reset || e.kind == quic::event_kind::stop_sending)
-        for (auto& [id, x] : open_)
-          if (id == e.stream && !x->done) {
+        for (auto& [id, x] : open_) {
+          if (id != e.stream)
+            continue;
+          const bool stopped = e.kind == quic::event_kind::stop_sending;
+          if (stopped)
+            x->stop_code = e.code;
+          if (!x->done && !(stopped && e.code == code(error_code::no_error))) {
             x->done = x->reset = true;
             x->reset_code = e.code;
           }
+        }
       if (e.kind == quic::event_kind::closed)
         closed_ = true;
     }
@@ -166,7 +184,7 @@ private:
     put_frame(out, frame_type::headers, section);
     if (!x.body.empty())
       put_frame(out, frame_type::data, std::as_bytes(std::span(x.body.data(), x.body.size())));
-    queue_.push_back({*id, std::move(out), true});
+    queue_.push_back({*id, std::move(out), !x.open_ended});
     open_.emplace_back(*id, &x);
     flush(c);
   }

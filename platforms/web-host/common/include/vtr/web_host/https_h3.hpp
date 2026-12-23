@@ -28,6 +28,7 @@
 #include <string_view>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/http/server_config.hpp>
 #include <vtr/http3/server.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -120,11 +121,14 @@ public:
   // Serves HTTP/3 on `socket` until `stop`, answering through `handler` (which must
   // outlive the call), its datagrams from `datagrams`, its responses' buffers from
   // `responses`, its state and arenas from `memory`, whose block reserve took (returns at
-  // once without one); `server_name` on every response. Gives the block back.
+  // once without one); of `http` (the TCP server's, which must outlive the call) the
+  // server field on every response, the request bodies' limit (limits.max_body: 413
+  // past it) and how long a pulled body's read waits (body_timeout: 408). Gives the block
+  // back.
   template <class Handler>
   vtr::task<void> serve(Socket& socket, Timers& timers, buffer_pool& datagrams,
                         buffer_pool& responses, Handler& handler, alloc::arena_memory& memory,
-                        std::string_view server_name, io::cancel_token stop) {
+                        const http::server_config& http, io::cancel_token stop) {
     if (slots_ == nullptr)
       co_return;
     const std::size_t bytes = slots_bytes();
@@ -135,7 +139,9 @@ public:
       quic::endpoint ep(quic::endpoint_config{.connection = quic_config(), .tls = {this, &make}},
                         std::span<quic::connection* const>(connections, connections_));
       http3::server_config cfg{};
-      cfg.server_name = server_name;
+      cfg.server_name = http.server_name;
+      cfg.protocol.max_body = http.limits.max_body;
+      cfg.read_timeout = http.body_timeout;
       http3::server<Socket, Timers, Handler> server(socket, timers, datagrams, responses, handler,
                                                     memory, cfg, stats_, driver_stats_);
       endpoint_ = &ep;
@@ -238,10 +244,9 @@ struct h3_side {
     const bool served = service.reserve(memory);
     announced_handler<Handler> on_plain(handler, served ? alt.plain() : nothing),
         on_tls(handler, served ? alt.tls() : nothing);
-    co_await when_all(
-        tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop, frames,
-                  memory),
-        service.serve(*socket, timers, datagrams, rp, handler, memory, cfg.server_name, stop));
+    co_await when_all(tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop,
+                                frames, memory),
+                      service.serve(*socket, timers, datagrams, rp, handler, memory, cfg, stop));
   }
 
   alt_svc alt;

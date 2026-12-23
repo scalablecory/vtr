@@ -217,8 +217,9 @@ void server_connection::on_quic_event(const quic::event& happened) noexcept {
       s->out_fin = false;
       if (s->claimed)
         drop_claimed(*s);
-      else if (s->at == stream_record::phase::offered || s->at == stream_record::phase::answered)
-        remove(s);
+      else if (s->at == stream_record::phase::offered || s->at == stream_record::phase::answered ||
+               s->pulled)
+        remove(s); // offered (a pulled one at its head) and not yet taken: gone with it
       else
         s->at = stream_record::phase::answered; // the response can no longer go
     }
@@ -246,12 +247,18 @@ bool server_connection::poll(event& out) noexcept {
   if (ready_head_ == nullptr)
     ready_tail_ = nullptr;
   s->ready = nullptr;
-  if (s->claimed) { // listed again by drop_claimed
-    out = {event_kind::reset, s->id};
+  if (s->claimed) { // listed again by drop_claimed, or by note_body
+    out = {s->gone ? event_kind::reset : event_kind::body, s->id};
     return true;
   }
   s->claimed = true;
-  ++stats_.requests;
+  if (s->pulled && !s->has_content_length) // how the pulled body is framed (the header)
+    s->head.body =
+        s->fin_read && s->held.empty() && !s->frames.in_payload() && s->frames.held() == 0
+            ? http::framing::none
+            : http::framing::chunked;
+  if (!s->regathered)
+    ++stats_.requests;
   out = {event_kind::request, s->id};
   return true;
 }
