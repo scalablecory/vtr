@@ -69,7 +69,8 @@ LOGS = os.path.join(ROOT, 'build', 'ci-logs')
 MIN_START = 15
 JOBS = os.cpu_count() or 8
 
-NUMERIC = '^(fmath|linalg|color|wide|stability|timebase|robust|estimation|servo|clocksim|gpsdo)_test$'
+NUMERIC = ('^(fmath|linalg|color|wide|stability|timebase|robust|estimation|servo|clocksim'
+           '|gpsdo)_test$')
 TSAN = '^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux)_test(_[0-9]+)?$'
 # (preset, ctest selection). The order is the priority: what catches the most per second
 # first. Tests labelled "long" (the simulated week) run optimized only (linux-clang).
@@ -149,7 +150,8 @@ def stat_of(path):
                 dirs[:] = sorted(x for x in dirs if not x.startswith('.'))
                 for f in sorted(files):
                     st = os.stat(os.path.join(d, f))
-                    rows.append((os.path.relpath(os.path.join(d, f), path), st.st_mtime_ns, st.st_size))
+                    rows.append((os.path.relpath(os.path.join(d, f), path), st.st_mtime_ns,
+                                 st.st_size))
             v = sha(rows)
         else:
             st = os.stat(path)
@@ -177,11 +179,13 @@ def dir_fingerprint(d):
 
 
 def tree_fingerprint():
-    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout
+    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True,
+                          text=True).stdout
     diff = subprocess.run(['git', 'diff', 'HEAD'], cwd=ROOT, capture_output=True).stdout
     untracked = subprocess.run(['git', 'ls-files', '-o', '--exclude-standard'], cwd=ROOT,
                                capture_output=True, text=True).stdout.split()
-    return sha(head, hashlib.sha256(diff).hexdigest(), [(f, stat_of(os.path.join(ROOT, f))) for f in untracked])
+    return sha(head, hashlib.sha256(diff).hexdigest(),
+               [(f, stat_of(os.path.join(ROOT, f))) for f in untracked])
 
 
 class Ledger:
@@ -275,7 +279,8 @@ def pool_run(units, work, dl, ledger, log):
             if not submit_next():
                 break
         while futures:
-            done, _ = concurrent.futures.wait(futures, return_when=concurrent.futures.FIRST_COMPLETED)
+            done, _ = concurrent.futures.wait(futures,
+                                              return_when=concurrent.futures.FIRST_COMPLETED)
             for f in done:
                 key, fp = futures.pop(f)
                 ok, output = f.result()
@@ -314,7 +319,11 @@ def sources():
 def stage_format(dl, dry):
     ledger = Ledger('format')
     cfg = stat_of(os.path.join(ROOT, '.clang-format'))
-    units = [(f, sha(stat_of(os.path.join(ROOT, f)), cfg), f) for f in sources()]
+    files = sources()
+    if not files:
+        # git ls-files failing (no checkout, no git) lists nothing, which is not clean.
+        return 'no sources listed' if dry else Result('FAIL', 'no sources listed by git ls-files')
+    units = [(f, sha(stat_of(os.path.join(ROOT, f)), cfg), f) for f in files]
     units = [u for u in units if not ledger.done(u[0], u[1])]
     if dry or not units:
         return len(units)
@@ -344,7 +353,8 @@ def stage_build(preset, dl, dry, log=None):
         if rc:
             return Result('FAIL', 'configure', log, excerpt(log))
     rc, late = run_cmd(['cmake', '--build', '--preset', preset], log, dl.left())
-    if rc and not late and "rebuilding 'build.ninja': subcommand failed" in open(log, errors='replace').read():
+    if rc and not late and \
+            "rebuilding 'build.ninja': subcommand failed" in open(log, errors='replace').read():
         # ninja's regeneration keeps the old cache, so a cache variable a preset gained
         # since this tree was configured never reaches it (kvm-x86_64 and
         # VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS, 2026-12-13): configure from the preset.
@@ -380,7 +390,8 @@ def test_units(preset, select):
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     from ci.tidy_contracts import dependency_fingerprint  # noqa: E402
     bdir = os.path.join(ROOT, 'build', preset)
-    p = subprocess.run(['ctest', '--show-only=json-v1'] + select, cwd=bdir, capture_output=True, text=True)
+    p = subprocess.run(['ctest', '--show-only=json-v1'] + select, cwd=bdir, capture_output=True,
+                       text=True)
     if p.returncode:
         return None
     j = json.loads(p.stdout)
@@ -601,10 +612,12 @@ def cross_tidy_args(preset):
 
 def stage_tidy(dl, dry):
     """Analyze each source with the same supported profile as component lint."""
+    srcs = [f for f in sources() if f.endswith('.cpp') and re.match(r'(libraries|hal)/', f)]
+    if not srcs:
+        return 'no sources listed' if dry else Result('FAIL', 'no sources listed by git ls-files')
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import check  # noqa: E402
     from ci.tidy_contracts import ast_sources  # noqa: E402
-    srcs = [f for f in sources() if f.endswith('.cpp') and re.match(r'(libraries|hal)/', f)]
     groups = {}
     profiles = check.TIDY_CROSS | check.TIDY_MACHINE
     for f in srcs:
@@ -676,8 +689,11 @@ def stage_standalone(dl, dry):
         if not os.path.exists(os.path.join(d, 'CMakeLists.txt')) or not re.match(
                 re.escape(ROOT) + r'/(libraries|hal)/', d):
             continue
-        fp = sha(cmake_fp, dir_fingerprint(d),
-                 [dir_fingerprint(comps[x]['dir']) for x in sorted(closure(name, set())) if x in comps])
+        # The tag: a pass recorded before the stage compiled anything (it looked for the
+        # target under the component's name) is not a pass.
+        fp = sha(STANDALONE_VERSION, cmake_fp, dir_fingerprint(d),
+                 [dir_fingerprint(comps[x]['dir']) for x in sorted(closure(name, set()))
+                  if x in comps])
         if not ledger.done(name, fp):
             units.append((name, fp, (name, d)))
     if dry:
@@ -690,17 +706,59 @@ def stage_standalone(dl, dry):
         name, d = arg
         b = os.path.join(ROOT, 'build', 'standalone', name)
         cache = os.path.join(b, 'CMakeCache.txt')
-        if os.path.exists(cache) and ('CMAKE_HOME_DIRECTORY:INTERNAL=%s\n' % os.path.realpath(d)) not in open(cache).read():
+        home = 'CMAKE_HOME_DIRECTORY:INTERNAL=%s\n' % os.path.realpath(d)
+        if os.path.exists(cache) and home not in open(cache).read():
             os.remove(cache)
-        ok, out = run_capture(['cmake', '-S', d, '-B', b, '-G', 'Ninja', '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14',
-                               '-DVTR_WERROR=ON', '-DCMAKE_CXX_COMPILER_LAUNCHER=' + launcher], dl)
+        ok, out = run_capture(['cmake', '-S', d, '-B', b, '-G', 'Ninja',
+                               '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14', '-DVTR_WERROR=ON',
+                               '-DCMAKE_CXX_COMPILER_LAUNCHER=' + launcher], dl)
         if not ok:
             return ok, out
-        targets = subprocess.run(['ninja', '-C', b, '-t', 'targets', 'all'], capture_output=True, text=True).stdout
-        if not re.search(r'^%s: ' % re.escape(name), targets, re.M):
+        p = subprocess.run(['ninja', '-C', b, '-t', 'targets', 'all'], capture_output=True,
+                           text=True)
+        if p.returncode:
+            return False, out + p.stdout + p.stderr + '\nninja -t targets failed in ' + b
+        target, why = standalone_target(name, d, p.stdout)
+        if why:
+            return False, out + '\n' + why
+        if target is None:
             return True, out  # header-only: the configure is the check
-        return run_capture(['ninja', '-C', b, '-j', '2', name], dl)
+        return run_capture(['ninja', '-C', b, '-j', '2', target], dl)
     return pool_run(units, work, dl, ledger, log), log
+
+
+STANDALONE_VERSION = 'standalone-2: builds vtr_<name>'
+COMPILED = ('.cpp', '.cc', '.c', '.S', '.s')
+
+
+def target_name(name):
+    """vtr_target_name in cmake/vtr.cmake: vtr::core-cache is the target vtr_core_cache."""
+    return 'vtr_' + name.replace('-', '_')
+
+
+def standalone_target(name, d, targets):
+    """What the standalone stage builds of the component NAME in directory D, given its
+    configured tree's `ninja -t targets all`: (target, None), (None, None) when it is
+    header-only in this configuration, or (None, why) when it compiles sources and has no
+    target by its name. Compiled sources are known two ways, neither from the name: the
+    tree compiles an object of the project's own src/, or src/ holds sources that the
+    CMakeLists.txt never makes header-only (unwind is header-only on a host, compiled in
+    an image)."""
+    target = target_name(name)
+    if re.search(r'^%s: ' % re.escape(target), targets, re.M):
+        return target, None
+    objects = re.search(r'^CMakeFiles/[^/:]+\.dir/src/\S+\.o: ', targets, re.M)
+    srcs = [f for f in tracked_files_under(os.path.join(d, 'src')) if f.endswith(COMPILED)]
+    try:
+        with open(os.path.join(d, 'CMakeLists.txt')) as f:
+            header_only = 'HEADER_ONLY' in f.read()
+    except OSError:
+        header_only = False
+    if objects or (srcs and not header_only):
+        return None, ('%s has sources to compile (%s) and its configured tree has no target '
+                      '%s' % (name, objects.group(0).rstrip(': ') if objects else
+                              os.path.relpath(srcs[0], d), target))
+    return None, None
 
 
 def stage_fuzz(dl, dry):
@@ -709,24 +767,35 @@ def stage_fuzz(dl, dry):
     bdir = os.path.join(ROOT, 'build', 'linux-fuzz')
     ledger = Ledger('fuzz')
     def units_now():
-        out = []
+        out, found, unbuilt = [], 0, []
         for d, _, files in os.walk(bdir):
             for f in files:
                 p = os.path.join(d, f)
+                if f.endswith('_fuzz.corpus') and not os.path.isfile(p[:-len('.corpus')]):
+                    # vtr_fuzz writes the sidecar at configure: the build owes its binary.
+                    unbuilt.append(os.path.relpath(p[:-len('.corpus')], bdir))
                 if f.endswith('_fuzz') and os.access(p, os.X_OK) and os.path.isfile(p):
-                    corpus = open(p + '.corpus').read().strip() if os.path.exists(p + '.corpus') else None
+                    found += 1
+                    corpus = open(p + '.corpus').read().strip() \
+                        if os.path.exists(p + '.corpus') else None
                     fp = sha(stat_of(p), stat_of(corpus) if corpus else None)
                     if not ledger.done(os.path.relpath(p, bdir), fp):
                         out.append((os.path.relpath(p, bdir), fp, (p, corpus)))
-        return sorted(out)
+        return sorted(out), found, sorted(unbuilt)
     if dry:
         b = stage_build('linux-fuzz', dl, True)
-        return b or len(units_now())
+        return b or len(units_now()[0])
     log = fresh_log('fuzz')
     b = stage_build('linux-fuzz', dl, False, log)
     if b:
         return b
-    units = units_now()
+    units, found, unbuilt = units_now()
+    if not found:
+        return Result('FAIL', 'no fuzz binary in ' + os.path.relpath(bdir, ROOT))
+    if unbuilt:
+        return Result('FAIL', '%d fuzz targets declared and not built: %s (a removed target '
+                      'leaves its .corpus file: delete it)'
+                      % (len(unbuilt), ', '.join(unbuilt[:5])))
     if not units:
         return Result('clean', 'unchanged')
     secs = int(os.environ.get('VTR_FUZZ_SECONDS', '20'))
@@ -734,6 +803,9 @@ def stage_fuzz(dl, dry):
         p, corpus = arg
         if dl.left() < secs + 5:
             return None, ''
+        if corpus and not os.path.isdir(corpus):
+            # cp would fail unchecked and the target run from nothing.
+            return False, 'the seed corpus %s is not a directory' % corpus
         work_dir = p + '.work'
         subprocess.run(['rm', '-rf', work_dir])
         os.makedirs(work_dir)
@@ -787,7 +859,8 @@ def regenerate(dl, dry):
     if not configured('linux-gcc'):
         rc, late = run_cmd(['cmake', '--preset', 'linux-gcc'], log, dl.left())
     else:
-        rc, late = run_cmd(['ninja', '-C', os.path.join(ROOT, 'build', 'linux-gcc'), 'build.ninja'], log, dl.left())
+        rc, late = run_cmd(['ninja', '-C', os.path.join(ROOT, 'build', 'linux-gcc'), 'build.ninja'],
+                           log, dl.left())
     if late:
         return Result('left', '', log)
     return Result('FAIL', '', log, excerpt(log)) if rc else Result('ok', '', log)
@@ -844,18 +917,20 @@ def inner(components, budget):
     comps = {c['name']: c['dir'] for c in json.load(open(os.path.join(bdir, 'vtr-manifest.json')))}
     dirs = []
     for c in components:
-        d = comps.get(c) or (os.path.join(ROOT, c) if os.path.isdir(os.path.join(ROOT, c)) else None)
+        d = comps.get(c) or (os.path.join(ROOT, c) if os.path.isdir(os.path.join(ROOT, c))
+                             else None)
         if not d:
             sys.exit('ci inner: no component or directory %s (tools/check.py list %s)' % (c, c))
         dirs.append(d.rstrip('/') + '/')
     # Format: the module's files.
     files = [f for f in sources() if any((os.path.join(ROOT, f)).startswith(d) for d in dirs)]
-    bad = [f for f in files if subprocess.run(['clang-format-20', '--dry-run', '--Werror', f], cwd=ROOT,
-                                              capture_output=True).returncode]
+    bad = [f for f in files if subprocess.run(['clang-format-20', '--dry-run', '--Werror', f],
+                                              cwd=ROOT, capture_output=True).returncode]
     print('ci: [%s] format (%d files)%s' % ('FAIL' if bad else 'ok', len(files),
                                             ': ' + ', '.join(bad[:5]) if bad else ''))
     # The tests defined under the module's directories, and the build outputs they run.
-    p = subprocess.run(['ctest', '--show-only=json-v1', '-LE', '^long$'], cwd=bdir, capture_output=True, text=True)
+    p = subprocess.run(['ctest', '--show-only=json-v1', '-LE', '^long$'], cwd=bdir,
+                       capture_output=True, text=True)
     j = json.loads(p.stdout)
     nodes, gfiles = j['backtraceGraph']['nodes'], j['backtraceGraph']['files']
     names, targets, unbuilt = [], set(), set()
@@ -871,7 +946,8 @@ def inner(components, budget):
             if 'command' not in t:
                 # ctest leaves out the command of a test whose executable has not been
                 # built yet (a new module): build every executable in its directory.
-                wd = [p['value'] for p in t.get('properties', []) if p['name'] == 'WORKING_DIRECTORY']
+                wd = [p['value'] for p in t.get('properties', [])
+                      if p['name'] == 'WORKING_DIRECTORY']
                 if wd and wd[0].startswith(bdir + '/'):
                     unbuilt.add(os.path.relpath(wd[0], bdir) + '/')
             for a in t.get('command', []):
@@ -925,7 +1001,8 @@ def inner(components, budget):
                   log))
         last_line('test')
         return 3
-    print('ci: [%s] test %d tests (%.0f s)%s' % ('FAIL' if rc else 'ok', len(names), time.monotonic() - t0,
+    print('ci: [%s] test %d tests (%.0f s)%s' % ('FAIL' if rc else 'ok', len(names),
+                                                time.monotonic() - t0,
                                                 ': ' + summary[-1].strip() if summary else ''))
     if rc:
         print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + log)
@@ -1018,8 +1095,9 @@ def main():
                 if r != 'runs every time':
                     pending += 1
                 print('ci: [todo] %s: %s' % (name, r if isinstance(r, str) else '%d units' % r))
-        print('ci: scope=%s: %s' % (scope.CURRENT, 'every stage has passed at this tree' if not pending else
-                          '%d stages have work left' % pending))
+        print('ci: scope=%s: %s' % (scope.CURRENT,
+                                    'every stage has passed at this tree' if not pending else
+                                    '%d stages have work left' % pending))
         return 0 if not pending else 3
     start = time.monotonic()
     dl = Deadline(budget)

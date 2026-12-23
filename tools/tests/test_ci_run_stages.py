@@ -1,0 +1,223 @@
+"""tools/ci/run.py's stages that find their own work (standalone, fuzz, format, tidy) refuse
+to pass when they find nothing they expected. Each runs on a fixture tree with every program
+it starts faked. Mutations: tools/tests/ci_run_mutations.json."""
+import contextlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location('ci_run_stages_subject', ROOT / 'tools/ci/run.py')
+run = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(run)
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.realpath(tmp.name)
+        self.ran = []  # the commands run_capture was given
+        self.targets = {}  # build directory: its `ninja -t targets all`
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        for name, value in (('ROOT', self.root), ('STATE', self.root + '/state'),
+                            ('LOGS', self.root + '/logs'), ('run_capture', self.capture)):
+            stack.enter_context(patch.object(run, name, value))
+        stack.enter_context(patch.dict(run._stat_cache, clear=True))
+        stack.enter_context(patch.dict(run._dir_fp_cache, clear=True))
+        stack.enter_context(patch.object(run.subprocess, 'run', self.fake_run))
+
+    def write(self, rel, text=''):
+        p = Path(self.root, rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        return str(p)
+
+    def capture(self, cmd, dl, cwd=None):
+        self.ran.append(cmd)
+        return True, ''
+
+    def fake_run(self, cmd, **kwargs):
+        if cmd[:2] == ['git', 'ls-files']:
+            d = cmd[-1]
+            files = [os.path.relpath(os.path.join(w, f), self.root)
+                     for w, _, fs in os.walk(d) for f in fs]
+            return subprocess.CompletedProcess(cmd, 0, '\n'.join(sorted(files)), '')
+        if cmd[0] == 'ninja' and cmd[3:5] == ['-t', 'targets']:
+            listed = self.targets.get(cmd[2], '')
+            return subprocess.CompletedProcess(cmd, int(listed is None), listed or '', '')
+        return subprocess.CompletedProcess(cmd, 0, '', '')
+
+
+class Standalone(Fixture):
+    """Components in libraries/x/: each with a CMakeLists.txt, some with src/."""
+
+    def component(self, name, cmake='', srcs=(), targets=''):
+        d = 'libraries/x/' + name
+        self.write(d + '/CMakeLists.txt', cmake)
+        for s in srcs:
+            self.write(d + '/src/' + s, 'int x;\n')
+        self.targets[os.path.join(self.root, 'build', 'standalone', name)] = targets
+        self.manifest.append({'name': name, 'dir': os.path.join(self.root, d), 'deps': []})
+
+    def setUp(self):
+        super().setUp()
+        self.manifest = []
+
+    def stage(self, dry=False):
+        self.write('build/linux-gcc/vtr-manifest.json', json.dumps(self.manifest))
+        self.write('cmake/vtr.cmake')
+        return run.as_result(run.stage_standalone(run.Deadline(600), False)) if not dry \
+            else run.stage_standalone(run.Deadline(600), True)
+
+    def builds(self):
+        return [c[-1] for c in self.ran if c[0] == 'ninja']
+
+    def test_a_compiled_library_builds_its_vtr_target(self):
+        self.component('core-cache', 'vtr_library(NAME core-cache SOURCES src/a.cpp)', ['a.cpp'],
+                       'vtr_core_cache: phony\n'
+                       'CMakeFiles/vtr_core_cache.dir/src/a.cpp.o: CXX_COMPILER\n'
+                       'core-cache_test: phony\n')
+        r = self.stage()
+        self.assertEqual((r.state, r.note), ('ok', '1 passed'))
+        self.assertEqual(self.builds(), ['vtr_core_cache'])
+
+    def test_a_header_only_library_passes_on_its_configure(self):
+        self.component('hdr', 'vtr_library(NAME hdr HEADER_ONLY)', targets='hdr_test: phony\n')
+        r = self.stage()
+        self.assertEqual((r.state, r.note, self.builds()), ('ok', '1 passed', []))
+
+    def test_one_compiled_only_in_an_image_is_header_only_here(self):
+        # unwind: src/ holds the image's sources, and the host configure compiles none.
+        self.component('unwind', 'if(VTR_FREESTANDING)\n  vtr_library(SOURCES src/abi.cpp)\n'
+                       'else()\n  vtr_library(NAME unwind HEADER_ONLY)\nendif()\n', ['abi.cpp'])
+        r = self.stage()
+        self.assertEqual((r.state, self.builds()), ('ok', []))
+
+    def assertRefused(self, name, said):
+        r = self.stage()
+        self.assertEqual((r.state, r.note), ('FAIL', '0 passed; failed: ' + name))
+        log = Path(r.log).read_text()
+        self.assertIn('%s has sources to compile (%s) and its configured tree has no target '
+                      'vtr_%s' % (name, said, name), log)
+        self.assertEqual(self.builds(), [])
+        self.assertEqual(self.stage(dry=True), 1)  # not recorded as passed
+
+    def test_sources_in_src_and_no_target_by_its_name_fail(self):
+        # The defect: the target looked for was the component's own name.
+        self.component('crypto', 'vtr_library(NAME crypto SOURCES src/aes.cpp)', ['aes.cpp'],
+                       'crypto: phony\n')
+        self.assertRefused('crypto', 'src/aes.cpp')
+
+    def test_objects_compiled_from_src_and_no_target_fail(self):
+        # The CMakeLists.txt can be header-only elsewhere; this configure compiles src/.
+        self.component('mixed', 'if(A)\n vtr_library(SOURCES src/m.cpp)\nelse()\n HEADER_ONLY\n',
+                       ['m.cpp'], 'CMakeFiles/vtr_other.dir/src/m.cpp.o: CXX_COMPILER\n')
+        self.assertRefused('mixed', 'CMakeFiles/vtr_other.dir/src/m.cpp.o')
+
+    def test_a_tree_ninja_cannot_list_fails(self):
+        self.component('hdr', 'vtr_library(NAME hdr HEADER_ONLY)', targets=None)
+        r = self.stage()
+        self.assertEqual((r.state, r.note), ('FAIL', '0 passed; failed: hdr'))
+        self.assertIn('ninja -t targets failed in %s/build/standalone/hdr' % self.root,
+                      Path(r.log).read_text())
+
+    def test_a_pass_recorded_before_the_repair_is_not_a_pass(self):
+        self.component('crypto', 'vtr_library(NAME crypto SOURCES src/aes.cpp)', ['aes.cpp'],
+                       'vtr_crypto: phony\n')
+        self.write('build/linux-gcc/vtr-manifest.json', json.dumps(self.manifest))
+        self.write('cmake/vtr.cmake')
+        d = os.path.join(self.root, 'libraries/x/crypto')
+        old = run.sha(run.dir_fingerprint(os.path.join(self.root, 'cmake')),
+                      run.dir_fingerprint(d), [])
+        ledger = run.Ledger('standalone')
+        ledger.record('crypto', old)
+        ledger.save()
+        self.assertEqual(self.stage(dry=True), 1)
+        self.assertEqual(self.stage().state, 'ok')
+        self.assertEqual(self.stage(dry=True), 0)
+
+
+class Fuzz(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.bdir = os.path.join(self.root, 'build', 'linux-fuzz')
+        os.makedirs(self.bdir)
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(run, 'stage_build', lambda *a: None))
+        stack.enter_context(patch.dict(os.environ, {'VTR_FUZZ_SECONDS': '1'}))
+
+    def target(self, rel, corpus=None, binary=True):
+        if binary:
+            os.chmod(self.write('build/linux-fuzz/' + rel, '#!/bin/sh\n'), 0o755)
+        if corpus is not None:
+            self.write('build/linux-fuzz/' + rel + '.corpus', corpus + '\n')
+
+    def stage(self):
+        return run.as_result(run.stage_fuzz(run.Deadline(600), False))
+
+    def test_a_built_target_runs_from_its_corpus(self):
+        corpus = os.path.join(self.root, 'libraries/x/p/fuzz/corpus')
+        os.makedirs(corpus)
+        self.target('vtr/p/p_fuzz', corpus)
+        r = self.stage()
+        self.assertEqual((r.state, r.note), ('ok', '1 passed'))
+        self.assertEqual([c[0] for c in self.ran], [os.path.join(self.bdir, 'vtr/p/p_fuzz')])
+
+    def test_a_tree_with_no_fuzz_binary_fails(self):
+        r = self.stage()
+        self.assertEqual((r.state, r.note), ('FAIL', 'no fuzz binary in build/linux-fuzz'))
+
+    def test_a_declared_target_the_build_did_not_make_fails(self):
+        self.target('vtr/p/p_fuzz', '')
+        self.target('vtr/q/q_fuzz', '', binary=False)
+        r = self.stage()
+        self.assertEqual(r.state, 'FAIL')
+        self.assertTrue(r.note.startswith('1 fuzz targets declared and not built: vtr/q/q_fuzz '),
+                        r.note)
+        self.assertEqual(self.ran, [])
+
+    def test_a_corpus_that_is_not_there_fails_the_target(self):
+        self.target('vtr/p/p_fuzz', os.path.join(self.root, 'gone'))
+        r = self.stage()
+        self.assertEqual((r.state, r.note), ('FAIL', '0 passed; failed: vtr/p/p_fuzz'))
+        self.assertIn('the seed corpus %s is not a directory' % os.path.join(self.root, 'gone'),
+                      Path(r.log).read_text())
+        self.assertEqual(self.ran, [])
+
+
+class NoSources(Fixture):
+    """format and tidy list the tree with git: an empty list is not a clean tree."""
+
+    def test_format_and_tidy_fail_when_git_lists_nothing(self):
+        # tidy's imports, faked: without the refusal it goes on to find nothing to check.
+        check = types.SimpleNamespace(TIDY_CROSS={}, TIDY_MACHINE={})
+        contracts = types.SimpleNamespace(ast_sources=None)
+        with patch.object(run, 'sources', lambda: []), \
+                patch.dict(sys.modules, {'check': check, 'ci.tidy_contracts': contracts}):
+            for stage in (run.stage_format, run.stage_tidy):
+                r = run.as_result(stage(run.Deadline(600), False))
+                self.assertEqual((r.state, r.note), ('FAIL', 'no sources listed by git ls-files'),
+                                 stage.__name__)
+                self.assertEqual(stage(run.Deadline(600), True), 'no sources listed')
+
+    def test_format_checks_what_git_lists(self):
+        self.write('libraries/x/a.cpp')
+        with patch.object(run, 'sources', lambda: ['libraries/x/a.cpp']):
+            r = run.as_result(run.stage_format(run.Deadline(600), False))
+        self.assertEqual((r.state, r.note), ('ok', '1 passed'))
+        self.assertEqual(self.ran, [['clang-format-20', '--dry-run', '--Werror',
+                                     'libraries/x/a.cpp']])
+
+
+if __name__ == '__main__':
+    unittest.main()
