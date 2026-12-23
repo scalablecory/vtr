@@ -21,6 +21,7 @@ from . import rename
 from . import since
 from . import spec as specs
 from . import times
+from .warn import merge_base
 
 # A run whose low estimate is over this many seconds needs --yes.
 YES_OVER = 600
@@ -92,7 +93,7 @@ def parse_args(doc, argv=None):
     ap.add_argument('--with-patch', metavar='PATCH',
                     help='with --check-spec or --check: a filter may name a TEST_CASE '
                     'that PATCH adds (a review\'s; per entry: "needs_patch": true)')
-    ap.set_defaults(all_specs=False)
+    ap.set_defaults(all_specs=False, proved=[])
     ap.add_argument('--only', metavar='N[,A-B,new,branch...]',
                     help='with --spec: only these entries; A-B a range, new those not in '
                     'HEAD\'s copy of the spec, branch those not in its copy where the '
@@ -111,8 +112,9 @@ def parse_args(doc, argv=None):
                     help='skip running each oracle on the unmodified tree first')
     ap.add_argument('--at', metavar='REV', help='run in a worktree of REV')
     ap.add_argument('--append-to', metavar='SPEC',
-                    help='write a single killed mutation into SPEC (needs --why)')
-    ap.add_argument('--why', help="the entry's why, for --append-to")
+                    help='write what the run kills into SPEC: a single mutation (needs --why), '
+                    'or the entries of --spec FILE, a list of proposed ones')
+    ap.add_argument('--why', help="a single mutation's why, for --append-to")
     ap.add_argument('--rename-prefix', nargs=2, metavar=('OLD', 'NEW'),
                     help='every entry\'s file and cmd path under directory OLD moves under '
                     'NEW (a dry run; --write writes)')
@@ -131,7 +133,7 @@ def parse_args(doc, argv=None):
                     'and filters checked or not')
     ap.add_argument('--restore', action='store_true')
     ap.add_argument('--self-test', action='store_true')
-    ap.add_argument('-p', '--preset', default='linux-gcc')
+    ap.add_argument('-p', '--preset', default=specs.DEFAULT_PRESET)
     # FILE --from A --to B TEST: positionals around the options.
     return ap, ap.parse_intermixed_args(argv)
 
@@ -146,11 +148,11 @@ def indices_since(spec, muts, rev, root):
 
 
 def branch_base(ap, root, required=True):
-    """The merge base of main and HEAD, where the branch left main (`--only branch`). With
-    no such base, an error when `required`, else None."""
-    base = since.git_lines(['merge-base', 'main', 'HEAD'], root)
+    """The merge base of main (or origin/main, whichever is later) and HEAD, where the branch
+    left main (`--only branch`). With no such base, an error when `required`, else None."""
+    base = merge_base.with_main(root)[0]
     if base:
-        return base[0]
+        return base
     if required:
         ap.error('--only branch: no merge base of main and HEAD')
     return None
@@ -339,8 +341,10 @@ def run_main(doc, argv, root, held):
                                     a.stats, with_patch=patch_arg(a, root))
         if not a.compile:
             return checked
-    if a.append_to and (spec_list or not a.why):
-        ap.error('--append-to takes a single mutation (not --spec) and --why')
+    if a.append_to:
+        refused = append_refused(a, spec_list)
+        if refused:
+            ap.error('--append-to: ' + refused)
     showing = a.list or a.estimate or a.indices
     if a.at:
         if a.append_to:
@@ -405,11 +409,17 @@ def run_main(doc, argv, root, held):
     if a.by_test and not any(sel for _, sel in groups):
         print('mutate: no selected entry\'s oracle is %s' % a.by_test)
         return 1
+    if a.append_to and spec_list:
+        bare = [apply.label_of(m, tree.root, i) for _, sel in groups for i, m in sel
+                if not m.get('why')]
+        if bare:
+            ap.error('--append-to: every entry needs a "why": %s' % '; '.join(bare))
     proofs = proven.Proofs(tree, a.preset, a.timeout)
     skipped = 0
     if a.skip_proven and not a.check:
         done = proofs.proven([m for _, sel in groups for _, m in sel])
         skipped = len(done)
+        a.proved = [m for _, sel in groups for _, m in sel if id(m) in done]
         if done and not a.indices:
             for name, sel in groups:
                 n = sum(id(m) in done for _, m in sel)
@@ -488,12 +498,14 @@ def run_main(doc, argv, root, held):
         return status
     except Stopped as e:
         proofs.save()
+        append_proved(a, tree.root)
         print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
               'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
                                results.count('killed')))
         return 130
     except OutOfTime:
         proofs.save()
+        append_proved(a, tree.root)
         oracle.summarize(results, None, left, skipped)
         print(out_of_time(argv, time.monotonic() - began, len(results),
                           sum(len(sel) for _, sel in groups), proofs.kept()))
@@ -577,25 +589,45 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
             proofs.start(m)
             results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, took, log))
             proofs.verdict(m, results[-1])
+            if results[-1] in ('killed', 'expected'):
+                a.proved.append(m)
             sys.stdout.flush()
         if many:
             oracle.summarize(results[first:], name)
             sys.stdout.flush()
     if refused and not results:
         return 1
-    if a.append_to and results == ['killed']:
-        m = groups[0][1][0][1]
-        m = dict(m, file=os.path.relpath(os.path.abspath(os.path.join(tree.root, m['file'])),
-                                         tree.root), why=a.why)
-        if specs.append_entry(a.append_to, m):
-            print('mutate: appended to %s' % a.append_to)
-        else:
-            print('mutate: %s already holds this entry' % a.append_to)
-    elif a.append_to:
-        print('mutate: not appended to %s: the mutation was not killed' % a.append_to)
+    append_proved(a, tree.root, len(results) + skipped)
     if refused:
         print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
     return oracle.summarize(results, None, left, skipped) or (1 if whole or refused else 0)
+
+
+def append_refused(a, spec_list):
+    """Why --append-to cannot go with the other options, or None."""
+    if not spec_list:
+        return None if a.why else 'a single mutation needs --why'
+    if a.why:
+        return 'with --spec each entry has its own "why", not --why'
+    if os.path.realpath(a.append_to) in [os.path.realpath(s) for s in spec_list]:
+        return '%s is the list of proposed entries itself' % a.append_to
+    return None
+
+
+def append_proved(a, root, judged=None):
+    """With --append-to, writes the entries this run (or, with --skip-proven, an earlier
+    one) proved into its SPEC, and says so. `judged`: the entries with a verdict, of a run
+    that ended by itself. After the last oracle, not as each is killed: one may read SPEC."""
+    if not a.append_to:
+        return
+    proved = [dict(m, why=a.why or m['why']) for m in a.proved]
+    added = specs.record(a.append_to, proved, root, a.preset)
+    line = 'mutate: %s: %d appended' % (a.append_to, added)
+    if len(proved) > added:
+        line += ', %d already there' % (len(proved) - added)
+    if judged is not None and judged > len(proved):
+        line += ', %d not appended (not killed)' % (judged - len(proved))
+    print(line)
 
 
 def selection_groups(ap, a, spec_list, root, since_state):

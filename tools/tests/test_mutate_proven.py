@@ -358,7 +358,7 @@ class CommandLine(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root = d.name
-        for f in ('mutate.py', 'cmake_tests.py', 'size/size_check.py'):
+        for f in ('mutate.py', 'cmake_tests.py', 'merge_base.py', 'size/size_check.py'):
             write(self.root, {'tools/' + f: (TOOLS / f).read_text()})
         shutil.copytree(TOOLS / 'mutate', Path(self.root, 'tools', 'mutate'),
                         ignore=shutil.ignore_patterns('__pycache__'))
@@ -437,6 +437,23 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_limited(*end[1].split()[4:]), (0, ['#2', '#3'], []))
         self.assertEqual(self.run_limited(*spec, '--yes'), (0, ['#0', '#1', '#2', '#3'], []))
 
+    def test_a_stopped_run_appends_what_it_killed_and_the_next_one_the_rest(self):
+        self.limited([('A', 0, 0, True), ('B', 0, 1.1, True), ('C', 0, 0, True)])
+        path = Path(self.root, 'one_mutations.json')
+        proposed = [dict(m, why=m['from']) for m in json.loads(path.read_text())]
+        path.write_text(json.dumps(proposed))
+        kept = Path(self.root, 'kept_mutations.json')
+        status, _, end = self.run_limited('--spec', path.name, '--append-to', kept.name)
+        self.assertEqual((status, json.loads(kept.read_text())), (3, proposed[:2]))
+        status, ran, _ = self.run_limited(*end[1].split()[4:])
+        self.assertEqual((status, ran), (0, ['#2']))
+        self.assertEqual(json.loads(kept.read_text()), proposed)
+        # What an earlier run proved is appended too, though nothing runs.
+        kept.unlink()
+        status, ran, _ = self.run_limited(*end[1].split()[4:])
+        self.assertEqual((status, ran), (0, []))
+        self.assertEqual(json.loads(kept.read_text()), proposed)
+
     def test_over_the_limit_with_a_verdict_that_is_no_proof_or_with_none(self):
         spec = ('--spec', 'one_mutations.json', '--skip-proven')
         self.limited([('A', 0, 0, True), ('B', 0, 1.1, False), ('C', 0, 0, True)])
@@ -461,8 +478,9 @@ class CommandLine(unittest.TestCase):
         write(self.root, {'y.txt': 'A = 1\nB = 1\nC = 1\nD = 1\n', 'one_mutations.json':
                           json.dumps([{'file': 'y.txt', 'from': k + ' = 1', 'to': k + ' = 2',
                                        'cmd': slow if k == 'C' else
-                                       'grep -q "%s = 1" y.txt' % k} for k in 'ABCD'])})
-        p = subprocess.Popen([sys.executable, 'tools/mutate.py', '--spec', 'one_mutations.json'],
+                                       'grep -q "%s = 1" y.txt' % k, 'why': k} for k in 'ABCD'])})
+        p = subprocess.Popen([sys.executable, 'tools/mutate.py', '--spec', 'one_mutations.json',
+                              '--append-to', 'kept_mutations.json'],
                              cwd=self.root, env=self.env, stdout=subprocess.PIPE, text=True)
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.wait)
@@ -476,6 +494,8 @@ class CommandLine(unittest.TestCase):
             time.sleep(0.02)
         p.send_signal(signal.SIGTERM)
         self.assertIn('stopped by SIGTERM: 2 of 4 entries have a verdict', p.stdout.read())
+        self.assertEqual([m['why'] for m in json.loads(
+            Path(self.root, 'kept_mutations.json').read_text())], ['A', 'B'])
         go.write_text('')
         out = self.tool('--skip-proven')
         self.assertEqual([l.split()[1] for l in out.splitlines() if l.startswith('[killed]')],

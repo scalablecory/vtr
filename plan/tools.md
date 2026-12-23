@@ -78,18 +78,6 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
-- [ ] **A0.** `mutate.py --append-batch FILE`: run a list of proposed entries and append
-  the killed ones to their spec. (From the M5 dashboard-gaps self-review, 2026-12-23.)
-- [ ] **A6.** `--append-to` writes the entry's `"preset"` when `-p` is given, and takes
-  several mutations in one call over one baseline, building and running each once. (From
-  tools batch 5, 2026-12-16: a kvm-x86_64 `hello_web_qemu` entry written without its
-  preset was refused by `--check-spec`; also 12g (i) table limits, 2026-12-17; 12g
-  sim-week time, 2026-12-21: each `--dns-timeout-ms` mutant built twice; the host HTTPS
-  handshake's L2 self-review, 2026-12-21: nine baselines ran for one spec.)
-- [ ] **A7.** `--check-spec` warns when an entry's `to` drops a parameter's or a local's
-  only use. (From tools batch 5, 2026-12-15: the `(void)name;` rule in tests.md is broken
-  in nearly every batch, six rebuilds in the flake fix, two INVALID in the https and NTP
-  status work.)
 - [ ] **A8.** `--check-spec` warns about an entry whose `why` names a sanitizer but which
   pins no preset. (From the web::h3 batch self-review, 2026-12-22: an ASan-only kill ran
   on linux-gcc and survived.)
@@ -202,14 +190,43 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   15 exFAT entries, never timed, are said to take 9 to 81 s and took the Pi worker about
   2 min (the estimator before A5 said 14 min). (From the Windows PC's tools batches 2 and
   3, 2026-12-23.)
-- [ ] **A37.** `mutate.py --check-spec` says when an entry's `from` now lies in another
-  function than at main: a new function with the same line took over two entries of
-  `check_mutations.json` when `cmd_gate`'s own line was reworded, the check passed, and
-  both mutants survived only in the closing run. It also prints a stale entry's `why`
-  (nine were looked up by index). (From the Windows PC's tools batch 4, 2026-12-23.)
+- [ ] **A38.** 36 committed entries prove nothing: their mutants leave a parameter or a
+  local unused, and -Werror refuses them (`tools/mutate.py --check-spec` names each since
+  A7; all 36 were compiled and none builds: bcm2835 11, i2s 3, rp2350 3, clocksim 3,
+  hatproto 3, usb 3, gpsdo, nmea, nvme and spi 2 each, pwm and sd 1 each). Give each `to`
+  a `(void)name` or a condition that keeps the use, and run it. (From the Windows PC's
+  tools batch 5, 2026-12-23.)
+- [ ] **A39.** How many of the tree's entries build at all is unknown beyond A38's 36:
+  `--check --compile` over every spec, once, in parts that fit the time limits, and what
+  it finds repaired. (From the Windows PC's tools batch 5, 2026-12-23.)
 
 Done:
 
+- [x] **A0.** `mutate.py --spec PROPOSED.json --append-to SPEC` runs a list of proposed
+  entries, each with its own `why`, over one baseline per oracle and appends those it
+  kills. This and A6 are one option, `--append-to`: there is no `--append-batch`. The
+  entries are written when the run ends, also when it was stopped or ran out of time, and
+  the command it prints to go on appends the rest. (The Windows PC's tools batch 5,
+  2026-12-23; asked for in the M5 dashboard-gaps self-review, 2026-12-23.)
+- [x] **A6.** `--append-to` records the `"preset"` that `-p` gave (not the default, which
+  an entry without the field runs on, nor for a `cmd`, which names its own), and takes
+  several mutations in one call: A0. (The Windows PC's tools batch 5, 2026-12-23. From
+  tools batch 5, 2026-12-16: a kvm-x86_64 `hello_web_qemu` entry written without its
+  preset was refused by `--check-spec`; also 12g (i) table limits, 2026-12-17; 12g
+  sim-week time and the host HTTPS handshake's L2 self-review, 2026-12-21: nine baselines
+  ran for one spec.)
+- [x] **A7.** `--check-spec` prints a `[WARNING]` for an entry whose `to` leaves a
+  parameter or a local of a C or C++ function unused (`tools/mutate/warn.py`; it fails
+  nothing). No false alarm in the tree's 8,381 entries: it names 36, and none of the 36
+  builds (A38). Not named: `auto` locals, guards without `=` and names in a condition,
+  which a compiler does not report either. (The Windows PC's tools batch 5, 2026-12-23;
+  from tools batch 5, 2026-12-15.)
+- [x] **A37.** `--check-spec` prints a `[WARNING]` for an entry of main whose `from` now
+  lies in another function than where the branch left main, while the old function has a
+  line with the same words in their order; and a stale entry's `why`. Over the last 40
+  merges, 3,760 old entries of changed files, it names none (naming every entry that
+  changed its function would have named 15, all sound); in batch 4 before its fix it
+  names the two that were taken over. (The Windows PC's tools batch 5, 2026-12-23.)
 - [x] **A36.** `mutate.py` keeps its 10-minute limit in the run, not only in the estimate:
   without `--yes` it starts no oracle after 10 minutes, keeps the verdicts it has, says
   how many entries are left and prints the command that goes on with them (exit 3). The

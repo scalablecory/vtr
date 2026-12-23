@@ -95,6 +95,55 @@ class CommandLine(unittest.TestCase):
                           '--append-to', self.spec)
         self.assertEqual(p.returncode, 2)
 
+    def test_append_to_takes_a_list_of_proposed_entries_over_one_baseline(self):
+        ran = os.path.join(self.dir.name, 'ran')
+        cmd = 'echo x >> %s; grep -q alpha %s' % (ran, self.file)
+        proposed = [
+            {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': cmd, 'why': 'killed'},
+            {'file': self.file, 'from': 'here', 'to': 'there', 'cmd': cmd, 'why': 'survived'},
+            {'file': self.file, 'from': 'keep', 'to': 'kept', 'cmd': cmd, 'why': 'expected',
+             'expect': 'survives'},
+            {'file': self.file, 'from': 'alpha here', 'to': 'x', 'cmd': cmd, 'why': 'killed 2'}]
+        batch = os.path.join(self.dir.name, 'proposed.json')
+        Path(batch).write_text(json.dumps(proposed))
+        Path(self.spec).write_text('[\n {"why": "there before"}\n]\n')
+        p = self.run_tool('--spec', batch, '--append-to', self.spec)
+        self.assertEqual(p.returncode, 1, p.stdout)  # one survived
+        self.assertIn('mutate: %s: 3 appended, 1 not appended (not killed)\n' % self.spec,
+                      p.stdout)
+        rel = os.path.relpath(self.file, ROOT)
+        self.assertEqual(json.loads(Path(self.spec).read_text()), [{'why': 'there before'}] + [
+            dict(m, file=rel) for m in proposed if m['why'] != 'survived'])
+        self.assertEqual(Path(ran).read_text(), 'x\n' * 5)  # one baseline, four mutants
+        p = self.run_tool('--spec', batch, '--append-to', self.spec, '--only', '0')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('mutate: %s: 0 appended, 1 already there\n' % self.spec, p.stdout)
+
+    def test_append_to_refuses_a_list_it_cannot_record(self):
+        batch = os.path.join(self.dir.name, 'proposed.json')
+        oracle_ran = os.path.join(self.dir.name, 'ran')
+        good = {'file': self.file, 'from': 'alpha', 'to': 'omega', 'why': 'w',
+                'cmd': 'touch %s' % oracle_ran}
+        bare = {k: v for k, v in good.items() if k != 'why'}
+        for entries, args, text in (
+                ([good, bare], ['--append-to', self.spec], 'every entry needs a "why": #1 '),
+                ([good], ['--append-to', self.spec, '--why', 'x'], 'its own "why", not --why'),
+                ([good], ['--append-to', batch], 'is the list of proposed entries itself')):
+            Path(batch).write_text(json.dumps(entries))
+            p = self.run_tool('--spec', batch, *args)
+            self.assertEqual(p.returncode, 2, p.stdout)
+            self.assertIn(text, p.stderr)
+        self.assertFalse(os.path.exists(oracle_ran))
+        self.assertFalse(os.path.exists(self.spec))
+
+    def test_append_to_records_the_preset_the_run_was_given(self):
+        a = mock.Mock(append_to=self.spec, why=None, preset='kvm-x86_64',
+                      proved=[{'file': 'a.txt', 'test': 't', 'why': 'w'}])
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.append_proved(a, self.dir.name)
+        self.assertEqual(json.loads(Path(self.spec).read_text()), [
+            {'file': 'a.txt', 'test': 't', 'why': 'w', 'preset': 'kvm-x86_64'}])
+
     def test_a_spec_with_an_expected_survivor_passes(self):
         Path(self.spec).write_text(json.dumps([
             {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'true',
@@ -676,7 +725,7 @@ class At(unittest.TestCase):
                                       check=True).stdout.strip()
             git('init', '-q')
             Path(d, 'tools', 'size').mkdir(parents=True)
-            for f in ('mutate.py', 'cmake_tests.py', 'size/size_check.py'):
+            for f in ('mutate.py', 'cmake_tests.py', 'merge_base.py', 'size/size_check.py'):
                 Path(d, 'tools', f).write_text((TOOLS / f).read_text())
             shutil.copytree(TOOLS / 'mutate', Path(d, 'tools', 'mutate'),
                             ignore=shutil.ignore_patterns('__pycache__'))

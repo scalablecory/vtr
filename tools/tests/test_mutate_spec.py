@@ -200,6 +200,16 @@ class Append(unittest.TestCase):
         self.assertFalse(spec.append_entry(self.spec, entry()))
         self.assertEqual(len(json.loads(Path(self.spec).read_text())), 1)
 
+    def test_the_preset_recorded_is_the_one_the_test_ran_on(self):
+        test = {'file': 'a.txt', 'test': 't'}
+        for m, preset, want in ((test, 'kvm-x86_64', 'kvm-x86_64'), (test, 'linux-gcc', None),
+                                (dict(test, preset='linux-clang'), 'kvm-x86_64', 'linux-clang'),
+                                (entry(), 'kvm-x86_64', None)):  # a command names its own
+            Path(self.spec).write_text('[]\n')
+            self.assertEqual(spec.record(self.spec, [m, m], '/tree', preset), 1)
+            [got] = json.loads(Path(self.spec).read_text())
+            self.assertEqual(got.get('preset'), want)
+
 
 class Selection(unittest.TestCase):
     def test_only_match_and_since_combine(self):
