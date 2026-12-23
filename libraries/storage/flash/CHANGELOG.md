@@ -1,0 +1,11 @@
+# Changelog: flash
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0
+
+- New: the `flash::device` concept for raw flash with its geometry and request checks,
+  the contract suite its implementations run, and `memory_device`, a device in memory
+  with power cuts, a part that fails or stays busy, and its users' mistakes counted
+  (decision 0218). Hazards: the README's "A cut may reach past the operation", "Erased
+  is not the same as reads 0xFF" and "Success is the part's word".
