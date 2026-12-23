@@ -55,6 +55,10 @@ int main() {
 }
 '''
 
+# Programs whose exit status is 42 when a coroutine returns the object it should. Clang 20
+# puts that object on the coroutine's frame, which shows when get_return_object is not inlined.
+RETURNS = os.path.join(ROOT, 'bug-reports', 'clang', '001-coroutine-return-object-lost')
+
 # A slot marked as a handler's and read in a function with no handler for it.
 READ_ELSEWHERE = '''
 target triple = "x86_64-pc-windows-msvc"
@@ -77,8 +81,10 @@ class CatchOnStack(unittest.TestCase):
                                  capture_output=True, text=True).stdout.strip()
         for plugin, define in ((cls.cure, '-DCURE'),
                                (cls.check_only, '-DCATCH_ON_STACK_CHECK_ONLY')):
-            subprocess.run([COMPILER, '-std=c++20', '-O1', '-fPIC', '-shared', '-fno-rtti',
-                            '-fno-exceptions', define, '-isystem', include,
+            # exceptions-off: a compiler plugin for the host, built as LLVM's libraries are.
+            no_exceptions = ['-fno-rtti', '-fno-exceptions']
+            subprocess.run([COMPILER, '-std=c++20', '-O1', '-fPIC', '-shared', *no_exceptions,
+                            define, '-isystem', include,
                             os.path.join(TOOLCHAINS, 'catch_on_stack.cpp'), '-o', plugin],
                            check=True)
 
@@ -115,6 +121,26 @@ class CatchOnStack(unittest.TestCase):
                                               '-fuse-ld=lld', out='program.exe'), (0, []))
                 ran = subprocess.run([os.path.join(WORK, 'program.exe')], timeout=60)
                 self.assertEqual((caught, level, ran.returncode), (caught, level, 0))
+
+    def returned(self, plugin, name, *flags):
+        """The exit status of a program of the bug report."""
+        self.assertEqual(self.compile(plugin, os.path.join(RETURNS, name), *flags, '-w',
+                                      '-fuse-ld=lld', out='returned.exe'), (0, []))
+        return subprocess.run([os.path.join(WORK, 'returned.exe')], timeout=60).returncode
+
+    # The optimized builds come first: at -O0 more than the inlining differs.
+    def test_with_the_cure_a_coroutine_returns_its_object(self):
+        for name in ('example.cpp', 'uninitialized.cpp'):
+            for flags in (['-O2', '-fno-inline'], ['-O1', '-fno-inline'], ['-O0'], ['-O2']):
+                self.assertEqual((name, flags, self.returned(self.cure, name, *flags)),
+                                 (name, flags, 42))
+
+    # When this fails, the compiler no longer has the defect: the mark can go, and the report
+    # says in which version.
+    def test_without_the_cure_a_coroutine_returns_what_its_freed_frame_holds(self):
+        for flags in (['-O0'], ['-O1', '-fno-inline'], ['-O2', '-fno-inline']):
+            self.assertEqual((flags, self.returned(self.check_only, 'example.cpp', *flags)),
+                             (flags, 0))
 
     # The defect in library code as it is: async-io's legacy adapters. When they go, or no
     # longer catch in a function a coroutine calls, this case goes with them.
@@ -174,11 +200,10 @@ class CatchOnStack(unittest.TestCase):
             return ['-Wno-builtin-macro-redefined', '-D__clang_major__=%d' % major,
                     '-D__clang_minor__=%d' % minor, '-D__clang_patchlevel__=%d' % patch]
         for flags, refused in (([], True), (['-DVTR_CATCH_ON_STACK'], False),
-                               (version(22, 1, 6), True), (version(22, 1, 7), False),
-                               (version(23, 0, 0), False)):
+                               (version(23, 1, 8), True)):
             status, errors = self.compile(self.cure, source, '-fsyntax-only', include, *flags)
             self.assertEqual((flags, status != 0), (flags, refused))
-            self.assertEqual((flags, any('Clang before 22.1.7' in e for e in errors)),
+            self.assertEqual((flags, any('Clang can miscompile coroutines' in e for e in errors)),
                              (flags, refused))
 
 
