@@ -1,7 +1,8 @@
 // The twin's host for the Hyper-V image (hyperv.cpp; platforms/hyperv-x86_64): the image's
-// composition (hyperv_app.hpp, hyperv_net.hpp, hyperv_disk.hpp) over the bus, the network and
-// the storage driver, on the simulated VMBus host with a switch port and a storage controller
-// that holds one disk (hal/hyperv's testing/ headers).
+// composition (hyperv_app.hpp, hyperv_disk.hpp, and the web host's hyperv_adapter.hpp and
+// hyperv_boot.hpp) over the bus, the network and the storage driver, on the simulated VMBus
+// host with a switch port and a storage controller that holds one disk (hal/hyperv's testing/
+// headers).
 //
 // What differs from the image: the world's clock drives the host and the guest, in place of
 // the hypervisor's clock and timer; the bus and the devices are polled on every pass, not
@@ -21,7 +22,8 @@ namespace m1_sim {
 namespace hv = vtr::hyperv;
 namespace model = vtr::hyperv::testing;
 
-// The adapter's and the disk's memory, refused while `refuse` (hyperv_net.hpp's `Memory`).
+// The adapter's and the disk's memory, refused while `refuse` (hyperv_adapter.hpp's
+// `Memory`).
 struct shared_pages {
   model::guest_memory* from;
   const bool* refuse;
@@ -126,7 +128,8 @@ struct app_host {
   host_heap heap{2};
   net::tcp_buffer_pools<twin_pages> tcp_buffers{native_tcp_rx, native_tcp_tx, {&pages}};
   composition machine;
-  web_app::hyperv::link_watch<composition, shared_pages> watch{machine, net_adapter};
+  web_app::hyperv::link_watch<shared_pages, web_app::hyperv::tell_machine<composition>> watch{
+      net_adapter, {&machine}};
   // The composition's, under the names the twin's world uses.
   std::optional<native_stack>& st = machine.st;
   std::optional<composition::dhcp_client>& dhcp = machine.dhcp;

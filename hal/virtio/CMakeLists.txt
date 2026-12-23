@@ -5,7 +5,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 vtr_library(NAME virtio KIND driver HEADER_ONLY DEPS core buffer pools async-io pci machine barrier)
 # The device model (tests/sim_device.hpp) cuts segmented frames with netstack's
 # segmentation.hpp, the reference a NIC is held to; the driver does not depend on it.
-vtr_test(NAME virtio_test SOURCES tests/virtio_test.cpp DEPS virtio netstack)
+vtr_test(NAME virtio_test SOURCES tests/virtio_test.cpp tests/virtio_pci_test.cpp
+  DEPS virtio netstack)
 vtr_fuzz(NAME virtio_used_ring_fuzz SOURCES fuzz/used_ring_fuzz.cpp DEPS virtio coro netstack
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 if(TARGET virtio_used_ring_fuzz)

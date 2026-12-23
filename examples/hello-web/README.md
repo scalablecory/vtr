@@ -81,6 +81,7 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 |---|---|---|
 | `hello_web`, a Linux process on io_uring | linux-gcc, linux-clang | `tools/run.py hello-web --host linux --port 8080` |
 | `hello_web.img`, a UEFI image | kvm-x86_64, qemu-aarch64 | `tools/run.py hello-web --host uefi-x86_64 --port 8080` |
+| `hello_web_hyperv.img`, a UEFI image for Hyper-V and KVM that finds out at boot which it is on (`platforms/hyperv-x86_64/README.md`, decision 0208) | kvm-x86_64 | `tools/check.py test -p kvm-x86_64 hello_web_hyperv_qemu` |
 | `hello_web_sim`, the twin's library | hosted presets | `tools/check.py test hello_web_twin` |
 
 ### The event log
@@ -377,8 +378,15 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   request arena is answered 503; in each the client is served once pages return, the work
   while refused is bounded (no spin), and the host then holds the pages, arena runs and
   TCP slabs of a twin never refused.
+- `hello_web_twin_hyperv` (`sim/twin_hyperv.cpp`, 4 cases, with `sim/hyperv_link.hpp`):
+  the cases of `hello_web_twin`, but for `sim/twin_ntp4.cpp`'s, and of
+  `hello_web_h3_twin`, over a NetVSC adapter on the simulated VMBus host, started and kept
+  as `hello_web_hyperv` does it; the frames crossed the adapter; the host's time read at
+  boot; an adapter taken away and offered again serves on; one with another address resets
+  the machine, once, after a minute. Every case ends with a check that the guest broke
+  none of the host's rules. x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
-  (`tests/events_linux_test.py`): the twin's 19 cases include the mDNS address lines
+  (`tests/events_linux_test.py`): the twin's 20 cases include the mDNS address lines
   (every address advertised named after a gain, a loss and a mixed change, four long IPv6
   ones among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
   address left), the application's fetcher
@@ -415,7 +423,9 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose
   offer reaches the image by the BROADCAST flag, the link-local address given up for the
-  lease (console and log) and GET / at the lease (kvm-x86_64 37 s, qemu-aarch64 44 s).
+  lease (console and log) and GET / at the lease, every ARP packet from the link-local
+  address broadcast; then the carrier gone and back (QEMU's `set_link`), in the event log,
+  the lease confirmed and GET / again (kvm-x86_64 37 s).
 - `hello_web_qemu` (`tests/hello_qemu_test.py`, labels netns and qemu): the image in a
   network namespace, dnsmasq leasing the address, sending RAs, answering stateless DHCPv6
   and `pool.ntp.org` (A and AAAA) with the host, where chronyd serves its clock on both

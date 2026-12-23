@@ -18,7 +18,8 @@ instead (hw/char/pl011.c's pl011_write_txdata), which no guest code can avoid. I
    line, and a line after the stall says lines were lost (the paced console's notice of
    lines it cut, or the drain's report of records a full ring dropped: LOSS_LINE).
 
-usage: serial_stall_qemu_test.py IMAGE
+usage: serial_stall_qemu_test.py IMAGE [--cpu MODEL] [--expect TEXT]...
+       (both as hello_qemu_test.py's)
 """
 import fcntl
 import os
@@ -145,6 +146,9 @@ def run(image, tmp, log):
     try:
         # 1. Boot.
         wait_for(reader, guest, READY.pattern, time.monotonic() + 30, 'ready line')
+        absent = hello.missing_texts(reader.text())
+        if absent:
+            raise RuntimeError('not on the console: %r' % absent)
         addr = netns.resolve('vtr', time.time() + 10)
         if not addr or not addr.startswith('192.168.100.'):
             raise RuntimeError('vtr.local resolved to %r, not the lease' % (addr,))

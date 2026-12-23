@@ -3,7 +3,11 @@
 - Status: proposed
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `examples/web-app/`, `platforms/hyperv-x86_64/`
+- Governs: `examples/web-app/`, `platforms/hyperv-x86_64/`, `platforms/web-host/`
+- Shared with hello-web's image (decision 0208): items 2, 3 and 5. The adapter, its start at
+  boot and the wait before a reset are in `platforms/web-host/hyperv/include`. Item 4's "not
+  on Hyper-V" and "a missing enlightenment" are the web app's: hello-web's image takes the
+  CPU's clock and timer there.
 
 ## Context
 

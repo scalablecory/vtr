@@ -45,6 +45,12 @@ void report_seed(const Reports& reports, const rtc_seed& seed, const Clock& cloc
   reports.ntp_seeded(seed);
 }
 
+// The time before NTP's always comes from the RTC, and the event log's texts say so. A host
+// where it may come from elsewhere names a type with
+//   static std::string_view name() noexcept    "the RTC", or what stands in its place
+// instead (host_events' `Source`).
+struct always_rtc {};
+
 // Nothing kept: a host part without the event log holds no seed outcome.
 struct no_rtc_seed {};
 

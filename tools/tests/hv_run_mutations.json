@@ -1,6 +1,111 @@
 [
   {
     "file": "tools/hyperv/hv_run.py",
+    "from": "not args.screens or save_screens(files, args.screens)",
+    "to": "True or save_screens(files, args.screens)",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "the runner's pictures reach the folder that was asked for"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "ended['ok'] and pictured and",
+    "to": "ended['ok'] and",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a picture that nobody could read fails the run"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "            shutil.copyfile(raw, target)\n            good = False",
+    "to": "            good = False",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "bytes that are not understood are kept"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    if len(found) == 1:",
+    "to": "    if found:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a picture that can be read in two ways is not guessed at"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "for order in ('big', 'little') if",
+    "to": "for order in ('big',) if",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a length with its low byte first is found"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    if len(data) != size + 4:",
+    "to": "    if len(data) < size + 4:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "more than four bytes too many are refused"
+  },
+  {
+    "file": "tools/hyperv/relay.py",
+    "from": "        for made in self.sockets:\n            made.close()",
+    "to": "        for made in self.sockets:\n            pass",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "a front that was closed keeps its descriptors"
+  },
+  {
+    "file": "tools/hyperv/relay.py",
+    "from": "            if self.closing or not self.alive():",
+    "to": "            if self.closing:",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "a client reaches an address of a VM that is gone"
+  },
+  {
+    "file": "tools/hyperv/relay.py",
+    "from": "server.sendto(data, client)",
+    "to": "server.sendto(data[:-1], client)",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "a datagram comes back whole"
+  },
+  {
+    "file": "tools/hyperv/relay.py",
+    "from": "    return data if len(data) == size else None",
+    "to": "    return data",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "a datagram cut short by the relay's end is not passed on"
+  },
+  {
+    "file": "tools/hyperv/hv_hello.py",
+    "from": "        if whom.split('%')[0] not in (address, link_local):",
+    "to": "        if False:",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "a machine that is not this run's image is sent a request"
+  },
+  {
+    "file": "tools/hyperv/hv_hello.py",
+    "from": "        if not self.run.alive():",
+    "to": "        if False:",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "Windows is asked for a machine that is gone"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "red, green, blue = value >> 11,",
+    "to": "blue, green, red = value >> 11,",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a picture keeps its colours"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    if len(pixels) != 2 * width * height:",
+    "to": "    if False:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a picture that is cut short is refused"
+  },
+  {
+    "file": "tools/hyperv/runner.ps1",
+    "from": "    'screenshot' { save_screen $vm }",
+    "to": "",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "the runner takes the picture it accepts to take"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
     "from": "            request['console_closed'] = True",
     "to": "            pass",
     "cmd": "python3 tools/tests/test_hv_run.py",
@@ -44,15 +149,15 @@
   },
   {
     "file": "tools/hyperv/hv_run.py",
-    "from": "    return 0 if ended['ok'] and not missing else 1",
-    "to": "    return 0 if ended['ok'] else 1",
+    "from": "    return 0 if ended['ok'] and pictured and not missing else 1",
+    "to": "    return 0 if ended['ok'] and pictured else 1",
     "cmd": "python3 tools/tests/test_hv_run.py",
     "why": "a text that was expected and not said fails the run"
   },
   {
     "file": "tools/hyperv/hv_run.py",
-    "from": "    return 0 if ended['ok'] and not missing else 1",
-    "to": "    return 0 if not missing else 1",
+    "from": "    return 0 if ended['ok'] and pictured and not missing else 1",
+    "to": "    return 0 if pictured and not missing else 1",
     "cmd": "python3 tools/tests/test_hv_run.py",
     "why": "a run that the runner reports as failed fails"
   },

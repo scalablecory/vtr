@@ -1,9 +1,9 @@
-// The Hyper-V composition's machine above the network device, shared by the image (hyperv.cpp)
-// and its simulated twin (sim/board_hyperv.hpp) so that both run this code: the pools at the
-// image's sizes, the stack built with the device's MAC address, the DHCP client, the app and
-// its environment, and what serves on NetVSC (hyperv_net.hpp) with the boot disk beside it
-// (hyperv_disk.hpp). What stays in hyperv.cpp is the platform's: the hypervisor's clock and
-// timer, the bus, the choice of the device at boot, virtio-net, the entropy and the resets.
+// The Hyper-V composition's machine above the network device, shared by the image (hyperv.cpp) and
+// its simulated twin (sim/board_hyperv.hpp) so that both run this code: the pools at the image's
+// sizes, the stack built with the device's MAC address, the DHCP client, the app and its
+// environment, and what serves on NetVSC (<vtr/web_host/hyperv_adapter.hpp>) with the boot disk
+// beside it (hyperv_disk.hpp). What stays in hyperv.cpp is the platform's: the hypervisor's clock
+// and timer, the bus, the choice of the device at boot, virtio-net, the entropy and the resets.
 //
 // The machine does not know which device it is on: the stack calls the device through the
 // function attach_device() gave it, and the receive loop is the device's own. So the choice
@@ -17,7 +17,6 @@
 
 #include "app.hpp"
 #include "hyperv_disk.hpp"
-#include "hyperv_net.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
 
@@ -29,6 +28,8 @@
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/web_host/hyperv_adapter.hpp>
+#include <vtr/web_host/hyperv_boot.hpp>
 
 namespace web_app::hyperv {
 
@@ -191,65 +192,16 @@ private:
   }
 };
 
-// What the image does at boot once the hypervisor's own services run.
-enum class boot : std::uint8_t {
-  netvsc,       // the adapter runs
-  no_adapter,   // no bus, or none that offers one: another device is tried
-  channel_kept, // the host did not let go of an adapter that failed to start
-  canceled,
-};
-
-// Connects the bus and starts the first adapter on it; why there is none is said. An adapter
-// that is offered and fails to start is tried again, however often: another device would only
-// hide it.
-template <class Memory>
-task<boot> bring_up(vtr::hyperv::vmbus& bus, vtr::hyperv::vmbus_config config,
-                    adapter<Memory>& network, print_fn print, io::cancel_token stop) {
-  try {
-    const auto version = co_await bus.connect(config, stop);
-    if (!version)
-      co_return boot::canceled;
-    const auto number = static_cast<unsigned>(*version);
-    print("vmbus: version %u.%u\n", number >> 16, number & 0xffff);
-  } catch (const vtr::failure& failed) {
-    print("vmbus: %s\n", failed.what());
-    co_return boot::no_adapter;
-  }
-  if (!bus.find_offer(vtr::hyperv::network_class)) {
-    print("vmbus: no network adapter offered\n");
-    co_return boot::no_adapter;
-  }
-  const adapter_end end = co_await network.start(stop);
-  switch (end) {
-  case adapter_end::started:
-    co_return boot::netvsc;
-  case adapter_end::channel_kept:
-    co_return boot::channel_kept;
-  default:
-    co_return boot::canceled;
-  }
-}
-
-// Passes the adapter's link on, the losses and returns of the adapter itself among it. An
-// event source of the run loop, so no timer: what changes the link wakes the core. The stack
-// is taken to start with its link up.
-template <class Composition, class Memory>
-class link_watch {
-public:
-  link_watch(Composition& machine, const adapter<Memory>& network) noexcept
-      : machine_(&machine), network_(&network) {}
-  bool poll() noexcept {
-    if (!machine_->service || network_->link_up() == up_)
+// The machine as a link_watch's `Tell`, from when its app is there.
+template <class Composition>
+struct tell_machine {
+  Composition* machine;
+  bool operator()(bool up) const noexcept {
+    if (!machine->service)
       return false;
-    up_ = !up_;
-    machine_->link_changed(up_);
+    machine->link_changed(up);
     return true;
   }
-
-private:
-  Composition* machine_;
-  const adapter<Memory>* network_;
-  bool up_ = true;
 };
 
 // Serves on the adapter, started and with the stack built on it, until `stop` or an end it
@@ -260,27 +212,6 @@ task<adapter_end> serve(Composition& machine, adapter<Memory>& network, boot_dis
   machine.ex.spawn(disk.keep(stop));
   machine.ex.spawn(machine.service->run(stop));
   co_return co_await network.keep(*machine.st, machine.rx_pool, stop);
-}
-
-// How long an image that cannot go on waits before it resets the machine: nothing outlives
-// the reset, so a cause that does would otherwise reset it many times a second.
-inline constexpr time::duration reset_pause = time::seconds(60);
-
-// Why the image cannot go on after `end`, which is not `started` or `canceled`.
-constexpr const char* why(adapter_end end) noexcept {
-  return end == adapter_end::other_address ? "the network adapter has another address"
-                                           : "the host keeps the network adapter's channel";
-}
-
-// Says why the image cannot go on, waits, and calls `reset()`; not if `stop` came first.
-template <class Reset>
-task<void> reset_after(exec::executor& ex, print_fn print, adapter_end end, Reset reset,
-                       io::cancel_token stop) {
-  print("cannot go on: %s; a reset in %u s\n", why(end),
-        static_cast<unsigned>(reset_pause.ns / 1'000'000'000));
-  co_await io::pause_until(ex, ex.now() + reset_pause, stop);
-  if (!stop.requested())
-    reset();
 }
 
 // serve(), and what the host does about an end it cannot recover from: `ending(end)`, a

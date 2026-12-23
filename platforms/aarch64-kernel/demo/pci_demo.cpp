@@ -166,8 +166,9 @@ bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
   pci::device<cfg> d(c, n.addr);
   const auto& b0 = n.bar[0];
   const auto phys = platform::pci_bridge().to_phys(bus_addr{b0.base}, 0x20000);
-  auto* regs =
-      phys ? static_cast<volatile std::uint32_t*>(platform::map_mmio(*phys, 0x20000)) : nullptr;
+  auto* regs = phys && b0.size >= 0x20000
+                   ? static_cast<volatile std::uint32_t*>(platform::map_mmio(*phys, 0x20000))
+                   : nullptr;
   if (!regs || !n.complete()) {
     platform::print("pci: the e1000e's BAR0 cannot be mapped\n");
     return false;

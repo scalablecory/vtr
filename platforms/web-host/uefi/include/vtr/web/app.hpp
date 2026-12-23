@@ -1,7 +1,7 @@
 // The UEFI web host: `web::run<Api>(state...)` as a bootable image on x86_64-uefi or
 // aarch64-uefi, through the platforms' arch-neutral names (decision 0036). The machine it
 // runs on, and the hook an image with more services than a route table uses instead, are
-// <vtr/web_host/uefi.hpp>'s: entropy, the NIC (here virtio-net, virtio_nic), the native
+// <vtr/web_host/uefi.hpp>'s: entropy, the NIC (route_nic: virtio-net), the native
 // stack, DHCP and the console. `run` serves `Api` on port 80 as that machine's service set
 // (option_services over route_app, <vtr/web_host/uefi_services.hpp>, with its fetcher),
 // and the console prints the ready line at the first lease. `run` returns only when the
@@ -21,10 +21,10 @@
 #include <vtr/web/errors.hpp>
 #include <vtr/web_host/image_symbols.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/route_nic.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_routes.hpp>
 #include <vtr/web_host/uefi_services.hpp>
-#include <vtr/web_host/virtio_nic.hpp>
 
 namespace vtr::web {
 
@@ -44,9 +44,9 @@ int run(Args&&... args) {
             uefi_host::route_app<Api, web_host::has_option<web::ipv6, Options...>,
                                  web_host::clock_for<Options...>,
                                  web_host::view_for<Options...>, std::decay_t<State>...>;
-        using set = uefi_host::option_services<app_type, uefi_host::virtio_nic, Options...>;
-        return uefi_host::run_services<set, uefi_host::virtio_nic>(options,
-                                                                   std::forward<State>(state)...);
+        using set = uefi_host::option_services<app_type, uefi_host::route_nic, Options...>;
+        return uefi_host::run_services<set, uefi_host::route_nic>(options,
+                                                                  std::forward<State>(state)...);
       },
       std::forward<Args>(args)...);
 }

@@ -54,9 +54,51 @@ What a console does whose far end stops, with a dump of the counters (about 5 KB
 | disconnects for 93 s | all answered; the text is gone | the same |
 | does not connect for the first 70 s | serves; the text is gone | the same |
 
-So a pipe without a reader takes and discards, and one whose reader stalls fills up and holds
-the port. In the last row the address, printed again after a change of the link, came first
-at 88 s: the 22 requests from then on were answered.
+So a pipe without a reader takes and discards, and one whose reader stalls fills up and
+holds the port. In the last row the address, printed again after a change of the link,
+came first at 88 s: the 22 requests from then on were answered.
 
 Not seen on a real host: a channel that the host keeps, and a host that falls silent. The
 twin has both.
+
+## hello-web
+
+`hello_web_hyperv` on the same PC and day, by `tools/hyperv/hv_hello.py`: hello_web's own
+QEMU checks (`examples/hello-web/tests/hello_qemu_test.py`) with their Linux clients, led
+to the VM's address by a Windows program, and Windows' `curl.exe` where the table says so.
+
+| What hello_web does on KVM | On the real host |
+|---|---|
+| the boot | clock and timer Hyper-V's, NetVSC 6.1, serving on link-local IPv6 after 5.0 s and on the lease after 5 to 7 s |
+| HTTP/1.1, HTTPS/1.1 and HTTP/2, the pinned key, the certificate made for the lease, `/cert` | as on QEMU |
+| `POST /items`, up to 60,000 octets, and its refusals | as on QEMU, over both |
+| HTTP/3 | five pages on one connection, the dashboard among them; a client followed Alt-Svc from HTTP/2 to it |
+| eight requests at once on one HTTP/2 connection | the same |
+| the error page, with the names of its frames | the same; the connection and the next one served |
+| the dashboard, `/stability`, `/metrics`, `/log.js` | the same, over HTTP and HTTPS |
+| the memory gauges at rest | the pools that QEMU's run has, nothing refused |
+| the time before NTP's | "time from the host", then moved to NTP's by 80 to 844 ms, of which up to a second is the whole seconds it starts from |
+| NTP from the pool | four servers of pool.ntp.org by DNS from the lease; the clock set about 10 s after the lease |
+| mDNS | Windows found `http://vtr.local/` and `https://vtr.local/` by itself; DNS-SD's two services answered |
+| IPv6 | the link-local address, by `curl.exe` over HTTP and HTTPS, and over HTTP/3 |
+| the event log on the console, and live at `/log` | every kind of line that a run has |
+| the display's size and grid | 1024x768, 128 columns, 48 rows. The picture itself has not been seen |
+
+With a request over HTTP/1.1, HTTP/2 and HTTP/3 in turn, about four of each in 3 s, and
+in the first run one connection to `/log`:
+
+| What the host did | What happened |
+|---|---|
+| the adapter removed, and added 5 s later with its address | nothing failed but what was asked meanwhile; the longest time without an answer 7.5 s. The connection to `/log` went on: 474 events in 95 s |
+| the switch disconnected for 8 s, the VM suspended for 8 s | the same, 10.3 s at most |
+| another adapter 3 s after the first was removed | a reset after the minute; the next boot served on its new address, 73 to 80 s after the last answer in three runs |
+| the console connected and not read for 65 s, then disconnected for 15 s | 480 of 480 answered, none later than 1.4 s after the one before; "244 console lines cut short" |
+
+Not seen there, and why:
+
+- Addresses by SLAAC and DHCPv6, and DNS over IPv6: the Default Switch has no router.
+  QEMU's tests and the twin over NetVSC have them.
+- The link-local IPv4 address: the Default Switch gave a lease even to a port in another
+  VLAN. QEMU's test and the twin have it.
+- Another machine that already has the name: QEMU's test has it.
+- A panic, and an image with only some of Hyper-V's parts: QEMU's tests.

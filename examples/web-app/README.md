@@ -130,8 +130,10 @@ in the file of its "Defined in" column) unless the row says otherwise.
   Generation 2 virtual machine on Hyper-V, built by `platforms/hyperv-x86_64`, on the
   hypervisor's clock, timer and interrupts. It takes its network device at boot: NetVSC, or
   virtio-net where no adapter is offered. The machine above the device is
-  `hyperv_app.hpp`, the adapter kept running `hyperv_net.hpp`, the boot disk's first blocks
-  read `hyperv_disk.hpp`; the twin `m1_sim_hyperv` compiles all three.
+  `hyperv_app.hpp`, the boot disk's first blocks read `hyperv_disk.hpp`; the adapter kept
+  running and the reset of an image that cannot go on are the web host's
+  (`<vtr/web_host/hyperv_adapter.hpp>`, `<vtr/web_host/hyperv_boot.hpp>`), which hello-web's
+  Hyper-V image uses too. The twin `m1_sim_hyperv` compiles all of them.
 - `sim/` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack, DHCP
   client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets the

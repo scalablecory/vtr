@@ -93,6 +93,14 @@ vtr_qemu_test(NAME hyperv_vmbus_no_device_qemu IMAGE hyperv_vmbus_demo TIMEOUT 6
 # The devices only a real host has (tools/hyperv boots it there).
 vtr_uefi_image(NAME hyperv_devices_demo SOURCES demo/hyperv_devices_demo.cpp
   DEPS x86_64-uefi hyperv allocators buffer)
+# The firmware's framebuffer, on QEMU's VGA here.
+vtr_uefi_image(NAME hyperv_display_demo SOURCES demo/hyperv_display_demo.cpp
+  DEPS x86_64-uefi hyperv allocators text-grid)
+target_link_libraries(hyperv_display_demo PRIVATE vtr::platform-display)
+vtr_qemu_test(NAME hyperv_display_qemu IMAGE hyperv_display_demo TIMEOUT 60
+  ARGS --cpu ${hv},${no_apic_features} ${vmbus} --device VGA,xres=1024,yres=768
+  EXPECT "display: 1024x768, .*write-combining" "vmbus: version 4.0"
+         "drawn beside the VMBus: 0 of 786432 pixels differ" "hyperv display demo ok")
 # reset_demo for such a host, whose CPU has no x2APIC. There Hyper-V's log shows each reset;
 # hv_run.py's console ends with the first boot.
 vtr_uefi_image(NAME hyperv_reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi hyperv)

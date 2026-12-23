@@ -107,9 +107,10 @@ struct event_config : log::config {
 // The logger of `Option` (an event_log_at) over `Sinks` (a log::sinks<...>) and the host's
 // events (the header comment). With `Rtc`, the host's clock may give a real-time clock's
 // time before NTP's (its NTP part seeds the clock: the UEFI and simulated hosts), and
-// ntp_rtc_time shows it; without, that code and its state are absent. Neither copied nor
-// moved: the host's reports point at it.
-template <class Option, class Sinks, bool Rtc = false>
+// ntp_rtc_time shows it; without, that code and its state are absent. `Source` names where
+// that time comes from in the lines about it (rtc_seed.hpp's always_rtc or a type with
+// `name()`). Neither copied nor moved: the host's reports point at it.
+template <class Option, class Sinks, bool Rtc = false, class Source = always_rtc>
 class host_events : log::approximate_flag<Rtc> {
   // With Rtc, its `approximate`: utc_ is the RTC's (ntp_rtc_time sets it; ntp_wall_time
   // and NTP's first adjustment clear it). Without, an empty base.
@@ -283,7 +284,8 @@ public:
       if constexpr (Rtc) {
         if (rtc_mark::approximate) { // ntp_wall_time, which follows, clears it
           const double moved = made.what == kind::stepped ? made.step : offset_s;
-          lg_.template info<log::cat::ntp, "clock moved from the RTC's time to NTP's by {step}">(
+          about_source<log::level::info, "clock moved from the RTC's time to NTP's by {step}",
+                       "clock moved from {source}'s time to NTP's by {step}">(
               time::duration{static_cast<std::int64_t>(moved * 1e9)});
           return;
         }
@@ -355,21 +357,23 @@ public:
       break;
     }
   }
-  // The time the clock took from the RTC at boot, or why it took none (rtc_seed.hpp).
+  // The time the clock took from the RTC (or what `Source` names) at boot, or why it took
+  // none (rtc_seed.hpp).
   void ntp_seeded(const rtc_seed& seed) noexcept {
     char text[24];
     const std::string_view when = utc_text(seed.unix_s, text);
     switch (seed.what) {
     case rtc_seed::outcome::seeded:
-      lg_.template info<log::cat::ntp, "time from the RTC: {time}, not synchronized">(when);
+      about_source<log::level::info, "time from the RTC: {time}, not synchronized",
+                   "time from {source}: {time}, not synchronized">(when);
       break;
     case rtc_seed::outcome::unreadable:
-      lg_.template warning<log::cat::ntp, "no time from the RTC ({why}): no time until NTP's">(
-          seed.why);
+      about_source<log::level::warning, "no time from the RTC ({why}): no time until NTP's",
+                   "no time from {source} ({why}): no time until NTP's">(seed.why);
       break;
     case rtc_seed::outcome::implausible:
-      lg_.template warning<log::cat::ntp, "the RTC's {time} is implausible: no time until NTP's">(
-          when);
+      about_source<log::level::warning, "the RTC's {time} is implausible: no time until NTP's",
+                   "{source}'s {time} is implausible: no time until NTP's">(when);
       break;
     }
   }
@@ -582,6 +586,16 @@ private:
       lg_.template at<L, log::cat::ntp, S>(server.v4().address(), args...);
     else
       lg_.template at<L, log::cat::ntp, S>(server.address(), args...);
+  }
+
+  // A record in category ntp at L about the time before NTP's: `FromRtc` where that is always
+  // the RTC's, else `Named`, the same text with the source's name as its first field.
+  template <log::level L, log::message_text FromRtc, log::message_text Named, class... A>
+  void about_source(const A&... args) noexcept {
+    if constexpr (requires { Source::name(); })
+      lg_.template at<L, log::cat::ntp, Named>(Source::name(), args...);
+    else
+      lg_.template at<L, log::cat::ntp, FromRtc>(args...);
   }
 
   // With Rtc, what the status line adds about the sources (ntp_marks): the system peer

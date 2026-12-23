@@ -1,6 +1,6 @@
 # hyperv
 
-Status: experimental (0.1.0). Decisions 0200 to 0203.
+Status: experimental (0.1.0). Decisions 0200 to 0203 and 0209.
 
 Names: target `vtr::hyperv`, include `<vtr/hyperv/...>`, namespace `vtr::hyperv`.
 
@@ -38,6 +38,8 @@ API:
 - `vtr/hyperv/storvsc.hpp`: `storvsc`, a SCSI controller: `start`, `stop`, `find_disks`,
   `poll`, `stats`; `storvsc_disk`, a disk behind it as an `io::block_device`: `open`,
   `read_blocks`, `write_blocks`, `flush`, `changed`, `last_failure`.
+- `vtr/hyperv/time_sync.hpp`: `read_host_time`, the host's UTC time, asked for once, in
+  the place of a real-time clock; `answer_time_sync`, the service's messages.
 - `vtr/hyperv/error.hpp`: `error`, the codes of what is thrown;
   `vtr/hyperv/netvsc_error.hpp` and `vtr/hyperv/storvsc_error.hpp`: `netvsc_error` and
   `storvsc_error`, those of the two devices.
@@ -89,7 +91,7 @@ co_await controller.start(*bus.find_offer(vtr::hyperv::scsi_class), std::move(ri
 co_await disk.open(std::move(scratch)); // now an io::block_device
 ```
 
-Untrusted input: the host's message slots and reference TSC page, fuzzed by `hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and RNDIS messages, by `hyperv_netvsc_fuzz`; its storage packets, SCSI results and disks' answers, by `hyperv_storvsc_fuzz`
+Untrusted input: the host's message slots and reference TSC page, fuzzed by `hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and RNDIS messages, by `hyperv_netvsc_fuzz`; its storage packets, SCSI results and disks' answers, by `hyperv_storvsc_fuzz`; its time messages, by `hyperv_time_sync_fuzz`
 Footprint gate: `hyperv_footprint`
 
 Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
@@ -127,6 +129,9 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/storvsc.hpp`: the controller and its disks; `src/storvsc.cpp`,
   start, stop and the questions about a disk; `src/storvsc_data.cpp`, the channel:
   requests out, results in, and what a failure does.
+- `include/vtr/hyperv/time_sync.hpp`, `src/time_sync.cpp`: the time synchronization
+  service, its messages and one reading of it;
+  `include/vtr/hyperv/testing/time_sync_model.hpp`, that service on the simulated host.
 - `include/vtr/hyperv/testing/hypervisor_model.hpp`: the scripted hypervisor, for hosted
   tests, as are the next four.
 - `include/vtr/hyperv/testing/dynamic_memory.hpp`: the guest's side of the Dynamic Memory
@@ -142,7 +147,8 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of the
   last three.
 - `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`,
-  `tests/storvsc_mutations.json`: the mutations the tests kill.
+  `tests/storvsc_mutations.json`, `tests/time_sync_mutations.json`: the mutations the
+  tests kill.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated but the coroutine frames of `vmbus`'s operations. Each object that
@@ -195,6 +201,10 @@ destroyed. A request can be canceled only before it is sent. Its awaiter can be 
 at any moment, and the host may carry it out all the same. The controller outlives its
 disks and lives on one core, the channel's.
 
+**`read_host_time`** owns the memory it is given, and the bus releases it once the host
+has let go, as after any channel. Its frame holds the channel and a 512-byte buffer, for
+the packets. Canceling it or destroying its coroutine closes the channel.
+
 ### Errors
 - Every constructor, `require`, `require_hyperv` and `vp_index`: `invalid_argument`
   (`unsupported`) with the `error` that names what the hypervisor lacks, before any
@@ -234,6 +244,10 @@ disks and lives on one core, the channel's.
   `no_buffer_space` for no slot, no room in the ring or a busy disk. The conversion
   boundaries are where it calls the channel from `poll` and from a request, and the close
   in `stop`. Answers that make no sense are counted (`storvsc_stats`).
+- `read_host_time`: `io_failure` (`host_timeout`) when no reading came in time,
+  (`no_common_version`) when the host speaks no version that is understood, and what
+  opening and using a channel throw. Values: a cancellation, and a message that makes no
+  sense, which is passed over.
 - Malformed frames and messages, frames beyond the slots and answers to nothing are
   dropped and counted in `netvsc_stats`; the device goes on.
 - Host messages about nothing the bus knows, offers beyond the slots, completions nobody
@@ -334,6 +348,8 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   resets, DVD drives, the IDE and Fibre Channel controllers, and telling a swapped disk
   from the old one where the host does not say so (OpenVMM does not). That disks came or
   went is only counted (`bus_changes()`): the caller asks `find_disks()` which.
+- Of the integration services: all but the time (shutdown, heartbeat, key-value pairs,
+  backup), and following the host's time after the first reading (decision 0209).
 - Memory whose physical address is not its virtual one: what the host reads is listed by
   address, as in every image here.
 - Auto-EOI, polled sources, periodic and lazy timers, timers 1 to 3, the APIC's registers
@@ -356,13 +372,13 @@ What each test covers is in `tests/README.md`; in short:
 - StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30
   cases, the block contract suite among them), `hyperv_storvsc_data_test` (42 cases),
   `hyperv_storvsc_loss_test` (22 cases).
+- The time service there: `hyperv_time_sync_test` (14 cases).
 - Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`, `hyperv_netvsc_fuzz`,
-  `hyperv_storvsc_fuzz`.
+  `hyperv_storvsc_fuzz`, `hyperv_time_sync_fuzz`.
 - Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`): every part against QEMU's
   devices, with each CPU feature or property missing, and on several cores.
 - `hyperv_footprint_absent`: an image that does not select this links none of it.
-- Mutations: `tests/mutations.json`, `tests/vmbus_mutations.json`,
-  `tests/netvsc_mutations.json`, `tests/storvsc_mutations.json`
+- Mutations: `tests/` has `mutations.json` and one for VMBus and for each device
   (`tools/mutate.py --spec`).
 
 ## Benchmarks

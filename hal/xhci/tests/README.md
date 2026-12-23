@@ -5,8 +5,8 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-`tests/xhci_test.cpp` and `tests/xhci_error_test.cpp`: 50 cases over the register model
-`tests/sim_xhci.hpp`, which checks the driver's rings, contexts, commands and data
+58 cases. `tests/xhci_test.cpp` and `tests/xhci_error_test.cpp`: 51 over the register
+model `tests/sim_xhci.hpp`, which checks the driver's rings, contexts, commands and data
 toggles against its own reading of xHCI 1.2 and records every violation (a fixture,
 `tests/fixture.hpp`, fails on any).
 
@@ -14,15 +14,23 @@ toggles against its own reading of xHCI 1.2 and records every violation (a fixtu
   with PSIs; 64-byte contexts; scratchpads; the legacy handoff.
 - The CDC-ECM packet contract at super, high and full speed; frames of every size; ring
   wrap; TRBs across 64 KiB lines; short packets in multi-TRB TDs.
-- Reconfiguration; Evaluate Context; hubs one and two deep with TTs; a HID keyboard.
+- Reconfiguration, also under a waiting read; Evaluate Context; hubs one and two deep with
+  TTs; a HID keyboard.
 - In `xhci_error_test.cpp`: stalls, babble, transaction and buffer errors, cancellation
   races, stray and forged events, event ring wrap, failed commands, the command limit,
   HSE, slot and ring exhaustion, DMA refusal and detach mid-transfer.
+- `tests/xhci_caps_test.cpp`: seven over `tests/caps_model.hpp`, a register window that
+  counts accesses outside it: doorbells, interrupter 0 and the ports ending at the
+  window's end (accepted) and one dword past it (`no_device`), offsets whose end would
+  wrap 32 bits, an unaligned CAPLENGTH, a window without the capability registers, and
+  extended capabilities and speed IDs cut by the window's end.
 
-## xhci_event_fuzz
+## Fuzz targets
 
-Hostile transfer, command and port events against a driver with transfers in flight
-(seed corpus in `fuzz/corpus/`).
+- `xhci_event_fuzz`: hostile transfer, command and port events against a driver with
+  transfers in flight (seed corpus in `fuzz/corpus/`).
+- `xhci_caps_fuzz`: the register window's size and contents from the input; any access
+  outside the window or off a dword boundary aborts (`fuzz/caps_corpus/`).
 
 ## QEMU
 
@@ -37,5 +45,5 @@ Hostile transfer, command and port events against a driver with transfers in fli
 
 ## Mutations
 
-The README listed 27 mutations, all killed by `xhci_test`; its prose names 26 distinct
-ones, which are the 26 entries of `mutations.json`.
+All 38 entries of `mutations.json` are killed, by `xhci_test` but for one that
+`xhci_caps_fuzz_replay` kills.

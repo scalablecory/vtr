@@ -508,7 +508,7 @@ TEST_CASE("hello-web events twin: a line logged with the RTC's time keeps its ma
   std::string text;
   web_host::host_events<web::event_log, sinks_type, true> events(
       clock_ref(clock), sinks_type(console(kept_text{&text}, {.colors = false})));
-  constexpr std::int64_t noon_ns = 1'797'249'600'000'000'000; // 2026-12-15T12:00:00Z
+  constexpr std::int64_t noon_ns = 1'797'249'600'000'000'000; // 2026-12-14T12:00:00Z
   clock.at = instant{} + milliseconds(500);
   events.address(addr(4), addr(1)); // before any wall clock: the uptime
   clock.at = instant{} + seconds(1);
@@ -524,6 +524,39 @@ TEST_CASE("hello-web events twin: a line logged with the RTC's time keeps its ma
   CHECK_EQ(text, std::string("+0.500 I dhcp address 10.0.0.4, DNS server 10.0.0.1\n"
                              "~12:00:01.00 I dhcp address 10.0.0.2, DNS server 10.0.0.1\n"
                              "12:00:03.500 I dhcp address 10.0.0.3, DNS server 10.0.0.1\n"));
+}
+
+namespace {
+// A machine whose time before NTP's is not its RTC's.
+struct from_host {
+  static std::string_view name() noexcept { return "the host"; }
+};
+} // namespace
+
+TEST_CASE("hello-web events twin: the lines about the time before NTP's name the source that the "
+          "host found at boot") {
+  using sinks_type = log::sinks<log::recording_sink<8>>;
+  set_clock clock;
+  web_host::host_events<web::event_log, sinks_type, true, from_host> events(
+      clock_ref(clock), sinks_type(log::recording_sink<8>{}));
+  using web_host::rtc_seed;
+  events.ntp_seeded({.what = rtc_seed::outcome::unreadable, .why = "it has none"});
+  events.ntp_seeded({.what = rtc_seed::outcome::implausible, .unix_s = 946'684'800});
+  events.ntp_seeded({.what = rtc_seed::outcome::seeded, .unix_s = 1'797'249'600});
+  events.ntp_rtc_time(1'797'249'600'000'000'000);
+  events.ntp_adjusted({.what = ntp::adjustment::kind::stepped, .step = 0.5}, 0.0, 2);
+  (void)events.logger().drain_some(8);
+  const auto& said = events.logger().sinks().template get<0>();
+  const std::string_view lines[] = {
+      "no time from the host (it has none): no time until NTP's",
+      "the host's 2000-01-01T00:00:00Z is implausible: no time until NTP's",
+      "time from the host: 2026-12-14T12:00:00Z, not synchronized",
+      "clock moved from the host's time to NTP's by 500.000 ms",
+  };
+  REQUIRE(said.size() == std::size(lines));
+  char text[128];
+  for (std::size_t i = 0; i < std::size(lines); ++i)
+    CHECK_EQ(said.message(i, text), lines[i]);
 }
 
 TEST_CASE("hello-web events twin: the status line's kiss stays while not synchronized, then for "

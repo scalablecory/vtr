@@ -37,6 +37,7 @@
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/log_feed_sink.hpp>
+#include <vtr/web_host/machine.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/uefi_services.hpp>
 
@@ -85,7 +86,7 @@ public:
   using grid_sink_type = std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
   using feed_sinks = web_host::feed_sinks<live, rtc, console_type, display_out<grid_sink_type>>;
   using sinks_type = typename feed_sinks::type;
-  using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc>;
+  using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc, time_source>;
 
   // Throws: `out_of_space` with web::live_log, when the page heap has no room for its ring.
   explicit option_part(const Context& context) noexcept(!live)

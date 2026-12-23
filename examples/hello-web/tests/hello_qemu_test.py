@@ -93,6 +93,11 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
                           [--error-page] [--image-https (image selects TLS, independent of probes)]
                           [--display DEVICE] [--save-screen PNG]
+                          [--cpu MODEL]   (QEMU's; the tests that import this one take it too)
+                          [--expect TEXT]...   (each on the console once the image is ready)
+                          [--no-rtc WHY]   (the machine takes the time from its host, not the
+                          RTC, and has none for that reason: the log says so, /now never
+                          gives a time before NTP's, whose first step is years)
 """
 import http.client
 import json
@@ -180,6 +185,10 @@ NOW_503_LINE = r' W http ' + PEER + r' GET /now HTTP/1\.1 503 '  # when the run 
 # (log::write_approximate_timestamp: `~HH:MM:SS.cc`).
 NOW_RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I http ' + PEER +
                 r' GET /now HTTP/1\.1 200 ')
+# The RTC's time, the line stamped with it (marked), until NTP's; and with --no-rtc.
+RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
+            r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$')
+NO_RTC_LINE = r' W ntp  no time from the host \(%s\): no time until NTP\'s$'
 # The event log's lines the run must have put on the console (SGR codes removed); the
 # pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record asked first).
 LOG_LINES = [
@@ -189,9 +198,7 @@ LOG_LINES = [
     r' E http ' + PEER + r' GET /fail HTTP/1\.1 threw: 500 ',
     r' I dns  pool\.ntp\.org → %(source)s$',
     r' I ntp  %(source)s added from the pool$',
-    # The RTC's time, the line stamped with it (marked), until NTP's.
-    r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
-    r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$',
+    RTC_LINE,
     NOW_503_LINE,
     NOW_RTC_LINE,
     r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER + r' GET /now HTTP/1\.1 200 ',
@@ -312,6 +319,8 @@ def check_time(addr, tls, source):
         if status == 200 and quality is not None and quality.startswith('synchronized stratum '):
             break
         if status == 200:
+            if '--no-rtc' in sys.argv:
+                return 'GET /now (%s) before NTP, with the RTC refused: %r' % (name, body)
             # The RTC's: QEMU's, the host's own time to a second, and no Date.
             late = ntp_peer.time_problem(body, slack=RTC_SLACK_S, source='rtc')
             if late or fields['Date'] is not None:
@@ -776,6 +785,19 @@ def check_limits_line(console, secure):
     return None
 
 
+def cpu_model(arch):
+    """--cpu's MODEL, else the host's CPU under KVM and the fullest one elsewhere."""
+    if '--cpu' in sys.argv:
+        return sys.argv[sys.argv.index('--cpu') + 1]
+    return 'host' if arch == 'x86_64' else 'max'
+
+
+def missing_texts(console):
+    """The --expect texts that `console` does not hold."""
+    wanted = [text for flag, text in zip(sys.argv, sys.argv[1:]) if flag == '--expect']
+    return [text for text in wanted if text not in console]
+
+
 def boot_command(image, arch, tmp, display=None):
     vars_ = os.path.join(tmp, 'vars.fd')
     shutil.copy(qemu_run.vars_template(arch), vars_)
@@ -783,7 +805,7 @@ def boot_command(image, arch, tmp, display=None):
     shutil.copy(image, img)
     cmd = qemu_run.qemu_command(
         img, vars_, netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
-        mac='02:76:74:72:00:03', arch=arch, cpu='host' if arch == 'x86_64' else 'max',
+        mac='02:76:74:72:00:03', arch=arch, cpu=cpu_model(arch),
         devices=(display,) if display else ())
     if display:
         cmd += ['-monitor', 'unix:%s,server=on,wait=off' % os.path.join(tmp, 'monitor')]
@@ -849,9 +871,14 @@ def check_screen(out, tmp, image, display, save, wanted):
         elif not re.search(want, plain, re.MULTILINE):
             return 'no log line matching %r on the console' % want
     moves = re.findall(MOVED_LINE + r'.*$', plain, re.MULTILINE)
-    if len(moves) != 1 or not SMALL_MOVE.search(moves[0]):
-        return 'not one move from the RTC\'s time to NTP\'s, by its error: %r' % moves
     steps = re.findall(r' I ntp  clock stepped by .*$', plain, re.MULTILINE)
+    if '--no-rtc' in sys.argv:
+        # No time to move from: a first step from where the clock's own scale starts.
+        if moves or not steps or SMALL_STEP.search(steps[0]):
+            return 'not one large step to NTP\'s time first: %r' % (moves + steps)
+        steps = steps[1:]
+    elif len(moves) != 1 or not SMALL_MOVE.search(moves[0]):
+        return 'not one move from the RTC\'s time to NTP\'s, by its error: %r' % moves
     for line in steps:
         if not SMALL_STEP.search(line):
             return 'a step that is not the RTC\'s error: %r' % line
@@ -980,6 +1007,9 @@ def main():
     ready_line = re.compile(MDNS_READY % re.escape(served)) if mdns else READY
     source = HOST_ADDR6 if ipv6 else HOST_ADDR
     wanted = [line % {'source': re.escape(source)} for line in LOG_LINES]
+    if '--no-rtc' in sys.argv:
+        why = sys.argv[sys.argv.index('--no-rtc') + 1]
+        wanted[wanted.index(RTC_LINE)] = NO_RTC_LINE % re.escape(why)
     wanted += (MDNS_LOG_LINES if mdns else []) + (IPV6_LOG_LINES if ipv6 else [])
     wanted += HTTPS_LOG_LINES if secure else []
     if not ntp_peer.available():
@@ -1025,6 +1055,9 @@ def main():
             time.sleep(0.2)
         if not ready:
             raise RuntimeError('no ready line on the console')
+        absent = missing_texts(output(out))
+        if absent:
+            raise RuntimeError('not on the console: %r' % absent)
         if mdns:
             # Found by name: a multicast query, confirmed by dig sent to the responder.
             boot_ms = int(ready.group(1))

@@ -136,6 +136,21 @@ TEST_CASE("pci: MSI programs a 64-bit message, the vector count and unmasks; INT
   CHECK_EQ(d.read16(c + 2u) & 1, 0);
 }
 
+TEST_CASE("pci: masking an MSI capability at the end of the list's space leaves the header") {
+  static sim s;
+  const auto i = endpoint(s);
+  s.set32(i, pci::reg::command, std::uint32_t{pci::status::capability_list} << 16);
+  s.set32(i, pci::reg::capabilities, 0xf4);
+  s.set32(i, 0xf4, pci::cap::msi | (0x0180u << 16)); // 64-bit, per-vector masking
+  pci::device<sim> d(s, {0, 1, 0});
+  pci::msi_info m;
+  REQUIRE(d.read_msi(m));
+  CHECK_EQ(m.cap_offset, 0xf4);
+  // Its mask register would be at 0x104: 0x04, the command register, in eight bits.
+  CHECK(d.mask_msi(m, 0, true));
+  CHECK_EQ(d.read16(pci::reg::command), 0);
+}
+
 TEST_CASE("pci: MSI refuses what the capability cannot carry, and changes nothing") {
   static sim s;
   const auto i = endpoint(s);
