@@ -58,8 +58,11 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         1 ms nested under KVM (2026-12-22, the Ryzen 9 5950X PC), twice a boot and once
         for each further core. Under a hypervisor that presents neither, all 256 are still
         asked.
-  - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
-        as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
+  - [x] A device's MSI reaches cores with the APIC ids 257, 514 and 771, with `hv-*`
+        properties and without (`msi_far_cores_hv_qemu`, `msi_far_cores_qemu`); where KVM
+        does not offer extended destination ids, the start of such a core panics by name
+        (`msi_far_cores_refused_qemu`). 2026-12-23. QEMU gives such ids to few cores by a
+        sparse topology (`qemu_run.py --far-cores`).
 - [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs,
       ring buffers and channel interrupts. Tested against QEMU's `vmbus-bridge` with
       `hv-balloon` as the channel (QEMU accepts protocol versions only up to 4.0, and only
