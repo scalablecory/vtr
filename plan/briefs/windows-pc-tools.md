@@ -46,6 +46,11 @@ worker touches, on a branch of its own that the PC's lead merges into `tools`. G
 worker `nice`, and say the machine is shared with the PC's other workers; hold one when
 the load stays above the core count.
 
+The PC's other free worker takes phase 12k (`plan/phase-12k-review-speed-findings.md`, M6,
+accepted 2026-12-23): items 1, 2, 6 and 9 now, on its own branch; items 3 and 11 wait for
+M5's last line (that file's "The owner's answers"). While M5 lasts, this task and 12k run
+one worker each, and the PC commits the review behind 12k to `plan/reviews/`.
+
 ## Linux, and what the PC can test
 
 The tools are Linux tools: work in the PC's WSL2 Ubuntu, as `windows-pc.md` ("Setting up
