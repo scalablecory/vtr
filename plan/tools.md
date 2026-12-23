@@ -900,10 +900,6 @@ Done:
 
 ## F. plan.py, indexes.py, decisions.py and adhoc.py
 
-- [ ] **F1.** `decisions.py renumber OLD NEW`: the record, its citations and the index;
-  and a reserve step for a worker's decision number. (From the one-tls-server
-  self-review, 2026-12-22: by hand, about 15 edits over 20 files; also the workers'
-  self-reviews, 2026-12-13: the timer heap's 0092 to 0093 took about 110 edits.)
 - [ ] **F2.** `decisions.py governs` for one record and as a diff: `--write NNNN`, record
   selection for normalization, write, check and diff output, and `--diff`, so a rewrap is
   told apart from a real change. Keep `decisions.py check` as the coverage check. (From
@@ -956,6 +952,16 @@ Done:
 
 Done:
 
+- [x] **F1.** `decisions.py renumber RECORD NEW [--write]` moves a record, its heading,
+  its citations and the index in under a second, a dry run by default, and lists the bare
+  numbers it leaves; when main has another record of that number, only the citations the
+  branch added. `decisions.py reserve [COUNT]` takes the next numbers that no branch's
+  record and no other session has (a ref `refs/decisions/NNNN`, seen by the worktrees of
+  one clone, not by another machine). (2026-12-23; `tools/renumber_decision.py`,
+  `tools/tests/test_renumber_decision.py`, `tools/tests/renumber_decision_mutations.json`.
+  From the one-tls-server self-review, 2026-12-22: by hand, about 15 edits over 20 files;
+  also the workers' self-reviews, 2026-12-13: the timer heap's 0092 to 0093 took about
+  110 edits.)
 - [x] `tools/plan.py left`, `write` and `check` (the owner, 2026-12-14;
   `tools/tests/test_plan.py`); the 13b stub closed and the "Not started" rows rewritten.
 - [x] `plan.py find` and `plan.py move` (2026-12-15, `tools/plan/move.py`).

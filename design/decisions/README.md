@@ -4,7 +4,9 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 
 ## Process
 
-1. Copy [template.md](template.md) to the next free number. Status starts as `proposed`.
+1. Copy [template.md](template.md) to the next free number (`tools/decisions.py reserve`
+   takes one that no other branch has; `tools/decisions.py renumber` moves a record whose
+   number main took meanwhile, with its citations). Status starts as `proposed`.
 2. A record becomes `accepted` when the owner accepts it (`plan/rules.md`, 'What "implemented"
    means', item 6). Agent records otherwise stay `proposed`, except for that rule's
    `auto-accepted` and active-goal delegation provisions. A delegated decision does not
