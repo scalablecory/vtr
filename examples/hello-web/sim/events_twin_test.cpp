@@ -597,12 +597,22 @@ namespace {
 
 // Connects to port 80 and asks for /log; the stream into `out` (none when either fails).
 task<void> open_log(net::stack& client, buffer_pool& pool,
-                    std::optional<net::legacy::tcp_stream>* out) {
+                    std::optional<net::legacy::tcp_stream>* out, std::string last_id = {}) {
   net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
   auto s = co_await streams.connect({addr(2), 80}, {});
   if (!s)
     co_return;
-  if ((co_await io::write_all(*s, request_of(pool, "/log"), {}, io::write_option::flush)).status)
+  vtr::lease request;
+  if (last_id.empty()) {
+    request = request_of(pool, "/log");
+  } else { // a reconnecting EventSource's request
+    const std::string text = "GET /log HTTP/1.1\r\nHost: vtr.local\r\nLast-Event-ID: " + last_id +
+                             "\r\nConnection: close\r\n\r\n";
+    request = pool.try_acquire();
+    std::memcpy(request.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+                text.size());
+  }
+  if ((co_await io::write_all(*s, std::move(request), {}, io::write_option::flush)).status)
     out->emplace(std::move(*s));
 }
 
@@ -646,14 +656,14 @@ TEST_CASE("hello-web events twin: the live log streams each record in order, as 
   CHECK(c < threw);
   // Each a notice (404), its line the console's: the level's letter and the category in
   // their colours.
-  const auto line = text.rfind("event:notice\ndata:", c);
+  const auto line = text.rfind("event:notice\nid:", c);
   REQUIRE(line != std::string::npos);
   CHECK(text.find("\x1b[96mN\x1b[0m", line) < c);
   // The throw an error, its event "err" (amendment A4), never "error", which a browser's
   // EventSource would also hand to onerror.
   const auto error_line = text.rfind("event:", threw);
   REQUIRE(error_line != std::string::npos);
-  CHECK_EQ(text.substr(error_line, 15), "event:err\ndata:");
+  CHECK_EQ(text.substr(error_line, 13), "event:err\nid:");
   CHECK_EQ(text.find("event:error"), std::string::npos);
   CHECK_EQ(site.env.live_log->streams(), 1u);
   CHECK_EQ(site.env.live_log->dropped(), 0u);
@@ -697,13 +707,158 @@ void log_line(web::log_feed& feed, unsigned n) {
   feed.commit(log::level::info);
 }
 
-// log_stream over `out` and `view`, as the router runs it.
-task<void> stream_to(stalled_out& out, web::host_view& view) {
+// log_stream over `out` and `view`, as the router runs it, for a request with `head`
+// (whose fields must outlive the stream).
+task<void> stream_to(stalled_out& out, web::host_view& view, http::request_head head = {}) {
   web::event_writer writer(out);
-  co_await web::log_stream(writer, view);
+  co_await web::log_stream(writer, view, head);
+}
+
+// A head with Last-Event-ID `id`, its field in `field`.
+http::request_head with_last_id(http::field& field, std::string_view id) {
+  field = {"Last-Event-ID", id};
+  http::request_head head;
+  head.method = "GET";
+  head.target = "/log";
+  head.fields = &field;
+  head.field_count = 1;
+  return head;
+}
+
+// The text a live-log stream sends for line `n` of log_line, its id `n`.
+std::string line_event(unsigned n) {
+  return "event:info\nid:" + std::to_string(n) + "\ndata:line " + std::to_string(n) + "\n\n";
+}
+
+// What a stream from a client whose Last-Event-ID is `id` sends first, on a feed of
+// `records` lines holding lines 0 to `last`: the text once the stream has sent everything
+// it has (its first flush), and the feed's dropped count.
+struct resumed {
+  std::string text;
+  std::uint64_t dropped;
+};
+resumed resume_with(std::string_view id, std::uint32_t records, unsigned last) {
+  twin t;
+  web::log_feed feed(t.sim.ex, records);
+  web::host_view view;
+  view.show_live_log(feed);
+  for (unsigned n = 0; n <= last; ++n)
+    log_line(feed, n);
+  stalled_out out(t.sim.ex);
+  out.stalled = false;
+  http::field field;
+  t.sim.ex.spawn(stream_to(out, view, with_last_id(field, id)));
+  (void)t.sim.run_until([&] { return out.flushes >= 1 && feed.streams() == 1; }, seconds(1));
+  (void)t.sim.run_until([] { return false; }, milliseconds(1));
+  resumed got{out.text, feed.dropped()};
+  out.stop_source.request_cancel();
+  (void)t.sim.run_until([&] { return feed.streams() == 0; }, seconds(1));
+  CHECK_EQ(feed.streams(), 0u);
+  return got;
 }
 
 } // namespace
+
+TEST_CASE("hello-web events twin: each live-log line carries its sequence number as its id, "
+          "and Last-Event-ID resumes after it while the ring holds it") {
+  // Lines 0 to 3 in a ring of 4; the client last read line 1.
+  const resumed after1 = resume_with("1", 4, 3);
+  CHECK_EQ(after1.text, line_event(2) + line_event(3));
+  CHECK_EQ(after1.dropped, 0u);
+  // The oldest line the ring holds is 0: an id of 0 resumes at 1, nothing dropped.
+  CHECK_EQ(resume_with("0", 4, 3).text, line_event(1) + line_event(2) + line_event(3));
+}
+
+TEST_CASE("hello-web events twin: a Last-Event-ID of the feed's last line sends nothing until "
+          "the next line") {
+  twin t;
+  web::log_feed feed(t.sim.ex, 4);
+  web::host_view view;
+  view.show_live_log(feed);
+  for (unsigned n = 0; n <= 3; ++n)
+    log_line(feed, n);
+  stalled_out out(t.sim.ex);
+  out.stalled = false;
+  http::field field;
+  t.sim.ex.spawn(stream_to(out, view, with_last_id(field, "3")));
+  (void)t.sim.run_until([&] { return feed.streams() == 1; }, seconds(1));
+  (void)t.sim.run_until([] { return false; }, milliseconds(1));
+  CHECK_EQ(out.text, std::string{});
+  log_line(feed, 4);
+  (void)t.sim.run_until([&] { return !out.text.empty(); }, seconds(1));
+  CHECK_EQ(out.text, line_event(4));
+  out.stop_source.request_cancel();
+  (void)t.sim.run_until([&] { return feed.streams() == 0; }, seconds(1));
+}
+
+TEST_CASE("hello-web events twin: a Last-Event-ID the ring no longer holds gets dropped N, "
+          "then the lines it holds") {
+  // Lines 0 to 9 in a ring of 4 (it holds 6 to 9); the client last read line 2, so 3, 4
+  // and 5 are lost.
+  const resumed got = resume_with("2", 4, 9);
+  CHECK_EQ(got.text, "event:dropped\ndata:3\n\n" + line_event(6) + line_event(7) + line_event(8) +
+                         line_event(9));
+  CHECK_EQ(got.dropped, 3u);
+  // Line 5 is the last lost: an id of 5 resumes at the oldest held, nothing dropped.
+  const resumed at_oldest = resume_with("5", 4, 9);
+  CHECK_EQ(at_oldest.text, line_event(6) + line_event(7) + line_event(8) + line_event(9));
+  CHECK_EQ(at_oldest.dropped, 0u);
+}
+
+TEST_CASE("hello-web events twin: a Last-Event-ID the feed never wrote gets dropped unknown, "
+          "then the ring from its oldest line") {
+  const std::string unknown_then_all = "event:dropped\ndata:unknown\n\n" + line_event(0) +
+                                       line_event(1) + line_event(2) + line_event(3);
+  // Lines 0 to 3 written: 4 is the next line's, an id the client cannot have read.
+  CHECK_EQ(resume_with("4", 4, 3).text, unknown_then_all);
+  CHECK_EQ(resume_with("50", 4, 3).text, unknown_then_all);
+  CHECK_EQ(resume_with("18446744073709551615", 4, 3).text, unknown_then_all); // 2^64 - 1
+  CHECK_EQ(resume_with("18446744073709551616", 4, 3).text, unknown_then_all); // past 64 bits
+  CHECK_EQ(resume_with("1x", 4, 3).text, unknown_then_all);
+  CHECK_EQ(resume_with("-1", 4, 3).text, unknown_then_all);
+  CHECK_EQ(resume_with("4", 4, 3).dropped, 0u); // not counted: no line was lost here
+  // On a feed of 31 lines, ':' and '/' (one past each end of the digits) are not read as
+  // 10 or 2^64 - 1, which a feed that long would place at line 10, or past it.
+  std::string unknown_then_31 = "event:dropped\ndata:unknown\n\n";
+  for (unsigned n = 0; n <= 30; ++n)
+    unknown_then_31 += line_event(n);
+  CHECK_EQ(resume_with(":", 64, 30).text, unknown_then_31);
+  CHECK_EQ(resume_with("/", 64, 30).text, unknown_then_31);
+}
+
+TEST_CASE("hello-web events twin: a live-log request with Last-Event-ID resumes after it over "
+          "HTTP") {
+  twin t;
+  // Two requests, so the ring holds their lines; the first stream reads their ids.
+  CHECK_EQ(t.request("/a").code, 404);
+  CHECK_EQ(t.request("/b").code, 404);
+  std::optional<net::legacy::tcp_stream> first;
+  REQUIRE(t.sim.run(open_log(t.sim.hosts[3]->net, t.client_pool, &first), seconds(10)));
+  REQUIRE(first.has_value());
+  std::string text;
+  bool found = false;
+  REQUIRE(t.sim.run(read_until(*first, t.client_pool, &text, "GET /b ", &found), seconds(10)));
+  REQUIRE(found);
+  // The id of /a's line, read back from the stream.
+  const auto a = text.find("GET /a ");
+  REQUIRE(a != std::string::npos);
+  const auto id_at = text.rfind("\nid:", a);
+  REQUIRE(id_at != std::string::npos);
+  const std::string id = text.substr(id_at + 4, text.find('\n', id_at + 1) - id_at - 4);
+  first.reset();
+  (void)t.sim.run_until([&] { return t.env.live_log->streams() == 0; }, seconds(10));
+  // Reconnecting with /a's id: /b's line comes again, /a's does not.
+  std::optional<net::legacy::tcp_stream> again;
+  REQUIRE(t.sim.run(open_log(t.sim.hosts[3]->net, t.client_pool, &again, id), seconds(10)));
+  REQUIRE(again.has_value());
+  std::string resumed_text;
+  found = false;
+  REQUIRE(
+      t.sim.run(read_until(*again, t.client_pool, &resumed_text, "GET /b ", &found), seconds(10)));
+  REQUIRE(found);
+  CHECK_EQ(resumed_text.find("GET /a "), std::string::npos);
+  CHECK_EQ(resumed_text.find("event:dropped"), std::string::npos);
+}
 
 TEST_CASE("hello-web events twin: a stalled live-log reader gets dropped N while the logger "
           "keeps logging") {
@@ -724,10 +879,8 @@ TEST_CASE("hello-web events twin: a stalled live-log reader gets dropped N while
   (void)t.sim.run_until([&] { return out.text.find("data:line 20\n") != std::string::npos; },
                         seconds(1));
   // Line 0, then the 16 lines the ring lost as one event, then the four it holds, in order.
-  CHECK_EQ(out.text, "event:info\ndata:line 0\n\n"
-                     "event:dropped\ndata:16\n\n"
-                     "event:info\ndata:line 17\n\nevent:info\ndata:line 18\n\n"
-                     "event:info\ndata:line 19\n\nevent:info\ndata:line 20\n\n");
+  CHECK_EQ(out.text, line_event(0) + "event:dropped\ndata:16\n\n" + line_event(17) +
+                         line_event(18) + line_event(19) + line_event(20));
   CHECK_EQ(feed.dropped(), 16u);
   CHECK_EQ(out.flushes, 2u); // the dropped event and four lines in one flush
   CHECK_EQ(feed.streams(), 1u);

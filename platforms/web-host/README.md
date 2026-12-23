@@ -489,8 +489,9 @@ an image on this host for a file that calls `run_services` itself.
 - `{linux,sim,uefi}/include/vtr/web_host/host_metrics.hpp`: each host's part for
   `web::metrics` (none on Linux; an empty part on the twin and UEFI).
 - `common/include/vtr/web/live_log.hpp`: `web::live_log` (the option), `web::log_feed`
-  (the ring of formatted lines and the streams' wait), `web::log_stream` (the log
-  events route's handler) (decision 0116 amendment A2).
+  (the ring of formatted lines and the streams' wait), `web::log_stream` (the log events
+  route's handler: each line's sequence number its event's id, a reconnecting client's
+  Last-Event-ID resumed after) (decision 0116 amendment A2).
 - `common/include/vtr/web_host/log_feed_sink.hpp`: `log_feed_sink`, the log sink that
   prints into the feed as the console does (through a `log::text_target`; with
   `web::live_log` the UEFI host's paced console formats through one too, so the image

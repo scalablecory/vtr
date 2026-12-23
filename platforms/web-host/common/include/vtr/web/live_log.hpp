@@ -23,6 +23,13 @@
 // the ring still holds. A stream holds a waiter while it waits and a copy of the line it
 // sends; when its client goes (the writer's stop) the stream ends and gives both back.
 //
+// Each line's event has the line's sequence number in the feed as its `id:` (WHATWG HTML
+// 9.2.6), so a client that reconnects sends the last one it read as Last-Event-ID and the
+// stream resumes after it: with the lines the ring still holds, or, past them, the
+// "dropped" event first, as for a stalled reader. An id the feed never wrote (larger than
+// its last, or not a number: the host restarted, its feed new) gets a "dropped" event
+// whose data is "unknown", then the ring from its oldest line.
+//
 // Without web::live_log the host binds no feed: log_stream's stream ends at once, with no
 // event. An application that does not include this has none of it.
 #pragma once
@@ -186,54 +193,102 @@ constexpr std::string_view level_event(log::level lvl) noexcept {
   return names[static_cast<std::uint8_t>(lvl) % 5];
 }
 
-// The handler of the live log's events route (the header comment): the feed's lines from
-// the oldest it holds, then each new one, until the client goes. With no feed (no
-// web::live_log) it ends at once. Throws: what the writer throws (none for these events).
 namespace live_detail {
 
-// The events one send of a stream carries: a "dropped" event when the stream fell behind,
-// then up to `lines` lines, each copied out of the ring (which may overwrite it while the
-// send waits). Built by fill between sends; its events name its own storage.
+// `n` in decimal, written at the end of `out`.
+inline std::string_view decimal(std::uint64_t n, char (&out)[20]) noexcept {
+  std::size_t at = sizeof out;
+  do {
+    out[--at] = static_cast<char>('0' + n % 10);
+    n /= 10;
+  } while (n != 0);
+  return {out + at, sizeof out - at};
+}
+
+// Where a stream starts for a client that sent `last_id` as its Last-Event-ID (empty: none
+// sent), on a feed whose lines are [oldest, next): after that line when it is one the feed
+// wrote (a line the ring no longer holds is then a "dropped" event, as for a stalled
+// reader); from the oldest line for no id, and for one the feed never wrote (larger than
+// any it wrote, or not a decimal number: the client read another feed, the host's before a
+// restart), then with `unknown` set.
+struct resume {
+  std::uint64_t at;
+  bool unknown;
+};
+[[nodiscard]] constexpr resume resume_from(std::string_view last_id, std::uint64_t oldest,
+                                           std::uint64_t next) noexcept {
+  if (last_id.empty())
+    return {oldest, false};
+  constexpr std::uint64_t most = ~std::uint64_t{0};
+  std::uint64_t n = 0;
+  for (const char c : last_id) {
+    // Below '0' wraps past 9, so one comparison refuses every non-digit.
+    const std::uint64_t digit = std::uint64_t{static_cast<unsigned char>(c)} - '0';
+    if (digit > 9 || n > (most - digit) / 10)
+      return {oldest, true};
+    n = n * 10 + digit;
+  }
+  if (n >= next)
+    return {oldest, true};
+  return {n + 1, false};
+}
+
+// The events one send of a stream carries: a "dropped" event when the stream fell behind
+// (its data how many lines) or resumed from an id the feed never wrote (its data
+// "unknown"), then up to `lines` lines, each copied out of the ring (which may overwrite it
+// while the send waits) with its sequence number as its id. Built by fill between sends;
+// its events name its own storage.
 struct batch {
   static constexpr std::size_t lines = 4;
   server_event events[lines + 1];
   std::size_t count = 0;
+  bool unknown = false; // the next fill starts with the "unknown" event; set by log_stream
   char copies[lines][log_feed::line_bytes];
-  char lost[20]; // the "dropped" event's digits
+  char ids[lines][20]; // the lines' ids
+  char lost[20];       // the "dropped" event's digits
 
   // The next send's events for a stream at `at` (advanced past them), counting what it
   // skipped on `open`; empty when the stream has read every line.
   void fill(const log_feed& feed, std::uint64_t& at, log_feed::reader& open) noexcept {
     count = 0;
+    if (unknown) {
+      unknown = false;
+      events[count++] = {.data = "unknown", .name = "dropped"};
+    }
     if (at < feed.oldest()) { // fell behind: say how far, then go on from the oldest
-      std::uint64_t skipped = feed.oldest() - at;
+      const std::uint64_t skipped = feed.oldest() - at;
       open.skipped(skipped);
       at = feed.oldest();
-      std::size_t digits = sizeof lost;
-      do {
-        lost[--digits] = static_cast<char>('0' + skipped % 10);
-        skipped /= 10;
-      } while (skipped != 0);
-      events[count++] = {.data = {lost + digits, sizeof lost - digits}, .name = "dropped"};
+      events[count++] = {.data = decimal(skipped, lost), .name = "dropped"};
     }
     for (std::size_t i = 0; i < lines && at < feed.next(); ++i) {
+      const std::string_view id = decimal(at, ids[i]);
       const log_feed::line line = feed.at(at++);
       for (std::size_t c = 0; c < line.text.size(); ++c)
         copies[i][c] = line.text[c];
-      events[count++] = {.data = {copies[i], line.text.size()}, .name = level_event(line.lvl)};
+      events[count++] = {
+          .data = {copies[i], line.text.size()}, .name = level_event(line.lvl), .id = id};
     }
   }
 };
 
 } // namespace live_detail
 
-inline vtr::task<void> log_stream(event_writer& events, host_view& view) {
+// The handler of the live log's events route (the header comment): the feed's lines from
+// where the client's Last-Event-ID says it stopped (live_detail::resume_from), else from the
+// oldest the ring holds, then each new one, until the client goes. With no feed (no
+// web::live_log) it ends at once. Throws: what the writer throws (none for these events).
+inline vtr::task<void> log_stream(event_writer& events, host_view& view,
+                                  const http::request_head& head) {
   log_feed* const feed = view.live_log();
   if (feed == nullptr)
     co_return;
   log_feed::reader open(*feed);
-  std::uint64_t at = feed->oldest();
+  const live_detail::resume start =
+      live_detail::resume_from(head.find("Last-Event-ID"), feed->oldest(), feed->next());
+  std::uint64_t at = start.at;
   live_detail::batch out;
+  out.unknown = start.unknown;
   for (;;) {
     out.fill(*feed, at, open);
     if (out.count != 0) {

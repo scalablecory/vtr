@@ -239,7 +239,9 @@ console prints it, ANSI colours included, which the page's log panel
 keeps one ring of recent lines, formatted once, and each open stream reads it at its own
 pace: the logger never waits for a stream, and a stream that falls a ring's length behind
 is told how many lines it missed (a `dropped` event) and goes on from the oldest line the
-ring still holds.
+ring still holds. Each line's event carries its sequence number as its `id`, so a browser
+that reconnects sends the last one it read (`Last-Event-ID`) and the stream resumes after
+it instead of repeating the ring.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters and the live event log" width="760">
 

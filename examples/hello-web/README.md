@@ -395,15 +395,18 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   the machine, once, after a minute. Every case ends with a check that the guest broke
   none of the host's rules. x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
-  (`tests/events_linux_test.py`): the twin's 23 cases include the mDNS address lines
+  (`tests/events_linux_test.py`): the twin's 28 cases include the mDNS address lines
   (every address advertised named after a gain, a loss and a mixed change, four long IPv6
   ones among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
   address left), the application's fetcher type selected only when a route binds it; an
   awaited answer and an awaited throw each logged once, an events route (`/ticks`)
   streamed through the host's logged handler, its events in order and the request logged
   once when its stream ends, the live log (`/log`, with `web::live_log`) streaming each
-  record in order as the console colours it, a stalled reader told `dropped N` while the
-  logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
+  record in order as the console colours it with its sequence number as its id, a
+  reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest lines,
+  past what it holds as `dropped N`, and an id it never wrote, out of range or not a
+  number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
+  the logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
   stops acknowledging altogether (held until the 30 s write timeout) each while 300 other
   requests and a pipelined pair are served with no 503, a gone client's slot freed (its
   request logged from its address), the fetcher's lookup and its resolver following the

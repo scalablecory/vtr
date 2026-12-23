@@ -1550,16 +1550,26 @@ line), each part's absence still proven by a footprint gate.
           - [ ] partial: HTTP/1.1's `stream_request` grows 1055 bytes in `hello_web` for
             the peer (two connection types, both behind the Alt-Svc wrapper), where
             HTTP/2's grows 220; not looked into.
-        - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),
-          and there is no `id:`, so a client that reconnects gets the ring again from its
-          oldest line.
-          - [ ] Larger than a sweep fix: `log_stream` cannot see Last-Event-ID, since
-            `event_writer` carries no request field; the router would pass it from the
-            head (its field values outlive the drop watcher: http copies the head's bytes
-            into the request's arena before parsing, `server_head.hpp`'s `copy_into`, and
-            the arena lives until the request ends). The ids themselves are cheap: the
-            feed's sequence numbers, a resume at Last-Event-ID + 1 when the ring still
-            holds it, else the "dropped" event as now.
+        - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock).
+          - [x] Each `/log` event has `id:`, the line's sequence number in the feed, and a
+            client that reconnects resumes after its Last-Event-ID
+            (`live_detail::resume_from`): from the next line while the ring holds it, past
+            the ring a `dropped N` event first, and for an id the feed never wrote (the
+            next line's or larger, past 64 bits, not a decimal number) a `dropped` event
+            whose data is `unknown`, then the ring from its oldest line. The router gives
+            an events handler the request's head when it names `const http::request_head&`
+            (`events_argument`), so no field goes into `event_writer` and a handler that
+            does not name it is called as before. Tests: five `hello_web_events_twin`
+            cases (the boundaries at the last line, the oldest held, one past each; over
+            HTTP end to end), a `web_events_test` case, and `hello_web_qemu`'s `/log` read
+            now checks that ids count up by one. Nine mutations killed (hello-web spec).
+            Footprint (kvm-x86_64, against the previous commit): `hello_minimal` +0;
+            `hello_web` symbols 1891621 -> 1892140 (+519): `log_stream` +160,
+            `batch::fill` +223, the router's `stream` +136 over the three protocols
+            (passing the head).
+          - [ ] partial: no image has an events route whose handler names no head, so the
+            router's `stream` is not measured for one; `start_events` passes the head
+            into an inlined call that then drops it.
       - [x] The page's log panel: `log.js` at `/log.js` (embedded as `metrics.js` is), an
         `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
         lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads
