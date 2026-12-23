@@ -127,7 +127,7 @@ names, 166 changed by repair; 27 cuts on FAT32, 16 clean, 2 with FSInfo stale.
 Random volumes on disks sized for FAT12, FAT16 and FAT32 (the first input byte picks),
 mounted, checked, walked, every file read, then a file created, written, read, truncated
 and removed and a directory made; every call must end, and no request may reach past the
-volume's last sector (`tests/fenced_device.hpp`). The checker's bitmap is a heap vector
+volume's last sector (`vtr/block/testing/fenced_device.hpp`). The checker's bitmap is a heap vector
 of exactly the words the volume needs, so ASan reports an index past it. Seeds:
 `mkfs.fat` images of each type with a directory and long names,
 `fuzz/corpus/fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the

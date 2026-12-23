@@ -163,7 +163,7 @@ on a directory of a few thousand slots.
 
 ## Not supported
 
-exFAT (a separate library, open), FAT32 FSVer other than 0.0, rename and move,
+exFAT (a separate library, `exfat`), FAT32 FSVer other than 0.0, rename and move,
 timestamps from a clock (the composition sets one date and time with `set_time()`;
 access dates are not updated), case folding beyond ASCII, OEM code pages (short names
 with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.

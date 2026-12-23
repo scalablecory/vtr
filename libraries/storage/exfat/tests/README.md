@@ -4,7 +4,7 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 `mutations.json` (`tools/mutate.py --spec libraries/storage/exfat/tests/mutations.json`),
 each killed by the test it names. A check telling duplicate sets from cross-links was
 dropped: the two are one hazard (two sets naming one chain are reported as a cross-link).
-`harness.hpp` holds what the two test binaries share: the disk, the volume helpers that
+`harness.hpp` holds what the test binaries share: the disk, the volume helpers that
 run each operation to completion, format, the clean-report check and seeded contents.
 
 ## exfat_test
@@ -115,10 +115,40 @@ to 0 never names the bytes of the new file that reuses its clusters in the same 
 
 ## exfat_cache_test
 
-`tests/exfat_cache_test.cpp`: a write that fills the cache with dirty data, to a file with a
-name of 255 characters, whose entry set takes two sectors or, when it begins in the last
+`tests/exfat_cache_test.cpp`: a write that fills the cache with dirty data, to a file with
+a name of 255 characters, whose entry set takes two sectors or, when it begins in the last
 slot of one, three, with 16 slots and with 4: the write succeeds and the volume checks
 clean.
+
+## exfat_run_test
+
+`tests/exfat_run_test.cpp`: file data that goes between the device and the caller's buffer
+in runs of sectors (the rules themselves are `block_run_test`'s,
+`libraries/storage/block`).
+
+- Requests: a 1 MiB file without a chain, with 512-byte and 4 KiB blocks, written, then
+  read by a new mount with a cold cache: exactly one for each device limit, with the FAT's
+  entries for its clusters overwritten, so none was looked up. A chain: one request for
+  each stretch of neighbouring clusters, and for each cluster of a file that has none.
+- A cached sector inside a run: a dirty one at the first, a middle and the last sector of
+  a read, and two of them, is taken from the cache and still reaches the disk at `sync()`;
+  a write replaces clean and dirty copies; a write that fails drops the clean ones and
+  keeps the dirty.
+- Failures in a later run: a read returns the bytes before it in the lease; a write leaves
+  both lengths, and made again through the same handle gives the file.
+- What a run does not fit: transfer limits of 1, 3, 8 and 32 blocks; a buffer off the
+  device's alignment; a chain that enters a free cluster, a cluster past the volume or an
+  early end (the good part, then `corrupt`), or turns back; a file without a chain that
+  claims more clusters than it has, or clusters past the volume.
+- The valid data length, on a disk whose free sectors hold `0xEE`: a read past it, from
+  five lengths, gives zeros and asks the device for the valid sectors alone; a run written
+  past it leaves zeros in the gap, also one larger than the cache; one that fails leaves
+  it.
+- Order: a write cut at every one of its writes, on such a disk, write-through and with a
+  volatile cache (8 seeds of lost and reordered writes): the file is what it was or what
+  the write made, and no cluster of it is free or shared. Writes that grow the file from
+  inside a sector, at one, and inside its last cluster (where the run alone asks for the
+  flush); that make it a chain; and past a gap, smaller and larger than the cache.
 
 ## Freestanding
 
@@ -126,12 +156,13 @@ A translation unit instantiating `volume`, `format` and `check` over
 `block::memory_device`, compiled with `-ffreestanding -fno-exceptions -fno-rtti` by
 g++-14 and clang++-20, needs only `memcpy`, `memset`, `memcmp`, `memmove` and `strlen`
 from the C library, plus the platform's panic handler and coroutine-frame allocator (no
-`memchr`, `std::terminate` or `__throw_*`). It is not linked into a bootable image (the
-storage demo uses `fat`).
+`memchr`, `std::terminate` or `__throw_*`). The USB storage demos link it into images
+(`platforms/aarch64-kernel/demo/storage_check.hpp`).
 
 ## exfat_fuzz
 
 Random volumes on 1 MiB and 2 MiB disks (the first input byte picks), mounted, checked,
 walked, every file read, then a file created, written, read, truncated, grown, renamed
-and removed and a directory made; every call must end. Seeds: `mkfs.exfat` images and
-this library's, with files.
+and removed and a directory made; every call must end, and once mounted no request may
+reach past the volume's last sector (`vtr/block/testing/fenced_device.hpp`). Seeds:
+`mkfs.exfat` images and this library's, with files.

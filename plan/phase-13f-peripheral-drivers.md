@@ -502,8 +502,8 @@ QEMU models the blocks of the first six items; the last has register models.
       | reads files | 70,018, 69,473, 71,477 | 65,976, 65,824, 66,844 |
       | reads and writes | 71,377, 70,832, 72,836 | 67,188, 67,036, 68,044 |
 
-      So a FAT volume is 57 to 62 KB in all. `storage_demo_uefi`, with three volume types
-      and exFAT, grows by 6,144 and 4,096 bytes for both changes together.
+      So a FAT volume is 57 to 62 KB in all. `storage_demo_uefi`, with three FAT
+      volume types, grows by 6,144 and 4,096 bytes for both changes together.
     - **Regression guard:** the crash sweeps at every write, the fuzz targets, `fsck`, a
       count of requests, and a case with a dirty cached sector inside a run.
     - [x] FAT reads and writes in runs of sectors (`vtr/block/sector_run.hpp`,

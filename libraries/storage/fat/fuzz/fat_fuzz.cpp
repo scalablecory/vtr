@@ -7,12 +7,12 @@
 // read returns is at most what was asked, a file written and read back is the same, and no
 // request reaches past the volume's last sector (its boot sector may claim fewer sectors
 // than the disk has: what follows is another partition's).
-#include "../tests/fenced_device.hpp"
 #include <cstdint>
 #include <cstring>
 #include <span>
 #include <vector>
 #include <vtr/block/legacy.hpp>
+#include <vtr/block/testing/fenced_device.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
 #include <vtr/fat/fat.hpp>
@@ -29,7 +29,7 @@ alignas(64) std::byte log_bytes[16 * 512];
 alignas(64) std::byte cache_mem[4 * 512];
 alignas(64) std::byte data_mem[2048];
 using disk_device = block::legacy::memory_device<2, 4>; // the old form until 13j's E9
-using device = fat::testing::fenced_device<disk_device>;
+using device = block::testing::fenced_device<disk_device>;
 using volume = fat::volume<device, 4>;
 
 task<void> read_all(volume& v, fat::file f) {

@@ -83,6 +83,8 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   dev_ = &dev;
   mem_ = cache;
   ss_ = g.block_size;
+  limits_ = {
+      .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
   for (auto& e : cache_)
     e = {};
   need_flush_ = set_dirty_flag_ = was_dirty_ = false;
@@ -388,13 +390,24 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
     const std::uint64_t in_cluster = pos & (l_.cluster_bytes - 1);
     const std::uint64_t lba = l_.cluster_sector(c) + (in_cluster >> l_.sector_shift);
     const std::uint32_t in_sector = static_cast<std::uint32_t>(in_cluster & (ss_ - 1));
-    std::uint64_t n = ss_ - in_sector;
-    if (n > left - done)
-      n = left - done;
-    if (n > valid - pos)
-      n = valid - pos;
+    // Only valid data comes from the device: past it is what the clusters held before.
+    const std::uint64_t held = left - done < valid - pos ? left - done : valid - pos;
+    const std::uint64_t n = held < ss_ - in_sector ? held : ss_ - in_sector;
     const std::byte* s = fast(lba, kind::data, access::read);
     if (s == nullptr) {
+      const auto rest = l.spare().first(static_cast<std::size_t>(held));
+      if (const std::uint32_t run = run_at(f, pos, c, lba, rest, block::direction::read)) {
+        // Lent apart from `l`, which holds only what was read, also after a failure.
+        const std::size_t bytes = std::size_t{run} * ss_;
+        stats_.sector_reads += run;
+        const bool filled =
+            co_await block::transfer(*dev_, block::direction::read, lba, run, rest.first(bytes));
+        if (!filled)
+          co_return out{std::unexpected(error::io), std::move(l)};
+        (void)l.append(static_cast<std::uint32_t>(bytes));
+        done += bytes;
+        continue;
+      }
       auto r = co_await sector(lba, kind::data, access::read);
       if (!r)
         co_return out{std::unexpected(r.error()), std::move(l)};
