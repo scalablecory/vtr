@@ -146,7 +146,8 @@ TCP, so a fetch fails with `name_not_found`, `resolver_timeout`, `resolver_failu
 value the handler maps to its status (`examples/hello-web/hello.cpp`: 504 for the
 timeouts, 502 for the rest). A get is `timed_out` only when its own client's deadline
 passed, whatever other gets of the fetcher do meanwhile. A host names the type
-`web::fetcher` and binds it as state only when `web::binds_state<Table, web::fetcher>`.
+`web::fetcher` and binds it as state only when `web::binds_state<Table, web::fetcher>`;
+with `web::ipv6` a handler names `web::fetcher6` instead (`platforms/web-host/README.md`).
 
 Example: `examples/web_example.cpp` (a REST table with a query parameter, a result
 type, a controller and a lambda, driven with requests as the server would give them).

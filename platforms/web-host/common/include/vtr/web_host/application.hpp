@@ -156,4 +156,19 @@ using application =
     application_state<Api, std::conditional_t<web::binds_state<Api, Fetcher>, Fetcher, no_fetcher>,
                       Clock, View, State...>;
 
+// The fetcher type a host's application binds (the README, "Fetching"): `Fetcher6` (the
+// host's web::fetcher6, asking AAAA and A over either family) when a route of `Api` takes
+// it, else `Fetcher` (web::fetcher, IPv4 alone). `V6`: the set has web::ipv6. A route that
+// takes `Fetcher6` without web::ipv6 is refused (its dual-stack sockets need the stack's
+// IPv6), and one that takes `Fetcher` with it (its lookups would ask A alone), unless the
+// host's two names are one type (Linux).
+template <class Api, class Fetcher, class Fetcher6, bool V6>
+struct fetcher_of_set {
+  static_assert(V6 || !web::binds_state<Api, Fetcher6> || std::is_same_v<Fetcher, Fetcher6>,
+                "web::fetcher6 needs web::ipv6 in the same set");
+  static_assert(!V6 || !web::binds_state<Api, Fetcher> || std::is_same_v<Fetcher, Fetcher6>,
+                "with web::ipv6 a handler takes web::fetcher6, which asks AAAA too");
+  using type = std::conditional_t<web::binds_state<Api, Fetcher6>, Fetcher6, Fetcher>;
+};
+
 } // namespace vtr::web_host

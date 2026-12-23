@@ -103,7 +103,7 @@ if(TARGET hello_web_sim)
   # TCP ports, the awaited, pulling and streaming routes, a refused connection state.
   vtr_test(NAME hello_web_h3_twin SOURCES sim/twin_h3.cpp LABELS "sim"
     DEPS web dns netstack simulation executor pools tls tls-stream crypto x509 random http3
-      quic)
+      quic dhcp6)
   if(TARGET hello_web_h3_twin)
     target_link_libraries(hello_web_h3_twin PRIVATE hello_web_sim)
   endif()
@@ -182,6 +182,22 @@ if(TARGET hello_web_events_sim)
           PASS_REGULAR_EXPRESSION "${expect}")
       endif()
     endforeach()
+    # The hosts' fetcher choice (tests/fetcher6_refused.cpp): web::fetcher6 without
+    # web::ipv6, and web::fetcher with it, must not compile; case 0, the pairings accepted.
+    set(fetcher6_refused_expect "compiles" "web::fetcher6 needs web::ipv6"
+      "with web::ipv6 a handler takes web::fetcher6")
+    foreach(n 0 1 2)
+      add_test(NAME hello_web_fetcher6_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+        -fsyntax-only -DVTR_CASE=${n} @${events_refused_flags}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fetcher6_refused.cpp)
+      set_tests_properties(hello_web_fetcher6_refused_${n} PROPERTIES TIMEOUT 60
+        LABELS build-nothing)
+      if(NOT n EQUAL 0)
+        list(GET fetcher6_refused_expect ${n} expect)
+        set_tests_properties(hello_web_fetcher6_refused_${n} PROPERTIES
+          PASS_REGULAR_EXPRESSION "${expect}")
+      endif()
+    endforeach()
   endif()
 endif()
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web_events)
@@ -219,12 +235,24 @@ if(VTR_BUILD_TESTS AND TARGET hello_web_events)
   set_tests_properties(hello_web_footprint_given_credentials PROPERTIES
     LABELS "footprint;build-target:hello_web_events" TIMEOUT 60)
 endif()
-# The same program with web::ipv6 (HELLO_EVENTS_IPV6), on Linux alone: its fetcher asks
-# AAAA and A and connects over IPv6 first (decision 0108 item 33).
+# The same program with web::ipv6 (HELLO_EVENTS_IPV6): its fetcher (web::fetcher6) asks
+# AAAA and A and connects over IPv6 first (decision 0108 item 33), on every host.
 vtr_app(NAME hello_web_events6 SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509
-  random telemetry HOSTS linux EVENT_LOG)
-if(TARGET hello_web_events6)
-  target_compile_definitions(hello_web_events6 PRIVATE HELLO_EVENTS_IPV6=1)
+  random telemetry dhcp6 HOSTS linux sim uefi EVENT_LOG)
+foreach(target IN ITEMS hello_web_events6 hello_web_events6_sim)
+  if(TARGET ${target})
+    target_compile_definitions(${target} PRIVATE HELLO_EVENTS_IPV6=1)
+  endif()
+endforeach()
+if(TARGET hello_web_events6_sim)
+  # The fetcher6 on the simulated host: AAAA asked, over IPv6 from the SLAAC address, A
+  # alone over IPv4, and DHCPv6's DNS server on an IPv6-only segment.
+  vtr_test(NAME hello_web_events6_twin SOURCES sim/events6_twin_test.cpp LABELS "sim"
+    DEPS web dns netstack simulation executor pools dhcp6 tls tls-stream crypto x509 random
+      log)
+  if(TARGET hello_web_events6_twin)
+    target_link_libraries(hello_web_events6_twin PRIVATE hello_web_events6_sim)
+  endif()
 endif()
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_web_events6)
   add_test(NAME hello_web_events6_linux COMMAND ${Python3_EXECUTABLE}
@@ -549,6 +577,14 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
       $<TARGET_FILE_DIR:hello_web>/hello_web.img)
     set_tests_properties(hello_web_serial_stall_qemu PROPERTIES
       LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60)
+    # No time at all: an RTC the clock refuses (2000) and no DHCP server until /now has
+    # answered 503 at the link-local address and logged it; then the lease and NTP's time.
+    add_test(NAME hello_web_qemu_no_rtc COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr
+      --now-before-lease 2000-01-01)
+    set_tests_properties(hello_web_qemu_no_rtc PROPERTIES
+      LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
     # The lease names no DNS server: the routes, then /now's time from chronyd over IPv6,
     # the pool found through DHCPv6's DNS server alone.
     add_test(NAME hello_web_qemu_dns6 COMMAND ${Python3_EXECUTABLE}

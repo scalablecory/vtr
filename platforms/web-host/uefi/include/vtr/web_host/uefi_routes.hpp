@@ -2,7 +2,8 @@
 // `web::run<Api>` (<vtr/web/app.hpp>) serves, and what src/host.cpp defines `fetcher_for`
 // against without naming a NIC driver. A fetch resolves through the lease's DNS server,
 // read at each lookup: before the first lease, and while the lease names none, a lookup
-// answers no_servers at once (a fetch's resolver_failure). Each answer goes to the
+// answers no_servers at once (a fetch's resolver_failure); with web::ipv6 (fetcher6) through
+// the lease's server and DHCPv6's, asking AAAA too. Each answer goes to the
 // resolver's reports (<vtr/web_host/reports.hpp>): the fetcher's through a dns_hook, which
 // the route application sets when it has the event log.
 #pragma once
@@ -15,10 +16,17 @@
 #include <vtr/dns/resolver.hpp>
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/lease_resolver.hpp>
+#include <vtr/web_host/listed_resolver.hpp>
 #include <vtr/web_host/reports.hpp>
 #include <vtr/web_host/uefi.hpp>
 
+namespace vtr::web_host {
+struct ipv6_view; // <vtr/web_host/ipv6_option.hpp>
+} // namespace vtr::web_host
+
 namespace vtr::web {
+
+struct ipv6; // <vtr/web/ipv6.hpp>
 
 namespace uefi_host {
 
@@ -34,10 +42,21 @@ using resolver_type = lease_resolver<base_resolver, web_host::dns_hook>;
 using connector_type =
     dns::connector<resolver_type, net::legacy::tcp_stream_source, exec::executor>;
 
+// With web::ipv6, the fetcher's resolver: over dual-stack sockets, asking the lease's DNS
+// server (mapped) and DHCPv6's at each lookup (web_host::listed_resolver), AAAA as well as
+// A, its answers reported through the same hook.
+using base_resolver6 = dns::resolver<net::legacy::udp6_socket_source, exec::executor, 4>;
+using resolver6_type = web_host::listed_resolver<base_resolver6, web_host::dns_hook>;
+using connector6_type =
+    dns::connector<resolver6_type, net::legacy::tcp6_stream_source, exec::executor>;
+
 } // namespace uefi_host
 
-// What an application's handler names to fetch from another web server (fetch.hpp).
+// What an application's handler names to fetch from another web server (fetch.hpp): without
+// web::ipv6 `fetcher`, over IPv4; with it `fetcher6`, which asks AAAA and A and connects
+// over either family (web_host::fetcher_of_set refuses the other pairings).
 using fetcher = basic_fetcher<uefi_host::connector_type, exec::executor>;
+using fetcher6 = basic_fetcher<uefi_host::connector6_type, exec::executor>;
 
 namespace uefi_host {
 
@@ -45,7 +64,12 @@ namespace uefi_host {
 // whose table takes one calls this, so only its image holds the resolver), its resolver's
 // answers reported to `reports` from now on.
 fetcher& fetcher_for(machine& running, web_host::dns_hook reports) noexcept;
-// The pools fetcher_for's fetcher draws from: its resolver's and its client's.
+// As fetcher_for, the fetcher6 of a set with web::ipv6: its resolver asks the lease's
+// server and those of `view` (the IPv6 part's, which outlives the image's run).
+fetcher6& fetcher6_for(machine& running, web_host::dns_hook reports,
+                       const web_host::ipv6_view& view) noexcept;
+// The pools fetcher_for's or fetcher6_for's fetcher draws from (an image builds one of
+// them): its resolver's and its client's.
 struct fetcher_pools {
   const buffer_pool& resolver;
   const buffer_pool& client;
@@ -56,11 +80,13 @@ fetcher_pools fetcher_pools_of() noexcept;
 // `Api` over `State...`: the application `run` gives its service set (option_services,
 // <vtr/web_host/uefi_services.hpp>), with the NTP part's clock when `Clock` is
 // web::wall_clock (web_host::clock_for), the host view when `View` is web::host_view
-// (web_host::view_for: the set sets its hooks) and the fetcher when a route takes one.
-template <class Api, class Clock, class View, class... State>
+// (web_host::view_for: the set sets its hooks) and the fetcher when a route takes one:
+// fetcher6 when `V6` (the set has web::ipv6), fetcher otherwise (web_host::fetcher_of_set).
+template <class Api, bool V6, class Clock, class View, class... State>
 class route_app {
 public:
-  using application_type = web_host::application<Api, fetcher, Clock, View, State...>;
+  using fetcher_type = typename web_host::fetcher_of_set<Api, fetcher, fetcher6, V6>::type;
+  using application_type = web_host::application<Api, fetcher_type, Clock, View, State...>;
 
   // `running` and `set` live as the image.
   template <class Services, class... Args>
@@ -103,11 +129,14 @@ private:
       (void)running;
       (void)set;
       return nullptr;
-    } else if constexpr (std::is_void_v<typename Services::events_type>) {
-      (void)set;
-      return &fetcher_for(running, {});
     } else {
-      return &fetcher_for(running, web_host::dns_hook::to(*set.events()));
+      web_host::dns_hook reports{};
+      if constexpr (!std::is_void_v<typename Services::events_type>)
+        reports = web_host::dns_hook::to(*set.events());
+      if constexpr (std::is_same_v<fetcher_type, fetcher6>)
+        return &fetcher6_for(running, reports, set.template part<web::ipv6>().view());
+      else
+        return &fetcher_for(running, reports);
     }
   }
   template <class Services>
