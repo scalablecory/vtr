@@ -239,15 +239,24 @@ at every idle and as it is now (2026-12-23, AMD Ryzen 9 5950X, KVM nested under 
 The write takes 3.01 to 3.17 us in that guest (`runtime_bench`, `platforms/x86_64-uefi`;
 three boots), a CPUID 3.28 to 3.48. A KVM that is not nested was not measured.
 
-What the change gave (medians; the first two rows on the quiet machine, load average 0.3
-to 2.9, five rounds in turn; the last at a load of 2 to 3, three rounds, the vCPU thread's
-time without KVM's polling while the guest is halted):
+There was no gain in requests a second or latency: the write comes after the answer has
+left. On the quiet machine, medians of five rounds in turn:
 
 | | 1 connection, before | now | 24 connections, before | now |
 |---|---|---|---|---|
 | Requests a second | 12,351 | 12,345 | 187,254 | 189,266 |
 | p50 latency, us | 76 | 76 | 112 | 111 |
-| The core's time a request, us | 27.8 | 24.3 | 2.66 | 2.42 |
 
-Requests a second and latency did not change: the write comes after the answer has left,
-so the client does not wait for it, and the core has time to spare in these runs.
+There is less core time for each request at part load, 13% with 1 connection and 9% with
+24. Three rounds in turn at a load average of 2 to 3 on the same nested KVM, median and
+range, in us:
+
+| Connections | before | now |
+|---|---|---|
+| 1 | 27.8 (27.4 to 28.1) | 24.3 (23.7 to 24.5) |
+| 24 | 2.66 (2.61 to 2.78) | 2.42 (2.39 to 2.46) |
+
+It is the CPU time of QEMU's vCPU thread (`/proc/PID/task/TID/schedstat`) less the time
+KVM polled for a wakeup while the guest was halted (`halt_poll_success_ns` and
+`halt_poll_fail_ns` of `info stats vcpu`), divided by the requests. A core that never goes
+idle hardly writes the timer, so nothing is expected at its limit; that was not measured.

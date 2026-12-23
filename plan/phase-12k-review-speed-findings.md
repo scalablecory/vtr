@@ -257,11 +257,15 @@ instead, and 12k runs one worker.
     the machine itself. +27 bytes of code in `hello_minimal`, 8 for each core. The timer's
     interrupt handler also clears the tick, so a shot that a hypervisor delivers early
     does not count as armed.
-  - **What it gave:** no more requests a second and no lower latency at one connection,
-    which is what the item is measured by (12,351 before, 12,345 after, p50 76 us both),
-    nor at 24 (+1%, within the noise): the write comes after the answer has left. The core
-    works less for each request: 24.3 us, 27.8 before, and at 24 connections 2.42, 2.66
-    before. The tables are in `hal/x86_64/README.md`.
+  - **The item's own measure was not met:** no gain in requests a second or latency at one
+    connection (12,351 a second before, 12,345 after, p50 76 us both), nor at 24 (+1%,
+    within the noise): the write comes after the answer has left. Kept by the PC's lead
+    for the core time (2026-12-23), at part load 27.8 us a request before and 24.3 after
+    with one connection, 2.66 and 2.42 with 24, in ranges that do not overlap (load
+    average 2 to 3, nested KVM; the vCPU thread's CPU time less KVM's polling while the
+    guest was halted). A core at its limit does not go idle and hardly writes the timer:
+    nothing is expected there, and it was not measured. The tables are in
+    `hal/x86_64/README.md`.
   - [ ] Not measured: the write's time, and requests a second, on a KVM that is not nested
         (the i7 of the Basis). `runtime_bench`'s first rows time the write.
   - [ ] `hal/hyperv`'s idle source (`hal/hyperv/src/timer.cpp`) arms its synthetic timer
