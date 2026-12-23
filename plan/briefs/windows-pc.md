@@ -40,9 +40,10 @@ rings (GAP-34)" and, under "On the owner's Windows machine", "Windows (phase 11c
    standard library, how the tree builds for it from WSL2, and how its tests run on
    Windows itself (this PC stands in for both Wine and the owner's VM that the phase
    names; say so in the record). Decision 0053 (I/O buffer sources) is the in-tree record
-   that names Registered I/O; the gap review's `plan/reviews/2026-12-11-gaps/04-io-backends.md`
-   holds GAP-32 to 34, and the probe the item names, "a socket into a file", is in its
-   `06-streams.md` (look both up; don't read the review through).
+   that names Registered I/O; the gap review's
+   `plan/reviews/2026-12-11-gaps/04-io-backends.md` holds GAP-32 to 34, and the probe the
+   item names, "a socket into a file", is in its `06-streams.md` (look both up; don't read
+   the review through).
 2. The core libraries building and passing their tests with that toolchain: `core`,
    `coro`, `executor`, `async-io`, `allocators`. Where portable code assumed GCC or
    libstdc++, fix it portably; a libstdc++-only workaround stays libstdc++-only.
