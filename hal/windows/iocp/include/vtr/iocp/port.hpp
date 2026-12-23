@@ -112,6 +112,21 @@ enum class wait_timer : std::uint8_t {
   system_tick,
 };
 
+// Another queue of completions served by the port's loop, so that one thread waits for both:
+// an I/O ring's. The queue owns it, withdraws it before it dies, and is asked again only
+// after it calls port::serve again. A program that uses none pays one test for null per pass.
+struct packet_source {
+  // At the start of a pass: hand Windows what was queued since the last one and deliver what
+  // has completed. True when it delivered something. When it did not and `blocking`, the
+  // port is about to sleep: ask Windows for a packet (its key this object's address) when
+  // completions are still to come.
+  bool (*pass)(packet_source&, bool blocking) noexcept = nullptr;
+  // Its packet arrived: deliver what has completed. True when there was something.
+  bool (*packet)(packet_source&) noexcept = nullptr;
+  packet_source* next = nullptr; // the port's list
+  bool listed = false;           // on the port's list
+};
+
 // The port. Its operation slots grow with the load; an operation that cannot get one fails
 // at once with no_buffer_space (decision 0124). Code that uses one takes `port&`.
 class port {
@@ -163,7 +178,20 @@ public:
   };
   [[nodiscard]] const extensions& functions(bool v6) const noexcept { return functions_[v6]; }
 
+  // For a packet_source: its pass() runs in the next poll or wait; it is forgotten, with no
+  // packet of its own left on the port; a packet it asked for is, or no longer is, to come;
+  // the port's handle.
+  void serve(packet_source& source) noexcept;
+  void withdraw(packet_source& source) noexcept;
+  void packet_due() noexcept { ++packets_due_; }
+  void packet_withdrawn() noexcept { --packets_due_; }
+  [[nodiscard]] void* handle() const noexcept { return port_; }
+
 private:
+  // Runs pass() of the sources listed now. True when one delivered something.
+  bool pass_sources(bool blocking) noexcept;
+  // Delivers what is here without waiting, the sources' passes apart.
+  bool take_ready() noexcept;
   // Takes what Windows has queued, waiting up to `milliseconds`.
   bool take(std::uint32_t milliseconds) noexcept;
   bool deliver_ready() noexcept;
@@ -186,6 +214,9 @@ private:
   std::size_t in_flight_ = 0;
   op_slot* ready_head_ = nullptr;
   op_slot* ready_tail_ = nullptr;
+  packet_source* sources_ = nullptr; // whose pass() is due
+  packet_source* passing_ = nullptr; // whose pass() is due in the pass under way
+  std::size_t packets_due_ = 0;      // sources' packets still to come
   table_type table_;
   port_stats stats_{};
   io::cancel_source freed_; // descriptor_freed()'s; fired and reset by closed()

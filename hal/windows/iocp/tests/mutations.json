@@ -28,7 +28,7 @@
  },
  {
   "file": "hal/windows/iocp/src/port.cpp",
-  "from": "  const bool took = in_flight_ != 0 && take(0);",
+  "from": "  const bool took = (in_flight_ != 0 || packets_due_ != 0) && take(0);",
   "to": "  const bool took = take(0);",
   "test": "iocp_port_test",
   "filter": "iocp: poll asks Windows only while it holds operations",

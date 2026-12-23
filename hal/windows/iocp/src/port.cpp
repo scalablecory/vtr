@@ -139,7 +139,14 @@ io::error from_win32(std::uint32_t code) noexcept {
   case WSAEOPNOTSUPP:
   case WSAEAFNOSUPPORT:
   case WSAEPROTONOSUPPORT:
+  case ERROR_NOT_SUPPORTED:
+  case ERROR_INVALID_FUNCTION: // a request the file system does not have
     return io::error::unsupported;
+  case ERROR_DISK_FULL:
+  case ERROR_HANDLE_DISK_FULL:
+    return io::error::no_space;
+  case ERROR_WRITE_PROTECT:
+    return io::error::read_only;
   default:
     return io::error::io_failure;
   }
@@ -337,6 +344,12 @@ bool port::take(std::uint32_t milliseconds) noexcept {
       armed_ = time::instant::max();
       continue;
     }
+    if (entry.lpCompletionKey != operation_key) {
+      --packets_due_;
+      auto& source = *reinterpret_cast<packet_source*>(entry.lpCompletionKey);
+      any |= source.packet(source);
+      continue;
+    }
     any = true;
     ++stats_.packets;
     --in_flight_;
@@ -352,11 +365,48 @@ bool port::take(std::uint32_t milliseconds) noexcept {
   return any;
 }
 
-bool port::poll() noexcept {
+bool port::take_ready() noexcept {
   const bool delivered = deliver_ready();
   // With nothing in Windows' hands there is nothing to ask for.
-  const bool took = in_flight_ != 0 && take(0);
+  const bool took = (in_flight_ != 0 || packets_due_ != 0) && take(0);
   return delivered || took;
+}
+
+bool port::poll() noexcept {
+  const bool passed = pass_sources(false);
+  const bool took = take_ready();
+  return passed || took;
+}
+
+void port::serve(packet_source& source) noexcept {
+  if (std::exchange(source.listed, true))
+    return;
+  source.next = sources_;
+  sources_ = &source;
+}
+
+void port::withdraw(packet_source& source) noexcept {
+  if (!std::exchange(source.listed, false))
+    return;
+  for (packet_source** list : {&sources_, &passing_})
+    for (packet_source** at = list; *at != nullptr; at = &(*at)->next)
+      if (*at == &source) {
+        *at = source.next;
+        return;
+      }
+}
+
+bool port::pass_sources(bool blocking) noexcept {
+  // Each once: one that asks to be served again waits for the next pass.
+  bool any = false;
+  passing_ = std::exchange(sources_, nullptr);
+  while (passing_ != nullptr) {
+    packet_source& source = *passing_;
+    passing_ = source.next; // before pass() lists it again
+    source.listed = false;
+    any |= source.pass(source, blocking);
+  }
+  return any;
 }
 
 bool port::arm(time::instant deadline) noexcept {
@@ -386,6 +436,10 @@ bool port::arm(time::instant deadline) noexcept {
 void port::wait(time::instant deadline) noexcept {
   if (ready_head_ != nullptr) {
     poll();
+    return;
+  }
+  if (sources_ != nullptr && pass_sources(true)) {
+    take_ready(); // a source that always has something does not starve the sockets
     return;
   }
   if (deadline == time::instant::max()) {
