@@ -233,6 +233,14 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         not printed `changed()`. A disk that nobody uses says nothing, by design: the driver
         does not poll. So `web_app_hyperv`, which reads its boot disk once, does not hear
         that it grew until another change has it look again.
+  - [x] The devices demo writes to an added disk only if its first MiB and its last 64 KiB
+        were read whole and are zeros (`testing/blank_disk.hpp`,
+        `hyperv_blank_disk_test`). It took a disk for blank from blocks 0 and 1, so one
+        with ext4 on the whole of it, whose superblock is at byte 1024, would have been
+        written to. Data that lies only between the two parts is still not seen: the demo
+        is for the test VM, whose runner makes the disk. On the real host (2026-12-23) the
+        added disk was written and read back; grown afterwards, it is no longer blank and
+        was only read.
   - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with

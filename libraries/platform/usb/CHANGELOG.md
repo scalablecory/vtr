@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `mass_storage.hpp`, `scsi.hpp`: `msc::disk`, a USB stick as an `io::block_device` over
+  the Bulk-Only Transport (decision 0232); `mass_storage_legacy.hpp` for FAT and exFAT.
+  New fuzz target `usb_mass_storage_fuzz`, and a stick model in `testing/`. Hazards: a
+  stick that stops answering holds a request for up to 30 s; a stick that says it has no
+  SYNCHRONIZE CACHE is taken to have no cache; a stick pulled out loses the writes since
+  the last `flush()`.
 - `hub.hpp`: `clear_tt_buffer` and `tt_buffer`, the request that has a high-speed hub drop a
   split packet. `transfer_queue::next` takes an optional condition on what may run. The hub
   model of `testing/sim_host.hpp` answers the request when it is high speed.

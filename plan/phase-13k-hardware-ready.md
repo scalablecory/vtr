@@ -200,7 +200,7 @@ its old parent:
 
       **Prepare once.**
       1. Build: `tools/check.py build -p qemu-aarch64-kernel
-         kernel_bcm_demo,kernel_bus_demo,kernel_bus_irq_demo,kernel_usb_kbd_demo,kernel_usb_hotplug_demo,rpi_3b_sd,rpi_3b_sdhost`.
+         kernel_bcm_demo,kernel_bus_demo,kernel_bus_irq_demo,kernel_usb_kbd_demo,kernel_usb_hotplug_demo,kernel_usb_storage_demo,rpi_3b_sd,rpi_3b_sdhost`.
          The images are `build/qemu-aarch64-kernel/vtr/aarch64-kernel/<name>.img`, the last
          two in `vtr/rpi-3b/` beside it.
       2. A card of 4 GB or more, its first partition FAT32, holding `bootcode.bin`,
@@ -229,6 +229,34 @@ its old parent:
       | Their interrupts, and SPI's | `kernel_bus_irq_demo` | The same, and an SPI flash on SPI0 (pins 19, 21, 23, 24) | "an EEPROM page written and read back, and the line fired", "spi: flash identity" with the chip's three bytes, "3072 bytes copied in 3 control blocks, and the line fired", "bus irq demo ok" | A log that stops: that line's interrupt did not come. |
       | Split transactions | `kernel_usb_kbd_demo` | A USB keyboard in any socket. Type vtr within 20 s of "keyboard ready for keys" | "usb: power domain on"; a device at address 1, high speed (the hub); 0424:ec00 at address 2, high speed; the keyboard, low or full speed; "typed 'vtr'"; more than 0 "packets by split transactions", with 0 late, 0 abandoned and 0 uncleared; "usb demo ok" | Late packets: the interrupt came more than 250 us late. Send the whole line back with the log. |
       | A hub's hot-plug | `kernel_usb_hotplug_demo` | Nothing at first. At "hub watched, 1 devices" plug a keyboard in, wait for its "connected", pull it out; all within a minute | "connected" and "disconnected" with the same port, "hot-plug: 1 came, 1 went, 0 read errors, from the status-change endpoint", "usb demo ok" | "polling": the hub's status-change endpoint failed, and the watcher asked at intervals. |
+      | A USB stick | `kernel_usb_storage_demo` | A stick in any socket. **It is written only if you marked it**: see below | "usb: stick" with its maker, name and size; "64 KiB read in"; on a marked stick also "written and read back", "the check clean" for FAT and exFAT, and "marked again"; "0 recoveries"; "usb demo ok" | More than 0 recoveries: the stick broke off a command. "the stick failed" names the error. Send the whole log. |
+
+      The stick's row. Any stick as it is, an empty one too, is only read ("the stick does not
+      carry the mark"), and "usb demo ok" still counts. The demo writes only to a stick whose
+      first 64 KiB are the text `vtr: overwrite this stick` and then zeros. To mark one on
+      Linux:
+      `printf 'vtr: overwrite this stick' | sudo dd of=/dev/sdX bs=64K conv=sync,fsync`.
+      **This command and the demo destroy what is on the stick**: the command its partition
+      table or file system, the demo its middle, its last block and its first 32 MiB. Take a
+      stick whose contents do not matter, unmount it, and check its name with
+      `lsblk -o NAME,SIZE,MODEL` first: the whole stick (`sdX`), not a partition (`sdX1`).
+      At its end the demo marks the stick again, so a second run works, and it stays
+      overwritable: anything written at its start (a partition table, a file system) ends
+      that. A run that broke off may leave it without the mark; then mark it again.
+
+      Wiring of the two bus rows, with the board off. Both parts take 3.3 V from the
+      header, never 5 V (pins 2 and 4): the Pi's pins are not 5 V tolerant.
+      - **EEPROM, a 24C02** (or another part of one address byte, up to a 24C16): supply to
+        pin 1, ground to pin 9, SDA to pin 3, SCL to pin 5, and its A0 to A2 and WP to
+        ground. The board has the pull-ups. **The demos overwrite it**: `kernel_bus_demo`
+        bytes 0x10 to 0x17, `kernel_bus_irq_demo` bytes 0x20 to 0x27. Take a part whose
+        contents do not matter, and take off any HAT with an EEPROM of its own on these
+        pins. The one that identifies a HAT is on other pins (27 and 28) and is not
+        touched.
+      - **SPI flash, a 3.3 V part** (a W25Q80 or its like; not a 1.8 V one, whose name often
+        has a W at the end, as W25Q80EW): supply to pin 17, ground to pin 25, DI to pin 19,
+        DO to pin 21, CLK to pin 23, CS to pin 24, and WP and HOLD to its supply. It is
+        only read: one command, for its identity (9Fh).
 
       What no image can show yet:
       - [ ] An SD write. The demo writes only to a card of its test pattern

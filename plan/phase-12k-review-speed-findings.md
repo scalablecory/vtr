@@ -13,8 +13,9 @@ accepted as recommended: the choice, order, limits and budgets.
 The review read code and measured nothing. So a finding here is a suspicion with a place
 in the code, and each item starts with the measurement that can end it. Lines are those
 of main at 9ccb666fb, checked again on the branches `hyperv`, `windows` and `pi` as they
-were on 2026-12-23. The review's findings go into `plan/reviews/` (the owner's answers,
-item 3).
+were on 2026-12-23. The review is
+[plan/reviews/2026-12-23-whole-repo/](reviews/2026-12-23-whole-repo/README.md); its ids
+(`WR-`, an area's letter, a number) stand on the items below that answer them.
 
 **Reached when** every item below is done or ended by its own measurement, the result is
 in the README of the component it concerns, a gain that did not appear is recorded like
@@ -31,7 +32,7 @@ are patches in `plan/briefs/windows-pc-patches/`, and phase 13g has their open i
 | web-host-crypto: TLS and QUIC use the CPU's AES | HTTPS on KVM 21 to 157 MB/s |
 | linux-nodelay: no Nagle's algorithm on the Linux process | HTTP 97 to 155, then 469 to 488 MB/s |
 | h3-send-ring: a long HTTP/3 answer borrows a 32 KiB ring | HTTP/3 on Hyper-V 3.5 to 14.1 MB/s |
-| quic-ring-copy: QUIC's rings copied in one or two pieces | CPU time of the same answers 210 to 310 ms, then 160 to 230 |
+| quic-ring-copy: QUIC's rings copied in one or two pieces (WR-N1) | CPU time of the same answers 210 to 310 ms, then 160 to 230 |
 
 **The baseline for this phase is main with these four merged.** Without the first, item 2
 would change code that no image runs.
@@ -66,16 +67,16 @@ instead, and 12k runs one worker.
 
 ## Items
 
-- [ ] 1. The missing measurements. Benchmarks and their README tables only, no product
-      code.
-  - **Defect:** the paths that the findings concern are not timed. `tls_bench` seals with
-    portable AES only and has no handshake (`libraries/security/tls/README.md`, last line
-    of its Benchmarks); `virtio_bench` sends and receives one frame at a time
-    (`hal/virtio/benchmarks/virtio_bench.cpp:64-78`); nothing counts what a request costs
-    an image in device writes and timer writes.
-  - [ ] `tls_bench`: each AES suite with the CPU's instructions, a full handshake for each
+- [ ] 1. The missing measurements (WR-T1). Benchmarks and their README tables only, no
+      product code.
+  - **Defect:** the paths that the findings concern are not all timed. `virtio_bench` sends
+    and receives one frame at a time (`hal/virtio/benchmarks/virtio_bench.cpp:64-78`);
+    nothing counts what a request costs an image in device writes and timer writes.
+  - [x] `tls_bench`: each AES suite with the CPU's instructions, a full handshake for each
         side, and a resumed one. `crypto_bench`: AES-GCM of 16 KiB, 1,200 and 64 octets,
-        and of 16 KiB of additional data with no text, which times GHASH alone.
+        and of 16 KiB of additional data with no text, which times GHASH alone. The
+        numbers (2026-12-23, the PC) are in both READMEs. A full handshake costs the
+        server 532 us, of which an ECDSA signature is 222 to 227 (item 6).
   - [ ] `quic_bench` with the CPU's AES: its `quic` directory is off the PC's limits, so
         the Linux lead takes this case.
   - [ ] `virtio_bench`: bursts of 1, 8 and 64 frames each way, with the notifications
@@ -86,18 +87,34 @@ instead, and 12k runs one worker.
   - [ ] `do_not_optimize` in `tools/bench/include/vtr/bench/bench.hpp:25` only reads its
         argument, so the compiler may still treat a benchmark's input as a known constant.
         Add a form that may change its argument, and use it in the new cases. Old cases
-        are changed only where the number then moves.
+        are changed only where the number then moves (WR-T5).
   - A data segment through the stack is missing too: 12h has that item ("`netstack_bench`
     has no benchmark of a data segment"). It is done and ticked there, before item 8.
   - **Regression guard:** each benchmark's own smoke test. **Budget:** nothing in an
     image. **Given up:** nothing.
 
-- [ ] 2. AES-GCM on the CPU's instructions, several blocks at a time.
-  - **Defect:** `x86_ghash` (`libraries/security/crypto/src/aes_x86.cpp:80-104`)
-    multiplies one 16-byte block, stores the product to three arrays on the stack, reduces
-    it in general registers and rebuilds the vector before the next block can start. The
-    Arm kernel also reduces after each block (`aes_arm.cpp:91`). The cipher part already
-    does four blocks at once.
+- [x] 2. AES-GCM on the CPU's instructions hashes four blocks for each reduction, on
+      x86-64 and AArch64 (WR-S1).
+  - **Landed** (2026-12-23, the PC, `crypto`'s README): GHASH was 72% of a 16 KiB seal, so
+    the item went on. A seal of 16 KiB takes 3,427 ns (8,273 before), of 1,200 octets 324
+    (658), of 64 octets 86.3 (90.6). hello_web on kvm-x86_64: `x86_ghash` +475 bytes, the
+    whole of `aes_x86.cpp` -364; on qemu-aarch64 `aes_arm.cpp` +256. The mutations are in
+    `libraries/security/crypto/tests/mutations.json`.
+  - The round keys were also copied to the stack and not wiped; they are now read from the
+    key. A test searches the stack for them, the key stream and the powers.
+  - A cipher eight blocks wide was measured and left out: 3,147 ns for 16 KiB and 301 for
+    1,200 octets, but 88.4 and 88.3 (two runs) for 64, and 462 more bytes.
+  - Browser processes were alive on the Windows side during the window, outside WSL's load
+    average, so differences under about 3% are not shown. That holds for the 64-octet
+    cases above all: the new kernel is no slower there, not faster, and the loss with
+    eight blocks (2.4%) is likely, not proven.
+  - [ ] HTTPS and HTTP/2 large answers on KVM, before and after: no image selects the
+        CPU's AES until `web-host-crypto.patch` lands.
+  - [ ] The AArch64 path has no number: it has run only under qemu-user. Take one with the
+        first Arm board (its cipher still builds each counter block through memory).
+  - **Defect (before):** `x86_ghash` multiplied one 16-byte block, stored the product to
+    three arrays on the stack, reduced it in general registers and rebuilt the vector
+    before the next block could start. The Arm kernel also reduced after each block.
   - **Basis:** with the CPU's AES, KVM gives 157 MB/s of HTTPS and about 221 of HTTP (13g,
     2026-12-23). So all of TLS costs about 1.8 ns an octet there, and 221 is what no
     change to TLS can pass. How much of it is GHASH is not known.
@@ -118,7 +135,7 @@ instead, and 12k runs one worker.
   - **Given up:** a second GHASH loop to maintain. Eight blocks, AVX2 and ciphering and
     hashing in one pass are left until these numbers ask for them.
 
-- [ ] 3. Memory functions in images.
+- [ ] 3. Memory functions in images (WR-H16, WR-H4).
   - **Defect, two parts.** (a) The freestanding toolchain files compile with
     `-ffreestanding` (`cmake/toolchains/x86_64-freestanding.cmake:18`,
     `aarch64-freestanding.cmake:22`, `cortex-m33-freestanding.cmake:27`,
@@ -165,12 +182,13 @@ instead, and 12k runs one worker.
   - [ ] (a) For the Linux lead (`platforms/web-host/`): turn it on for hello-web on
         virtio. **Ends if** HTTP and HTTPS large answers both gain under 5%. **Budget:** 2
         KiB of `.text`, no memory at rest (the pool is paged), and the peak under load
-        recorded. The boot report and `/metrics` show the pool.
+        recorded. The boot report and `/metrics` show the pool (WR-H5).
   - [ ] (b) For the PC (`hal/virtio`): notify once for each pass. `poll()` runs in every
         pass, and the loop never idles right after a pass that did something
         (`event_loop.hpp:50-65`). So a transmit can leave its notification to the next
         `poll()`, and the packet-device contract does not change. **Ends if** item 1
-        counts under 1.2 notifications for a burst of three frames. **Budget:** 200 bytes.
+        counts under 1.2 notifications for a burst of three frames. **Budget:** 200 bytes
+        (WR-H1).
   - **Measured by** `ab.py run` and item 1's bursts, with latency at one connection: (b)
     may delay a lone frame by the rest of a pass, and is refused if the median grows by
     over 2%.
@@ -182,7 +200,7 @@ instead, and 12k runs one worker.
     (`hal/e1000/include/vtr/e1000/nic.hpp:386`,
     `hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp:374`); they follow only if (b) gains.
 
-- [ ] 5. The timer write at every idle.
+- [ ] 5. The timer write at every idle (WR-H2).
   - **Defect:** `idle_source::wait` (`hal/x86_64/src/machine.cpp:488-495`) writes the
     TSC-deadline register each time the core goes idle, although the next deadline is
     usually a timeout many seconds away. In a guest that write can be an exit to the host.
@@ -201,7 +219,7 @@ instead, and 12k runs one worker.
     must not count as armed. `tick_demo` on KVM, and both x86-64 presets.
   - **Given up:** at most one early wake for each timer that moved later.
 
-- [ ] 6. Signing with the generator.
+- [ ] 6. Signing with the generator (WR-S5, WR-S4).
   - **Defect:** a P-256 signature multiplies the fixed generator as if it were any point
     (`libraries/security/crypto/include/vtr/crypto/detail/weierstrass.hpp:132`, called
     from `ec.hpp:54,155`): a new table and 256 doublings each time. SHA-256 also wipes its
@@ -243,10 +261,10 @@ instead, and 12k runs one worker.
     a browser. For the second there is a warning: with records and buffers of 16 KiB,
     KVM's HTTPS went from 157 to 152 MB/s, and Hyper-V's from 142 to 184 (13g).
   - [ ] A read offset; the rest is moved only when room runs out. **Ends if** a benchmark
-        of 16 KiB in one-octet records spends under 10% in the move.
+        of 16 KiB in one-octet records spends under 10% in the move (WR-S3).
   - [ ] Seal from the caller's buffer when `plain` is empty. **Ends if** the copy is under
         5% of sealing 4 KiB once item 2 is in. 12h's "TLS frames a gather into records" is
-        the same code: do both or neither.
+        the same code: do both or neither (WR-S2).
   - **Budget:** 150 bytes for the first, 300 for the second; one word a connection.
   - **Regression guard:** `tls-stream`'s tests with records of 1 octet and of the largest
     size, split at every offset; a test that counts the octets moved; its fuzz target.
@@ -261,7 +279,7 @@ instead, and 12k runs one worker.
         **Change:** ask first; the comment's reason, never to lose a segment, holds only
         when there is one. **Guard:** a simulated run compares the answer with
         `next_output`'s at each call: a false no would stall a connection. **Budget:** 100
-        bytes. **Given up:** a second place that knows when output is due.
+        bytes. **Given up:** a second place that knows when output is due (WR-N3).
   - [ ] **Defect:** a SYN that arrives while eight accepted connections wait is dropped
         (`stack_protocols.cpp:400`), and the client tries again after about a second.
         Decision 0113 keeps the eight as a constant, since it bounds no connection count,
@@ -269,14 +287,18 @@ instead, and 12k runs one worker.
         once. **Ends if** none is dropped for this reason. **Change:** answer the SYN and
         let the connection wait, as one that completes late already does (decision 0022,
         item 27), up to the connection limit. **Guard:** that twin. **Budget:** 0 bytes.
-        **Given up:** early refusal; SYN cookies and the limit still hold.
-  - **Evidence for 12h's item** on `tcp_bench`'s slower segments: `rack_on_ack` copies up
-    to 16 records to the stack and back for each ACK (`tcp_recovery.cpp:186`), and no path
-    is kept for the next expected segment. Neither was timed.
+        **Given up:** early refusal; SYN cookies and the limit still hold (WR-N5).
+  - **Evidence for 12h's item** on `tcp_bench`'s slower segments (from WR-N6, which that
+    item does not cite): `rack_on_ack` copies up to 16 records to the stack and back for
+    each ACK (`tcp_recovery.cpp:186`), and no path is kept for the next expected segment.
+    Neither was timed.
 
-- [ ] 9. Huffman decoding by table.
-  - **Defect:** `huffman_decode` (`libraries/net/field-coding/src/huffman.cpp:77`) tries
-    each code length in turn for every symbol.
+- [x] 9. Huffman decoding finds codes of up to 8 bits in a table (WR-N11).
+  - **Landed** (2026-12-23, the PC, `field-coding`'s README): 72 octets take 144.8 ns
+    (202.5 before), `http2_bench`'s browser blocks 815.7 (1,003.8; the 72 octets alone were
+    20% of it, so the item went on). hello_web: 512 bytes of constants, and code +63 on
+    kvm-x86_64 and +40 on qemu-aarch64.
+  - **Defect (before):** `huffman_decode` tried each code length in turn for every symbol.
   - **Basis:** 72 octets take 391 ns (`field-coding`'s README); HPACK decodes a browser's
     whole block in 2,710 ns (`http2`'s). HTTP/3 uses it too. After a connection's first
     request most fields come from the dynamic table, so the gain is mostly on the first.
@@ -294,24 +316,25 @@ instead, and 12k runs one worker.
   - [ ] Each send arms a deadline and links a cancel source
         (`libraries/net/http/include/vtr/http/detail/server_response.hpp:593`), each read
         too. One timer a connection, moved only when it would fire too early. This is
-        evidence for 12h's "The round trips are still 5 to 29% slower".
+        evidence for 12h's "The round trips are still 5 to 29% slower" (WR-N8).
   - [ ] An HTTP/2 handler that finishes later cancels the pending read to wake the loop,
         which asks for it again
         (`libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp:71`). An event
-        beside the read. Count how often hello-web does this first.
+        beside the read. Count how often hello-web does this first (WR-N9).
   - [ ] An operation's slot clears its whole payload, address and control room included,
         for a plain receive (`libraries/io/async-io/include/vtr/io/op_table.hpp:174`).
-        Clear what was used. 12h's "slot payloads per operation kind" is the larger form.
+        Clear what was used. 12h's "slot payloads per operation kind" is the larger form
+        (WR-I2).
   - [ ] A paged pool's release divides twice
         (`libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp:78-81`);
         `gheap` has the multiplication that replaces it. The check for a foreign pointer
-        stays. Time decides, since a division is one instruction.
+        stays. Time decides, since a division is one instruction (WR-C1).
   - **Budget:** no growth of hello_web in total. **Regression guard:** the existing suites
     and mutation specs of each; for the timer, a twin whose peer stalls in the head, the
     body and the answer, each ended at its own limit. **Given up:** simple scopes that
     disarm themselves.
 
-- [ ] 11. A link-time optimized build, tried once.
+- [ ] 11. A link-time optimized build, tried once (WR-T9).
   - **Defect:** no preset has it (`CMakePresets.json:33-157`), and no document found says
     that it was tried. Calls between the small libraries stay calls. **Basis:** a guess.
   - **Ends with no change if** hello_web on kvm-x86_64 is under 5% smaller and
@@ -326,26 +349,30 @@ instead, and 12k runs one worker.
 
 ## Findings that other phases already have
 
-They get evidence from the review, not an item. "Open" was checked on 2026-12-23.
+They get evidence from the review, not an item. "Open" was checked on 2026-12-23. The
+items over there do not cite these ids yet, so the review index counts them as not cited.
 
-| Finding | Where it is |
-|---|---|
-| Two kernel entries when a pass submits and waits (`ring.cpp:466-497`) | 12h, the I/O path; the review would take it before its neighbours, since each request at low load pays it |
-| A UDP socket's queue of 8; HTTP/2's fixed storage; TLS slots | 12h, R1 to R3 |
-| `Date` formatted for each response | 12h, prepared heads |
-| No gate on instruction counts | `plan/tools.md`, "an instruction-count ratchet per benchmark"; worth doing before item 10, to keep the gains |
-| Larger response buffers; the cipher suite of a CPU without AES (17 times slower than ChaCha20) | 13g, "What limits hello-web's large answers" |
-| QUIC's driver visits every connection for each datagram | 11's driver item; 11e if many connections become a goal |
-| QPACK's static table searched in a line; no prepared heads in HTTP/3 | 11, QPACK images |
-| Three stream interfaces side by side | 11b and 13j |
-| `default_pool`'s walk of its free list | 13i |
-| Integers written a digit at a time | 12j, item 2 |
-| Percentiles of latency | 12h, the showcase's numbers |
+| Finding | Ids | Where it is |
+|---|---|---|
+| Two kernel entries when a pass submits and waits (`ring.cpp:466-497`) | WR-I1 | 12h, the I/O path; the review would take it before its neighbours, since each request at low load pays it |
+| A UDP socket's queue of 8; HTTP/2's fixed storage; TLS slots | part of WR-N9 | 12h, R1 to R3 |
+| `Date` formatted for each response | part of WR-N8 | 12h, prepared heads |
+| No gate on instruction counts | WR-T10 | `plan/tools.md`, "an instruction-count ratchet per benchmark"; worth doing before item 10, to keep the gains |
+| Larger response buffers; the cipher suite of a CPU without AES (17 times slower than ChaCha20) | WR-S7 | 13g, "What limits hello-web's large answers" |
+| QUIC's driver visits every connection for each datagram | WR-N10 | 11's driver item; 11e if many connections become a goal |
+| QPACK's static table searched in a line; no prepared heads in HTTP/3 | WR-N12 | 11, QPACK images |
+| Three stream interfaces side by side | WR-I4 | 11b and 13j |
+| `default_pool`'s walk of its free list | WR-C4 | 13i |
+| Integers written a digit at a time | WR-C8 | 12j, item 2 |
+| Percentiles of latency | WR-T2 | 12h, the showcase's numbers |
+| FAT and exFAT by the sector | WR-A1 | 13f, item 12 of this phase, moved there |
 
-**Fixed since the review, in main at bb844ffd4:** the DHCP client that renewed without end
+Fixed since the review, in main at bb844ffd4: the DHCP client that renewed without end
 when a server sent T1 = 0; `processor_ids` writing past its span; exFAT's repair deleting
 a file whose length was too large; `edf_avar` dividing by zero; and the GPSDO HAT's SPI
 bytes out of order.
+
+Fixed: WR-N16, WR-H13, WR-A8, WR-A11, WR-H14.
 
 ## Left out, and why
 
@@ -394,4 +421,4 @@ recommendations for phase 12k. merge and edit as you see fit."
    column's conditions; nothing in the lead's directories starts before the lead says so.
 3. **The review's findings go into the tree:** the PC commits the review to
    `plan/reviews/` (plan files stand alone, the owner's rule), and this phase cites it
-   there.
+   there. Done the same day: `plan/reviews/2026-12-23-whole-repo/`.

@@ -6,7 +6,7 @@ A driver for USB host controllers that follow the eXtensible Host Controller Int
 1.2: QEMU's `qemu-xhci`, and on hardware the Pi 4's VL805 and the Pi 5's RP1 controllers
 (phase 15). `xhci::host<Bus, Dma, Allocator>` is a `usb::host_controller`; each root port
 is a `usb::root_hub` through `port_view` (`host.root_port(n)`), so the USB core's
-enumeration, hub driver, class drivers (CDC-ECM, HID keyboard) and the ECM supervisor
+enumeration, hub driver, class drivers and the ECM supervisor
 (`libraries/platform/usb`) run over it unchanged. It takes the pages it needs, as the
 controller asks and devices come, from the allocator (the page heap by default).
 
@@ -196,12 +196,15 @@ event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (
   Disable Slot and Stop Endpoint failing; `xhci_restart_test.cpp` has an endpoint that
   starts late, or never, under Stop Endpoint; `xhci_caps_test.cpp` puts each register set
   and extended capability at and past the end of the register window.
+- `xhci_storage_test`: 3 cases of a USB stick (`usb::msc::disk`) over the same model: the
+  block contract, a stick pulled out during a read, a lost status.
 - `xhci_event_fuzz`: hostile transfer, command and port events with transfers in flight.
 - `xhci_caps_fuzz`: hostile capability registers and extended capabilities, through
   init, the port calls, a poll and shutdown: no access leaves the register window.
 - QEMU `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): `kernel_xhci_net_virt_qemu`,
   `kernel_xhci_kbd_virt_qemu`, `kernel_xhci_hub_virt_qemu`,
-  `kernel_xhci_hotplug_virt_qemu` and the footprint checks.
+  `kernel_xhci_hotplug_virt_qemu`, seven with a stick
+  (`kernel_xhci_storage_*virt_qemu`) and the footprint checks.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed by
 `xhci_test`, are in `tests/mutations.json`.

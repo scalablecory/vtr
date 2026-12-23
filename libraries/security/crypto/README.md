@@ -81,7 +81,7 @@ Internals (`include/vtr/crypto/detail/`):
   over `curve25519<L>`.
 - `include/vtr/crypto/detail/rsa.hpp`: RSAVP1, EMSA-PKCS1-v1_5 by re-encoding and
   EMSA-PSS-VERIFY with MGF1 (public data, variable time).
-- `include/vtr/crypto/detail/aes.hpp`: the GHASH reduction and the declarations of the
+- `include/vtr/crypto/detail/aes.hpp`: the GHASH state's type and the declarations of the
   x86 and ARM accelerated AES-GCM paths.
 - `include/vtr/crypto/detail/declassify.hpp`: `declassify` and `declassify_bytes`, the
   public-decision markers the constant-time test hooks.
@@ -178,6 +178,10 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   the Cortex-M and RV32 arithmetic, at -O3) with each preset's compiler (review P10C-7).
   The AArch64, Cortex-M33 and RV32 machine code is not checked (valgrind does not run
   there), nor are variable-time instructions, which memcheck cannot see.
+- The accelerated AES-GCM paths wipe their key stream and the powers of H they make, and
+  read the round keys from the key object (`crypto_aes_gcm_test` searches the stack after
+  a seal and an open). The compiler may still spill a register: the search is evidence for
+  GCC 14 at -Og and Clang 20 at -O2, the builds that run it, and no guarantee.
 - Only the long-lived secrets are wiped (private keys, nonces, shared secrets, the DRBG
   state, the intermediate scalars of signing). Field temporaries left on the stack by the
   arithmetic are not; a stack that outlives its secrets should be cleared by the caller.
@@ -213,8 +217,9 @@ debug build); the 1,000-iteration one is.
   `crypto_ct_planted` control.
 - `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`.
 
-Per-test evidence is in `tests/README.md`, with the mutations run so far (not yet
-written as `tests/mutations.json` specs) and the equivalent mutants.
+Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths
+are in `tests/mutations.json`; the older ones are listed in `tests/README.md` as prose,
+with the equivalent mutants.
 
 ## Benchmarks
 
@@ -239,5 +244,29 @@ of five:
 | Ed25519 verify of 64 bytes | 493.6 |
 | RSA-2048 PKCS#1 v1.5 SHA-256 verify (a forged signature, full work) | 282.1 |
 
-The AEADs have no case here; they are timed through `tls_bench` (a 16 KiB record sealed
-and opened with each suite), whose numbers are in the `tls` README.
+AES-GCM with the CPU's instructions, before and after GHASH took four blocks for each
+reduction. 2026-12-23, AMD Ryzen 9 5950X (32 hardware threads, not pinned) under WSL2, a
+different machine from the table above; linux-clang (clang 20, optimized), under the
+measurement lock on a quiet machine (1-minute load 0.35 to 1.12, the benchmark's own),
+`tools/bench/collect.py --runs 5 --ab`, fastest median of five:
+
+| Benchmark | Before (ns/op) | After (ns/op) |
+|---|---|---|
+| AES-128-GCM seal of 16 KiB | 8,273 | 3,427 |
+| AES-128-GCM open of 16 KiB | 8,095 | 3,427 |
+| AES-128-GCM seal of 1,200 bytes | 658 | 324 |
+| AES-128-GCM seal of 64 bytes | 90.6 | 86.3 |
+| GHASH of 16 KiB (additional data, no text) | 5,938 | 1,852 |
+| AES-256-GCM seal of 16 KiB | 9,009 | 3,984 |
+
+Idle-looking browser processes were alive on the Windows side of the machine, outside
+WSL's load average and not measured, so a difference under about 3% is not shown by these
+numbers. The 64-byte seal keeps the single-block loop: read its row as no slower, not as a
+gain.
+
+GHASH was 72% of a 16 KiB seal and is 54%. Ciphering eight blocks side by side instead of
+four was measured and left out: 3,147 ns for 16 KiB, but 88.4 and 88.3 in two runs for 64
+bytes against 86.3 (2.4%, so a loss there is likely and not shown), and 462 more bytes.
+The AArch64 path has no number: it has run only under qemu-user. The portable AES-GCM and
+ChaCha20-Poly1305 are timed through `tls_bench` (a 16 KiB record sealed and opened with
+each suite), in the `tls` README.

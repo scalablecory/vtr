@@ -1,0 +1,98 @@
+[
+ {
+  "file": "libraries/security/crypto/src/aes_x86.cpp",
+  "from": "byte_swap(load(in))), power[n - 1]);",
+  "to": "byte_swap(load(in))), power[n > 2 ? n - 2 : n - 1]);",
+  "test": "crypto_aes_gcm_test",
+  "filter": "every length to 300",
+  "why": "each block of a group is multiplied by its own power of H"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_x86.cpp",
+  "from": "      acc = _mm_setzero_si128();",
+  "to": "      (void)0;",
+  "test": "crypto_aes_gcm_test",
+  "filter": "every length to 300",
+  "why": "the state enters a group's first block only"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_x86.cpp",
+  "from": "  for (int i = 0; i < 2; ++i)\n    lo =",
+  "to": "  for (int i = 0; i < 1; ++i)\n    lo =",
+  "test": "crypto_aes_gcm_test",
+  "filter": "every length to 300",
+  "why": "the reduction folds both low halves"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_x86.cpp",
+  "from": "_mm_and_si128(out, polynomial())",
+  "to": "_mm_and_si128(out, _mm_setzero_si128())",
+  "test": "crypto_aes_gcm_test",
+  "filter": "every length to 300",
+  "why": "x^-1 is added when H's shift drops a term"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_x86.cpp",
+  "from": "_mm_set_epi32(0, 0, 0, cipher_width);",
+  "to": "_mm_set_epi32(0, 0, 0, cipher_width - 1);",
+  "test": "crypto_aes_gcm_test",
+  "filter": "every length to 300",
+  "why": "the counter moves on by a whole group"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_x86.cpp",
+  "from": "    last = _mm_xor_si128(last, s[b]);",
+  "to": "    last = _mm_xor_si128(last, s[0]);",
+  "test": "crypto_aes_gcm_test",
+  "filter": "every length to 300",
+  "why": "the last octets take the key stream after the last whole block's"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_x86.cpp",
+  "from": "  wipe_vectors(s, cipher_width);",
+  "to": "  if (false)\n    wipe_vectors(s, cipher_width);",
+  "test": "crypto_aes_gcm_test",
+  "filter": "leave no key stream",
+  "why": "x86_ctr wipes its key stream"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_x86.cpp",
+  "from": "  wipe_vectors(power, group_max);",
+  "to": "  if (false)\n    wipe_vectors(power, group_max);",
+  "test": "crypto_aes_gcm_test",
+  "filter": "leave no key stream",
+  "why": "x86_ghash wipes every power of H"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_arm.cpp",
+  "from": "load_block(in)), power[n - 1]);",
+  "to": "load_block(in)), power[n > 2 ? n - 2 : n - 1]);",
+  "test": "crypto_aes_gcm_test",
+  "preset": "linux-aarch64",
+  "why": "each block of a group is multiplied by its own power of H"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_arm.cpp",
+  "from": "  for (int i = 0; i < 2; ++i)\n    lo =",
+  "to": "  for (int i = 0; i < 1; ++i)\n    lo =",
+  "test": "crypto_aes_gcm_test",
+  "preset": "linux-aarch64",
+  "why": "the reduction folds both low halves"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_arm.cpp",
+  "from": "vandq_u64(out, inverse)",
+  "to": "vandq_u64(out, veorq_u64(inverse, inverse))",
+  "test": "crypto_aes_gcm_test",
+  "preset": "linux-aarch64",
+  "why": "x^-1 is added when H's shift drops a term"
+ },
+ {
+  "file": "libraries/security/crypto/src/aes_arm.cpp",
+  "from": "  for (volatile uint64x2_t& p : power) // key material\n    p = zero;",
+  "to": "  if (false)\n    for (volatile uint64x2_t& p : power) // key material\n      p = zero;",
+  "test": "crypto_aes_gcm_test",
+  "preset": "linux-aarch64",
+  "why": "arm_ghash wipes every power of H"
+ }
+]

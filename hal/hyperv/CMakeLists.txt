@@ -37,6 +37,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_storvsc_test SOURCES tests/hyperv_storvsc_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_storvsc_data_test SOURCES tests/hyperv_storvsc_data_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_storvsc_loss_test SOURCES tests/hyperv_storvsc_loss_test.cpp DEPS hyperv)
+  vtr_test(NAME hyperv_blank_disk_test SOURCES tests/hyperv_blank_disk_test.cpp DEPS hyperv)
   # The host's time, from the simulated service (testing/time_sync_model.hpp).
   vtr_test(NAME hyperv_time_sync_test SOURCES tests/hyperv_time_sync_test.cpp DEPS hyperv)
   vtr_fuzz(NAME hyperv_time_sync_fuzz SOURCES fuzz/time_sync_fuzz.cpp DEPS hyperv

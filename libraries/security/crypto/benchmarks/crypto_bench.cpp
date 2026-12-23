@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <vtr/bench/bench.hpp>
+#include <vtr/crypto/aes_gcm.hpp>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/ed25519.hpp>
 #include <vtr/crypto/hmac.hpp>
@@ -8,6 +9,9 @@
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/crypto/x25519.hpp>
 #include <vtr/random/entropy.hpp>
+#if defined(__aarch64__) && defined(__linux__)
+#include <sys/auxv.h>
+#endif
 
 using namespace vtr;
 
@@ -47,6 +51,70 @@ BENCHMARK("crypto: hkdf-sha-256 expand of 32 bytes (one TLS traffic key)", n) {
         std::span(data).first(32), std::span(data).subspan(32, 20), out));
     bench::do_not_optimize(out[0]);
   }
+}
+
+// AES-GCM with the CPU's instructions, at a TLS record's size, a QUIC packet's and a
+// small message's. Additional data with no text times GHASH alone. A host without the
+// instructions runs nothing (its line reads 0): the portable path is not what these name.
+namespace {
+
+crypto::cpu_features host_aes() {
+#if defined(__x86_64__)
+  const bool aes = __builtin_cpu_supports("aes"),
+             clmul = __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3");
+#elif defined(__aarch64__) && defined(__linux__)
+  const unsigned long hw = getauxval(AT_HWCAP);
+  const bool aes = (hw & (1ul << 3)) != 0, clmul = (hw & (1ul << 4)) != 0; // AES, PMULL
+#else
+  const bool aes = false, clmul = false;
+#endif
+  return {.aes = aes, .clmul = clmul};
+}
+
+std::byte sealed[sizeof data + 16];
+
+// `text` bytes sealed (and, with Open, opened) under `aad` bytes of additional data.
+template <class Aead, bool Open>
+void aead_loop(std::uint64_t n, std::size_t text, std::size_t aad) {
+  const crypto::cpu_features cpu = host_aes();
+  if (!cpu.aes || !cpu.clmul)
+    return;
+  const std::span<const std::byte> bytes(data);
+  const Aead key(bytes.first<Aead::key_size>(), cpu);
+  std::byte nonce[12] = {};
+  const auto in = std::span(data).first(text), extra = std::span(data).first(aad);
+  const auto out = std::span(sealed).first(text + 16);
+  (void)key.seal(nonce, extra, in, out);
+  for (std::uint64_t i = 0; i < n; ++i) {
+    if constexpr (Open) {
+      bench::do_not_optimize(key.open(nonce, extra, out, in));
+    } else {
+      nonce[0] = static_cast<std::byte>(i);
+      bench::do_not_optimize(key.seal(nonce, extra, in, out));
+    }
+    bench::clobber();
+  }
+}
+
+} // namespace
+
+BENCHMARK("crypto: aes-128-gcm (cpu) seal of 16 KiB", n) {
+  aead_loop<crypto::aes128_gcm, false>(n, 16384, 13);
+}
+BENCHMARK("crypto: aes-128-gcm (cpu) open of 16 KiB", n) {
+  aead_loop<crypto::aes128_gcm, true>(n, 16384, 13);
+}
+BENCHMARK("crypto: aes-128-gcm (cpu) seal of 1200 bytes", n) {
+  aead_loop<crypto::aes128_gcm, false>(n, 1200, 13);
+}
+BENCHMARK("crypto: aes-128-gcm (cpu) seal of 64 bytes", n) {
+  aead_loop<crypto::aes128_gcm, false>(n, 64, 13);
+}
+BENCHMARK("crypto: aes-128-gcm (cpu) ghash of 16 KiB", n) {
+  aead_loop<crypto::aes128_gcm, false>(n, 0, 16384);
+}
+BENCHMARK("crypto: aes-256-gcm (cpu) seal of 16 KiB", n) {
+  aead_loop<crypto::aes256_gcm, false>(n, 16384, 13);
 }
 
 namespace {

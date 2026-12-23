@@ -104,9 +104,10 @@ void aead() {
 }
 
 // AES-GCM on the portable path (the bitsliced cipher and the spaced-bit GHASH) and, when
-// the host has them, the accelerated instructions; key and plaintext secret.
+// the host has them, the accelerated instructions; key and plaintext secret. 300 bytes are
+// more than two groups of blocks, single blocks and a part of one on every path.
 void aes_gcm(crypto::cpu_features f) {
-  std::byte key[32], nonce_bytes[12] = {}, msg[100], out[116], back[100];
+  std::byte key[32], nonce_bytes[12] = {}, msg[300], out[316], back[300];
   std::memset(key, 0x6b, sizeof key);
   std::memset(msg, 0x2c, sizeof msg);
   secret(key);
@@ -118,7 +119,7 @@ void aes_gcm(crypto::cpu_features f) {
   reveal(out);
   ok = ok && a.open(nonce, {}, out, back);
   reveal(back);
-  expect(ok && back[99] == std::byte{0x2c}, "aes-256-gcm round trip");
+  expect(ok && back[299] == std::byte{0x2c}, "aes-256-gcm round trip");
   ok = b.seal(nonce, msg, msg, out); // secret aad too
   reveal(out);
   expect(ok, "aes-128-gcm seal");

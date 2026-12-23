@@ -43,5 +43,6 @@
  {"file": "tools/cmake_tests.py", "why": "a present JSON member leaves the error variable unset", "from": "                self.scope[error] = 'NOTFOUND'", "to": "                pass", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "a cross build for this machine's own system is read as a native one", "from": "        it.scope['CMAKE_CROSSCOMPILING'] = 'TRUE'", "to": "        pass", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "every preset with a toolchain file is read as a cross build", "from": "    if it.lookup('CMAKE_SYSTEM_NAME'):", "to": "    if toolchain:", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
- {"file": "tools/cmake_tests.py", "why": "a directory's tests are every test so far", "from": "n for n in self.tests if os.path.normpath(self.dirs[n]) == where)", "to": "n for n in self.tests)", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"}
+ {"file": "tools/cmake_tests.py", "why": "a directory's tests are every test so far", "from": "n for n in self.tests if os.path.normpath(self.dirs[n]) == where)", "to": "n for n in self.tests)", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "from": "        it.scope['CMAKE_SYSTEM_NAME'] = 'Linux'", "to": "        pass", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py", "why": "a toolchain that sets no system loses the host's Linux"}
 ]

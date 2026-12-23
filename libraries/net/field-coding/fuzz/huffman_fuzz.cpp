@@ -1,6 +1,8 @@
-// Fuzzes the Huffman decoder, the string-literal reader and both integer widths. A string
-// that decodes re-encodes to the same octets (the code is canonical and its padding
-// unique), and an integer that decodes re-encodes to a value that decodes the same.
+// Fuzzes the Huffman decoder, the string-literal reader and both integer widths. The decoder
+// accepts, refuses and decodes as one without tables does; a string that decodes re-encodes
+// to the same octets (the code is canonical and its padding unique), and an integer that
+// decodes re-encodes to a value that decodes the same.
+#include "huffman_reference.hpp"
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -19,6 +21,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // The rest as a Huffman string, decoded into an exact-size buffer and then a short one.
   std::vector<char> out(rest.size() * 8 / 5 + 1);
   const auto n = fc::huffman_decode(rest, out);
+  if (rest.size() <= 256) { // the reference is slow
+    const auto expected = fc::testing::reference_decode(rest);
+    if (expected.has_value() != n.has_value() ||
+        (n && *expected != std::string_view(out.data(), *n)))
+      __builtin_trap();
+  }
   if (n) {
     if (*n > out.size())
       __builtin_trap();

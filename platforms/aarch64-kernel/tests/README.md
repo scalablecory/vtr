@@ -1,8 +1,8 @@
 # aarch64-kernel tests
 
 The evidence behind the Verification summary in `../README.md`. Mutations:
-`mutations.json` (the demos' catches of a packet device's failures); other mutation runs
-were not recorded.
+`mutations.json` (the demos' catches of a packet device's failures, and which USB sticks
+are written); other mutation runs were not recorded.
 
 ## On QEMU 11.1.4 (TCG)
 
