@@ -8,11 +8,28 @@ version. and it also shouldn't include every possible plan for the format, but r
 very specific plan that is bound to the format (constexpr parsing) and then to the inputs
 (compile-time binding). it's hard to imagine so much space taken for each format."
 
-Claude's reading: compile-time formats are wanted, small, scalar and written anew. The
-design, scope, budgets, order and milestone below are Claude's proposal.
+Later that day: "i'm still very interested in decoupling each 'chunk' of the format. most
+formatters of variable-length data essentially have multiple dependent chunks, based on
+the previous chunk's length. i'd like a version of this to perform a quick pre-check of
+calculating the lengths needed for each chunk, and then dispatching each chunk's
+formatting free of dependency from the original chunk. and as part of this, recognizing
+when there are multiple numbers being formatted and using a special converter that formts
+two numbers at once, writing directly to the output buffer based on the precomputed
+lengths. i'm super interested in instruction dependency chains on both the CPU side and
+the compiler side. i imagine the compiler should be able to interleave many chunks
+computations in a way that will allow for lots if ILP to further help the CPU side. we
+would need a clear experiment showing this works, due to the complexity, but i feel like
+with constexpr and templates we should be able to make this very doable for the compiler."
+
+Claude's reading: compile-time formats are wanted, small and written anew, with every
+length known before any digit is written, if an experiment shows the gain. The first
+request said "just a scalar version"; the two-number converter is the later wish. It uses
+the vector registers every x86-64 has (SSE2), with a scalar fallback, and nothing is
+chosen at run time. The design, scope, budgets, order and milestone are Claude's proposal.
 
 **What vtr's users get:** one line in place of a run of `put` calls, checked by the
-compiler against its arguments, about the same size and faster:
+compiler against its arguments, 1.6 to 4 times faster than those calls (four `u32`
+fields) for two to three times their code:
 
 ```cpp
 charconv::format_to<"  up {}:{:02}:{:02}  requests {}">(out, hours, minutes, seconds, n);
@@ -30,31 +47,67 @@ into one array: for each field, the literal text before it and its spec. Each fi
 then bound to its argument's type, which picks one writer. No other plan is generated,
 nothing is chosen at run time, and no table is kept per format.
 
-**Shared writers.** There is one out-of-line writer for each kind of value (decimal, hex,
-fixed double), shared by every format and by `format_integer`. A format's own code is its
-literals and its calls. Inlining the writers costs about 630 bytes a format against 190,
-and `time_page.cpp` records what it did there: 15 KB for thirty calls.
+**Lengths, then positions, then writes.** A number's length comes from its bit width and a
+32-entry table, with no loop and no branch. The lengths and the literals give every
+field's position and the exact total. Each write then depends on its own value and
+position only, not on the write before it.
 
-**One room check.** The largest size is the literals plus each number's widest text, known
-at compile time, plus the lengths of any strings, added at run time. If the buffer has
-that much, everything is written with no further check. If not, the exact size is counted
-first, and the text is written only if it fits. This differs from the lead's prototype,
-which wrote a short buffer's text to a temporary. Counting needs no temporary, so the
-stack does not grow with the format and a string needs no maximum. Item 1 confirms the
-choice:
+**One room check.** The exact total is compared with the buffer once, before anything is
+written. No largest size, temporary or second count is needed.
 
-| Three `u32` fields: bytes for the first format, then each further one | Temporary | Count first (proposed) | Check every piece |
-|---|---|---|---|
-| x86-64, Clang 20 | 665, 188 | 718, 234 | 704, 206 |
-| x86-64, GCC 14 | 884, 299 | 975, 360 | 861, 206 |
-| AArch64, Clang 20 | 784, 245 | 812, 278 | 764, 206 |
-| RV32, GCC 15 | 1,054, 470 | 938, 355 | 646, 182 |
-| Time, room to spare | 15.4 ns | 15.9 ns | 29.4 ns |
-| Time, short buffer that fits | 19.2 ns | 20.0 ns | 29.4 ns |
+**Two numbers at once.** One shared writer converts two numbers side by side in SSE2 and
+stores each at its own position; a second writer takes the odd field. They are out of
+line and shared by every format, so a format's own code is its lengths, literals and
+calls. Without SSE2 the pair is two scalar conversions; NEON is an option to measure.
 
-(`-O2`, text and constants; times from one run on a loaded machine, indicative. All three
-gave correct text at every buffer size from 0 to 59. The third leaves a partial text when
-it fails.)
+**The exact buffer.** A writer stores ten bytes whatever the length, and the next pieces
+overwrite the excess. So the end of the text would need slack after it. Instead the
+writer is given the buffer's end, and goes through a local copy when fewer than ten bytes
+are left. That costs about 8 cycles a line and 45 to 60 bytes a format, and the caller
+needs no slack.
+
+### The experiment so far
+
+`"GET status={}, bytes={}, us={}, id={}\n"`, four `u32`, `-O2`. Cycles, instructions per
+cycle (IPC) and mispredictions are the core's own counters, read through Linux perf in
+WSL2 on the 5950X, for mixed lengths; best of 60, load about 3.5. Bytes are the first
+format, then each further four-field one. "Inlined" copies the writers into each format.
+
+| Variant | Clang 20: cycles, IPC | GCC 14: cycles, IPC | Clang bytes | GCC bytes |
+|---|---|---|---|---|
+| Digit loop, shared (the earlier design) | 202, 1.69 | 303, 2.53 | 609, 195 | 708, 176 |
+| Cursor: length by table, field after field, inlined | 85, 2.65 | 108, 2.36 | further: 933 | further: 975 |
+| Lengths first, inlined | 84, 2.78 | 88, 3.18 | further: 979 | further: 1,059 |
+| Lengths first, pairs inlined | 51, 3.46 | 61, 3.84 | further: 891 | further: 925 |
+| Lengths first, pairs shared, slack needed | 57, 3.68 | 67, 3.96 | 1,306, 391 | 1,298, 408 |
+| **The same, exact buffer (proposed)** | 65, 3.79 | 73, 4.08 | 1,638, 435 | 1,695, 464 |
+
+What it shows:
+
+- **The parallelism is real, and is the smaller part.** Against the cursor, lengths first
+  runs more instructions (232 against 226 with Clang, 278 against 255 with GCC) in fewer
+  cycles: 2% fewer with Clang, 19% with GCC.
+- **The pair writer is the larger part.** It cuts instructions by about a quarter with
+  Clang and a sixth with GCC, and raises the IPC too.
+- **The digit loop's cost is misprediction:** 5 a line for mixed lengths, none in the
+  others. With every number at 5 digits it takes 107 and 177 cycles.
+- **A pair needs only its own two lengths first.** A cursor that moves by pairs, inlined,
+  equals lengths first with Clang (51 cycles) and is slower with GCC (80 against 61).
+  Computing every length is still preferred, because it gives the exact room check.
+- **Sharing the writers limits the compiler.** It cannot interleave work across a call,
+  so there only the processor overlaps the chunks. Inlining saves 6 cycles a line and
+  costs about 500 bytes a format. Whether either compiler interleaves the inlined chunks
+  was not inspected.
+
+The text equalled `std::format`'s in 3.8 million comparisons for each compiler, at every
+buffer size from 0 to 12 past the text, with guard bytes, and under ASan and UBSan.
+
+**Open edges:** `u64`, signed numbers, padding, hex, strings and doubles (a double's
+length is known only after it is rounded). NEON is not written. On AArch64 and RV32 only
+the size is measured, with the scalar fallback: 1,579 then 473 bytes, and 2,619 then 599,
+against 711 then 247, and 801 then 350, for the digit loop. No 32-bit or in-order core is
+timed, and there the compiler's interleaving should matter most. The times are
+throughput, one line after another, not the latency of one line.
 
 **Errors.** These do not compile: an unmatched brace, an unknown spec, a spec its type
 does not take, a count of fields that differs from the arguments, and an unsupported
@@ -101,31 +154,43 @@ message would add code to every message. The two may share the literal-string ty
 
 **`vtr/core/printf.hpp` stays too.** About 560 console `print` calls under `hal/`,
 `platforms/` and `examples/` share one interpreter, and the compiler checks them already.
-At 200 bytes each, converting them would only grow the images. `core` also cannot depend
-on `charconv`.
+At 200 bytes or more each, converting them would only grow the images. `core` also cannot
+depend on `charconv`.
 
 ## Budgets, each a test
 
-- **Size of a format:** two example programs, with one and with eight three-integer
-  formats, compared by a footprint test. At most 1,000 bytes for the first and 250 for
-  each further one with Clang 20 on x86-64; 400 for each further one with GCC and on
-  RV32. No writer may appear twice.
+- **Size of a format:** two example programs, with one and with eight four-integer
+  formats, compared by a footprint test. At most 1,800 bytes for the first and 500 for
+  each further one, on x86-64 and AArch64 with both compilers. This replaces the earlier
+  1,000 and 250: the speed costs 240 to 290 bytes a format. A 32-bit target takes the
+  digit loop, chosen when it is compiled, at no more than 400 for each further one,
+  unless item 1 shows that the pair is worth 600 there. No writer may appear twice.
 - **An unused formatter:** no bytes, by `footprint.py diff` on an image that has none.
-- **Compile time:** at most 20 ms for each further format. The prototype took about 5 ms
-  with Clang and 6 ms with GCC. Recorded by a benchmark, since a time limit in a test
-  would be unreliable.
+- **Compile time:** at most 20 ms for each further format. The first prototype took about
+  5 ms with Clang and 6 ms with GCC; the new design is not timed. Recorded by a benchmark,
+  since a time limit in a test would be unreliable.
 
 ## Items
 
-- [ ] 1. Go or no-go, on a quiet machine under the `measure` lock, with `insn.py`; only
-      scratch code and benchmark cases.
+- [ ] 1. The full experiment, go or no-go, on a quiet machine under the `measure` lock,
+      with `insn.py` and hardware counters; only scratch code and benchmark cases.
+  - [ ] The table above again, with the open edges: `u64`, signed, padded, hex and string
+        fields, and one line's latency as well as throughput. Read the generated code to
+        see whether each compiler interleaves the chunks.
+  - [ ] The other targets: NEON against the scalar pair, and RV32 and Cortex-M. QEMU
+        counts instructions but does not model a pipeline, so what in-order cores gain
+        stays unproven until there is hardware; the verdict says so.
   - [ ] Settle 12d's question of why `format_integer<int64_t>` reads 21.3 ns.
   - [ ] New `charconv_bench` cases that stay: integers of 1 to 19 digits and of mixed
         lengths, `format_fixed` at 0, 3 and 6 places, and the status line.
-  - [ ] The three room rules above, with a status line and a time-page row in place of
-        three integers, on the two hosted compilers and the no-OS targets, with stack use.
-  - **Formatter:** a go if the status line costs at least 25% fewer instructions than
-    today, its code is at most 10% larger, and the budgets hold. **Integer writer:** a go
+  - [ ] A real status line and time-page row, on the two hosted compilers and the no-OS
+        targets, with stack use.
+  - **Lengths first with pairs:** a go if the status line takes at least 30% fewer cycles
+    than with the digit loop, on both compilers, and the budgets hold. If not, the
+    formatter keeps the digit loop behind the same interface and the 250-byte budget.
+    **Formatter:** a go if the status line costs at least 25% fewer instructions than
+    today and its code is at most 10% larger; the pair writer may use up to its budget
+    instead, if the owner accepts that (question 5). **Integer writer:** a go
     if 7 digits cost at least 20% fewer instructions, no length over 5% more, and an image
     grows at most 512 bytes. **Fixed path:** a go if at least three times faster for at
     most 1 KiB, and only in programs that write doubles.
@@ -133,7 +198,8 @@ on `charconv`.
     formatter is a no-go, the phase stops and the owner decides what remains.
 - [ ] 2. The integer writer: two digits a division from a 200-byte table, inside
       `detail::format_decimal`, still one copy, same results, usable in constant
-      evaluation.
+      evaluation. Item 1 says whether the formatter's single writer should replace it
+      instead, so that a program does not carry both.
   - Done when tests cover every power of ten and its neighbours, each width's limits,
     padding, and exact and one-byte-short buffers; mutation entries kill a wrong index,
     odd-digit branch and length; `charconv_values_qemu` passes on the five no-OS presets;
@@ -141,8 +207,9 @@ on `charconv`.
 - [ ] 3. The formatter for integers and strings, its decision record, and `format_status`
       written with it.
   - Done when results equal `std::format`'s over random values and every buffer size; a
-    test shows that each compile error is one; mutation entries kill a wrong maximum, a
-    wrong count and a write before the check; a no-OS image runs it on each architecture;
+    test shows that each compile error is one; the SSE2 and scalar pair writers agree;
+    mutation entries kill a wrong length, a wrong position, a store past the buffer and a
+    write before the check; a no-OS image runs it on each architecture;
     the budgets are tests; the status line's tests pass unchanged; and
     `footprint.py diff --symbols` on hello_web is recorded for `kvm-x86_64` and
     `qemu-aarch64`.
@@ -199,8 +266,9 @@ and quiet-machine times.
 
 - **Size returns** as specs and types are added. Each new one needs a named caller and
   passes the budgets.
-- **Strings, doubles and mixed widths** may cost more than the three integers measured.
-  Item 1 measures the real lines before anything is built.
+- **Strings, doubles and mixed widths** may cost more than the four `u32` measured, and
+  gain less. Item 1 measures the real lines before anything is built.
+- **Two writers in SSE2 and scalar code** must give the same text; item 3 compares them.
 - **Two fixed paths can disagree.** Item 4's comparison and the exact oracle guard it.
 - **12i moves the time page** to `platforms/web-host/` (its item 6). Item 4 comes after
   that, or both edit one file.
@@ -219,3 +287,5 @@ and quiet-machine times.
    not name the phase until you choose.
 4. **What becomes of `C:\dev\simd-charconv`?** Recommended: put it under git as it is and
    keep it outside vtr.
+5. **Is the speed worth the bytes?** A further four-field format takes about 450 bytes in
+   place of 190. Recommended: yes on 64-bit targets, no on 32-bit ones.
