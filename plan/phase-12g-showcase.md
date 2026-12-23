@@ -973,6 +973,10 @@ line), each part's absence still proven by a footprint gate.
               dnsmasq's 3 s ping delayed the OFFER, the link-local address bound at
               16.3 s, and no lease came by the check; `--no-ping` and a 35 s wait made
               the test pass without explaining it. Not investigated (2026-12-23).
+              Claude's reading: rerun it without `--no-ping` with a 15 s lease wait
+              until it fails; in `libraries/net/dhcp`'s selecting state, check whether
+              the link-local bind resets the transaction id or the socket, or drops an
+              OFFER; reproduce it in the twin with a server delayed past the claim.
         - [ ] The event-log GIF at the head of the showcase (retaken 2026-12-16) still
               shows "advertises 192.168.100.79 and 1 more (192.168.100.79 added)": retake
               it with the full set, in the lead's quiet window with the other
