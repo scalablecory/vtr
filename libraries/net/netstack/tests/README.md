@@ -78,8 +78,8 @@ IPv6 host from a raw peer:
 - DAD and its failures, the defence, router solicitation, stable identifiers.
 - Resolution with a parked reply, its failure, the stale, delay and probe states, the
   override flag.
-- Another hardware address (`tests/ipv6_test_readdress.cpp`): one advertisement with
-  Override for each usable address, none for a tentative one, the frame that waited sent
+- Another hardware address (`tests/netstack_ipv6_readdress_test.cpp`): one
+  advertisement with Override for each usable address, none for a tentative one, the frame that waited sent
   from the new address, the groups reported again.
 - SLAAC and the prefixes it refuses, lifetimes and the two-hour rule, router removal,
   redirects.

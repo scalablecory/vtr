@@ -19,7 +19,8 @@ set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp
   tests/netstack_readdress_test.cpp)
 set(netstack_ipv6_test_sources tests/ipv6_test_nd.cpp tests/ipv6_test_slaac.cpp
   tests/ipv6_test_mld.cpp tests/ipv6_test_udp.cpp tests/ipv6_test_tcp.cpp
-  tests/ipv6_test_icmp.cpp tests/ipv6_test_groups.cpp tests/ipv6_test_readdress.cpp)
+  tests/ipv6_test_icmp.cpp tests/ipv6_test_groups.cpp
+  tests/netstack_ipv6_readdress_test.cpp)
 vtr_test(NAME netstack_ipv4_test SOURCES ${netstack_ipv4_test_sources} DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv6_test SOURCES ${netstack_ipv6_test_sources} DEPS netstack executor simulation TIMEOUT 300)
 # The stack in a non-default TCP build (decision 0042; review P9R-11): no timestamps, SACK,
