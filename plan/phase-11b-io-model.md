@@ -255,7 +255,9 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         listeners and the native stack's. Mutations in `hal/linux/uring/tests/mutations.json`
         and `libraries/io/async-io/tests/mutations.json`.
     - [ ] No benchmark numbers for `multishot_listener` itself (the 20% per connection in
-          the uring README is the earlier probe's).
+          the uring README is the earlier probe's). Suggested: a `uring_bench` case of N
+          connect/accept/close rounds, plain `tcp_listener` against `multishot_listener`,
+          in a measurement window.
     - [ ] Every uring program pays for the deferred-close wake: on linux-gcc
           hello_minimal `ring::ring` +50 bytes (the `freed_` source), `ring::reap` +86
           (the F_MORE check), `ring::close_now` +40.
@@ -292,6 +294,10 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
             the multishot listener the host now uses); the loop alone was +384 and +448,
             GCC at -Og keeping the admission lease's move and reset out of line on the
             admitted path (`accept_loop`'s resume 2635 bytes against `serve_with`'s 2327).
+            Suggested fix: split the replying policy into `bool admit(...)` and `lease
+            reply()`, called only after a refusal, so the admitted path touches no lease
+            (about 30 lines: the concept, the loop, http's `serve_policy`, web-host's
+            `plain_policy`); diff linux-gcc and kvm-x86_64, which is -80 today.
     - [x] A connection whose descriptor close is deferred (operations still in the
           kernel) no longer wakes the loop early: `ring::descriptor_freed()` fires at each
           close the ring makes, the deferred one included, and `accept_loop` waits on the
@@ -304,6 +310,12 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
             listener's token is not proven by a mutant; and with uring's listeners now
             waking on `descriptor_freed()`, http's `connection_ended()` call has no
             oracle (`libraries/net/http/tests/mutations.json`, an expected survivor).
+            Suggested, in `http_accept_integration_test`: a short `idle_timeout` and a
+            descriptor limit of served connections plus one; client A stays idle (its
+            read in the kernel), B's accept fails EMFILE, A's timeout closes it with the
+            read in flight; B is served with `accept_errors == 1` (the mutant waking on
+            the connection's end gives 2). A test listener without `descriptor_freed()`
+            gives `connection_ended()` its oracle back.
 - [x] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
       `frame_allocate` throws `out_of_space` (`no_space`) from the coroutine's call; the
       detached starter's frame is taken without a throw, and `executor::spawn`,
