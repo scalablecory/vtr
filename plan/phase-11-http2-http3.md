@@ -225,6 +225,11 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
     interop files;
   - surveys of the tests of quiche, quinn, ngtcp2/nghttp3, msquic, quic-go, nghttp2 and
     h2o.
+  - [ ] Claude's reading (`research/protocols/test-suites.md`, sections 3 and 9): h2spec
+        is wired already (`http2_interop`, `http2_stream_interop`, `https_h2_interop`),
+        but it is written to RFC 7540, so RFC 9113's changes are a checklist's. The QUIC
+        interop runner takes minutes per case, past the one-minute test rule: it runs as
+        a scheduled job on a Docker image of a vtr endpoint, not as a ctest test.
 
 ## HTTP/1.1 pipelining and the shared send path
 

@@ -281,7 +281,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   contradictory artifact, tool-version or validation claims as current facts.
 - Tick what landed, and record each gap as an unticked sub-item, as
   `.claude/rules/plan.md` says ("When work lands"). Findings you leave open are unticked
-  sub-items too, under the brief's anchor line when it gives one. In an item with several
+  sub-items too, under the brief's anchor line when it gives one (an anchor is an item's
+  first line, quoted: `tools/plan.py find` locates it). In an item with several
   parts, tick each part and list its gaps as it lands. After ticking review ids, or an
   item that cites one, run `tools/indexes.py write reviews` before the first gate or
   metadata handoff, including documents-only dispositions. Finish with
