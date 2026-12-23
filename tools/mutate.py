@@ -163,12 +163,17 @@ The original of a file being mutated is kept in build/mutate/ until it is restor
 restore) holds build/mutate/lock (a flock; the file holds its PID): a second run in the
 same tree is refused, naming that PID, so it never restores a live run's mutant as a
 leftover. The kernel drops a dead run's lock, and the next run takes it over.
+Nothing an oracle started outlives it: every process below it is ended when it ends, at
+its time limit, and when the run is stopped (SIGINT, SIGTERM, SIGHUP: the file is restored
+and the last line says how many entries have a verdict) or killed. A Docker container is
+no process below it, and stays.
 This replaces editing the source by hand, running the test and editing it back (review
 2026-12-09: about 60 such rounds in one session, and one leftover diff).
 
 The code is the package in tools/mutate/: `apply` (writing a mutant and restoring the
 file, the lock), `since` (`--since`'s selection), `oracle` (running the oracle, the
-baseline and the verdicts), `compile` (the compile pre-pass), `spec` (checking,
+baseline and the verdicts), `contain` (running a command so that nothing it started
+outlives it), `compile` (the compile pre-pass), `spec` (checking,
 selecting, appending and merging specs), `estimate` (`--list` and `--estimate`), `rename`
 (`--rename-prefix`) and `cli` (this command line). This file is the entry point every
 document and spec names.

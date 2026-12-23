@@ -8,6 +8,7 @@ import shlex
 import subprocess
 
 from . import apply
+from . import contain
 
 CXX_SUFFIXES = ('.cpp', '.cc', '.cxx', '.c', '.S')
 HEADER_SUFFIXES = ('.hpp', '.h', '.hh', '.inc', '.ipp')
@@ -110,8 +111,7 @@ def compile_check(path, db, test=None, root=None):
     if unit is None:
         return 'unchecked', 'no translation unit in the compile database builds it'
     try:
-        p = subprocess.run(syntax_command(unit), cwd=unit['directory'], capture_output=True,
-                           text=True, timeout=600)
+        p = contain.run(syntax_command(unit), 600, cwd=unit['directory'])
     except subprocess.TimeoutExpired:
         return 'unchecked', 'its compile timed out'
     if p.returncode != 0:

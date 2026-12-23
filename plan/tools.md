@@ -292,6 +292,11 @@ Done:
 - [x] A `needs_patch` entry runs on the working tree until its patch exists
   (2026-12-15).
 - [x] A script mutant's timeout scaled from its oracle's baseline (2026-12-15).
+- [x] Nothing an oracle started outlives it: `mutate.py` ends every process below it when
+  it ends, at its time limit, and when the run is stopped or killed, and a stopped run
+  says how many entries have a verdict (2026-12-23; `tools/mutate/contain.py`,
+  `tools/tests/test_mutate_contain.py`). A timed-out test had kept a browser open through
+  another worker's measurement (batch 1's self-review, 2026-12-23).
 - [x] `--test NAME` (2026-12-15).
 - [x] `--check-spec --changed`, the specs a branch touched (e2ad0f152); it answers the
   13j Block devices self-review's `--check-spec --since main` (2026-12-14).
@@ -526,6 +531,9 @@ Done:
   12d HTTPS-on-host self-review, 2026-12-14; also web minimal-API research, 2026-12-13.)
 - [ ] **C17.** The gate code moves out of `tools/check.py` into its own module the next
   time it changes. (From the mutate-lock tools self-review, 2026-12-15.)
+- [ ] **C18.** A command that `tools/check.py` stops at its time limit (`run`) leaves its
+  children alive: only the process it started is killed. `tools/mutate/contain.py` ends
+  them all. (From the refusals, stage logs and fuzz campaign self-review, 2026-12-23.)
 
 Done:
 

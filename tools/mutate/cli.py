@@ -377,13 +377,38 @@ def run_main(doc, argv, root, held):
                   'and the exit status is 1')
     if apply.restore_all(tree):
         print('(originals left by an interrupted run were restored first)')
-    # A signal ends the run through the finally clauses, which restore the file.
-    for s in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, lambda *_: sys.exit(130))
+    # A signal ends the run through the finally clauses, which end the oracle's processes and
+    # restore the file.
+    for s in apply.STOPS:
+        held.callback(signal.signal, s, signal.signal(s, stop))
+    results = []
+    try:
+        return run_groups(a, groups, tree, bool(whole), bool(checked), results)
+    except Stopped as e:
+        print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
+              'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
+                               results.count('killed')))
+        return 130
+
+
+class Stopped(BaseException):
+    """A signal asked the run to end; str() is the signal's name."""
+
+
+def stop(signum, _):
+    # A second one would cut the clean-up short.
+    for s in apply.STOPS:
+        signal.signal(s, signal.SIG_IGN)
+    raise Stopped(signal.Signals(signum).name)
+
+
+def run_groups(a, groups, tree, whole, checked, results):
+    """Runs the selected entries of `groups`; the exit status. Each entry's verdict is
+    appended to `results` as it is known."""
     # One spec at a time, its summary printed when it finishes, so a run cut short (a
     # timeout) keeps the verdicts of the specs it finished.
     many = len(groups) > 1
-    results, refused, invalid, seen, times = [], [], 0, {}, {}
+    refused, invalid, seen, times = [], 0, {}, {}
     for name, sel in groups:
         sel, early = apply.applicable(sel, tree.root)
         # Every run compiles its mutants first (seconds each), so one that does not build
@@ -401,14 +426,14 @@ def run_main(doc, argv, root, held):
                   % (' ' + name if many else ''))
             refused.append(name)
             continue
-        group = ['invalid'] * early
+        first = len(results)
+        results += ['invalid'] * early
         for i, m in sel:
-            group.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, times))
+            results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, times))
             sys.stdout.flush()
         if many:
-            oracle.summarize(group, name)
+            oracle.summarize(results[first:], name)
             sys.stdout.flush()
-        results += group
     if a.check:
         return 1 if invalid or checked else 0
     if refused and not results:
@@ -425,7 +450,7 @@ def run_main(doc, argv, root, held):
         print('mutate: not appended to %s: the mutation was not killed' % a.append_to)
     if refused:
         print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
-    return oracle.summarize(results) or whole or (1 if refused else 0)
+    return oracle.summarize(results) or (1 if whole or refused else 0)
 
 
 def selection_groups(ap, a, spec_list, root, since_state):

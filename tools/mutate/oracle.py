@@ -7,6 +7,7 @@ import sys
 import time
 
 from . import apply
+from . import contain
 
 
 def oracle_env():
@@ -25,14 +26,13 @@ def run_oracle(m, preset, path, timeout, root):
             except SyntaxError as e:
                 return 'mutate: [FAIL] build: the mutant does not compile: %s\n' % e, 1
         try:
-            p = subprocess.run(m['cmd'], shell=True, cwd=root, capture_output=True, text=True,
-                               timeout=timeout, env=oracle_env())
+            p = contain.run(m['cmd'], timeout, cwd=root, env=oracle_env())
         except subprocess.TimeoutExpired:
             return 'check.py: timed out after %d s\n' % timeout, 124
         return p.stdout + p.stderr, p.returncode
     cmd = [sys.executable, os.path.join(root, 'tools', 'check.py'), 'test', '-p', preset,
            m['test']] + ([m['filter']] if m.get('filter') else [])
-    p = subprocess.run(cmd, cwd=root, capture_output=True, text=True, env=oracle_env())
+    p = contain.run(cmd, cwd=root, env=oracle_env())
     return p.stdout + p.stderr, p.returncode
 
 
