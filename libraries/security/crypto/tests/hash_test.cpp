@@ -329,10 +329,10 @@ TEST_CASE("crypto: equal compares every byte and the length") {
 }
 
 TEST_CASE("crypto: wipe zeroes the bytes") {
-  // Every start in a word and every length up to four words, and nothing beside them.
-  alignas(16) std::byte s[64];
-  for (std::size_t from = 0; from < 9; ++from)
-    for (std::size_t size = 0; size <= 33; ++size) {
+  // Every start and length from 0 to 64, and nothing beside them.
+  alignas(64) std::byte s[136];
+  for (std::size_t from = 0; from <= 64; ++from)
+    for (std::size_t size = 0; size <= 64; ++size) {
       std::memset(s, 0x5a, sizeof s);
       crypto::wipe(std::span(s).subspan(from, size));
       for (std::size_t i = 0; i < sizeof s; ++i)

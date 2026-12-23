@@ -406,7 +406,9 @@ TEST_CASE("crypto: aes-gcm at every length to 300, apart and in place, matches t
   }
 }
 
-#if defined(VTR_TESTING_OWN_STACK)
+// Without optimization every intrinsic's value has a place on the stack, out of a wipe's
+// reach: no test there.
+#if defined(VTR_TESTING_OWN_STACK) && defined(__OPTIMIZE__)
 // Evidence, not a guarantee: whether a register is spilled is the compiler's choice, so the
 // search speaks for the builds that run it. Those are GCC 14 at -Og (linux-gcc) and Clang 20
 // at -O2 (linux-clang; linux-aarch64 for the Arm path), and only for a 300-octet message with
