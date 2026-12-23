@@ -11,6 +11,7 @@ vtr_test(NAME bcm2835_test SOURCES tests/bcm2835_test.cpp DEPS bcm2835 regs)
 # board detection and the framebuffer.
 vtr_test(NAME bcm2835_gpio_test SOURCES tests/gpio_test.cpp DEPS bcm2835 regs gpio coro)
 vtr_test(NAME bcm2835_soc_test SOURCES tests/soc_test.cpp DEPS bcm2835 regs)
+vtr_test(NAME bcm2835_gpclk_test SOURCES tests/gpclk_test.cpp DEPS bcm2835 regs gpio core)
 vtr_test(NAME bcm2835_firmware_test SOURCES tests/firmware_test.cpp DEPS bcm2835 regs)
 # Phase 13f: the buses (decision 0088's contracts over register models) and DMA.
 vtr_test(NAME bcm2835_bsc_test SOURCES tests/bsc_test.cpp DEPS bcm2835 regs i2c coro pools)

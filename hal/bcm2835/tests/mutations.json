@@ -603,5 +603,75 @@
   "test": "bcm2835_aux_spi_test",
   "filter": "a poll that comes late",
   "why": "no more words are unanswered than the receive FIFO holds"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    park();\n    owned_ = true;",
+  "to": "    owned_ = true;",
+  "test": "bcm2835_gpclk_test",
+  "why": "a running output leaves the pin before its generator changes"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "  void stop() {\n    park();",
+  "to": "  void stop() {",
+  "test": "bcm2835_gpclk_test",
+  "why": "a stop makes the pin an input first"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "  ~clock_output() {\n    park();",
+  "to": "  ~clock_output() {",
+  "test": "bcm2835_gpclk_test",
+  "why": "the destructor makes the pin an input first"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    if (owned_)\n      (void)clocks_->stop(generator());",
+  "to": "    (void)owned_;",
+  "test": "bcm2835_gpclk_test",
+  "why": "the generator does not outlive the output"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    if (!runs()) {",
+  "to": "    if (!runs() && false) {",
+  "test": "bcm2835_gpclk_test",
+  "why": "a generator that never runs is not put on the pin"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "!owned_ && (now.enabled || now.busy)",
+  "to": "false && (now.enabled || now.busy)",
+  "test": "bcm2835_gpclk_test",
+  "why": "a generator somebody else runs is not taken"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    if (!owned_)\n      return;",
+  "to": "    (void)0;",
+  "test": "bcm2835_gpclk_test",
+  "why": "a stop does not touch a generator the output never started"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "mash == 3 ? 3 : mash == 2 ? 1 : 0;",
+  "to": "mash == 3 ? 0 : mash == 2 ? 1 : 0;",
+  "test": "bcm2835_gpclk_test",
+  "why": "the third MASH stage's peak is what is held to 25 MHz"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "(mash == 0 ? gpclk_max_hz : gpclk_mash_max_hz) / 1000)",
+  "to": "gpclk_max_hz / 1000)",
+  "test": "bcm2835_gpclk_test",
+  "why": "MASH has its own, lower limit"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpclk.hpp",
+  "from": "    if (const auto stopped = clocks_->stop(generator()); !stopped)\n      raise_clock(stopped.error());",
+  "to": "    (void)clocks_->stop(generator());",
+  "test": "bcm2835_gpclk_test",
+  "why": "a generator that does not stop is reported and stays the output's"
  }
 ]
