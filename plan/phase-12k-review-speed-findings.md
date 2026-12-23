@@ -228,7 +228,7 @@ instead, and 12k runs one worker.
   - **Landed** (2026-12-23, the PC, `crypto`'s and `tls`'s READMEs, decision 0045's
     amendment): a signature takes 100.0 us (230.4 before), the server's side of a full
     handshake 410 (550), SHA-256 of 16 KiB 49.3 (56.2). The table is 1,024 bytes, not the
-    1,920 planned, and its code 1,977 on kvm-x86_64. hello_web's `.text` shrank by 45,312
+    1,920 planned, and its code 2,043 on kvm-x86_64. hello_web's `.text` shrank by 45,248
     bytes (30,720 on qemu-aarch64), since `wipe` is no longer inlined; hello_minimal is
     unchanged, and a program that only verifies links no table. The mutations are in
     `libraries/security/crypto/tests/signing_mutations.json`.
