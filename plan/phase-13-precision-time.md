@@ -82,6 +82,10 @@ shows (M5) have landed.
 - [ ] External test evidence (`plan/rules.md`): chrony (already used) and ntpd as peers in
       both roles, an NTS peer, and a survey of the tests of chrony (with its simulator),
       ntpd and ntpd-rs.
+  - [ ] Claude's reading (`research/protocols/test-suites.md`, sections 2 and 6): no
+        conformance suite exists for NTP, NTS or PTP. ntpd-rs and chrony as the NTS
+        peers; linuxptp's ptp4l as the PTP peer in both roles; systemd-timesyncd, already
+        installed beside ntpsec, as a third client of the server.
 - [ ] Benchmarks: packet processing and timestamp path latency; footprint gates so a
       composition with SNTP only carries none of the disciplining or statistics code.
       - [x] `ntp_sntp_footprint`... (done: plan/done/phase-13-precision-time.md)

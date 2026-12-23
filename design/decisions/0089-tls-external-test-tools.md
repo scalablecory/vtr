@@ -34,18 +34,18 @@ and `s_server`), from the system's package, OpenSSL 3.0.13 on the development ma
   known vulnerabilities; the usual operational check of an HTTPS server.
 
 ## Decision
-- **tlsfuzzer** (github.com/tlsfuzzer/tlsfuzzer, LGPL-2.1, no releases) at commit
-  51aad6e9ae42f5b045fa9b76129fe0746631784d, with tlslite-ng 0.9.0b2 (LGPL-2.1, the
-  version its `requirements.txt` pins), ecdsa 0.19.2 (MIT) and six 1.17.0 (MIT) as
-  wheels. `tools/interop/fetch-tlsfuzzer.sh` downloads them, checks each against the
-  SHA-256 it records (the wheels' are PyPI's published digests; the source archive's was
-  taken at the first fetch) and makes a venv in `~/.local/opt/tlsfuzzer-51aad6e`.
-  `examples/https/tlsfuzzer_test.py` (ctests `https_tlsfuzzer_1` to `_3`, a third of the scripts each) runs the TLS 1.3 scripts
-  against `https serve` and, for the P-384 and Ed25519 keys and the echo scripts,
-  `tls_interop_peer`. `examples/https/tlsfuzzer_run.py` runs one script with its
-  signature_algorithms lists given our servers' schemes in place of rsa_pss_pss_* (the
-  hello keeps its size); nothing else of a script changes, and no tlsfuzzer code is in
-  the repository.
+- **tlsfuzzer** (github.com/tlsfuzzer/tlsfuzzer, GPL-2.0 per its LICENSE and setup.py, no
+  releases) at commit 51aad6e9ae42f5b045fa9b76129fe0746631784d, with tlslite-ng 0.9.0b2
+  (LGPL-2.1, the version its `requirements.txt` pins), ecdsa 0.19.2 (MIT) and six 1.17.0
+  (MIT) as wheels. `tools/interop/fetch-tlsfuzzer.sh` downloads them, checks each against
+  the SHA-256 it records (the wheels' are PyPI's published digests; the source archive's
+  was taken at the first fetch) and makes a venv in `~/.local/opt/tlsfuzzer-51aad6e`.
+  `examples/https/tlsfuzzer_test.py` (ctests `https_tlsfuzzer_1` to `_3`, a third of the
+  scripts each) runs the TLS 1.3 scripts against `https serve` and, for the P-384 and
+  Ed25519 keys and the echo scripts, `tls_interop_peer`. `examples/https/tlsfuzzer_run.py`
+  runs one script with its signature_algorithms lists given our servers' schemes in place
+  of rsa_pss_pss_* (the hello keeps its size); nothing else of a script changes, and no
+  tlsfuzzer code is in the repository.
 - **testssl.sh** (github.com/testssl/testssl.sh, GPL-2.0) release 3.2.5, the source
   archive checked against the SHA-256 recorded in `tools/interop/fetch-testssl.sh` (no
   digest is published; taken at the first fetch), unpacked to
