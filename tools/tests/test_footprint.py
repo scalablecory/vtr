@@ -339,8 +339,8 @@ REAL_RUN = footprint.subprocess.run
 
 
 class BaseDiff(unittest.TestCase):
-    """`diff --symbols --base REV TARGET`: git, check.py and ninja are mocked; the two
-    "builds" copy two real objects into place."""
+    """`diff --symbols [--base REV] TARGET`: the merge base, check.py and ninja are mocked;
+    the two "builds" copy two real objects into place."""
 
     def setUp(self):
         import tempfile
@@ -352,8 +352,7 @@ class BaseDiff(unittest.TestCase):
         self.root = Path(self.tmp.name, 'root')
         self.root.mkdir()
         self.work = Path(self.tmp.name, 'work')
-        self.work.mkdir()
-        self.calls, self.fail = [], set()
+        self.built, self.fail, self.rev, self.note = [], set(), 'unasked', None
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -361,37 +360,58 @@ class BaseDiff(unittest.TestCase):
     def fake_run(self, cmd, **kw):
         import shutil
         import subprocess
-        self.calls.append(cmd)
         rc, out = 0, ''
-        if cmd[:2] == ['git', '-C'] and cmd[3:5] == ['worktree', 'add']:
-            rc = 1 if 'add' in self.fail else 0
+        if cmd[1].endswith('check.py'):
+            self.assertEqual(Path(kw['cwd']), self.root)
+            self.built.append(('head', cmd[4], cmd[5]))
+            rc = 1 if cmd[5] in self.fail else 0
             if not rc:
-                Path(cmd[6]).mkdir(parents=True)
-        elif cmd[:2] == ['git', '-C'] and cmd[3:5] == ['worktree', 'remove']:
-            shutil.rmtree(cmd[6])
-        elif cmd[1].endswith('check.py'):
-            tree = Path(kw['cwd'])
-            which = 'head' if tree == self.root else 'base'
-            rc = 1 if which in self.fail else 0
-            if not rc:
-                dest = tree / 'build' / cmd[4] / 'vtr' / 'img'
+                dest = self.root / 'build' / cmd[4] / 'vtr' / (cmd[5] + '.elf')
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(self.objs[which], dest)
+                shutil.copyfile(self.objs['head'], dest)
         elif cmd[0] == 'ninja':
-            out = '%s:\n  input: phony\n    vtr/img\n  outputs:\n' % cmd[-1]
+            out = '%s:\n  input: phony\n    vtr/%s.elf\n  outputs:\n' % (cmd[-1], cmd[-1])
         else:
             return REAL_RUN(cmd, **kw)  # llvm-nm on the copies
         return subprocess.CompletedProcess(cmd, rc, out, 'refused' if rc else '')
 
-    def diff(self, *extra):
+    def build_each(self, check_py, rev, preset, targets, out, root, base):
+        """build_at.build_each: the base builds."""
+        import shutil
+        self.assertEqual((root, base), (str(self.root), str(self.work)))
+        self.assertTrue(self.work.is_dir())
+        self.assertTrue(callable(check_py.compiler_errors))
+        self.built.append(('base', preset, *targets))
+        if 'base' in self.fail:
+            log = Path(out, preset + '-build.log')
+            log.write_text('the log')
+            raise footprint.build_at.Failed('build failed', str(log), ['x.cpp:1: error'])
+        for t in targets:
+            shutil.copyfile(self.objs['base'], Path(out, t + self.suffix))
+        return {t: [str(Path(out, t + self.suffix))] for t in targets}
+
+    suffix = '.elf'
+
+    def diff(self, *args):
+        """(exit code, output) of `diff --symbols ARGS`, with the builds it made in
+        self.built and the revision it asked for in self.rev."""
         import io
         from contextlib import redirect_stdout
         from unittest.mock import patch
+        self.built = []
+
+        def revision(root, rev=None):
+            self.assertEqual(root, str(self.root))
+            self.rev = rev
+            if rev == 'nosuch':
+                raise LookupError('no commit nosuch')
+            return 'c' * 40, self.note
         with patch.object(footprint, 'ROOT', str(self.root)), \
+                patch.object(footprint.merge_base, 'base_revision', revision), \
+                patch.object(footprint.build_at, 'build_each', self.build_each), \
                 patch.object(footprint.subprocess, 'run', self.fake_run), \
                 redirect_stdout(io.StringIO()) as out:
-            code = footprint.main(['diff', '--symbols', '--base', 'main', 'img', '-p',
-                                   'linux-clang', '--workdir', str(self.work)] + list(extra))
+            code = footprint.main(['diff', '--symbols', '--workdir', str(self.work), *args])
         return code, out.getvalue()
 
     def test_all_reaches_the_base_diff(self):
@@ -399,52 +419,69 @@ class BaseDiff(unittest.TestCase):
         seen = []
         with patch.object(footprint, 'symbol_diff',
                           lambda *a, show_all=False, **k: seen.append(show_all) or []):
-            self.diff()
-            self.diff('--all')
+            self.diff('img')
+            self.diff('img', '--all')
         self.assertEqual(seen, [False, True])
 
-    def test_builds_the_base_in_its_own_worktree_and_compares(self):
-        code, out = self.diff('--same')
-        self.assertEqual(code, 1, out)
+    def test_compares_with_the_merge_base_and_builds_it_once(self):
+        code, out = self.diff('img', '--same')
+        self.assertEqual((code, self.rev), (1, None), out)
         self.assertIn('use()', out)
-        adds = [c for c in self.calls if c[3:5] == ['worktree', 'add']]
-        self.assertEqual(adds[0][-1], 'main')
-        self.assertTrue(adds[0][6].startswith(str(self.work)))
-        builds = [c for c in self.calls if c[1].endswith('check.py')]
-        self.assertEqual([b[2:] for b in builds], [['build', '-p', 'linux-clang', 'img']] * 2)
-        self.assertTrue(builds[0][1].startswith(str(self.work)))  # the base's own check.py
-        self.assertEqual(list(self.work.iterdir()), [])  # the worktree and copy are gone
-        self.assertTrue(any(c[3:5] == ['worktree', 'remove'] for c in self.calls))
-
-    def test_a_missing_workdir_is_made(self):
-        self.work = Path(self.tmp.name, 'new', 'work')
-        code, out = self.diff()
-        self.assertEqual(code, 0, out)
         self.assertIn('\nsections: .text ', out)
-        self.assertEqual(list(self.work.iterdir()), [])
+        self.assertIn('base cccccccccccc, linux-clang: built img', out)
+        self.assertEqual(self.built, [('base', 'linux-clang', 'img'),
+                                      ('head', 'linux-clang', 'img')])
+        code, again = self.diff('img', '--same')
+        self.assertEqual(code, 1)
+        self.assertEqual(self.built, [('head', 'linux-clang', 'img')])
+        self.assertIn('base cccccccccccc, linux-clang: kept img', again)
+        self.assertEqual(out[out.index('sections:'):], again[again.index('sections:'):])
 
-    def test_a_failed_build_exits_2_and_cleans_up(self):
-        for what in ('add', 'base', 'head'):
-            self.fail, self.calls = {what}, []
-            code, out = self.diff()
-            self.assertEqual(code, 2, (what, out))
-            self.assertEqual(list(self.work.iterdir()), [], what)
-            self.assertEqual(any(c[3:5] == ['worktree', 'remove'] for c in self.calls),
-                             what != 'add', what)
+    def test_a_named_base_is_used_and_what_else_it_counts_is_said(self):
+        self.note = 'main has 3 commit(s) that this branch lacks'
+        code, out = self.diff('--base', 'main', 'img')
+        self.assertEqual((code, self.rev), (0, 'main'))
+        self.assertIn('[note] ' + self.note, out)
+        code, out = self.diff('--base', 'nosuch', 'img')
+        self.assertEqual((code, self.built), (2, []))
+        self.assertIn('no commit nosuch', out)
 
-    def test_the_built_file_is_the_phony_targets_input(self):
-        from unittest.mock import patch
-        import subprocess
-        out = 'web_app:\n  input: phony\n    platforms/x/web_app\n  outputs:\n'
-        with patch.object(footprint.subprocess, 'run',
-                          return_value=subprocess.CompletedProcess([], 0, out, '')):
-            self.assertEqual(footprint.built_file('/b', 'web_app'), '/b/platforms/x/web_app')
-        with patch.object(footprint.subprocess, 'run',
-                          return_value=subprocess.CompletedProcess([], 0, 'f.o:\n  input: CXX\n',
-                                                                   '')):
-            self.assertEqual(footprint.built_file('/b', 'f.o'), '/b/f.o')
+    def test_several_targets_and_presets_share_a_base_build_a_preset(self):
+        self.diff('b')
+        code, out = self.diff('a,b', '-p', 'linux-clang,linux-gcc')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([b for b in self.built if b[0] == 'base'],
+                         [('base', 'linux-clang', 'a'), ('base', 'linux-gcc', 'a', 'b')])
+        self.assertEqual([b[1:] for b in self.built if b[0] == 'head'],
+                         [(p, t) for p in ('linux-clang', 'linux-gcc') for t in 'ab'])
+        for p in ('linux-clang', 'linux-gcc'):
+            for t in 'ab':
+                self.assertIn('\n== %s %s\nsections: ' % (t, p), out)
+                self.assertIn('\n%s %s: sections: .text ' % (t, p), out)
 
-    def test_base_wants_symbols_and_no_second_binary(self):
+    def test_a_failed_build_exits_2_and_the_others_are_shown(self):
+        self.fail = {'a'}
+        code, out = self.diff('a,b')
+        self.assertEqual(code, 2)
+        self.assertIn('a did not build here', out)
+        self.assertIn('\n== b linux-clang\nsections: ', out)
+        self.fail = {'base'}
+        code, out = self.diff('c')
+        self.assertEqual((code, self.built), (2, [('base', 'linux-clang', 'c')]))
+        self.assertIn('x.cpp:1: error', out)
+        log = out.split('log: ')[1].strip()
+        self.assertEqual(Path(log).read_text(), 'the log')
+        self.assertTrue(log.startswith(str(self.root)), log)
+        self.fail = set()  # what failed was not kept
+        self.assertEqual(self.diff('c')[0], 0)
+
+    def test_a_base_without_the_file_that_is_built_here_exits_2(self):
+        self.suffix = '.img'
+        code, out = self.diff('img')
+        self.assertEqual(code, 2)
+        self.assertIn('img.elf is not among the files of img at cccccccccccc', out)
+
+    def test_a_base_wants_symbols_and_a_target(self):
         import io
         from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
@@ -453,7 +490,8 @@ class BaseDiff(unittest.TestCase):
             raise AssertionError('ran %s' % cmd[:2])
         for argv in (['diff', '--base', 'main', 'img'],
                      ['diff', '--symbols', '--base', 'main', 'a', 'b'],
-                     ['diff', '--symbols', 'a']):
+                     ['diff', 'img'],
+                     ['diff', '--symbols', self.objs['base']]):
             with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()), \
                     patch.object(footprint.subprocess, 'run', refuse), \
                     self.assertRaises(SystemExit):

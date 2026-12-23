@@ -8,7 +8,7 @@ vtr_library(NAME crypto KIND portable DEPS core random SOURCES src/sha2.cpp
   src/chacha20_poly1305.cpp src/aes_gcm.cpp src/aes_x86.cpp src/aes_arm.cpp src/hmac_drbg.cpp
   src/x25519.cpp src/ecdh_p256.cpp src/ecdh_p384.cpp src/ecdsa_p256.cpp src/ecdsa_p384.cpp
   src/ed25519.cpp src/rsa_pkcs1.cpp src/rsa_pss.cpp)
-foreach(t hash aead aes_gcm drbg mp x25519 ecdsa ed25519 rsa)
+foreach(t hash aead aes_gcm drbg mp x25519 ecdsa crypto_signing ed25519 rsa)
   # The public-key suites run every Wycheproof case at both limb widths: in a debug build
   # 37 s (ecdsa) and 32 s (rsa) alone, at load 15 (2026-12-12), and three times that under
   # ASan. They run as shards (crypto_ecdsa_test_1 to _6, crypto_rsa_test_1 to _4; every
@@ -24,10 +24,11 @@ foreach(t hash aead aes_gcm drbg mp x25519 ecdsa ed25519 rsa)
   elseif(t STREQUAL "ed25519")
     set(timeout 900)
   endif()
-  vtr_test(NAME crypto_${t}_test SOURCES tests/${t}_test.cpp DEPS crypto TIMEOUT ${timeout}
+  string(REPLACE "crypto_crypto_" "crypto_" name "crypto_${t}_test")
+  vtr_test(NAME ${name} SOURCES tests/${t}_test.cpp DEPS crypto TIMEOUT ${timeout}
            SHARDS ${shards})
-  if(TARGET crypto_${t}_test)
-    target_compile_definitions(crypto_${t}_test PRIVATE
+  if(TARGET ${name})
+    target_compile_definitions(${name} PRIVATE
       VTR_CRYPTO_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
   endif()
 endforeach()
@@ -109,7 +110,8 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND CMAKE_SYSTEM_PROCESSOR STREQUAL 
       ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:crypto_aes_gcm_guaranteed_test> --forbid "portable_" --forbid "clmul32"
       --require "x86_ctr")
-    set_tests_properties(crypto_footprint_aes_guaranteed PROPERTIES LABELS footprint TIMEOUT 60)
+    set_tests_properties(crypto_footprint_aes_guaranteed PROPERTIES
+      LABELS "footprint;build-target:crypto_aes_gcm_guaranteed_test" TIMEOUT 60)
   endif()
 endif()
 vtr_fuzz(NAME crypto_aead_fuzz SOURCES fuzz/aead_fuzz.cpp DEPS crypto CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
@@ -126,5 +128,6 @@ if(TARGET crypto_tls_keys_example AND VTR_BUILD_TESTS)
     --forbid "p384_params" --forbid "ed25519" --forbid "rsa_p" --forbid "rsa_public_op"
     --forbid "chacha20" --forbid "aes" --require "x25519" --require "p256_params"
     --require "hmac_drbg")
-  set_tests_properties(crypto_footprint_tls_minimal PROPERTIES LABELS footprint TIMEOUT 60)
+  set_tests_properties(crypto_footprint_tls_minimal PROPERTIES
+    LABELS "footprint;build-target:crypto_tls_keys_example" TIMEOUT 60)
 endif()

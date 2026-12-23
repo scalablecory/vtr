@@ -100,8 +100,8 @@ void pad(State* state, const std::byte* buffer, std::uint64_t length, Compress c
 
 void detail::sha256_compress(std::uint32_t state[8], const std::byte* in,
                              std::size_t blocks) noexcept {
+  std::uint32_t w[64]; // each block writes all of it, so one wipe after the last is enough
   for (; blocks != 0; --blocks, in += 64) {
-    std::uint32_t w[64];
     for (int i = 0; i < 16; ++i)
       w[i] = load_be32(in + 4 * i);
     for (int i = 16; i < 64; ++i) {
@@ -135,14 +135,14 @@ void detail::sha256_compress(std::uint32_t state[8], const std::byte* in,
     state[5] += f;
     state[6] += g;
     state[7] += h;
-    wipe(std::span<std::byte>(reinterpret_cast<std::byte*>(w), sizeof w));
   }
+  wipe_object(w); // the schedule of a block that may hold a key
 }
 
 void detail::sha512_compress(std::uint64_t state[8], const std::byte* in,
                              std::size_t blocks) noexcept {
+  std::uint64_t w[80];
   for (; blocks != 0; --blocks, in += 128) {
-    std::uint64_t w[80];
     for (int i = 0; i < 16; ++i)
       w[i] = load_be64(in + 8 * i);
     for (int i = 16; i < 80; ++i) {
@@ -176,8 +176,8 @@ void detail::sha512_compress(std::uint64_t state[8], const std::byte* in,
     state[5] += f;
     state[6] += g;
     state[7] += h;
-    wipe(std::span<std::byte>(reinterpret_cast<std::byte*>(w), sizeof w));
   }
+  wipe_object(w); // as above
 }
 
 void sha256::update(std::span<const std::byte> in) noexcept {

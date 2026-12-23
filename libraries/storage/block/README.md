@@ -10,23 +10,42 @@ geometry and its argument checks are in `async-io` (`vtr/io/block.hpp`,
 `vtr/io/testing/block_contract.hpp`, so a driver (virtio-blk, the Linux file backend)
 does not depend on this library.
 
-- `vtr/block/memory_device.hpp`: `block::memory_device<QueueDepth = 8, MaxPending = 64>`
-  over caller memory: the media, an optional volatile cache of the same size (reads see
-  it; flush writes it back) and a log of unflushed writes. Options: block size, transfer
-  limit, buffer alignment, write-back or write-through, read-only, shuffled completions,
-  cancellation that aborts. Completions are delivered by `poll()` (an
-  `io::event_source`), never from the call that starts an operation.
-- `vtr/block/slice.hpp`: `block::slice<D>(inner, first, count)`, blocks
-  `[first, first + count)` of a device renumbered from 0. A request that leaves the
-  window fails as the inner device fails one past its end (`invalid_argument`).
-- `vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old form
-  (every failure a code) for the file systems' tests until 13j's E9.
-
 Example: `examples/block_example.cpp` (a flushed block survives a power cut; an
 unflushed one is whatever the fault chose).
 
 Untrusted input: none (the device model holds the test's own data)
 Footprint gate: `block_footprint`, `m1_footprint_uefi`
+
+## Files
+
+- `include/vtr/block/memory_device.hpp`:
+  `block::memory_device<QueueDepth = 8, MaxPending = 64>` over caller memory: the media,
+  an optional volatile cache of the same size (reads see it; flush writes it back) and a
+  log of unflushed writes. Options: block size, transfer limit, buffer alignment,
+  write-back or write-through, read-only, shuffled completions, cancellation that aborts.
+  Completions are delivered by `poll()` (an `io::event_source`), never from the call that
+  starts an operation.
+- `include/vtr/block/slice.hpp`: `block::slice<D>(inner, first, count)`, blocks
+  `[first, first + count)` of a device renumbered from 0. A request that leaves the
+  window fails as the inner device fails one past its end (`invalid_argument`).
+- `include/vtr/block/sector_cache.hpp`: for a file system's cache of a few sectors, a
+  slot's state (`cached_sector`) and which slot to give up for another sector
+  (`slot_to_reuse`), so that a step which needs up to four sectors at the same time gets
+  them.
+- `include/vtr/block/sector_run.hpp`: for a file system with such a cache, `run_sectors`
+  (how many sectors one request may move past that cache: the device's limit and
+  alignment, a dirty sector in a read's way), `transfer` (the request), `run_written`
+  (what a write makes of the cached copies).
+- `include/vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old
+  form (every failure a code) for the file systems' tests until 13j's E9.
+- `include/vtr/block/testing/overwrite_mark.hpp`: for demos and tests, the text by which
+  the owner of a disk says that a demo or a test may overwrite it (`overwrite_mark`),
+  looked for with `has_overwrite_mark` and put back with `put_overwrite_mark`. An empty
+  disk has no mark, nor has one that was put to use after it was marked. Used by the USB
+  stick demos and `examples/storage-demo`.
+- `include/vtr/block/testing/fenced_device.hpp`: `fenced_device<D>`, a device that counts
+  the requests reaching past a volume's last sector, for a file system's tests and fuzz
+  target.
 
 ## Fault injection
 
@@ -47,8 +66,9 @@ completed then fails with `io_failure`, and every request fails so until `power_
 
 Other faults: `flip_bit(lba, bit)` (silent corruption, in the media and what reads see),
 `fail_reads`/`fail_writes(first, count)` (requests touching a range fail; a failed write
-changes nothing; a range whose end is past 2^64 reaches the end), `fail_next(n)`, `stall` (no completions until cleared). `stats()`
-counts writes kept, lost and torn, destages, injected failures and cancellations.
+changes nothing; a range whose end is past 2^64 reaches the end), `fail_next(n)`, `stall`
+(no completions until cleared). `stats()` counts writes kept, lost and torn, destages,
+injected failures and cancellations.
 
 ## Ownership and lifetime
 
@@ -67,7 +87,8 @@ write has still been applied, which the contract allows.
   full the device writes every unflushed write back first, as a cache may at any time.
   A write larger than the whole log (any write, with no log) stays unflushed with the
   cache holding its data; a later write over it writes the unflushed writes back first.
-- No allocation; no coroutine frames of its own.
+- No allocation; no coroutine frames of its own, but one for each `transfer`
+  (`sector_run.hpp`), which the caller's frame may hold.
 
 ## Not supported
 
@@ -83,11 +104,15 @@ the test injects).
   cuts over 64 seeds (flushed and FUA writes survive), lost, kept and torn writes in
   every arrangement, reordering, the cut at the n-th write, bit flips, failing ranges,
   stalls, a full queue, a full log and record table, read-only; each failure's kind, and
-  the legacy device returning it as a code.
+  the legacy device returning it as a code; the overwrite mark, found only when it is
+  whole and followed by zeros to 64 KiB, and put durably.
 - The same contract runs on `uring::block_file` (`uring_block_test`),
   `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
   (`sd_test`, `sdhci_test`).
-- Per-test evidence: `tests/README.md`; mutation specs, each killed by `block_test`:
+- `block_cache_test`: which slot a full cache gives up, and that a step gets four sectors.
+- `block_run_test`: the length of a run at every limit and with cached sectors in its way,
+  what a write leaves cached, and the request itself.
+- Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 
 ## Benchmarks

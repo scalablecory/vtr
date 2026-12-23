@@ -14,10 +14,15 @@
 //     on the whole namespace, a file written, checked and unmounted, and the controller
 //     shut down. The runner checks it with fsck.fat and reads the file with mtools.
 //
+// A disk is written only if its owner marked it (vtr/block/testing/overwrite_mark.hpp): the
+// test disk in its partition 2, for both partitions, and the NVMe disk at its start. The
+// runner marks its own. Any other is only read, and the log says so; the mark is not put back.
+//
 // "storage demo: ok" on the serial console and exit status 0 mean every step passed.
 #include <cstring>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/block/slice.hpp>
+#include <vtr/block/testing/overwrite_mark.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
 #include <vtr/fat/fat.hpp>
@@ -241,6 +246,17 @@ task<void> write_fat(part_type& part, std::span<std::byte> cache, std::span<std:
   ok = co_await use_fat(part, cache, bitmap);
 }
 
+// Whether `dev` (`name`, for the log) carries the mark, which every stage that writes needs. A
+// read that fails is no mark (the legacy devices return their failures).
+template <class D>
+task<void> look_for_mark(D& dev, const char* name, bool& marked) {
+  marked = co_await block::testing::has_overwrite_mark(dev, pool->try_acquire());
+  if (!marked)
+    platform::print("%s does not carry the mark: the disk was only read. To have it OVERWRITTEN, "
+                    "put '%s' and zeros at its start (vtr/block/testing/overwrite_mark.hpp)\n",
+                    name, block::testing::overwrite_mark.data());
+}
+
 struct done_hook : detached_hook {
   bool* done;
 };
@@ -254,6 +270,49 @@ bool stage(task<void> t) noexcept {
   start_detached(std::move(t), &hook);
   drive(done);
   return done;
+}
+
+// A file of 64 KiB written and read back through FAT, timed beside one request of that size
+// to the device.
+alignas(4096) std::byte big[65536];
+constexpr std::byte big_byte(std::size_t i) { return static_cast<std::byte>(i * 7 + (i >> 9)); }
+bool big_holds() {
+  for (std::size_t i = 0; i < sizeof big; ++i)
+    if (big[i] != big_byte(i))
+      return false;
+  return true;
+}
+task<bool> time_file(nvme_type& dev, nvme_volume& v) {
+  const platform::clock clock{};
+  auto f = co_await v.open("/64KIB.BIN", {.create = true, .truncate = true});
+  if (!f)
+    co_return false;
+  for (std::size_t i = 0; i < sizeof big; ++i)
+    big[i] = big_byte(i);
+  lease w = lease::borrow(big);
+  w.commit(sizeof big);
+  const auto start = clock.now();
+  const auto written = co_await v.write(*f, 0, std::move(w));
+  const auto after_write = clock.now();
+  if (!written.first || *written.first != sizeof big || !co_await v.sync())
+    co_return false;
+  std::memset(big, 0, sizeof big);
+  const auto before_read = clock.now();
+  const auto got = co_await v.read(*f, 0, lease::borrow(big));
+  const auto after_read = clock.now();
+  if (!got.first || *got.first != sizeof big || !big_holds())
+    co_return false;
+  const auto one =
+      co_await dev.read_blocks(0, sizeof big / dev.geometry().block_size, lease::borrow(big));
+  const auto end = clock.now();
+  if (!one.status)
+    co_return false;
+  platform::print("nvme: 64 KiB of a file written in %lld us and read in %lld us; one request of "
+                  "that size takes %lld us\n",
+                  static_cast<long long>((after_write - start).ns / 1000),
+                  static_cast<long long>((after_read - before_read).ns / 1000),
+                  static_cast<long long>((end - after_read).ns / 1000));
+  co_return true;
 }
 
 // The NVMe namespace: formatted FAT whole, a file written, the volume checked.
@@ -285,6 +344,10 @@ task<void> use_nvme(nvme_type& dev, std::span<std::byte> cache, std::span<std::u
   auto [wn, back] = co_await v.write(*f, 0, std::move(w));
   if (!wn || *wn != nvme_file_bytes)
     co_return;
+  if (!co_await time_file(dev, v)) {
+    platform::print("nvme: a 64 KiB file did not read back\n");
+    co_return;
+  }
   auto report = co_await fat::check(v, bitmap);
   if (!report || !report->clean()) {
     platform::print("nvme: the check found damage\n");
@@ -372,7 +435,13 @@ int vtr::platform::app_main() noexcept {
   // the devices itself, so it runs here, not inside a coroutine the drive loop resumes.
   bool ok = false;
   layout_found found_layout;
-  if (stage(prepare(*cache_mem, found_layout, ok)) && ok) {
+  bool marked = false;
+  const bool prepared = stage(prepare(*cache_mem, found_layout, ok)) && ok;
+  if (prepared) {
+    part_type second(*found_layout.test, found_layout.first[1], found_layout.count[1]);
+    ok = stage(look_for_mark(second, "the test disk's partition 2", marked));
+  }
+  if (prepared && ok && marked) {
     contract_part scratch_part(found_layout.test->converted(), found_layout.first[1],
                                found_layout.count[1]);
     contract_fixture<contract_part> fixture{scratch_part};
@@ -386,9 +455,12 @@ int vtr::platform::app_main() noexcept {
       ok = false;
     }
   } else {
-    ok = false;
+    ok = prepared && ok;
   }
-  if (ok && have_nvme) {
+  marked = false;
+  if (ok && have_nvme)
+    ok = stage(look_for_mark(nvme_disk0.dev, "the NVMe namespace", marked));
+  if (ok && marked) {
     contract_fixture<nvme_driver> fixture{nvme_disk0.dev.converted()};
     const auto r = io::testing::run_block_contract(fixture);
     if (r.ok()) {

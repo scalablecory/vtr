@@ -43,9 +43,12 @@ class Exact(unittest.TestCase):
         git = subprocess.CompletedProcess([], 0, '\n'.join(FILES), '')
         with patch.object(check, 'components', return_value=COMPONENTS), \
                 patch.object(check, 'list_test_names', return_value=(TESTS, None)), \
+                patch.object(check, 'test_marks',
+                             return_value={'sd_test': '  (builds an image)'}), \
                 patch.object(check.subprocess, 'run', return_value=git), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             check.cmd_list(args)
+        self.assertIn('test   sd_test  (builds an image)\n', out.getvalue())
         return [line.split()[1] for line in out.getvalue().splitlines()]
 
     def test_list_exact_keeps_only_the_names_own(self):

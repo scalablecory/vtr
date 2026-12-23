@@ -1,6 +1,27 @@
 [
   {
     "file": "tools/perf/insn.py",
+    "from": " or None)\n            except",
+    "to": ")\n            except",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
+    "why": "--base-rev without a revision is the merge base"
+  },
+  {
+    "file": "tools/perf/insn.py",
+    "from": "(f'; note: {note}' if note else '')",
+    "to": "''",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
+    "why": "whose changes besides the branch's a --base-rev counts is said"
+  },
+  {
+    "file": "tools/perf/insn.py",
+    "from": "    if a.base_rev is not None and (at[0]",
+    "to": "    if a.base_rev and (at[0]",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
+    "why": "--base-rev without a revision also refuses a binary outside the build tree"
+  },
+  {
+    "file": "tools/perf/insn.py",
     "from": "per_op = (full - base) / iterations",
     "to": "per_op = full / iterations",
     "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
@@ -26,5 +47,19 @@
     "to": "                pass",
     "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
     "why": "--by-function ends with a line for the functions it did not name"
+  },
+  {
+    "file": "tools/perf/insn.py",
+    "from": "            a.base = build_at.program(",
+    "to": "            build_at.program(",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py -k Parsing",
+    "why": "--base-rev compares with the binary it built"
+  },
+  {
+    "file": "tools/perf/insn.py",
+    "from": "(at[0] != 'build' or len(at) < 3)",
+    "to": "at[0] != 'build'",
+    "cmd": "python3 -m unittest -q tools/tests/test_insn.py -k Parsing",
+    "why": "--base-rev refuses a path that names no preset"
   }
 ]

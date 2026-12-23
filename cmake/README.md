@@ -123,7 +123,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 
 | Label | Meaning | Who uses it |
 |---|---|---|
-| `build-target:<target>` | the test needs only this target built (one label per target) | `tools/check.py test` builds those targets instead of the tree, in a fresh tree too (ctest gives no command before the executable exists). `vtr_test`, `vtr_benchmark`, `vtr_example` (its run test and footprint gate) and `vtr_fuzz` add it; a script test adds it by hand; `vtr_qemu_test` adds it for a kernel image booted without `--dtb` |
+| `build-target:<target>` | the test needs only this target built (one label per target) | `tools/check.py test` builds those targets instead of the tree, in a fresh tree too (ctest gives no command before the executable exists). `vtr_test`, `vtr_benchmark`, `vtr_example` (its run test and footprint gate) and `vtr_fuzz` add it; `vtr_qemu_test` adds its image and the device tree it boots with; a script test adds by hand one for each file of the build tree it reads |
 | `build-nothing` | the test needs nothing built (a compile-only refusal test, a script reading only sources) | `tools/check.py test` runs it with no build |
 | `long` | longer than a tier allows (the simulated week) | the tiers exclude it; linux-clang runs it |
 | `quiet` | measures real time against a reference | run only on a quiet machine, never in a tier |

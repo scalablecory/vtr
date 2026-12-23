@@ -18,7 +18,9 @@
 // after another card, tries again.
 //
 // A lost card (card.hpp) is asked for its status and else identified again as there, and its
-// speed raised again. A request whose cancellation interrupts that leaves it to the next.
+// speed raised again; an exchanged card ends the use of it as there, also when it is found by
+// the identification after a failed switch or for the fall-back. A request whose cancellation
+// interrupts that leaves it to the next.
 //
 // Errors, values and the throwing operations are sd::card's. Coroutine frames: one per
 // operation over sd::card's, and while a card is identified three more at most.
@@ -30,11 +32,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/task_awaiter.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
+#include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/sd/card.hpp>
 #include <vtr/sd/sd.hpp>
@@ -84,9 +89,12 @@ template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
 class high_speed_card {
 public:
-  high_speed_card(H& host, T& timers) noexcept : card_(host, timers) {}
+  high_speed_card(H& host, T& timers) noexcept : card_(host, timers) {
+    static_assert(io::block_device<high_speed_card>); // here, where the class is complete
+  }
 
   [[nodiscard]] bool ready() const noexcept { return card_.ready(); }
+  [[nodiscard]] bool exchanged() const noexcept { return card_.exchanged(); }
   [[nodiscard]] const card_info& info() const noexcept { return card_.info(); }
   [[nodiscard]] const card_stats& stats() const noexcept { return card_.stats(); }
   [[nodiscard]] const high_speed_stats& speed_stats() const noexcept { return stats_; }
@@ -97,14 +105,27 @@ public:
 
   // sd::card's operations; init() also raises the speed.
   task<io::result<void>> init(io::cancel_token stop);
-  task<io::completion<std::size_t>> read_blocks(std::uint64_t lba, std::uint32_t count,
-                                                vtr::lease buffer, io::cancel_token stop = {});
-  task<io::completion<std::size_t>> write_blocks(std::uint64_t lba, vtr::lease data,
-                                                 io::cancel_token stop = {},
-                                                 io::block_write how = io::block_write::none);
-  task<io::result<void>> flush(io::cancel_token stop = {});
+  using transfer = task_awaiter<io::completion<std::size_t>>;
+  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                       io::cancel_token stop = {}) {
+    return transfer(read(lba, count, std::move(buffer), stop));
+  }
+  transfer write_blocks(std::uint64_t lba, vtr::lease data, io::cancel_token stop = {},
+                        io::block_write how = io::block_write::none) {
+    return transfer(write(lba, std::move(data), stop, how));
+  }
+  task_awaiter<io::outcome<void>> flush(io::cancel_token stop = {}) {
+    return task_awaiter<io::outcome<void>>(check_idle(stop));
+  }
 
 private:
+  // The bodies of the three above.
+  task<io::completion<std::size_t>> read(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                                         io::cancel_token stop);
+  task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data, io::cancel_token stop,
+                                          io::block_write how);
+  task<io::outcome<void>> check_idle(io::cancel_token stop);
+
   // Counts a request's errors when it ends, however it ends; not a request that card_ is to
   // refuse because another runs.
   class watch {
@@ -134,11 +155,11 @@ private:
   // The card must be found, or identified, before a request. False also where card_ will
   // refuse the request or end it as canceled.
   bool unsettled(const io::cancel_token& stop) const noexcept {
-    return (!settled_ || card_.lost_) && card_.ready_ && !card_.busy_ && !stop.requested();
+    return (!settled_ || card_.lost_) && card_.ready() && !card_.busy_ && !stop.requested();
   }
   task<io::result<void>> settle(io::cancel_token stop);
-  // Identifies the card and raises its speed; `silent` as in card::identify.
-  task<io::result<void>> bring_up(io::error silent, io::cancel_token stop);
+  // Identifies the card (card::identify) and raises its speed.
+  task<io::result<void>> bring_up(io::cancel_token stop);
   // The switch: true at high speed, false where the card stays at default speed.
   task<io::result<bool>> raise(io::cancel_token stop);
 

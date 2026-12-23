@@ -100,6 +100,8 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   dev_ = &dev;
   mem_ = cache;
   ss_ = g.block_size;
+  limits_ = {
+      .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
   for (auto& e : cache_)
     e = {};
   need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = false;
@@ -210,7 +212,7 @@ task<result<void>> volume<D, CacheSectors>::sync() {
       if (!e.valid || !e.dirty || group(e) != k)
         continue;
       if (auto r = co_await write_back(i); !r)
-        co_return r;
+        co_return std::unexpected(r.error());
     }
     if (need_flush_) {
       ++stats_.flushes;
@@ -395,6 +397,19 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
       n = static_cast<std::size_t>(left - done);
     const std::byte* s = fast(lba, kind::data, access::read);
     if (s == nullptr) {
+      const auto rest = l.spare().first(static_cast<std::size_t>(left - done));
+      if (const std::uint32_t run = run_at(f, pos, lba, rest, block::direction::read)) {
+        // Lent apart from `l`, which holds only what was read, also after a failure.
+        n = std::size_t{run} * ss_;
+        stats_.sector_reads += run;
+        const bool filled =
+            co_await block::transfer(*dev_, block::direction::read, lba, run, rest.first(n));
+        if (!filled)
+          co_return std::pair{result<std::size_t>(std::unexpected(error::io)), std::move(l)};
+        (void)l.append(static_cast<std::uint32_t>(n));
+        done += n;
+        continue;
+      }
       auto r = co_await sector(lba, kind::data, access::read);
       if (!r)
         co_return std::pair{result<std::size_t>(std::unexpected(r.error())), std::move(l)};

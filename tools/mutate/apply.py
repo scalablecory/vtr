@@ -2,6 +2,9 @@
 import fcntl
 import glob
 import os
+import signal
+
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # what ends a run early
 
 
 class Tree:
@@ -131,5 +134,10 @@ def with_mutant(m, tree, action):
         write_bytes(path, text.replace(m['from'], m['to']).encode())
         return action(path), None
     finally:
-        write_bytes(path, original)
-        os.remove(saved_path(tree, rel))
+        # A signal that ends the run waits until the file is whole again.
+        held = signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)
+        try:
+            write_bytes(path, original)
+            os.remove(saved_path(tree, rel))
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, held)

@@ -1,6 +1,6 @@
-"""tools/mutate/since.py: `--since REV` selects the entries added since REV and the old
-entries whose mutated file or oracle changed since then, in a repository of the test's
-own; and `--since` without `--spec` runs over every tracked spec."""
+"""tools/mutate/since.py: what changed since REV and what an entry's oracle is made of, in a
+repository of the test's own; and `--since` on the command line, with and without `--spec`
+(why an old entry is selected is test_mutate_reasons.py's)."""
 import importlib
 import importlib.util
 import json
@@ -29,6 +29,7 @@ def load(name):
 
 
 since = load('since')
+reasons = load('reasons')
 
 FILES = {
     'lib/a/CMakeLists.txt': 'project(a)\n',
@@ -71,9 +72,14 @@ class Repo(unittest.TestCase):
         return {'a_test': [os.path.join(self.root, 'lib/a/tests/a_test.cpp')],
                 'a_script': None}
 
-    def touched(self, m):
-        return since.touched(m, since.changed_files('HEAD', self.root), self.root,
-                             self.table)
+    def change(self, tables=None, **kw):
+        return reasons.Change(self.root, since.changed_files('HEAD', self.root),
+                              since.text_at('HEAD', self.root), tables or self.table,
+                              lambda: since.tracked(self.root), **kw)
+
+    def touched(self, m, tables=None):
+        """Whether the entry has any reason, those that leave it out included."""
+        return bool(self.change(tables).reasons(dict({'from': 'none', 'to': ''}, **m)))
 
 
 class Changed(Repo):
@@ -92,6 +98,8 @@ class Changed(Repo):
         self.git('commit', '-q', '-am', 'main moves on')
         self.git('checkout', '-q', 'work')
         self.assertEqual(since.changed_files('main', self.root), {'tools/t.py'})
+        self.assertEqual(since.text_at('main', self.root)('lib/a/src/a.cpp'),
+                         FILES['lib/a/src/a.cpp'])
 
 
 class Touched(Repo):
@@ -103,9 +111,9 @@ class Touched(Repo):
 
     def test_a_cmd_oracle_s_files_through_a_glob(self):
         m = {'file': 'tools/t.py', 'cmd': 'python3 -m unittest -q tools/tests/test_t*.py'}
-        self.write('tools/tests/test_u.py', 'import unittest  # changed\n')
+        self.write('tools/tests/test_u.py', 'import unittest as changed\n')
         self.assertFalse(self.touched(m))
-        self.write('tools/tests/test_t.py', 'import unittest  # changed\n')
+        self.write('tools/tests/test_t.py', 'import unittest as changed\n')
         self.assertTrue(self.touched(m))
 
     def test_a_test_s_own_sources_and_headers_beside_them(self):
@@ -115,23 +123,22 @@ class Touched(Repo):
         self.write('lib/a/tests/a_test.cpp', 'TEST_CASE("a2") {}\n')
         self.assertTrue(self.touched(m))
         self.git('commit', '-q', '-am', 'tests')
-        self.write('lib/a/tests/model.hpp', '// a changed model\n')
+        self.write('lib/a/tests/model.hpp', '#define MODEL 2\n')
         self.assertTrue(self.touched(m))
 
     def test_a_test_it_cannot_map_falls_back_to_the_component_s_tests(self):
         m = {'file': 'lib/a/src/a.cpp', 'test': 'a_script'}
-        self.write('tools/tests/test_t.py', 'import unittest  # changed\n')
+        self.write('tools/tests/test_t.py', 'import unittest as changed\n')
         self.assertFalse(self.touched(m))
         self.write('lib/a/tests/a_script.py', 'print(2)\n')
         self.assertTrue(self.touched(m))
 
-    def dirs_of(self, preset):
-        return {'a_test': 'lib/a/tests', 'a_script': 'lib/a/tests', 'q_qemu': 'lib/q'}
-
-    def touched_cmd(self, cmd, **kw):
-        m = dict({'file': 'tools/t.py', 'cmd': cmd}, **kw)
-        return since.touched(m, since.changed_files('HEAD', self.root), self.root,
-                             self.table, dirs_of=self.dirs_of)
+    def touched_cmd(self, cmd):
+        def tables(preset):
+            return dict(self.table(preset), b_test=None, q_qemu=None)
+        tables.dirs = lambda preset: {'a_test': 'lib/a/tests', 'a_script': 'lib/a/tests',
+                                      'q_qemu': 'lib/q'}
+        return self.touched({'file': 'tools/t.py', 'cmd': cmd}, tables)
 
     def test_a_check_py_test_command_is_its_tests_not_check_py(self):
         self.write('tools/check.py', 'print(1)\n')
@@ -153,7 +160,7 @@ class Touched(Repo):
 
     def test_words_after_a_check_py_test_still_count(self):
         cmd = 'tools/check.py test a_test && python3 -m unittest tools/tests/test_t.py'
-        self.write('tools/tests/test_t.py', 'import unittest  # changed\n')
+        self.write('tools/tests/test_t.py', 'import unittest as changed\n')
         self.assertTrue(self.touched_cmd(cmd))
 
     def test_check_py_test_words(self):
@@ -209,7 +216,7 @@ class Comments(Repo):
         self.assertIsNone(since.without_comments('t.py', 'def f(:\n  "unterminated\n'))
         self.assertIsNone(since.without_comments('CMakeLists.txt', '# x\n'))
 
-    def test_code_changed_leaves_out_comment_only_files(self):
+    def test_a_change_is_the_files_whose_code_changed(self):
         # A Python file that does not tokenize, before and after: every change counts.
         self.write('tools/broken.py', 'x = """unterminated\n')
         self.git('add', '-A')
@@ -221,47 +228,11 @@ class Comments(Repo):
         self.write('lib/a/CMakeLists.txt', 'project(a)  # changed\n')
         self.write('lib/a/tests/new.hpp', '// new\n')
         os.remove(os.path.join(self.root, 'lib/a/tests/b_test.cpp'))
-        changed = since.changed_files('HEAD', self.root)
-        self.assertEqual(since.code_changed('HEAD', self.root, changed),
-                         {'lib/a/tests/a_test.cpp', 'lib/a/CMakeLists.txt',
-                          'lib/a/tests/new.hpp', 'lib/a/tests/b_test.cpp', 'tools/broken.py'})
-
-    def test_a_comment_only_oracle_change_does_not_select_an_old_entry(self):
-        old = [{'file': 'tools/t.py', 'from': 'X', 'to': 'Y',
-                'cmd': 'python3 -m unittest tools/tests/test_t.py'}]
-        self.write('m.json', json.dumps(old))
-        self.git('add', 'm.json')
-        self.git('commit', '-q', '-m', 'spec')
-        spec = os.path.join(self.root, 'm.json')
-
-        def selected():
-            changed = since.changed_files('HEAD', self.root)
-            return since.select_since(spec, old, 'HEAD', self.root, self.table, changed,
-                                      since.code_changed('HEAD', self.root, changed))[1]
-        self.write('tools/tests/test_t.py', 'import unittest  # changed\n')
-        self.assertEqual(selected(), [])
-        self.write('tools/tests/test_t.py', 'import unittest\nimport os\n')
-        self.assertEqual(selected(), old)
-        # The mutated file itself counts whatever changed in it.
-        self.git('checkout', '-q', '--', 'tools/tests/test_t.py')
-        self.write('tools/t.py', 'X = 1  # changed\n')
-        self.assertEqual(selected(), old)
-
-
-class Select(Repo):
-    def test_added_entries_and_old_entries_touched(self):
-        old = [{'file': 'tools/t.py', 'from': 'X', 'to': 'Y', 'cmd': 'true'},
-               {'file': 'lib/a/src/a.cpp', 'from': '1', 'to': '2', 'test': 'a_test'}]
-        self.write('m.json', json.dumps(old))
-        self.git('add', 'm.json')
-        self.git('commit', '-q', '-m', 'spec')
-        new = {'file': 'tools/t.py', 'from': '1', 'to': '0', 'cmd': 'true'}
-        self.write('lib/a/src/a.cpp', 'int a() { return 1; }  // changed\n')
-        spec = os.path.join(self.root, 'm.json')
-        self.assertEqual(
-            since.select_since(spec, old + [new], 'HEAD', self.root, self.table,
-                               since.changed_files('HEAD', self.root)),
-            ([new], [old[1]]))
+        self.write('lib/a/README.md', '# a\n')
+        code = {'lib/a/tests/a_test.cpp', 'lib/a/CMakeLists.txt', 'lib/a/tests/new.hpp',
+                'lib/a/tests/b_test.cpp', 'tools/broken.py'}
+        self.assertEqual(self.change().code, code)
+        self.assertEqual(self.change(ignore_added=True).code, code - {'lib/a/tests/new.hpp'})
 
 
 class EveryTrackedSpec(Repo):
@@ -274,8 +245,9 @@ class EveryTrackedSpec(Repo):
     def setUp(self):
         super().setUp()
         Path(self.root, 'tools', 'mutate.py').write_text((TOOLS / 'mutate.py').read_text())
-        Path(self.root, 'tools', 'cmake_tests.py').write_text(
-            (TOOLS / 'cmake_tests.py').read_text())
+        Path(self.root, 'tools', 'size').mkdir()
+        for f in ('cmake_tests.py', 'size/size_check.py'):
+            Path(self.root, 'tools', f).write_text((TOOLS / f).read_text())
         shutil.copytree(TOOLS / 'mutate', Path(self.root, 'tools', 'mutate'),
                         ignore=shutil.ignore_patterns('__pycache__'))
         self.env = dict(os.environ, VTR_MUTATE_SAVE=os.path.join(self.root, 'save'))
@@ -304,15 +276,15 @@ class EveryTrackedSpec(Repo):
         # Committed entries on unchanged files: nothing to run.
         p = self.run_tool('--spec', 'one_mutations.json', '--since', 'HEAD')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn('one_mutations.json: 0 entries since HEAD (0 added, 0 whose',
-                      p.stdout)
-        self.assertIn('0 of 0 killed', p.stdout)
-        self.write('tools/t.py', 'X = 1  # changed\n')
+        self.assertIn('one_mutations.json: 0 of 1 entries selected since HEAD\n', p.stdout)
+        self.assertIn('0 of 0 killed\n', p.stdout)
+        self.write('tools/t.py', 'X = 1\nY = 2\n')
         p = self.run_tool('--since', 'HEAD')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn('one_mutations.json: 1 entry since HEAD (0 added, 1 whose file or '
-                      'oracle changed)', p.stdout)
+        self.assertIn('one_mutations.json: 1 of 1 entries selected since HEAD '
+                      '(1 file scope)\n', p.stdout)
         self.assertNotIn('two_mutations.json', p.stdout)
+        self.assertNotIn('run because of a changed oracle', p.stdout)
         self.assertIn('1 of 1 killed', p.stdout)
 
     def test_an_oracle_changed_only_in_comments_is_not_rerun(self):
@@ -328,9 +300,41 @@ class EveryTrackedSpec(Repo):
         self.write('tools/t.py', 'X = 2\n')
         p = self.run_tool('--since', 'HEAD', '--estimate')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn('one_mutations.json: 1 entry since HEAD (0 added, 1 whose', p.stdout)
-        self.assertIn('mutate: one_mutations.json: 1 entry (cmd 1), 1 oracle(s), ~20 s',
+        self.assertIn('one_mutations.json: 1 of 1 entries selected since HEAD (1 program)\n',
                       p.stdout)
+        self.assertIn('mutate: one_mutations.json: 1 entry (cmd 1), 1 oracle(s), ',
+                      p.stdout)
+
+    def test_what_is_left_out_is_counted_and_all_inputs_runs_it(self):
+        kill = 'grep -q "return 1" lib/a/src/a.cpp lib/a/tests/a_test.cpp'
+        self.write('lib/a/src/z.cpp', 'int z() { return 1; }\n')
+        entries = [{'file': 'lib/a/src/a.cpp', 'from': 'return 1', 'to': 'return 0',
+                    'cmd': kill, 'why': 'one'},
+                   {'file': 'lib/a/src/z.cpp', 'from': 'return 1', 'to': 'return 0',
+                    'cmd': 'grep -q "return 1" lib/a/src/z.cpp', 'why': 'z'}]
+        self.write('one_mutations.json', json.dumps(entries))
+        self.write('two_mutations.json', json.dumps(entries[1:]))
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'specs')
+        self.write('lib/a/src/a.cpp', 'int b();\nint a() { return 1; }\n')
+        p = self.run_tool('--since', 'HEAD', '-q')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('one_mutations.json: 1 of 2 entries selected since HEAD (1 file scope)\n'
+                      'mutate: one_mutations.json: 1 left out (1 elsewhere); --all-inputs runs '
+                      'those elsewhere\n', p.stdout)
+        self.assertNotIn('two_mutations.json', p.stdout)  # selects nothing: only counted
+        self.assertIn('mutate: in all: 2 left out (2 elsewhere); --all-inputs', p.stdout)
+        self.assertTrue(p.stdout.endswith('\nmutate: 1 of 1 killed; 2 left out\n'), p.stdout)
+        p = self.run_tool('--since', 'HEAD', '--all-inputs', '-q')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('one_mutations.json: 2 of 2 entries selected since HEAD (1 file scope, '
+                      '1 elsewhere)\n', p.stdout)
+        self.assertIn('mutate: 2 of these 3 entries run because of a changed oracle or build, '
+                      'not a change to the entry or the code it mutates\n', p.stdout)
+        self.assertTrue(p.stdout.endswith('\nmutate: 3 of 3 killed\n'), p.stdout)
+        p = self.run_tool('--spec', 'one_mutations.json', '--all-inputs')
+        self.assertEqual(p.returncode, 2)
+        self.assertIn('--all-inputs goes with --since', p.stderr)
 
     def test_a_check_py_test_entry_follows_its_test_s_cmake_directory(self):
         self.write('CMakePresets.json', json.dumps({'configurePresets': [{'name': 'linux-gcc'}]}))
@@ -348,7 +352,8 @@ class EveryTrackedSpec(Repo):
         self.assertNotIn('one_mutations.json', p.stdout, 'tools/check.py is not the oracle')
         self.write('lib/q/image.cpp', 'int main() { return 1; }\n')
         p = self.run_tool('--since', 'HEAD', '--list')
-        self.assertIn('one_mutations.json: 1 entry since HEAD (0 added, 1 whose', p.stdout)
+        self.assertIn('one_mutations.json: 1 of 1 entries selected since HEAD (1 program)\n',
+                      p.stdout)
 
     def specs_committed(self):
         kill = 'grep -q "return 1" lib/a/src/a.cpp lib/a/tests/*.cpp'
@@ -363,7 +368,7 @@ class EveryTrackedSpec(Repo):
 
     def test_ignore_added_skips_an_oracle_that_only_gained_a_file(self):
         self.specs_committed()
-        self.write('lib/a/tests/c_test.cpp', 'TEST_CASE("c") {}\n')  # untracked
+        self.write('lib/a/tests/c_test.cpp', 'struct s c;\n')  # untracked; an object
         p = self.run_tool('--since', 'HEAD', '--indices')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn('one_mutations.json: 0\n', p.stdout)

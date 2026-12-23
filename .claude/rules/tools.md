@@ -21,11 +21,11 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   source checks. A separate full discovery run before or beside deps needs a concrete
   failure investigation, rather than duplicating the same evidence.
 - **Lint:** `tools/check.py lint` runs `tools/lint/py_lint.py` (100 characters a line).
-  Run `py_lint.py FILE` before editing a file's docstring: lines already over the limit
-  are flagged once the file is touched. `tools/lint/rewrap.py FILE LINE` refills a
-  docstring or comment paragraph. After any change to `rewrap.py`, run
-  `tools/lint/rewrap.py --selftest-tree` (20 to 60 s). A script with a `#!` line is
-  executable (`py_lint.py` checks it).
+  Run `py_lint.py FILE` before the first edit of a Python file: lines already over the
+  limit are flagged once the file is touched; wrap them in a commit of their own first.
+  `tools/lint/rewrap.py FILE LINE` refills a docstring or comment paragraph. After any
+  change to `rewrap.py`, run `tools/lint/rewrap.py --selftest-tree` (20 to 60 s). A script
+  with a `#!` line is executable (`py_lint.py` checks it).
 - **Tests run on fixture trees,** never on the checkout: a mutant can widen what the tool
   writes, and a timeout's SIGKILL skips its restore. Pass every output path in a test. In
   a git fixture, give a deleted and an added file different content, or git reports a

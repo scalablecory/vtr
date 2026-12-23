@@ -42,7 +42,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Code work starts with `tools/lint/source_lint.py` and `tools/size/size_check.py` on the
   component's headers and the test files you will add to, to see which limits are tight;
   split a file at its limit first, as a move. Start `cmake --preset linux-clang` in the
-  background: an unconfigured preset builds the whole tree on first use. A Python-only
+  background: an unconfigured preset's first use configures it (a named test then builds
+  only its targets). A Python-only
   tool item skips the configure (its tests are `tools/tests/`) but not the lint; a
   text-only item (a decision record, research, plan or `.claude/` edits) skips both.
 - `.claude/agents/`, `skills/` and `rules/` are project documents an item may name as its
@@ -79,7 +80,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   widths before migrating callers; writable capacity and retained backing cost can differ.
   A Python test helper other tests import is an interface: grep its importers.
   To remove an overload, delete it and let
-  `tools/check.py build -k` list its callers. When you remove or rename an API, grep the
+  `tools/check.py build --all -k` list its callers. When you remove or rename an API, grep the
   tree for the old name (agent, skill and rule files, READMEs, `research/` matrices and
   every `mutations.json` included: `check_release` and docs-check refuse a removed name,
   and an entry quoting the old line goes stale), before the first gate and again after
@@ -115,7 +116,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   does not establish paged-pool isolation.
   Run existing format-only checks before the first static capture.
   Measure every preset the change compiles into (kvm-x86_64 and qemu-aarch64 for an
-  image), and rerun after every refactor of such code, not only at the end. A plan's
+  image), in one call (`-p kvm-x86_64,qemu-aarch64`; the base is kept, so a second diff
+  takes seconds), and rerun after every refactor of such code, not only at the end. A plan's
   estimate states what it is based on (lines, instantiations, runtime pieces it pulls in)
   and is checked against the first diff. Find the touched types with grep, not a
   whole-tree build. The component's own footprint gates and its standalone build also
@@ -133,9 +135,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Before writing twin cases that inject a failure, read the failure path in every
   library the case crosses: a defect there belongs in the first build, not after the
   cases.
-- Footprint and `insn` diffs compare against the merge base (`git merge-base HEAD main`)
-  when main has moved, not `main`: `footprint.py diff --base REV` takes the revision;
-  `insn.py --base` takes a binary, built at the merge base in a scratch worktree.
+- Footprint and `insn` diffs compare against the merge base:
+  `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]` and `insn.py BIN
+  --base-rev` take it by default.
 - When main has moved, merge it before the first full two-compiler run, not after.
 - A changed header (template or inline code) builds on both compilers at its first build,
   before any mutation run.
@@ -325,7 +327,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   A script that runs gates exits with their status. A new component's item list includes
   its linux-asan test. After an edit to a component's `CMakeLists.txt`, or a commit that
   removes a name, build the component's whole set once
-  (`check.py test --component-set NAME`, or `check.py build -k`, examples included) before
+  (`check.py test --component-set NAME`, or `check.py build --all -k`, examples included) before
   the commit. A change to a host template or a name every host offers builds every host
   the target lists (`HOSTS`), not only those edited. A closing mutation run is the whole spec, unless the last run's seconds per
   entry show it does not fit the tier.
@@ -356,8 +358,11 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   rerun only the failed steps (`--only tests,release`), then the whole gate once before
   you report. For an isolated Python lint repair, use `tools/lint/py_lint.py FILE`
   as the intermediate failed-file check instead of repeating component-wide C++ tidy;
-  the final complete gate is still required. The standalone step runs only when a
-  CMake file it reads changed since main (`--standalone` forces it).
+  the final complete gate is still required. The standalone step runs when a file of the
+  component, a CMake file it reads or a tool its build runs changed since main
+  (`--standalone` forces it); when it is skipped although a required library changed,
+  the output names the cheaper check. Before the first gate, `check.py precheck NAME`;
+  while a batch is open, `check.py gate --changed`; a finished item is gated by name.
 
 ## Before you report
 
@@ -375,10 +380,9 @@ Merge main into your branch (main gains checks and conventions while you work), 
 - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
   (`research/protocols/compliance/`) or a file one cites, or renamed, removed or moved a
   `TEST_CASE` or ctest test;
-- each changed mutation spec with `--estimate` first: `--since main` when it selects a
-  tier's worth or less, else `--only branch` plus `--match` on older entries whose `from`
-  lines or enclosing functions the branch rewrote, as `tests.md` says ("Running"); an
-  edit to a shared test file makes `--since` select most of a spec;
+- each changed mutation spec with `--estimate` first, then `--since main --skip-proven`
+  (`--all-inputs` when the branch changed a library other components' tests are built
+  from), as `tests.md` says ("Running");
 - grep again for every API you removed or renamed.
 
 ## Your report

@@ -47,9 +47,9 @@ A split is a pure move.
   bodies only): the old header includes the new one with `// IWYU pragma: export`, and
   the README's Files list, the CHANGELOG and `move_entries.py` follow. GCC may then emit
   the functions in another order; compare sized symbols and frames, not raw bytes.
-- Before committing, prove it a move: `tools/footprint/footprint.py diff --symbols --base
-  main IMAGE -p PRESET --same` on the clang images that include the header (it builds
-  main in its own worktree; exit 1 when a symbol's size differs), and the same on
+- Before committing, prove it a move: `tools/footprint/footprint.py diff --symbols
+  IMAGE -p PRESET --same` on the clang images that include the header (it builds the
+  merge base in its own worktree; exit 1 when a symbol's size differs), and the same on
   linux-gcc's executables.
 
 ## What is public

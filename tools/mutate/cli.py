@@ -1,21 +1,31 @@
 """The command line of tools/mutate.py (its docstring is the help)."""
 import argparse
+import collections
 import contextlib
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
+import time
 
 from . import apply
 from . import compile as compile_
 from . import estimate
 from . import oracle
+from . import proven
+from . import reasons
 from . import rename
 from . import since
 from . import spec as specs
+from . import times
 
+# A run whose low estimate is over this many seconds needs --yes.
+YES_OVER = 600
+# One that is still running after this many seconds stops before its next oracle without it.
+STOP_AFTER = YES_OVER
 # tools/mutate/cli.py: the checkout is two levels up.
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
@@ -57,11 +67,22 @@ def parse_args(doc, argv=None):
     ap.add_argument('--list', action='store_true',
                     help='print the selected entries per spec, and run nothing')
     ap.add_argument('--estimate', '--dry-run', dest='estimate', action='store_true',
-                    help='print per spec the selected entries by oracle kind and a rough '
-                    'cost, and run nothing')
+                    help='print per spec the selected entries by oracle kind and what they '
+                    'would cost, and run nothing')
+    ap.add_argument('--yes', action='store_true',
+                    help='run also when the estimate, or the run itself, is over %d minutes'
+                         % (YES_OVER // 60))
+    ap.add_argument('--keep-going', action='store_true',
+                    help='run the other mutants when one cannot be written or does not build')
     ap.add_argument('--since', metavar='REV',
-                    help='only entries added since REV, or whose file or oracle changed '
+                    help='only entries added since REV, or whose code or oracle changed '
                     'since; without --spec, of every tracked spec')
+    ap.add_argument('--all-inputs', action='store_true',
+                    help='with --since: also entries whose test is built from a changed file '
+                    'outside its tests and the mutated file (another component\'s)')
+    ap.add_argument('--skip-proven', action='store_true',
+                    help='leave out the selected entries that an earlier run here proved at '
+                    'the same code (the summary counts them)')
     ap.add_argument('--ignore-added', action='store_true',
                     help='with --since: a file added since REV changes no old entry\'s '
                     'oracle (a new source of its test); entries added since still run')
@@ -137,8 +158,7 @@ def branch_base(ap, root, required=True):
 
 def load_selection(ap, a, root, since_state=None):
     """(index, entry) pairs to run, from --spec and its selectors or a single mutation.
-    `since_state` is (the ctest tables, the files changed since --since's REV), read once
-    for every spec of the run."""
+    `since_state`, with --since, is a Since, one for every spec of the run."""
     if (a.only or a.match) and not a.spec:
         ap.error('--only and --match need --spec')
     if a.by_test and not a.spec:
@@ -153,17 +173,14 @@ def load_selection(ap, a, root, since_state=None):
                          % (a.spec, m.get('file')))
         keep = only = match = None
         if a.since:
-            tables, changed, code = since_state
-            added, old = since.select_since(a.spec, muts, a.since, root, tables, changed,
-                                            code, tables.dirs)
-            keep = added + old
+            keep, taken, left = since_state.select(a.spec, muts, a.since, root)
             # With every tracked spec (--since and no --spec), one that selects nothing
-            # stays silent.
+            # stays silent; the total counts what it left out.
             if keep or not a.all_specs:
-                print('mutate: %s: %d entr%s since %s (%d added, %d whose file or oracle '
-                      'changed)' % (os.path.basename(a.spec), len(keep),
-                                    'y' if len(keep) == 1 else 'ies', a.since, len(added),
-                                    len(old)))
+                print('mutate: %s: %d of %d entries selected since %s%s' % (
+                    os.path.basename(a.spec), len(keep), len(muts), a.since, counted(taken)))
+                if left:
+                    print('mutate: %s: %s' % (os.path.basename(a.spec), left_out(left)))
         words = [w.strip() for w in a.only.split(',')] if a.only else []
         new = branch = None
         if a.only:
@@ -206,6 +223,43 @@ def load_selection(ap, a, root, since_state=None):
              "--cmd 'COMMAND', or --spec")
 
 
+class Since:
+    """--since's selection over the specs of a run: `run`, the reasons that select an entry;
+    `why` {id(entry): its main reason} and `left`, the entries left out per reason."""
+
+    def __init__(self, change, run):
+        self.change, self.run = change, set(run)
+        self.why, self.left = {}, collections.Counter()
+
+    def select(self, spec, muts, rev, root):
+        """(the entries to run, their number per reason, those left out per reason)."""
+        fresh = specs.entries_since(spec, muts, rev, root)
+        keep, taken, left = [], collections.Counter(), collections.Counter()
+        for m in muts:
+            why = {'entry'} if m in fresh else self.change.reasons(m)
+            if why & self.run:
+                self.why[id(m)] = reasons.main_reason(why & self.run)
+                taken[self.why[id(m)]] += 1
+                keep.append(m)
+            elif why:
+                left[reasons.main_reason(why)] += 1
+        self.left += left
+        return keep, taken, left
+
+
+def counted(numbers):
+    """` (5 entry, 4 file scope)`, in the reasons' order."""
+    out = ', '.join('%d %s' % (numbers[r], r) for r in reasons.RUN + reasons.LEFT_OUT
+                    if numbers[r])
+    return ' (%s)' % out if out else ''
+
+
+def left_out(left):
+    return '%d left out%s%s' % (sum(left.values()), counted(left),
+                                '; --all-inputs runs those elsewhere' if left['elsewhere']
+                                else '')
+
+
 def main(doc, argv=None, root=ROOT):
     """Runs the command line `argv` (sys.argv's by default) against the checkout at
     `root`; `doc` is tools/mutate.py's docstring, the help."""
@@ -217,6 +271,7 @@ def main(doc, argv=None, root=ROOT):
 
 def run_main(doc, argv, root, held):
     """main's body; `held` closes what it enters when main returns."""
+    began = time.monotonic()
     ap, a = parse_args(doc, argv)
     # --spec A,B,C (or --spec A --spec B): several specs in one run, each oracle's baseline
     # once, a summary line per spec as it finishes and one for the run.
@@ -230,6 +285,8 @@ def run_main(doc, argv, root, held):
         ap.error('--changed goes with --check-spec')
     if a.ignore_added and not a.since:
         ap.error('--ignore-added goes with --since')
+    if a.all_inputs and not a.since:
+        ap.error('--all-inputs goes with --since')
     if a.with_patch and a.check_spec is None and not a.check:
         ap.error('--with-patch goes with --check-spec or --check')
     if (a.list or a.estimate or a.indices) and (a.check or a.check_spec is not None
@@ -329,13 +386,11 @@ def run_main(doc, argv, root, held):
             home = tree.root if a.at and showing else root  # shown at REV: REV's specs
             spec_list = [os.path.join(home, s) for s in specs.tracked_specs(home)]
             a.all_specs = True
-        changed = since.changed_files(a.since, tree.root)
-        # An oracle input changed only in its comments changes no verdict.
-        code = since.code_changed(a.since, tree.root, changed)
-        if a.ignore_added:
-            # Nor, by choice, a file it gained (a new test source: 12g (f) self-review).
-            code -= since.added_files(a.since, tree.root)
-        since_state = (tables, changed, code)
+        since_state = Since(
+            reasons.Change(tree.root, since.changed_files(a.since, tree.root),
+                           since.text_at(a.since, tree.root), tables,
+                           lambda: since.tracked(tree.root), a.ignore_added),
+            reasons.RUN + (('elsewhere',) if a.all_inputs else ()))
     if a.by_test and not spec_list:
         if a.file:
             ap.error('--test selects entries of specs: give --spec, or no mutation')
@@ -344,9 +399,25 @@ def run_main(doc, argv, root, held):
         spec_list = [os.path.join(home, s) for s in specs.tracked_specs(home)]
         a.all_specs = True
     groups = selection_groups(ap, a, spec_list, tree.root, since_state)
+    left = sum(since_state.left.values()) if since_state else 0
+    if left and len(spec_list) > 1 and not a.indices:
+        print('mutate: in all: %s' % left_out(since_state.left))
     if a.by_test and not any(sel for _, sel in groups):
         print('mutate: no selected entry\'s oracle is %s' % a.by_test)
         return 1
+    proofs = proven.Proofs(tree, a.preset, a.timeout)
+    skipped = 0
+    if a.skip_proven and not a.check:
+        done = proofs.proven([m for _, sel in groups for _, m in sel])
+        skipped = len(done)
+        if done and not a.indices:
+            for name, sel in groups:
+                n = sum(id(m) in done for _, m in sel)
+                if n:
+                    print('mutate: %s: %d of %d selected entries are proven at this code'
+                          % (name or 'the mutation', n, len(sel)))
+        groups = [(name, [(i, m) for i, m in sel if id(m) not in done])
+                  for name, sel in groups]
     if a.indices:
         for name, sel in groups:
             print('%s: %s' % (name, specs.ranges(index_of(i) for i, _ in sel)))
@@ -361,9 +432,27 @@ def run_main(doc, argv, root, held):
                     print('%s  [%s]' % (apply.label_of(m, tree.root, i),
                                         m.get('cmd') or '%s%s' % (m['test'], ' "%s"' % m[
                                             'filter'] if m.get('filter') else '')))
-        for line in estimate.summary(groups, a.preset, tables, tree.root):
+        for line in estimate.summary(groups, a.preset, tables, tree, not a.no_baseline,
+                                     a.since)[0]:
             print(line)
         return 0
+    if not a.check and any(sel for _, sel in groups):
+        # What it costs, before anything is built.
+        lines, cost = estimate.summary(groups, a.preset, tables, tree, not a.no_baseline,
+                                       a.since)
+        print(lines[-1])
+        if since_state:
+            why = [since_state.why[id(m)] for _, sel in groups for _, m in sel]
+            other = sum(r not in reasons.OWN for r in why)
+            if 2 * other > len(why):
+                print('mutate: %d of these %d entries run because of a changed oracle or build, '
+                      'not a change to the entry or the code it mutates' % (other, len(why)))
+        if cost.low > YES_OVER and not a.yes:
+            print('mutate: refused: %s: over %d min needs --yes%s' % (
+                cost.text(), YES_OVER // 60, '' if cost.basis['measured'] == cost.entries else
+                '; what is not measured can be several times too high'))
+            return 2
+        sys.stdout.flush()
     # A run of some entries checks the whole spec first, without building: an entry it left
     # out may have gone stale (`ci.sh deps` once failed on an entry next to the ones a
     # `--match` run had just passed). The selected entries still run; the exit status says.
@@ -377,40 +466,121 @@ def run_main(doc, argv, root, held):
                   'and the exit status is 1')
     if apply.restore_all(tree):
         print('(originals left by an interrupted run were restored first)')
-    # A signal ends the run through the finally clauses, which restore the file.
-    for s in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, lambda *_: sys.exit(130))
-    # One spec at a time, its summary printed when it finishes, so a run cut short (a
-    # timeout) keeps the verdicts of the specs it finished.
+    # A signal ends the run through the finally clauses, which end the oracle's processes and
+    # restore the file.
+    for s in apply.STOPS:
+        held.callback(signal.signal, s, signal.signal(s, stop))
+    results = []
+    log = times.Recorder(tree, a.preset, lambda m: estimate.kind(m, a.preset, tables))
+    held.callback(log.save)
+
+    def in_time():
+        """Called before each oracle: a run without --yes starts none past the limit."""
+        if not a.yes and time.monotonic() - began > STOP_AFTER:
+            raise OutOfTime
+    try:
+        status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
+                            skipped, proofs, in_time)
+        proofs.save()
+        if len(results) == sum(len(sel) for _, sel in groups):
+            log.whole([m for _, sel in groups for _, m in sel], a.since,
+                      time.monotonic() - began)
+        return status
+    except Stopped as e:
+        proofs.save()
+        print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
+              'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
+                               results.count('killed')))
+        return 130
+    except OutOfTime:
+        proofs.save()
+        oracle.summarize(results, None, left, skipped)
+        print(out_of_time(argv, time.monotonic() - began, len(results),
+                          sum(len(sel) for _, sel in groups), proofs.kept()))
+        return OUT_OF_TIME
+
+
+# The exit status of a run that stopped at its limit, as tools/wait.py's for "not done yet".
+OUT_OF_TIME = 3
+
+
+def out_of_time(argv, seconds, judged, entries, proved):
+    """The last lines of a run that stopped at STOP_AFTER."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    go_on = argv + ['--skip-proven'] * ('--skip-proven' not in argv)
+    lines = 'mutate: stopped after %s, over the limit without --yes: %d of %d entries have a ' \
+            'verdict, %d left' % (estimate.duration(seconds), judged, entries, entries - judged)
+    if not proved:  # it would come no further
+        return lines + '; none is proven, so --yes is needed to get further'
+    if proved < judged:
+        lines += '; %d verdict(s) are no proof and run again' % (judged - proved)
+    return lines + '\nmutate: continue with: ' + shlex.join(['tools/mutate.py'] + go_on)
+
+
+class OutOfTime(Exception):
+    """The run is over its limit and was not given --yes."""
+
+
+class Stopped(BaseException):
+    """A signal asked the run to end; str() is the signal's name."""
+
+
+def stop(signum, _):
+    # A second one would cut the clean-up short.
+    for s in apply.STOPS:
+        signal.signal(s, signal.SIG_IGN)
+    raise Stopped(signal.Signals(signum).name)
+
+
+def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, proofs, in_time):
+    """Runs the selected entries of `groups`; the exit status. Each entry's verdict is
+    appended to `results` as it is known, `log` (a times.Recorder) gets the times, `proofs`
+    (a proven.Proofs) the verdicts, and the summary says that --since left out `left`
+    entries and --skip-proven `skipped`. `in_time` is called before each oracle and may
+    raise."""
     many = len(groups) > 1
-    results, refused, invalid, seen, times = [], [], 0, {}, {}
+    # Every spec's mutants are compiled first (seconds each), so one that does not build
+    # shows before any oracle's build and run (--check returned above unless --compile).
+    ready, dbs = [], {}
     for name, sel in groups:
         sel, early = apply.applicable(sel, tree.root)
-        # Every run compiles its mutants first (seconds each), so one that does not build
-        # shows before any oracle's build and run (--check returned above unless --compile).
         if not a.no_compile:
-            sel, broken = compile_.compile_pass(sel, a.preset, tree)
+            sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log)
             early += broken
-        invalid += early
-        if a.check:
-            continue
+        ready.append((name, sel, early))
+    invalid = sum(early for _, _, early in ready)
+    if a.check:
+        return 1 if invalid or checked else 0
+    if invalid and not a.keep_going:
+        print('mutate: %d of %d selected mutant(s) cannot be written or do not build: no '
+              'oracle ran (fix them, or --keep-going runs the others)'
+              % (invalid, sum(len(sel) for _, sel in groups)))
+        return 1
+    # One spec at a time, its summary printed when it finishes, so a run cut short (a
+    # timeout) keeps the verdicts of the specs it finished.
+    refused, seen, took = [], {}, {}
+    for name, sel, early in ready:
         if sel and not a.no_baseline and oracle.baseline([m for _, m in sel], a.preset,
-                                                         a.timeout, tree.root, seen, times):
+                                                         a.timeout, tree.root, seen, took,
+                                                         log, in_time):
             print('mutate: refused%s: an oracle fails without any mutation, so every mutant '
                   'would count as killed (fix it, or --no-baseline if it is known)'
                   % (' ' + name if many else ''))
             refused.append(name)
             continue
-        group = ['invalid'] * early
+        first = len(results)
+        results += ['invalid'] * early
+        if not a.no_baseline:
+            proofs.baseline([m for _, m in sel])
         for i, m in sel:
-            group.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, times))
+            in_time()
+            proofs.start(m)
+            results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, took, log))
+            proofs.verdict(m, results[-1])
             sys.stdout.flush()
         if many:
-            oracle.summarize(group, name)
+            oracle.summarize(results[first:], name)
             sys.stdout.flush()
-        results += group
-    if a.check:
-        return 1 if invalid or checked else 0
     if refused and not results:
         return 1
     if a.append_to and results == ['killed']:
@@ -425,7 +595,7 @@ def run_main(doc, argv, root, held):
         print('mutate: not appended to %s: the mutation was not killed' % a.append_to)
     if refused:
         print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
-    return oracle.summarize(results) or whole or (1 if refused else 0)
+    return oracle.summarize(results, None, left, skipped) or (1 if whole or refused else 0)
 
 
 def selection_groups(ap, a, spec_list, root, since_state):

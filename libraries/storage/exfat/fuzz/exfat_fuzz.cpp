@@ -6,12 +6,14 @@
 // read, and then a file created, written, read back, truncated, renamed and removed and a
 // directory made. Whatever the image holds, every call must end (no hang: each request
 // completes) and keep the volume's own invariants: what read returns is at most what was
-// asked.
+// asked, and no request reaches past the volume's last sector (its boot sector may claim
+// fewer sectors than the disk has: what follows is another partition's).
 #include <cstdint>
 #include <cstring>
 #include <span>
 #include <vector>
 #include <vtr/block/legacy.hpp>
+#include <vtr/block/testing/fenced_device.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exfat/check.hpp>
 #include <vtr/exfat/exfat.hpp>
@@ -27,7 +29,8 @@ alignas(64) std::byte log_bytes[16 * 512];
 alignas(64) std::byte cache_mem[4 * 512];
 alignas(64) std::byte data_mem[2048];
 std::uint32_t upcase_mem[exfat::upcase_room];
-using device = block::legacy::memory_device<2, 4>; // the old form until 13j's E9
+using disk_device = block::legacy::memory_device<2, 4>; // the old form until 13j's E9
+using device = block::testing::fenced_device<disk_device>;
 using volume = exfat::volume<device, 4>;
 
 task<void> read_all(volume& v, exfat::file f) {
@@ -59,6 +62,8 @@ task<void> walk(volume& v, exfat::file dir, int depth) {
 
 task<void> run(device& d, volume& v, bool& done) {
   if (auto m = co_await v.mount(d, cache_mem, upcase_mem); m) {
+    // Known only now: the main boot region says where the volume ends, or its backup.
+    d.end = v.geometry().volume_length;
     // Exactly the words the volume needs, on the heap: a cluster number from the image
     // used as an index past them is an overflow ASan reports.
     std::vector<std::uint64_t> words(exfat::check_bitmap_words(v.geometry()));
@@ -87,12 +92,13 @@ task<void> run(device& d, volume& v, bool& done) {
     co_await walk(v, v.root(), 0);
     if (auto f = co_await v.open("/Fuzzed file name.txt", {.create = true, .truncate = true})) {
       lease w = lease::borrow(data_mem);
-      std::memset(w.append(1500).data(), 0x5a, 1500);
-      auto [wn, back] = co_await v.write(*f, 10, std::move(w));
+      // A gap, a part of a sector, three whole ones (a run) and a part again.
+      std::memset(w.append(sizeof data_mem).data(), 0x5a, sizeof data_mem);
+      auto [wn, back] = co_await v.write(*f, 12, std::move(w));
       if (wn) {
         back.clear();
-        auto [rn, r] = co_await v.read(*f, 10, std::move(back));
-        if (rn && *rn > 1500)
+        auto [rn, r] = co_await v.read(*f, 12, std::move(back));
+        if (rn && *rn > sizeof data_mem)
           __builtin_trap();
       }
       (void)co_await v.truncate(*f, 3);
@@ -114,15 +120,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::memset(image, 0, blocks * 512);
   --size;
   std::memcpy(image, data + 1, size < blocks * 512 ? size : blocks * 512);
-  device d({.block_size = 512, .volatile_cache = false}, std::span(image, blocks * 512), {},
-           log_bytes);
+  disk_device disk({.block_size = 512, .volatile_cache = false}, std::span(image, blocks * 512), {},
+                   log_bytes);
+  device d{disk};
   volume v;
   bool done = false;
   start_detached(run(d, v, done));
   for (long i = 0; i < 10'000'000 && !done; ++i)
-    if (!d.poll())
+    if (!disk.poll())
       break;
   if (!done)
     __builtin_trap(); // every request completes: the volume must finish
+  if (d.outside != 0)
+    __builtin_trap(); // a request reached past the volume
   return 0;
 }

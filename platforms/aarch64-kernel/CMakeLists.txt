@@ -206,10 +206,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     DEPS aarch64-kernel bcm2835 dwc2 usb pools block fat exfat)
   target_compile_definitions(kernel_usb_storage_demo PRIVATE VTR_USB_DEMO_KBD VTR_USB_DEMO_STORAGE)
   set(stick_file --drive "if=none,id=d0,format=raw,file={tmp}/disk.img" --blank-disk)
-  # The demo writes only to a stick that carries the mark (demo/storage_check.hpp's stick_mark,
-  # the same text), and puts it back.
-  set(stick_mark --disk-text "0=vtr: overwrite this stick")
-  set(stick_marked ${stick_mark} --disk-holds "0=vtr: overwrite this stick")
+  # The demo writes only to a stick that carries the mark
+  # (vtr/block/testing/overwrite_mark.hpp's, the same text), and puts it back.
+  set(stick_mark --disk-text "0=vtr: overwrite this disk")
+  set(stick_marked ${stick_mark} --disk-holds "0=vtr: overwrite this disk")
   set(stick_checked "64 KiB at block [0-9]+ and the last block, [0-9]+: written and read back"
     "FAT on the stick: a file written, mounted again and read, the check clean"
     "exFAT on the stick: a file written, mounted again and read, the check clean"
@@ -307,7 +307,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     add_test(NAME kernel_pci_demo_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_pci_demo>
       --require "vtr::pci::assigner" --require "vtr::platform::pci_config")
-    set_tests_properties(kernel_pci_footprint kernel_pci_demo_footprint PROPERTIES LABELS "footprint")
+    set_tests_properties(kernel_pci_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_uart_demo")
+    set_tests_properties(kernel_pci_demo_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_pci_demo")
   endif()
 
   # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
@@ -426,7 +429,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   # is zeros with data after it (ext4 on a whole stick starts so), one with data 4 KiB after an
   # old mark (as mdadm leaves it), and a marked one whose first block cannot be read.
   set(stick_only_read "the stick does not carry the mark: it was only read"
-    "printf 'vtr: overwrite this stick' . sudo dd of=/dev/sdX bs=64K conv=sync,fsync"
+    "printf 'vtr: overwrite this disk' . sudo dd of=/dev/sdX bs=64K conv=sync,fsync"
     "blocks read, 0 written, 0 recoveries" "xhci demo ok")
   vtr_qemu_test(NAME kernel_xhci_storage_unmarked_virt_qemu IMAGE kernel_xhci_storage_demo
     TIMEOUT 120 ARGS ${virt} ${xhci_bus} ${stick_file} 64 --disk-unchanged ${xhci_stick}
@@ -514,7 +517,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --forbid "vtr::x86_64::" --forbid "vtr::uefi::" --forbid "vtr::acpi::"
       --require "vtr::aarch64::" --require "vtr::devicetree::" --require "vtr::platform::"
       --require "vtr::bcm2835::")
-    set_tests_properties(kernel_footprint PROPERTIES LABELS "footprint")
+    set_tests_properties(kernel_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_validate")
   endif()
 elseif(NOT VTR_FREESTANDING)
   # On any host: the board description read from the QEMU machines' trees. board.hpp

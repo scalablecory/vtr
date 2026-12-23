@@ -476,10 +476,8 @@ QEMU models the blocks of the first six items; the last has register models.
       cycle count is not a `time::clock`; research/drivers-13f.md).
 - From phase 12k, Items:
   - [ ] 12. FAT and exFAT in runs of sectors. Not on hello-web's path; last for that reason.
-    - **Defect:** a file read asks the device for one sector at a time and copies it
-      (`libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp:111`,
-      `fat_impl.hpp:396-404`); exFAT does the same. **Basis:** 64 KiB are 128 requests. They
-      take FAT 36 us from memory (its README); no real or emulated device was timed.
+    - **Defect**, until 2026-12-23: a file read asked the device for one sector at a time and
+      copied it: 64 KiB were 128 requests.
     - **A USB stick on QEMU** (2026-12-23, three runs, a load of 1 on 32 threads): the
       64 KiB take 0.41 to 0.46 ms by one request and 12.8 to 13.6 ms by 128 over xHCI, 0.47
       to 0.48 and 24.4 to 25.0 ms over DWC2. With 4 KiB blocks, 16 requests take 2.1 to
@@ -487,12 +485,87 @@ QEMU models the blocks of the first six items; the last has register models.
       (`kernel_xhci_storage_virt_qemu`, `kernel_usb_storage_raspi3b_qemu`; a real stick
       prints the same line).
     - **Ends with no change if** 64 KiB from QEMU's SD card and NVMe take under twice as
-      long as one request of that size.
+      long as one request of that size. Not met on NVMe (kvm-x86_64, through the old FAT):
+      8.1 to 8.4 ms read, 8.3 to 9.0 ms written, against 0.10 to 0.11 ms for one request.
+      Met on SD, for a reason of QEMU's own (below), so the change went ahead.
     - **Change:** whole sectors in neighbouring clusters go straight to or from the caller's
       buffer; the cache keeps the ends and the tables. FAT first, then exFAT.
-      **Budget:** 600 bytes each. **Given up:** one path for all data.
+      **Given up:** one path for all data.
+    - **Size:** estimated 600 bytes, measured 2.0 KB (x86-64) and 1.0 KB (aarch64) of
+      `.text` for a FAT volume type, accepted by the PC's lead (2026-12-23); now 1.5 and 0.7
+      KB, since two helpers are compiled once. exFAT takes 2.0 and 1.3 KB; the PC's lead had
+      asked to be told above 2.5. The estimate, in this plan, was wrong. Who pays, `.text` in
+      bytes of one object file; the cache's fix (below) came first and made FAT smaller:
+
+      | A program that | kvm-x86_64: before, fix, runs | qemu-aarch64: before, fix, runs |
+      |---|---|---|
+      | uses no FAT | 10,643, 10,643, 10,643 | 11,468, 11,468, 11,468 |
+      | reads files | 70,018, 69,473, 70,975 | 65,976, 65,824, 66,540 |
+      | reads and writes | 71,377, 70,832, 72,334 | 67,188, 67,036, 67,740 |
+
+      | A program that | kvm-x86_64: fix, runs | qemu-aarch64: fix, runs |
+      |---|---|---|
+      | uses no exFAT | 10,643, 10,643 | 11,468, 11,468 |
+      | reads files | 75,006, 76,321 | 69,952, 70,568 |
+      | reads and writes | 78,501, 80,550 | 73,072, 74,388 |
+
+      So a FAT volume is 57 to 62 KB in all. `storage_demo_uefi`, with three FAT
+      volume types, grows by 6,144 and 4,096 bytes for both changes together.
     - **Regression guard:** the crash sweeps at every write, the fuzz targets, `fsck`, a
       count of requests, and a case with a dirty cached sector inside a run.
+    - [x] FAT reads and writes in runs of sectors (`vtr/block/sector_run.hpp`,
+          `fat_run_test`). 64 KiB of a file on QEMU's NVMe, three runs, a load of 2 on 32
+          threads: 112 to 138 us written and 83 to 97 us read, one request 104 to 109 us.
+          From memory (`fat_bench`): 27.1 to 2.4 us written, 15.0 to 2.4 us read.
+    - [x] A cache full of dirty sectors, in FAT and exFAT since their first versions: FAT
+          asked for two FAT sectors in turn without end, and exFAT failed a write as corrupt
+          before its new size. Found by `fat_fuzz` over the runs, reproduced on the old code
+          (`fat_cache_test`, `exfat_cache_test`). The cache keeps the sectors used last
+          (`vtr/block/sector_cache.hpp`).
+    - [x] exFAT reads and writes in runs of sectors (`exfat_run_test`): a contiguous file
+          without a FAT look-up, a read run no further than the valid data, and the gap
+          before a write zeroed. From memory (`exfat_bench`), 64 KiB: 20.8 to 1.24 us
+          written, 16.3 to 1.03 us read. Not measured on a device.
+      - [ ] **exFAT's interop cases have not run over the runs:** `exfat_test` and
+            `exfat_check_test` skip them on the PC, which has no exfatprogs. The Linux
+            lead's gate runs them.
+    - [ ] **SD on QEMU is slower through SDHCI**, not faster. 64 KiB of a file, three rounds
+          in one boot each, before and after, in ms:
+
+          | Card | Written | Read |
+          |---|---|---|
+          | Pi 3B, SDHCI | 13.4 to 16.8, now 18.0 to 20.1 | 12.8 to 14.9, now 17.8 to 18.2 |
+          | Pi 3B, SDHOST | 25.4 to 28.3, now 21.4 to 24.9 | 26.1 to 26.6, now 22.1 to 23.2 |
+          | virt, SDHCI over PCI | 9.6 to 11.7, now 11.8 to 13.9 | 8.7 to 8.9, now 11.5 to 12.5 |
+
+          The cause, from QEMU's source and not confirmed with a changed QEMU: its card
+          copies a block of a single read (CMD17) whole, but hands over a multiple read
+          (CMD18) one byte a call (`hw/sd/sd.c`, `sd_read_data`). A real card gains from a
+          long transfer, so the change stays; to verify on hardware.
+    - [ ] **A request of one sector costs more from memory:** a 512-byte append went from 327
+          to 388 ns (`fat_bench`), half for the slot's choice and half for the request's own
+          coroutine. Choosing in one pass over the slots takes back 35 ns for 760 bytes
+          (x86-64), not taken: a device's request is microseconds.
+    - [ ] **A read-only volume** as a compile-time choice, without the code that writes. A
+          program that only reads is just 1,359 bytes (x86-64) smaller than one that writes
+          too, because `mount`, the cache and `sync` keep the write path.
+    - [x] FAT mounts an SD card (`sd_volume_test`): `sd::card` and `sd::high_speed_card` are
+          `io::block_device`s, asserted in each. Their requests were tasks, which are no
+          awaiters (now `vtr/coro/task_awaiter.hpp`), and no test had asked. The SD numbers
+          above went through a wrapper in a scratch image.
+      - [x] A card exchanged under a mounted volume is not written to
+            (`sd_exchange_test.cpp`, `sd_volume_test`): a lost card is compared by its CID,
+            and another card, an unreadable one or none fails every request with
+            `not_found` until `init()`. The same card, changed elsewhere and put back, and
+            two cards with one CID are not told apart (hazards in `sd`'s README).
+      - [x] `usb::msc::disk` ends the use of a medium when a command failed and its sense
+            cannot be read. It ended it on a reported change (28h, 2Ah/09h, 3Ah) before.
+      - [ ] **`usb::msc::disk` can miss a changed medium** in a reader. The sequence: the
+            medium is exchanged; the next command fails with the unit attention (28h); a bus
+            error or a time limit loses that command's status; the reset recovery succeeds;
+            the unit has reported the change and carries out the next write, on the new
+            medium. Ending the use at every broken command would close it, and would end a
+            volume at each bus error, since a medium has no identity to compare.
 
 ## Precision-time hardware
 

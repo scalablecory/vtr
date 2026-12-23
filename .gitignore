@@ -13,6 +13,7 @@ compile_commands.json
 *.img
 *.gcda
 *.gcno
+*.profraw
 core.[0-9]*
 vgcore.*
 

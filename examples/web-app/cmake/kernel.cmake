@@ -25,7 +25,10 @@ if(VTR_FREESTANDING AND VTR_PLATFORM STREQUAL "aarch64-kernel")
       kernel $<TARGET_FILE_DIR:web_app_kernel>/web_app_kernel.img --idle
       --machine xlnx-zcu102 --dtb ${VTR_DTB_zcu102})
     set_tests_properties(m1_kernel_zcu102 m1_kernel_zcu102_shipped m1_kernel_zcu102_idle
-      PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 300)
+      PROPERTIES LABELS "netns;m1;qemu;build-target:zcu102_dtb" TIMEOUT 300)
+    _vtr_build_target(m1_kernel_zcu102 web_app_kernel_test)
+    _vtr_build_target(m1_kernel_zcu102_shipped web_app_kernel)
+    _vtr_build_target(m1_kernel_zcu102_idle web_app_kernel)
     # Pay-for-use: the GEM image carries the GEM and the clause 22 PHY driver, and none of
     # virtio, the Intel NICs, io_uring, storage, IPv6 or TLS.
     add_test(NAME m1_footprint_kernel COMMAND ${Python3_EXECUTABLE}
@@ -35,7 +38,8 @@ if(VTR_FREESTANDING AND VTR_PLATFORM STREQUAL "aarch64-kernel")
       --require "vtr::cadence::gem_device<" --require "vtr::phy::c22_phy<"
       --require "vtr::net::stack" --require "vtr::platform::" --require "stack::on_tcp"
       ${m1_forbid_ipv6} ${m1_forbid_tls})
-    set_tests_properties(m1_footprint_kernel PROPERTIES LABELS "m1;footprint")
+    set_tests_properties(m1_footprint_kernel PROPERTIES
+      LABELS "m1;footprint;build-target:web_app_kernel")
   endif()
 elseif(NOT VTR_FREESTANDING)
   # The twin: the Cadence GEM driver over its register model, the PHY driver over the

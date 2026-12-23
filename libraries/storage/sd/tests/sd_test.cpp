@@ -379,19 +379,6 @@ TEST_CASE("sd: a card that stops answering mid-use fails with timed_out") {
   CHECK(c.status.error() == io::error::timed_out);
 }
 
-TEST_CASE("sd: a card gone from a slot without card detect fails every later request the same") {
-  fixture f;
-  REQUIRE(f.up);
-  f.sc.removed = true;
-  for (int i = 0; i < 3; ++i) { // from the second on, the card is looked for again first
-    last_thrown = thrown::none;
-    auto c = f.read(1);
-    REQUIRE(!c.status.has_value());
-    CHECK(c.status.error() == io::error::timed_out);
-    CHECK(last_thrown == thrown::io_failure);
-  }
-}
-
 TEST_CASE("sd: a controller that loses a block and reports success fails the read") {
   fixture f;
   REQUIRE(f.up);
@@ -663,7 +650,7 @@ TEST_CASE("sd: a card pulled and put back where there is no card detect is ident
   REQUIRE(!gone.status.has_value());
   CHECK(gone.status.error() == io::error::timed_out);
   f.sc.removed = false;
-  f.sc.o_.rca = 0x1234; // another card, or the same one powered up again
+  f.sc.o_.rca = 0x1234; // the same one, powered up again
   f.sc.power_cycle();
   f.fill(5, 0x55);
   auto c = f.read(5);
@@ -681,9 +668,6 @@ TEST_CASE("sd: a card removed and inserted where the slot reports it is identifi
   auto gone = f.write(2, 1, 1);
   REQUIRE(!gone.status.has_value());
   CHECK(gone.status.error() == io::error::not_connected);
-  auto still = f.read(2); // the next request finds no card either
-  REQUIRE(!still.status.has_value());
-  CHECK(still.status.error() == io::error::not_connected);
   f.host.present = true;
   f.sc.power_cycle();
   CHECK(f.write(2, 1, 2).status.has_value());

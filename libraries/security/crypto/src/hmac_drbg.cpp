@@ -60,8 +60,8 @@ void hmac_drbg::update(std::span<const std::byte> a, std::span<const std::byte> 
     m.update(a);
     m.update(b);
     m.update(c);
-    k_ = m.finish();
-    v_ = mac::mac(k_, v_);
+    assign_secret(k_, m.finish());
+    assign_secret(v_, mac::mac(k_, v_));
   }
 }
 
@@ -105,7 +105,7 @@ bool hmac_drbg::generate(std::span<std::byte> out, std::span<const std::byte> ad
   if (!additional.empty())
     update(additional);
   for (std::size_t done = 0; done < out.size();) {
-    v_ = mac::mac(k_, v_);
+    assign_secret(v_, mac::mac(k_, v_));
     const std::size_t take = std::min(v_.size(), out.size() - done);
     std::copy_n(v_.begin(), take, out.begin() + static_cast<std::ptrdiff_t>(done));
     done += take;

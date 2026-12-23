@@ -66,7 +66,8 @@ class CommandLine(unittest.TestCase):
         self.root = self.dir.name
         shutil.copytree(TOOLS / 'mutate', Path(self.root, 'tools', 'mutate'),
                         ignore=shutil.ignore_patterns('__pycache__'))
-        for f in ('mutate.py', 'cmake_tests.py'):
+        Path(self.root, 'tools', 'size').mkdir()
+        for f in ('mutate.py', 'cmake_tests.py', 'size/size_check.py'):
             Path(self.root, 'tools', f).write_text((TOOLS / f).read_text())
         self.write('lib/net/x/src/a.cpp', 'int a = 1;\n')
         self.write('lib/net/x/tests/t.py', 'print(1)\n')

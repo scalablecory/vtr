@@ -1,6 +1,6 @@
-# Unnumbered: uProf timer profiles for Windows builds
+# 0223: uProf timer profiles for Windows builds
 
-- Status: proposed (the lead gives it a number when it merges)
+- Status: proposed
 - Date: 2026-12-23
 - Phase: 12j
 - Governs: `tools/perf/uprof.py`, `.claude/skills/profile-uprof/`

@@ -20,7 +20,7 @@ std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) no
       if (a != access::read) {
         e.dirty = true;
         if (k != kind::data)
-          e.k = k;
+          e.content = k;
       }
       if (a == access::overwrite) {
         std::memset(memory(i), 0, ss_);
@@ -53,12 +53,11 @@ std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) no
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
   cache_entry& e = cache_[i];
-  vtr::lease w = vtr::lease::borrow({memory(i), ss_});
-  w.commit(ss_);
   need_flush_ = true;
-  auto r = co_await dev_->write_blocks(e.lba, std::move(w));
+  const bool written =
+      co_await block::transfer(*dev_, block::direction::write, e.lba, 1, {memory(i), ss_});
   ++stats_.sector_writes;
-  if (!r.status)
+  if (!written)
     co_return std::unexpected(error::io);
   e.dirty = false;
   e.fresh = false;
@@ -83,10 +82,10 @@ task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lba, kind
   if (a == access::overwrite) {
     std::memset(memory(*slot), 0, ss_);
   } else {
-    vtr::lease r = vtr::lease::borrow({memory(*slot), ss_});
-    auto c = co_await dev_->read_blocks(lba, 1, std::move(r));
+    const bool filled =
+        co_await block::transfer(*dev_, block::direction::read, lba, 1, {memory(*slot), ss_});
     ++stats_.sector_reads;
-    if (!c.status)
+    if (!filled)
       co_return std::unexpected(error::io);
   }
   e = {lba, ++clock_, k, true, a != access::read, a == access::overwrite};
@@ -94,35 +93,45 @@ task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lba, kind
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<std::size_t>> volume<D, CacheSectors>::victim() {
-  std::size_t best = CacheSectors;
-  for (int pass = 0; pass < 2; ++pass) {
-    for (std::size_t i = 0; i < CacheSectors; ++i) {
-      const cache_entry& e = cache_[i];
-      if (!e.valid)
-        co_return i;
-      const bool ok = pass == 0 ? !e.dirty : group(e) == kind::data;
-      if (ok && (best == CacheSectors || e.age < cache_[best].age))
-        best = i;
-    }
-    if (best != CacheSectors)
+std::uint32_t volume<D, CacheSectors>::run_at(file& f, std::uint64_t pos, std::uint32_t cluster,
+                                              std::uint64_t lba, std::span<const std::byte> buffer,
+                                              block::direction way) noexcept {
+  if (dev_ == nullptr || (pos & (ss_ - 1)) != 0)
+    return 0;
+  // Final before the chain is walked, so that the handle's position never passes the cluster
+  // the caller goes on with.
+  const std::uint32_t most =
+      block::run_sectors(std::span<const cache_entry>(cache_), limits_, way, lba, buffer);
+  std::uint64_t count = l_.cluster_sector(cluster + 1) - lba;
+  std::uint32_t index = cluster_index(pos);
+  while (count < most) {
+    std::uint32_t next = 0;
+    std::uint64_t miss = 0;
+    if (cluster_step(f, ++index, next, miss) != step::ok || next != ++cluster)
       break;
+    count += l_.sectors_per_cluster;
   }
+  if (count > most)
+    count = most;
+  return count < 2 ? 0 : static_cast<std::uint32_t>(count);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<std::size_t>> volume<D, CacheSectors>::victim() {
+  const std::size_t slot = block::slot_to_reuse(std::span<const cache_entry>(cache_));
+  const cache_entry& e = cache_[slot];
+  if (!e.valid)
+    co_return slot;
   ++stats_.evictions;
-  if (best != CacheSectors) {
-    if (cache_[best].dirty)
-      if (auto r = co_await write_back(best); !r)
-        co_return std::unexpected(r.error());
-    co_return best;
+  if (e.dirty) {
+    const bool data = group(e) == kind::data;
+    if (!data)
+      ++stats_.metadata_evictions;
+    // Metadata: everything is written, in order.
+    if (auto r = co_await (data ? write_back(slot) : sync()); !r)
+      co_return std::unexpected(r.error());
   }
-  ++stats_.metadata_evictions;
-  if (auto r = co_await sync(); !r)
-    co_return std::unexpected(r.error());
-  best = 0;
-  for (std::size_t i = 1; i < CacheSectors; ++i)
-    if (cache_[i].age < cache_[best].age)
-      best = i;
-  co_return best;
+  co_return slot;
 }
 
 template <io::block_device D, std::size_t CacheSectors>

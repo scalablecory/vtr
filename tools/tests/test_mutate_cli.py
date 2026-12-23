@@ -205,7 +205,7 @@ class CommandLine(unittest.TestCase):
             {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'true'}]))
         # The spec is outside the repository, so HEAD has no copy: every entry is new.
         p = self.run_tool('--spec', self.spec, '--since', 'HEAD')
-        self.assertIn('spec.json: 1 entry since HEAD (1 added, ', p.stdout)
+        self.assertIn('spec.json: 1 of 1 entries selected since HEAD (1 entry)\n', p.stdout)
         p = self.run_tool('--spec', self.spec, '--since', 'no-such-rev-xyz')
         self.assertEqual(p.returncode, 2)
 
@@ -415,14 +415,14 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn('#0 %s: one  [echo run' % os.path.relpath(self.file, ROOT), p.stdout)
         self.assertIn('#2 ', p.stdout)
-        self.assertIn('mutate: spec.json: 3 entries (cmd 2, image 1), 2 oracle(s), ~',
+        self.assertIn('mutate: spec.json: 3 entries (cmd 2, image 1), 2 oracle(s), ',
                       p.stdout)
         for flag in ('--estimate', '--dry-run'):
             p = self.run_tool('--spec', self.spec, flag, '--match', '^(one|two)$')
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertNotIn('#0 ', p.stdout)
-            self.assertIn('mutate: spec.json: 2 entries (cmd 2), 1 oracle(s), ~30 s\n',
-                          p.stdout)
+            self.assertIn('mutate: spec.json: 2 entries (cmd 2), 1 oracle(s), 2 to 55 s (0 of 2 '
+                          'entries measured, 2 guessed)\n', p.stdout)
         self.assertFalse(log.exists(), p.stdout)
         self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
         p = self.run_tool('--spec', self.spec, '--list', '--check')
@@ -512,6 +512,10 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(p.stdout.count('[INVALID]'), 1)
         self.assertIn('2 mutant(s), 1 built, 1 did not', p.stdout)
         self.assertNotIn('baseline', p.stdout)  # no oracle ran
+        self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(2)'}, cmd='false'))
+        p = self.run_tool('--spec', self.spec, '--check', '--compile')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn('baseline', p.stdout)  # nor when every mutant builds
 
     def test_compile_drops_the_broken_mutant_before_the_run(self):
         mod = Path(self.dir.name, 'm.py')
@@ -520,10 +524,85 @@ class CommandLine(unittest.TestCase):
                            cmd='grep -q "(1)" %s' % mod),
                      entry(file=str(mod), **{'from': '(1)', 'to': '(2)'},
                            cmd='grep -q "(1)" %s' % mod))
-        p = self.run_tool('--spec', self.spec, '--compile')
+        p = self.run_tool('--spec', self.spec, '--compile', '--keep-going')
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn('1 of 2 killed', p.stdout)
         self.assertIn('1 invalid', p.stdout)
+
+    def test_a_broken_mutant_of_a_later_spec_stops_the_run_before_any_oracle(self):
+        log = Path(self.dir.name, 'log')
+        kill = 'echo run >> %s; grep -q alpha %s' % (log, self.file)
+        mod = Path(self.dir.name, 'm.py')
+        mod.write_text('x = (1)\n')
+        self.spec_of(entry(file=self.file, cmd=kill, why='sound'))
+        second = os.path.join(self.dir.name, 'second.json')
+        Path(second).write_text(json.dumps([entry(file=str(mod), **{'from': '(1)', 'to': '(1'},
+                                                  cmd=kill)]))
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second))
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn('[INVALID] second.json#0 ', p.stdout)
+        self.assertIn('mutate: 1 of 2 selected mutant(s) cannot be written or do not build: no '
+                      'oracle ran', p.stdout)
+        self.assertNotIn('killed', p.stdout)
+        self.assertFalse(log.exists(), p.stdout)
+        p = self.run_tool('--spec', '%s,%s' % (self.spec, second), '--keep-going')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn('[killed] spec.json#0 ', p.stdout)
+        self.assertIn('\nmutate: 1 of 2 killed (0 survived, 1 invalid', p.stdout)
+
+    def test_a_run_over_ten_minutes_needs_yes(self):
+        cmd = 'grep -q alpha %s' % self.file
+        self.spec_of(*[entry(file=self.file, cmd=cmd, why='entry %d' % i) for i in range(2)])
+        save = Path(self.env['VTR_MUTATE_SAVE'])
+        save.mkdir()
+
+        def record(seconds):
+            (save / 'times.json').write_text(json.dumps(
+                {'version': 1, 'mutant': {'cmd ' + cmd: [seconds]}, 'run': {'cmd ' + cmd: [1]}}))
+        record(400)  # two mutants at 320 to 520 s each, a low end over ten minutes
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 2, p.stdout)
+        self.assertIn('mutate: spec.json: 2 entries (cmd 2), 1 oracle(s), 11 to 18 min '
+                      '(measured)\n', p.stdout)
+        self.assertIn('mutate: refused: 11 to 18 min (measured): over 10 min needs --yes\n',
+                      p.stdout)
+        self.assertNotIn('[killed]', p.stdout)
+        p = self.run_tool('--spec', self.spec, '--yes')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('2 of 2 killed', p.stdout)
+        # Two entries of which only the high end passes the limit run; the run is recorded.
+        record(300)
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('8 to 13 min (measured)', p.stdout)
+        got = json.loads((save / 'times.json').read_text())
+        self.assertEqual(len(got['mutant']['cmd ' + cmd]), 3)
+        self.assertEqual(len(got['run']['cmd ' + cmd]), 2)
+        # What the run took beyond its oracles: something, and less than all of it.
+        (own,), = got['tool'].values()
+        self.assertEqual(list(got['tool']), ['cmd'])
+        self.assertTrue(0 < own < 60, own)
+
+    def test_a_run_with_an_oracle_that_gave_no_verdict_does_not_time_the_tool(self):
+        kill = 'grep -q alpha %s' % self.file
+        times = Path(self.env['VTR_MUTATE_SAVE'], 'times.json')
+        for cmd, verdict in ((kill + ' || { echo no ctest test named x; false; }', '[INVALID]'),
+                             ('! ' + kill, '[BASELINE FAILS]')):
+            self.spec_of(entry(file=self.file, cmd=kill), entry(file=self.file, cmd=cmd))
+            self.assertIn(verdict, self.run_tool('--spec', self.spec).stdout)
+            if times.exists():
+                self.assertEqual(json.loads(times.read_text())['tool'], {}, verdict)
+        self.spec_of(entry(file=self.file, cmd=kill))
+        self.run_tool('--spec', self.spec)
+        self.assertEqual(list(json.loads(times.read_text())['tool']), ['cmd'])
+
+    def test_a_refusal_on_guesses_says_so(self):
+        self.spec_of(*[entry(file=self.file, cmd='true %d' % (i % 2), why='entry %d' % i)
+                       for i in range(1600)])
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 2, p.stdout[-600:])
+        self.assertIn('(0 of 1600 entries measured, 1600 guessed): over 10 min needs --yes; '
+                      'what is not measured can be several times too high\n', p.stdout)
 
     def test_a_run_compiles_its_mutants_before_any_oracle(self):
         mod = Path(self.dir.name, 'm.py')
@@ -533,7 +612,7 @@ class CommandLine(unittest.TestCase):
         oracle = 'echo run >> %s; grep -q "(1)" %s' % (log, mod)
         self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(1'}, cmd=oracle),
                      entry(file=str(mod), **{'from': '(1)', 'to': '(2)'}, cmd=oracle))
-        p = self.run_tool('--spec', self.spec, '--since', 'HEAD')
+        p = self.run_tool('--spec', self.spec, '--since', 'HEAD', '--keep-going')
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn('2 mutant(s), 1 built, 1 did not', p.stdout)
         self.assertLess(p.stdout.index('mutate: compile:'), p.stdout.index('[killed]'))
@@ -596,8 +675,8 @@ class At(unittest.TestCase):
                                        *args], cwd=d, capture_output=True, text=True,
                                       check=True).stdout.strip()
             git('init', '-q')
-            Path(d, 'tools').mkdir()
-            for f in ('mutate.py', 'cmake_tests.py'):
+            Path(d, 'tools', 'size').mkdir(parents=True)
+            for f in ('mutate.py', 'cmake_tests.py', 'size/size_check.py'):
                 Path(d, 'tools', f).write_text((TOOLS / f).read_text())
             shutil.copytree(TOOLS / 'mutate', Path(d, 'tools', 'mutate'),
                             ignore=shutil.ignore_patterns('__pycache__'))

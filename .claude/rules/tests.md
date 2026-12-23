@@ -42,6 +42,10 @@ to 4). This file is how tests are written here.
   outside, both placed by the test. Code that accepts a range (packet or block sizes) is
   also run at the smallest accepted value, not only the usual ones.
 - A test that injects a fault also checks something only the fault can cause.
+- Code that handles a secret: list each named local that holds or derives from one; each
+  gets a stack search (`vtr/testing/own_stack.hpp`) and a mutant of its own. Search after
+  the smallest function holding it as well as after the whole operation (later frames
+  hide a leak), and run a change to a wipe on `linux-coverage` too, unoptimized.
 - For checks that guard an interface, write the table of entry points against checks
   before the mutants: an empty cell is a missing check or a stated reason. A compound
   effect (several words cleared) gets a mutant per part, not one for the whole call.
@@ -213,11 +217,11 @@ Verification names the file. Where a composition's spec holds a library's mutati
   its test, filter or oracle changes, not in a batch at the end. Never `--since main`
   mid-work on a tool spec whose oracles share one glob: it selects them all.
 - After a code edit, rerun with `--spec F --since main` (the entries added since main
-  and those whose file or oracle changed), one spec per background job, smallest first,
-  QEMU-oracle entries last (`--match`); `--since main` over the whole tree selects too
-  many to finish in a tier. Run `--estimate` first: when a spec's shared test files
-  changed, `--since main` selects most of it (9.5 h for http, http2 and web), so a batch
-  closes with `--only branch` plus `--match` on the entries whose quoted lines changed.
+  and those whose verdict the change can affect; it says what it left out and why), one
+  spec per background job, smallest first, QEMU-oracle entries last (`--match`). Run
+  `--estimate` first. A batch closes with `--since main --skip-proven`, which runs what
+  the batch can affect and is not proven at this code; add `--all-inputs` when it
+  changed a library that other components' tests are built from.
 - **A test meant to cross a threshold asserts that its input crosses it** (a head past
   the headroom, more fields than the inline table, a body past the buffer): a check
   that the size exceeds the threshold, beside the behavior. Inputs that only seem large

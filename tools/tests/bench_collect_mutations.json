@@ -11,5 +11,7 @@
  {"file": "tools/bench/collect.py", "from": "binaries[0][0] == binaries[1][0])", "to": "False)", "cmd": "python3 -m unittest -q -f tools/tests/test_bench_collect.py", "why": "--ab accepts one binary twice"},
  {"file": "tools/bench/collect.py", "from": "('*/*_bench', '*/*_bench.exe')", "to": "('*/*_bench',)", "cmd": "python3 -m unittest -q -f tools/tests/test_bench_collect.py", "why": "a Windows preset has no benchmarks"},
  {"file": "tools/bench/collect.py", "from": "if p.name.removesuffix('.exe') == arg]", "to": "if p.name == arg]", "cmd": "python3 -m unittest -q -f tools/tests/test_bench_collect.py", "why": "a Windows benchmark is not found by its name"},
- {"file": "tools/bench/collect.py", "from": "            missing.append(arg)\n    if missing:", "to": "            pass\n    if missing:", "cmd": "python3 -m unittest -q -f tools/tests/test_bench_collect.py", "why": "a name not built is not reported"}
+ {"file": "tools/bench/collect.py", "from": "            missing.append(arg)\n    if missing:", "to": "            pass\n    if missing:", "cmd": "python3 -m unittest -q -f tools/tests/test_bench_collect.py", "why": "a name not built is not reported"},
+ {"file": "tools/bench/collect.py", "from": "[('%s at %s' % (bench, rev), before), (bench, found[0][1])])", "to": "[(bench, found[0][1]), ('%s at %s' % (bench, rev), before)])", "cmd": "python3 -m unittest -q -f tools/tests/test_bench_collect.py", "why": "--ab-rev's ratio is before/after, not after/before"},
+ {"file": "tools/bench/collect.py", "from": "    if (a.ab or a.ab_rev) and a.benches or", "to": "    if a.ab and a.benches or", "cmd": "python3 -m unittest -q -f tools/tests/test_bench_collect.py", "why": "--ab-rev ignores a further binary"}
 ]

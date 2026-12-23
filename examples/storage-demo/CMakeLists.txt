@@ -12,11 +12,14 @@ if(VTR_FREESTANDING)
     # The guest's own bound, inside ctest's: TCG on a loaded machine needs more than the
     # script's default 100 s (it ran out at the NVMe stage at a load of 80).
     math(EXPR guest_timeout "${timeout} - 20")
-    add_test(NAME storage_demo_uefi COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_test.py
+    set(storage_test ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_test.py
       $<TARGET_FILE_DIR:storage_demo_uefi>/storage_demo_uefi.img --arch ${VTR_UEFI_ARCH}
       --timeout ${guest_timeout})
-    set_tests_properties(storage_demo_uefi PROPERTIES LABELS "qemu;storage" TIMEOUT ${timeout}
+    add_test(NAME storage_demo_uefi COMMAND ${storage_test})
+    # Disks without the mark that lets the image overwrite them: not a byte changes.
+    add_test(NAME storage_demo_unmarked_uefi COMMAND ${storage_test} --unmarked)
+    set_tests_properties(storage_demo_uefi storage_demo_unmarked_uefi PROPERTIES
+      LABELS "qemu;storage;build-target:storage_demo_uefi" TIMEOUT ${timeout}
       SKIP_RETURN_CODE 77)
   endif()
 endif()

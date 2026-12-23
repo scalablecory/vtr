@@ -76,8 +76,9 @@ be lost, torn or reordered):
    device flush: file data and the sectors of clusters allocated since the last sync (a
    new directory's zeroed cluster included), then the allocation bitmap and the FAT,
    then directory sectors. A dirty bitmap, FAT or directory sector the cache must evict
-   makes a full `sync()` first; dirty data evicted between syncs is flushed before the
-   next bitmap write. So a cluster is marked in the bitmap, and a chain linked, before
+   makes a full `sync()` first. Data that reached the device between syncs (evicted from
+   the cache, or written there directly by `write`) is flushed before the next bitmap
+   write. So a cluster is marked in the bitmap, and a chain linked, before
    any durable entry set names it.
 2. **remove and shrinking truncate** make the entry set's change durable (a `sync()`)
    before any cluster is freed in the bitmap, so a cluster is never named by a durable
@@ -85,14 +86,14 @@ be lost, torn or reordered):
 3. **rename** writes the new entry set and makes it durable (a `sync()`) before deleting
    the old one, then syncs the deletion: a power cut during the call leaves the old name,
    the new one, or both (two entry sets naming one chain: the checker reports a
-   cross-link), never neither; a rename that
-   returned is durable. **A directory that grows** (a new cluster) needs a new length in
-   its own entry set; updated in place, a torn sector would invalidate the set and lose
-   the directory with everything below it. So the set is copied with the new length into
-   free entries of the parent, the copy synced, the old set deleted and synced (two
-   syncs per growth): a cut leaves the old length (the entries being added in the new
-   cluster unseen), the new one, or both (a cross-link, as for rename). Where the parent has no free
-   entries without growing itself (and is not the root), the set is updated in place.
+   cross-link), never neither; a rename that returned is durable. **A directory that
+   grows** (a new cluster) needs a new length in its own entry set; updated in place, a
+   torn sector would invalidate the set and lose the directory with everything below it.
+   So the set is copied with the new length into free entries of the parent, the copy
+   synced, the old set deleted and synced (two syncs per growth): a cut leaves the old
+   length (the entries being added in the new cluster unseen), the new one, or both (a
+   cross-link, as for rename). Where the parent has no free entries without growing itself
+   (and is not the root), the set is updated in place.
 4. **What a completed `sync()` or `unmount()` wrote stays**, unless that file or
    directory entry is changed again and power fails during the change (point 6).
 5. **Files and directories not changed since the last completed sync are never
@@ -149,18 +150,19 @@ be lost, torn or reordered):
 ## Ownership, cancellation, allocation
 
 The volume owns its sector cache and up-case room (the caller's spans, which must outlive
-the volume) and lends one sector at a time to the device, awaiting each request; file
-data moves between the cache and the caller's leases. Operations are not cancellable,
-must not run concurrently on one volume (there is no lock), and each must finish before
-the volume is destroyed. An `exfat::file` is a plain value (first cluster, cluster
-count, lengths, the positions of its entry set): two handles writing one file, a handle
-kept across `remove` or `rename` of its file, or a directory handle kept while that
-directory grows, are not supported (the volume cannot see them). `open` with `write =
-false` gives a handle whose writes fail with `read_only`. No allocation; coroutine frames
-come from the default pool (the deepest chain is a create in a growing directory:
-`open`, `create_entry`, `grow`, `extend`, `attach`, `fat_put`, `load`, `sector`,
-`victim`, `sync`, `write_back`, the device's awaiter; `search` holds a 608-byte set, a
-512-byte UTF-16 name and an entry of about 1 KiB).
+the volume) and lends one sector at a time to the device, awaiting each request. File data
+moves through the cache, except for two or more whole neighbouring sectors, which go
+between the device and the caller's lease in one request (Limits). Operations are not
+cancellable, must not run concurrently on one volume (there is no lock), and each must
+finish before the volume is destroyed. An `exfat::file` is a plain value (first cluster,
+cluster count, lengths, the positions of its entry set): two handles writing one file, a
+handle kept across `remove` or `rename` of its file, or a directory handle kept while that
+directory grows, are not supported (the volume cannot see them). `open` with
+`write = false` gives a handle whose writes fail with `read_only`. No allocation;
+coroutine frames come from the default pool (the deepest chain is a create in a growing
+directory: `open`, `create_entry`, `grow`, `extend`, `attach`, `fat_put`, `load`,
+`sector`, `victim`, `sync`, `write_back`, the device's awaiter; `search` holds a 608-byte
+set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 
 ## Limits
 
@@ -168,11 +170,26 @@ come from the default pool (the deepest chain is a create in a growing directory
 - One FAT is used (with two, the active one; TexFAT is not supported); files up to 2^62
   bytes; names up to 255 UTF-16 units; paths of any length (no `.` or `..` components:
   `invalid_name`); directories up to 256 MiB (6.2.1).
-- The cache holds at least 4 sectors (`static_assert`): an entry set spans up to three.
+- One request moves whole sectors in neighbouring clusters, up to the device's transfer
+  limit, when the lease's memory there meets the device's alignment; in a file with a FAT
+  chain, also to the end of what the cached FAT sectors show. So give `read` and `write`
+  aligned leases and offsets at whole sectors: other data moves one sector a request. A
+  read also stops before a sector that only the cache has, and at the valid data length.
+  Sectors read this way are not cached: reading them again asks the device again.
+- A write past the valid data length writes the zeros of the gap one sector a request.
+- After a `write` that fails with `io`, both lengths and the entry set are as before, the
+  bytes in its range may have changed (those past the valid data length still read as
+  zeros), and clusters it took stay with the handle (written again through it, or lost
+  until a repair).
+- The cache holds at least 4 sectors (`static_assert`), more than a step needs at the same
+  time (`detail::sectors_a_step`): an entry set spans up to three; the mount's look at a
+  system cluster's bit takes three too (its chain's FAT sector, the bitmap's and the
+  bitmap's own); a cluster's bit or the next directory entry two; every other step one.
+  `block::slot_to_reuse` keeps those a step has while it loads the next.
 - The up-case table needs room for its mappings (`unsupported` when it does not fit).
 - The checker needs a bitmap of `check_bitmap_words(layout)` words (a bit a cluster:
-  reached), a repair `repair_bitmap_words(layout)` (a second bit: claimed twice); both walk
-  directories to depth `max_check_depth` (32). A repair walks the tree four times.
+  reached), a repair `repair_bitmap_words(layout)` (a second bit: claimed twice); both
+  walk directories to depth `max_check_depth` (32). A repair walks the tree four times.
 - Allocation scans the bitmap from a hint, a bit at a time: a nearly full large volume
   makes it slow.
 
@@ -214,7 +231,7 @@ read, and its clusters are not counted by the checker), timestamps from a clock 
 composition sets one with `set_time()`; access times are not updated; 10 ms and UTC
 offset fields are written as zero), PercentInUse (left as found; `format` writes 0xFF,
 "not available"), the volume label after formatting, rename replacing an existing name,
-TRIM, repair.
+TRIM.
 
 ## Verification
 
@@ -222,6 +239,11 @@ TRIM, repair.
   the backup boot region, format, mount refusals and VolumeDirty, files and directories
   with 512-byte and 4 KiB clusters (again with a four-sector cache), growth in place and
   conversion to a chain, rename, no space, a failing device and a read-only mount.
+- `exfat_cache_test`: an entry set of two or three sectors updated from a cache full of
+  dirty data, usual and smallest.
+- `exfat_run_test`: data in runs of sectors: requests with and without a chain, cached
+  sectors inside a run, failures in the middle, buffers and limits a run does not fit,
+  broken chains, the valid data length read and written past, and power cut at each write.
 - `exfat_check_test`: the checker finding each kind of damage and `repair()` leaving it
   clean, a benign primary's secondaries kept as its set and other secondaries outside a
   set removed as orphans, an unknown critical primary in the root refused at mount and a
@@ -235,22 +257,23 @@ TRIM, repair.
   volume mounts dirty, holds the guarantees above, and `repair()` leaves it clean. Write
   order on a write-through device.
 - Freestanding: `volume`, `format` and `check` compile freestanding with g++-14 and
-  clang++-20; no bootable image links them yet.
-- `exfat_fuzz`: random volumes mounted, checked, walked and written; every call ends.
+  clang++-20; the USB storage demos' images format, write and check a volume.
+- `exfat_fuzz`: random volumes mounted, checked, walked and written; every call ends, and
+  none reaches past the volume's last sector.
 - Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs:
   `tests/mutations.json`.
 
 ## Benchmarks
 
 `exfat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
-through a 16-sector cache, create and remove. 2026-12-16, Intel Core i7-4810MQ (2.8 GHz,
-8 hardware threads, not pinned), linux-clang (clang 20, optimized), under the measurement
-lock on a quiet machine (1-minute load 0.77 to 1.08, no other work),
-`tools/bench/collect.py --runs 5 exfat_bench`, fastest median of five:
+through a 16-sector cache, create and remove. 2026-12-23, AMD Ryzen 9 5950X (32 hardware
+threads, WSL2, not pinned), linux-clang (clang 20, optimized), under the measurement lock
+(1-minute load 0.95 to 1.11), `tools/bench/collect.py --runs 5 --ab`, fastest median of
+five, beside the version that moved every sector through the cache:
 
-| Benchmark | µs/op |
-|---|---|
-| `stat` of the 64th long name in a directory | 52.0 |
-| 64 KiB overwrite of a file (16-sector cache) | 36.0 |
-| 64 KiB read of a file (16-sector cache) | 28.3 |
-| create and remove a file (a sync each) | 3.30 |
+| Benchmark | µs/op | one sector a request |
+|---|---|---|
+| `stat` of the 64th long name in a directory | 23.6 | 24.5 |
+| 64 KiB overwrite of a file (16-sector cache) | 1.24 | 20.8 |
+| 64 KiB read of a file (16-sector cache) | 1.03 | 16.3 |
+| create and remove a file (a sync each) | 1.51 | 1.48 |

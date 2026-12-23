@@ -1,8 +1,8 @@
 diff --git a/libraries/net/quic/CHANGELOG.md b/libraries/net/quic/CHANGELOG.md
-index 3feb46371..94548d6d5 100644
+index 5d7615edd..0ca17ddee 100644
 --- a/libraries/net/quic/CHANGELOG.md
 +++ b/libraries/net/quic/CHANGELOG.md
-@@ -19,6 +19,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
+@@ -23,6 +23,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
    `endpoint_stats::retired` and `closed_replies`. Found by h3spec, whose failing
    handshakes held every slot of `quic_hq` for three PTOs each. The closing states moved to
    `src/closing.cpp`. New hazard: **Slots of closed connections**.
@@ -12,7 +12,7 @@ index 3feb46371..94548d6d5 100644
  - `tls_server_session<P, Signer>` runs over `P` itself when it is
    `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
 diff --git a/libraries/net/quic/README.md b/libraries/net/quic/README.md
-index b4d5e513c..13648314d 100644
+index 69fa5706b..241ae2c75 100644
 --- a/libraries/net/quic/README.md
 +++ b/libraries/net/quic/README.md
 @@ -115,6 +115,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
@@ -214,7 +214,7 @@ index 1fcd5f1b2..6e557d839 100644
  }
  
 diff --git a/libraries/net/quic/tests/README.md b/libraries/net/quic/tests/README.md
-index 44f066e9b..a62af727a 100644
+index a67b3f998..7c2362257 100644
 --- a/libraries/net/quic/tests/README.md
 +++ b/libraries/net/quic/tests/README.md
 @@ -19,20 +19,22 @@ transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arith
@@ -400,7 +400,7 @@ index e8d66a018..47536cafb 100644
    harness h;
    REQUIRE(h.handshake());
 diff --git a/libraries/net/quic/tests/mutations.json b/libraries/net/quic/tests/mutations.json
-index afbf6678e..8cf0e917a 100644
+index 01eeed52a..7cf546c83 100644
 --- a/libraries/net/quic/tests/mutations.json
 +++ b/libraries/net/quic/tests/mutations.json
 @@ -1,4 +1,52 @@
@@ -457,10 +457,10 @@ index afbf6678e..8cf0e917a 100644
    "file": "libraries/net/quic/src/buffers.cpp",
    "from": "  std::copy_n(from.data() + first, from.size() - first, mem);",
 diff --git a/platforms/web-host/README.md b/platforms/web-host/README.md
-index 596616c83..712b8cd87 100644
+index 33e16a1a3..6f5533122 100644
 --- a/platforms/web-host/README.md
 +++ b/platforms/web-host/README.md
-@@ -311,19 +311,21 @@ each, `h3_service::slot_bytes`, which counts `h3_closed_per_connection` records
+@@ -311,22 +311,23 @@ each, `h3_service::slot_bytes`, which counts `h3_closed_per_connection` records
  connections per slot: a closing connection's slot then serves a new client while its
  record answers the old one) are one block taken from the request arenas' memory while it
  serves (the Linux host's `--h3-connections N` replaces the count): a refused block leaves
@@ -470,13 +470,16 @@ index 596616c83..712b8cd87 100644
 -item 17; `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s
 -`always_fields`): TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port
 -every TLS alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`),
--HTTP/3 itself nothing. A host with `web::h2` and no `web::h3` announces
--`h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`, `serve_announcing_h2`); one
--with neither announces nothing, so a client is never sent to a version it does not serve.
--Each host specializes `h3_side_of` in its `host_h3.hpp`: the simulated host's binds the
--stack's UDP and seeds from the environment, Linux's binds an io_uring socket
--(`--https-port`) and prints `serving on h3://...`, UEFI's is a static over the image's
--entropy that panics when the port cannot be bound.
+-HTTP/3 itself nothing; an HTTP/2 connection at the HTTPS port also gets
+-`h3=":PORT"; ma=86400` in one ALTSVC frame on stream 0 (RFC 7838 4), for the first
+-request's origin (`h3_announced_handler`, `http2::alt_svc_handler`), never on the plain
+-port. A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain
+-port alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
+-client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
+-its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
+-environment, Linux's binds an io_uring socket (`--https-port`) and prints
+-`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
+-port cannot be bound.
 +HTTP/3 unserved and unannounced and counts `slot_refusals`. An answer longer than its
 +stream's 8 KiB send ring goes on in one of 32 KiB (`h3_send_ring`) from a pool that holds
 +none until then. Its datagrams come from a `paged_buffer_pool` of its own (listed for
@@ -484,19 +487,21 @@ index 596616c83..712b8cd87 100644
 +answered 503 at once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`,
 +`announced_handler`, through `http::fielded_handler`'s `always_fields`): TCP at the HTTPS
 +port announces `h3=":PORT"; ma=86400`, the plain port every TLS alternative
-+(`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing. A
-+host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain port
-+alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
-+client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
-+its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
-+environment, Linux's binds an io_uring socket (`--https-port`) and prints
-+`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
-+port cannot be bound.
++(`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing; an
++HTTP/2 connection at the HTTPS port also gets `h3=":PORT"; ma=86400` in one ALTSVC frame
++on stream 0 (RFC 7838 4), for the first request's origin (`h3_announced_handler`,
++`http2::alt_svc_handler`), never on the plain port. A host with `web::h2` and no `web::h3`
++announces `h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`,
++`serve_announcing_h2`); one with neither announces nothing, so a client is never sent to a
++version it does not serve. Each host specializes `h3_side_of` in its `host_h3.hpp`: the
++simulated host's binds the stack's UDP and seeds from the environment, Linux's binds an
++io_uring socket (`--https-port`) and prints `serving on h3://...`, UEFI's is a static over
++the image's entropy that panics when the port cannot be bound.
  
  ### The event log
  
 diff --git a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
-index 0408ec1de..7cf7460e3 100644
+index 70f0e3c47..4c6e3a70f 100644
 --- a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
 +++ b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
 @@ -12,11 +12,12 @@
