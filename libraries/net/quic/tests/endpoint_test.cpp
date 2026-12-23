@@ -417,6 +417,8 @@ TEST_CASE("quic endpoint: a record answers the 1st, 2nd and 4th datagram, within
   REQUIRE(h.handshake());
   const std::string_view why = "a reason of some forty bytes, sent back";
   h.server.close(0x42, std::as_bytes(std::span(why)));
+  std::array<std::byte, 1500> lost{}; // its first CONNECTION_CLOSE, sent and lost
+  REQUIRE(h.server.send(lost, h.now).size > 0);
   newcomer b;
   REQUIRE(b.arrive(h, addr(78, 1)));
   auto d = client_datagram(h);

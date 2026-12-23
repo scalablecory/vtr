@@ -587,7 +587,7 @@
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
   "from": "  if (k.size == 0 || !(from == k.peer))",
-  "to": "  if (k.size == 0)",
+  "to": "  if (k.size == 0 || ((void)from, false))",
   "test": "quic_endpoint_test",
   "why": "10.2.1: a datagram from another address is discarded, not answered",
   "filter": "a closing connection's slot goes to a client"
@@ -627,7 +627,7 @@
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
   "from": "    if (now >= k.until)\n      continue;",
-  "to": "    if (false)\n      continue;",
+  "to": "    if ((void)now, false)\n      continue;",
   "test": "quic_endpoint_test",
   "why": "a record ends with the closing period: its IDs then get stateless resets",
   "filter": "a record ends with the closing period"
@@ -654,7 +654,7 @@
   "to": "  return send(out, now).size;",
   "test": "quic_endpoint_test",
   "why": "the record holds the CONNECTION_CLOSE even when its timer has not asked for one",
-  "filter": "a closing connection's slot goes to a client"
+  "filter": "a record answers the 1st, 2nd and 4th datagram"
  },
  {
   "file": "libraries/net/quic/src/closing.cpp",
