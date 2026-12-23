@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `edf_avar` divided by zero for 3 points of random-walk FM; it returns 0 (too few
+  points).
 - The telemetry gauges' `_m<N>` names are written with `charconv::format_integer`:
   `stability` depends on `charconv`.
 - gpsdo-hat L4: `n_cornered_hat`, each clock's variance from every pair of the clocks

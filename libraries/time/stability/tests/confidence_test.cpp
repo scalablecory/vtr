@@ -137,6 +137,12 @@ TEST_CASE("stability: EDF formulas reduce to the textbook limits") {
   CHECK(edf_avar(1000, 100, -2) < edf_avar(1000, 100, 0));
   CHECK(edf_avar(10, 5, 0) == 0.0); // not enough points
   CHECK(edf_avar(1000, 10, 3) == 0.0);
+  // The fewest points m = 1 takes: finite for every noise type, and none for RW FM, whose
+  // formula has a pole there.
+  for (const int alpha : {2, 1, 0, -1})
+    CHECK(edf_avar(3, 1, alpha) > 0.0 && std::isfinite(edf_avar(3, 1, alpha)));
+  CHECK(edf_avar(3, 1, -2) == 0.0);
+  CHECK(std::fabs(edf_avar(4, 1, -2) - 8.0) < 1e-12);
   const auto ci = chi2_interval(1.0, 10.0, 0.05);
   CHECK(std::fabs(ci.low - 10 / 20.483177350807395) < 1e-12);
   CHECK(std::fabs(ci.high - 10 / 3.2469727802368552) < 1e-12);

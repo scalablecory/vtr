@@ -132,5 +132,13 @@
   "test": "total_edf_test",
   "why": "the bias tail is fitted by the parity of m"
  },
- {"file": "libraries/time/stability/include/vtr/stability/telemetry.hpp", "from": "n += charconv::format_integer(m, std::span<char>(out + n, 20));", "to": "n += charconv::format_integer(m + 1, std::span<char>(out + n, 20));", "test": "stability_test", "filter": "deviations exported as telemetry gauges", "why": "a gauge's name carries its averaging factor"}
+ {"file": "libraries/time/stability/include/vtr/stability/telemetry.hpp", "from": "n += charconv::format_integer(m, std::span<char>(out + n, 20));", "to": "n += charconv::format_integer(m + 1, std::span<char>(out + n, 20));", "test": "stability_test", "filter": "deviations exported as telemetry gauges", "why": "a gauge's name carries its averaging factor"},
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "(alpha == -2 && n_points < 4)",
+  "to": "(alpha == -2 && n_points < 3)",
+  "test": "confidence_test",
+  "filter": "EDF formulas reduce to the textbook limits",
+  "why": "three points of random-walk FM are too few: the formula divides by N - 3"
+ }
 ]
