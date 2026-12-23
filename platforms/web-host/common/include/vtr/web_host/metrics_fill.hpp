@@ -1,12 +1,12 @@
-// How a host fills /metrics (decision 0116 amendment A1, <vtr/web/metrics.hpp>): each host
-// with web::metrics sets the host view's metrics hook to a function of its own (`metrics_of`,
-// which reads its counters where they live), and that calls these for the objects it has a
-// source for. Each takes its counters by any type with their members' names
-// (http::server_stats, web::router_stats, web_host::https_stats, net::stack_stats,
-// dhcp::client_stats, mdns::responder_stats), and
-// fills `Metrics` (web::server_metrics), so this header names none of their libraries and
-// the hosts include it before <vtr/web/metrics.hpp> defines the document. Called only by a
-// host with the option: a program without it has none of this.
+// How a host fills /metrics (decision 0116 amendment A1, <vtr/web/metrics.hpp>): each host with
+// web::metrics sets the host view's metrics hook to a function of its own (`metrics_of`, which
+// reads its counters where they live), and that calls these for the objects it has a source for.
+// Each takes its counters by any type with their members' names (http::server_stats,
+// web::router_stats, web_host::https_stats, web_host::h3_service, net::stack_stats,
+// dhcp::client_stats, mdns::responder_stats), and fills `Metrics` (web::server_metrics), so this
+// header names none of their libraries and the hosts include it before <vtr/web/metrics.hpp>
+// defines the document. Called only by a host with the option: a program without it has none of
+// this.
 #pragma once
 
 #include <vtr/time/time.hpp>
@@ -43,6 +43,22 @@ void fill_tls(Metrics& out, const Tls& tls) noexcept {
   out.tls->handshakes = tls.handshakes;
   out.tls->failures = tls.handshake_failures;
   out.tls->slot_refusals = tls.slot_refusals;
+}
+
+// `h3` and the HTTP/3 row's `bad_requests` from HTTP/3's service (web_host::h3_service:
+// its server's, driver's and slots' counters; amendment A6). After fill_requests, whose row
+// it completes.
+template <class Metrics, class Service>
+void fill_h3(Metrics& out, const Service& service) noexcept {
+  const auto& server = service.stats();
+  if (out.requests)
+    out.requests->http3.bad_requests = server.protocol_answers;
+  out.h3.emplace();
+  out.h3->connections = server.connections;
+  out.h3->refused_connections = server.refused_connections;
+  out.h3->refused_requests = server.refused_requests;
+  out.h3->slot_refusals = service.slot_refusals();
+  out.h3->no_datagram_buffer = service.driver_stats().no_buffer;
 }
 
 // `ip` and `tcp` from the native stack's counters (net::stack_stats).

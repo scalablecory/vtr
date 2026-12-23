@@ -212,6 +212,23 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   set_tests_properties(hello_web_events6_linux PROPERTIES
     LABELS "netns;build-target:hello_web_events6" TIMEOUT 60)
 endif()
+# The same program with web::h2 and no web::h3 (HELLO_EVENTS_H2): port 80 announces HTTP/2
+# by Alt-Svc, the HTTPS port nothing (decision 0108 item 17), on the simulated host
+# (hello_web_events_h2_twin); the Linux and UEFI builds compile that host's part.
+vtr_app(NAME hello_web_events_h2 SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509
+  random telemetry http2 EVENT_LOG)
+foreach(target IN ITEMS hello_web_events_h2 hello_web_events_h2_sim)
+  if(TARGET ${target})
+    target_compile_definitions(${target} PRIVATE HELLO_EVENTS_H2=1)
+  endif()
+endforeach()
+if(TARGET hello_web_events_h2_sim)
+  vtr_test(NAME hello_web_events_h2_twin SOURCES sim/events_h2_twin_test.cpp LABELS "sim"
+    DEPS web netstack simulation executor pools tls tls-stream crypto x509 random http2)
+  if(TARGET hello_web_events_h2_twin)
+    target_link_libraries(hello_web_events_h2_twin PRIVATE hello_web_events_h2_sim)
+  endif()
+endif()
 # A test program (tests/services_app.cpp) on the Linux host alone: web::test_services and
 # web::mdns without web::ipv6. Discard and chargen served, refused without
 # CAP_NET_BIND_SERVICE; the mDNS part's notices with no interface to answer on.

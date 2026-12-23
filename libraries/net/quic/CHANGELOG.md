@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0124 (exhaustion answered at once): `driver` no longer waits on an empty
+  datagram pool. A send stays with its connection, an arriving datagram is received into
+  the driver's reserve buffer and dropped, and a send refused with `no_buffer_space` is
+  dropped, each counted in `driver_stats::no_buffer`; the driver suspends on the next
+  receive, not on a timer.
 - Decision 0093 (arming a timer cannot fail): the adapter's `timer_failures` is
   removed; `back_off` returns the `io::pause_until` awaiter.
 

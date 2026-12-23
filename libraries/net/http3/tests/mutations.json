@@ -193,7 +193,7 @@
  },
  {
   "file": "libraries/net/http3/src/request.cpp",
-  "from": "      } else if (s.at == stream_record::phase::trailers_done ||",
+  "from": "      } else if (s.input_phase() == stream_record::phase::trailers_done ||",
   "to": "      } else if (false ||",
   "test": "http3_connection_test",
   "why": "a frame after the trailers is H3_FRAME_UNEXPECTED (4.1)",
@@ -201,8 +201,8 @@
  },
  {
   "file": "libraries/net/http3/src/request.cpp",
-  "from": "                 (s.at == stream_record::phase::headers && type == frame_type::data)) {",
-  "to": "                 (s.at == stream_record::phase::headers && type == frame_type::data && false)) {",
+  "from": "                 (s.input_phase() == stream_record::phase::headers && type == frame_type::data)) {",
+  "to": "                 (s.input_phase() == stream_record::phase::headers && type == frame_type::data && false)) {",
   "test": "http3_connection_test",
   "why": "DATA before HEADERS is H3_FRAME_UNEXPECTED (4.1)",
   "filter": "out of frame order"
@@ -362,8 +362,8 @@
  },
  {
   "file": "libraries/net/http3/src/response.cpp",
-  "from": "    (void)quic_->stop_sending(s.id, code(error_code::no_error));",
-  "to": "    (void)0;",
+  "from": "  if (!s.fin_read && !s.stopped) {\n    (void)quic_->stop_sending(s.id, code(error_code::no_error));",
+  "to": "  if (!s.fin_read && !s.stopped) {\n    (void)0;",
   "test": "http3_connection_test",
   "why": "an answer made before the request is whole refuses the rest with STOP_SENDING H3_NO_ERROR (4.1.2)",
   "filter": "past max_body"
@@ -442,8 +442,8 @@
  },
  {
   "file": "libraries/net/http3/src/connection.cpp",
-  "from": "  if (s->claimed) { // listed again by drop_claimed\n    out = {event_kind::reset, s->id};",
-  "to": "  if (s->claimed && false) { // listed again by drop_claimed\n    out = {event_kind::reset, s->id};",
+  "from": "  if (s->claimed) { // listed again by drop_claimed, or by note_body",
+  "to": "  if (s->claimed && false) { // listed again by drop_claimed, or by note_body",
   "test": "http3_steps_test",
   "why": "a claimed request's reset is reported, not offered as a second request",
   "filter": "claimed request the peer resets"
@@ -487,5 +487,190 @@
   "test": "http3_server_test",
   "why": "the configured server name goes as the server field",
   "filter": "a buffered handler's answer"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "      wake_writers(*state);\n    count_answers(*state);",
+  "to": "      wake_writers(*state);\n    (void)0;",
+  "test": "http3_server_test",
+  "why": "a connection's own answers reach protocol_answers after its turn",
+  "filter": "counts in protocol_answers"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "  stats_->protocol_answers += now - s.counted;",
+  "to": "  stats_->protocol_answers += now;",
+  "test": "http3_server_test",
+  "why": "each turn adds only what the connection answered since the last",
+  "filter": "counts in protocol_answers"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "  --session_count_;\n  count_answers(s);",
+  "to": "  --session_count_;\n  (void)0;",
+  "test": "http3_server_test",
+  "why": "the count at a connection's end. Survives: only a stream error a task causes outside a turn (its release resetting an unanswered stream) and the connection's close before its next turn reach this, and no case stages that order",
+  "filter": "counts in protocol_answers",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (cfg_.offer_heads) {",
+  "to": "  if (false) {",
+  "test": "http3_pulled_test",
+  "why": "with offer_heads a request is offered at its head",
+  "filter": "offered at its head and its body read"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "  if (s.pulled && (s.claimed || s.at != stream_record::phase::answered)) {",
+  "to": "  if (false) {",
+  "test": "http3_pulled_test",
+  "why": "the input after a pulled request's head stays in QUIC until read_body takes it, so the credit follows the reads",
+  "filter": "takes from QUIC what its buffer holds"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "      note_body(s);",
+  "to": "      (void)0;",
+  "test": "http3_pulled_test",
+  "why": "input on a claimed pulled request is reported (event_kind::body)",
+  "filter": "offered at its head and its body read"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "    if (s.pulled && s.pull_out == nullptr) {",
+  "to": "    if (s.pulled && s.pull_out == nullptr && false) {",
+  "test": "http3_pulled_test",
+  "why": "the input read with a pulled request's head is held for read_body, not taken as DATA",
+  "filter": "wait on the encoder stream"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "    if (s.blocked && s.pulled) {",
+  "to": "    if (s.blocked && s.pulled && false) {",
+  "test": "http3_pulled_test",
+  "why": "what a blocked trailers section leaves of a read stays ahead of the held input",
+  "filter": "wait on the encoder stream"
+ },
+ {
+  "file": "libraries/net/http3/src/request.cpp",
+  "from": "    out_drained = !fin && n < room.size();",
+  "to": "    out_drained = !fin;",
+  "test": "http3_pulled_test",
+  "why": "a read that filled its buffer from QUIC reads on: more may be there",
+  "filter": "finds only frame octets"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "            ? http::framing::none",
+  "to": "            ? http::framing::chunked",
+  "test": "http3_pulled_test",
+  "why": "a pulled request whose stream ended with its head has no body (framing none)",
+  "filter": "the body's framing"
+ },
+ {
+  "file": "libraries/net/http3/src/connection.cpp",
+  "from": "  if (!s->regathered)",
+  "to": "  if (true)",
+  "test": "http3_pulled_test",
+  "why": "a gathered request offered a second time is counted once",
+  "filter": "gather makes a request offered again"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "      !s.stopped && !s.gone) {",
+  "to": "      !s.stopped && !s.gone && false) {",
+  "test": "http3_pulled_test",
+  "why": "a pulled request answered before its body's end refuses the rest (STOP_SENDING H3_NO_ERROR, 4.1.2)",
+  "filter": "answer before the body's end"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "  if (s.claimed) { // the caller's still: kept, gone, until release()",
+  "to": "  if (s.claimed && false) { // the caller's still: kept, gone, until release()",
+  "test": "http3_pulled_test",
+  "why": "a stream error on a claimed request keeps its record (head and arena) until release",
+  "filter": "DATA past the Content-Length"
+ },
+ {
+  "file": "libraries/net/http3/src/response.cpp",
+  "from": "    stream_error(s, status == 503 ? error_code::internal_error : error_code::excessive_load);",
+  "to": "    stream_error(s, error_code::internal_error);",
+  "test": "http3_pulled_test",
+  "why": "a claimed request's trailers past the limit reset its stream with H3_EXCESSIVE_LOAD",
+  "filter": "trailers past the section limit"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "        r->pull.reading->request_cancel();",
+  "to": "        (void)0;",
+  "test": "http3_server_test",
+  "why": "a body event wakes its waiting read",
+  "filter": "past the stream's credit is read as it arrives"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "      refused = r.pull.failed_status;",
+  "to": "      refused = 0;",
+  "test": "http3_server_test",
+  "why": "a pulled body's failure is answered with its status (413)",
+  "filter": "pulled body past max_body"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "    if (s.h3.body_pulled(id) && !h_->streams(*head))",
+  "to": "    if (s.h3.body_pulled(id) && !h_->streams(*head) && false)",
+  "test": "http3_server_test",
+  "why": "a mixed handler's request it does not stream is gathered before its handler runs",
+  "filter": "awaited request is gathered"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp",
+  "from": "        if (received_ > self_->cfg_->protocol.max_body) {",
+  "to": "        if (false) {",
+  "test": "http3_server_test",
+  "why": "a pulled body past max_body fails its read",
+  "filter": "pulled body past max_body"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp",
+  "from": "        fail(io::error::timed_out, 408);",
+  "to": "        fail(io::error::timed_out, 0);",
+  "test": "http3_server_test",
+  "why": "a pulled body that stops arriving is answered 408",
+  "filter": "stops arriving is answered 408"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp",
+  "from": "      if (got.size != 0 || got.ended)\n        self_->wake();",
+  "to": "      if (got.size != 0 || got.ended)\n        (void)0;",
+  "test": "http3_server_test",
+  "why": "a read wakes the driver, which sends the credit it extended",
+  "filter": "past the stream's credit is read as it arrives"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/server.hpp",
+  "from": "      return frame_try_allocate(size, self.task_frames());",
+  "to": "      return (void)self, frame_try_allocate(size, alloc::default_pool{});",
+  "test": "http3_server_test",
+  "why": "a handler task's frame comes from the server's Frames",
+  "filter": "frame refused is answered 503"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "      ++stats_->no_frame;",
+  "to": "      (void)0;",
+  "test": "http3_server_test",
+  "why": "a refused handler frame is counted in no_frame",
+  "filter": "frame refused is answered 503"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "      return refuse(s, id, 503);\n    }\n    r->task = task.handle;",
+  "to": "      return refuse(s, id, 500);\n    }\n    r->task = task.handle;",
+  "test": "http3_server_test",
+  "why": "a refused handler frame is answered 503 (exhaustion, decision 0124)",
+  "filter": "frame refused is answered 503"
  }
 ]

@@ -2,9 +2,18 @@
 // connection, or a server endpoint with its connection slots, on one socket. Each turn it
 // lets the application act (the handler), sends what the connections have, then waits for
 // a datagram until the earliest connection timer, and feeds what arrives or fires what is
-// due. A failed receive or send, or no free buffer, waits (1 ms doubling to 1 s) instead
-// of retrying at once; a timer that cannot be armed is counted and the wait is bounded by
-// the same back-off. wake() ends a wait early, for writes made outside the handler.
+// due. A failed receive or send waits (1 ms doubling to 1 s) instead of retrying at once.
+// wake() ends a wait early, for writes made outside the handler.
+//
+// An empty datagram pool is answered at once (decision 0124), never waited out: a datagram
+// to send stays with its connection (QUIC's loss recovery sends it again) and the turn
+// goes on to its wait; a datagram to receive is received into the driver's one reserve
+// buffer and dropped (QUIC tolerates loss), so the driver suspends on the next receive
+// completion, not on a timer, and does not spin while the pool stays empty. A send the
+// socket refuses for want of space (no_buffer_space) is dropped the same way. Both are
+// counted in driver_stats::no_buffer. The reserve is taken from the pool at the first wait
+// that finds a buffer and held until the driver is destroyed; while the pool has given none
+// at all, a wait lasts until the connections' next timer, wake() or `stop`.
 //
 // One socket: the connection's local path index is always 0 here. Client migration to a
 // second socket is the connection's API (migrate) and is not wired in this driver.
@@ -57,9 +66,13 @@ E from_path(const path_address& p) noexcept {
   }
 }
 
+// What a driver did; written only by its own coroutines.
 struct driver_stats {
   std::uint64_t datagrams_in = 0, datagrams_out = 0, truncated = 0;
-  std::uint64_t no_buffer = 0, socket_errors = 0;
+  // Datagrams dropped for want of a buffer (received into the reserve, a send not made or
+  // refused with no_buffer_space), and waits begun with no buffer at all.
+  std::uint64_t no_buffer = 0;
+  std::uint64_t socket_errors = 0;
   std::uint64_t turns = 0; // server: handler and send-loop runs (one slot each)
 };
 
@@ -139,6 +152,8 @@ public:
         continue;
       vtr::lease in;
       const wait_result r = co_await wait(at, in, backoff, stop);
+      if (r == wait_result::dropped)
+        continue; // no connection saw it: only the due timers run
       if (r != wait_result::datagram) {
         all = true;
         continue;
@@ -161,15 +176,17 @@ public:
   }
 
 private:
-  enum class wait_result : std::uint8_t { datagram, timeout, failed };
+  // A wait's end: a datagram in `in`; the timer, wake() or stop; a failure (counted, its
+  // back-off waited); a datagram received into the reserve and dropped (counted).
+  enum class wait_result : std::uint8_t { datagram, timeout, failed, dropped };
 
-  // Sends everything `c` has, one datagram per buffer.
+  // Sends everything `c` has, one datagram per buffer; with none free, what is left stays
+  // with the connection (the header comment).
   vtr::task<void> send_all(connection& c, time::duration& backoff, io::cancel_token stop) {
     for (int i = 0; i < 64 && !stop.requested(); ++i) {
       vtr::lease out = pool_->try_acquire();
       if (out.empty()) {
         ++stats_->no_buffer;
-        co_await back_off(backoff, stop);
         co_return;
       }
       const auto d = c.send(out.spare(), timers_->now());
@@ -185,7 +202,10 @@ private:
                            io::cancel_token stop) {
     auto s = co_await sock_->send_to(std::move(out), to, stop);
     if (!s.status) {
-      if (s.status.error() != io::error::canceled) {
+      const io::error e = s.status.error();
+      if (e == io::error::no_buffer_space) {
+        ++stats_->no_buffer; // dropped: exhaustion is not waited out
+      } else if (e != io::error::canceled) {
         ++stats_->socket_errors;
         co_await back_off(backoff, stop);
       }
@@ -196,20 +216,31 @@ private:
     co_return true;
   }
 
-  // Waits for a datagram until `at` (or a wake()).
+  // Waits for a datagram until `at` (or a wake()); with the pool empty, receives into the
+  // reserve and drops what comes (the header comment).
   vtr::task<wait_result> wait(time::instant at, vtr::lease& in, time::duration& backoff,
                               io::cancel_token stop) {
     if (woken_) {
       woken_ = false;
       co_return wait_result::timeout;
     }
+    if (reserve_.empty())
+      reserve_ = pool_->try_acquire();
     vtr::lease buf = pool_->try_acquire();
-    if (buf.empty()) {
-      ++stats_->no_buffer;
-      co_await back_off(backoff, stop);
-      co_return wait_result::failed;
-    }
+    const bool dropping = buf.empty();
     io::linked_cancel_source link(stop);
+    if (dropping && reserve_.empty()) {
+      ++stats_->no_buffer; // no buffer at all: only a timer, wake() or stop ends the wait
+      waiting_ = &link.source();
+      co_await io::pause_until(*timers_, at, link.token());
+      waiting_ = nullptr;
+      woken_ = false;
+      co_return wait_result::timeout;
+    }
+    if (dropping) {
+      reserve_.clear();
+      buf = std::move(reserve_);
+    }
     std::optional<typename Timers::deadline> dl;
     if (at != time::instant::max())
       dl.emplace(*timers_, link.source(), at);
@@ -217,6 +248,12 @@ private:
     auto c = co_await sock_->receive_from(std::move(buf), link.token());
     waiting_ = nullptr;
     woken_ = false;
+    if (dropping)
+      reserve_ = std::move(c.buffer);
+    if (dropping && c.status) {
+      ++stats_->no_buffer;
+      co_return wait_result::dropped;
+    }
     if (!c.status) {
       if (c.status.error() == io::error::canceled)
         co_return wait_result::timeout;
@@ -249,6 +286,9 @@ private:
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   io::cancel_source* waiting_ = nullptr;
   bool woken_ = false;
+  // The buffer a wait receives into when the pool is empty (the datagram is dropped); taken
+  // by the first wait that finds one, lent to each such receive and taken back from it.
+  vtr::lease reserve_;
   endpoint_type source_{};
 };
 

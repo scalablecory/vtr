@@ -58,6 +58,35 @@ struct server_connection::stream_record {
   std::byte* body = nullptr; // in `arena`
   std::size_t body_size = 0, body_capacity = 0;
   std::uint64_t data_received = 0; // DATA payload octets, kept or not
+  // A pulled body (config::offer_heads): `pulled` from its head's decoding until gather();
+  // `at` then says where the response is, and these where the input is. `held` keeps the
+  // input read with the head, the reader's to take. Set by read_body: `pull_begun` at its
+  // first call, `pull_out` and `pull_have` while it runs (where the DATA payloads go, and
+  // how many have), `pull_left` (the input a blocked section left untaken), and
+  // `body_ended` once the end is read and checked. `trailers_read` once the trailing
+  // HEADERS decoded; `body_ready` from the input's note (poll's event_kind::body) until
+  // read_body runs; `regathered` once gather() turned it back (offered again, not counted).
+  bool pulled = false;
+  bool pull_begun = false;
+  bool body_ended = false;
+  bool trailers_read = false;
+  bool body_ready = false;
+  bool regathered = false;
+  std::byte* pull_out = nullptr;
+  std::size_t pull_have = 0, pull_left = 0;
+
+  // Where the input is (phase::headers, body or trailers_done).
+  [[nodiscard]] phase input_phase() const noexcept {
+    if (!pulled)
+      return at;
+    return trailers_read ? phase::trailers_done : phase::body;
+  }
+  // Whether the request may still be answered (respond, respond_head): offered whole, or
+  // pulled and claimed with no response begun.
+  [[nodiscard]] bool unanswered() const noexcept {
+    return at == phase::offered ||
+           (pulled && claimed && (at == phase::body || at == phase::trailers_done));
+  }
 };
 
 } // namespace vtr::http3

@@ -335,11 +335,11 @@ std::uint32_t live_records(const std::tuple<const Options&...>& options) noexcep
 // No metrics: the application did not pass web::metrics.
 struct no_metrics {};
 // With web::metrics: what the host view's metrics hook reads, built by run_with once the
-// application is (every pointer outlives it): the executor's clock and the start, the
-// server's counters (`Server`: plain_server, or the HTTPS server, whose handshakes count
-// too), the router's (`App`), the requests by version and status (`Counter`, a
-// web_host::request_counter) and, with web::mdns, the responder's (`Names`, the mDNS part;
-// no_mdns_part has no counters), and the memory gauges: the pools run_with listed
+// application is (every pointer outlives it): the executor's clock and the start, the server's
+// counters (`Server`: plain_server, or the HTTPS server, whose handshakes count too, and with
+// web::h3 HTTP/3's service's once open built it), the router's (`App`), the requests by version and
+// status (`Counter`, a web_host::request_counter) and, with web::mdns, the responder's (`Names`,
+// the mDNS part; no_mdns_part has no counters), and the memory gauges: the pools run_with listed
 // (`Registry`, web_host::pool_registry) and the request arenas' memory. The kernel's TCP/IP
 // counters are not read: no ip or tcp; nor is a DHCP client's, as the host runs none.
 template <class Server, class App, class Counter, class Names, class Registry>
@@ -364,6 +364,9 @@ struct metrics_source {
       web_host::fill_requests(out, self->requests->counts(), self->server->server_stats());
     if constexpr (requires { self->server->tls_stats(); })
       web_host::fill_tls(out, self->server->tls_stats());
+    if constexpr (requires { self->server->h3_service(); })
+      if (const auto* h3 = self->server->h3_service())
+        web_host::fill_h3(out, *h3);
     if constexpr (requires { self->names->stats(); })
       web_host::fill_mdns(out, self->names->stats());
     self->pools->fill_memory(out, *self->arenas);

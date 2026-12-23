@@ -445,7 +445,7 @@
   "libraries/net/ntp/include/vtr/ntp/server.hpp": ["server_clock", "server_config", "server_stats"],
   "libraries/net/phy/include/vtr/phy/mdio.hpp": ["mdio45_bus", "mdio_bus", "mdio_error"],
   "libraries/net/phy/include/vtr/phy/phy.hpp": ["c45_identity", "error", "link_status", "phy_id"],
-  "libraries/net/quic/include/vtr/quic/adapter.hpp": ["driver", "driver_stats"],
+  "libraries/net/quic/include/vtr/quic/adapter.hpp": ["driver"],
   "libraries/net/quic/include/vtr/quic/connection.hpp": ["config", "conn_state", "connection", "connection::datagram", "event", "event_kind", "stats", "stream_error"],
   "libraries/net/quic/include/vtr/quic/endpoint.hpp": ["endpoint", "endpoint::outcome", "endpoint_config", "endpoint_stats"],
   "libraries/net/quic/include/vtr/quic/frame.hpp": ["frame", "frame_type"],
