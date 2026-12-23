@@ -291,6 +291,40 @@ if(NOT VTR_FREESTANDING)
       ${VTR_ROOT}/platforms/web-host/common/include)
   endif()
 endif()
+# hello-web's HTTP/3 path serving a directory (qns/qns.cpp): the QUIC interop runner's
+# http3 case's server (tools/interop/qns/run_endpoint.sh), and its name check's test.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT VTR_FREESTANDING)
+  vtr_example(NAME hello_web_qns SOURCES qns/qns.cpp
+    DEPS web http http3 quic tls crypto x509 random random-linux uring executor pools
+    telemetry tls-stream)
+  if(TARGET hello_web_qns)
+    target_include_directories(hello_web_qns PRIVATE ${VTR_ROOT}/platforms/web-host/linux/include
+      ${VTR_ROOT}/platforms/web-host/common/include)
+  endif()
+  vtr_test(NAME hello_web_qns_names SOURCES tests/www_name_test.cpp)
+  # hello_web_qns against curl over HTTP/3 on loopback (tests/qns_test.py); exit 77, a
+  # skip, without curl's HTTP/3 build.
+  if(VTR_BUILD_TESTS AND TARGET hello_web_qns)
+    add_test(NAME hello_web_qns_files COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/qns_test.py $<TARGET_FILE:hello_web_qns>)
+    set_tests_properties(hello_web_qns_files PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+      LABELS "uring;build-target:hello_web_qns")
+  endif()
+  # The QUIC interop runner's http3 case (decision 0221) with hello_web_qns's server against
+  # each peer's client, as quic's CMakeLists registers the others: the interop-runner
+  # stage alone, one at a time, exit 77 (a skip) without the runner, its images or Docker.
+  if(VTR_BUILD_TESTS AND TARGET hello_web_qns AND TARGET quic_hq AND NOT CMAKE_CROSSCOMPILING)
+    foreach(peer quic-go ngtcp2)
+      string(REPLACE "-" "_" test_name "quic_runner_${peer}_http3")
+      add_test(NAME ${test_name} COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/interop/interop_runner.py http3 ${peer} $<TARGET_FILE:quic_hq>
+        $<TARGET_FILE:hello_web_qns>)
+      set_tests_properties(${test_name} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+        RESOURCE_LOCK quic_interop_runner
+        LABELS "interop-runner;uring;build-target:quic_hq;build-target:hello_web_qns")
+    endforeach()
+  endif()
+endif()
 # The Linux host's reading of rtnetlink link messages (tests/interface_test.cpp).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT VTR_FREESTANDING)
   vtr_test(NAME hello_web_interface SOURCES tests/interface_test.cpp DEPS mdns async-io)

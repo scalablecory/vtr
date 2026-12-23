@@ -225,4 +225,39 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
   out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
 }
 
+// The origin's rules are alt_svc_handler's. The connection's SETTINGS went out before any
+// request was received (run writes it before its first read), so the frame comes after it.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::announce(
+    std::string_view authority) noexcept {
+  if (announced_)
+    return;
+  const std::string_view value = h_->alt_svc();
+  if (value.empty())
+    return;
+  if (authority.ends_with(":443"))
+    authority.remove_suffix(4);
+  if (authority.empty() || authority.size() > max_altsvc_authority)
+    return;
+  constexpr std::string_view scheme = "https://";
+  char origin[scheme.size() + max_altsvc_authority];
+  std::size_t n = 0;
+  for (char c : scheme)
+    origin[n++] = c;
+  for (char c : authority) {
+    if (c >= 'A' && c <= 'Z')
+      c = static_cast<char>(c - 'A' + 'a');
+    else if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' ||
+               c == '_' || c == '~' || c == ':' || c == '[' || c == ']'))
+      return;
+    origin[n++] = c;
+  }
+  const std::size_t payload = 2 + n + value.size();
+  if (payload > c_->peer_max_frame_size() ||
+      out_.tailroom() < frame_header_size + payload + response_room + 64)
+    return; // a later request may find the room
+  out_.commit(static_cast<std::uint32_t>(write_altsvc(out_.spare().data(), 0, {origin, n}, value)));
+  announced_ = true;
+}
+
 } // namespace vtr::http2

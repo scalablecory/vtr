@@ -62,9 +62,10 @@ if(TARGET quic_hq)
       # (tools/interop/fetch-interop-runner.sh). A case's findings are
       # tools/interop/interop_runner.py's FINDINGS. Left out, as runs here take over a
       # minute against both peers: handshakeloss and handshakecorruption (decision 0221).
+      # The http3 case is hello-web's (examples/hello-web/CMakeLists.txt: hello_web_qns).
       set(quic_runner_cases handshake transfer longrtt chacha20 multiplexing retry resumption
         blackhole keyupdate ecn amplificationlimit transferloss transfercorruption ipv6
-        rebind-port rebind-addr zerortt http3 v2 connectionmigration)
+        rebind-port rebind-addr zerortt v2 connectionmigration)
       foreach(peer quic-go ngtcp2)
         foreach(case ${quic_runner_cases})
           string(REPLACE "-" "_" test_name "quic_runner_${peer}_${case}")

@@ -297,10 +297,12 @@ result<void> core<P, Derived>::drain(step& s) noexcept {
         return std::unexpected(key_change.error());
       if (*key_change)
         if (auto b = reader_.check_boundary(); !b) {
-          // RFC 9001 4.1.3: bytes of a level TLS has left are PROTOCOL_VIOLATION.
-          // (Over records the level never moves: false.)
+          // RFC 9001 4.1.3: bytes of a level TLS has left are PROTOCOL_VIOLATION, but a
+          // KeyUpdate among them is unexpected_message, as in every epoch (6). (Over
+          // records the level never moves: false.)
           if constexpr (quic_capable<P>)
-            quic_.violation = quic_.read != before;
+            quic_.violation =
+                quic_.read != before && reader_.unread_type() != handshake_type::key_update;
           return b;
         }
     }

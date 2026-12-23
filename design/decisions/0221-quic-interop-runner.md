@@ -4,8 +4,8 @@
   suites; implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 11
-- Governs: `libraries/net/quic/`, `tools/interop/`, `tools/ci/run.py`, `tools/check.py`,
-  `tools/tests/test_ci_labels.py`
+- Governs: `examples/hello-web/`, `libraries/net/quic/`, `tools/interop/`,
+  `tools/ci/run.py`, `tools/check.py`, `tools/tests/test_ci_labels.py`
 
 ## Context
 `plan/rules.md` "External test evidence" asks each protocol library for the known suites
@@ -90,13 +90,24 @@ case's own run):
   has resends its unacknowledged Initial and Handshake packets at once, at most three
   times a connection (RFC 9002 6.2.3; `quic_connection_test`): handshakeloss against
   quic-go otherwise lost the handshake to quic-go's ten-second handshake limit.
-- Findings, each in `FINDINGS` and phase 11: ecn (quic-go unsupported, ngtcp2 failed:
-  quic sends no ECN codepoints, RFC 9000 13.4); rebind-port and rebind-addr (failed
-  against both: the runner finds no PATH_RESPONSE in the client's capture for each
-  PATH_CHALLENGE, and against quic-go no PATH_CHALLENGE in the first server packet on the
-  new path, though ngtcp2's log shows each challenge answered: Wireshark fails to decrypt
-  those packets; not yet explained); http3 (never attempted: `quic_hq` offers only
-  hq-interop, and quic may not depend on http, so the image needs another server for it),
-  zerortt (no 0-RTT), v2 (RFC 9369), connectionmigration (the server offers no
-  preferred_address, RFC 9000 9.6): unsupported against both, as `run_endpoint.sh`
-  refuses them.
+- Findings, each in `FINDINGS` and phase 11: ecn (quic-go unsupported, ngtcp2 failed: quic
+  sends no ECN codepoints, RFC 9000 13.4); rebind-port and rebind-addr (failed against
+  both: the runner finds no PATH_RESPONSE in the client's capture for each PATH_CHALLENGE,
+  and against quic-go no PATH_CHALLENGE in the first server packet on the new path, though
+  ngtcp2's log shows each challenge answered: Wireshark fails to decrypt those packets;
+  not yet explained); zerortt (no 0-RTT), v2 (RFC 9369), connectionmigration (the server
+  offers no preferred_address, RFC 9000 9.6): unsupported against both, as
+  `run_endpoint.sh` refuses them.
+
+## Amendments
+
+- **A1. The http3 case runs hello-web's HTTP/3 path (2026-12-23).** The image holds
+  `hello_web_qns` (`examples/hello-web/qns/qns.cpp`) beside `quic_hq`, and
+  `run_endpoint.sh` serves the http3 case with it: web-host's `h3_service` (what every web
+  host's `web::h3` serves through) on an io_uring UDP socket, with the runner's chain as
+  concatenated DER and its key as hex (`linux_tls.hpp`), and a streaming handler of
+  `/www`'s files in the program. quic still depends on no http: the driver takes the
+  second binary as an optional argument, which the http3 case requires, and
+  `examples/hello-web/CMakeLists.txt` registers that case's two tests. It succeeds
+  against both peers (`quic_runner_quic_go_http3` 14.8 s, `quic_runner_ngtcp2_http3`
+  13.1 s, 2026-12-23).

@@ -246,7 +246,7 @@ bool tcp_stream::write_awaiter::await_ready() noexcept {
   const auto& k = c->c;
   if (l_.size() == 0) // needs no room (a flush or shutdown alone)
     return true;
-  return (owned_ ? k.external_room() : k.writable_bytes() > 0) || k.error() || !k.can_write();
+  return (owned_ ? k.owned_room(l_.size()) : k.writable_bytes() > 0) || k.error() || !k.can_write();
 }
 
 bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
@@ -268,6 +268,9 @@ std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_
       n += m;
       whole = m == t.r[i].size;
     }
+  } else if (owned && l.size() > 0 && k.copies_owned(l.size())) {
+    n = k.write(l.bytes()); // all of it: owned_room() saw the ring's room
+    l.reset();              // copied: the buffer goes back now, as an owned write returns none
   } else if (owned && l.size() > 0) {
     n = l.size();
     std::uint16_t token = 0;
@@ -302,7 +305,7 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() {
       return {std::unexpected(*e), std::move(l_)};
     if (!k.can_write()) // shut down (decision 0096 R10: a write after it is misuse), or closed
       return {std::unexpected(io::error::closed), std::move(l_)};
-    if (l_.size() == 0 || (owned_ ? k.external_room() : k.writable_bytes() > 0)) {
+    if (l_.size() == 0 || (owned_ ? k.owned_room(l_.size()) : k.writable_bytes() > 0)) {
       const std::size_t n = s_->write_now(*c, l_, owned_, opt_, gather_);
       if (opt_ == io::write_option::flush_and_shutdown_write)
         s_->after_change(*c); // as shutdown_write() does

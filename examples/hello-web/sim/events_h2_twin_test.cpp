@@ -1,7 +1,8 @@
-// hello_web_events_h2 (tests/events_app.cpp with HELLO_EVENTS_H2: web::https and web::h2,
-// no web::h3) on the simulated web host: what it announces by Alt-Svc (decision 0108 item
-// 17). Port 80 names every TLS alternative the host serves, HTTP/2 alone here; the HTTPS
-// port names none. Host 2 is the application, 4 the client; one segment, fixed seeds.
+// hello_web_events_h2 (tests/events_app.cpp with HELLO_EVENTS_H2: web::https and web::h2, no
+// web::h3) on the simulated web host: what it announces by Alt-Svc (decision 0108 item 17). Port 80
+// names every TLS alternative the host serves, HTTP/2 alone here; the HTTPS port names none. And a
+// live-log stream over HTTP/2 logged from its client's address. Host 2 is the application, 4 the
+// client; one segment, fixed seeds.
 #include <optional>
 #include <span>
 #include <string>
@@ -10,9 +11,12 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web/live_log.hpp>
 #include <vtr/x509/certificate.hpp>
 
 #include "../../web-app/test_credentials.hpp"
+#include "h2_frames.hpp"
+#include "logged.hpp"
 #include "tls_client.hpp"
 
 using namespace vtr;
@@ -107,4 +111,39 @@ TEST_CASE("hello-web events h2 twin: the HTTPS port announces nothing") {
   CHECK(secure.handshake);
   CHECK_EQ(secure.code, 200);
   CHECK(secure.head.find("Alt-Svc") == std::string::npos);
+}
+
+TEST_CASE("hello-web events h2 twin: an HTTP/2 connection on the HTTPS port gets no ALTSVC "
+          "frame") {
+  twin t;
+  REQUIRE(t.started == 0);
+  hello_tls::h2_seen seen;
+  REQUIRE(t.sim.run(hello_tls::h2_frames(t.sim.hosts[3]->net, *t.tls_side,
+                                         io::ipv4_endpoint{addr(2), 443}, {{}}, {}, 1, &seen),
+                    seconds(120)));
+  REQUIRE(seen.h2);
+  CHECK_EQ(seen.payloads(http2::frame_type::headers, 1).size(), 1u);
+  CHECK(seen.payloads(http2::frame_type::altsvc, 0).empty());
+}
+
+TEST_CASE("hello-web events h2 twin: a live-log stream over HTTP/2 is logged when it ends, "
+          "from the client's address") {
+  twin t;
+  REQUIRE(t.started == 0);
+  hello_tls::h2_seen seen;
+  // GET /log, then the connection closed at once (no stream waited for): the stream's
+  // handler is stopped by the connection's end.
+  REQUIRE(t.sim.run(hello_tls::h2_frames(t.sim.hosts[3]->net, *t.tls_side,
+                                         io::ipv4_endpoint{addr(2), 443},
+                                         {hello_tls::h2_get("vtr.local", "/log")}, {}, 0, &seen),
+                    seconds(120)));
+  REQUIRE(seen.h2);
+  REQUIRE(t.sim.run_until([&] { return t.env.live_log->streams() == 0; }, seconds(120)));
+  (void)t.sim.run_until([] { return false; }, milliseconds(1));
+  std::vector<std::string> lines;
+  for (std::string& line : hello_twin::logged_lines(t.env.log))
+    if (line.find(" GET /log ") != std::string::npos)
+      lines.push_back(std::move(line));
+  REQUIRE(lines.size() == 1u);
+  CHECK(lines[0].starts_with("I http 10.0.0.4 GET /log HTTP/2 "));
 }

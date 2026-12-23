@@ -11,6 +11,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import h2_altsvc  # noqa: E402
 import self_signed_check  # noqa: E402
 
 
@@ -177,8 +178,9 @@ def check_host(hosts, port, checks, cafile, pin, announced, log):
     `hosts`, aioquic GETs CHECKS' paths (path, status, body or None), /metrics and the
     dashboard (`/` for text/html) over HTTP/3 on UDP `port` on one connection, pinning
     `pin`; `announced` (the Alt-Svc values got on the plain port and on TCP `port`) are
-    every TLS alternative and h3 alone; and a client follows Alt-Svc from HTTP/2 to HTTP/3
-    to the same answer."""
+    every TLS alternative and h3 alone; HTTP/2 on TCP `port` at each host sends h3 alone in
+    one ALTSVC frame on stream 0 for that origin (h2_altsvc.py); and a client follows Alt-Svc
+    from HTTP/2 to HTTP/3 to the same answer."""
     interpreter = python()
     if interpreter is None:
         return 'no aioquic Python (VTR_AIOQUIC_PYTHON, or ~/.local/opt/aioquic-*/bin/python)'
@@ -202,6 +204,15 @@ def check_host(hosts, port, checks, cafile, pin, announced, log):
     if secure != alt_svc_tls(port):
         return 'Alt-Svc on TCP %d: %r, wanted %r' % (port, secure, alt_svc_tls(port))
     log('Alt-Svc %r on the plain port and %r on TCP %d' % (plain, secure, port))
+    for host in hosts:
+        try:
+            why = h2_altsvc.check(host, port, alt_svc_tls(port))
+        except (OSError, RuntimeError) as e:
+            why = str(e)
+        if why:
+            return 'HTTP/2 on %s: %s' % (host, why)
+        log('HTTP/2 on %s: one ALTSVC frame on stream 0 for %s' % (
+            host, h2_altsvc.origin_of(host, port)))
     followed, why = follow_alt_svc(interpreter, hosts[0], port, cafile, pin)
     if why:
         return 'following Alt-Svc from HTTP/2: ' + why

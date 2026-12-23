@@ -39,11 +39,6 @@ GROUPS = {'quic': 'QUIC servers', 'http3': 'HTTP/3 servers'}
 # Cases vtr fails where an RFC reading backs what vtr does (each listed as a finding in
 # plan/phase-11-http2-http3.md under the h3spec item: change both).
 FINDINGS = {
-    'MUST send unexpected_message TLS alert if KeyUpdate in Handshake is received [TLS 6]':
-        'RFC 9001 4.1.3: the KeyUpdate follows the client Finished in the Handshake flow, '
-        'data TLS has not consumed when it gives the 1-RTT keys, which MUST be '
-        'PROTOCOL_VIOLATION; vtr closes with PROTOCOL_VIOLATION (RFC 9000 11: a generic '
-        'code can always be used). A KeyUpdate at 1-RTT gets 0x010a.',
     'treats a repeated setting identifier as an error whatever its value [HTTP/3 7.2.4]':
         'RFC 9114 7.2.4: the sender MUST NOT repeat an identifier; the receiver MAY treat '
         'it as H3_SETTINGS_ERROR. vtr refuses a repeated known identifier and ignores '

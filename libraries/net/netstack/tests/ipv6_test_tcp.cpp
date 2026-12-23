@@ -135,9 +135,16 @@ TEST_CASE("netstack-ipv6: TCP over IPv6 passes the stream contract over a lossy,
     link.duplicate = 0.02;
     link.jitter = microseconds(300);
     stream6_fixture f(seed, link);
-    auto r = io::testing::run_stream_contract(f);
-    print(r);
-    CHECK(r.ok());
+    // The abort cases run on the clean link above only: nothing acknowledges an RST, so a
+    // lost one is never sent again, and the reader they wait on hears of the abort only if
+    // it sends.
+    for (const char* name : io::testing::stream_case_names) {
+      if (std::string_view(name).starts_with("abort_"))
+        continue;
+      auto r = io::testing::run_stream_case(f, name);
+      print(r);
+      CHECK(r.ok());
+    }
     CHECK(f.n.hosts[0]->net.stats().tcp_retransmissions +
               f.n.hosts[1]->net.stats().tcp_retransmissions >
           0u);

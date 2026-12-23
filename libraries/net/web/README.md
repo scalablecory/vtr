@@ -111,10 +111,11 @@ web::router<api, store> app(db); // an http::handler: http::serve(..., app, ...)
 ```
 
 An events route (`<vtr/web/events.hpp>`, decision 0117) streams server-sent events: its
-handler takes a `web::event_writer&` and the state objects it names, and the router
-becomes `http`'s mixed handler, streaming only the GET and HEAD requests to that path
-(chunked on HTTP/1.1, DATA frames on HTTP/2). Each `send` is awaited until it is sent
-(back-pressure), and `stop()` fires when the client goes or the server stops:
+handler takes a `web::event_writer&` and the state objects it names (or
+`const http::request_head&`, the request's head, for a field such as Last-Event-ID), and
+the router becomes `http`'s mixed handler, streaming only the GET and HEAD requests to
+that path (chunked on HTTP/1.1, DATA frames on HTTP/2). Each `send` is awaited until it is
+sent (back-pressure), and `stop()` fires when the client goes or the server stops:
 
 ```cpp
 vtr::task<void> ticks(web::event_writer& events, clock_app& app) {
@@ -404,8 +405,9 @@ in this component.
   routes, 405 and 404 as before; a HEAD's head alone; the writer's stop at the client's
   half-close and reset; a send after the client went false; a name that would start a line
   refused before a byte, alone and in a batch; a route failing after its first event reset
-  with the table's error handler not called (a route runs only once the head went out);
-  only a table with one a mixed handler (11 cases); over HTTP/2 in `web_h2_test`.
+  with the table's error handler not called (a route runs only once the head went out); a
+  route naming the request's head given it, before or after its state; only a table with
+  one a mixed handler (12 cases); over HTTP/2 in `web_h2_test`.
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind (a rejected route's run given back before the
   request ends, a handler's own mark and rewind), results, response overflow, lambdas,

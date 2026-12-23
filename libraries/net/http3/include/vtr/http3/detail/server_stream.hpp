@@ -281,7 +281,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streame
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   bool ended = false;
   try {
-    co_await self.h_->stream(head, reader, out);
+    co_await http::detail::call_stream(*self.h_, head, reader, out, *r.owner);
     ended = true;
   } catch (const std::exception& e) {
     self.stream_failed(r, r.taken ? http::request_head{} : head, &e, out);

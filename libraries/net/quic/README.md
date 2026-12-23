@@ -166,7 +166,8 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   and interop with aioquic in both directions (`quic_interop`); h3spec's QUIC group
   (`quic_h3spec`, decision 0220); the QUIC interop runner's cases against quic-go and
-  ngtcp2 (`quic_runner_<peer>_<case>`, decision 0221).
+  ngtcp2 (`quic_runner_<peer>_<case>`, decision 0221; the http3 case's server is
+  hello-web's `hello_web_qns`, so `examples/hello-web` registers it).
 - Fuzz target `quic_packet_fuzz`, 22 seeds; matrices `rfc9000.md`, `rfc9001.md`,
   `rfc9002.md`.
 - Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in
