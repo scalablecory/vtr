@@ -42,7 +42,7 @@
  },
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
-  "from": "if (r && l.size() - before != *bytes) {",
+  "from": "if (r && buffer.size() - before != *bytes) {",
   "to": "if (false) {",
   "test": "sd_test",
   "filter": "loses a block",
@@ -120,7 +120,7 @@
   "filter": "only timed out once",
   "why": "a card still in tran after one timeout is not identified again"
  },
- {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (!ready_) // before the geometry check: no card, no geometry\n    co_return io::block_failed(io::error::closed, std::move(l));", "to": "  if (!ready_) // before the geometry check: no card, no geometry\n    co_return io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(l)};", "test": "sd_test", "filter": "requests before init", "why": "a request before init throws state_conflict (closed), the lease back in its pool"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (!ready_) // before the geometry check: no card, no geometry\n    co_return io::block_failed(io::error::closed, std::move(buffer));", "to": "  if (!ready_) // before the geometry check: no card, no geometry\n    co_return io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(buffer)};", "test": "sd_test", "filter": "requests before init", "why": "a request before init throws state_conflict (closed), the lease back in its pool"},
  {"file": "libraries/io/async-io/include/vtr/io/block.hpp", "from": "                        &is_outcome, &raise_block_failure);", "to": "                        &is_outcome, &raise_failure);", "test": "sd_test", "filter": "removed after init", "why": "a task-based device's failures throw with block kinds: a removed card (not_connected) is io_failure"},
  {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "return (supported & 2) != 0 && selected == 1;", "to": "return selected == 1;", "test": "sd_test", "filter": "a switch status gives", "why": "a function the card does not have is not taken as selected"},
  {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "  return register_bits(csd, 94, 94) != 0;", "to": "  return register_bits(csd, 94, 94) != 2;", "test": "sd_test", "filter": "a card without the switch command", "why": "CMD6 goes only to a card whose CSD has its class"},
@@ -138,5 +138,7 @@
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "    if (stop.requested())\n      co_return std::unexpected(io::error::canceled);\n    ++stats_.failed;", "to": "    ++stats_.failed;", "test": "sd_test", "filter": "a canceled init is canceled at any point", "why": "a cancellation is not the card's failure"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "{check_high_speed, switch_high_speed, check_high_speed}", "to": "{check_high_speed, check_high_speed, check_high_speed}", "test": "sd_test", "filter": "switched to 50 MHz", "why": "the card is switched before the controller"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "    if (got.size() != switch_status_bytes) {", "to": "    if (got.size() > switch_status_bytes) {", "test": "sd_test", "filter": "whose status is lost", "preset": "linux-asan", "why": "a status that did not come is not read"},
- {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "      if (step < 2)\n        co_return false;", "to": "      if (step > 2)\n        co_return false;", "test": "sd_test", "filter": "a card that refuses the switch", "why": "a refusal is not a failure"}
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "      if (step < 2)\n        co_return false;", "to": "      if (step > 2)\n        co_return false;", "test": "sd_test", "filter": "a card that refuses the switch", "why": "a refusal is not a failure"},
+ {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "return transfer(write(lba, std::move(data), stop, how));", "to": "return transfer(write(lba + 1, std::move(data), stop, how));", "test": "sd_volume_test", "filter": "sd high speed", "why": "a FAT volume is really on the high-speed card: a write lands at its LBA"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "return transfer(write(lba, std::move(data), stop, how));", "to": "return transfer(write(lba + 1, std::move(data), stop, how));", "test": "sd_volume_test", "filter": "sd: a FAT volume on the card", "why": "a FAT volume is really on the card: a write lands at its LBA"}
 ]

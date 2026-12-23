@@ -53,7 +53,8 @@ A read appends exactly the requested bytes to it (a controller that reports anot
 fails the request with `io_failure`); a canceled read gives the lease back as it came,
 the blocks that did arrive trimmed off. Cancellation asks the controller to stop the
 request (it completes with `canceled` once the controller let go of the buffer), then
-the card is brought back to the transfer state with CMD13 and CMD12. Nothing allocates.
+the card is brought back to the transfer state with CMD13 and CMD12. Nothing but the
+coroutine frames is allocated.
 
 ### Errors
 
@@ -75,9 +76,10 @@ bits and lost data, `timed_out` for a card that stays busy or a command past
 - At most 128 blocks (64 KiB) per request; blocks are 512 bytes.
 - Time limits: 1 s per command, 1 s for power-up (ACMD41 every 10 ms), 500 ms of busy
   after a write (CMD13 every 1 ms).
-- Coroutine frames: one task per operation plus one per command it sends (at most two live
-  at once), from the default frame allocator. `high_speed_card` adds one per operation,
-  and at most three more while a request has the card identified.
+- Coroutine frames, from the default frame allocator: a request's own, and under it at
+  most three at once (the cleanup after a transfer, its command, the request to the
+  controller), or five while a lost card is identified again. `high_speed_card` adds one.
+  Counted from the calls, not measured.
 - At high speed: 50 MHz at most; three requests in a row that fail with a transfer error
   or no answer (`errors_before_fall_back`) take the card back to default speed.
 
@@ -93,6 +95,10 @@ bits and lost data, `timed_out` for a card that stays busy or a command past
   not reset fails `init()`.
 - The requests that find out that high speed does not work are lost: up to three fail with
   `io_failure` before the card goes back to default speed.
+- **Another card is used in the place of the first.** The request after a card was lost
+  identifies whatever card is in the slot and goes on, on that card. A file system mounted
+  on the first writes its cached sectors to the second. Nothing in the library stops it: a
+  composition with a slot that a person can reach compares `info().cid` or mounts again.
 - The command time limit relies on the host completing a request once polled (hal/sdhci
   completes with `closed` after shutdown); a host that is never polled hangs a request.
 
@@ -122,10 +128,11 @@ each card kind and each init failure, the block contract suite for SDHC and SDSC
 every error path (timeouts, CRC, status error bits, busy, removal, a controller that never
 completes, cancellation), programming errors, and a card pulled and put back; and in
 `sd_high_speed_test.cpp` the switch, its refusals and failures, the contract at 50 MHz and
-the fall-back. `sdhci_test` runs the same card driver behind the SDHCI register model, and
-`rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers.
-Per-test evidence: `tests/README.md`; mutation specs, each killed by `sd_test`:
-`tests/mutations.json`.
+the fall-back. `sd_volume_test`: a FAT volume over either card, through
+`io::legacy_block_device`. `sdhci_test` runs the same card driver behind the SDHCI
+register model, and `rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz`
+feeds hostile answers. Per-test evidence: `tests/README.md`; mutation specs, each killed
+by the test it names: `tests/mutations.json`.
 
 ## Benchmarks
 

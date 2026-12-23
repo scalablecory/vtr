@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `card` and `high_speed_card` are `io::block_device`s, as was said and never
+  checked. Their requests were tasks, which are not awaiters, so that no file system took
+  them and `legacy::card` compiled for no controller; they are `task_awaiter`s now
+  (`vtr/coro/task_awaiter.hpp`), and each class asserts the concept. Awaiting a request is
+  written as before; a request is no longer a `task` to store or start. Hazard named:
+  another card is used in the place of the first.
 - `high_speed.hpp`: `high_speed_card`, a card raised to 50 MHz by CMD6 over a controller
   that is a `high_speed_host`. `card` is unchanged. Hazards: a failed switch is undone by
   CMD0, not by a power cycle; the requests that find out that high speed does not work are

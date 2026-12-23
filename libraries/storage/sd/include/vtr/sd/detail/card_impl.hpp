@@ -37,22 +37,22 @@ task<io::result<void>> card<H, T>::init(io::cancel_token stop) {
 }
 
 template <host_controller H, io::timer_service T>
-task<io::completion<std::size_t>> card<H, T>::read_blocks(std::uint64_t lba, std::uint32_t count,
-                                                          vtr::lease l, io::cancel_token t) {
-  if (t.requested())
-    co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
+task<io::completion<std::size_t>> card<H, T>::read(std::uint64_t lba, std::uint32_t count,
+                                                   vtr::lease buffer, io::cancel_token stop) {
+  if (stop.requested())
+    co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(buffer)};
   if (!ready_) // before the geometry check: no card, no geometry
-    co_return io::block_failed(io::error::closed, std::move(l));
+    co_return io::block_failed(io::error::closed, std::move(buffer));
   if (auto e = enter(); !e)
-    co_return io::block_failed(e.error(), std::move(l));
-  if (auto e = co_await find_card(t); !e) {
+    co_return io::block_failed(e.error(), std::move(buffer));
+  if (auto e = co_await find_card(stop); !e) {
     busy_ = false;
-    co_return io::block_failed(e.error(), std::move(l));
+    co_return io::block_failed(e.error(), std::move(buffer));
   }
-  const auto bytes = io::check_block_read(geometry(), lba, count, l); // a new card's
+  const auto bytes = io::check_block_read(geometry(), lba, count, buffer); // a new card's
   if (!bytes) {
     busy_ = false;
-    co_return io::block_failed(bytes.error(), std::move(l));
+    co_return io::block_failed(bytes.error(), std::move(buffer));
   }
   ++stats_.reads;
   request& q = req_;
@@ -60,45 +60,45 @@ task<io::completion<std::size_t>> card<H, T>::read_blocks(std::uint64_t lba, std
            response_type::r1};
   q.data = data_direction::read;
   q.blocks = count;
-  const std::uint32_t before = l.size();
-  q.buffer = std::move(l);
-  io::result<void> r = co_await run(q, t);
+  const std::uint32_t before = buffer.size();
+  q.buffer = std::move(buffer);
+  io::result<void> r = co_await run(q, stop);
   if (r)
     r = check_r1(q.response[0]);
-  l = std::move(q.buffer);
-  if (r && l.size() - before != *bytes) { // a controller that lost data and said nothing
+  buffer = std::move(q.buffer);
+  if (r && buffer.size() - before != *bytes) { // a controller that lost data and said nothing
     ++stats_.transfer_errors;
     r = std::unexpected(io::error::io_failure);
   }
   if (count > 1 || !r)
-    r = co_await finish_transfer(r, count > 1, false, t);
+    r = co_await finish_transfer(r, count > 1, false, stop);
   busy_ = false;
   if (!r) {
-    if (l.size() > before) // a canceled read's lease comes back as it went in
-      l.trim_back(l.size() - before);
-    co_return io::block_failed(r.error(), std::move(l));
+    if (buffer.size() > before) // a canceled read's lease comes back as it went in
+      buffer.trim_back(buffer.size() - before);
+    co_return io::block_failed(r.error(), std::move(buffer));
   }
   stats_.blocks_read += count;
-  co_return io::completion<std::size_t>{*bytes, std::move(l)};
+  co_return io::completion<std::size_t>{*bytes, std::move(buffer)};
 }
 
 template <host_controller H, io::timer_service T>
-task<io::completion<std::size_t>> card<H, T>::write_blocks(std::uint64_t lba, vtr::lease l,
-                                                           io::cancel_token t, io::block_write) {
-  if (t.requested())
-    co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
+task<io::completion<std::size_t>> card<H, T>::write(std::uint64_t lba, vtr::lease data,
+                                                    io::cancel_token stop, io::block_write) {
+  if (stop.requested())
+    co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(data)};
   if (!ready_)
-    co_return io::block_failed(io::error::closed, std::move(l));
+    co_return io::block_failed(io::error::closed, std::move(data));
   if (auto e = enter(); !e)
-    co_return io::block_failed(e.error(), std::move(l));
-  if (auto e = co_await find_card(t); !e) {
+    co_return io::block_failed(e.error(), std::move(data));
+  if (auto e = co_await find_card(stop); !e) {
     busy_ = false;
-    co_return io::block_failed(e.error(), std::move(l));
+    co_return io::block_failed(e.error(), std::move(data));
   }
-  const auto count = io::check_block_write(geometry(), lba, l);
+  const auto count = io::check_block_write(geometry(), lba, data);
   if (!count) {
     busy_ = false;
-    co_return io::block_failed(count.error(), std::move(l));
+    co_return io::block_failed(count.error(), std::move(data));
   }
   ++stats_.writes;
   request& q = req_;
@@ -106,33 +106,33 @@ task<io::completion<std::size_t>> card<H, T>::write_blocks(std::uint64_t lba, vt
            response_type::r1};
   q.data = data_direction::write;
   q.blocks = *count;
-  q.buffer = std::move(l);
-  io::result<void> r = co_await run(q, t);
+  q.buffer = std::move(data);
+  io::result<void> r = co_await run(q, stop);
   if (r)
     r = check_r1(q.response[0]);
-  l = std::move(q.buffer);
+  data = std::move(q.buffer);
   // A write is done when the card has programmed it: CMD12 after a multi-block write,
   // then wait for the transfer state (also after a failure, so the next request finds
   // the card idle).
-  r = co_await finish_transfer(r, *count > 1, true, t);
+  r = co_await finish_transfer(r, *count > 1, true, stop);
   busy_ = false;
   if (!r)
-    co_return io::block_failed(r.error(), std::move(l));
+    co_return io::block_failed(r.error(), std::move(data));
   stats_.blocks_written += *count;
-  co_return io::completion<std::size_t>{std::size_t{*count} * block_bytes, std::move(l)};
+  co_return io::completion<std::size_t>{std::size_t{*count} * block_bytes, std::move(data)};
 }
 
 template <host_controller H, io::timer_service T>
-task<io::result<void>> card<H, T>::flush(io::cancel_token t) {
-  if (t.requested())
+task<io::outcome<void>> card<H, T>::check_idle(io::cancel_token stop) {
+  if (stop.requested())
     co_return std::unexpected(io::error::canceled);
   if (auto e = enter(); !e)
     co_return io::block_failed(e.error());
-  if (auto e = co_await find_card(t); !e) {
+  if (auto e = co_await find_card(stop); !e) {
     busy_ = false;
     co_return io::block_failed(e.error());
   }
-  auto r = co_await send_status(t);
+  auto r = co_await send_status(stop);
   busy_ = false;
   if (!r)
     co_return io::block_failed(r.error());

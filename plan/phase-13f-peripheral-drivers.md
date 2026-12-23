@@ -536,11 +536,14 @@ QEMU models the blocks of the first six items; the last has register models.
     - [ ] **A read-only volume** as a compile-time choice, without the code that writes. A
           program that only reads is just 1,359 bytes (x86-64) smaller than one that writes
           too, because `mount`, the cache and `sync` keep the write path.
-    - [ ] **FAT cannot mount an SD card:** `sd::card`'s and `sd::high_speed_card`'s requests
-          are `task`s, which have no `await_ready`, so neither is an `io::block_device`, and
-          the alias `sd::legacy::card` compiles for no controller. No test asks
-          (`usb::msc::operation` is an awaiter that would do). The SD numbers above went
-          through such a wrapper in a scratch image.
+    - [x] FAT mounts an SD card (`sd_volume_test`): `sd::card` and `sd::high_speed_card` are
+          `io::block_device`s, asserted in each. Their requests were tasks, which are no
+          awaiters (now `vtr/coro/task_awaiter.hpp`), and no test had asked. The SD numbers
+          above went through a wrapper in a scratch image.
+      - [ ] **A card exchanged under a mounted volume is written to:** the request after a
+            lost card identifies whatever card is in the slot and runs on it (a hazard in
+            `sd`'s README). `usb::msc::disk` fails with `not_connected` until its owner calls
+            `find_medium()`; the card wants the same when the CID differs.
 
 ## Precision-time hardware
 

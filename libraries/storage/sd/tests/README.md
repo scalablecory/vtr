@@ -2,7 +2,7 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec libraries/storage/sd/tests/mutations.json`),
-each killed by `sd_test` with the filter given.
+each killed by the test it names, with the filter given.
 
 ## sd_test
 
@@ -28,6 +28,13 @@ card checks the controller's clock and timing against its own speed at every com
 - A card pulled, put back or exchanged, between requests and during the switch.
 - Cancellation at each point of the switch, in `init()` and in a request; a second request
   and an `init()` while one runs.
+
+## sd_volume_test
+
+`tests/sd_volume_test.cpp`: a FAT volume on the simulated card, `legacy::card` and a
+`high_speed_card` in the same old form: formatted, a file of 100,000 bytes written, mounted
+again, read and checked. With the card gone, the volume fails as `io`, twice in a row, and
+a read gives back the failure's code and the borrowed buffer.
 
 ## Other runs of the card driver
 

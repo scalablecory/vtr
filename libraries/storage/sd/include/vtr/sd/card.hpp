@@ -64,11 +64,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/task_awaiter.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
+#include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/sd/sd.hpp>
 #include <vtr/time/time.hpp>
@@ -117,7 +120,9 @@ class high_speed_card;
 template <host_controller H, io::timer_service T>
 class card {
 public:
-  card(H& h, T& timers) noexcept : h_(&h), timers_(&timers) {}
+  card(H& h, T& timers) noexcept : h_(&h), timers_(&timers) {
+    static_assert(io::block_device<card>); // here, where the class is complete
+  }
   card(const card&) = delete;
   card& operator=(const card&) = delete;
 
@@ -130,20 +135,31 @@ public:
   // Identifies the card and puts it in the transfer state (above).
   task<io::result<void>> init(io::cancel_token stop);
 
-  task<io::completion<std::size_t>> read_blocks(std::uint64_t lba, std::uint32_t count,
-                                                vtr::lease l, io::cancel_token t = {});
-
-  task<io::completion<std::size_t>> write_blocks(std::uint64_t lba, vtr::lease l,
-                                                 io::cancel_token t = {},
-                                                 io::block_write = io::block_write::none);
-
+  using transfer = task_awaiter<io::completion<std::size_t>>;
+  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                       io::cancel_token stop = {}) {
+    return transfer(read(lba, count, std::move(buffer), stop));
+  }
+  transfer write_blocks(std::uint64_t lba, vtr::lease data, io::cancel_token stop = {},
+                        io::block_write how = io::block_write::none) {
+    return transfer(write(lba, std::move(data), stop, how));
+  }
   // Nothing is cached: the card is asked for its status (it is there and idle).
-  task<io::result<void>> flush(io::cancel_token t = {});
+  task_awaiter<io::outcome<void>> flush(io::cancel_token stop = {}) {
+    return task_awaiter<io::outcome<void>>(check_idle(stop));
+  }
 
 private:
   template <host_controller H2, io::timer_service T2>
     requires high_speed_host<H2>
   friend class high_speed_card; // the same card at high speed (high_speed.hpp)
+
+  // The bodies of the three above.
+  task<io::completion<std::size_t>> read(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                                         io::cancel_token stop);
+  task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data, io::cancel_token stop,
+                                          io::block_write);
+  task<io::outcome<void>> check_idle(io::cancel_token stop);
 
   io::result<void> enter() noexcept;
   std::uint32_t address(std::uint64_t lba) const noexcept {

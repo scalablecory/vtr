@@ -30,11 +30,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/task_awaiter.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
+#include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/sd/card.hpp>
 #include <vtr/sd/sd.hpp>
@@ -84,7 +87,9 @@ template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
 class high_speed_card {
 public:
-  high_speed_card(H& host, T& timers) noexcept : card_(host, timers) {}
+  high_speed_card(H& host, T& timers) noexcept : card_(host, timers) {
+    static_assert(io::block_device<high_speed_card>); // here, where the class is complete
+  }
 
   [[nodiscard]] bool ready() const noexcept { return card_.ready(); }
   [[nodiscard]] const card_info& info() const noexcept { return card_.info(); }
@@ -97,14 +102,27 @@ public:
 
   // sd::card's operations; init() also raises the speed.
   task<io::result<void>> init(io::cancel_token stop);
-  task<io::completion<std::size_t>> read_blocks(std::uint64_t lba, std::uint32_t count,
-                                                vtr::lease buffer, io::cancel_token stop = {});
-  task<io::completion<std::size_t>> write_blocks(std::uint64_t lba, vtr::lease data,
-                                                 io::cancel_token stop = {},
-                                                 io::block_write how = io::block_write::none);
-  task<io::result<void>> flush(io::cancel_token stop = {});
+  using transfer = task_awaiter<io::completion<std::size_t>>;
+  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                       io::cancel_token stop = {}) {
+    return transfer(read(lba, count, std::move(buffer), stop));
+  }
+  transfer write_blocks(std::uint64_t lba, vtr::lease data, io::cancel_token stop = {},
+                        io::block_write how = io::block_write::none) {
+    return transfer(write(lba, std::move(data), stop, how));
+  }
+  task_awaiter<io::outcome<void>> flush(io::cancel_token stop = {}) {
+    return task_awaiter<io::outcome<void>>(check_idle(stop));
+  }
 
 private:
+  // The bodies of the three above.
+  task<io::completion<std::size_t>> read(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                                         io::cancel_token stop);
+  task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data, io::cancel_token stop,
+                                          io::block_write how);
+  task<io::outcome<void>> check_idle(io::cancel_token stop);
+
   // Counts a request's errors when it ends, however it ends; not a request that card_ is to
   // refuse because another runs.
   class watch {
