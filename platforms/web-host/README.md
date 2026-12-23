@@ -303,11 +303,13 @@ response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108 item 17;
 `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s `always_fields`):
 TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port every TLS
 alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself
-nothing. A host without `web::h3` announces nothing, so a client is never sent to a
-version it does not serve. Each host specializes `h3_side_of` in its `host_h3.hpp`: the
-simulated host's binds the stack's UDP and seeds from the environment, Linux's binds an
-io_uring socket (`--https-port`) and prints `serving on h3://...`, UEFI's is a static over
-the image's entropy that panics when the port cannot be bound.
+nothing. A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the
+plain port alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces
+nothing, so a client is never sent to a version it does not serve. Each host specializes
+`h3_side_of` in its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds
+from the environment, Linux's binds an io_uring socket (`--https-port`) and prints
+`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
+port cannot be bound.
 
 ### The event log
 
@@ -411,7 +413,8 @@ an image on this host for a file that calls `run_services` itself.
   slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
   TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
 - `common/include/vtr/web_host/alt_svc.hpp`: `alt_svc` (the prepared Alt-Svc sets),
-  `announced_handler` (a handler with them as its `always_fields`).
+  `announced_handler` (a handler with them as its `always_fields`), `h2_alt_svc` and
+  `serve_announcing_h2` (a host with `web::h2` and no `web::h3`).
 - `linux/include/vtr/web_host/host_h3.hpp`, `sim/.../host_h3.hpp`,
   `uefi/.../host_h3.hpp`: each host's HTTP/3 side (`h3_side_of`) and `web::h3`'s part.
 - `common/include/vtr/web_host/self_signed.hpp`: `self_signed` (the key, the two
@@ -620,12 +623,10 @@ the image's life.
   secret kept across boots.
 - With `web::h3`: one TLS server instance for both transports (QUIC's `tls_server_session`
   instantiates `tls::server` over its own provider, a second copy of the handshake code).
-  Without it: `Alt-Svc` from a host with `web::h2` alone (it announces nothing). HTTP/3's
-  connections and slots in the boot report's worst case, its requests counted apart from
-  HTTP/2's in `/metrics` (`request_counter` counts every version from 2 in the `http2`
-  row), and its counters there (`h3_service::stats()` is reachable through the HTTPS
-  part). QUIC's driver waits on an empty datagram pool (1 ms doubling to 1 s) rather than
-  answering at once (decision 0124; the pool is paged, so it is empty only out of memory).
+  HTTP/3's connections and slots in the boot report's worst case, its requests counted
+  apart from HTTP/2's in `/metrics` (`request_counter` counts every version from 2 in the
+  `http2` row), and its counters there (`h3_service::stats()` is reachable through the
+  HTTPS part).
 - TLS session tickets, and on Linux a route table's credentials from files (the
   application gives them, or none: self-signed).
 - A self-signed certificate naming more than one mDNS label (the one answered for now, not
@@ -700,7 +701,8 @@ the image's life.
   `hello_web_linux` and `hello_web_qemu` (aioquic over HTTP/3 pinning the key, the
   dashboard and `/metrics` included, both Alt-Svc values, a client following Alt-Svc from
   HTTP/2); `hello_web_footprint_h3` requires it, `hello_minimal_footprint_no_h3` and
-  `hello_web_footprint_given_credentials` forbid it.
+  `hello_web_footprint_given_credentials` forbid it. `hello_web_events_h2_twin`: a host
+  with `web::h2` and no `web::h3` announces `h2` on the plain port, nothing on HTTPS.
 - Options: `hello_web_twin`'s `sim/twin_mdns.cpp` (vtr.local by query, DNS-SD's
   `_http._tcp` and `_https._tcp`, another name unanswered, a lossy link) and
   `hello_web_qemu` (the ready line, resolved and browsed through the namespace);

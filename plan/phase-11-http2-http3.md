@@ -145,15 +145,23 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           the boot report's worst case leaves out HTTP/3's slots and connections.
     - [ ] A coroutine frame refused by the default pool (`no_frame`) in the HTTP/3 server
           has no test; `vtr_http3`'s server template is not built on a 32-bit preset.
-    - [ ] `quic::driver` waits on an empty datagram pool (1 ms doubling to 1 s) instead of
-          answering at once (decision 0124); the hosts' datagram pools are paged, so the
-          wait is out of memory only.
+    - [x] `quic::driver` answers an empty datagram pool at once (decision 0124): a send
+          stays with its connection, an arriving datagram is received into the driver's
+          one reserve buffer and dropped, a send the socket refuses with `no_buffer_space`
+          is dropped, each counted in `driver_stats::no_buffer`; the driver suspends on the
+          next receive, not a timer, and with no buffer at all on its connections' timer
+          (`quic_adapter_test`, 3 cases, linux-asan too). hello_web on kvm-x86_64: .text
+          +624, .rodata -16 (`driver::wait` +732, `send_all` -378).
   - [x] Alt-Svc advertisement from the HTTP/1.1 and HTTP/2 servers (decision 0108 item 17;
         `web_host::alt_svc`, `announced_handler` through `http::fielded_handler`): TCP 443
         `h3=":443"; ma=86400`, port 80 every TLS alternative, nothing over HTTP/3, nothing
         when HTTP/3's slots were refused (`hello_web_h3_twin`, `hello_web_linux`,
         `hello_web_qemu`).
-    - [ ] A host with `web::h2` and no `web::h3` announces nothing on port 80.
+    - [x] A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on port
+          80 and nothing on HTTPS (`web_host::h2_alt_svc`, `serve_announcing_h2`, on every
+          host); `hello_web_events_h2` (tests/events_app.cpp with `HELLO_EVENTS_H2`) and
+          `hello_web_events_h2_twin` (2 cases). hello_web_events, which has neither, is
+          +0 bytes (kvm-x86_64, linux-gcc).
   - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12; aioquic is
         decision 0063's development test input).
     - [x] aioquic 1.9.3 (`examples/hello-web/tests/h3_client.py`) fetches `/`, an item, a

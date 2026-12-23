@@ -114,7 +114,8 @@ not a demo: `web::https` and `web::event_log` without `web::ntp`, an awaited rou
 fetches, and one that throws after its await, for the host wiring hello.cpp does not
 reach. Its variant macro `HELLO_EVENTS_IPV6`, set by `examples/hello-web/CMakeLists.txt`
 on `hello_web_events6` (Linux alone), adds `web::ipv6`, so the Linux fetcher's IPv6 path
-runs too.
+runs too; `HELLO_EVENTS_H2`, set on `hello_web_events_h2` (every host), adds `web::h2`
+without `web::h3`, so a host's HTTP/2-only Alt-Svc is built and tested.
 
 ### HTTPS
 
@@ -401,7 +402,9 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   IPv6 refuses. `hello_web_events_refused_0` to `_2` (`tests/events_refused.cpp`,
   compile-only): `host_events` takes a sink with the two-argument UTC setters or none, and
   refuses one whose `set_utc_offset` or `set_approximate_utc_offset` takes the offset
-  alone.
+  alone. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 2 cases), the program
+  built with `HELLO_EVENTS_H2`: port 80 announces `h2=":443"; ma=86400` by Alt-Svc, an
+  error answer too, and the HTTPS port nothing (decision 0108 item 17).
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose

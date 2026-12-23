@@ -93,6 +93,13 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - The driver owns its leases for the duration of each operation and reuses them only
   after the operation's terminal completion; a canceled receive (the timer, `wake()`, or
   `stop`) returns its buffer before the next wait.
+- An empty datagram pool is answered at once (decision 0124), never waited out: a send
+  stays with its connection (loss recovery sends it again), a datagram that arrives is
+  received into the driver's one reserve buffer and dropped, and a send the socket refuses
+  with `no_buffer_space` is dropped; each is counted in `driver_stats::no_buffer`. The
+  driver then suspends on the next receive, not on a timer. The reserve is taken by the
+  first wait that finds a buffer and held until the driver goes. A failed receive or send
+  waits 1 ms, doubling to 1 s, before the next attempt.
 - Entropy (connection IDs, PATH_CHALLENGE data, stateless reset bytes) and the static
   key (reset tokens, Retry tokens) come from the config and have no defaults.
 

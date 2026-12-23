@@ -15,9 +15,8 @@
 // (http3::server, "Memory"). A dry pool or heap is answered at once (decision 0124): a
 // refused connection state closes it, a refused request is a 503. A free slot is what
 // admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused).
-//
-// Decision 0124 caveat: quic::driver waits (1 ms doubling to 1 s) when its datagram pool
-// is dry; the hosts' datagram pools take pages on demand, so that wait is out of memory.
+// A dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
+// (`no_datagram_buffer`).
 #pragma once
 
 #include <array>

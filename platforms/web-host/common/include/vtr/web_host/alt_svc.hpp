@@ -1,10 +1,12 @@
-// The hosts' Alt-Svc announcements (decision 0108 item 17; RFC 7838 3): the field sets a
-// host with web::h3 puts on its responses, and the handler wrapper that gives a server one
-// (http::fielded_handler). On TCP at the HTTPS port: `h3=":PORT"; ma=86400`. On the plain
-// port: every TLS alternative the host serves, `h3=":PORT"; ma=86400`, then with web::h2
-// `h2=":PORT"; ma=86400`. Over HTTP/3: none. PORT is the HTTPS port the host listens on,
-// so a host never announces a version it does not serve. Included by
-// <vtr/web_host/https_h3.hpp> only: a host without web::h3 compiles none of it.
+// The hosts' Alt-Svc announcements (decision 0108 item 17; RFC 7838 3): the field sets a host with
+// web::h3 or web::h2 puts on its responses, and the handler wrapper that gives a server one
+// (http::fielded_handler). On TCP at the HTTPS port: `h3=":PORT"; ma=86400`. On the plain port:
+// every TLS alternative the host serves, `h3=":PORT"; ma=86400`, then with web::h2
+// `h2=":PORT"; ma=86400`. Over HTTP/3: none. PORT is the HTTPS port the host listens on, so a host
+// never announces a version it does not serve. A host with web::h2 and no web::h3 announces
+// `h2=":PORT"; ma=86400` on the plain port alone (h2_alt_svc, serve_announcing_h2); one with
+// neither announces nothing. Included by <vtr/web_host/https_h3.hpp> and by each host's HTTPS part;
+// a host whose set has neither web::h2 nor web::h3 instantiates none of it.
 #pragma once
 
 #include <array>
@@ -44,6 +46,8 @@ public:
   [[nodiscard]] const http::prepared_view& plain() const noexcept { return plain_; }
 
 private:
+  friend class h2_alt_svc;
+
   // A field value: two alternatives of at most `h3=":65535"; ma=86400` (21 octets) and
   // ", " between them.
   using value_text = std::array<char, 2 * 21 + 2>;
@@ -140,5 +144,42 @@ private:
   Handler* handler_;
   const http::prepared_view* fields_;
 };
+
+// The plain port's set of a host with web::h2 and no web::h3 (the header comment), built
+// once into storage of its own; neither copied nor moved (the view points into it).
+class h2_alt_svc {
+public:
+  // "Alt-Svc: " and `h2=":65535"; ma=86400`, CR LF.
+  static constexpr std::size_t image_bytes = 48;
+
+  explicit h2_alt_svc(std::uint16_t port) noexcept {
+    alt_svc::value_text text{};
+    plain_ = alt_svc::prepared(image_, alt_svc::alternative(text, "h2", port, {}));
+  }
+  h2_alt_svc(const h2_alt_svc&) = delete;
+  h2_alt_svc& operator=(const h2_alt_svc&) = delete;
+
+  [[nodiscard]] const http::prepared_view& plain() const noexcept { return plain_; }
+
+private:
+  std::array<char, image_bytes> image_{};
+  http::prepared_view plain_;
+};
+
+// Runs `tcp` (https_server) on `plain` and `secure` as its serve does, the plain port's
+// responses announcing HTTP/2 at `secure`'s port (h2_alt_svc) and the TLS port's nothing,
+// for a host with web::h2 and no web::h3. The arguments are https_server::serve's and must
+// outlive the call.
+template <class Server, class Plain, class Secure, class Timers, class Spawner, class Pool,
+          class Handler, class Config, class Stats, class Stop, class Frames, class Memory>
+vtr::task<void> serve_announcing_h2(Server& tcp, Plain& plain, Secure& secure, Timers& timers,
+                                    Spawner& sp, Pool& cp, Pool& rp, Handler& handler,
+                                    const Config& cfg, Stats& st, Stop stop, Frames& frames,
+                                    Memory& memory) {
+  const h2_alt_svc alt(secure.local_endpoint().port());
+  announced_handler<Handler> on_plain(handler, alt.plain());
+  co_await tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, handler, cfg, st, stop, frames,
+                     memory);
+}
 
 } // namespace vtr::web_host
