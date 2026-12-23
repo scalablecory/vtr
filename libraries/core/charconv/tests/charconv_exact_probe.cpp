@@ -10,13 +10,18 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vtr/charconv/floating.hpp>
 
 int main() {
   std::ios::sync_with_stdio(false);
-  std::string line;
-  while (std::getline(std::cin, line)) {
+  // All of the input before any output: WSL's relay to a Windows program stops for good
+  // when both pipes are full.
+  std::vector<std::string> lines;
+  for (std::string line; std::getline(std::cin, line);)
+    lines.push_back(std::move(line));
+  for (const std::string& line : lines) {
     if (line.size() < 2)
       continue;
     const std::string arg = line.substr(2);

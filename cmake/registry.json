@@ -37,15 +37,21 @@
     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64"],
-    "windows": ["allocators", "allocators-windows", "async-io", "buffer", "coro", "core", "dhcp", "dns", "executor", "http", "http2", "iocp", "ioring", "log-windows", "ntp", "quic", "random", "random-windows", "rio", "time", "tls", "tls-stream"]
+    "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "coro", "core", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring",
+                "json", "log", "log-windows", "mdns", "ntp", "pools", "qpack", "quic", "random", "random-windows", "rio", "stability", "sync", "telemetry", "time", "timebase", "tls", "tls-stream",
+                "uri", "web", "web-json", "wide"]
   },
   "windows_unported_tests": {
-    "dhcp_test": "forks a child with an alarm for two of its cases",
+    "fmath_test": "its references are long doubles, which have no more bits than a double there",
+    "pools_test": "forks a child",
+    "sync_model_test": "the model checker's fibers are ucontext's (vtr/testing/model_scheduler.hpp)",
+    "sync_rings_test": "as sync_model_test",
+    "web_arena_test": "calls std::aligned_alloc, which Microsoft's library lacks",
+    "web_error_test": "needs throw-trace's capture, which rests on the Itanium ABI",
     "http_test": "forks a child with an alarm for one of its cases",
     "http_request_parser_test": "lists its corpus with dirent.h",
-    "dns_connect_test": "vtr/dns/connect.hpp asserts a frame layout the Microsoft ABI does not give",
-    "dns_connect_dual_test": "as dns_connect_test",
-    "dns_connect_trace_test": "as dns_connect_test, and throw-trace's capture reads libstdc++'s exception_ptr"  },
+    "dns_connect_trace_test": "as web_error_test"
+  },
   "freestanding": {
     "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "hyperv-x86_64"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},

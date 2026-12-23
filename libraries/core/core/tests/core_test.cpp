@@ -1,3 +1,4 @@
+#include <ctime>
 #include <type_traits>
 #include <vtr/core/address.hpp>
 #include <vtr/core/endian.hpp>
@@ -122,6 +123,18 @@ TEST_CASE("core: a panic asks its hook whether to print, and aborts either way")
   CHECK_EQ(silent_text, std::string("hook: last words 1 1\r\n"));
 }
 #endif
+
+TEST_CASE("core: the harness ends a child that runs past its limit, and it does not hold") {
+  CHECK(vtr::testing::holds_in_child([] { return true; }, 20));
+  CHECK(!vtr::testing::holds_in_child(
+      [] {
+        const std::time_t start = std::time(nullptr);
+        while (std::time(nullptr) - start < 5) { // bounded, should the limit not work
+        }
+        return true;
+      },
+      1));
+}
 
 TEST_CASE("core: pushing an element already in a queue panics") {
   CHECK(vtr::testing::panics([] {

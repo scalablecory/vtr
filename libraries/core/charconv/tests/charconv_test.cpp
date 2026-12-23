@@ -3,6 +3,7 @@
 // <charconv> (`std::to_chars` shortest) and glibc's `strtod`, both correctly rounded and
 // not the code under test; hand-picked cases cover the boundaries random inputs rarely hit.
 #include <bit>
+#include <cfloat>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -289,6 +290,8 @@ TEST_CASE("each error maps to one errc and describes itself") {
   CHECK_EQ(std::string_view(describe(static_cast<error>(0))), "unknown");
 }
 
+// The tie tests need a long double that holds a midpoint exactly; Microsoft's is a double.
+#if LDBL_MANT_DIG >= 54
 namespace {
 
 // The exact midpoint between `v` and the next double up, as significant digits (no
@@ -314,7 +317,6 @@ std::string number_text(const std::string& digits, int exponent) {
 // Doubles whose midpoints the tie tests read near: the edges, then 40 across the
 // exponents.
 std::vector<double> tie_values() {
-  static_assert(std::numeric_limits<long double>::digits >= 54, "a midpoint must be exact");
   std::vector<double> values = {0.0, // the tie between zero and the least subnormal
                                 std::bit_cast<double>(std::uint64_t{1}),
                                 std::bit_cast<double>(std::uint64_t{0x123456789}),
@@ -416,6 +418,7 @@ TEST_CASE("texts a hair over a tie at every binary exponent read correctly round
   }
   CHECK_EQ(mismatches, 0);
 }
+#endif
 
 // Long texts at the bottom of the range: the significand scales to under 1 (a decimal
 // with leading zeros past its point) with digits dropped, the first attempt's case that

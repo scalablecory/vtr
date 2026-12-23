@@ -20,6 +20,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 #include <vector>
 #include <vtr/testing/panics.hpp>
 
@@ -132,6 +133,14 @@ bool parse_child(const char* argument, unsigned* out_position) {
 }
 
 bool replaying_child() noexcept { return is_child && calls_made < calls.size(); }
+
+void limit_child(unsigned seconds) noexcept {
+  std::thread([seconds] {
+    ::Sleep(seconds * 1000);
+    constexpr UINT io_timeout = 0xC00000B5; // STATUS_IO_TIMEOUT: a crash to the parent
+    ::TerminateProcess(::GetCurrentProcess(), io_timeout);
+  }).detach();
+}
 
 child_end run_in_child(void (*call)(void* context), void* context, bool capture) {
   child_end end;

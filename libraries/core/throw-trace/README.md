@@ -142,6 +142,9 @@ thrown, or whose hosted capture was dropped because the table was full.
   only if it calls `__cxa_throw` through its PLT, as libstdc++.so does.
 - A hosted program that opts in and links libstdc++ statically (`throw-trace-linux`'s
   README).
+- Windows, but for the name table: the capture, the awaited part and `cause_of` rest on the
+  Itanium C++ ABI, and Microsoft's `std::rethrow_exception` may throw a copy. The library
+  has none of the three there, so a program that calls one does not link.
 
 ## Verification
 - `throw_trace_test` (16 cases): a raise through two named functions, an application's

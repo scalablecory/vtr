@@ -248,10 +248,10 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         the new `allocators-windows`. Clang 20 misplaces a caught object, and the object a
         coroutine returns, when it compiles for Windows; a compiler plugin prevents both
         (decision 0210 item 9).
-    - [ ] `pools` in the registry's Windows list: `pools_test.cpp` forks. With
-          `vtr::testing::panics` in place of its `dies`, as in `time_test.cpp`, all 45 cases
-          of its three test programs pass on Windows (tried 2026-12-22; the change waits in
-          `plan/briefs/windows-pc-patches/pools.patch`).
+    - [ ] `pools_test` on Windows: it forks. With `vtr::testing::panics` in place of its
+          `dies`, as in `time_test.cpp`, it passes there; the change waits in
+          `plan/briefs/windows-pc-patches/pools.patch`. `pools`' other tests run there
+          (2026-12-23).
     - [ ] The last-line tier's `standalone` stage (`tools/ci/run.py`) compiles nothing: it
           looks for a target named `tcp`, and the target is `vtr_tcp`. Run on `tcp` alone it
           reports success with no object file built (2026-12-22).
@@ -281,12 +281,10 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           sockets on loopback, also under a flood of port unreachables. iocp now reports
           those only when asked: Windows' default let one client delay an NTP or QUIC
           server's answers to the others by seconds.
-      - [ ] Six test programs do not compile there (`windows_unported_tests` in
-            `cmake/registry.json`), nor does `libraries/net/quic/examples/hq.cpp`: `fork`,
-            `dirent.h`, and in dns and quic one line each that only libstdc++ or the Itanium
-            ABI accepts. `vtr/dns/connect.hpp` (Happy Eyeballs) is therefore unusable on
-            Windows until its `detail/race.hpp` changes. All but `dns_connect_trace_test`
-            wait in `plan/briefs/windows-pc-patches/upper-layers.patch`.
+      - [ ] `http_test` and `http_request_parser_test` do not compile there, nor does
+            `libraries/net/quic/examples/hq.cpp`: `fork`, `dirent.h` and an iterator taken
+            for a pointer. The changes wait in
+            `plan/briefs/windows-pc-patches/upper-layers.patch`.
       - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
             after each `connection_refused`, which any peer can cause on a socket that
             reports them. A refusal needs no wait: each is reported once.
@@ -345,8 +343,20 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
   - [x] An entropy component, `random-linux`'s counterpart: `hal/windows/random-windows`,
         over `BCryptGenRandom`. `random_windows_test`, 2026-12-23.
     - [ ] `bcrypt_bench` has no numbers from a quiet machine yet.
-  - [ ] `web`, `web-json`, `json`, `log`, `mdns`, `http3`, `qpack`, `stability` and what
-        they need, in the registry's Windows list; `vtr/dns/connect.hpp` compiling there.
+  - [x] `web`, `web-json`, `json`, `log`, `mdns`, `http3`, `qpack`, `stability` and what
+        they need are in the registry's Windows list, and `vtr/dns/connect.hpp` (Happy
+        Eyeballs) compiles and passes its tests there, 2026-12-23. `windows_unported_tests`
+        names the tests left out, each with its reason.
+    - [ ] web's default error page does not link on Windows, so neither will `hello.cpp`: it
+          asks throw-trace for the trace and the causes (`find`, `cause_of`), which rest on
+          the Itanium ABI. A Windows program needs a `find` that says there is no trace, or a
+          capture of its own, and a `cause_of` that does not point into the copy
+          `std::rethrow_exception` may throw. `web_error_test` and `dns_connect_trace_test`
+          wait for it.
+    - [ ] Left out there for want of a means: `fmath_test` (its references need a long
+          double wider than a double), `sync_model_test` and `sync_rings_test` (the model
+          checker's fibers are ucontext's; Windows has fibers of its own).
+    - [ ] `web_arena_test` waits in `plan/briefs/windows-pc-patches/web-arena.patch`.
   - [x] A console log sink that never blocks the loop: `hal/windows/log-windows`, a writer
         thread behind a ring, and a panic that never hangs on its console (decision 0214).
         `log_windows_test`, `log_windows_panic_test` and `log_windows_console_test`,

@@ -1,5 +1,22 @@
 [
  {
+  "file": "tools/testing/src/child_posix.cpp",
+  "from": "::alarm(seconds);",
+  "to": "(void)seconds;",
+  "test": "core_test",
+  "filter": "core: the harness ends a child that runs past its limit",
+  "why": "a child that spins runs on until ctest's timeout"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "    ::TerminateProcess(::GetCurrentProcess(), io_timeout);",
+  "to": "    if (false) ::TerminateProcess(::GetCurrentProcess(), io_timeout);",
+  "test": "core_test",
+  "filter": "core: the harness ends a child that runs past its limit",
+  "preset": "windows-clang",
+  "why": "a child that spins runs on until ctest's timeout"
+ },
+ {
   "file": "libraries/core/core/include/vtr/core/failure.hpp",
   "from": "return domain_ == &domain_of(code) && detail_ == static_cast<std::uint16_t>(code);",
   "to": "return detail_ == static_cast<std::uint16_t>(code);",
