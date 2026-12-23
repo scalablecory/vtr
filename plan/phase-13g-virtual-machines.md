@@ -189,7 +189,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         Wine for development and testing here; the owner's VM, the authority, in phase
         15. It needs a decision record. Then IOCP (GAP-32; moved here from phase 14).
   - [ ] Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the probe
-        in file 06, "a socket into a file".
+        in the gap review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a
+        file".
 
 ## On the owner's Windows machine (from phase 15)
 
