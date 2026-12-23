@@ -44,21 +44,26 @@ if(VTR_BUILD_TESTS AND TARGET throw_trace_windows_test)
   set(finds ${VTR_ROOT}/libraries/core/throw-trace/tests/throw_trace_needs_capture.cpp)
   set(capture -Xlinker "/WHOLEARCHIVE:$<TARGET_FILE:vtr_throw_trace_windows>"
     $<TARGET_FILE:vtr_throw_trace>)
+  # `renamed` is what a runtime without one of the names comes to: the linker has nothing to
+  # wrap.
   set(options "")
+  set(renamed "")
   foreach(option IN LISTS wrapped)
     list(APPEND options -Xlinker ${option})
+    if(NOT option STREQUAL "/wrap:__DestructExceptionObject")
+      list(APPEND renamed -Xlinker ${option})
+    endif()
   endforeach()
-  # What a runtime without one of the names comes to: the linker has nothing to wrap.
-  set(renamed ${options})
-  list(FIND renamed "/wrap:__DestructExceptionObject" at)
-  math(EXPR before "${at} - 1")
-  list(REMOVE_AT renamed ${before} ${at})
   function(throw_trace_refused name words)
     add_test(NAME throw_trace_windows_${name} COMMAND ${ARGN})
     set_tests_properties(throw_trace_windows_${name} PROPERTIES
       PASS_REGULAR_EXPRESSION "${words}" TIMEOUT 60)
-    set_property(TEST throw_trace_windows_${name} APPEND PROPERTY LABELS
-      "build-target:throw_trace_windows_test")
+    if(name MATCHES "_dll_build|_link_exe|_dll_setting")
+      set_property(TEST throw_trace_windows_${name} APPEND PROPERTY LABELS build-nothing)
+    else()
+      set_property(TEST throw_trace_windows_${name} APPEND PROPERTY LABELS
+        "build-target:throw_trace_windows_test")
+    endif()
   endfunction()
   set(out -o ${CMAKE_CURRENT_BINARY_DIR}/throw_trace_refused)
   throw_trace_refused(needs_capture "undefined symbol: .*vtr::throw_trace::find"

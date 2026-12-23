@@ -4,8 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- On Windows `cause_of` and `made_around` work, `find` and `counters` link and find
-  nothing, and `captures` says so. Hazard: `cause_of` there depends on what a
+- On Windows every throw is traced as elsewhere, with `vtr::throw-trace-capture`, which links
+  `throw-trace-windows` there (decision 0230). `hosted_slots` is 32 on Windows. `captures`
+  is true everywhere.
+- On Windows `cause_of` and `made_around` work. Hazard: `cause_of` there depends on what a
   `std::exception_ptr` of Microsoft's library points to. Where a newer runtime changed
   that, a cause is reported without its exception.
 

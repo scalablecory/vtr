@@ -130,6 +130,7 @@ TEST_CASE("throw-trace on Windows: a caught exception's record goes when its han
 }
 
 TEST_CASE("throw-trace on Windows: throw; keeps the exception's one record") {
+  const std::uint32_t thrown = trace::counters().thrown;
   try {
     try {
       throw_plain_fn();
@@ -140,6 +141,7 @@ TEST_CASE("throw-trace on Windows: throw; keeps the exception's one record") {
   } catch (const std::exception& e) {
     CHECK_EQ(records_in_use(), 1u);
     CHECK_EQ(trace::counters().dropped, 0u);
+    CHECK_EQ(trace::counters().thrown, thrown + 1);
     CHECK(thrown_by(e, &throw_plain));
   }
   CHECK_EQ(records_in_use(), 0u);
@@ -441,34 +443,45 @@ TEST_CASE("throw-trace on Windows: RaiseException for anything else is passed on
 }
 
 namespace {
-// A handler that throws, within a handler that throws, as many times as `levels`.
-[[gnu::noinline]] void throws_from_handlers(int levels) {
-  void (*volatile self)(int) = throws_from_handlers;
-  if (levels == 0)
-    throw_plain_fn();
-  try {
-    self(levels - 1);
-  } catch (const std::exception&) {
+// Throws from outside any handler, from a handler, or from a handler in that handler.
+[[gnu::noinline]] void throws_from(int handlers) {
+  if (handlers == 0)
     throw_other_fn();
+  try {
+    throw_plain_fn();
+  } catch (const std::exception&) {
+    if (handlers == 1)
+      throw_other_fn();
+    try {
+      throw_plain_fn();
+    } catch (const std::exception&) {
+      throw_other_fn();
+    }
   }
 }
+void (*volatile throws_from_fn)(int) = throws_from;
 } // namespace
 
 TEST_CASE("throw-trace on Windows: a throw from a handler shows the handler, then its "
           "function's caller, and nothing of the runtime between") {
-  std::array<std::uint8_t, 3> frames{};
-  for (int levels = 1; levels <= 3; ++levels) {
+  std::array<trace::record, 3> seen{};
+  for (int handlers = 0; handlers < 3; ++handlers) {
     try {
-      throws_from_handlers(levels);
+      throws_from_fn(handlers);
     } catch (const std::exception& e) {
       const auto r = trace::find(e);
       REQUIRE(r.has_value());
       CHECK(within(r->frames[0], &throw_other));
       CHECK(!r->truncated);
-      frames[static_cast<std::size_t>(levels - 1)] = r->count;
+      seen[static_cast<std::size_t>(handlers)] = *r;
     }
   }
-  // The outermost handler's own depth does not depend on what ended below it.
-  CHECK_EQ(frames[1], frames[0]);
-  CHECK_EQ(frames[2], frames[0]);
+  // The same frames as a throw from outside a handler has, but for the function's own.
+  for (const trace::record& r : seen) {
+    CHECK_EQ(r.count, seen[0].count);
+    for (std::size_t i = 2; i < seen[0].count; ++i)
+      CHECK_EQ(r.frames[i], seen[0].frames[i]);
+  }
+  CHECK(seen[1].frames[1] != seen[0].frames[1]);
+  CHECK(seen[2].frames[1] != seen[1].frames[1]);
 }

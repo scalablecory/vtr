@@ -448,13 +448,19 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         Eyeballs) compiles and passes its tests there, 2026-12-23. `windows_unported_tests`
         names the tests left out, each with its reason.
     - [x] web's default error page links and renders on Windows, with every cause of a nest
-          and their classes (2026-12-23): throw-trace reads causes from the Microsoft ABI
-          and has no trace there. `throw_trace_causes_test`, `windows_error_page_test`.
-      - [ ] A throw has no trace on Windows: it would take a capture for the Microsoft ABI.
-            `web_error_test` and `dns_connect_trace_test` wait for one.
-      - [ ] The page gives a wrong reason for the missing trace ("never thrown, or its
-            record overwritten") until
-            `plan/briefs/windows-pc-patches/web-no-traces.patch` is applied.
+          and their classes (2026-12-23): throw-trace reads causes from the Microsoft ABI.
+          `throw_trace_causes_test`, `windows_error_page_test`.
+      - [x] Every throw has a trace on Windows, the awaiting coroutines included:
+            `hal/windows/throw-trace-windows` replaces the static C++ runtime's functions at
+            link time (decision 0230). `throw_trace_windows_test`, `web_error_test`,
+            `dns_connect_trace_test`, 2026-12-23.
+        - [ ] `throw_trace::captures` is true everywhere now. Once
+              `plan/briefs/windows-pc-patches/web-no-traces.patch` has landed or been
+              dropped, remove the constant and the branch the patch adds.
+        - [ ] `tools/symbolize/symbolize.py` does not read a PDB, so a Windows trace is named
+              with `llvm-symbolizer` by hand.
+        - [ ] Not supported: the C++ runtime as a DLL, Microsoft's link.exe, and throws
+              inside a DLL with a runtime of its own (decision 0230 item 3).
       - [ ] The page names an application's class there as Microsoft's `type_info` does,
             with `struct` and the namespace. A Windows host's symbols could shorten it.
     - [ ] Left out there for want of a means: `fmath_test` (its references need a long

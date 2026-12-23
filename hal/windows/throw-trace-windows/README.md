@@ -1,0 +1,100 @@
+# throw-trace-windows
+
+Status: experimental (0.1.0). Decision 0230.
+
+Names: target `vtr::throw-trace-windows`, include `<vtr/throw_trace/windows.hpp>`, namespace
+`vtr::throw_trace::windows_runtime`: throw-trace's capture on Windows.
+
+throw-trace (`libraries/core/throw-trace`) records the stack of every throw in a program
+that opts in (`vtr::throw-trace-capture`). On Windows a throw is Microsoft's runtime calling
+the system, and the exception is copied each time it is held or rethrown. So this component
+replaces the runtime's functions that throw, hold, rethrow and end an exception, when the
+program is linked (lld-link's `/wrap`), and a record follows the copies. Nothing else uses
+it: an application opts in through `vtr::throw-trace-capture`, never by linking this alone.
+
+- Every throw of the program is traced, and those of the C++ library in it (`vector::at`'s
+  `out_of_range`).
+- `throw;`, `std::rethrow_exception` and a held `std::exception_ptr` show the first throw.
+  `std::make_exception_ptr` shows none.
+- Any thread may throw, hold, rethrow, let go and look up.
+- An exception that ends unseen by the runtime does not keep its record: its thread ended in
+  the handler, or a DLL's handler took it.
+- A trace has the handler that threw and then its function's caller, as on Linux, without
+  the runtime's frames between them.
+
+API: `vtr/throw_trace/windows.hpp` (`windows_runtime::records_in_use`). Lookup is
+throw-trace's `find`.
+
+```cmake
+target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw traced
+```
+
+A record holds addresses. To name them, subtract where the program was loaded, add the image
+base in its file, and give them to `llvm-symbolizer --obj=PROGRAM.exe`, which reads the PDB
+beside it. A return address is the instruction after the call: subtract one for the call's
+line.
+
+Example: `examples/throw_trace_windows_example.cpp` (a `vector::at` throw held, rethrown and
+caught, with its frames as those addresses).
+
+Untrusted input: none.
+Footprint gate: `throw-trace-windows_footprint`.
+
+## Files
+- `include/vtr/throw_trace/windows.hpp`: which functions are replaced and what each does,
+  and `records_in_use`.
+- `src/capture.cpp`: the replacements, the table, `find`, `counters` and the awaited part's
+  writer.
+- `linker.cmake`: refuses another linker than LLD and the runtime as a DLL.
+
+## Ownership, cancellation, allocation
+A static table of `hosted_slots` (32) records that all threads share, under one lock, and
+five words per thread. Nothing is allocated. The stack is walked before the lock is taken;
+under it no code of the program's, the runtime's or the system's runs. A throw that finds the
+table full is untraced and counted (`counters().dropped`).
+
+An exception that is caught takes one record, one that a `std::exception_ptr` holds another,
+and its rethrow a third while that is handled. `web_error_test` needs 7 at its peak, for one
+page about nested exceptions on one thread.
+
+### Errors
+`records_in_use` is `noexcept`. The replaced functions throw what the runtime's do. A throw
+out of a `noexcept` function ends the program as it does without the capture.
+
+## Limits and frames
+`hosted_slots` records of `max_frames` (16) frames, both throw-trace's. No coroutines.
+
+## Known hazards
+- **A new toolset**: it can change what the seven functions do, or how a
+  `std::exception_ptr` is laid out, which no header states (its source is the installed
+  `crt/src/stl/excptptr.cpp`). A name that is gone stops the link. A changed layout is
+  noticed at run time, and held exceptions are then untraced. `throw_trace_windows_test`
+  fails in either case. Checked with toolset 14.37.32822.
+- **Counting references**: the replacements count a `std::exception_ptr`'s references down themselves while others
+  hold it, so that two threads cannot both miss that they are the last.
+- **LLD's `/wrap`**: LLD 20 needs two `/INCLUDE` options for this use of `/wrap`; they are in
+  `src/capture.cpp`, with the reasons.
+
+## Not supported
+- The C++ runtime as a DLL (`/MD`): refused when configured, compiled and linked.
+- Microsoft's link.exe, which has no `/wrap`: refused when configured.
+- Throws inside a DLL that has a runtime of its own: untraced. When the program catches one,
+  `find` answers none.
+- 32-bit and ARM64 Windows: the record's offsets are the 64-bit ones, and only x86-64 is
+  built and tested.
+
+## Verification
+All on windows-clang; case by case in `tests/README.md`.
+- `throw_trace_windows_test` (14 cases): a record follows the copies of its exception and
+  ends with each, whichever way that ends and on whichever thread.
+- Eight builds of one program: whole, it links; without the capture, the linker's options or
+  one of the runtime's names, or with the runtime as a DLL, it is refused at link, compile or
+  configure time, as is another linker.
+- throw-trace's `throw_trace_test`, `throw_trace_awaited_test` and `throw_trace_causes_test`
+  run with this capture, as do `web_error_test`, `dns_connect_trace_test` and
+  `windows_error_page_test`.
+- Mutations: `tests/mutations.json`; those that survive by design say why there.
+
+## Benchmarks
+`throw_trace_windows_bench` and `throw_untraced_windows_bench` are one source, linked with the
+capture and without. Not measured yet.

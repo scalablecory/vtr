@@ -25,10 +25,11 @@ with `hyperv` (786b6ca7f) and its main merged (2026-12-23). Each applies alone t
 - `quic-ring-copy.patch`: QUIC's rings copied in at most two pieces, not byte by byte.
 - `h3-send-ring.patch`: HTTP/3's long answers three to four times as fast, in send rings lent
   for as long as they last.
-- `web-no-traces.patch`, added after those eight and independent of them: the error page
-  says "trace: none (not kept on this system)" on Windows, where it said "never thrown,
-  or its record overwritten". It needs the `windows` branch. No other system's page or
-  image changes. `windows_error_page_test` checks it.
+- `web-no-traces.patch`: no longer needed, and harmless. It made the error page say "trace:
+  none (not kept on this system)" where `throw_trace::captures` is false. Windows now keeps
+  traces (decision 0230), so that is nowhere, and the patch changes no page and no image.
+  The `windows` branch builds and passes `windows_error_page_test` with it and without.
+  Better left out; phase 13g has an item to remove the constant after that.
 
 An "entry" is one of `windows_unported_tests` in `cmake/registry.json`, which goes in the
 same commit as the patch that makes it needless. With the first four applied, the tests
