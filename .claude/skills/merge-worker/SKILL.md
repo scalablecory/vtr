@@ -76,8 +76,10 @@ design choice in it skips this.
   quotes the item's whole "Done when" beside them, so the worker sees what else it covers.
   A brief never asks the worker for `ci.sh outer` or `status outer` (`vtr-worker.md`
   forbids running them): it names the gates and tests, and the lead runs outer on main
-  after the merge. A brief that runs the interop runner (`interop-runner` label, 40
-  Docker cases, about 15 minutes) runs it once, on linux-gcc. A pay-for-use brief names both programs to measure: one that uses the changed code
+  after the merge. A brief that cites a plan id another branch may be filing says "merge
+  main before writing the plan entry". A brief that runs the interop runner
+  (`interop-runner` label, 40 Docker cases, about 15 minutes) runs it once, on linux-gcc.
+  A pay-for-use brief names both programs to measure: one that uses the changed code
   without the optional feature, and one that links the feature without using the changed
   code. Where the brief departs from a plan sub-item's text, it says which wins. It quotes
   a decision's failure-path consequences (what is announced or refused when a resource is
@@ -96,9 +98,9 @@ design choice in it skips this.
   wires an external suite asks for a timed sweep of every case before any fix and after,
   how many runs decide "under a minute" for a case whose time varies, and the failing
   check behind each non-success, classified (`.claude/rules/protocols.md`). A research
-  brief says that a priority list is an order, not
-  scope, and what to record when a primary source cannot be reached (the source tried and
-  "not checked"); it names every phase that may need a new item, not only those with one.
+  brief says that a priority list is an order, not scope, and what to record when a
+  primary source cannot be reached (the source tried and "not checked"); it names every
+  phase that may need a new item, not only those with one.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not
