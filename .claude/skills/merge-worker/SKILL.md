@@ -86,7 +86,10 @@ design choice in it skips this.
   that adds state or public API is a feature, briefed as one (its design, its own
   tests), not listed among follow-ups. A twin or route test names the request's required
   headers (content type). A gate already runs `ci.sh deps`: ask for it alone only after
-  a change since the gate.
+  a change since the gate. A research brief says that a priority list is an order, not
+  scope, and what to record when a primary source cannot be reached (the source tried
+  and "not checked"); it names every phase that may need a new item, not only those with
+  one.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not
