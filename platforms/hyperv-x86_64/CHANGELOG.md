@@ -4,7 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
-Nothing yet.
+- `hello_web_hyperv`: hello-web as one image for Hyper-V and KVM, which finds out at boot
+  which it is on (decision 0208).
 
 ## 0.1.0
 

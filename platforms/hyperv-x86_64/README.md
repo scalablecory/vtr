@@ -1,26 +1,37 @@
 # hyperv-x86_64
 
-Status: experimental (0.1.0). Decision 0207.
+Status: experimental (0.1.0). Decisions 0207 and 0208.
 
-Names: images `web_app_hyperv`, `web_app_hyperv_test`, `hyperv_guest_bench`.
+Names: images `web_app_hyperv`, `web_app_hyperv_test`, `hello_web_hyperv`,
+`hyperv_guest_bench`.
 
-The M1 web application (DHCPv4, mDNS, HTTP/1.1 with a greeting and uptime) as an image for a
-Generation 2 virtual machine on Hyper-V: the x86_64-uefi platform with `hal/hyperv`'s clock,
-timer, interrupts, VMBus, network adapter (NetVSC) and disk controller (StorVSC). It needs
-nothing that Hyper-V does not promise a guest, the x2APIC among it.
+Images for a Generation 2 virtual machine on Hyper-V: the x86_64-uefi platform with
+`hal/hyperv`'s clock, timer, interrupts, VMBus and network adapter (NetVSC). They need
+nothing that Hyper-V does not promise a guest, the x2APIC among it. `web_app_hyperv` is the
+M1 web application (DHCPv4, mDNS, HTTP/1.1 with a greeting and uptime), with the disk
+controller (StorVSC). `hello_web_hyperv` is hello-web, `examples/hello-web/hello.cpp` as it
+is, with all that it has on KVM: HTTPS, HTTP/2 and HTTP/3, IPv6, NTP, the error page and the
+event log on the console and the screen.
+
+Both images:
 
 - One network device, taken at boot: the first adapter on the VMBus, or virtio-net on PCI
   where the host has no VMBus or offers no adapter, as QEMU does. The console says which,
-  and why. With neither, or not on Hyper-V, the image says what it lacks and finishes with
-  a failure status.
+  and why. With neither the image says what it lacks and finishes with a failure status.
 - An adapter that ends (removed, halted, or its host silent) is started again, for as long
   as it takes; the lease is confirmed and the name announced when it is back.
-- The boot disk's first 4 KiB are read and reported (`disk` in the counters), and again when
-  the host says that the disks changed. It is never written. Without a disk the image serves
-  all the same.
 - Where the image cannot go on (the host keeps the adapter's channel, or another adapter is
-  there afterwards) it says so, waits a minute and resets the machine; the test image
-  finishes with a failure status.
+  there afterwards) it says so, waits a minute and resets the machine; the web app's test
+  image finishes with a failure status.
+
+Where they differ:
+
+- `hello_web_hyperv` runs on KVM too. It takes its clock, timer and interrupts at boot, from
+  Hyper-V if all the parts it needs are offered, else from the CPU, and says which.
+  `web_app_hyperv` runs on Hyper-V alone, and says what is missing and finishes elsewhere.
+- `web_app_hyperv` reads and reports the boot disk's first 4 KiB (`disk` in the counters), and
+  again when the host says that the disks changed. It never writes. Without a disk it serves
+  all the same. `hello_web_hyperv` does not touch a disk.
 
 `web_app_hyperv` is the shipped image, `web_app_hyperv_test` the one with the test services
 (TCP discard, chargen, `/stats`). The application's part is `examples/web-app/hyperv.cpp`.
@@ -31,7 +42,7 @@ disk: a Generation 2 VM with Secure Boot off boots it (decision 0204). `tools/hy
 that from WSL.
 
 Untrusted input: none of its own (the network input is parsed by netstack, dhcp, mdns and http, the host's messages by hyperv and virtio, each fuzzed by its own targets)
-Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`
+Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hello_web_hyperv_footprint`
 
 ## Ownership, interrupts, allocation
 
@@ -70,7 +81,9 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`
 
 More than one core or network queue, more than one adapter or disk, writes to the disk or a
 file system on it, checksum and segmentation offloads on NetVSC, Hyper-V's integration
-services (shutdown, time, heartbeat), saving and restoring the VM, Secure Boot, TLS, IPv6.
+services (shutdown, time, heartbeat), saving and restoring the VM, Secure Boot. The web app
+has neither TLS nor IPv6 here. Machines that offer only some of Hyper-V's parts run
+`hello_web_hyperv` on the CPU's clock and timer, never on a mixture.
 
 ## Verification
 
@@ -84,10 +97,12 @@ services (shutdown, time, heartbeat), saving and restoring the VM, Secure Boot, 
   `web_app_hyperv_no_bus_qemu`, `web_app_hyperv_no_adapter_qemu`.
 - The simulated twin `m1_sim_hyperv` (`examples/web-app/sim/`): the link fault matrix,
   shortages, a long run, and in `m1_sim_hyperv_host` what a host does to the devices.
-- The twin goes as far as the reset, which it only counts. That `hyperv.cpp`'s is
-  `platform::reset()` has been seen on the real host only, for the adapter with another
-  address.
-- The mutations are in `tests/mutations.json`; those of `hyperv.cpp` run on `kvm-x86_64`.
+- hello-web's UEFI tests, on `hello_web_hyperv` with Hyper-V's parts and on plain KVM
+  (`hello_web_hyperv*_qemu`, `hello_web_hyperv_on_kvm*_qemu`), and its twin over NetVSC
+  (`hello_web_twin_hyperv`).
+- The twins only count the reset. `platform::reset()` itself, and hello-web's run loop on
+  NetVSC, run on a real host alone.
+- The mutations are in `tests/mutations.json`; those of the images run on `kvm-x86_64`.
 
 ## Benchmarks
 

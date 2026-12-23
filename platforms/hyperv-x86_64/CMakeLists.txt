@@ -53,18 +53,18 @@ set(vmbus --device vmbus-bridge --device hv-balloon)
 vtr_qemu_test(NAME hyperv_guest_bench_qemu IMAGE hyperv_guest_bench TIMEOUT 60
   ARGS --cpu ${cpu} EXPECT "hypercall +[0-9]+" "sleep of 200 us +late by [0-9]+" "guest bench ok")
 
-# Each boot that finds no network says what it lacks, and fails.
+# Each boot that finds no network says what it lacks, and fails; a panic has that status too.
 vtr_qemu_test(NAME web_app_hyperv_absent_qemu IMAGE web_app_hyperv TIMEOUT 60
-  ARGS --cpu host --expect-status 35 --forbid "ready:"
+  ARGS --cpu host --expect-status 35 --forbid "ready:|panic"
   EXPECT "hyperv refused: not running on Hyper-V")
 vtr_qemu_test(NAME web_app_hyperv_without_synic_qemu IMAGE web_app_hyperv TIMEOUT 60
-  ARGS --cpu host,hv-vpindex,hv-time --expect-status 35 --forbid "ready:"
+  ARGS --cpu host,hv-vpindex,hv-time --expect-status 35 --forbid "ready:|panic"
   EXPECT "hyperv refused: Hyper-V: no synthetic interrupt controller")
 vtr_qemu_test(NAME web_app_hyperv_no_bus_qemu IMAGE web_app_hyperv TIMEOUT 60
-  ARGS --cpu ${cpu} --expect-status 35 --forbid "ready:"
+  ARGS --cpu ${cpu} --expect-status 35 --forbid "ready:|panic"
   EXPECT "vmbus: VMBus: the host has none" "no virtio-net device" "no network device")
 vtr_qemu_test(NAME web_app_hyperv_no_adapter_qemu IMAGE web_app_hyperv TIMEOUT 60
-  ARGS --cpu ${cpu} ${vmbus} --expect-status 35 --forbid "ready:"
+  ARGS --cpu ${cpu} ${vmbus} --expect-status 35 --forbid "ready:|panic"
   EXPECT "vmbus: version 4.0" "vmbus: no network adapter offered" "no network device")
 
 # The whole M1 test on Hyper-V's clock, timer and interrupts, the network virtio-net's: with
@@ -116,7 +116,7 @@ set_tests_properties(hello_web_hyperv_partial_qemu PROPERTIES
   LABELS "netns;qemu;build-target:hello_web_hyperv" TIMEOUT 120 SKIP_RETURN_CODE 77)
 # No network device at all: the VMBus without an adapter, then PCI without virtio-net.
 vtr_qemu_test(NAME hello_web_hyperv_no_adapter_qemu IMAGE hello_web_hyperv TIMEOUT 60
-  ARGS --cpu ${cpu} ${vmbus} --expect-status 35 --forbid "ready:"
+  ARGS --cpu ${cpu} ${vmbus} --expect-status 35 --forbid "ready:|panic"
   EXPECT "vmbus: version 4.0" "vmbus: no network adapter offered" "no virtio-net device")
 
 # hello-web's image: both machines' clocks, both network devices, and hello.cpp's services. The

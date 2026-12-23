@@ -530,7 +530,9 @@ an image on this host for a file that calls `run_services` itself.
   which ends the request and waits for a descriptor's close before rearming it), the
   signals, getrandom(2), the realtime clock,
   `/etc/resolv.conf`.
-- `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
+- `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on `route_nic`.
+- `uefi/include/vtr/web_host/route_nic.hpp`: `route_nic`, the NIC `run` serves on:
+  virtio-net (an image that finds its NIC at boot has its own file of this name).
 - `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
   primary `option_part`.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
@@ -561,9 +563,17 @@ an image on this host for a file that calls `run_services` itself.
   stack and started again whenever the host ends it (the M1 application's Hyper-V image uses
   this directory's headers too).
 - `hyperv/include/vtr/web_host/hyperv_boot.hpp`: `bring_up` (the bus, then the adapter),
-  `link_watch`, and `reset_after` for an image that cannot go on (decision 0207).
+  `link_watch`, `keep_or_reset` (the adapter kept feeding the stack), and `reset_after` for
+  an image that cannot go on (decision 0207).
 - `hyperv/include/vtr/web_host/hyperv_pages.hpp`: `shared_pages`, the memory an image shares
   with the host, and `vmbus_line`.
+- `hyperv/found/include/vtr/web_host/machine.hpp`, `route_nic.hpp`: in place of the UEFI
+  host's files of these names, for an image that finds out at boot whether it is on Hyper-V
+  (decision 0208): `hyperv_core`, `on_hyperv`, the clock chosen at boot, and `found_nic` as
+  the NIC of `run`.
+- `hyperv/found/include/vtr/web_host/found_nic.hpp`: `found_nic`, NetVSC or virtio-net, with
+  a run loop for each.
+- `hyperv/found/src/found.cpp`: the two choices, made at boot.
 - `sim/include/vtr/web/app.hpp`: the simulated host's `run`, `environment`, `bundle` and
   `part_context`.
 - `sim/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`,
@@ -594,9 +604,10 @@ the image's life.
 
 ## Known hazards
 
-- The UEFI host's NICs are virtio-net, the 82574L and the 82576; `web::run` builds on
-  virtio-net only (a route-table application cannot name an Intel NIC yet), and the GEM
-  kernel image is not on a host.
+- The UEFI host's NICs are virtio-net, the 82574L and the 82576, and on Hyper-V NetVSC;
+  `web::run` builds on virtio-net, or on `found_nic` in an image that finds its machine at
+  boot (a route-table application cannot name an Intel NIC yet), and the GEM kernel image is
+  not on a host.
 - The Linux host reads `/etc/resolv.conf` once at start; a change later is not seen.
 - The Linux host's mDNS socket shares port 5353 with avahi by `SO_REUSEADDR`: multicast
   reaches both sockets, a unicast datagram only one. The first probe asks for a unicast
@@ -684,6 +695,9 @@ the image's life.
   `run_serve_uefi` test `run_services`, its address and link hooks and the ready line a
   set reports itself, on virtio-net; `m1_uefi_e1000e` and `m1_uefi_igb` (`_shipped`)
   the same on each Intel NIC, link flap included.
+- The machine found at boot: `platforms/hyperv-x86_64`'s `hello_web_hyperv*_qemu` run
+  hello-web's UEFI tests with Hyper-V's parts and on plain KVM, `hello_web_twin_hyperv` its
+  twin over NetVSC; `hello_web_footprint_no_hyperv` forbids all of it in `hello_web`.
 - The NIC parameter's pay-for-use: `m1_footprint_uefi` forbids the Intel driver, and
   `m1_footprint_uefi_e1000e`, `_igb` (and their `_test`) forbid virtio-net and the other
   chip, and require the host's `uefi_host::` code.
