@@ -50,6 +50,12 @@ under the delegation; each item's history is in the 13b file):
             (Linux moves them by the processor), and QEMU models no DREQ.
       - [ ] Untested: SDHOST on a board. Its README's "To verify on hardware" has the
             list, a full FIFO first.
+- [ ] exFAT repair keeps a sound file whose clusters a damaged one claims. Today a
+      contiguous file whose wrong length still fits the volume is believed, and the files
+      after it are deleted as cross-links (`libraries/storage/exfat/README.md`, "Known
+      hazards"). When two sets claim a cluster, prefer the one whose length agrees with its
+      valid data length and the bitmap, and cut the other; when that does not decide it,
+      change nothing and report it. Before ADMA2.
 - [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today). Not for the Pi 3B: the BCM2835's
       Arasan block has neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the
       DMA select bits reserved), so its card and its SDIO stay on programmed I/O.
