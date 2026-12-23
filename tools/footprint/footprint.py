@@ -28,13 +28,18 @@
                                                  listed, unless --all; --same exits 1 when
                                                  any name differs, those included (a
                                                  header split's check)
-  footprint.py diff --symbols --base REV TARGET [-p PRESET] [--workdir DIR] [--same] ...
-                                                 the same for TARGET built at REV (in a git
-                                                 worktree and build directory of its own
-                                                 under DIR, made if missing, removed
-                                                 after) and built here;
-                                                 two builds of TARGET, the base one cold: a
-                                                 medium-load step. Exits 2 when one fails
+  footprint.py diff --symbols [--base REV] TARGET[,TARGET...] [-p PRESET[,PRESET...]]
+                    [--workdir DIR] [--same] ... the same for each TARGET and PRESET built at
+                                                 REV and built here, then a sections line
+                                                 for each when there are several. Default
+                                                 REV: the merge base with main (the later of
+                                                 main's and origin/main's); a [note] says
+                                                 when another REV counts main's changes. A
+                                                 base is built cold, in a git worktree under
+                                                 DIR (removed after): a medium-load step,
+                                                 once, for it is kept in build/bases, for
+                                                 the three revisions used last. Exits 2 when
+                                                 a build fails
   footprint.py probe BINARY REGEX... [--top N]   per REGEX, the symbols it matches in an
                                                  existing image (as check's patterns
                                                  search), their bytes and the N largest;
@@ -50,10 +55,12 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import build_at  # noqa: E402  a past revision's binaries
+import merge_base  # noqa: E402  what a branch is compared with
 
 NM = 'llvm-nm-20'
 SIZE = 'llvm-size-20'
@@ -487,66 +494,71 @@ def symbol_diff(a, b, top=20, ignore=None, out=print, show_all=False):
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def built_file(build_dir, target):
-    """The file ninja builds for `target` in build_dir: the input of its phony edge
-    (`ninja -t query`), or the target itself when it names a file."""
-    p = subprocess.run(['ninja', '-C', build_dir, '-t', 'query', target], capture_output=True,
-                       text=True)
-    lines = p.stdout.splitlines()
-    for k, line in enumerate(lines):
-        if line.strip() == 'input: phony' and k + 1 < len(lines) and \
-                lines[k + 1].startswith('    '):
-            return os.path.join(build_dir, lines[k + 1].strip())
-    return os.path.join(build_dir, target)
-
-
 def build_target(tree, target, preset):
-    """Builds `target` of `preset` in the checkout `tree` with its own tools/check.py.
-    Returns the built file, or None when the build fails (its output is printed)."""
+    """Builds `target` of `preset` in the checkout `tree` with its own tools/check.py, which
+    says whether anything was built. Returns the built file, or None when the build fails."""
     p = subprocess.run([sys.executable, os.path.join(tree, 'tools', 'check.py'), 'build', '-p',
                         preset, target], cwd=tree, capture_output=True, text=True)
-    print((p.stdout + p.stderr).rstrip())
+    print((p.stdout + p.stderr).rstrip(), flush=True)
     if p.returncode != 0:
         return None
-    path = built_file(os.path.join(tree, 'build', preset), target)
+    path = build_at.built_file(os.path.join(tree, 'build', preset), target)
     return path if os.path.exists(path) else None
 
 
-def base_diff(rev, target, preset, workdir=None, top=20, ignore=None, root=ROOT,
+def base_files(sha, targets, preset, workdir, root):
+    """{target: the directory with its files at the commit `sha`} (build_at.cached), or None
+    when they do not build, saying which were built now and which were kept."""
+    import check as check_py  # here: most of this tool's callers are tests of one binary
+    print('footprint: base %s, %s: %s, built now unless kept' % (
+        sha[:12], preset, ', '.join(targets)), flush=True)
+    try:
+        dirs, built = build_at.cached(check_py, sha, preset, targets, root, workdir)
+    except build_at.Failed as e:
+        log = ['log: %s' % e.log] if e.log else []
+        print('footprint: ' + '\n  '.join([e.why, *e.excerpt, *log]))
+        return None
+    for name, some in (('built', built), ('kept', [t for t in targets if t not in built])):
+        if some:
+            print('footprint: base %s, %s: %s %s' % (sha[:12], preset, name, ', '.join(some)))
+    return dirs
+
+
+def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROOT,
               show_all=False):
-    """symbol_diff of `target` built at `rev` (in a git worktree and build directory of its
-    own, under a temporary directory in `workdir`, removed after) against `target` built in
-    `root`. Returns the changed rows, or None when a build failed. `workdir` is made when
-    it does not exist."""
+    """symbol_diff of each target and preset built at `rev` (None: the merge base with main;
+    a base is built once and kept, in a temporary git worktree in `workdir`, made when it
+    does not exist) against the target built in `root`. Returns the changed rows of all, or
+    None when a build failed; the other diffs are still shown."""
+    try:
+        sha, note = merge_base.base_revision(root, rev)
+    except LookupError as e:
+        print('footprint: %s' % e)
+        return None
+    if note:
+        print('footprint: [note] ' + note)
     if workdir:
         os.makedirs(workdir, exist_ok=True)
-    tmp = tempfile.mkdtemp(prefix='footprint-base-', dir=workdir)
-    tree = os.path.join(tmp, 'tree')
-    try:
-        add = subprocess.run(['git', '-C', root, 'worktree', 'add', '--detach', tree, rev],
-                             capture_output=True, text=True)
-        if add.returncode != 0:
-            print('footprint: git worktree add %s failed: %s' % (rev, add.stderr.strip()))
-            return None
-        try:
-            print('footprint: building %s at %s in %s' % (target, rev, tree))
-            built = build_target(tree, target, preset)
-            if built is None:
-                print('footprint: %s did not build at %s' % (target, rev))
-                return None
-            base = os.path.join(tmp, os.path.basename(built) + '.base')
-            shutil.copyfile(built, base)
-        finally:
-            subprocess.run(['git', '-C', root, 'worktree', 'remove', '--force', tree],
-                           capture_output=True)
-        print('footprint: building %s here' % target)
-        head = build_target(root, target, preset)
-        if head is None:
-            print('footprint: %s did not build here' % target)
-            return None
-        return symbol_diff(base, head, top, ignore, show_all=show_all)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+    changed, ok, summary = [], True, []
+    for preset in presets:
+        dirs = base_files(sha, targets, preset, workdir, root)
+        for target in targets if dirs else ():
+            head = build_target(root, target, preset)
+            base = head and os.path.join(dirs[target], os.path.basename(head))
+            if not base or not os.path.exists(base):
+                print('footprint: %s' % ('%s is not among the files of %s at %s' % (
+                    os.path.basename(head), target, sha[:12]) if head else
+                    '%s did not build here' % target))
+                ok = False
+                continue
+            if len(targets) * len(presets) > 1:
+                print('\n== %s %s' % (target, preset))
+                summary.append('%s %s: %s' % (target, preset, section_line(base, head)))
+            changed += symbol_diff(base, head, top, ignore, show_all=show_all)
+        ok = ok and dirs is not None
+    if summary:
+        print('\n' + '\n'.join(summary))
+    return changed if ok else None
 
 
 def main(argv=None):
@@ -573,13 +585,15 @@ def main(argv=None):
                    help='the symbols matching REGEX take no more bytes than those matching '
                         'REFERENCE')
     d = sub.add_parser('diff')
-    d.add_argument('a', help='a binary; with --base, the target to build')
-    d.add_argument('b', nargs='?', help='the other binary (not with --base)')
+    d.add_argument('a', help='a binary; without B, the target to build, or several with '
+                             'commas between them')
+    d.add_argument('b', nargs='?', help='the other binary')
     d.add_argument('--base', metavar='REV',
-                   help='with --symbols: build target A at REV in its own worktree and build '
-                        'directory, and here, and compare the two')
-    d.add_argument('-p', '--preset', default='linux-clang', help='with --base: the preset')
-    d.add_argument('--workdir', help='with --base: where the temporary worktree goes '
+                   help='with --symbols and without B: compare with A built at REV (default: '
+                        'the merge base with main)')
+    d.add_argument('-p', '--preset', default='linux-clang',
+                   help='without B: the preset, or several with commas between them')
+    d.add_argument('--workdir', help='without B: where the temporary worktree goes '
                                      '(default: the system temporary directory)')
     d.add_argument('--symbols', action='store_true',
                    help='per-symbol size delta, names demangled and template arguments folded')
@@ -611,12 +625,14 @@ def main(argv=None):
         return check(args.binary, args.forbid, args.require, args.no_init_array,
                      args.atomics_only_in, args.max_size, args.alias, args.max_text,
                      args.no_larger)
-    if (args.base is None) == (args.b is None) or (args.base and not args.symbols):
-        ap.error('diff takes A B, or --symbols --base REV TARGET')
+    if (args.base and args.b) or (args.b is None and not args.symbols):
+        ap.error('diff takes A B, or --symbols [--base REV] TARGET[,TARGET...]')
+    if args.b is None and os.path.isfile(args.a):
+        ap.error('%s is a file: name the binary to compare it with, or a target' % args.a)
     if args.symbols:
-        if args.base:
-            rows = base_diff(args.base, args.a, args.preset, args.workdir, args.top, args.ignore,
-                             root=ROOT, show_all=args.all)
+        if args.b is None:
+            rows = base_diff(args.base, args.a.split(','), args.preset.split(','), args.workdir,
+                             args.top, args.ignore, root=ROOT, show_all=args.all)
             if rows is None:
                 return 2
         else:

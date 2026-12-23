@@ -53,7 +53,7 @@ failure, and the path of the full log, so output stays small:
 | `tools/readme_image.py sources`, `measure [--build] [--elf ELF] [--efi EFI] [--map MAP] [--check] [--date D]`, `layout [--elf ELF] [--efi EFI]` | The hello-web showcase (`showcases/hello-web.md`) and the root README's teaser of it. `sources` (in `ci.sh deps`): the showcase's first `cpp` block is `examples/hello-web/hello.cpp` byte for byte and its first `cmake` block that directory's `vtr_app(NAME hello_web ...)` call, naming the first differing line; the README's first `cpp` block is an excerpt, each line a line of hello.cpp in its order, naming the first that is not. `measure`: the kvm-x86_64 image's `.efi` size, the ELF's `.text`, `.rodata`, `.data` and `.bss`, and its code symbols' sizes by part (each name demangled by `llvm-cxxfilt-20`, or read from its mangling when that fails, and matched against `tools/readme_image_parts.json`'s regexes in order; an empty one takes the rest; a name no other regex takes, a function in an anonymous namespace or a static initializer, is placed by its object's library from the lld link map, `hello_web.map` beside the ELF or `--map`: an object of `libvtr_NAME.a` counts as `vtr::NAME`), written between the showcase's generated markers with the date and compiler, and the image's size between the README's, linking to the table; `--check` writes nothing and exits 1 on drift in either (comparing at the showcase block's own date), `--build` builds `hello_web` first. The last row, headers and alignment, takes what the other rows leave and must lie between 0 and `HEADERS_BOUND` (6,000 bytes; 2.6 KB on 2026-12-15), or `measure` exits 1 writing nothing: a new linker section no row counts fails there instead of hiding. `layout` prints each PE section of the `.efi` (address, size, file offset and size) with the ELF's loaded sections inside it, marking those no row counts, and the file's header, padding and uncounted bytes. Tests: `tools/tests/test_readme_image.py` (an object compiled with clang++-20, and an image linked with ld.lld-20 from an archive, in a fixture tree; ELF and PE section tables built in the test); mutations: `tools/tests/readme_image_mutations.json` (94, all killed). |
 | `tools/perf/lock.py run [--max-load L] [--wait S] -- CMD`, `status [--watch N] [--timeout S]`, `wait PID [--every N] [--timeout S]` | The machine lock for measurements (`~/.cache/vtr/perf.lock`): `run` takes it and waits for a quiet machine; timed-out waiters preserve the holder's note. `status` names the holder, load and builds, and reads a note whose holder died or no longer holds the flock as `free (stale note: ...)`; `--watch N` prints one line every N seconds until the lock is free; `wait PID` returns when a queued or running measurement exits, a line every N seconds meanwhile (75 at the timeout). Tests: `tools/tests/test_perf_lock.py`; mutations: `tools/tests/perf_lock_mutations.json`. |
 | `tools/bench/collect.py [--runs N] [NAME\|PATH...]`, `--ab A B` | Micro-benchmark numbers under the machine lock: runs each `*_bench` binary (names under `build/PRESET/vtr`, or paths) N times, alternating between binaries, and prints the fastest ns/op per binary and benchmark as a markdown table with the machine and load; `--ab A B` prints A's and B's columns and B/A; `--ab-rev REV NAME` compares the benchmark built from REV's sources (A) with this tree's (B). Tests: `tools/tests/test_bench_collect.py`; mutations: `tools/tests/bench_collect_mutations.json`. |
-| `tools/perf/insn.py BENCH_BINARY [--filter TEXT] [--iterations N] [--by-function K] [--base OTHER \| --base-rev REV]` | Instructions per operation of each selected benchmark under callgrind, which the load does not change: the binary's harness runs exactly N iterations (`--iterations`, default 10,000) and once 0, and the difference over N is printed; `--by-function K` adds the K functions costing most per operation and a line for the rest, `--base` a second binary's count and the change in percent, `--base-rev` the same with the binary built from REV's sources. About 2 s for `web_bench`'s router at 3,200 iterations. Tests: `tools/tests/test_insn.py` (a fixture benchmark compiled and measured; skipped without valgrind or clang++-20); mutations: `tools/tests/insn_mutations.json`. |
+| `tools/perf/insn.py BENCH_BINARY [--filter TEXT] [--iterations N] [--by-function K] [--base OTHER \| --base-rev [REV]]` | Instructions per operation of each selected benchmark under callgrind, which the load does not change: the binary's harness runs exactly N iterations (`--iterations`, default 10,000) and once 0, and the difference over N is printed; `--by-function K` adds the K functions costing most per operation and a line for the rest, `--base` a second binary's count and the change in percent, `--base-rev` the same with the binary built from REV's sources (without a REV, the merge base with main). About 2 s for `web_bench`'s router at 3,200 iterations. Tests: `tools/tests/test_insn.py` (a fixture benchmark compiled and measured; skipped without valgrind or clang++-20); mutations: `tools/tests/insn_mutations.json`. |
 | `tools/perf/ab.py run NAME`, `diff A B`, `list` | Before/after end-to-end performance: runs `examples/web-app/tests/perf_test.py`, saves the results with commit and load in `build/perf/`, and prints one table of changes. |
 | `python3 tools/perf/vtune.py doctor`, `bench LABEL --cpu N --binary FILE --filter TEXT --iterations N`, `run LABEL --cpu N -- CMD...`, `show DIR --top N` | Optional VTune hardware hotspots with stacks (decision 0118). Fixed benchmark work, CPU pinning, warmup, repetitions and shared measurement lock; bounded console output with manifests, raw results, CSVs and logs in `build/vtune/LABEL/`. See [profile-vtune](../.claude/skills/profile-vtune/SKILL.md). Tests: `tools/tests/test_vtune.py`; mutations: `tools/tests/vtune_mutations.json`. |
 | `python3 tools/perf/uprof.py doctor`, `bench LABEL --cpu N --binary FILE.exe --filter TEXT --iterations N`, `run LABEL --cpu N -- FILE.exe ARG...`, `show DIR --top N` | Optional AMD uProf timer profiles of `windows-clang` programs, from WSL and without elevation: the time each function took. No hardware counters, which uProf refuses while WSL2 is enabled. Lock, provenance and output as for VTune, in `build/uprof/LABEL/`. See [profile-uprof](../.claude/skills/profile-uprof/SKILL.md). Tests: `tools/tests/test_uprof.py`; mutations: `tools/tests/uprof_mutations.json` (15, all killed). |
@@ -90,44 +90,49 @@ Components:
   `tools/tests/registry_mutations.json`, 8, all killed.
 - `footprint/`: binary content reports and gates (sections, symbols), and
   `unwind_check.py BINARY [--runtime ARCHIVE]`, the post-link check that every function
-  and assembly entry label in a no-OS image has an unwind entry (decision 0096 item 1;
-  the `.eh_frame_hdr` search on DWARF targets, `.ARM.exidx` on Cortex-M), run as
+  and assembly entry label in a no-OS image has an unwind entry (decision 0096 item 1; the
+  `.eh_frame_hdr` search on DWARF targets, `.ARM.exidx` on Cortex-M), run as
   `<image>_unwind_tables` for every image (`cmake/vtr-native.cmake`); the stubs that must
   have none are listed with their reasons in `unwind_exempt.json`. Tests
   `tools/tests/test_unwind_check.py`, mutations `tools/tests/unwind_check_mutations.json`
-  (14, all killed). `footprint.py check --max-size REGEX=BYTES` bounds the summed size
-  of the symbols a pattern matches (`freestanding_link_probe_cxxabi_state`: the C++
-  runtime's per-core state), and `--alias NAME=TARGET` that a weak alias is still at its
-  target's address (`interrupt_hook_unused_footprint`: an image without an interrupt hook
-  keeps the HAL's route), and `--max-text BYTES` the image's `.text` sections, or
+  (14, all killed). `footprint.py check --max-size REGEX=BYTES` bounds the summed size of
+  the symbols a pattern matches (`freestanding_link_probe_cxxabi_state`: the C++ runtime's
+  per-core state), and `--alias NAME=TARGET` that a weak alias is still at its target's
+  address (`interrupt_hook_unused_footprint`: an image without an interrupt hook keeps the
+  HAL's route), and `--max-text BYTES` the image's `.text` sections, or
   `--max-text REGEX=BYTES` the code symbols a pattern matches (nm types t, T, w, W), so a
   gate fails when a program grows, not only when it links a forbidden name.
   `--no-larger REGEX REFERENCE` holds the matching symbols to a reference's size, a name
   listed twice counted once (`core_raise_footprint`: `vtr::raise` against a copy of its
   throw, on an object file, on every preset without a number per compiler).
-  `footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same] [--all]` is the per-symbol
-  size delta of two builds of one program: names demangled and template argument lists
-  folded (`checker<...>::scan` is `checker<>::scan`, its instantiations summed), a line
-  of section sizes (`.text`, `.rodata`, `.data`, `.bss`, each with its subsections:
-  before, after and the delta), the totals, then the N largest changes; a change of zero
-  bytes (only a count differs: size-0 `GCC_except_tableN` labels renamed) is counted in a
-  closing line, not listed, unless `--all`; `--same` exits 1 when any name's size or count
-  differs, those included, the check of a header split (`.claude/rules/headers.md`). `footprint.py diff
-  --symbols --base REV TARGET [-p PRESET] [--workdir DIR]` builds TARGET (default preset
-  linux-clang) at REV in a git worktree and build directory of its own under DIR (the
-  system temporary directory by default; pass the scratchpad; made if missing), removed
-  after, and here,
-  and compares the two; it exits 2 when a build fails. It builds: the base build is cold,
-  a medium-load step, so count it as one of the two build-heavy jobs. `footprint.py probe
-  BINARY REGEX... [--top N]` shows, per pattern, what it matches in an existing image or
-  object as `check`'s patterns search (demangled names): the count, their bytes (and of
-  code), the N largest; it exits 1 when one matches nothing (a `--require` or a limit on
-  it would be vacuous), and builds nothing: run it before writing a gate. Tests
-  `tools/tests/test_footprint.py` (`BaseDiff` mocks git, check.py and ninja), mutations
-  `tools/tests/footprint_mutations.json`, 66, all killed. `propagating_saves.py IMAGE
-  [SYMBOL...]` disassembles a Cortex-M image's propagating exception entries and fails
-  one that writes a callee-saved register it does not push (`cortex_m_propagating_saves`;
-  tests `tools/tests/test_propagating_saves.py`, mutations
+  `footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same] [--all]` is the
+  per-symbol size delta of two builds of one program: names demangled and template
+  argument lists folded (`checker<...>::scan` is `checker<>::scan`, its instantiations
+  summed), a line of section sizes (`.text`, `.rodata`, `.data`, `.bss`, each with its
+  subsections: before, after and the delta), the totals, then the N largest changes; a
+  change of zero bytes (only a count differs: size-0 `GCC_except_tableN` labels renamed)
+  is counted in a closing line, not listed, unless `--all`; `--same` exits 1 when any
+  name's size or count differs, those included, the check of a header split
+  (`.claude/rules/headers.md`).
+  `footprint.py diff --symbols [--base REV] TARGET[,TARGET...] [-p PRESET[,PRESET...]] [--workdir DIR]`
+  compares each TARGET of each PRESET (default linux-clang) built here with the same built
+  at the merge base with main (`tools/merge_base.py`: the later of `main`'s and
+  `origin/main`'s), or at REV: a `[note]` says when that counts main's changes as the
+  branch's. A base is built cold, once (a medium-load step: the one build-heavy job), all
+  the targets of a preset in one git worktree under DIR (the system temporary directory by
+  default), removed also when the run is stopped (`tools/build_at.py`), and kept in
+  `build/bases/`, per revision, compilers, preset and target, for the three revisions used
+  last. With several, it ends with a sections line for each; it exits 2 when a build
+  fails. `footprint.py probe BINARY REGEX... [--top N]` shows, per pattern, what it
+  matches in an existing image or object as `check`'s patterns search (demangled names):
+  the count, their bytes (and of code), the N largest; it exits 1 when one matches nothing
+  (a `--require` or a limit on it would be vacuous), and builds nothing: run it before
+  writing a gate. Tests `tools/tests/test_footprint.py` (`BaseDiff` mocks the builds;
+  `test_build_at.py` makes and keeps real ones), mutations
+  `tools/tests/footprint_mutations.json`. `propagating_saves.py IMAGE [SYMBOL...]`
+  disassembles a Cortex-M image's propagating exception entries and fails one that writes
+  a callee-saved register it does not push (`cortex_m_propagating_saves`; tests
+  `tools/tests/test_propagating_saves.py`, mutations
   `tools/tests/propagating_saves_mutations.json`, 9, all killed).
 - `frames/`: coroutine frame sizes from a binary's DWARF (`frames.py list BINARY
   [REGEX] [--members N] [--instances] [--nested]`: each instantiation's frame, and the

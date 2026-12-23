@@ -57,6 +57,40 @@ class MergeBase(unittest.TestCase):
         self.assertTrue(merge_base.is_ancestor(self.dir.name, self.two))
         self.assertFalse(merge_base.is_ancestor(self.dir.name, other))
 
+    def base(self, rev=None):
+        return merge_base.base_revision(self.dir.name, rev)
+
+    def test_the_default_base_is_the_merge_base(self):
+        self.git('update-ref', 'refs/remotes/origin/main', self.two)
+        self.assertEqual(self.base(), (self.two, None))
+        self.assertEqual(self.base('origin/main'), (self.two, None))
+        self.assertEqual(self.base('HEAD^'), (self.git('rev-parse', 'HEAD^'), None))
+
+    def test_a_base_whose_changes_the_branch_lacks_is_said(self):
+        self.git('checkout', '-q', 'main')
+        moved = self.commit('moved')
+        self.git('checkout', '-q', 'work')
+        sha, note = self.base('main')
+        self.assertEqual(sha, moved)
+        self.assertIn('main has 1 commit(s) that this branch lacks', note)
+        self.assertTrue(note.endswith('the merge base with main, %s' % self.one[:12]), note)
+
+    def test_a_base_older_than_the_merge_base_is_said(self):
+        self.git('update-ref', 'refs/remotes/origin/main', self.two)
+        sha, note = self.base('main')
+        self.assertEqual(sha, self.one)
+        self.assertIn('main is older than where this branch left main', note)
+        self.assertTrue(note.endswith('the merge base with origin/main, %s' % self.two[:12]),
+                        note)
+
+    def test_no_such_commit_and_no_main_are_errors(self):
+        with self.assertRaisesRegex(LookupError, 'no commit nosuch'):
+            self.base('nosuch')
+        self.git('branch', '-m', 'main', 'trunk')
+        with self.assertRaisesRegex(LookupError, 'no main or origin/main'):
+            self.base()
+        self.assertEqual(self.base('trunk'), (self.one, None))
+
 
 if __name__ == '__main__':
     unittest.main()

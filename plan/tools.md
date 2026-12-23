@@ -577,28 +577,30 @@ Done:
 
 ## D. footprint.py and image sizes
 
-- [ ] **D1.** `footprint.py diff` builds a base once and reuses it: the base cached per
-  revision, preset and target until main moves (or kept with `--keep-base DIR`, or a
-  saved baseline build `--against DIR`, or `snapshot NAME` then `compare NAME`); several
-  targets, witnesses, images and presets against it in one call (`--witnesses FILE`, one
-  sections line per witness; `--images a,b --presets p,q`; `--all-presets`; every image
-  of a preset); and many images against one base keeping the base binaries for
-  disassembly. (From the one-tls-server self-review, 2026-12-22: six serial diffs, about
-  4 minutes each; also accept-loop batch, 2026-12-22; network-headers split, 2026-12-14;
-  12g event-log, 2026-12-15; web router gaps, 2026-12-15; charconv callers, 2026-12-15;
-  tools batch 5, 2026-12-15: 13j T6 ran four diffs by hand for a brief's "both
-  architectures"; the 12g LOG-3 self-review, 2026-12-16: an AArch64 cost not skipped; 12g
-  /now JSON, 2026-12-16: each diff rebuilt main's base, about 40 min over two rounds of
-  cuts; 12g (d) paged pool, 2026-12-16; 12g (i1) stack tables, 2026-12-16; the host
-  HTTPS handshake's L2, L4 and dashboard self-reviews, 2026-12-21: six runs rebuilt one
-  base; 12g T1 race-child, 2026-12-21: the worker wrote its own scripts; 11b app buffer
-  waits, 2026-12-21.)
-- [ ] **D2.** `footprint.py diff --base` and `insn.py --base` default to the merge base,
-  or warn when the base is not an ancestor or main has moved past the merge base (a diff
-  against a moved main counts main's own changes as the branch's). (From the HTTP/3 batch
-  self-review, 2026-12-22; also 12g names and async frames, 2026-12-15, as `diff-main
-  TARGET`; tools batch 5, 2026-12-15: a diff showed only main's drift; 12g IPv6 coverage
-  and mDNS address-line, 2026-12-16; 12g (h), 2026-12-17.)
+- [x] **D1.** `footprint.py diff` builds a base once and reuses it: its files are kept in
+  `build/bases/` per revision, compilers, preset and target, for the three revisions used
+  last, and several targets and presets go in one call (`TARGET,TARGET -p PRESET,PRESET`),
+  one base build a preset, with a sections line for each at the end (2026-12-23;
+  `build_at.cached`; on the PC at load 2, hello_minimal and hello_web on kvm-x86_64 and
+  qemu-aarch64: 53 s the first time, 9 s the second, with a warm ccache). (From the
+  one-tls-server self-review, 2026-12-22: six serial diffs, about 4 minutes each; also
+  accept-loop batch, 2026-12-22; network-headers split, 2026-12-14; 12g event-log,
+  2026-12-15; web router gaps, 2026-12-15; charconv callers, 2026-12-15; tools batch 5,
+  2026-12-15: 13j T6 ran four diffs by hand for a brief's "both architectures"; the 12g
+  LOG-3 self-review, 2026-12-16: an AArch64 cost not skipped; 12g /now JSON, 2026-12-16:
+  each diff rebuilt main's base, about 40 min over two rounds of cuts; 12g (d) paged pool,
+  2026-12-16; 12g (i1) stack tables, 2026-12-16; the host HTTPS handshake's L2, L4 and
+  dashboard self-reviews, 2026-12-21: six runs rebuilt one base; 12g T1 race-child,
+  2026-12-21: the worker wrote its own scripts; 11b app buffer waits, 2026-12-21.)
+  - [ ] The targets of a diff without naming them: every image of a preset, every preset
+    of an image (`--all-presets`), or a file of witnesses.
+- [x] **D2.** `footprint.py diff` and `insn.py --base-rev` default to the merge base with
+  main, and say when a named base is not an ancestor or is older than the merge base (a
+  diff against a moved main counts main's own changes as the branch's) (2026-12-23;
+  `tools/merge_base.py`). (From the HTTP/3 batch self-review, 2026-12-22; also 12g names
+  and async frames, 2026-12-15, as `diff-main TARGET`; tools batch 5, 2026-12-15: a diff
+  showed only main's drift; 12g IPv6 coverage and mDNS address-line, 2026-12-16; 12g (h),
+  2026-12-17.)
 - [ ] **D3.** A grown function read without hand work: `footprint.py diff --symbols
   --disasm NAME`, one symbol's instructions in both builds, addresses masked, also for an
   explicit unaffected consumer (raw instructions kept; opcodes, operands and target
@@ -694,11 +696,13 @@ Done:
   prototype's cost reads in seconds. (From tools batch 5, 2026-12-15, 12d's analysis.)
 - [ ] **D19.** tools/footprint/symbols.py: an image's symbol-table size, raw and
   front-coded. (From the exception-traces research self-review, 2026-12-14.)
-- [ ] **D20.** `footprint.py diff` removes its temporary base worktree when stopped. (From
-  the JSON loose-ends self-review, 2026-12-16: a PAUSE left `/tmp/footprint-base-*`
-  registered as a worktree.)
-- [ ] **D21.** `footprint.py diff` says whether each side was rebuilt. (From the web-json
-  review fixes self-review, 2026-12-15.)
+- [x] **D20.** `footprint.py diff` removes its temporary base worktree when stopped, and
+  the next run one that was killed (2026-12-23, with D1: `tools/build_at.py`). (From the
+  JSON loose-ends self-review, 2026-12-16: a PAUSE left `/tmp/footprint-base-*` registered
+  as a worktree.)
+- [x] **D21.** `footprint.py diff` says whether each side was rebuilt: a base is `built` or
+  `kept`, and the build here says its steps or `up to date` (2026-12-23, with D1). (From
+  the web-json review fixes self-review, 2026-12-15.)
 - [ ] **D22.** `footprint.py diff --changed`: diff only the images whose sources include a
   header the branch changed. (From the RTC time-quality self-review, 2026-12-16.)
 - [ ] **D23.** tools/size/stack_usage.py: per-function stack frames at a preset's flags,
