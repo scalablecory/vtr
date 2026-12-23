@@ -1,6 +1,6 @@
 // The board's byte queues: a bounded ring between the firmware and a UART or the Pi's SPI,
 // and the pump that moves one into a transmit FIFO in order. No register access of its own,
-// so a host test drives it (tests/byte_ring_test.cpp).
+// so a host test drives it (tests/rp2350_gpsdo_hat_byte_ring_test.cpp).
 #pragma once
 
 #include <array>

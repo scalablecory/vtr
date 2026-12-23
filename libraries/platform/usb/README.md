@@ -89,7 +89,7 @@ Footprint gate: `usb_footprint`
   member functions.
 - `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs),
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) and
-  `tests/hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
+  `tests/usb_hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
   `tests/sim_bench.hpp` is the simulated bus they share.
 
 ## Ownership, cancellation, allocation

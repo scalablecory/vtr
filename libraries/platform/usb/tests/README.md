@@ -7,7 +7,7 @@ register model.
 
 ## usb_test
 
-`tests/usb_test.cpp`, `tests/recovery_test.cpp` and `tests/hub_watch_test.cpp`, on
+`tests/usb_test.cpp`, `tests/recovery_test.cpp` and `tests/usb_hub_watch_test.cpp`, on
 linux-gcc, linux-clang and linux-asan: descriptors and their parsers, the simulated host's
 transfers, root port and hub enumeration, CDC-ECM (the shared packet contract, zero-length
 packets, over-long and endless frames, halted endpoints, send deadlines, link

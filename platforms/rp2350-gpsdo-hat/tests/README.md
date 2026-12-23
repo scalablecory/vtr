@@ -8,9 +8,9 @@ does not finish.
 
 ## gpsdo_hat_byte_ring_test
 
-`tests/byte_ring_test.cpp`: the pump from the frame queue to the Pi's SPI, against a FIFO
-of the PL022's depth: a frame longer than the FIFO arrives in order, and the pump says
-when bytes still wait (ATTN stays up).
+`tests/rp2350_gpsdo_hat_byte_ring_test.cpp`: the pump from the frame queue to the Pi's
+SPI, against a FIFO of the PL022's depth: a frame longer than the FIFO arrives in order,
+and the pump says when bytes still wait (ATTN stays up).
 
 ## gpsdo_hat_twin_test
 
