@@ -178,7 +178,7 @@ TEST_CASE("throw-trace on Windows: each held copy has a record until its last ho
 
 namespace {
 struct linked_error : std::exception {
-  explicit linked_error(std::exception_ptr n) : next(std::move(n)) {}
+  explicit linked_error(const std::exception_ptr& held) : next(held) {}
   std::exception_ptr next;
 };
 } // namespace
