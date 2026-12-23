@@ -1,5 +1,6 @@
 // The card in the old form (legacy.hpp) under a FAT volume, on the simulated card: that the
-// two fit together, and what the volume says when the card fails or is gone.
+// two fit together, and what the volume says and writes when the card fails, is gone, or is
+// another one.
 #include "fixture.hpp"
 
 #include <vtr/fat/check.hpp>
@@ -8,7 +9,11 @@
 #include <vtr/sd/high_speed.hpp>
 #include <vtr/sd/legacy.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cstring>
 #include <optional>
+#include <span>
 #include <vector>
 
 using namespace vtr;
@@ -81,7 +86,124 @@ void file_survives_a_remount() {
   CHECK(report->clean());
 }
 
+// Every byte of the card.
+template <class Card>
+std::span<std::byte> bytes_of(card_fixture<Card>& on) {
+  return {on.sc.block(0).data(), static_cast<std::size_t>(on.sc.o_.blocks * 512)};
+}
+
+template <class Card, std::size_t N>
+fat::result<void> put_file(card_volume<Card>& v, fat::volume<Card, 8>& vol, const char* path,
+                           const char (&text)[N]) {
+  auto f = v.wait(vol.open(path, {.create = true}));
+  REQUIRE(f);
+  std::array<std::byte, N> bytes;
+  std::memcpy(bytes.data(), text, N);
+  lease data = lease::borrow(bytes);
+  data.commit(N);
+  REQUIRE(v.wait(vol.write(*f, 0, std::move(data))).first);
+  return v.wait(vol.sync());
+}
+
+template <class Card, std::size_t N>
+void check_file(card_volume<Card>& v, const char* path, const char (&text)[N]) {
+  auto f = v.wait(v.vol.open(path, {.write = false}));
+  REQUIRE(f);
+  std::array<std::byte, N> back{};
+  const auto read = v.wait(v.vol.read(*f, 0, lease::borrow(back)));
+  REQUIRE(read.first);
+  CHECK_EQ(*read.first, N);
+  CHECK(std::memcmp(back.data(), text, N) == 0);
+}
+
+// The other card, opened and mounted: its files, and nothing the cache memory still holds.
+template <class Card>
+void check_other_card(card_volume<Card>& v) {
+  REQUIRE(v.on.init().has_value());
+  REQUIRE(v.mount());
+  check_file(v, "/theirs.txt", "their bytes");
+  const auto ours = v.wait(v.vol.open("/ours.txt", {.write = false}));
+  REQUIRE(!ours);
+  CHECK(ours.error() == fat::error::not_found);
+  REQUIRE(put_file(v, v.vol, "/more.txt", "more bytes"));
+  std::vector<std::uint64_t> bits(fat::check_bitmap_words(v.vol.geometry()));
+  const auto report = v.wait(fat::check(v.vol, std::span(bits)));
+  REQUIRE(report);
+  CHECK(report->clean());
+  REQUIRE(v.wait(v.vol.unmount()));
+}
+
+// The card is taken out after the first of the writes of a sync: `another` card is put in, or
+// the same one again.
+template <class Card>
+void taken_out_within_a_sync(bool another) {
+  std::vector<std::byte> second; // the other card, with a volume of its own
+  if (another) {
+    card_volume<Card> v;
+    REQUIRE(v.on.up);
+    v.format();
+    REQUIRE(v.mount());
+    REQUIRE(put_file(v, v.vol, "/theirs.txt", "their bytes"));
+    REQUIRE(v.wait(v.vol.unmount()));
+    second.assign(bytes_of(v.on).begin(), bytes_of(v.on).end());
+  }
+  card_volume<Card> rig;
+  auto& card = rig.on.sc;
+  REQUIRE(rig.on.up);
+  rig.format();
+  std::optional<fat::volume<Card, 8>> first(std::in_place);
+  REQUIRE(rig.wait(first->mount(rig.on.card, rig.cache)));
+  REQUIRE(put_file(rig, *first, "/ours.txt", "older"));
+
+  bool out = false;
+  const unsigned before = card.blocks_written;
+  rig.on.each_pass = [&] {
+    if (out || card.blocks_written == before || card.state() != sd::card_state::tran)
+      return;
+    out = true;
+    if (another) {
+      std::ranges::copy(second, bytes_of(rig.on).begin());
+      card.o_.serial ^= 1;
+    }
+    card.power_cycle();
+  };
+  const auto synced = put_file(rig, *first, "/ours.txt", "newer bytes");
+  rig.on.each_pass = nullptr;
+  REQUIRE(out);
+  CHECK_EQ(card.blocks_written, before + 1); // and the sync had more to write
+  REQUIRE(!synced);
+  CHECK(synced.error() == fat::error::io);
+
+  if (!another) {
+    CHECK(rig.wait(first->sync()));
+    REQUIRE(rig.wait(first->unmount()));
+    REQUIRE(rig.mount());
+    check_file(rig, "/ours.txt", "newer bytes");
+    return;
+  }
+  for (int i = 0; i < 2; ++i) {
+    const auto again = rig.wait(first->sync());
+    REQUIRE(!again);
+    CHECK(again.error() == fat::error::io);
+    const auto ended = rig.wait(first->unmount());
+    REQUIRE(!ended);
+    CHECK(ended.error() == fat::error::io);
+  }
+  first.reset(); // with its dirty sectors
+  CHECK(std::ranges::equal(second, bytes_of(rig.on)));
+  check_other_card(rig);
+}
+
 } // namespace
+
+TEST_CASE("sd exchange: a volume with unwritten sectors writes none of them to another card") {
+  taken_out_within_a_sync<old_card>(true);
+  taken_out_within_a_sync<fast_card>(true);
+}
+TEST_CASE("sd exchange: the same card reset within a sync takes the rest of it at the next") {
+  taken_out_within_a_sync<old_card>(false);
+  taken_out_within_a_sync<fast_card>(false);
+}
 
 TEST_CASE("sd: a FAT volume on the card keeps a file over a remount") {
   file_survives_a_remount<old_card>();

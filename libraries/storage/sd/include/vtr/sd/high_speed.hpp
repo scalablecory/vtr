@@ -18,7 +18,9 @@
 // after another card, tries again.
 //
 // A lost card (card.hpp) is asked for its status and else identified again as there, and its
-// speed raised again. A request whose cancellation interrupts that leaves it to the next.
+// speed raised again; an exchanged card ends the use of it as there, also when it is found by
+// the identification after a failed switch or for the fall-back. A request whose cancellation
+// interrupts that leaves it to the next.
 //
 // Errors, values and the throwing operations are sd::card's. Coroutine frames: one per
 // operation over sd::card's, and while a card is identified three more at most.
@@ -92,6 +94,7 @@ public:
   }
 
   [[nodiscard]] bool ready() const noexcept { return card_.ready(); }
+  [[nodiscard]] bool exchanged() const noexcept { return card_.exchanged(); }
   [[nodiscard]] const card_info& info() const noexcept { return card_.info(); }
   [[nodiscard]] const card_stats& stats() const noexcept { return card_.stats(); }
   [[nodiscard]] const high_speed_stats& speed_stats() const noexcept { return stats_; }
@@ -152,11 +155,11 @@ private:
   // The card must be found, or identified, before a request. False also where card_ will
   // refuse the request or end it as canceled.
   bool unsettled(const io::cancel_token& stop) const noexcept {
-    return (!settled_ || card_.lost_) && card_.ready_ && !card_.busy_ && !stop.requested();
+    return (!settled_ || card_.lost_) && card_.ready() && !card_.busy_ && !stop.requested();
   }
   task<io::result<void>> settle(io::cancel_token stop);
-  // Identifies the card and raises its speed; `silent` as in card::identify.
-  task<io::result<void>> bring_up(io::error silent, io::cancel_token stop);
+  // Identifies the card (card::identify) and raises its speed.
+  task<io::result<void>> bring_up(io::cancel_token stop);
   // The switch: true at high speed, false where the card stays at default speed.
   task<io::result<bool>> raise(io::cancel_token stop);
 

@@ -29,10 +29,8 @@ task<io::result<void>> card<H, T>::init(io::cancel_token stop) {
   }
   ready_ = false;
   busy_ = true;
-  auto r = co_await identify(io::error::unsupported, stop);
-  busy_ = false;
-  ready_ = r.has_value();
-  lost_ = false;
+  auto r = co_await identify(stop);
+  hand_out(r.has_value());
   co_return r;
 }
 
@@ -49,7 +47,7 @@ task<io::completion<std::size_t>> card<H, T>::read(std::uint64_t lba, std::uint3
     busy_ = false;
     co_return io::block_failed(e.error(), std::move(buffer));
   }
-  const auto bytes = io::check_block_read(geometry(), lba, count, buffer); // a new card's
+  const auto bytes = io::check_block_read(geometry(), lba, count, buffer);
   if (!bytes) {
     busy_ = false;
     co_return io::block_failed(bytes.error(), std::move(buffer));
@@ -147,6 +145,8 @@ io::result<void> card<H, T>::enter() noexcept {
     ++stats_.refused_busy;
     return std::unexpected(io::error::no_buffer_space);
   }
+  if (exchanged_)
+    return std::unexpected(io::error::not_found);
   busy_ = true;
   return {};
 }
@@ -184,19 +184,18 @@ template <host_controller H, io::timer_service T>
 task<io::result<void>> card<H, T>::find_card(io::cancel_token stop) {
   if (!lost_)
     co_return io::result<void>{};
-  if (!h_->card_present()) {
-    ++stats_.removed;
-    co_return std::unexpected(io::error::not_connected);
+  if (h_->card_present()) {
+    // Only the card that was given this address answers to it: one put in since has none.
+    auto s =
+        co_await command(cmd::send_status, std::uint32_t{info_.rca} << 16, response_type::r1, stop);
+    if (stop.requested())
+      co_return std::unexpected(io::error::canceled);
+    if (s && state_of(*s) == card_state::tran) {
+      lost_ = false;
+      co_return io::result<void>{};
+    }
   }
-  auto s =
-      co_await command(cmd::send_status, std::uint32_t{info_.rca} << 16, response_type::r1, stop);
-  if (stop.requested())
-    co_return std::unexpected(io::error::canceled);
-  if (s && state_of(*s) == card_state::tran) {
-    lost_ = false;
-    co_return io::result<void>{};
-  }
-  auto r = co_await identify(io::error::timed_out, stop);
+  auto r = co_await identify(stop);
   if (!r)
     co_return r;
   lost_ = false;
@@ -300,7 +299,7 @@ task<io::result<void>> card<H, T>::finish_transfer(io::result<void> r, bool mult
 }
 
 template <host_controller H, io::timer_service T>
-task<io::result<void>> card<H, T>::identify(io::error silent, io::cancel_token stop) {
+task<io::result<void>> card<H, T>::read_cid(io::cancel_token stop) {
   info_ = {};
   if (!h_->card_present()) {
     ++stats_.removed;
@@ -331,7 +330,7 @@ task<io::result<void>> card<H, T>::identify(io::error silent, io::cancel_token s
     if (!o) {
       // No answer to CMD8 nor to ACMD41: an MMC card, or an empty slot without card detect.
       if (o.error() == io::error::timed_out && !info_.version2)
-        co_return std::unexpected(silent);
+        co_return std::unexpected(io::error::unsupported);
       co_return std::unexpected(o.error());
     }
     if (!(*o & ocr::voltage_32_34))
@@ -352,6 +351,20 @@ task<io::result<void>> card<H, T>::identify(io::error silent, io::cancel_token s
   if (auto r = co_await command(cmd::all_send_cid, 0, response_type::r2, stop); !r)
     co_return std::unexpected(r.error());
   info_.cid = req_.response;
+  co_return io::result<void>{};
+}
+
+template <host_controller H, io::timer_service T>
+task<io::result<void>> card<H, T>::identify(io::cancel_token stop) {
+  auto found = co_await read_cid(stop);
+  if (!found && (!ready_ || found.error() == io::error::canceled))
+    co_return found;
+  // The card in use, and no other, goes on: nothing is sent to another one from here.
+  if (ready_ && (!found || info_.cid != cid_)) {
+    exchanged_ = true;
+    ++stats_.exchanged;
+    co_return std::unexpected(io::error::not_found);
+  }
   // CMD3: the card publishes its relative address; 0 is not one (4.2.2), so ask again.
   for (int i = 0; i < 3 && info_.rca == 0; ++i) {
     auto r = co_await command(cmd::send_relative_addr, 0, response_type::r6, stop);

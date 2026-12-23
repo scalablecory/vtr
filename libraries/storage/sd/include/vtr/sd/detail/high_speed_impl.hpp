@@ -16,9 +16,8 @@ task<io::result<void>> high_speed_card<H, T>::init(io::cancel_token stop) {
   }
   card_.ready_ = false;
   card_.busy_ = true;
-  auto r = co_await bring_up(io::error::unsupported, stop);
-  card_.busy_ = false;
-  card_.ready_ = r.has_value();
+  auto r = co_await bring_up(stop);
+  card_.hand_out(r.has_value());
   co_return r;
 }
 
@@ -89,7 +88,7 @@ task<io::result<void>> high_speed_card<H, T>::settle(io::cancel_token stop) {
   } else if (stop.requested()) {
     r = std::unexpected(io::error::canceled);
   } else {
-    r = co_await bring_up(io::error::timed_out, stop);
+    r = co_await bring_up(stop);
     if (r)
       ++card_.stats_.reidentified;
   }
@@ -99,7 +98,7 @@ task<io::result<void>> high_speed_card<H, T>::settle(io::cancel_token stop) {
 
 template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
-task<io::result<void>> high_speed_card<H, T>::bring_up(io::error silent, io::cancel_token stop) {
+task<io::result<void>> high_speed_card<H, T>::bring_up(io::cancel_token stop) {
   bool may_raise = card_.h_->has_high_speed();
   std::array<std::uint32_t, 4> failed{}; // the CID of a card whose switch failed
   for (;;) {
@@ -108,7 +107,7 @@ task<io::result<void>> high_speed_card<H, T>::bring_up(io::error silent, io::can
     // The card starts at default speed: identify() starts the clock again.
     if (auto r = card_.h_->set_high_speed(false); !r)
       co_return r;
-    if (auto r = co_await card_.identify(silent, stop); !r)
+    if (auto r = co_await card_.identify(stop); !r)
       co_return r;
     if (card_.info_.cid == failed) // and not one that was pulled meanwhile
       distrusted_ = failed;
