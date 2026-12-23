@@ -205,7 +205,7 @@ class CommandLine(unittest.TestCase):
             {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'true'}]))
         # The spec is outside the repository, so HEAD has no copy: every entry is new.
         p = self.run_tool('--spec', self.spec, '--since', 'HEAD')
-        self.assertIn('spec.json: 1 entry since HEAD (1 added, ', p.stdout)
+        self.assertIn('spec.json: 1 of 1 entries selected since HEAD (1 entry)\n', p.stdout)
         p = self.run_tool('--spec', self.spec, '--since', 'no-such-rev-xyz')
         self.assertEqual(p.returncode, 2)
 
@@ -654,8 +654,8 @@ class At(unittest.TestCase):
                                        *args], cwd=d, capture_output=True, text=True,
                                       check=True).stdout.strip()
             git('init', '-q')
-            Path(d, 'tools').mkdir()
-            for f in ('mutate.py', 'cmake_tests.py'):
+            Path(d, 'tools', 'size').mkdir(parents=True)
+            for f in ('mutate.py', 'cmake_tests.py', 'size/size_check.py'):
                 Path(d, 'tools', f).write_text((TOOLS / f).read_text())
             shutil.copytree(TOOLS / 'mutate', Path(d, 'tools', 'mutate'),
                             ignore=shutil.ignore_patterns('__pycache__'))

@@ -822,7 +822,12 @@ class Interp:
 def preset_variables(preset, root=ROOT):
     """(cache variables, toolchain file or None) of a configure preset, inherits resolved."""
     with open(os.path.join(root, 'CMakePresets.json')) as f:
-        presets = {p['name']: p for p in json.load(f)['configurePresets']}
+        return preset_of(f.read(), preset, root)
+
+
+def preset_of(text, preset, root):
+    """preset_variables, from the text of a CMakePresets.json."""
+    presets = {p['name']: p for p in json.loads(text)['configurePresets']}
     if preset not in presets:
         raise Unsupported('no configure preset %r' % preset)
     chain, p = [], presets[preset]

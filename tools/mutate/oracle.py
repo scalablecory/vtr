@@ -110,9 +110,10 @@ def report(verdict, why, label, m, quiet=False):
     return verdict
 
 
-def summarize(results, spec=None):
+def summarize(results, spec=None, left=0):
     """Prints the run's summary line (with `spec`, that spec's, printed as it finishes so a
-    run cut short keeps it); 0 when every entry passed."""
+    run cut short keeps it), which says how many entries --since left out (`left`); 0 when
+    every entry passed."""
     killed = results.count('killed')
     passed = killed + results.count('expected')
     extra = ''
@@ -120,9 +121,10 @@ def summarize(results, spec=None):
         extra = ' (%d survived, %d invalid, %d killed but expected to survive)' % (
             results.count('survived'), results.count('invalid'), results.count('unexpected'))
     expected = results.count('expected')
-    print('mutate: %s%d of %d killed%s%s' % (spec + ': ' if spec else '', killed, len(results),
-                                           ', %d expected survivor(s)' % expected
-                                           if expected else '', extra))
+    print('mutate: %s%d of %d killed%s%s%s' % (
+        spec + ': ' if spec else '', killed, len(results),
+        ', %d expected survivor(s)' % expected if expected else '', extra,
+        '; %d left out' % left if left else ''))
     return 0 if passed == len(results) else 1
 
 
