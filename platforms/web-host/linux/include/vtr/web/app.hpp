@@ -182,6 +182,9 @@ struct realtime_clock {
 
 // What an application's handler names to fetch from another web server (fetch.hpp).
 using fetcher = basic_fetcher<linux_host::connector_type, exec::executor>;
+// The name a handler takes with web::ipv6 on the hosts whose IPv6 fetcher is a type of its
+// own (sim, UEFI); here the one fetcher is dual-stack, so both names are one type.
+using fetcher6 = fetcher;
 // The error page an application opts into by passing one among its state (errors.hpp,
 // decision 0105): its trace named by the process's exported symbols (vtr_app exports them).
 using error_page = basic_error_page<web_host::hosted_symbols>;

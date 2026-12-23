@@ -780,17 +780,21 @@ TEST_CASE("hello-web twin: mDNS logs every address it advertises after each chan
   for (const std::string& line : t.logged())
     if (line.find(" mdns ") == 1)
       seen += line + "\n";
-  // Each change before the probing it causes: the lease's address, then the link-local one
-  // beside it (the set cut to "and 1 more" so that the change fits the console); the
-  // link-local address keeps the name served while there is no IPv4 one, so the loss alone
-  // is probed and announced too.
+  // Each change before the probing it causes, as the whole set, a line per address: the
+  // lease's address, then the link-local one beside it; the link-local address keeps the
+  // name served while there is no IPv4 one, so the loss alone is probed and announced too.
   const std::string round = "I mdns vtr.local probing\nI mdns vtr.local announcing\n";
   const std::string served = round + "I mdns vtr.local serving\n";
-  CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (10.0.0.2 added)\n" + round +
-                     "I mdns vtr.local advertises 10.0.0.2 and 1 more (" + ll + " added)\n" +
-                     served + "W mdns vtr.local advertises " + ll + " (10.0.0.2 lost)\n" + served +
-                     "I mdns vtr.local advertises 10.0.0.3, " + ll + " (10.0.0.3 added)\n" +
-                     served);
+  CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (1 of 1, added)\n" + round +
+                     "I mdns vtr.local advertises 10.0.0.2 (1 of 2)\n"
+                     "I mdns vtr.local advertises " +
+                     ll + " (2 of 2, added)\n" + served + "W mdns vtr.local advertises " + ll +
+                     " (1 of 1)\n"
+                     "W mdns vtr.local no longer advertises 10.0.0.2\n" +
+                     served +
+                     "I mdns vtr.local advertises 10.0.0.3 (1 of 2, added)\n"
+                     "I mdns vtr.local advertises " +
+                     ll + " (2 of 2)\n" + served);
 }
 
 TEST_CASE("hello-web twin: the event log records each request, its level by its status") {

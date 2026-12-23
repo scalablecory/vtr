@@ -27,6 +27,16 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the mDNS and IPv6 self-review (2026-12-23):
+  - [ ] `check.py hosts TARGET [--build]`: list and build every host a target is defined
+    for (a missing Linux alias failed the gate after the edited hosts passed).
+  - [ ] `mutate.py --since main --by-line`: new entries plus those whose quoted line or
+    enclosing function changed, not those whose shared test file only gained cases (85 of
+    90 log entries, 77 min, against 14 entries, 48 s).
+  - [ ] `mutate.py` compiles new entries before any baseline and stops on an invalid one.
+  - [ ] hello-web's QEMU script: one `--rtc` option in place of `--no-rtc` and
+    `--now-before-lease`.
+
 - [ ] From the one-tls-server self-review (2026-12-22):
   - [ ] `decisions.py renumber OLD NEW`: the record, its citations and the index (by hand,
     about 15 edits over 20 files).

@@ -16,9 +16,12 @@ name, type and value.
   checked at compile time (`"lease {addr} for {lease_s}s"`: one argument per
   placeholder), up to six fields (signed, unsigned, real, bool, duration, IPv4, IPv6,
   text) and 64 bytes for the texts they copy, truncated at a UTF-8 boundary and flagged.
-- Logging never blocks, never fails and never throws: a full ring drops the record,
-  counts it, and the drain writes "dropped N records on core C" where the gap is (before
-  the core's next record, or, when none follows, once it finds every ring empty).
+- Logging never blocks, never fails and never throws: a full ring drops the record, counts
+  it, and the drain writes "dropped N records on core C" where the gap is (before the
+  core's next record, or, when none follows, once it finds every ring empty).
+- Groups: a caller that logs several records as one entry (a list a line each) asks
+  `room()` first and refuses the group with `refuse(count)` when its ring cannot take it
+  whole, so the entry is logged whole or not at all, its records counted as drops.
 - Compile-time filtering: a level below `min_level`, a category `enabled<C>` refuses, or
   a logger with no sink costs no code at the call site (a footprint gate proves it).
 - Static fan-out: `log::sinks<A, B, ...>` writes each record to every sink in order.
@@ -161,25 +164,25 @@ the wait, and unregistered however the wait ends.
 
 ## Verification
 `tests/log_test.cpp` (records, field types, truncation, filtering by level, category and
-sink, ring bounds and drop reports, drops at the end of a burst, a reused slot's text,
-wraps, fan-out, a sink that logs), `tests/log_text_test.cpp`
-(reals against `std::to_chars` and over every exponent, durations, escaping of controls and of
-a backslash (reversible), a cut sequence, malformed UTF-8, C1 and bidi controls, the
+sink, ring bounds and drop reports, drops at the end of a burst, a group refused whole, a
+reused slot's text, wraps, fan-out, a sink that logs), `tests/log_text_test.cpp` (reals
+against `std::to_chars` and over every exponent, durations, escaping of controls and of a
+backslash (reversible), a cut sequence, malformed UTF-8, C1 and bidi controls, the
 grammar, console lines, a marked console's approximate UTC, a record logged before a
 change of the wall clock printed as logged, a pre-1970 instant, colours, chunks, a
-`text_target` and its copy), `tests/log_drain_test.cpp` (wake on a record without a
-timer, the waker guard, the batch yield, stop, sending sinks awaited, failure pause, drops
-while a send waits), `tests/log_paced_test.cpp` (14 cases over a UART model: a FIFO's
-worth per drain time with the core free, CR LF, a long line in windows, a slow UART not
-cut, a line a synchronous write ended sent again whole (a long one from its first window;
-not when only its end was left), a line cut by a stuck FIFO, by more than `line_restarts`
+`text_target` and its copy), `tests/log_drain_test.cpp` (wake on a record without a timer,
+the waker guard, the batch yield, stop, sending sinks awaited, failure pause, drops while
+a send waits), `tests/log_paced_test.cpp` (14 cases over a UART model: a FIFO's worth per
+drain time with the core free, CR LF, a long line in windows, a slow UART not cut, a line
+a synchronous write ended sent again whole (a long one from its first window; not when
+only its end was left), a line cut by a stuck FIFO, by more than `line_restarts`
 synchronous writes or by stop, the notice and its count, a moved sink (over its window and
 over a `text_target`), lines printed as logged though the wall clock was set during their
-send),
-`tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, two producer
-threads against the drain), `log_refused_0` to `_7` (malformed templates and argument
-counts do not compile), and `log_call_site_footprint` (a compiled-out call is no larger
-than an empty function, every preset). Mutations: `tests/mutations.json`.
+send), `tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, a
+group's room and refusal per core, two producer threads against the drain),
+`log_refused_0` to `_7` (malformed templates and argument counts do not compile), and
+`log_call_site_footprint` (a compiled-out call is no larger than an empty function, every
+preset). Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 `log_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned),
