@@ -153,6 +153,7 @@ struct generator_comb {
   static void mul(point& r, const fe& k) noexcept {
     fe d = recode(k);
     entry chosen;
+    constexpr fe zero{};
     fe minus_y;
     point term;
     r = W::infinity();
@@ -171,7 +172,8 @@ struct generator_comb {
           term.x[i] = chosen[i];
           term.y[i] = chosen[limbs + i];
         }
-        minus_y = W::sub(fe{}, term.y);
+        // In place: W::sub's result would be a temporary that an unoptimized build keeps.
+        mp::mod_sub(minus_y.data(), zero.data(), term.y.data(), W::p);
         mp::select(term.y.data(), minus_y.data(), term.y.data(), negative, limbs);
         term.z = W::p.one;
         W::add(r, r, term);

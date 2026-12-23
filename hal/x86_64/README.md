@@ -257,6 +257,7 @@ range, in us:
 | 24 | 2.66 (2.61 to 2.78) | 2.42 (2.39 to 2.46) |
 
 It is the CPU time of QEMU's vCPU thread (`/proc/PID/task/TID/schedstat`) less the time
-KVM polled for a wakeup while the guest was halted (`halt_poll_success_ns` and
-`halt_poll_fail_ns` of `info stats vcpu`), divided by the requests. A core that never goes
-idle hardly writes the timer, so nothing is expected at its limit; that was not measured.
+KVM polled for a wakeup while the guest was halted (the two halt-poll times of
+`info stats vcpu`, for polls that saw a wakeup and polls that did not), divided by the
+requests. A core that never goes idle hardly writes the timer, so nothing is expected at
+its limit; that was not measured.
