@@ -193,15 +193,19 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
 
 `fat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
 through a 16-sector cache, a 512-byte append to a 4 to 8 MiB file, create and remove.
-2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang
-(clang 20, optimized), under the measurement lock on a quiet machine (1-minute load 0.77
-to 1.08, no other work), `tools/bench/collect.py --runs 5 fat_bench`, fastest median of
-five:
+2026-12-23, AMD Ryzen 9 5950X (32 hardware threads, WSL2, not pinned), linux-clang (clang
+20, optimized), under the measurement lock (1-minute load 1.2 to 1.5),
+`tools/bench/collect.py --runs 5`, fastest median of five, beside the version that moved
+every sector through the cache:
 
-| Benchmark | µs/op |
-|---|---|
-| `stat` of the 64th long name in a directory | 38.2 |
-| 64 KiB overwrite of a file (16-sector cache) | 63.4 |
-| 64 KiB read of a file (16-sector cache) | 36.2 |
-| 512-byte append to a 4 to 8 MiB file (16-sector cache) | 0.78 |
-| create and remove a file (two syncs each) | 2.96 |
+| Benchmark | µs/op | one sector a request |
+|---|---|---|
+| `stat` of the 64th long name in a directory | 15.5 | 14.8 |
+| 64 KiB overwrite of a file (16-sector cache) | 2.42 | 27.1 |
+| 64 KiB read of a file (16-sector cache) | 2.39 | 15.0 |
+| 512-byte append to a 4 to 8 MiB file (16-sector cache) | 0.39 | 0.33 |
+| create and remove a file (two syncs each) | 1.26 | 1.29 |
+
+On QEMU's NVMe (kvm-x86_64, `storage_demo_uefi`, three runs, a load of 2) 64 KiB of a file
+take 112 to 138 µs to write and 83 to 97 µs to read; one request of that size takes 104 to
+109 µs. One sector a request, they took 8.1 to 9.0 ms.
