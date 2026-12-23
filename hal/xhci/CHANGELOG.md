@@ -8,6 +8,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   behind it left the driver with the index of a record that was gone. The next port
   change then crashed the driver or, when the device had taken that record itself, found
   it as its own parent. Such a transfer now fails with `not_connected`.
+- Fixed: two endpoints of a device could share a transfer ring. The driver took the ring
+  of an endpoint whose transfer ended while SET_CONFIGURATION's drop was under way, and of
+  one whose reconfiguration the controller refused; the controller still had both. A
+  transfer for an endpoint that was being dropped could wait for good on the old ring.
+- Fixed: a driver that an event left `wedged()` sent one more command.
+- Hazard named (not new): a transfer that waits through a SET_CONFIGURATION,
+  SET_INTERFACE or cleared halt of its endpoint and then moves data costs the endpoint's
+  next packet.
 - Breaking: `limits` and `max_ports` are gone. `host<Bus, Dma, Allocator>` takes its
   memory from a page allocator (`alloc::pages` by default) as the controller and the
   devices ask: as many scratchpads as it wants (up to 1023), every root port (255; 32

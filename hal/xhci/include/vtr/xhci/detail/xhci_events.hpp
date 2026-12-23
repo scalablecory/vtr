@@ -490,15 +490,13 @@ void host<B, Dma, A>::on_configured(slot& s, endpoint& e, const command& c, bool
   if (c.variant == cfg_drop) {
     e.need_deconfigure = false;
     for (unsigned x = 2; x < 32; ++x) {
+      if (!(c.dropped & (1u << x)))
+        continue;
       endpoint& o = s.ep[x];
-      if (o.configured && o.current == nullptr) {
-        if (ok) {
-          o.configured = false;
-          free_ring(s, o);
-        } else {
-          o.stale = true;
-        }
-      }
+      if (ok)
+        free_ring(s, o);
+      else
+        o.configured = o.stale = true;
     }
     return;
   }
@@ -507,8 +505,10 @@ void host<B, Dma, A>::on_configured(slot& s, endpoint& e, const command& c, bool
     e.stale = false;
     return;
   }
-  e.configured = false;
-  free_ring(s, e);
+  if (e.configured)
+    e.stale = true; // a command that fails changes nothing: its context still names the ring
+  else
+    free_ring(s, e);
   finish_now(s, c.dci,
              code == cc::bandwidth || code == cc::resource ? io::error::no_buffer_space
                                                            : io::error::io_failure);

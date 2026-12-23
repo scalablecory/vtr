@@ -408,7 +408,10 @@ private:
     std::int8_t slot = -1;
     std::uint8_t dci = 0;
     std::uint8_t variant = 0; // Address Device: BSR; Configure Endpoint: what for
-    std::uint64_t at = 0;     // the TRB's bus address
+    // cfg_drop: the DCIs it drops. Not configured() while it is out, their rings kept: the
+    // controller may use them until it completes, and after it when it fails.
+    std::uint32_t dropped = 0;
+    std::uint64_t at = 0; // the TRB's bus address
     time::instant issued{};
   };
   enum : std::uint8_t { cfg_endpoint = 0, cfg_hub = 1, cfg_drop = 2 };

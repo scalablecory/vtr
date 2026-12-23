@@ -164,7 +164,11 @@ bool host<B, Dma, A>::poll() noexcept {
     q_.deliver();
     return true;
   }
-  progress |= read_events(); // (one that halts the controller leaves nothing below to do)
+  progress |= read_events();
+  if (!ready_) { // an event stopped the controller: it gets no more work
+    q_.deliver();
+    return true;
+  }
   while (usb::transfer* t = q_.next()) {
     progress = true;
     bind(*t);
@@ -425,6 +429,7 @@ void host<B, Dma, A>::issue(trb t, std::uint8_t kind, int slot_index, unsigned d
                  static_cast<std::int8_t>(slot_index),
                  static_cast<std::uint8_t>(dci),
                  variant,
+                 0,
                  bus_of(&at),
                  clock_.now()};
   if (++cmd_enq_ == command_trbs - 1) {
@@ -738,6 +743,11 @@ bool host<B, Dma, A>::command_for(unsigned i, slot& s, unsigned d) noexcept {
     begin_input(s, drop, 1);
     issue({bus_of(mem_->input), 0, ctl::type(trb_type::configure_endpoint) | ctl::slot(s.id)},
           trb_type::configure_endpoint, si, d, cfg_drop);
+    // From here on a transfer for one of them configures it again, after this command.
+    cmd_.dropped = drop;
+    for (unsigned x = 2; x < 32; ++x)
+      if (drop & (1u << x))
+        s.ep[x].configured = false;
     return true;
   }
   if (e.done || e.queued)

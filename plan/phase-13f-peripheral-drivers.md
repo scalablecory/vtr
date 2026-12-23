@@ -300,11 +300,16 @@ QEMU models the blocks of the first six items; the last has register models.
     - [x] SXP-01: a hub that left while a device behind it was being enumerated crashed
           the driver, which kept the index of the hub's record
           (`xhci_hub_loss_test.cpp`).
-    - [ ] SXP-02: an endpoint that the Configure Endpoint command did not drop loses its
-          ring when its last transfer ends before the command does.
-    - [ ] SXP-03: an endpoint whose reconfiguration is refused loses the ring its old
-          context still points at.
-    - [ ] SXP-09: a wedged driver sends one more command.
+    - [x] SXP-02: only the endpoints that the Configure Endpoint command dropped give
+          their rings back, and a transfer for one of them waits for the command
+          (`xhci_configure_test.cpp`).
+    - [x] SXP-03: an endpoint whose reconfiguration is refused keeps its ring
+          (`xhci_configure_test.cpp`). That a failed command changes nothing is a reading,
+          not compared with 4.6.6's text.
+    - [x] SXP-09: a wedged driver sends no more commands (`xhci_configure_test.cpp`).
+    - [ ] A read that waits through SET_CONFIGURATION, SET_INTERFACE or a cleared halt and
+          then ends with data loses the endpoint's next packet: the driver could stop it,
+          configure the endpoint again and put it back. Until then a hazard in the README.
 - [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
       simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.
