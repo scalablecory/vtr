@@ -723,12 +723,6 @@ Done:
   manifest; until then the tree-only checks run before the reconfigure. (From the
   workers' self-reviews, 2026-12-13: 211 s for a text-only branch; the deps worker: 75 s
   per CMake-touching merge.)
-- [ ] **E4.** Two `ci.sh deps` tool tests fail under load and pass alone; neither may
-  depend on wall-clock time: test_screenshots_dashboard's "a log stream that ends is
-  stale whatever it showed" (its 2 s fill wait) and `tools/tests/test_tcp_control.py`'s
-  "successful collector reaps and reports packet cap and kernel drops" (1 != 0). (Filed
-  twice on 2026-12-22: load 7.5, a 338 s deps run; and under a worker's build load, the
-  tcp_control case passing five reruns alone.)
 - [ ] **E6.** `ci.sh deps --profile` prints each step's seconds (whole-stage times swing
   about 10 s with load). (From the 13h tool batch 3 self-review, 2026-12-14.)
 - [ ] **E7.** Failures that say what to do: `ci.sh deps` names the phase file that
@@ -781,6 +775,19 @@ Done:
   beside it or after it, and `build/ci-logs/deps.log` is still the last run's.
   (2026-12-23; `tools/tests/test_ci_sh.py`, `tools/tests/ci_sh_mutations.json`.) (From the
   Windows PC's 13g and 13i self-reviews, 2026-12-22.)
+- [x] **E4.** The two `ci.sh deps` tool tests that failed under load no longer depend on
+  how fast the machine is. test_tcp_control's stand-in collector exited 1 when SIGINT
+  arrived inside its first `print` (the handler printed too, a reentrant write); it now
+  takes the signal with `sigwait`, and a new case makes the kernel raise SIGINT inside
+  that write every time. test_screenshots_dashboard judged a page 2 s after its load,
+  whatever had arrived; it now judges once the page is at rest, and a slow page is a case
+  of its own that needs no browser. (2026-12-23; `tools/tests/test_tcp_control.py`,
+  `tools/tests/test_screenshots_dashboard.py`, with
+  `tools/tests/tcp_control_mutations.json` and `screenshots_mutations.json` there.) (Filed
+  twice on 2026-12-22: load 7.5, a 338 s deps run; and under a worker's build load.)
+  - [ ] The dashboard cases ran on Windows' headless Chromium shell only (1208, through
+    a relay: the PC has no Linux one). Run them once where Playwright's Linux shell is
+    installed; `ci.sh deps` does that, and on the PC it skips them.
 - [x] **E5.** Every tier ends with one line that names the failed stages and those left at
   the deadline (`inner`: its steps, on every way out), and a stage that passes gives its
   log's full path; `--only` says that the selected stages passed, not the tier.
