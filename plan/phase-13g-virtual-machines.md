@@ -308,6 +308,20 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           ring takes no registered buffers yet (decision 0212 item 9).
     - [ ] An idle connection with a read waiting holds a whole buffer. A receive of one byte
           first would hold 64 bytes, for one more request per message; not built.
+- [ ] A Windows web host (the owner, 2026-12-23: "a windows web host should be added with
+      iocp/rio work"): `hello.cpp`, unchanged, as a Windows program
+      (`plan/adhoc/app-host-proposal.md`, "The Windows host"). The first five sub-items
+      touch no web host and may start now; the composition waits for phase 12i's A1.
+  - [ ] The doorbell: another thread wakes the port (decision 0029's counterpart).
+  - [ ] An entropy component, `random-linux`'s counterpart.
+  - [ ] `web`, `web-json`, `json`, `log`, `mdns`, `http3`, `qpack`, `stability` and what
+        they need, in the registry's Windows list; `vtr/dns/connect.hpp` compiling there.
+  - [ ] A console log sink that never blocks the loop.
+  - [ ] Name servers, interface addresses and their changes, from Windows.
+  - [ ] The composition over `iocp`, on the hosts' shared set class (12i's A1).
+  - [ ] The same over `rio`, chosen at build time, with numbers for both. Claude's
+        reading (the proposal's): IOCP the default and Registered I/O a build choice.
+  - [ ] hello-web's tests on Windows; each feature seen, or named as not seen.
 
 ## On the owner's Windows machine (from phase 15)
 

@@ -1,0 +1,121 @@
+# Phase 12i: The application framework (M5b)
+
+Added on 2026-12-23 from `plan/adhoc/app-host-proposal.md`, which the owner asked for
+that day ("the proposal should turn the framework from a toy into something properly
+usable"). The owner placed it (2026-12-23) by choosing "All right after M5" among four
+options: B1 and A1 in M6 with the rest after M7 (the proposal's recommendation), the same
+as a milestone named M7b, everything in M18, or everything as one milestone after M5,
+before M6's performance work, which then measures the final shape. This phase is that
+milestone, M5b.
+
+The design, the reasons and the alternatives are in the proposal; each item below names
+its section. Claude's reading: nothing here touches the web hosts until M5 is declared
+(the proposal's "Placement", since M5 has open items there); the Windows host's sub-items
+that need no web host are in phase 13g and may start before.
+
+**Reached when** the collector (item 1) builds from one source as a Linux process, a UEFI
+image and a twin, and as a Windows program once 13g's Windows web host exists; its tests
+cover each need B1 and B2 claim, each with a failure case; it includes no host header and
+has no `#if` for a host; and a person or a fresh session follows the guide (item 8) from
+an empty directory to a running service with authentication and a background job, using
+only the documentation, with what stopped them fixed (the proposal, "How it would be
+accepted").
+
+## Items, in the proposal's order ("Order")
+
+- [ ] 1. The collector's source, in examples/collector/, written first as a specification,
+      as its author would want to write it ("The second application"): readings POSTed
+      as JSON and in batches larger than memory, tokens with user and operator roles, a
+      list by device and time range, a streamed export, a live feed for authorized users,
+      a background job that drops old readings and forwards summaries by HTTPS POST, its
+      own `/metrics` counters and log lines, and its settings read at start. It keeps its
+      readings in memory: storage that survives a restart is 12e's (M18).
+  - [ ] The owner's answer to the proposal's question 2 ("What do you picture people
+        building with this?"): the collector is Claude's guess at a typical service; a
+        real one named by the owner replaces it, and one with no web server brings
+        `app::run` into scope.
+- [ ] 2. A decision record amending decisions 0104 (host options), 0108 (items 8 to 12,
+      the NTP clock), 0116 (amendment A1, the host view and metrics) and 0117 (which
+      events routes are allowed), for A1 to A3 and B1's second item. It also settles the
+      rule for a failing service: the proposal's is that a service whose `run` throws is
+      logged and stops the program, unless it catches the failure itself.
+- [ ] 3. B1, what is wrong ("B1: fix what is wrong"), each with a test that fails today:
+  - [ ] One rule for bodies: a handler gets a body only through a parameter that asks for
+        one (a described type, `web::body_bytes`, `web::body_reader&`), so what it sees
+        never depends on another route; adding a JSON route no longer empties the body
+        another handler reads. A route without a body parameter costs what it does today.
+  - [ ] Events routes can refuse, as an ordinary response from a filter before the head;
+        decision 0117's early head stays; events routes gain captures.
+  - [ ] A valid 401: `web::unauthorized<"Bearer">` names its challenge, the bare form
+        goes, and the status line uses the standard reason for every status the framework
+        answers.
+  - [ ] The peer watch covers requests with a body (WEB-4's open part).
+  - [ ] The README describes fallbacks as they are, and a fallback no longer hides a 405.
+- [ ] 4. A1, one composition class with the application in it ("A1: one composition
+      class"): one template replaces `bundle`, `option_services` and `run_with`, over a
+      host type (sockets, listeners, entropy, DNS servers, the boot time, the ready line,
+      start and stop).
+  - [ ] Parts connect themselves (`connect(set)`); options state what they require, and
+        one check in the set replaces each host's assertions.
+  - [ ] A state object given to `run` may be a service: `run(io::cancel_token)`,
+        `connect(set)`, `metrics_name` and `metrics()`, each optional, found by shape and
+        free when absent; the host's own parts report metrics the same way, and
+        `server_metrics` and its `fill_*` functions go.
+  - [ ] Host services a handler or service names, built only when named: `app::timers`,
+        `app::logger`, `app::connector`, `app::datagrams`, `app::random` (`web::client`
+        is item 5's).
+  - [ ] Settings: `app::config<T>` from a described type (on Linux a JSON file, then the
+        environment, then flags; on UEFI a file on the boot volume until 12b's
+        configuration store; in the twin from the test); a member with no default that is
+        not given stops the program naming it. The server's limits and timeouts are read
+        the same way.
+  - [ ] One NTP part for both native hosts, and Linux's NTP, mDNS and test-service parts
+        as templates over the host type's sockets, for Windows.
+  - [ ] Accepted when no root names an option other than the server's own, the simulated
+        and UEFI hosts instantiate the same class, hello-web's tests pass unchanged but
+        those naming the replaced types, and `footprint.py` numbers for `hello_web` and
+        `hello_minimal` before and after show no growth, or explain it.
+- [ ] 5. B2, what every service needs ("B2: what every service needs"):
+  - [ ] Filters: a function with a handler's binding rules whose value the routes under
+        it bind, whose outcome is the response with the body never read, that may be a
+        coroutine; a handler taking `const caller&` outside such a group does not compile;
+        a group without filters has no code for them. This replaces 12d's "filters on
+        routes and groups" and `research/web-minimal-api.md`'s `before`/`after` sketch;
+        `after` is left out until something needs it. The router's compile benchmark
+        gains a case with filters, under a limit agreed first.
+  - [ ] Errors in one form: a result's alternatives may be any type with a status and a
+        body, `web::problem` (RFC 9457) ready-made, and one state object may write every
+        refusal (`web::problem_errors{}`).
+  - [ ] Parameters: `web::field<"name">`, `web::required_field<"name">`,
+        `web::cookie<"name">`, `web::form<T>`, enums and `double` in queries, a body on
+        DELETE.
+  - [ ] Results: `web::see_other` and the other redirects, `web::accepted`,
+        `web::bytes{data, "image/png"}`, and decision 0115's response fields.
+  - [ ] Streamed responses: `web::response_writer&`, under an events route's
+        back-pressure, its head sent on the first write.
+  - [ ] An outgoing client, `web::client`, replacing the fetcher: any method, fields, a
+        body, HTTPS with certificate checking, a deadline per request, kept-open
+        connections. Trusted roots in an image need a decision record of their own.
+  - [ ] Stopping cleanly: the listener closes at once, running requests get a configured
+        time, then are cancelled; services stop after requests; health reports "not
+        ready" from the start of the stop.
+  - [ ] Testing: a public `vtr/web/testing/`, calling the route table directly or running
+        the application in the twin with a client; `web::as<repository>(fake)`.
+  - [ ] Accepted when an application that uses none of B2 is no larger, and filters,
+        tokens and the HTTPS client have had an adversarial review of their own (token
+        comparison in constant time).
+- [ ] 6. A2, the clock moves to `ntp` ("A2"): `web::wall_clock`, `wall_time`,
+      `time_quality` and the time status types become `ntp::`; `time_page.hpp` and
+      `time_json.hpp` move to `platforms/web-host/`; `web` keeps `date_source` and builds
+      without `ntp` and `timebase`.
+- [ ] 7. A3, `vtr::app` below `web` ("A3"): platforms/app-host/, namespace `vtr::app`,
+      with the names the proposal's table gives it (would a program with no HTTP server
+      want it?); a check in `tools/check-deps/rules.json` fails when `app-host` includes
+      `vtr/http/` or `vtr/web/`. Every renamed symbol's footprint `--forbid` and every
+      mutation spec's quoted text change in the same commit, each `--forbid` shown to
+      fail once on an image with the feature ("Cost and risk").
+- [ ] 8. A guide from an empty directory to a running service with authentication and a
+      background job, tried by a person or a fresh session using only the documentation.
+
+B3, what many services need, stays in M18 in the phases that hold it (11e, 12b, 12d);
+its order is recorded in 12d.

@@ -326,7 +326,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   its linux-asan test. After an edit to a component's `CMakeLists.txt`, or a commit that
   removes a name, build the component's whole set once
   (`check.py test --component-set NAME`, or `check.py build -k`, examples included) before
-  the commit. A closing mutation run is the whole spec, unless the last run's seconds per
+  the commit. A change to a host template or a name every host offers builds every host
+  the target lists (`HOSTS`), not only those edited. A closing mutation run is the whole spec, unless the last run's seconds per
   entry show it does not fit the tier.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
   a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
@@ -373,12 +374,10 @@ Merge main into your branch (main gains checks and conventions while you work), 
 - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
   (`research/protocols/compliance/`) or a file one cites, or renamed, removed or moved a
   `TEST_CASE` or ctest test;
-- a composition's mutation spec with `--only branch`, not `--since main` (an edit to a
-  shared test changes most entries' oracle, so `--since` selects them all);
-  this shortcut applies to the composition spec, not affected library or runtime
-  specs, whose closing selection is `--since main` as `tests.md` requires; `--only
-  branch` leaves out older entries whose `from` lines the branch rewrote: run those too
-  (`--match`);
+- each changed mutation spec with `--estimate` first: `--since main` when it selects a
+  tier's worth or less, else `--only branch` plus `--match` on older entries whose `from`
+  lines or enclosing functions the branch rewrote, as `tests.md` says ("Running"); an
+  edit to a shared test file makes `--since` select most of a spec;
 - grep again for every API you removed or renamed.
 
 ## Your report
