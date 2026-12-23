@@ -49,7 +49,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc7541.md`, `rfc9204.m
 - `include/vtr/field_coding/huffman.hpp`: the Huffman table, `lower`, `equal_lower`, the
   Huffman encoder, string literals (`string_size`, `encode_string`, `string_ref`,
   `read_string`, `decode_string`).
-- `src/huffman.cpp`: the Huffman decoder.
+- `src/huffman.cpp`: the Huffman decoder: a 512-byte table for the codes of up to 8 bits,
+  a search by length for the rest.
 
 ## Ownership, cancellation, allocation
 
@@ -82,11 +83,14 @@ returned length.
 
 ## Verification
 
-- `field_coding_test` (4 cases): RFC 7541 C.1's integers and the 32-bit limits, the
+- `field_coding_test` (6 cases): RFC 7541 C.1's integers and the 32-bit limits, the
   64-bit width's 62 bits and nine continuation octets, every Huffman symbol both ways with
-  C.4.1 and each padding and EOS error, literals with the H bit above 7-, 5- and 3-bit
+  C.4.1 and each padding and EOS error, every input of one and two octets and every symbol
+  after 0 to 13 short codes against a bit-by-bit decoder (`fuzz/huffman_reference.hpp`),
+  outputs too short by any amount, literals with the H bit above 7-, 5- and 3-bit
   prefixes.
-- `field_coding_huffman_fuzz`: Huffman decoding re-encodes to the same octets, integers
+- `field_coding_huffman_fuzz`: Huffman decoding agrees with the bit-by-bit decoder (inputs
+  of up to 256 octets) and re-encodes to the same octets, integers
   at both widths re-encode to what they decode, the wider width reads what the narrower
   does.
 - `http2_hpack_test` and the hpack-test-case corpus exercise them through HPACK.
