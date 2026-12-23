@@ -4,7 +4,7 @@
 
 namespace vtr::http::detail {
 
-// serve_with's `memory` when serve() is given none: each connection has an arena_memory of
+// serve_policy's `Memory` when serve() is given none: each connection has an arena_memory of
 // its own, in its frame. One in serve()'s frame would go when serve() returns (the listener
 // closed), while the connections it spawned still run.
 struct own_memory {};
@@ -111,7 +111,7 @@ struct serve_policy {
   time::duration backoff() const noexcept { return cfg.accept_backoff; }
   time::duration reply_timeout() const noexcept { return cfg.reject_timeout; }
 
-  io::admission admit(Stream& s, io::cancel_token stop) {
+  [[gnu::always_inline]] io::admission admit(Stream& s, io::cancel_token stop) {
     // Admitted but here past the spawn: its frame was refused, so no lingering close.
     const bool admitted = stats.active < max_connections;
     if (admitted) {
@@ -160,21 +160,5 @@ struct serve_policy {
     return {.taken = false, .reply = std::move(reply)}; // NOLINT(bugprone-use-after-move)
   }
 };
-
-// serve(), with every request's arena over `*memory` (alloc::arena_memory*), or over its
-// connection's own (own_memory).
-template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
-          vtr::frame_allocator_source Frames, class Memory>
-vtr::task<void> serve_with(Listener& listener, Timers& timers, Spawner& sp, buffer_pool& conn_pool,
-                           buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
-                           server_stats& stats, unsigned max_connections, io::cancel_token stop,
-                           Frames& frames, Memory memory) {
-  using policy =
-      serve_policy<typename Listener::stream_type, Timers, Handler, Spawner, Frames, Memory>;
-  return io::accept_loop(listener, timers,
-                         policy{timers, sp, conn_pool, resp_pool, handler, cfg, stats,
-                                max_connections, frames, memory},
-                         stop);
-}
 
 } // namespace vtr::http::detail

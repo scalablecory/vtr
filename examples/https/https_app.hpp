@@ -191,7 +191,7 @@ struct serve_policy {
   std::uint64_t active() const noexcept { return pool.in_use(); }
   vtr::time::duration backoff() const noexcept { return vtr::time::milliseconds(100); }
 
-  bool admit(Stream& accepted, vtr::io::cancel_token stop) {
+  [[gnu::always_inline]] bool admit(Stream& accepted, vtr::io::cancel_token stop) {
     slot* sl = pool.take();
     if (!sl) { // no TLS memory for it: closed at once
       ++ctx.refused;

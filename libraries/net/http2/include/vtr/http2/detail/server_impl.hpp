@@ -727,7 +727,7 @@ struct serve_policy {
   std::uint64_t active() const noexcept { return stats.active; }
   time::duration backoff() const noexcept { return cfg.accept_backoff; }
 
-  bool admit(Stream& s, io::cancel_token stop) {
+  [[gnu::always_inline]] bool admit(Stream& s, io::cancel_token stop) {
     if (stats.active >= max_connections) {
       ++stats.rejected_connections;
       return false;

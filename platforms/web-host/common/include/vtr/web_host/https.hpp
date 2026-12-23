@@ -357,8 +357,14 @@ public:
     memory_ = &memory;
     if constexpr (!std::is_same_v<Versions, h1_only>)
       versions_.configure(cfg);
-    co_await when_all(accept_plain(plain, timers, sp, cp, rp, handler, cfg, st, stop, frames),
-                      accept_tls(secure, timers, sp, cp, rp, handler, cfg, st, stop, frames));
+    // Each loop awaited where it is called, so its frame goes into this one's.
+    using plain_t = plain_policy<typename Plain::stream_type, Timers, Spawner, Handler>;
+    using tls_t = tls_policy<Timers, Spawner, Handler>;
+    co_await when_all(
+        io::accept_loop(plain, timers, plain_t{*this, timers, sp, cp, rp, handler, cfg, st, frames},
+                        stop),
+        io::accept_loop(secure, timers, tls_t{*this, timers, sp, cp, rp, handler, cfg, st, frames},
+                        stop));
   }
   // As above, `plain`'s connections answered by `plain_handler` and the TLS ones by
   // `secure_handler` (the same table with each port's Alt-Svc, alt_svc.hpp).
@@ -372,9 +378,13 @@ public:
     memory_ = &memory;
     if constexpr (!std::is_same_v<Versions, h1_only>)
       versions_.configure(cfg);
+    using plain_t = plain_policy<typename Plain::stream_type, Timers, Spawner, PlainHandler>;
+    using tls_t = tls_policy<Timers, Spawner, SecureHandler>;
     co_await when_all(
-        accept_plain(plain, timers, sp, cp, rp, plain_handler, cfg, st, stop, frames),
-        accept_tls(secure, timers, sp, cp, rp, secure_handler, cfg, st, stop, frames));
+        io::accept_loop(plain, timers,
+                        plain_t{*this, timers, sp, cp, rp, plain_handler, cfg, st, frames}, stop),
+        io::accept_loop(secure, timers,
+                        tls_t{*this, timers, sp, cp, rp, secure_handler, cfg, st, frames}, stop));
   }
 
   // The counters, as `https.*` (examples/web-app/report.hpp's emit).
@@ -422,10 +432,6 @@ private:
   struct plain_policy;
   template <class Timers, class Spawner, class Handler>
   struct tls_policy;
-  template <io::stream_listener Plain, class Timers, class Spawner, class Handler>
-  vtr::task<void> accept_plain(Plain& listener, Timers& t, Spawner& sp, buffer_pool& cp,
-                               buffer_pool& rp, Handler& h, const http::server_config& cfg,
-                               http::server_stats& st, io::cancel_token stop, Frames& frames);
   // The connection tasks take the accept loop's stream (and reply) by reference and move
   // them into their frames before the first suspension (http::spawner): a refused frame
   // leaves them with the loop, which answers or closes (decision 0124).
@@ -438,10 +444,6 @@ private:
   run_plain(std::allocator_arg_t, Frames& f, Stream&& in, Timers& t, buffer_pool& cp,
             buffer_pool& rp, Handler& h, const http::server_config& cfg, http::server_stats& st,
             connection_budget& b, alloc::arena_memory& memory, io::cancel_token stop);
-  template <class Timers, class Spawner, class Handler>
-  vtr::task<void> accept_tls(Listener& listener, Timers& t, Spawner& sp, buffer_pool& cp,
-                             buffer_pool& rp, Handler& h, const http::server_config& cfg,
-                             http::server_stats& st, io::cancel_token stop, Frames& frames);
   template <class Timers, class Handler>
   static vtr::task<void> run_tls(std::allocator_arg_t, Frames& f, stream_type&& in, slot_type& sl,
                                  https_server& self, Timers& t, buffer_pool& cp, buffer_pool& rp,

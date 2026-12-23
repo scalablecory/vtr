@@ -545,8 +545,12 @@ vtr::task<void> serve(Listener& listener, Timers& timers, Spawner& sp, buffer_po
                       buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       Frames& frames, alloc::arena_memory& memory) {
-  return detail::serve_with(listener, timers, sp, conn_pool, resp_pool, handler, cfg, stats,
-                            max_connections, stop, frames, &memory);
+  using policy = detail::serve_policy<typename Listener::stream_type, Timers, Handler, Spawner,
+                                      Frames, alloc::arena_memory*>;
+  return io::accept_loop(listener, timers,
+                         policy{timers, sp, conn_pool, resp_pool, handler, cfg, stats,
+                                max_connections, frames, &memory},
+                         stop);
 }
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
           vtr::frame_allocator_source Frames>
@@ -554,8 +558,10 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop,
                       Frames& frames) {
-  return detail::serve_with(l, t, sp, conn_pool, resp_pool, h, cfg, stats, max_connections, stop,
-                            frames, detail::own_memory{});
+  using policy = detail::serve_policy<typename Listener::stream_type, Timers, Handler, Spawner,
+                                      Frames, detail::own_memory>;
+  return io::accept_loop(
+      l, t, policy{t, sp, conn_pool, resp_pool, h, cfg, stats, max_connections, frames, {}}, stop);
 }
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner>
 vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,

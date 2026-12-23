@@ -56,7 +56,7 @@ struct https_server<Listener, Frames, Reports, Versions>::plain_policy {
   time::duration backoff() const noexcept { return cfg.accept_backoff; }
   time::duration reply_timeout() const noexcept { return cfg.reject_timeout; }
 
-  io::admission admit(Stream& accepted, io::cancel_token stop) {
+  [[gnu::always_inline]] io::admission admit(Stream& accepted, io::cancel_token stop) {
     // Admitted but here past the spawn: its frame was refused (as http::serve's).
     const bool admitted = self.budget_.admit(connection_budget::plain);
     if (admitted) {
@@ -102,15 +102,6 @@ struct https_server<Listener, Frames, Reports, Versions>::plain_policy {
     return {.taken = false, .reply = std::move(reply)}; // NOLINT(bugprone-use-after-move)
   }
 };
-
-template <io::stream_listener Listener, class Frames, class Reports, class Versions>
-template <io::stream_listener Plain, class Timers, class Spawner, class Handler>
-vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_plain(
-    Plain& listener, Timers& t, Spawner& sp, buffer_pool& cp, buffer_pool& rp, Handler& h,
-    const http::server_config& cfg, http::server_stats& st, io::cancel_token stop, Frames& frames) {
-  using policy = plain_policy<typename Plain::stream_type, Timers, Spawner, Handler>;
-  return io::accept_loop(listener, t, policy{*this, t, sp, cp, rp, h, cfg, st, frames}, stop);
-}
 
 // A rejected plain connection's graceful close, as http::serve's: the 503, FIN, then input
 // discarded into the reply's own buffer until the client's FIN, an error or the deadline
@@ -184,7 +175,7 @@ struct https_server<Listener, Frames, Reports, Versions>::tls_policy {
   std::uint64_t active() const noexcept { return stats.active; }
   time::duration backoff() const noexcept { return cfg.accept_backoff; }
 
-  bool admit(stream_type& accepted, io::cancel_token stop) {
+  [[gnu::always_inline]] bool admit(stream_type& accepted, io::cancel_token stop) {
     if (!self.budget_.admit(connection_budget::secure)) {
       ++stats.rejected_connections;
       return false;
@@ -215,15 +206,6 @@ struct https_server<Listener, Frames, Reports, Versions>::tls_policy {
     return false;
   }
 };
-
-template <io::stream_listener Listener, class Frames, class Reports, class Versions>
-template <class Timers, class Spawner, class Handler>
-vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_tls(
-    Listener& listener, Timers& t, Spawner& sp, buffer_pool& cp, buffer_pool& rp, Handler& h,
-    const http::server_config& cfg, http::server_stats& st, io::cancel_token stop, Frames& frames) {
-  using policy = tls_policy<Timers, Spawner, Handler>;
-  return io::accept_loop(listener, t, policy{*this, t, sp, cp, rp, h, cfg, st, frames}, stop);
-}
 
 template <io::stream_listener Listener, class Frames, class Reports, class Versions>
 template <class Timers, class Handler>

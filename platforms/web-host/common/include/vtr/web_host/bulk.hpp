@@ -135,7 +135,7 @@ struct bulk_policy {
   std::uint64_t active() const noexcept { return st.active; }
   time::duration backoff() const noexcept { return accept_backoff; }
 
-  bool admit(Stream& accepted, io::cancel_token stop) {
+  [[gnu::always_inline]] bool admit(Stream& accepted, io::cancel_token stop) {
     if (st.active >= max_sessions) {
       ++st.rejected;
       return false;
@@ -173,8 +173,10 @@ vtr::task<void> serve_bulk(Listener& listener, Timers& timers, Spawner& sp, buff
                            bulk_stats& st, bool generate, unsigned max_sessions,
                            io::cancel_token stop, Frames& frames = vtr::default_frames) {
   using policy = bulk_policy<typename Listener::stream_type, Timers, Spawner, Frames>;
-  return io::accept_loop(listener, timers,
-                         policy{timers, sp, pool, st, generate, max_sessions, frames}, stop);
+  // A coroutine of its own, the loop awaited at one call site: callers await serve_bulk
+  // (when_all), so both frames go into theirs.
+  co_await io::accept_loop(listener, timers,
+                           policy{timers, sp, pool, st, generate, max_sessions, frames}, stop);
 }
 
 } // namespace vtr::web_host

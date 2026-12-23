@@ -49,7 +49,11 @@ struct admission {
 //   active(): its connections now (the gate waits for a close only with one open);
 //   backoff(): the pause after a failure with no event to wait for.
 // Optional: valid() (false: the loop returns at once, accepting nothing); with an
-// admission, reply_timeout(), the bound on writing the reply.
+// admission, reply_timeout(), the bound on writing the reply. The loop calls admit from one
+// place: a policy marks it [[gnu::always_inline]], so it costs what the code did inline in
+// a loop of its own (a call out of the coroutine costs a prologue and spills). The policy
+// stays trivially copyable (references and numbers): a member with a destructor gives it an
+// out-of-line move and destructor in the loop's frame.
 template <class P, class Stream>
 concept accept_policy = requires(P& p, const P& cp, Stream& s, cancel_token stop) {
   requires std::same_as<decltype(p.admit(s, stop)), bool> ||
@@ -71,21 +75,22 @@ concept replying_policy =
 // Turns Nagle's algorithm off on a stream that has the option: responses are written whole,
 // so it only delays them (decision 0022). For policies, on the streams they admit.
 template <class Stream>
-void no_delay(Stream& s) noexcept {
-  if constexpr (requires { s.set_nodelay(true); })
-    s.set_nodelay(true);
+void no_delay(Stream& stream) noexcept {
+  if constexpr (requires { stream.set_nodelay(true); })
+    stream.set_nodelay(true);
 }
 
 // The token that wakes a wait for a free descriptor: the listener's descriptor_freed() when
-// it has one (the header comment), else none (the gate's connection ends).
+// it has one (the header comment), else the gate's connection ends.
 template <class Listener>
-cancel_token descriptor_wake(Listener& listener) noexcept {
+[[gnu::always_inline]] inline cancel_token descriptor_wake(Listener& listener,
+                                                           accept_gate& gate) noexcept {
   if constexpr (requires {
                   { listener.descriptor_freed() } noexcept -> std::same_as<cancel_token>;
                 })
     return listener.descriptor_freed();
   else
-    return {};
+    return gate.connection_ends();
 }
 
 // The loop of the header comment, until `stop` or the listener's end (closed).
@@ -93,7 +98,6 @@ cancel_token descriptor_wake(Listener& listener) noexcept {
 template <stream_listener Listener, timer_service Timers, class Policy>
   requires accept_policy<Policy, typename Listener::stream_type>
 vtr::task<void> accept_loop(Listener& listener, Timers& timers, Policy policy, cancel_token stop) {
-  using stream_type = typename Listener::stream_type;
   if constexpr (requires { policy.valid(); }) {
     if (!policy.valid())
       co_return;
@@ -102,11 +106,12 @@ vtr::task<void> accept_loop(Listener& listener, Timers& timers, Policy policy, c
     auto accepted = co_await listener.accept(stop);
     if (!accepted) {
       if (!co_await policy.gate().after(accepted.error(), timers, policy.backoff(), policy.active(),
-                                        policy.accept_errors(), stop, descriptor_wake(listener)))
+                                        policy.accept_errors(), stop,
+                                        descriptor_wake(listener, policy.gate())))
         co_return;
       continue;
     }
-    if constexpr (replying_policy<Policy, stream_type>) {
+    if constexpr (replying_policy<Policy, typename Listener::stream_type>) {
       admission a = policy.admit(*accepted, stop);
       if (a.taken)
         continue;
@@ -115,13 +120,13 @@ vtr::task<void> accept_loop(Listener& listener, Timers& timers, Policy policy, c
         typename Timers::deadline dl(timers, src, timers.now() + policy.reply_timeout());
         (void)co_await accepted->write(std::move(a.reply), src.token());
       }
-      // Not always orderly: a request already received and left unread turns the close
-      // into a reset (RFC 9293 3.10.4); a policy that lingers moves the close into a task.
-      accepted->close();
     } else {
-      if (!policy.admit(*accepted, stop))
-        accepted->close();
+      if (policy.admit(*accepted, stop))
+        continue;
     }
+    // Not always orderly: a request already received and left unread turns the close into
+    // a reset (RFC 9293 3.10.4); a policy that lingers moves the close into a task.
+    accepted->close();
   }
 }
 
