@@ -89,13 +89,13 @@ class Tables:
 
     def __call__(self, preset):
         return {n + '_test': [os.path.join(self.root, 'lib/x/tests/%s_test.cpp' % n)]
-                for n in 'xy'} | {'script': None}
+                for n in 'xy'} | {'script': None, 'wrapper': None}
 
     def dirs(self, preset):
-        return {'x_test': 'lib/x', 'y_test': 'lib/x', 'script': 'lib/z'}
+        return {'x_test': 'lib/x', 'y_test': 'lib/x', 'script': 'lib/z', 'wrapper': 'lib/w'}
 
     def targets(self, preset):
-        return {'x_test': ('x_program',)}
+        return {'x_test': ('x_program',), 'wrapper': ('x_program',)}
 
     def target_sources(self, preset):
         return {'x_program': [os.path.join(self.root, 'lib/x/tests/x_test.cpp')]}
@@ -190,6 +190,9 @@ class TestFile(Tree):
         self.assertEqual(self.add(self.NEW), {'new cases'})
         self.assertEqual(self.add('struct fresh {\n  int a;\n  void f() {\n  }\n};\n'
                                   'constexpr int k =\n    3;\n' + self.NEW), {'new cases'})
+        # A new type's function may have the name of an old one.
+        self.assertEqual(self.add('struct fresh {\n  int helper();\n};\nint fresh::helper() {\n'
+                                  '  return 1;\n}\n' + self.NEW), {'new cases'})
 
     def test_new_cases_may_kill_an_expected_survivor(self):
         self.assertEqual(self.add(self.NEW, {'expect': 'survives'}), {'new cases', 'survivor'})
@@ -210,6 +213,9 @@ class TestFile(Tree):
         self.assertEqual(self.why({self.F: ('int n = 0', 'int n = 1')}), {'helper'})
         self.assertEqual(self.why({self.F: ('int n = 0;', 'int n = 0;\n  int k;')}),
                          {'helper'})  # a member of a type the old cases use
+        for new in ('  int n = 1;\n', ''):  # beside a new case, too
+            self.assertEqual(self.why({self.F: TEST.replace('  int n = 0;\n', new) + self.NEW}),
+                             {'helper'}, new)
 
     def test_a_header_beside_the_test_counts_another_test_s_source_does_not(self):
         self.assertEqual(self.why({'lib/x/tests/model.hpp': ('int m', 'long m')}), {'helper'})
@@ -282,6 +288,7 @@ class Build(Tree):
         self.assertEqual(self.why(edit), {'build'})
         self.assertEqual(self.why(edit, {'preset': 'other'}), set())
         self.assertEqual(self.why({'CMakePresets.json': '{'}), {'build'})
+        self.assertEqual(self.why(edit, {'preset': 'never was'}), {'build'})
 
     def test_a_test_that_is_gone_is_unknown(self):
         self.assertEqual(self.why({'lib/y/src/y.cpp': 'int y();\n'}, {'test': 'was_test'}),
@@ -297,10 +304,11 @@ class Elsewhere(Tree):
         self.assertEqual(self.why({'lib/z/src/z.cpp': 'int changed;\n'}), set())
 
     def test_the_component_of_the_program_s_target(self):
-        # tests/x_test.cpp is known by the test's program alone here.
         self.write('lib/x/tests/x_test.cpp', '#include <y/y.hpp>\n' + TEST)
-        e = {'test': 'script,x_test'}
-        self.assertEqual(self.why({'lib/y/src/y.cpp': 'int changed;\n'}, e), {'elsewhere'})
+        # Of a wrapper's program only its target tells the sources.
+        for test in ('script,x_test', 'wrapper'):
+            self.assertEqual(self.why({'lib/y/src/y.cpp': 'int changed;\n'}, {'test': test}),
+                             {'elsewhere'}, test)
 
     def test_a_script_s_directory_is_its_program(self):
         self.assertEqual(self.why({'lib/z/src/z.cpp': 'int changed;\n'}, {'test': 'script'}),
@@ -313,6 +321,13 @@ class Elsewhere(Tree):
         self.assertEqual(self.why({'lib/x/src/more.cpp': 'int changed;\n'}, {'cmd': 'true'}),
                          {'elsewhere'})
         self.assertEqual(self.why({'lib/y/src/y.cpp': 'int changed;\n'}, {'cmd': 'true'}), set())
+
+
+class Main(unittest.TestCase):
+    def test_a_reason_to_run_comes_before_one_to_leave_out(self):
+        self.assertEqual(reasons.main_reason({'elsewhere', 'case'}), 'case')
+        self.assertEqual(reasons.main_reason({'new cases', 'survivor'}), 'survivor')
+        self.assertIsNone(reasons.main_reason(set()))
 
 
 class Split(unittest.TestCase):

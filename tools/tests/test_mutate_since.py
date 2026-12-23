@@ -98,6 +98,8 @@ class Changed(Repo):
         self.git('commit', '-q', '-am', 'main moves on')
         self.git('checkout', '-q', 'work')
         self.assertEqual(since.changed_files('main', self.root), {'tools/t.py'})
+        self.assertEqual(since.text_at('main', self.root)('lib/a/src/a.cpp'),
+                         FILES['lib/a/src/a.cpp'])
 
 
 class Touched(Repo):
@@ -282,6 +284,7 @@ class EveryTrackedSpec(Repo):
         self.assertIn('one_mutations.json: 1 of 1 entries selected since HEAD '
                       '(1 file scope)\n', p.stdout)
         self.assertNotIn('two_mutations.json', p.stdout)
+        self.assertNotIn('run because of a changed oracle', p.stdout)
         self.assertIn('1 of 1 killed', p.stdout)
 
     def test_an_oracle_changed_only_in_comments_is_not_rerun(self):
