@@ -257,7 +257,11 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             received [TLS 6]": vtr closes with PROTOCOL_VIOLATION, as RFC 9001 4.1.3 asks
             of Handshake data TLS has not consumed when the 1-RTT keys arrive (RFC 9000
             11: a generic code can always be used); a KeyUpdate at 1-RTT gets 0x010a.
-            Claude's reading: RFC-backed, expected in the driver.
+            Fix: RFC 9001 6 says "Endpoints MUST treat the receipt of a TLS KeyUpdate
+            message as a connection error of type 0x010a", in every epoch; close with
+            0x010a here too, with a test of our own, and drop the entry from
+            `tools/interop/h3spec.py`'s list (the owner's "no RFC deviations" direction;
+            the lead, 2026-12-23).
       - [ ] Finding, "treats a repeated setting identifier as an error whatever its value
             [HTTP/3 7.2.4]": vtr refuses a repeated known identifier and ignores an
             unknown one repeated; RFC 9114 7.2.4 makes the receiver's check a MAY.
