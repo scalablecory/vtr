@@ -11,8 +11,8 @@
 ## 2. Process
 
 - Counting first was right. One helper, `vtr_qemu_test`, added 63 of the 87 kvm-x86_64
-  tests without a target, so the cause was fixed in a day and the guard is now only for
-  new tests. I had designed the guard alone.
+  tests without a target, so fixing the cause took a few edits and the guard is now only
+  for new tests. I had designed the guard alone.
 - I called the labels done after nine presets. The lead asked for the two I had only
   mentioned as not counted, and linux-aarch64 had 149: CMake puts the emulator before the
   program, and `test_build_targets` read only the first word. "Not counted" should have
@@ -54,7 +54,7 @@
   package, as `tools/mutate/` is. Worth doing before the next item that adds to it, as a
   move of its own.
 - `--before` runs the test's command without ctest, so it refuses a test that ctest judges
-  (WILL_FAIL, a pass expression). None of the QEMU tests I looked at is one.
+  (WILL_FAIL, a pass expression). `vtr_qemu_test` sets neither.
 - `build --at` keeps no build tree between runs. With a warm ccache core_bench took 9 s;
   with a cold one, an image takes minutes. A kept tree per revision would be faster and
   would need a limit on its disk use.
