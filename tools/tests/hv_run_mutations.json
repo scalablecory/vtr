@@ -1,6 +1,34 @@
 [
   {
     "file": "tools/hyperv/hv_run.py",
+    "from": "        save_screens(files, args.screens)",
+    "to": "        pass",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "the runner's pictures reach the folder that was asked for"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "red, green, blue = value >> 11,",
+    "to": "blue, green, red = value >> 11,",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a picture keeps its colours"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    if len(pixels) != 2 * width * height:",
+    "to": "    if False:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a picture that is cut short is refused"
+  },
+  {
+    "file": "tools/hyperv/runner.ps1",
+    "from": "    'screenshot' { save_screen $vm }",
+    "to": "",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "the runner takes the picture it accepts to take"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
     "from": "            request['console_closed'] = True",
     "to": "            pass",
     "cmd": "python3 tools/tests/test_hv_run.py",

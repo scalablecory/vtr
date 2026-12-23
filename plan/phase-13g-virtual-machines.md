@@ -187,6 +187,22 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         real host has seen called there.
   - [ ] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, in a quiet
         window.
+- [ ] hello-web on Hyper-V. The owner's direction (2026-12-22): "hello-web needs to support
+      Hyper-V to the same degree it supports KVM/QEMU. this means display log."
+  - [x] The firmware's framebuffer on a Generation 2 VM (Windows build 26300): 1024x768,
+        found, drawn on and read back after `ExitBootServices`, beside a connected VMBus and
+        after a rest (`hyperv_display_demo`; `hyperv_display_qemu` runs it on QEMU). That
+        shows the memory, not the picture.
+  - [ ] One image of an unchanged `hello.cpp` that takes its clock, timer, interrupts and
+        network device at boot, on Hyper-V and on KVM (decision 0208, to be written): its
+        twin, its footprint gates, and hello_web's QEMU tests on both. The KVM image keeps
+        its bytes.
+  - [ ] The time before NTP's: Hyper-V's firmware gives the host's local time and says that
+        its zone is unknown. Its time synchronization service, on the VMBus, gives UTC.
+  - [ ] The real host: each of hello-web's features seen there, or named as not seen.
+  - [ ] The runner's `screenshot` and its wait for a VM that turns off: written, and checked
+        against no Hyper-V, real or fake, until `runner_check.ps1` has run and the owner has
+        installed it.
 
 ## Windows I/O backends (from phase 11c)
 

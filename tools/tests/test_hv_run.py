@@ -5,9 +5,11 @@ import io
 import json
 from pathlib import Path
 import re
+import struct
 import tempfile
 import unittest
 from unittest import mock
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location('hv_run', ROOT / 'tools' / 'hyperv' / 'hv_run.py')
@@ -69,6 +71,29 @@ class HvRun(unittest.TestCase):
     def test_a_console_that_nobody_connects_is_asked_for(self):
         self.run_tool('--console-closed')
         self.assertIs(self.request['console_closed'], True)
+
+    def test_the_pictures_become_png_files(self):
+        # Two rows of two pixels: red, green; blue, white.
+        raw = bytes.fromhex('00f8 e007 1f00 ffff')
+        folder = self.runner / 'pictures'
+        real = hv_run.run
+
+        def run(*args):
+            ended, files = real(*args)
+            (files / 'screen-1-2x2.rgb565').write_bytes(raw)
+            return ended, files
+        with mock.patch.object(hv_run, 'run', run):
+            _, out = self.run_tool('--screens', str(folder))
+        self.assertIn(str(folder / 'screen-1.png'), out)
+        data = (folder / 'screen-1.png').read_bytes()
+        self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
+        self.assertEqual(struct.unpack('>IIBB', data[16:26]), (2, 2, 8, 2))
+        size = struct.unpack('>I', data[33:37])[0]
+        self.assertEqual(data[37:41], b'IDAT')
+        self.assertEqual(zlib.decompress(data[41:41 + size]).hex(' ', 1),
+                         '00 ff 00 00 00 ff 00 00 00 00 ff ff ff ff')
+        with self.assertRaises(ValueError):
+            hv_run.png(2, 2, raw[:-1])
 
     def test_each_action_is_done_and_described(self):
         folder = ROOT / 'tools' / 'hyperv'

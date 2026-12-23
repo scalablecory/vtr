@@ -47,6 +47,7 @@ Each acts on `vtr-test` alone, and what it makes goes with the VM.
 | `read-again` | nothing: the runner reads on |
 | `close-console` | nothing: the runner disconnects from its console |
 | `open-console` | nothing: the runner connects to it again, or for the first time |
+| `screenshot` | nothing: Hyper-V's own picture of its screen, scaled to 1024x768, goes to the run's folder; at most 8 in a run, and `--screens FOLDER` makes them PNG files |
 
 What a refused action said is in the result's `events`.
 
@@ -63,16 +64,15 @@ the whole of what installing it gives away.
 
 ## What the installed runner cannot do
 
-The installed runner is the copy here (2026-12-22, Windows build 26300).
+The installed runner is older than the copy here (2026-12-22, Windows build 26300): its
+sha256 begins 2971febe. It refuses a request with `screenshot`, and its clean-up may fail
+when the VM is just turning off: "The operation cannot be performed while the virtual
+machine is in its current state", and the run counts as failed. That was seen twice, after
+`--until` had ended a run at the image's last line; the next run deletes what was left and
+goes on. The copy here waits until the VM is off. What neither can do:
 
 - **The first text after a reset** is lost, until the runner has found the pipe again: the
   first lines of the boot were missing in one run.
-- **A clean-up may fail when the VM is just turning off.** Seen once, after `--until` had
-  ended a run at the image's last line: "The operation cannot be performed while the virtual
-  machine is in its current state", and the run counts as failed. The next run deleted what
-  was left and went on. Without the `--until` the runner waits for the VM to turn off.
-  To do when `runner.ps1` is next replaced, and no reason to replace it: `remove_ours`
-  waits, with a bound, until the VM is off before it removes it.
 - **A disk that changes in place, or is write-protected.** Hyper-V refuses `swap-disk` and
   `add-read-only-disk`.
 - **A larger MTU** is a setting of the host's switch, which the runner does not touch.
