@@ -26,3 +26,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   to `detail/stream_state.hpp`.
 - `stream::peer_endpoint()` gives the transport's, when the transport has one, so an HTTP
   server over TLS names its peer (`http::peer_stream`).
+- `tls_stream_bench` measures the record path of a server over
+  `tls::with_quic_option<P>` against one over `P` (decision 0217), receiving and writing,
+  at 16 KiB and 256 bytes; the earlier 16 KiB case is its "server receives 16 KiB, P".

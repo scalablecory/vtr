@@ -98,12 +98,13 @@ public:
   basic_harness(const basic_harness&) = delete;
   basic_harness& operator=(const basic_harness&) = delete;
 
-  // Rebuilds the endpoint after a test changed scfg.
-  void reconfigure_server(bool require_retry = false) {
+  // Rebuilds the endpoint after a test changed scfg; `closed` is the endpoint's storage for
+  // records of closed connections (it must outlive the endpoint).
+  void reconfigure_server(bool require_retry = false, std::span<closed_connection> closed = {}) {
     endpoint_config ec{.connection = *scfg, .tls = {this, &harness::make_tls}};
     ec.require_retry = require_retry;
     ep.reset();
-    ep.emplace(ec, std::span<connection* const>(slots));
+    ep.emplace(ec, std::span<connection* const>(slots), closed);
   }
 
   bool start() {

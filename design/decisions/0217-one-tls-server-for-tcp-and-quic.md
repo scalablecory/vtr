@@ -1,10 +1,12 @@
 # 0217: One TLS server type for TCP and QUIC (with_quic_option)
 
-- Status: proposed (to be accepted on the condition below, decided by Claude under the
-  owner's 2026-12-22 delegation: "make the best decisions for these three questions")
+- Status: accepted (decided by Claude under the owner's 2026-12-22 delegation: "make the
+  best decisions for these three questions"; its acceptance condition met by
+  tls_stream_bench on 2026-12-23)
 - Date: 2026-12-22
 - Phase: 11
-- Governs: `libraries/net/quic/`, `libraries/security/tls/`, `platforms/web-host/`
+- Governs: `libraries/net/quic/`, `libraries/security/tls/`, `libraries/security/tls-stream/`,
+  `platforms/web-host/`
 
 ## Context
 Decision 0075 made QUIC mode a compile-time mode of the TLS state machines
@@ -74,6 +76,18 @@ Claude's reading, under the owner's delegation of 2026-12-22:
   typed stream and QUIC handles so `receive` and `write` test nothing. The other way, two
   instances (Alternatives, C), costs about 50 KB again in every image with HTTP/3. The
   handshake's per-message tests stay either way.
+
+Met on 2026-12-23: `tls_stream_bench` at ed58edc2a, under `tools/perf/lock.py`, clang
+20.1.2, Intel i7-4810MQ pinned to CPU 2, median of 9 runs, load 0.73 to 0.86 at the
+start (`--iterations 2000` at 16 KiB, 20000 at 256 B). In ns/op, every pair is within 1%,
+and `with_quic_option<P>` is never the slower:
+
+| Case (the server) | `P` | `with_quic_option<P>` |
+|---|---|---|
+| receives 16 KiB | 1,750,603 | 1,748,069 |
+| writes 16 KiB | 1,758,116 | 1,741,543 |
+| receives 256 B | 40,327 | 40,293 |
+| writes 256 B | 40,220 | 40,099 |
 
 ## Evidence
 - `tools/footprint/footprint.py diff --symbols --base 53cb8b8a2 hello_web -p kvm-x86_64`

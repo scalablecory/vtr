@@ -42,6 +42,9 @@ inline constexpr std::size_t max_peer_cids = 8;          // the peer's IDs we ho
 inline constexpr std::size_t max_pending_retires = 16;   // RETIRE_CONNECTION_ID owed
 inline constexpr std::size_t received_ranges = 16;       // packet number ranges per space
 inline constexpr std::size_t buffer_ranges = 8;          // byte ranges per stream direction
+// A server's early resends of its handshake flight per connection (RFC 9002 6.2.3's "for a
+// limited number of times"): a client that lost it repeats its Initial at each PTO.
+inline constexpr std::uint8_t max_handshake_speedups = 3;
 
 struct config {
   // Connection IDs, PATH_CHALLENGE data and the randomness of stateless resets. No
@@ -431,6 +434,15 @@ public:
   [[nodiscard]] std::size_t local_cid_length() const noexcept { return cfg_.local_cid_length; }
   [[nodiscard]] std::span<const std::byte> original_dcid() const noexcept { return odcid_.bytes(); }
 
+  // For endpoint only, which keeps a closing or draining connection in a record when it
+  // gives the slot to a new one (RFC 9000 10.2.1): every connection ID owns_cid() accepts,
+  // into `out` (max_local_cids + 1 hold them all); returns the count written.
+  [[nodiscard]] std::size_t routing_cids(std::span<connection_id> out) const noexcept;
+  // For endpoint only: in the closing state, the datagram that answers what arrives (the
+  // CONNECTION_CLOSE in every level with keys, as send() builds it, within the path's
+  // amplification budget), written into `out`; its size. 0 in any other state.
+  [[nodiscard]] std::size_t closing_datagram(std::span<std::byte> out, instant now) noexcept;
+
 private:
   // Conventions of the private members below: a `bool` handler of peer input returns false
   // when the packet is to be dropped or the connection has failed (fail() was called and
@@ -686,6 +698,11 @@ private:
   void set_loss_timer(instant now) noexcept;
   // loss_timer_ expired: declares losses, or sends PTO probes.
   void on_loss_timer(instant now) noexcept;
+  // Server, on a client Initial whose CRYPTO data we already have (RFC 9002 6.2.3): our
+  // Initial was likely lost, so every unacknowledged Initial and Handshake packet is sent
+  // again now rather than at the PTO, at most max_handshake_speedups times a connection
+  // and within the 3x limit.
+  void speed_up_handshake() noexcept;
   // RFC 9002 6.2.2.1: the server, or a client with a Handshake ACK or a confirmed handshake.
   bool peer_completed_address_validation() const noexcept;
   // The probe timeout: the RTT estimator's base plus the peer's max_ack_delay.
@@ -792,6 +809,9 @@ private:
   bool cwnd_limited_ = false;           // a send held back by the window since the last ACK
   bool acked_app_limited_ = false;      // the ACK being processed found the window unused
   bool discard_initial_after_ = false;  // see sent_handshake_
+  // Server: early resends of the handshake flight so far (speed_up_handshake), at most
+  // max_handshake_speedups.
+  std::uint8_t handshake_speedups_ = 0;
 
   // Flow control.
   std::uint64_t tx_max_data_ = 0; // the peer's MAX_DATA

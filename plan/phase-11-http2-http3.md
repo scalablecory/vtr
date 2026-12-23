@@ -145,14 +145,25 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `tls_connection_option_test` (39 cases) and `tls_quic_option_test` (25) run
           both suites with every server over the option; `quic_tls_test` a handshake
           through it.
-      - [ ] With `web::h3`, each TCP TLS connection carries 32 bytes of QUIC state and
-            tests a handler pointer in each `receive`, `write`, `update_key` and `close`
-            (decision 0217); unmeasured. 0217 is accepted only once a `tls_stream_bench`
-            case shows the record path of `with_quic_option` within noise of the plain
-            provider (its "Acceptance condition", decided by Claude under the owner's
-            2026-12-22 delegation); if slower, typed stream and QUIC handles make the
-            record path test nothing first. Claude's reading: the 32 bytes could then go
-            behind a pointer (8) or through `provide()` and `start()`.
+      - [x] Measured: with `web::h3`, each TCP TLS connection carries 32 bytes of QUIC
+            state and tests a handler pointer in each `receive`, `write`, `update_key` and
+            `close` (decision 0217), within 1% of the plain provider on the record path
+            (below). 0217 was to be accepted only once a `tls_stream_bench` case shows the
+            record path of `with_quic_option` within noise of the plain provider (its
+            "Acceptance condition", decided by Claude under the owner's 2026-12-22
+            delegation); if slower, typed stream and QUIC handles make the record path
+            test nothing first. Claude's reading: the 32 bytes could then go behind a
+            pointer (8) or through `provide()` and `start()`.
+        - [x] The `tls_stream_bench` cases: "tls-stream record path: server receives
+              (writes) 16 KiB (256 B), P" and the same with `with_quic_option<P>`, a
+              server over each provider and a plain client; built on linux-gcc and
+              linux-clang, `tls_stream_bench_smoke` passing on both.
+        - [x] The numbers (2026-12-23, ed58edc2a under `tools/perf/lock.py`, clang
+              20.1.2, i7-4810MQ pinned to CPU 2, median of 9, load 0.73 to 0.86), ns/op,
+              `P` then `with_quic_option<P>`: receives 16 KiB 1,750,603 and 1,748,069;
+              writes 16 KiB 1,758,116 and 1,741,543; receives 256 B 40,327 and 40,293;
+              writes 256 B 40,220 and 40,099. Every pair within 1%, the option never the
+              slower: 0217 is accepted.
       - [ ] No 32-bit preset instantiates `tls::server` (any provider) or quic's
             `tls_server_session`: `vtr_freestanding_probe` has no tls file. Claude's
             reading: a `tests/freestanding/` probe of the client and server over
@@ -219,14 +230,47 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           host); `hello_web_events_h2` (tests/events_app.cpp with `HELLO_EVENTS_H2`) and
           `hello_web_events_h2_twin` (2 cases). hello_web_events, which has neither, is
           +0 bytes (kvm-x86_64, linux-gcc).
-  - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12; aioquic is
-        decision 0063's development test input).
+  - [x] Interop with curl and aioquic, and h3spec (decision 0125 item 12; aioquic is
+        decision 0063's development test input): all three run; h3spec's findings are open
+        below.
     - [x] aioquic 1.9.3 (`examples/hello-web/tests/h3_client.py`) fetches `/`, an item, a
           404, `/metrics` and the dashboard over HTTP/3 from `hello_web_linux` (127.0.0.1
           and ::1) and `hello_web_qemu` (kvm-x86_64 and qemu-aarch64), pinning the key, and
           follows Alt-Svc from curl's HTTP/2 answer.
-    - [ ] curl: the machine's curl 8.5.0 has no HTTP/3, and no build with it is here.
-    - [ ] h3spec: not installed on this machine.
+    - [x] curl 8.24.0 over ngtcp2 1.27.0, nghttp3 1.20.0 and OpenSSL 3.5.10 (decision
+          0222; `tools/interop/fetch-curl-h3.sh` builds it in `~/.local/opt/curl-8.24.0`
+          from digest-checked release archives, about five minutes) GETs `/`, an item and a
+          404 over HTTP/3 alone from `hello_web_linux` (127.0.0.1 and ::1), pinning the key,
+          on one connection each, and follows Alt-Svc from TCP to HTTP/3 itself
+          (`h3_fetch.check_curl`; exit 77 without the build).
+    - [x] h3spec 0.1.15 (decision 0220; `tools/interop/fetch-h3spec.sh`, pinned by
+          digest) runs as `quic_h3spec` (its QUIC group against `quic_hq`),
+          `hello_web_h3spec_quic` and `hello_web_h3spec_http3` (hello_web in a network
+          namespace), each a few seconds, through `tools/interop/h3spec.py`. Fixed with a
+          test of our own: a closing connection's slot now goes to a new client while a
+          `closed_connection` record answers for it (RFC 9000 10.2.1;
+          `quic_endpoint_test`), and a request without an authority is malformed (RFC
+          9114 4.3.1; `http3_connection_test`); the Linux host takes `--h3-connections N`.
+          The QUIC group: 42 passed, 1 finding, 1 pending; the HTTP/3 group: 40 passed, 2
+          findings.
+      - [ ] Finding, "MUST send unexpected_message TLS alert if KeyUpdate in Handshake is
+            received [TLS 6]": vtr closes with PROTOCOL_VIOLATION, as RFC 9001 4.1.3 asks
+            of Handshake data TLS has not consumed when the 1-RTT keys arrive (RFC 9000
+            11: a generic code can always be used); a KeyUpdate at 1-RTT gets 0x010a.
+            Claude's reading: RFC-backed, expected in the driver.
+      - [ ] Finding, "treats a repeated setting identifier as an error whatever its value
+            [HTTP/3 7.2.4]": vtr refuses a repeated known identifier and ignores an
+            unknown one repeated; RFC 9114 7.2.4 makes the receiver's check a MAY.
+            Claude's reading: RFC-backed, expected in the driver.
+      - [ ] Finding, "MUST NOT buffer an over-long frame on a control stream [HTTP/3
+            7.1]": vtr sends H3_FRAME_ERROR for the GOAWAY whose length is 1 GiB, as RFC
+            9114 7.1 asks of a payload with bytes after its fields; h3spec wants
+            H3_EXCESSIVE_LOAD (10.5, a MAY). Claude's reading: RFC-backed, expected in
+            the driver.
+      - [ ] Pending, "MUST send PROTOCOL_VIOLATION if CRYPTO in 0-RTT is received [TLS
+            8.3]": vtr accepts no 0-RTT, so h3spec cannot send it.
+      - [ ] A refused QUIC connection (every slot live) gets no CONNECTION_CLOSE with
+            CONNECTION_REFUSED (RFC 9000 5.2.2, a SHOULD): the endpoint stays silent.
   - [ ] QPACK images with HTTP/3 (the prepared-header item above).
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
@@ -240,14 +284,51 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
   - [ ] Claude's reading (`research/protocols/test-suites.md`, sections 3 and 9): h2spec
         is wired already (`http2_interop`, `http2_stream_interop`, `https_h2_interop`),
         but it is written to RFC 7540, so RFC 9113's changes are a checklist's.
-  - [ ] The QUIC interop runner, on a Docker image of a vtr endpoint, stays in M5 (decided
+  - [x] The QUIC interop runner, on a Docker image of a vtr endpoint, stays in M5 (decided
         by Claude under the owner's 2026-12-22 delegation, "make the best decisions for
         these three questions"; GAP-36 makes a protocol's known suites part of
         "implemented"). Each of its test cases is a ctest test under a minute, unchanged
         from the suite (a case over a minute is dropped by name and listed, not
         shrunk), in the last-line tier, the whole set within that tier's budget; each
-        failure is a finding. If Docker cannot be used here, M5's QUIC is declared
-        `partial: the interop runner` and the owner is asked.
+        failure is a finding. Docker 29.1.3 runs it here, so the fallback (M5's QUIC
+        declared partial for the runner, and the owner asked) is not needed.
+    - [x] The runner at a pinned commit and its images by digest (decision 0221;
+          `tools/interop/fetch-interop-runner.sh`), a server image of `quic_hq`
+          (`tools/interop/qns/`, io_uring allowed for that service alone), and 40 ctests
+          `quic_runner_<peer>_<case>`, 20 cases against quic-go and ngtcp2, labelled
+          `interop-runner` for the last line's stage of that name: 571.9 s in all, each
+          under a minute. Thirteen cases succeed against both peers. Fixed on the way:
+          a nine-certificate chain, IPv6, `quic_hq`'s slots, and the server's early
+          resend of its flight on a repeated client Initial (RFC 9002 6.2.3).
+    - [ ] Dropped by name, over a minute here against both peers: handshakeloss (quic-go
+          33.4 to 73.4 s, ngtcp2 59.5 to 69.1 s) and handshakecorruption (quic-go 46.9 to
+          86.1 s, ngtcp2 121.4 s and more). Claude's reading: they come back when a run
+          of each stays under the minute.
+    - [ ] Finding: ecn (quic-go unsupported, ngtcp2 failed): quic sends no ECN
+          codepoints and validates none (RFC 9000 13.4).
+    - [ ] Finding: rebind-port and rebind-addr fail against both peers: the runner finds
+          no PATH_RESPONSE in the client's capture for each PATH_CHALLENGE (against
+          quic-go, no PATH_CHALLENGE in the first server packet on the new path either),
+          though ngtcp2's log shows each challenge answered; Wireshark fails to decrypt
+          those packets. Not yet explained.
+    - [ ] Finding: http3 is unsupported against both peers, never attempted: the case
+          fetches three files (5 KB, 10 KB, 500 KB) from `/www` in one connection with
+          ALPN h3, and the image's server, `quic_hq`, offers only hq-interop, so
+          `run_endpoint.sh` answers 127. No transfer, ALPN or file-layout check fails.
+          `quic_hq` cannot take HTTP/3: quic may not depend on http
+          (`tools/check-deps/rules.json`). Claude's reading: the fix is an HTTP/3 server
+          of the runner's files in the image, best hello-web's own (web-host's
+          `h3_service`) with a static-directory option, so the case tests M5's path; not
+          small, so not in this batch.
+    - [ ] Findings, unsupported against both peers (`run_endpoint.sh` refuses them), each
+          a feature quic's README lists as not supported, not a defect: zerortt (0-RTT,
+          RFC 9001 4.6), v2 (QUIC version 2, RFC 9369), connectionmigration (use of
+          preferred_address, RFC 9000 9.6).
+    - [ ] The vtr client role: quic's client does not do the runner's client cases (a
+          request list, downloads), so only the server is tested.
+      - [ ] The NSS key log the client role needs: an opt-in tls feature, +0 for programs
+            that do not select it, writing SSLKEYLOGFILE lines to a sink the caller
+            passes in, tested against RFC 8448's secrets.
 
 ## HTTP/1.1 pipelining and the shared send path
 

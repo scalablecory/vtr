@@ -53,7 +53,9 @@ struct credentials {
             .server_name = server_name,
             .alpn = alpn_client};
   }
-  tls::server_config<provider, signer> server_config() {
+  // SP: the server's provider (`provider`, or a wrapper of it such as with_quic_option).
+  template <class SP = provider>
+  tls::server_config<SP, signer> server_config() {
     return {.random = server_drbg,
             .clock = tls::clock_ref(clock),
             .certificates = chain,
@@ -70,6 +72,16 @@ struct buffers {
   tls::stream_buffers spans() { return {.in = in, .out = out, .plain = plain}; }
 };
 
+// The config type of a connection type: the client's, or a server's over its provider.
+template <class Conn>
+struct config_of {
+  using type = tls::client_config<provider, auth_t>;
+};
+template <class SP>
+struct config_of<tls::server<SP, signer>> {
+  using type = tls::server_config<SP, signer>;
+};
+
 // One side: its connection, its buffers and its stream state over `Inner`.
 template <class Conn, class Inner>
 struct side {
@@ -78,9 +90,7 @@ struct side {
       : cfg_(cfg), bufs(plain_size), conn(cfg_, bufs.storage),
         state(conn, std::move(inner), bufs.spans()) {}
   // The config the connection refers to lives here.
-  std::conditional_t<std::is_same_v<Conn, client_t>, tls::client_config<provider, auth_t>,
-                     tls::server_config<provider, signer>>
-      cfg_;
+  typename config_of<Conn>::type cfg_;
   buffers bufs;
   Conn conn;
   tls::stream_state<Conn, Inner> state;

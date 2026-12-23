@@ -32,6 +32,20 @@ class LabelSelections(unittest.TestCase):
                               '%s-x' % word):
                     self.assertFalse(re.search(rx, label), (preset, rx, label))
 
+    def test_interop_runner_cases_run_in_their_last_line_stage_alone(self):
+        # Decision 0221: the runner's cases (Docker, one at a time) are left out of every
+        # hosted preset's stage and run in the last line's interop-runner stage.
+        for preset in ('linux-gcc', 'linux-clang', 'linux-asan'):
+            flag, rx = dict(run.PRESETS)[preset]
+            self.assertEqual(flag, '-LE')
+            self.assertTrue(re.search(rx, 'interop-runner'), preset)
+        self.assertTrue(re.search(run.DEFAULT_SELECT[1], 'interop-runner'))
+        self.assertEqual(run.INTEROP_RUNNER[0], '-L')
+        self.assertTrue(re.search(run.INTEROP_RUNNER[1], 'interop-runner'))
+        self.assertFalse(re.search(run.INTEROP_RUNNER[1], 'build-target:interop-runner'))
+        self.assertIn('interop-runner', run.LAST_LINE)
+        self.assertNotIn('interop-runner', run.OUTER)
+
 
 class NameSelections(unittest.TestCase):
     """A name selection (-R) matches tests the preset registers, read from the CMake files

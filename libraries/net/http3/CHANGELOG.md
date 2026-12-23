@@ -34,3 +34,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `event_kind::reset`.
 - `server` (decision 0125 item 8): `http`'s handler kinds over `quic::driver`, and
   `testing::client`, a hosted HTTP/3 client for tests and twins.
+- An http or https request with neither :authority nor Host, or with an empty one, is
+  malformed (RFC 9114 4.3.1), reset with H3_MESSAGE_ERROR; h3spec found it served.
