@@ -56,11 +56,23 @@ void foreign_interrupt() noexcept;
 void spurious_interrupt() noexcept;
 
 // --- serial console -------------------------------------------------------------------------
-// Until console_init, output goes nowhere. The PL011 at `pl011`, or a board's UART through
-// `put` (one character; false if it was dropped): the BCM2835 mini UART, the Cadence UART.
-using console_put = bool (*)(char) noexcept;
+// Until console_init, output goes nowhere. write and print wait for the UART, and lose
+// nothing on one that sends at 9,600 baud or more. One that takes nothing (held by flow
+// control, or without its clock) costs the first of them 100 ms; each one after that looks
+// at it once and drops its text, until a look finds room. Then a line says how many
+// characters were lost (machine::serial_line).
+//
+// A board's UART that is no PL011 (the BCM2835 mini UART, the Cadence UART): whether it
+// takes a character now, and the write of one after room said yes. Neither waits.
+struct board_console {
+  bool (*room)() noexcept = nullptr;
+  void (*send)(char) noexcept = nullptr;
+};
 void console_init(std::uint64_t pl011) noexcept;
-void console_init(console_put put) noexcept;
+void console_init(board_console console) noexcept; // with both functions
+// For a panic, before its report: a console that takes nothing is waited for once more, as
+// long as the first time. No wait otherwise.
+void console_try_again() noexcept;
 void write(const char* s, std::size_t n) noexcept;
 void write(const char* s) noexcept;
 // printf subset (vtr/core/printf.hpp).
@@ -70,13 +82,12 @@ std::size_t format(char* out, std::size_t n, const char* fmt, ...) noexcept
     __attribute__((format(printf, 3, 4)));
 std::size_t vformat(char* out, std::size_t n, const char* fmt, va_list ap) noexcept;
 // For a writer that must not wait for the UART (the UEFI web host's paced log console): writes the
-// first of the `size` bytes at `text` that the PL011's transmit FIFO has room for now, as they are
-// (no newline translation: the caller sends "\r\n"), and returns how many; 0 while it is full. A
-// caller that finds it full waits `serial_fifo_drain` before it asks again. A board's UART
-// (console_init(put)) has no such form: write_some writes them all, waiting as write does, and
-// drops each "\r" (the board's put adds its own). Until the line ends ("\n"), it is open: write and
-// print end it first with a newline, so their text starts on a line of its own and the writer finds
-// its line cut (paced_line_unfinished false).
+// first of the `size` bytes at `text` that the UART's transmit FIFO has room for now, as they are
+// (no newline translation: the caller sends "\r\n"), and returns how many; 0 while it is full, all
+// of them without a console. A caller that finds it full waits `serial_fifo_drain` before it asks
+// again. Until the line ends ("\n"), it is open: write and print end it first with a newline, so
+// their text starts on a line of its own and the writer finds its line cut (paced_line_unfinished
+// false).
 std::size_t write_some(const char* text, std::size_t size) noexcept;
 // True while a line write_some began has not ended (the comment above).
 bool paced_line_unfinished() noexcept;

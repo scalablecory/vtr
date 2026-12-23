@@ -11,7 +11,6 @@
 // back) the image says so and resets the machine after a minute (decision 0207).
 #pragma once
 
-#include <array>
 #include <type_traits>
 #include <utility>
 #include <vtr/exec/event_loop.hpp>
@@ -33,13 +32,12 @@ namespace hyperv_guest = web_host::hyperv_guest;
 struct hyperv_bus {
   using adapter_type = hyperv_guest::adapter<hyperv_guest::shared_pages>;
   hyperv_bus(hyperv_core& hypervisor, exec::executor& ex) noexcept
-      : core(hypervisor), interrupts(core.synic), bus(ex, core.calls, core.synic, offers, gpadls),
+      : core(hypervisor), interrupts(core.synic),
+        bus(ex, core.calls, core.synic, {}, {}, hyperv_guest::record_pages()),
         network(ex, bus, interrupts, core.vp, {}, &platform::print) {}
 
   hyperv_core& core;
   hyperv::vmbus_interrupts interrupts;
-  std::array<hyperv::offer_slot, 32> offers;
-  std::array<hyperv::gpadl_slot, 8> gpadls;
   hyperv::vmbus bus;
   adapter_type network;
 };

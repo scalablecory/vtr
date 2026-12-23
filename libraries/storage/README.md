@@ -1,9 +1,9 @@
 # storage
 
-Block devices, partition tables, file systems and SD cards; each library's README cites
-the decision records behind it. The `io::block_device` concept itself, and its contract suite, are in `async-io`
-(`vtr/io/block.hpp`); the device drivers are in `hal/` (`virtio` blk, `nvme`, `sdhci`,
-and `hal/linux/uring`'s files).
+Block devices, partition tables, file systems, SD cards and raw flash; each library's
+README cites the decision records behind it. The `io::block_device` concept itself, and
+its contract suite, are in `async-io` (`vtr/io/block.hpp`); the device drivers are in
+`hal/` (`virtio` blk, `nvme`, `sdhci`, and `hal/linux/uring`'s files).
 
 | Library | What it is for |
 |---|---|
@@ -12,12 +12,15 @@ and `hal/linux/uring`'s files).
 | [`fat`](fat/README.md) | FAT12, FAT16 and FAT32 with long file names, read and write |
 | [`exfat`](exfat/README.md) | exFAT, read and write |
 | [`sd`](sd/README.md) | SD memory cards as block devices, over a host-controller concept |
+| [`flash`](flash/README.md) | Raw flash, erased before it is programmed: the device concept, its contract suite, and a device in memory with power cuts |
+| [`spi-nor`](spi-nor/README.md) | Serial NOR flash parts as raw flash, over any SPI device; what the part is comes from its own SFDP table |
 
 ## How they depend on each other
 
-None depends on another: each is written over `io::block_device` (`async-io`), with
-`core`, `buffer` and `coro`. A composition stacks them: a device from `hal/`, a window
-from `block` over a `partition` entry, then `fat` or `exfat` on the window
+None of the block libraries depends on another: each is written over `io::block_device`
+(`async-io`), with `core`, `buffer` and `coro`. `flash` is a contract of its own, since a
+flash cannot be overwritten in place, and `spi-nor` is written to it. A composition stacks them: a device from `hal/`, a
+window from `block` over a `partition` entry, then `fat` or `exfat` on the window
 (`examples/storage-demo` does this on an image).
 
 ## Shared conventions

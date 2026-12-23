@@ -75,7 +75,13 @@ unchanged, and the DWC2 compositions must not pay for it.
   disable) dooms every slot below it: Disable Slot, then their transfers complete with
   `not_connected`. A command that does not complete within 5 s, or a host system or
   controller error, halts the controller and fails everything with `closed`; `init`
-  brings it up again.
+  brings it up again. So does a Disable Slot or Stop Endpoint whose completion code does
+  not prove that DMA stopped (the README lists the codes and the source of each). One is
+  not final: Context State while the endpoint may still start, for which Stop Endpoint is
+  sent again for a bounded time before the halt. A controller that does not halt
+  is quarantined as decision 0215 item 4 does it for the BCM2835's DMA engine: the driver
+  is `wedged()`, keeps the leases, rings and contexts mapped until USBSTS.HCHalted reads 1,
+  looks again by itself, refuses `init` meanwhile, and leaks the leases when destroyed.
 - **8.** Interrupts: interrupter 0, one event ring segment; the composition binds MSI-X, MSI or
   INTx and calls `poll()` (which also works with no interrupt at all).
 - **9.** Deviation from the core's contract (decision 0070): an interrupt IN on xHCI waits

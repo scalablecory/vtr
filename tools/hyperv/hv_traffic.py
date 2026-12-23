@@ -4,17 +4,20 @@
 WSL has no route to the VM, and Windows has. curl.exe asks only the address that this run's
 own console printed, if it is a private one of the Default Switch's network, and only while
 the run goes on; with no proxy, no configuration file and an end to each call. What it gets
-goes to this program, and nothing stays on the Windows side.
+goes to this program, and nothing stays on the Windows side. The echo's peer is relay.cpp's
+program, under the same rules.
 
-usage: hv_traffic.py IMAGE.vhdx load|flap [--seconds N] [--event SECONDS:ACTION]...
+usage: hv_traffic.py IMAGE.vhdx load|echo|flap [--seconds N] [--event SECONDS:ACTION]...
   load: requests, 10 s of chargen, 512 MiB to discard, then both at once
+  echo: 256 MiB of random bytes to the image's echo service, compared with what comes back
   flap: a transfer each way across the --event options, which take the link down and up
-What the image sends is compared with what it should be. What it receives is counted by it,
-not compared. Exit status: 0 if all of it was right.
+What the image sends is compared with what it should be. What discard receives is counted by
+the image, not compared. Exit status: 0 if all of it was right.
 """
 import argparse
 import ipaddress
 import pathlib
+import random
 import re
 import subprocess
 import sys
@@ -24,10 +27,13 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import hv_run  # noqa: E402
+import relay  # noqa: E402
 
 CURL = '/mnt/c/Windows/System32/curl.exe'
 SWITCH = ipaddress.ip_network('172.16.0.0/12')  # where the Default Switch takes its network
 CALL_SECONDS_MAX = 120
+ECHO_PORT = 7  # examples/web-app/hyperv_echo.hpp
+ECHO_AHEAD, ECHO_PART = 128 << 10, 32 << 10
 GREETING = 'Hello from vtr!\nhost: vtr.local\n'
 SHOWN = ('netvsc.', 'tcp.retransmissions', 'tcp.bad_segments', 'net.bad_tcp', 'net.no_buffer',
          'bulk.')
@@ -134,6 +140,52 @@ def discard(run, size, seconds, results):
     print('discard: %s bytes sent, %d counted by the image' % (sent, counted))
 
 
+def echo(run, program, size, seconds, results):
+    """Sends `size` random bytes, whole MiB, and compares what comes back, for at most
+    `seconds`. At most ECHO_AHEAD bytes are on their way: without a bound the exchange stood
+    still, both pipes to the Windows program full, as it seems."""
+    if not run.alive():
+        sys.exit('hv_traffic: the run is over')
+    source = random.Random(size)  # which makes less than 256 MiB in a call
+    data = b''.join(source.randbytes(MIB) for _ in range(size // MIB))
+    got, news = bytearray(), threading.Condition()
+    began = time.monotonic()
+    peer = subprocess.Popen([str(program), str(seconds), 'tcp', run.address, str(ECHO_PORT)],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=relay.WINDOWS)
+    ended = threading.Event()
+
+    def receive():
+        while part := peer.stdout.read1(MIB):
+            with news:
+                got.extend(part)
+                news.notify()
+        with news:
+            ended.set()
+            news.notify()
+    reader = threading.Thread(target=receive)
+    reader.start()
+    sent = 0
+    try:
+        while sent < size:
+            with news:
+                news.wait_for(lambda: ended.is_set() or sent - len(got) <= ECHO_AHEAD - ECHO_PART)
+            if ended.is_set():
+                break
+            peer.stdin.write(data[sent:sent + ECHO_PART])
+            peer.stdin.flush()
+            sent += ECHO_PART
+        peer.stdin.close()  # the end of what is sent; the image then ends the connection
+    except OSError:
+        pass  # the program is gone, which what came back says
+    reader.join()
+    peer.stdout.close()
+    peer.wait()
+    results['echo'] = got == data
+    alike = next((n for n in range(0, size, MIB) if got[n:n + MIB] != data[n:n + MIB]), size)
+    print('echo: %d bytes sent, %d came back, the first %d MiB as they were sent, %.1f s' % (
+        sent, len(got), alike // MIB, time.monotonic() - began))
+
+
 def both_ways(run, size, seconds, results, beside):
     """A transfer each way, and `beside()` while they go on."""
     threads = [threading.Thread(target=chargen, args=(run, seconds, results)),
@@ -175,10 +227,14 @@ def flap(run, results):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('image', type=pathlib.Path)
-    ap.add_argument('mode', choices=('load', 'flap'))
+    ap.add_argument('mode', choices=('load', 'echo', 'flap'))
     ap.add_argument('--seconds', type=int, default=150)
     ap.add_argument('--event', action='append', default=[], metavar='SECONDS:ACTION')
     args = ap.parse_args(argv)
+    modes = {'load': load, 'flap': flap}
+    if args.mode == 'echo':
+        program = relay.build(HERE.parents[1] / 'build' / 'relay')
+        modes['echo'] = lambda run, results: echo(run, program, 256 * MIB, 60, results)
     run = Run(args)
     results = {}
     try:
@@ -186,7 +242,7 @@ def main(argv=None):
             sys.exit('hv_traffic: the image does not serve; its console:\n' + run.console())
         run.address = address_of(run.console())
         first = run.stats()
-        {'load': load, 'flap': flap}[args.mode](run, results)
+        modes[args.mode](run, results)
         last = run.stats()
         for name in sorted(last):
             if name.startswith(SHOWN) and last[name] != first.get(name, 0):

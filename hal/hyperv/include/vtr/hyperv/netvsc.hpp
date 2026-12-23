@@ -14,7 +14,8 @@
 // KEEPALIVE). If it says nothing for as long again, or says no, that ends the device.
 //
 // What the host has not given back is never released: not on failure, nor by the destructor,
-// which drops such leases. stop() is what gets everything back, also after a rescind.
+// which drops such leases: what they came from must live as long as the program. stop() is what
+// gets back all that the host lets go of, also after a rescind.
 #pragma once
 
 #include <array>
@@ -34,6 +35,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/packet.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::hyperv {
@@ -42,16 +44,14 @@ namespace vtr::hyperv {
 inline constexpr std::uint16_t netvsc_mtu_max = 9000;
 inline constexpr std::size_t netvsc_receive_buffer_max = std::size_t{15} << 20;
 
-// The memory the host uses while the device runs, every lease's whole storage and page
-// aligned. stop() gives it back.
+// The memory of a running device, every lease's whole storage and page aligned. The host uses
+// the first three. stop() gives it back.
 struct netvsc_memory {
   lease rings;          // both rings, as vmbus::open takes them
   lease receive_buffer; // received frames: the host divides it, into 2 KiB or so for each
-  lease work;           // netvsc_work_bytes: what the host reads of the device's own
+  lease work;           // netvsc_slots::work_bytes: what the host reads of the device's own
+  lease records;        // netvsc_slots::record_bytes: what it never sees
 };
-constexpr std::size_t netvsc_work_bytes(std::size_t sends) noexcept {
-  return (sends + 2) * rndis_request_bytes; // the header of each, and two control messages
-}
 
 // A frame on its way out. The members of this and of the next two are the device's.
 struct netvsc_send {
@@ -74,28 +74,44 @@ struct netvsc_transfer {
   std::uint32_t next = 0;        // free slots, and those to be completed: lists
 };
 
-// Memory for the device's own records, which the host never sees.
+// How many records of each kind the device keeps, and the memory they take.
 struct netvsc_slots {
-  std::span<netvsc_send> sends;         // frames that can be on their way out
-  std::span<netvsc_received> received;  // frames that can wait for a receive()
-  std::span<netvsc_transfer> transfers; // packets those are from, and one more
-  std::span<std::byte> packet;          // the longest packet from the host
-};
-// The same as an object.
-template <std::size_t Sends = 60, std::size_t Received = 128, std::size_t Transfers = 65>
-struct netvsc_storage {
-  std::array<netvsc_send, Sends> sends;
-  std::array<netvsc_received, Received> received;
-  std::array<netvsc_transfer, Transfers> transfers;
-  // A packet with 562 frames, more than any host is known to send in one.
-  alignas(8) std::array<std::byte, 4608> packet;
-  operator netvsc_slots() noexcept { return {sends, received, transfers, packet}; }
+  std::size_t sends = 0;     // frames that can be on their way out
+  std::size_t received = 0;  // frames that can wait for a receive()
+  std::size_t transfers = 0; // packets those are from, and one more
+
+  // As many as the other memory can ever have in it: the smallest packets that fill the ring
+  // out, and a frame in each part of the receive buffer, which hold one of the MTU at least.
+  // Then no frame is lost for want of a slot, unless the host puts several in one part.
+  static constexpr netvsc_slots most(std::size_t out_ring_bytes, std::size_t receive_bytes,
+                                     std::uint16_t mtu = 1500) noexcept {
+    // The count of ranges, and two ranges of a page each: the header's and the frame's.
+    constexpr std::size_t descriptor = 8 + 2 * 16;
+    constexpr std::size_t smallest = packet_bytes(descriptor, sizeof(nvsp_message));
+    const std::size_t parts =
+        receive_bytes / (mtu + rndis_packet_bytes + io::ethernet_header_bytes);
+    return {.sends = (out_ring_bytes - shared_page_bytes) / smallest,
+            .received = parts,
+            .transfers = parts + 1};
+  }
+  // The header of each frame sent, and two control messages.
+  [[nodiscard]] constexpr std::size_t work_bytes() const noexcept {
+    return (sends + 2) * rndis_request_bytes;
+  }
+  [[nodiscard]] constexpr std::size_t record_bytes() const noexcept {
+    return sends * sizeof(netvsc_send) + transfers * sizeof(netvsc_transfer) + longest_packet +
+           received * sizeof(netvsc_received);
+  }
+  // The longest packet of the host's: one with 562 frames, more than any host is known to
+  // send in one.
+  static constexpr std::size_t longest_packet = 4608;
 };
 
 // How to start the device.
 struct netvsc_config {
   std::uint32_t vp;                                 // this core: vp_index()
   std::size_t out_ring_bytes;                       // as open_options has it
+  netvsc_slots slots;                               // netvsc_slots::most, or fewer
   std::uint16_t mtu = 1500;                         // asked for; the host may lower it to 1500
   time::duration reply_timeout = time::seconds(10); // each answer
   time::duration drain_timeout = time::seconds(1);  // stop(): each thing it says to the host
@@ -105,14 +121,15 @@ struct netvsc_config {
   // start() panics on what this refuses.
   [[nodiscard]] bool valid() const noexcept {
     return mtu >= 1500 && mtu <= netvsc_mtu_max && reply_timeout.ns > 0 && drain_timeout.ns > 0 &&
-           keepalive_idle.ns >= time::milliseconds(1).ns;
+           keepalive_idle.ns >= time::milliseconds(1).ns && slots.sends != 0 &&
+           slots.received != 0 && slots.transfers >= 2;
   }
 };
 
 // Counters. Every frame lost here is in one of them.
 struct netvsc_stats {
   std::uint64_t received = 0, sent = 0;
-  std::uint64_t receive_dropped = 0;   // no slot to remember it in, or stopping
+  std::uint64_t receive_dropped = 0;   // no record left for it, or stopping
   std::uint64_t receive_too_long = 0;  // for the lease it was to go in
   std::uint64_t receive_malformed = 0; // messages, or what a packet says of them
   std::uint64_t send_full = 0;         // refused with no_buffer_space
@@ -125,9 +142,8 @@ struct netvsc_stats {
 // One network adapter. Not moved: the bus and the interrupts hold its channel's address.
 class netvsc {
 public:
-  // All outlive the object. The slots are nothing else's.
-  netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts,
-         netvsc_slots slots) noexcept;
+  // All outlive the object.
+  netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept;
   // No coroutine waits on the device. Without a stop() before, everything the host had is
   // dropped, never released, but for what the bus can still take back.
   ~netvsc();
@@ -150,10 +166,12 @@ public:
   // Ends the device, whatever state it is in, and returns the memory (empty leases if it was
   // not started). From the call on, receives and transmits are refused as `closed`, and
   // frames not yet taken are dropped. It can be started again. Takes a few drain_timeouts and
-  // reply_timeouts at worst, and rescind_linger after a rescind.
-  // Throws: `io_failure` (`host_timeout`, `host_unreachable`): the host did not let go of the
-  // channel. The device cannot be used again, and the memory of what the host still has is
-  // lost to it, frames being sent included.
+  // reply_timeouts at worst, and rescind_linger after a rescind. A host that has withdrawn the
+  // channel and does not say that it let go of the memory keeps it: those leases are empty,
+  // and frames being sent are dropped, never released.
+  // Throws: `io_failure` (`host_timeout`): the host did not let go of a channel it still
+  // offers. The device cannot be used again, and the memory of what the host still has is lost
+  // to it, frames being sent included.
   task<netvsc_memory> stop();
 
   // --- io::packet_device ---------------------------------------------------------------
@@ -227,6 +245,13 @@ private:
   struct tick_timer : exec::timer {
     netvsc* owner = nullptr;
   };
+  // The records, laid out in records_ by start().
+  struct records_type {
+    std::span<netvsc_send> sends;
+    std::span<netvsc_received> received;
+    std::span<netvsc_transfer> transfers;
+    std::span<std::byte> packet; // the one being read
+  };
   // A message of the device's own that the host reads from work_, until it completes it.
   struct own_message {
     std::uint64_t transaction = 0; // 0: none is with the host
@@ -240,6 +265,7 @@ private:
   step finish_version();
   void finish_receive_buffer();
   std::uint32_t reply_number() const;
+  void lay_out(netvsc_slots slots) noexcept;
   void reset() noexcept;
 
   // netvsc_data.cpp: the channel.
@@ -281,7 +307,7 @@ private:
   exec::executor* ex_;
   vmbus* bus_;
   vmbus_interrupts* interrupts_;
-  netvsc_slots slots_;
+  records_type slots_; // in records_; empty while the device is idle
   vmbus_channel channel_;
   detail::condition_list waits_; // start() and stop()
   receive_awaiter* waiter_ = nullptr;
@@ -294,10 +320,11 @@ private:
   netvsc_config config_{};
   nvsp_version version_{};
   std::size_t version_index_ = 0;
+  std::uint32_t offer_ = 0; // the serial of the one it was started on
   io::mac_address mac_;
   std::uint16_t mtu_ = 1500;
 
-  lease work_;
+  lease work_, records_;
   std::optional<std::uint32_t> receive_gpadl_;
   const std::byte* receive_buffer_ = nullptr;
   std::uint32_t receive_capacity_ = 0;

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `print` and `write` wait 100 ms once for a UART that takes nothing, then drop text and
+  say how much, where each character waited for up to 100,000 reads. New:
+  `console_try_again`, for a panic. New hazard: "A console that takes nothing loses text".
+  Breaking: a board's UART is a `board_console` (`room` and `send`), not a `console_put`,
+  and `write_some` no longer waits for one.
+
 - `write_some`, `paced_line_unfinished`, `serial_fifo_drain` and `serial_console`'s paced
   members: the PL011 written without waiting, what its transmit FIFO has room for, for the
   event log's paced console; `write` and `print` end a line it left open with a newline
@@ -30,12 +36,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   `interrupt_core` is a per-core doorbell word plus SGI 0 (or `wake`), for any line below
   64; wired SPIs through `bind_spi` and `rearm_spi`.
 
-- Phase 13b (decision 0050): a machine without a GIC (the BCM2836 path) names its own
-  IRQ handler in `machine_description::irq`, which reports through `timer_interrupt`,
-  `device_interrupt(line)`, `foreign_interrupt` and `spurious_interrupt`;
-  `console_init(console_put)` takes a board UART's put function; `system_reset` (PSCI
-  SYSTEM_RESET); the tables switch turns on the caches and the MMU with SCTLR's C and I
-  bits set.
+- Phase 13b (decision 0050): a machine without a GIC (the BCM2836 path) names its own IRQ
+  handler in `machine_description::irq`, which reports through `timer_interrupt`,
+  `device_interrupt(line)`, `foreign_interrupt` and `spurious_interrupt`; `console_init`
+  takes a board UART's functions; `system_reset` (PSCI SYSTEM_RESET); the tables switch
+  turns on the caches and the MMU with SCTLR's C and I bits set.
 - Decision 0039: `map_mmio` and `device_mmio` take a `phys_addr`; `identity_dma` is
   `machine::linear_dma_domain<identity_memory>`, and `noncoherent_dma` the same over
   `noncoherent_memory`, whose maintenance is `clean_dcache` (DC CVAC) and

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `pci_transport::probe` passes over a structure at an offset VIRTIO 1.2 forbids (the
+  common and device configurations off a multiple of 4, the notification structure at an
+  odd one) or with a `notify_off_multiplier` that is neither 0 nor a power of two from 2
+  up, and is false when a device offers no usable one: such registers were accessed off
+  their boundary, a fault on Arm. New fuzz target `virtio_pci_fuzz`.
 - `pci_transport::probe` ends on a capability list that loops (it did not), and an MSI-X
   table that ends past its BAR, or lies in no memory BAR, is not mapped: the device is
   used without MSI-X, counted in `map_failures()`.

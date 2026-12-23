@@ -52,6 +52,10 @@ Each acts on `vtr-test` alone, and what it makes goes with the VM.
 
 What a refused action said is in the result's `events`.
 
+A picture of Hyper-V's has 1,572,868 bytes: its whole length in four bytes, the high byte
+first, then the pixels. The runner keeps what comes, up to 4 MiB. `hv_run.py` checks the
+length, says what it found, and copies a picture that it cannot explain as it is.
+
 ## What the runner may do
 
 `runner.ps1` runs elevated, as the scheduled task `\vtr\hyperv-runner`. It takes no
@@ -65,17 +69,14 @@ the whole of what installing it gives away.
 
 ## What the installed runner cannot do
 
-The installed runner is older than the copy here (2026-12-22, Windows build 26300): its
-sha256 begins dcfa15bb. `screenshot` fails with it: Hyper-V's pictures have 1,572,868
-bytes, four more than the pixels, and it keeps only one of exactly the pixels' size. The
-copy here keeps what comes, up to 4 MiB, and `hv_run.py` looks for a length in the four
-bytes. It says what it found, and copies a picture that it cannot explain as it is.
+The installed runner is the copy here (2026-12-22, Windows build 26300): its sha256 begins
+4971ee14.
 
-What neither can do:
-
-- **The first text after a reset** may be lost, until the runner has found the pipe again.
-  The first line of the boot was missing in the last run that showed it. The copy here
-  looks again sooner, which is not tried on Hyper-V.
+- **The first text after a reset** is lost, until the runner has found the pipe again. In
+  a run with five resets each boot after one lacked its beginning: three lines at best,
+  and twice all up to and with the event log's first line. The runner looks again after 5
+  ms, which is not what decides it; what does is not known. So never look for a boot's
+  first lines after a reset, or count boots by them.
 - **A disk that changes in place, or is write-protected.** Hyper-V refuses `swap-disk` and
   `add-read-only-disk`.
 - **A larger MTU** is a setting of the host's switch, which the runner does not touch.
@@ -104,11 +105,12 @@ version of `runner.ps1` is installed by removing the old one first.
 
 - `hv_run.py`: the half in WSL. Tests: `tools/tests/test_hv_run.py`.
 - `hv_traffic.py`: boots `web_app_hyperv_test` with it and sends it traffic with Windows'
-  `curl.exe`, unelevated, to the address of that run only. Tests:
-  `tools/tests/test_hv_traffic.py`.
+  `curl.exe`, and with `relay.cpp`'s program for the echo, unelevated, to the address of
+  that run only. Tests: `tools/tests/test_hv_traffic.py`.
 - `hv_hello.py`: boots `hello_web_hyperv` with it and checks what hello_web's QEMU test
-  checks, HTTP/2 and HTTP/3 included, once (`serve`) or beside the events (`events`).
-  Tests: `tools/tests/test_hv_relay.py`.
+  checks, HTTP/2 and HTTP/3 included, once (`serve`) or beside the events (`events`), where
+  too many failures or too long a silence fail the run. Tests:
+  `tools/tests/test_hv_relay.py`.
 - `relay.py`: the VM's address in a network namespace of WSL, for Linux clients; it builds
   `relay.cpp` with Clang 20 and the headers of Visual Studio's Build Tools.
 - `relay.cpp`: the Windows program that `relay.py` starts, unelevated, for each

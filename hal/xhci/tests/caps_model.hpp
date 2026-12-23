@@ -26,6 +26,10 @@ public:
 
   unsigned accesses = 0;
   unsigned outside = 0; // accesses past the window, or not dword aligned
+  // The controller starts only once it was told to stop again, and then runs on: HCHalted
+  // reads 1 while Run/Stop is set and 0 after.
+  bool late_start = false;
+  bool gone = false; // it left the bus: every read is all ones
 
   struct bus_type {
     caps_model* model;
@@ -52,13 +56,15 @@ private:
   }
   std::uint32_t operational() const noexcept { return bytes_ < 4 ? 0 : words_[0] & 0xff; }
   std::uint32_t read32(std::uint32_t off) noexcept {
-    if (!inside(off))
+    if (!inside(off) || gone)
       return 0xffffffffu;
     if (off >= cap::bytes) {
       if (off == operational() + op::usbcmd)
         return command_;
-      if (off == operational() + op::usbsts)
-        return command_ & bits::cmd_run ? 0 : bits::sts_hch;
+      if (off == operational() + op::usbsts) {
+        const bool run = (command_ & bits::cmd_run) != 0;
+        return (late_start && started_ ? !run : run) ? 0 : bits::sts_hch;
+      }
       if (off == operational() + op::pagesize)
         return 1;
     }
@@ -67,15 +73,17 @@ private:
   void write32(std::uint32_t off, std::uint32_t v) noexcept {
     if (!inside(off) || off < cap::bytes) // the capability registers are read-only
       return;
-    if (off == operational() + op::usbcmd)
+    if (off == operational() + op::usbcmd) {
       command_ = v & ~bits::cmd_hcrst;
-    else
+      started_ = started_ || (v & bits::cmd_run) != 0;
+    } else
       words_[off / 4] = v;
   }
 
   std::unique_ptr<std::uint32_t[]> words_;
   std::uint32_t bytes_;
   std::uint32_t command_ = 0;
+  bool started_ = false; // Run/Stop was set at some time
 };
 
 } // namespace vtr::xhci::testing

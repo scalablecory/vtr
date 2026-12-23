@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/io/growing_op_table.hpp>
 #include <vtr/web_host/hyperv_adapter.hpp>
 
 namespace vtr::web_host::hyperv_guest {
@@ -27,6 +28,15 @@ struct shared_pages {
         reinterpret_cast<void*>(bytes));
   }
 };
+
+// Where the bus takes the memory for its own records from (vmbus's `more`), which the host
+// never sees: the same heap, in a twin too.
+inline vtr::io::op_page_source record_pages() noexcept {
+  return {.ctx = nullptr,
+          .take = [](void*, std::size_t bytes) noexcept { return alloc::pages::allocate(bytes); },
+          .give = [](void*, void* memory,
+                     std::size_t bytes) noexcept { alloc::pages::deallocate(memory, bytes); }};
+}
 
 // The line of the local APIC that the VMBus interrupts on; a NIC on PCI has 0 and 1.
 inline constexpr unsigned vmbus_line = 9;

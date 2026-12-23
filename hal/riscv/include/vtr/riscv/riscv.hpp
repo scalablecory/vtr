@@ -73,6 +73,15 @@ struct board {
 void setup(const board& b) noexcept;
 
 // --- serial console (NS16550) ---------------------------------------------------------------
+// write and print wait for the UART, and lose nothing on one that sends at 9,600 baud or
+// more. One that takes nothing costs the first of them 100 ms (before setup has the timer,
+// ns16550::max_polls looks); each one after that looks at it once and drops its text, until
+// a look finds room. Then a line says how many characters were lost (machine::serial_line).
+// An image's own console (console_hook.hpp) has its own bound.
+//
+// For a panic, before its report: a console that takes nothing is waited for once more, as
+// long as the first time. No wait otherwise.
+void console_try_again() noexcept;
 void write(const char* s, std::size_t n) noexcept;
 void write(const char* s) noexcept;
 // printf subset (vtr/core/printf.hpp).

@@ -113,8 +113,7 @@ struct machine {
   hv::vmbus_interrupts interrupts{synic};
   model::netvsp port{host};
   frames pool;
-  hv::netvsc_storage<4, 8, 4> storage;
-  hv::netvsc nic{ex, bus, interrupts, storage};
+  hv::netvsc nic{ex, bus, interrupts};
   bool receiving = false;
 
   void run(vtr::task<void> work) {
@@ -127,9 +126,11 @@ vtr::task<void> starting(machine& all, bool& out_started) {
     (void)co_await all.bus.connect({.vp = 0});
     const auto offer = all.bus.find_offer(hv::network_class);
     check(offer.has_value());
-    out_started =
-        co_await all.nic.start(*offer, {all.memory.take(6), all.memory.take(8), all.memory.take(1)},
-                               {.vp = 0, .out_ring_bytes = 8192});
+    constexpr hv::netvsc_slots few{.sends = 4, .received = 8, .transfers = 4};
+    static_assert(few.work_bytes() <= 4096 && few.record_bytes() <= 8192);
+    out_started = co_await all.nic.start(
+        *offer, {all.memory.take(6), all.memory.take(8), all.memory.take(1), all.memory.take(2)},
+        {.vp = 0, .out_ring_bytes = 8192, .slots = few});
   } catch (const vtr::failure&) {
     out_started = false;
   }

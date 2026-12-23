@@ -1,6 +1,6 @@
 [
  {"part": "Boot and platform", "libraries": "UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC",
-  "match": "^(vtr::(x86_64|uefi|pci|acpi|platform|cpu|apic|ioapic|hpet|pit|serial|uart|efi)|efi_main$|vtr_display_efi_main$)"},
+  "match": "^(vtr::(x86_64|machine|uefi|pci|acpi|platform|cpu|apic|ioapic|hpet|pit|serial|uart|efi)|efi_main$|vtr_display_efi_main$)"},
  {"part": "Network driver", "libraries": "virtio-net",
   "match": "^vtr::virtio"},
  {"part": "TCP/IP", "libraries": "Ethernet, ARP, IPv4, IPv6 with SLAAC, UDP, ICMP, ICMPv6, TCP",

@@ -30,17 +30,14 @@ bool page_aligned(const lease& memory) noexcept {
 
 } // namespace
 
-netvsc::netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts,
-               netvsc_slots slots) noexcept
-    : ex_(&executor), bus_(&bus), interrupts_(&interrupts), slots_(slots), channel_(executor) {
-  VTR_ASSERT(!slots.sends.empty() && !slots.received.empty() && slots.transfers.size() >= 2);
+netvsc::netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept
+    : ex_(&executor), bus_(&bus), interrupts_(&interrupts), channel_(executor) {
   tick_.owner = this;
   tick_.on_fire = [](exec::timer* timer) noexcept {
     netvsc* const device = static_cast<tick_timer*>(timer)->owner;
     device->ticked_ = true; // for the next poll, which reads what has come first
     device->arm_tick();
   };
-  reset();
 }
 
 netvsc::~netvsc() {
@@ -55,6 +52,24 @@ netvsc::~netvsc() {
     if (each.busy)
       (void)each.frame.detach();
   (void)work_.detach();
+}
+
+// Makes the records in records_, which holds them (start() checked). They end with its use:
+// none owns anything once stop() has emptied the frames.
+void netvsc::lay_out(netvsc_slots slots) noexcept {
+  std::byte* at = records_.storage();
+  const auto make = [&at]<class Record>(std::span<Record>& out, std::size_t count) noexcept {
+    static_assert(alignof(Record) <= alignof(netvsc_send));
+    auto* const first = reinterpret_cast<Record*>(at);
+    for (std::size_t i = 0; i < count; ++i)
+      ::new (static_cast<void*>(first + i)) Record{};
+    out = {first, count};
+    at += count * sizeof(Record);
+  };
+  make(slots_.sends, slots.sends);
+  make(slots_.transfers, slots.transfers);
+  make(slots_.packet, netvsc_slots::longest_packet); // read as 8-byte words
+  make(slots_.received, slots.received);
 }
 
 // Everything but the memory and the counters, as in a new device.
@@ -88,8 +103,8 @@ task<bool> netvsc::start(channel_offer offer, netvsc_memory memory, netvsc_confi
   VTR_ASSERT(config.valid());
   if (stage_ != stage::idle)
     raise<state_conflict>(error::channel_in_use);
-  if (!page_aligned(memory.work) ||
-      memory.work.capacity() < netvsc_work_bytes(slots_.sends.size()) ||
+  if (!page_aligned(memory.work) || memory.work.capacity() < config.slots.work_bytes() ||
+      !page_aligned(memory.records) || memory.records.capacity() < config.slots.record_bytes() ||
       memory.receive_buffer.capacity() > netvsc_receive_buffer_max)
     raise<invalid_argument>(error::bad_shared_memory);
   config_ = config;
@@ -99,8 +114,12 @@ task<bool> netvsc::start(channel_offer offer, netvsc_memory memory, netvsc_confi
   if (!opened)
     co_return false;
   // From here on there is something for stop() to undo.
+  offer_ = offer.serial;
   stage_ = stage::starting;
   work_ = std::move(memory.work);
+  records_ = std::move(memory.records);
+  lay_out(config.slots);
+  reset();
   interrupts_->attach(channel_);
 
   receive_buffer_ = memory.receive_buffer.storage();
@@ -286,17 +305,25 @@ task<netvsc_memory> netvsc::stop() {
       returned = false;
     }
   }
-  if (!returned) {
+  if (!returned && bus_->offered(offer_)) {
     stage_ = stage::lost;
     raise<io_failure>(error::host_timeout);
   }
-  // The host is done with the channel, and so with every packet in it.
+  // With its rings back the host is done with the channel, and so with every packet in it. Of
+  // one that is gone it may say nothing: then what it had stays its own.
+  const bool done = !memory.rings.empty();
   for (netvsc_send& each : slots_.sends)
     if (each.busy) {
+      if (!done)
+        (void)each.frame.detach();
       each.frame.reset();
       ++stats_.send_failed;
     }
+  if (!done)
+    (void)work_.detach();
   memory.work = std::move(work_);
+  slots_ = {};
+  memory.records = std::move(records_);
   reset();
   stage_ = stage::idle;
   co_return memory;

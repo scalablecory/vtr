@@ -16,6 +16,7 @@
 // lease show the catches hold (each invalid_argument).
 #include "catching.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -51,6 +52,12 @@ constexpr unsigned usb_line = 4;
 paged_buffer_pool<> pool{4096};
 pci::topology<16> topo;
 host_t hc;
+// The class drivers lend the controller their own members, which one that does not halt may
+// write to for good (vtr/xhci/xhci.hpp, "Quarantine"): static storage, never a task's frame.
+#ifdef VTR_XHCI_KBD
+std::optional<usb::hid::keyboard<host_t, exec::executor>> keys;
+#endif
+std::optional<ecm_t> nic;
 bool level = false; // INTx: rearm after each service
 bool done_ok = false;
 
@@ -63,6 +70,13 @@ task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
     if (!r)
       co_return;
   }
+}
+
+// Wakes the event loop, which polls the driver, for what no interrupt announces; a bound
+// that starts during a sleep is seen when it ends, a second late at most.
+task<void> bounds(exec::executor& ex, io::cancel_token stop) {
+  while (!stop.requested())
+    co_await io::pause_until(ex, std::min(hc.next_due(), ex.now() + time::seconds(1)), stop);
 }
 
 const char* speed_name(usb::speed s) {
@@ -133,7 +147,7 @@ void describe(const usb::device& d, unsigned port) {
     platform::print("xhci: no CDC-ECM function (%d)\n", static_cast<int>(f.error()));
     co_return false;
   }
-  ecm_t e(hc, ex);
+  ecm_t& e = nic.emplace(hc, ex);
   if (auto st = co_await e.start(d, *f, std::move(scratch), {}); !st) {
     platform::print("xhci: ECM start failed (%d)\n", static_cast<int>(st.error()));
     co_return false;
@@ -157,7 +171,7 @@ task<bool> keyboard(exec::executor& ex, usb::device& d, lease scratch) {
     platform::print("xhci: no boot keyboard interface\n");
     co_return false;
   }
-  usb::hid::keyboard<host_t, exec::executor> k(hc, ex);
+  auto& k = keys.emplace(hc, ex);
   if (auto r = co_await k.start(d, *kf, std::move(scratch), {}); !r) {
     platform::print("xhci: keyboard start failed (%d)\n", static_cast<int>(r.error()));
     co_return false;
@@ -186,6 +200,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
+  s.spawn(bounds(ex, stop.token()));
   bool ok = false;
   bool storage_seen = false;
   std::uint8_t next_address = 1;
@@ -327,6 +342,8 @@ int vtr::platform::app_main() noexcept {
         "%u scratchpads, interrupts by %s\n",
         n.vendor, n.device_id, n.addr.bus, n.addr.device, n.addr.function, hc.ports(), usb3,
         hc.slots_enabled_limit(), hc.context_bytes(), hc.scratchpads(), how ? how : "polling");
+  if (hc.ports_left_out() != 0)
+    print("xhci: %u more ports are not used: a device on one is not seen\n", hc.ports_left_out());
   platform::idle_source idle;
   exec::run(ex, app(ex, irq), idle, irq, hc);
   const auto& s = hc.stats();

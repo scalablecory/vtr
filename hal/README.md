@@ -43,6 +43,7 @@ only here.
 | `ti/` | Texas Instruments parts on SPI and I2C: the DAC8830 DAC and the TMP117 temperature sensor (GPSDO HAT) | driver |
 | `sciosense/` | ScioSense parts on SPI: the AS6500 time-to-digital converter (GPSDO HAT) | driver |
 | `skyworks/` | Skyworks timing parts on I2C: the Si534x clock generator and its DCO steps (GPSDO HAT) | driver |
+| `sifive/` | SiFive blocks: the SPI controller of the FU540-C000 (QEMU `sifive_u`), as the `spi` controller, and its register model | driver |
 
 ## Which component drives a device
 
@@ -83,6 +84,8 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | RP2350 clocks, timer, GPIO and pads, PIO, SPI, I2C, UARTs, DMA | `hal/rp2350` | one header each |
 | RP1's PCIe endpoint (BARs, block claims, MSI-X), PLLs and clock generators, GPIO, I²C, SPI, I²S, PWM, clock outputs, ADC, DMA | `hal/rp1` | `rp1.hpp`, `clocks.hpp`, `gpio.hpp`, `i2c.hpp`, `spi.hpp`, `i2s.hpp`, `pwm.hpp`, `gpclk.hpp`, `adc.hpp`, `dma.hpp` |
 | Synopsys DW_apb_i2c, DW_apb_ssi, DW_apb_i2s and DW_axi_dmac (RP1, RP2350) | `hal/designware` (decision 0098) | `i2c.hpp`, `i2c_bus.hpp`, `ssi.hpp`, `ssi_dma.hpp`, `i2s.hpp`, `axi_dmac.hpp`, `axi_dma_queue.hpp` |
+| SiFive SPI (FU540-C000's QSPI controllers) | `hal/sifive` | `spi.hpp` |
+| Serial NOR flash parts (over any SPI controller) | `libraries/storage/spi-nor` | `device.hpp` |
 | TI DAC8830 DAC, TMP117 temperature sensor | `hal/ti` | `dac8830.hpp`, `tmp117.hpp` |
 | ScioSense AS6500 time-to-digital converter | `hal/sciosense` | `as6500.hpp` |
 | Skyworks Si534x clock generator | `hal/skyworks` | `si534x.hpp` |
@@ -99,8 +102,9 @@ Two families exist, and a driver takes the one that matches how it waits:
 - **`spi` and `i2c`** (with `gpio`, `i2s` and `pwm`; decision 0088): asynchronous. A
   transaction is an operation that owns its lease and completes by interrupt or DMA. A
   new device or controller driver is written against these, with their contract suites.
-  The BCM283x controllers (`hal/bcm2835`) and the DesignWare ones (`hal/designware`, RP1's
-  through `hal/rp1`) implement them; no device driver uses them yet.
+  The BCM283x controllers (`hal/bcm2835`), the DesignWare ones (`hal/designware`, RP1's
+  through `hal/rp1`) and SiFive's (`hal/sifive`) implement them; `spi-nor`
+  (`libraries/storage`) is the device driver over `spi`.
 
 The two coexist; the HAT's drivers are not being ported (decision 0088, consequences).
 `hal/rp2350` has its own `gpio` type, which is not the `gpio` library's.

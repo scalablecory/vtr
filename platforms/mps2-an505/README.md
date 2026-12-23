@@ -38,14 +38,14 @@ Footprint gate: `cm_constrained_footprint`
 
 ## Ownership, interrupts, allocation
 
-- Nothing allocates after reset except coroutine frames, which come from the default
-  pool (one CPU: neither the pool nor the system page heap under it has an atomic
-  instruction; `runtime.cpp` asserts it) over the system pages, in 16 KiB arena chunks
+- Nothing allocates after reset except coroutine frames, which come from the default pool
+  (one CPU: neither the pool nor the system page heap under it has an atomic instruction;
+  `runtime.cpp` asserts it) over the system pages, in 16 KiB arena chunks
   (`VTR_ALLOC_CPU_CHUNK_BYTES`). The pages are all the RAM the image does not use for
   .data, .bss and the main stack (2,076,944 bytes for `cm_constrained_demo`;
   `frame_pool_bytes()` gives it), so a larger .bss leaves fewer. When they are used up the
-  next frame panics with "coroutine frame allocation failed". `default_frames()` reports
-  the default pool's counters: blocks allocated, those too large for a bucket
+  next frame throws `out_of_space`, which panics if nothing catches it. `default_frames()`
+  reports the default pool's counters: blocks allocated, those too large for a bucket
   ("fallbacks"), blocks in use, and the largest bucket carved or large request.
 - The main stack is 16 KiB, at the top of RAM: `link.ld` reserves it and
   `main_stack_bytes` names it; the system pages do not take it. Interrupts run on the
@@ -83,7 +83,11 @@ more than one core, and a heap.
 - `cm_overflow_qemu`: a runaway recursion ends in "stack overflow (main stack limit)" and
   a panic, with exit status 35.
 - `cm_frames_qemu`: a chain of awaits, one for every 64 bytes of the system pages, all
-  frames alive at once. This ends in the frame-allocation panic, not in corruption.
+  frames alive at once. This ends in the panic of the exception that nothing catches, not
+  in corruption.
+- `cm_console_stall_qemu` (`../uefi-common/demo/console_stall_demo.cpp`): nobody reads the
+  console for 3 s; one write waits for 100 ms and the rest do not, then a line says what
+  was lost, and a panic that nobody hears still ends the image.
 - The mutations of the region's bounds: `tests/mutations.json`.
 - `cm_constrained_footprint`: the image has the Cortex-M backend, the executor and the
   default pool, but no x86-64, AArch64, UEFI or general-purpose heap code, no `malloc`

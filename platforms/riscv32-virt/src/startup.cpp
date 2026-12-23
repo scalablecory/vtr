@@ -1,9 +1,19 @@
-// Reset of the riscv32 virt image. QEMU (-bios none) starts hart 0 in machine mode at
-// 0x80000000 with a0 = hart ID and a1 = the device tree, which this image does not read:
-// the addresses below are fixed by QEMU's virt board (hw/riscv/virt.c memory map).
+// Reset of the riscv32 image. QEMU (-bios none) starts every hart in machine mode at
+// 0x80000000 with a0 = hart ID and a1 = the device tree, which this image does not read: the
+// board's header has the addresses. The board is QEMU's `virt`, or its `sifive_u` where the
+// build defines VTR_RV_BOARD_SIFIVE_U.
+#if defined(VTR_RV_BOARD_SIFIVE_U)
+#include "board_sifive_u.hpp"
+#else
+#include "board_virt.hpp"
+#endif
+
 #include <cstddef>
 #include <cstdint>
 #include <vtr/platform/platform.hpp>
+
+#define VTR_RV_TEXT_OF(x) #x
+#define VTR_RV_TEXT(x) VTR_RV_TEXT_OF(x)
 
 extern "C" {
 // From link.ld.
@@ -17,14 +27,18 @@ extern void (*__init_array_end[])();
 // The first instructions: the trap vector and its stack before anything can trap, then
 // the main stack and C++. gp is not set: the image is linked without a __global_pointer$,
 // so the linker does not relax accesses to it. Every hart starts here (-bios none); all
-// but hart 0 park, before they touch a stack, .bss or the PMP (review RV-8).
-asm(R"(
+// but VTR_RV_BOOT_HART park, before they touch a stack, .bss or the PMP (review RV-8), in
+// instructions that every hart has.
+asm(".set .Lboot_hart, " VTR_RV_TEXT(VTR_RV_BOOT_HART) R"(
   .section .text.vtr_start,"ax",@progbits
   .globl _start
 _start:
   csrw mie, zero
   csrci mstatus, 8
   csrr t0, mhartid
+  .if .Lboot_hart
+  addi t0, t0, -.Lboot_hart
+  .endif
   bnez t0, 1f
   la t0, vtr_rv_trap_stack_top
   csrw mscratch, t0
@@ -44,19 +58,15 @@ void setup_pages() noexcept; // runtime.cpp: the system pages, before any alloca
 namespace {
 namespace rv = vtr::riscv;
 
-constexpr std::uintptr_t uart0 = 0x10000000;       // NS16550A, QEMU's -serial
-constexpr std::uint32_t uart_clock_hz = 3'686'400; // its input clock (virt.c)
-constexpr std::uintptr_t clint = 0x02000000;       // SiFive CLINT
-constexpr std::uintptr_t clint_msip = clint;       // hart 0's MSIP
-constexpr std::uintptr_t clint_mtimecmp = clint + 0x4000;
-constexpr std::uintptr_t clint_mtime = clint + 0xbff8;
-constexpr std::uint32_t timebase_hz = 10'000'000; // RISCV_ACLINT_DEFAULT_TIMEBASE_FREQ
-constexpr std::uint32_t baud = 115200;
+// The CLINT's registers of the hart that runs.
+constexpr std::uintptr_t clint_msip = board::clint + 4 * VTR_RV_BOOT_HART;
+constexpr std::uintptr_t clint_mtimecmp = board::clint + 0x4000 + 8 * VTR_RV_BOOT_HART;
+constexpr std::uintptr_t clint_mtime = board::clint + 0xbff8;
 constexpr unsigned line_count = vtr::platform::soft_line_count;
 } // namespace
 
 void vtr::platform::route_device_lines(std::span<const std::uint16_t> sources) noexcept {
-  rv::plic::setup({plic_base, plic_context, sources, soft_line_count});
+  rv::plic::setup({plic_base, board::plic_context, sources, soft_line_count});
 }
 
 extern "C" [[noreturn]] void vtr_rv_reset() noexcept {
@@ -68,11 +78,11 @@ extern "C" [[noreturn]] void vtr_rv_reset() noexcept {
     *d++ = 0;
   vtr::platform::detail::setup_pages();
   rv::board b;
-  b.uart = uart0;
-  b.uart_divisor = static_cast<std::uint16_t>(uart_clock_hz / (16 * baud));
+  b.uart = board::uart;
+  b.uart_divisor = board::uart_divisor;
   b.mtime = clint_mtime;
   b.mtimecmp = clint_mtimecmp;
-  b.timer_hz = timebase_hz;
+  b.timer_hz = board::timebase_hz;
   b.msip = clint_msip;
   b.line_count = line_count;
   b.stack_guard = reinterpret_cast<std::uintptr_t>(__stack_guard);

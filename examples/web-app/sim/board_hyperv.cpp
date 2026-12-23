@@ -3,6 +3,7 @@
 #include "host.hpp"
 
 #include <cstdarg>
+#include <vtr/web_host/hyperv_pages.hpp>
 
 namespace m1_sim {
 std::string serial;
@@ -17,9 +18,22 @@ void print(const char* fmt, ...) noexcept {
     serial.append(line, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof line - 1));
 }
 
+namespace {
+// The image's record_pages (hyperv_pages.hpp), refused while `refuse`.
+io::op_page_source record_pages(bool* refuse) noexcept {
+  io::op_page_source heap = web_app::hyperv::record_pages();
+  heap.ctx = refuse;
+  heap.take = [](void* refused, std::size_t bytes) noexcept -> void* {
+    return *static_cast<const bool*>(refused) ? nullptr : alloc::pages::allocate(bytes);
+  };
+  return heap;
+}
+} // namespace
+
 app_host::app_host(network& n, std::uint64_t seed)
     : loop(n.w.now()), port(n.seg, mac), rng(random::key{seed, 0x687966}),
-      own_ex(time::clock_ref(n.clock)), bus(own_ex, host, synic, offers, gpadls),
+      own_ex(time::clock_ref(n.clock)),
+      bus(own_ex, host, synic, {}, {}, record_pages(&refuse_records)),
       net_adapter(own_ex, bus, interrupts, 0, shared_pages{&memory, &refuse_shared}, &print),
       disk(own_ex, bus, interrupts, 0, shared_pages{&memory, &refuse_shared}, &print),
       machine(own_ex, rng, &print, device_counters{&net_adapter, &disk}, "Hyper-V, NetVSC",
@@ -52,7 +66,7 @@ bool app_host::step() {
   progress |= disk.controller.poll();
   progress |= disk.poll();
   progress |= net_adapter.nic.poll();
-  progress |= net_adapter.poll();
+  progress |= st && net_adapter.poll(); // the image's loop at boot has the device alone
   progress |= watch.poll();
   progress |= pump_frames(port_model.sent, bridge_pool, port, port_failed);
   return progress;
