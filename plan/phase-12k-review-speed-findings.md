@@ -4,7 +4,9 @@
 day: "in a background thread, have an agent do a read-only, static analysis only, review
 of the entire repository as a high quality enthusiast high perf design. the review should
 be conducted systematically, every file." The lead session then offered a phase document
-for its speed findings, and reports that the owner said yes. Everything else here is
+for its speed findings, and reports that the owner said yes. Shown a summary of this one
+and asked about it, the owner said "push the speed-plan branch". Claude's reading: that is
+the document alone; both questions at its end are still open. Everything else here is
 Claude's proposal: the choice, order, limits and budgets.
 
 The review read code and measured nothing. So a finding here is a suspicion with a place
@@ -20,8 +22,7 @@ one that did, and the closing review has nothing open.
 
 The largest gains known are measured, built and waiting for the Linux lead. They are not
 items here, but they come first, because they change what every item below measures. They
-are patches on the branch `windows` (its `plan/briefs/windows-pc-patches/`), and phase
-13g's copy there has their open items.
+are patches in `plan/briefs/windows-pc-patches/`, and phase 13g has their open items.
 
 | Patch | Measured, large answers |
 |---|---|
@@ -47,11 +48,11 @@ session, "Linux" the lead's; the PC may not edit what `plan/briefs/windows-pc.md
 | 5. The idle timer write | Measured gap of 12 us a request; this part unknown | S | PC | Now |
 | 6. Signing | Measured 422 us a signature; the change by counting | M | PC | Now |
 | 7. TLS stream copies | Unknown; larger records gained nothing on KVM | S, M | Linux | After 2 |
-| 8. TCP output | Counted instructions, a few percent of an ACK | S | PC | After `hyperv` and `windows` merge |
+| 8. TCP output | Counted instructions, a few percent of an ACK | S | PC | Now |
 | 9. Huffman decoding | Measured 391 ns for 72 octets | S | PC | Now |
 | 10. Small costs in HTTP and io_uring | Unknown | S | Linux | After 12h's baseline |
 | 11. A link-time optimized build | Guess | S to try | PC | After 3 |
-| 12. File systems | Measured times; not on hello-web's path | M | PC | After `pi` merges |
+| 12. File systems | Measured times; not on hello-web's path | M | PC | Now |
 | 13. Close | | S | Either | Last |
 
 S is under a day of a worker's time, M some days. **Two workers on the PC can start at
@@ -247,8 +248,8 @@ machine, so the other one pauses for them.
     size, split at every offset; a test that counts the octets moved; its fuzz target.
   - **Given up:** the simple rule that input always starts at the buffer's front.
 
-- [ ] 8. TCP output. `hyperv` and `windows` both change `tcp` and `netstack`, so it starts
-      from main with both merged.
+- [ ] 8. TCP output, from main at bb844ffd4 or later, which has the changes of `hyperv` and
+      `windows` to `tcp` and `netstack`.
   - [ ] **Defect:** `flush_conn` (`libraries/net/netstack/src/stack_tcp.cpp:379-407`)
         takes a frame before it asks whether there is anything to send, so every call ends
         by giving one back. **Basis:** a pool's acquire and release take 65 instructions,
@@ -324,7 +325,7 @@ machine, so the other one pauses for them.
   - **Ends with no change if** 64 KiB from QEMU's SD card and NVMe take under twice as
     long as one request of that size.
   - **Change:** whole sectors in neighbouring clusters go straight to or from the caller's
-    buffer; the cache keeps the ends and the tables. FAT first; exFAT once `pi` is merged.
+    buffer; the cache keeps the ends and the tables. FAT first, then exFAT.
     **Budget:** 600 bytes each. **Given up:** one path for all data.
   - **Regression guard:** the crash sweeps at every write, the fuzz targets, `fsck`, a
     count of requests, and a case with a dirty cached sector inside a run.
@@ -342,7 +343,7 @@ They get evidence from the review, not an item. "Open" was checked on 2026-12-23
 | A UDP socket's queue of 8; HTTP/2's fixed storage; TLS slots | 12h, R1 to R3 |
 | `Date` formatted for each response | 12h, prepared heads |
 | No gate on instruction counts | `plan/tools.md`, "an instruction-count ratchet per benchmark"; worth doing before item 10, to keep the gains |
-| Larger response buffers; the cipher suite of a CPU without AES (17 times slower than ChaCha20) | 13g on `windows`, "What limits hello-web's large answers" |
+| Larger response buffers; the cipher suite of a CPU without AES (17 times slower than ChaCha20) | 13g, "What limits hello-web's large answers" |
 | QUIC's driver visits every connection for each datagram | 11's driver item; 11e if many connections become a goal |
 | QPACK's static table searched in a line; no prepared heads in HTTP/3 | 11, QPACK images |
 | Three stream interfaces side by side | 11b and 13j |
@@ -350,10 +351,10 @@ They get evidence from the review, not an item. "Open" was checked on 2026-12-23
 | Integers written a digit at a time | 12j, item 2 |
 | Percentiles of latency | 12h, the showcase's numbers |
 
-**Fixed since the review, on branches that wait for a merge:** the DHCP client that
-renewed without end when a server sent T1 = 0, and `processor_ids` writing past its span
-(`hyperv`, `windows`); exFAT's repair deleting a file whose length was too large,
-`edf_avar` dividing by zero, and the GPSDO HAT's SPI bytes out of order (`pi`).
+**Fixed since the review, in main at bb844ffd4:** the DHCP client that renewed without end
+when a server sent T1 = 0; `processor_ids` writing past its span; exFAT's repair deleting
+a file whose length was too large; `edf_avar` dividing by zero; and the GPSDO HAT's SPI
+bytes out of order.
 
 ## Left out, and why
 
