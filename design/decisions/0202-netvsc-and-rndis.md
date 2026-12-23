@@ -64,7 +64,8 @@ at hand, so where the sources differ the driver must work with each.
 - **8. A failure ends the device.** `poll()` has no caller to throw to, so the failure is
   remembered and the next call throws it. Nothing the host may still use is released:
   `stop()` gets it back by closing the channel. If the host does not close it, the leases
-  are dropped unreleased, and the device cannot be used again.
+  are dropped unreleased, and the device cannot be used again, unless the host has withdrawn
+  the channel: another one leads to a device that knows nothing of the old one's memory.
 
 ### Where hosts differ
 

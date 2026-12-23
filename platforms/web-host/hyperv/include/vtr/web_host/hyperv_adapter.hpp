@@ -1,13 +1,13 @@
 // A Hyper-V image's network adapter, shared by the images that use one (the M1 application's
 // hyperv.cpp, the web host's found_nic.hpp) and by their simulated twins: NetVSC (hal/hyperv,
 // decision 0202) started, and started again whenever the host ends it. A silent host, a HALT,
-// a broken ring and an adapter taken away all end the device: it is stopped, which gets its
-// memory back, and the adapter offered then is started, each cause said on the console and
-// counted.
+// a broken ring and an adapter taken away all end the device: it is stopped, which gets back
+// the memory that the host lets go of, and the adapter offered then is started, each cause
+// said on the console and counted.
 //
-// Two ends it cannot recover from, which keep() returns: the host does not let go of the
-// channel, so its memory and the device are lost; and the adapter that came back has another
-// address than the one the stack was built with. Decision 0207 says what an image does then
+// Two ends it cannot recover from, which keep() returns: the host does not let go of a channel that
+// it still offers, so its memory and the device are lost; and the adapter that came back has
+// another address than the one the stack was built with. Decision 0207 says what an image does then
 // (hyperv_boot.hpp's reset_after).
 #pragma once
 

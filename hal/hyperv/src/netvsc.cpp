@@ -99,6 +99,7 @@ task<bool> netvsc::start(channel_offer offer, netvsc_memory memory, netvsc_confi
   if (!opened)
     co_return false;
   // From here on there is something for stop() to undo.
+  offer_ = offer.serial;
   stage_ = stage::starting;
   work_ = std::move(memory.work);
   interrupts_->attach(channel_);
@@ -286,16 +287,22 @@ task<netvsc_memory> netvsc::stop() {
       returned = false;
     }
   }
-  if (!returned) {
+  if (!returned && bus_->offered(offer_)) {
     stage_ = stage::lost;
     raise<io_failure>(error::host_timeout);
   }
-  // The host is done with the channel, and so with every packet in it.
+  // With its rings back the host is done with the channel, and so with every packet in it. Of
+  // one that is gone it may say nothing: then what it had stays its own.
+  const bool done = !memory.rings.empty();
   for (netvsc_send& each : slots_.sends)
     if (each.busy) {
+      if (!done)
+        (void)each.frame.detach();
       each.frame.reset();
       ++stats_.send_failed;
     }
+  if (!done)
+    (void)work_.detach();
   memory.work = std::move(work_);
   reset();
   stage_ = stage::idle;

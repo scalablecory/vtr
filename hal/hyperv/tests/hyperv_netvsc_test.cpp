@@ -436,6 +436,30 @@ TEST_CASE("a rescind fails the device; frames being sent come back only after th
   }
 }
 
+TEST_CASE("a rescind by a host that then says nothing costs the memory, not the device") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  f.port.hold_sends = true;
+  CHECK_EQ(f.send(300), std::string("sent"));
+  f.host.answers_rescinded = false;
+  f.host.rescind(f.port.device);
+  f.host.add(f.port.device);
+  CHECK_EQ(f.stop(), ok);
+  CHECK(!f.back.rings && !f.back.receive_buffer && !f.back.work);
+  f.lost = 1; // the frame, dropped and never released
+  CHECK_EQ(f.buffers_free(), f.buffers - 1);
+  CHECK_EQ(f.memory.out, 3);
+  CHECK_EQ(f.nic->sending(), 0u);
+  CHECK_EQ(f.nic->stats().send_failed, 1u);
+  f.pass(time::milliseconds(1)); // the last channel's id is released, so the device comes back
+  f.port.hold_sends = false;
+  CHECK_EQ(f.start(), ok);
+  CHECK_EQ(f.send(300), std::string("sent"));
+  CHECK_EQ(f.stop(), ok);
+  CHECK(f.back.rings && f.back.receive_buffer && f.back.work);
+  CHECK_EQ(f.buffers_free(), f.buffers - 1);
+}
+
 TEST_CASE("the device says whether it runs, and what ended it until it is stopped") {
   netvsc_fixture<> f;
   const auto why = [&]() -> std::string {

@@ -195,6 +195,12 @@ std::optional<channel_offer> vmbus::find_offer(const guid& type, unsigned index)
   return std::nullopt;
 }
 
+bool vmbus::offered(std::uint32_t serial) const noexcept {
+  return std::ranges::any_of(offers_, [serial](const offer_slot& slot) noexcept {
+    return slot.live && !slot.rescinded && slot.offer.serial == serial;
+  });
+}
+
 task<std::optional<channel_offer>>
 vmbus::wait_offer(guid type, unsigned index, time::instant deadline, io::cancel_token token) {
   (void)co_await waits_.until(
@@ -363,8 +369,8 @@ task<lease> vmbus::take_back(gpadl_slot& share, io::cancel_token token) {
     return share.state == stage::returned || share.state == stage::stuck;
   };
   wait_outcome outcome = co_await until(ended, reply_timeout_, token);
-  // After a rescind reclaim() ends the wait, whatever the host does.
-  if (outcome == wait_outcome::timed_out && share.offer->rescinded)
+  // Answered, so settle() ends the wait.
+  if (outcome == wait_outcome::timed_out && share.state == stage::settling)
     outcome = co_await waits_.until(*ex_, ended, time::instant::max(), token);
   if (outcome == wait_outcome::canceled)
     co_return lease{};
@@ -407,7 +413,8 @@ void vmbus::let_go(gpadl_slot& share) noexcept {
 }
 
 void vmbus::free(gpadl_slot& share) noexcept {
-  --share.offer->shares;
+  if (share.offer != nullptr)
+    --share.offer->shares;
   share = {}; // releases the memory
   due_ = true;
 }

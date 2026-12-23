@@ -150,8 +150,8 @@ inline void vmbus_host::let_go(host_channel& channel) {
   if (channel.open)
     close(channel);
   std::erase_if(gpadls_, [this, &channel](const auto& each) {
-    if (each.second.relid != channel.relid)
-      return false;
+    if (each.second.relid != channel.relid || !each.second.complete())
+      return false; // the rest of one the guest is still naming the pages of may come
     dropped_gpadls_.insert(each.first);
     return true;
   });
@@ -289,10 +289,11 @@ inline void vmbus_host::take(channel_message_type kind, std::span<const std::byt
     break;
   case channel_message_type::relid_released:
     if (host_channel* const channel = known(first, "a release")) {
-      if (channel->open || !channel->revoked)
+      // Of a host that answers nothing the guest cannot know whether the device is done.
+      if ((channel->open && answers_rescinded) || !channel->revoked)
         violations.emplace_back("a release of a channel in use");
       for (const auto& [id, gpadl] : gpadls_)
-        if (gpadl.relid == first)
+        if (gpadl.relid == first && answers_rescinded)
           violations.emplace_back("a release before the device let go of the memory");
       host_device* const device = channel->device;
       channels_.erase(first);
@@ -339,8 +340,9 @@ inline void vmbus_host::gpadl_header(std::span<const std::byte> payload) {
     return;
   }
   add_pages(gpadls_[gpadl.id] = gpadl, payload.subspan(28));
-  if (channel->gone) { // posted before the guest heard of the rescind
-    gpadls_.erase(gpadl.id);
+  const auto found = gpadls_.find(gpadl.id); // not there if it was refused
+  if (channel->gone && found != gpadls_.end() && found->second.complete()) {
+    gpadls_.erase(found); // posted before the guest heard of the rescind
     dropped_gpadls_.insert(gpadl.id);
   }
 }
@@ -367,11 +369,15 @@ inline void vmbus_host::teardown(std::uint32_t relid, std::uint32_t id) {
   }
   if (channel != nullptr && channel->open && channel->gpadl == id && !channel->revoked)
     violations.emplace_back("a teardown of an open channel's rings");
-  // The host uses the memory up to the moment it answers.
+  // The host uses the memory up to the moment it answers, and of a withdrawn channel until its
+  // device lets go, which the answer does not wait for.
   answer(channel_message_type::gpadl_teardown, [this, relid, id] {
     if (silent(relid))
       return;
-    if (gpadls_.erase(id) != 0)
+    const auto withdrawn = channels_.find(relid);
+    const bool writing =
+        withdrawn != channels_.end() && withdrawn->second.revoked && !withdrawn->second.gone;
+    if (!writing && gpadls_.erase(id) != 0)
       for (auto& [other, each] : channels_)
         if (other == relid && each.gpadl == id)
           each.open = false;

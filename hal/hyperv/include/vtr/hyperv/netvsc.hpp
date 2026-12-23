@@ -14,7 +14,8 @@
 // KEEPALIVE). If it says nothing for as long again, or says no, that ends the device.
 //
 // What the host has not given back is never released: not on failure, nor by the destructor,
-// which drops such leases. stop() is what gets everything back, also after a rescind.
+// which drops such leases: what they came from must live as long as the program. stop() is what
+// gets back all that the host lets go of, also after a rescind.
 #pragma once
 
 #include <array>
@@ -150,10 +151,12 @@ public:
   // Ends the device, whatever state it is in, and returns the memory (empty leases if it was
   // not started). From the call on, receives and transmits are refused as `closed`, and
   // frames not yet taken are dropped. It can be started again. Takes a few drain_timeouts and
-  // reply_timeouts at worst, and rescind_linger after a rescind.
-  // Throws: `io_failure` (`host_timeout`, `host_unreachable`): the host did not let go of the
-  // channel. The device cannot be used again, and the memory of what the host still has is
-  // lost to it, frames being sent included.
+  // reply_timeouts at worst, and rescind_linger after a rescind. A host that has withdrawn the
+  // channel and does not say that it let go of the memory keeps it: those leases are empty,
+  // and frames being sent are dropped, never released.
+  // Throws: `io_failure` (`host_timeout`): the host did not let go of a channel it still
+  // offers. The device cannot be used again, and the memory of what the host still has is lost
+  // to it, frames being sent included.
   task<netvsc_memory> stop();
 
   // --- io::packet_device ---------------------------------------------------------------
@@ -294,6 +297,7 @@ private:
   netvsc_config config_{};
   nvsp_version version_{};
   std::size_t version_index_ = 0;
+  std::uint32_t offer_ = 0; // the serial of the one it was started on
   io::mac_address mac_;
   std::uint16_t mtu_ = 1500;
 

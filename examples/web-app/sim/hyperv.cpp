@@ -169,6 +169,19 @@ TEST_CASE("m1-sim hyperv: an adapter taken away and offered again is recovered")
       [](app_host& h) { h.host.add(h.port_model.device); });
 }
 
+TEST_CASE("m1-sim hyperv: a host that takes the adapter and keeps its memory is recovered from") {
+  lose_and_recover(
+      45, seconds(90), "",
+      [](app_host& h) {
+        h.host.answers_rescinded = false;
+        h.host.rescind(h.port_model.device);
+      },
+      [](app_host& h) {
+        CHECK_EQ(h.bus.withheld_pages(), 384u); // two rings of 64 pages, 256 for what comes in
+        h.host.add(h.port_model.device);
+      });
+}
+
 TEST_CASE("m1-sim hyperv: a HALT is recovered") {
   lose_and_recover(
       42, seconds(5), hv::describe(hv::netvsc_error::halted),

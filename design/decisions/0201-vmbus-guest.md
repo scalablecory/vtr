@@ -25,9 +25,9 @@ driver gets to work with. No specification covers any of it.
   leaves the host with memory that nobody remembers.
 - **Give memory back when the guest stops waiting for it.** The host may still write to it:
   only its answer to a teardown says that it will not.
-- **Wait for that answer after a rescind too.** Hyper-V may never send it (item 4). Each
-  withdrawal of a device would then cost its shared memory and an offer slot for good, and
-  the host would never offer the device again, as its channel id was not released.
+- **After a rescind, post no teardown and take the memory back a second later,** as Linux
+  does without the second. It costs nothing on a host that stays silent. But a rescind is no
+  statement about memory, and a device still writing would write to memory in use.
 - **A `vmbus` template over the hypercall port and register access**, like the SynIC. Every
   image and test would compile it again, for an indirect call saved per hypercall, which
   itself costs a VM exit.
@@ -49,33 +49,36 @@ driver gets to work with. No specification covers any of it.
   forgotten. Posts the host has no buffer for are tried again after 1 ms, doubling to 256,
   at most 100 times.
 - **4. Shared memory is a lease the bus holds until the host has let go of it:** it answered
-  the teardown, refused the memory, answered the unload, or rescinded the channel. A timeout
-  and a cancellation change nothing about that. `withheld_pages()` counts what no caller
-  waits for any more. If the host neither answers nor rescinds, the memory is never used
-  again: a bus destroyed with memory still at the host drops those leases without releasing
-  them.
+  the teardown, refused the memory, or answered the unload. A timeout, a cancellation and a
+  rescind change nothing about that. `withheld_pages()` counts what no caller waits for any
+  more. If the host never answers, the memory is never used again: a bus destroyed with
+  memory still at the host drops those leases without releasing them, as decision 0215's
+  item 4 has it for DMA that cannot be stopped.
 
-  After a rescind the bus posts nothing more about the channel's memory and returns it one
-  second later (`rescind_linger`), however far its sharing or teardown had got. The basis is
-  the rescind. Linux's Hyper-V maintainers write that the host answers no request on a
-  rescinded channel (commits ccb61f8a99e6, 6f3d791f3006 and 7fa32e5ec28b) and no longer
-  accesses its rings (17978524a636, and `hv_pci_bus_exit` in pci-hyperv.c). So Linux posts
-  no teardown then and frees the memory (5e030d5ce9d9). FreeBSD says of a revoked channel's
-  GPADL that it "will not be touched anymore".
+  After a rescind the bus goes on as before it: it finishes telling the host of memory it
+  had begun to share, posts the teardown, and waits for the answer. A CLOSE or teardown that
+  could not be posted earlier is tried once more. Nothing new is shared.
 
-  The second is a margin, not a proof. OpenVMM sends the rescind before it closes the device,
-  which may touch the rings for a moment more. Its server does answer a teardown then, but
-  without asking the device, so no answer closes that window. An answer to a teardown posted
-  before the rescind still ends the wait at once.
+  An answer after a rescind counts one second after it at the earliest (`rescind_linger`).
+  OpenVMM needs that second: it sends the rescind before it closes the device, which may
+  touch the rings for a moment more, and its server answers a teardown then without asking
+  the device. It is a margin and not a proof, and no message closes that window. For
+  Hyper-V the second is not known to be needed: every answer seen came with the memory at
+  rest (Evidence).
 
-  A real host (build 26300, below) did better than the maintainers' word: it answered every
-  teardown posted 0.2 s or more after the rescind. The bus still posts none, because older
-  hosts are said to stay silent. Whether an answer proves that the device is done is not
-  known for Hyper-V either.
+  Linux's Hyper-V maintainers write that the host answers no request on a rescinded channel
+  (commits ccb61f8a99e6, 6f3d791f3006 and 7fa32e5ec28b) and no longer accesses its rings
+  (17978524a636, and `hv_pci_bus_exit` in pci-hyperv.c). So Linux posts no teardown then and
+  frees the memory (5e030d5ce9d9). FreeBSD says of a revoked channel's GPADL that it "will
+  not be touched anymore". The real host tried here (build 26300) answers all the same. On an
+  older one that does not, each withdrawal of a device costs the memory shared with it. The
+  device still comes back: `reply_timeout` after the last thing posted about the memory the
+  bus releases the channel id (item 5), and `netvsc` and `storvsc` can be started again,
+  without the memory the host kept.
 - **5. Order at the end of a channel:** CLOSE, then the teardown of its rings. After a rescind:
-  CLOSE if the channel was open or its OPEN was posted, no teardown, and RELID_RELEASED once
-  no shared memory names the channel. Linux and FreeBSD post that CLOSE too; OpenVMM ignores
-  it. The memory does not wait for it. Until RELID_RELEASED the host does not offer the device
+  CLOSE if the channel was open or its OPEN was posted, the teardowns, and RELID_RELEASED
+  once all are answered or `reply_timeout` has passed, and no caller uses the channel or its
+  memory. Linux and FreeBSD post that CLOSE too; OpenVMM ignores it. Until RELID_RELEASED the host does not offer the device
   again (Linux commit 34c6801e3310). An OPEN the caller gave up on waits for the host's
   answer or a rescind: a late yes is followed by a CLOSE, and the rings are not torn down
   before. If a CLOSE cannot be posted, the offer is refused (`channel_in_use`) until a
@@ -116,13 +119,14 @@ tests.
 | Promise | Ended by | The case |
 |---|---|---|
 | Shared memory is not used again before the host lets go | the answer to its teardown | "memory given up is torn down by nobody waiting, and released when the host lets go" |
-| | a rescind, after the margin | "a rescinded channel's memory comes back after the margin, with no teardown posted" |
+| | the same after a rescind, but not within a second of it | "a rescinded channel's memory comes back by its teardown, after the margin at least" |
 | | the unload's answer | "memory the host never lets go of is withheld until the bus is disconnected" |
 | A channel is open | `close()` | "an open tells the host where the rings are, and a close gives the memory back" |
 | | a rescind | "a rescind wakes who waits on the channel, and what they do next throws" |
 | | a disconnect | "a disconnect ends every channel, and a new connection knows nothing of them" |
 | | a ring that cannot be true | "a write index that cannot be corrupts the ring for good" |
 | An offer can be opened | its rescind | "an offer nobody uses is released when it is rescinded, and its slot used again" |
+| A rescinded channel's id is the guest's | its release, answered or not | "a host silent about a rescinded channel keeps its memory, and the device returns" |
 | The bus is connected | a disconnect; a contact never answered | "a contact never answered ends at its bound, and the bus is not used again" |
 
 ## Consequences
@@ -131,9 +135,9 @@ tests.
   byte with and without this work.
 - The caller's slots bound what the bus remembers: one per offer, one per piece of shared
   memory. Offers beyond them are dropped and counted.
-- A host that stops answering costs the guest the memory it held, a bounded loss that the
-  README states. A rescind costs nothing but the second: neither memory, nor a slot, nor the
-  channel id.
+- A host that stops answering costs the guest the memory it held, a loss that the README
+  states. A rescind costs nothing but the second if the host answers: neither memory, nor a
+  slot, nor the channel id. If it does not, each costs the memory, and never the device.
 - A device on OpenVMM that is still writing a second after its rescind would write to memory
   the guest uses again.
 - Every signal is a hypercall: the monitor pages, by which a guest batches them on old hosts,
@@ -160,10 +164,10 @@ tests.
 - `hyperv_vmbus_qemu` and `hyperv_vmbus_smp_qemu` go through every message QEMU's bus
   implements, against its balloon device, on one core and with the channel on another.
 - In `hyperv_vmbus_test` an open and a close are canceled, and the channel rescinded, at each
-  of 60 moments a microsecond apart: no page is left at the host, or taken back early.
-- The same test withdraws a device and offers it again ten times, on a host that answers
-  nothing after a rescind and on one that does: one offer slot, two for memory and one
-  channel id are enough throughout. A device that writes to the rings 900 ms after the
+  of 60 moments a microsecond apart: no page is left at the host, or taken back early. On a
+  host that is silent after the rescind, no more is lost than the memory.
+- The same test withdraws a device and offers it again ten times: one offer slot, two for
+  memory and one channel id are enough throughout. A device that writes to the rings 900 ms after the
   rescind writes to memory the bus still keeps.
 - KVM reports the end of a message to one route per interrupt source, and QEMU makes a route
   per open channel on the bus's source. That could have lost messages for a guest slow to

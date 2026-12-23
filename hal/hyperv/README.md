@@ -163,12 +163,13 @@ other cores start (making a page executable changes a present mapping) and used 
 
 **Memory shared over VMBus** (a channel's rings, or what `share` takes) is a lease the bus
 owns from the call until the host has let go of it: it answered the teardown, refused the
-memory, answered the unload, or rescinded the channel `rescind_linger` (1 s) ago. `close`
-and `unshare` return the lease then. A timeout, a cancellation or a destroyed coroutine
-does not shorten that: the bus keeps the lease, finishes the exchange from `poll()`, and
-releases it itself. What the host never lets go of is never used again, and
-`withheld_pages()` counts it; a successful `disconnect` frees it. A `vmbus` destroyed with
-memory still at the host drops those leases unreleased.
+memory, or answered the unload. After a rescind the teardown is posted all the same, and
+its answer counts once `rescind_linger` (1 s) has passed. `close` and `unshare` return the
+lease then. A timeout, a cancellation or a destroyed coroutine does not shorten that: the
+bus keeps the lease, finishes the exchange from `poll()`, and releases it itself. What the
+host never lets go of is never used again, and `withheld_pages()` counts it; a successful
+`disconnect` frees it. A `vmbus` destroyed with memory still at the host drops those
+leases unreleased, so what they came from must live as long as the program.
 
 `vmbus` keeps offers and shared memory in slots the caller provides, and lives on one
 core. A channel belongs to the core of the virtual processor it was opened for: that core
@@ -180,26 +181,28 @@ packet's bytes are copied during `try_send`; a received packet is in the caller'
 **`netvsc`** owns a frame from `try_transmit` until the host completes it, and the three
 pieces of memory `start` takes until `stop` returns them. `stop` waits for frames on their
 way out for `drain_timeout`; closing the channel gets back the rest, after a rescind once
-`rescind_linger` has passed. If the host does not close the channel, `stop` throws, and
-those leases are dropped unreleased, as they are when a running `netvsc` is destroyed.
-After a `start` that was canceled or threw, `stop` returns the memory too, but for a
-receive buffer whose sharing did not succeed: the bus releases that one itself. If the
-channel was not opened, all three pieces are released, and `stop` has nothing to do. A
-received frame is copied, once, to the caller's lease: its header is copied out and
-checked first, so what the host writes to the shared buffer later changes a frame's bytes
-at most, never where they are read from. A pending `receive` can be canceled or destroyed
-at any moment. It lives on one core, the channel's, and the loop polls it after the bus
-and the interrupts.
+`rescind_linger` has passed. If the host does not close the channel, those leases are
+dropped unreleased, as they are when a running `netvsc` is destroyed, and `stop` throws;
+but if the host has withdrawn the channel, `stop` returns what did come back, empty leases
+for the rest, and the device can be started on another offer. After a `start` that was
+canceled or threw, `stop` returns the memory too, but for a receive buffer whose sharing
+did not succeed: the bus releases that one itself. If the channel was not opened, all
+three pieces are released, and `stop` has nothing to do. A received frame is copied, once,
+to the caller's lease: its header is copied out and checked first, so what the host writes
+to the shared buffer later changes a frame's bytes at most, never where they are read
+from. A pending `receive` can be canceled or destroyed at any moment. It lives on one
+core, the channel's, and the loop polls it after the bus and the interrupts.
 
 **`storvsc`** owns a request's lease from the call until the host completes the request or
 has closed the channel. After a timeout, a rescind or a corrupt ring, the caller is told
 of the failure at once and the lease stays: it is released, not returned, when the
 completion comes or in `stop`. `stop` waits for requests in flight for `drain_timeout`,
-then closes the channel, and returns the rings. If the host does not close it, `stop`
-throws and the leases are dropped unreleased, as they are when a running `storvsc` is
-destroyed. A request can be canceled only before it is sent. Its awaiter can be destroyed
-at any moment, and the host may carry it out all the same. The controller outlives its
-disks and lives on one core, the channel's.
+then closes the channel, and returns the rings. If the host does not close it, the leases
+are dropped unreleased, as they are when a running `storvsc` is destroyed, and `stop`
+throws unless the host has withdrawn the channel, as a `netvsc`'s does. A request can be
+canceled only before it is sent. Its awaiter can be destroyed at any moment, and the host
+may carry it out all the same. The controller outlives its disks and lives on one core,
+the channel's.
 
 **`read_host_time`** owns the memory it is given, and the bus releases it once the host
 has let go, as after any channel. Its frame holds the channel and a 512-byte buffer, for
@@ -301,12 +304,13 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   `idle_source` empties its slot before each wait: an expiry that finds it full raises no
   interrupt. KVM hides that, waking the halted core without one.
 - **A host that never answers keeps the memory it was given.** No timeout makes that
-  memory safe to use, so the guest is without it until the channel is rescinded or the bus
-  unloaded (Ownership, above). Size the slots and pools for a `close` that fails.
-- **A rescinded channel's memory comes back after a margin, not on proof.** Hyper-V has
-  stopped using it at the rescind and answers nothing more. OpenVMM closes the device just
-  after, and no message says when: a device still writing 1 s later would write to memory
-  the guest uses again (decision 0201, item 4).
+  memory safe to use, so the guest is without it until the bus is unloaded (Ownership,
+  above), also when it is about a channel the host has withdrawn: each such withdrawal
+  costs what was shared. Size the slots and pools for a `close` that fails.
+- **After a rescind the host's word is not proof on every host.** OpenVMM answers a
+  teardown without asking the device, which it closes after the rescind, and no message
+  says when. The bus takes no answer for 1 s: a device still writing then would write to
+  memory the guest uses again (decision 0201, item 4).
 - **A completion's transaction id is the host's word.** The channel checks only that some
   request is outstanding. Look the id up in an `io::op_table`; never index with it.
 - **A `page` in a coroutine's frame is not on a page.** Frames are aligned to 64 at most,
@@ -327,8 +331,9 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
 - **One request that times out fails every disk of its controller,** until `stop()`. The
   host may still carry the late one out, and then on top of whatever came after it.
 - **A lease may stay with the controller after its request has failed.** After a timeout,
-  a rescind or a corrupt ring the host may still use the memory; `stop()` frees it. A pool
-  that is to go on needs that many leases more.
+  a rescind or a corrupt ring the host may still use the memory; `stop()` frees it, unless
+  the host never says that it is done. A pool that is to go on needs that many leases
+  more.
 - **A `storvsc` destroyed without `stop()` loses memory,** as a `netvsc` does.
 
 ## Not supported
@@ -364,9 +369,9 @@ What each test covers is in `tests/README.md`; in short:
 
 - On the scripted hypervisor: `hyperv_test` (22 cases), `hyperv_synic_test` (14 cases).
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
-  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (53 cases),
+  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (60 cases),
   `hyperv_vmbus_channel_test` (22 cases).
-- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (21 cases,
+- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (22 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases),
   `hyperv_netvsc_keepalive_test` (23 cases).
 - StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30

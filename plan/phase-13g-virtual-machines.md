@@ -80,9 +80,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         not kept, three times (decision 0201, item 4). The host answered each GPADL_TEARDOWN
         posted after the rescind within 2 ms or so, and wrote nothing to the rings or the
         receive buffer in the 12 s after it, though 60 frames were in flight.
-  - [ ] As that host does answer, the bus could post the teardown after a rescind too and
-        take the answer as proof, with `rescind_linger` left for a host that is silent.
-        Decision 0201, item 4, says why it does not today; its first ground has fallen.
+  - [x] After a rescind too the bus posts the teardown and takes memory back only on the
+        host's answer, 1 s after the rescind at the earliest, which OpenVMM needs
+        (`hyperv_vmbus_test`). A silent host keeps the memory for good, and the device can
+        come back all the same (decision 0201, item 4).
   - [x] The channel carries a packet device (NetVSC, below) and a `block_device` (StorVSC,
         below). Both keep the buffers of packets in flight at a rescind until the channel
         is closed, as no completion for them may come.
