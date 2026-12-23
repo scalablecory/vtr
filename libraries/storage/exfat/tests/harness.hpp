@@ -57,7 +57,8 @@ T wait(device& d, task<T> t) {
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
   start_detached(store(std::move(t), out), &hook);
-  while (!hook.done && d.poll()) {
+  // Bounded: an operation that asks the device again and again without end fails here.
+  for (long polls = 0; !hook.done && polls < 5'000'000 && d.poll(); ++polls) {
   }
   REQUIRE(hook.done);
   return std::move(*out);

@@ -228,7 +228,8 @@ struct interrupt_counts {
 interrupt_counts interrupts_taken() noexcept;
 
 // The blocking event source for the run loop: arms the TSC deadline and halts until an
-// interrupt arrives. Returns at once if a device interrupt is already pending.
+// interrupt arrives. Returns at once if a device interrupt is already pending. May return
+// before the deadline with nothing due, never sleeps past it: the loop looks at its clock.
 class idle_source {
 public:
   bool poll() noexcept { return false; }

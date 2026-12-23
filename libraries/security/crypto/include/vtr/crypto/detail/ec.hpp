@@ -17,6 +17,7 @@
 #include <span>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/detail/declassify.hpp>
+#include <vtr/crypto/detail/generator_comb.hpp>
 #include <vtr/crypto/detail/weierstrass.hpp>
 #include <vtr/crypto/error.hpp>
 #include <vtr/crypto/hmac.hpp>
@@ -51,7 +52,7 @@ void public_from_private(std::byte* pub, const std::byte* d) noexcept {
   typename W::fe k;
   mp::from_be(k.data(), W::N, d, W::bytes);
   typename W::point Q;
-  W::scalar_mul(Q, k, W::generator());
+  generator_mul<W>(Q, k);
   W::encode(pub, Q);
   declassify_bytes(pub, 1 + 2 * W::bytes); // a public key is public
   wipe_object(k);
@@ -130,8 +131,8 @@ std::expected<void, error> ecdsa_sign_digest(std::byte* out, const std::byte* d,
     m.update(std::span(d, qb));
     m.update(h1);
     m.update(extra);
-    K = m.finish();
-    V = hmac<H>::mac(K, V);
+    assign_secret(K, m.finish());
+    assign_secret(V, hmac<H>::mac(K, V));
   }
   fe xm, em;
   mp::from_be(xm.data(), W::N, d, qb);
@@ -141,7 +142,7 @@ std::expected<void, error> ecdsa_sign_digest(std::byte* out, const std::byte* d,
   for (int attempt = 0; attempt < ec_max_retries; ++attempt) {
     std::byte T[qb + H::digest_size];
     for (std::size_t t = 0; t < qb; t += H::digest_size) { // RFC 6979 3.2 h.2
-      V = hmac<H>::mac(K, V);
+      assign_secret(V, hmac<H>::mac(K, V));
       for (std::size_t i = 0; i < H::digest_size; ++i)
         T[t + i] = V[i];
     }
@@ -152,7 +153,7 @@ std::expected<void, error> ecdsa_sign_digest(std::byte* out, const std::byte* d,
     declassify(in_range);
     if (in_range) {
       typename W::point R;
-      W::scalar_mul(R, k, W::generator());
+      generator_mul<W>(R, k);
       fe rx, ry, r, s;
       W::to_affine(rx, ry, R);
       mp::reduce(r.data(), rx.data(), W::n); // r = x(kG) mod n
@@ -184,8 +185,8 @@ std::expected<void, error> ecdsa_sign_digest(std::byte* out, const std::byte* d,
     hmac<H> m(K); // RFC 6979 3.2 h.3
     m.update(V);
     m.update(std::span(step, 1));
-    K = m.finish();
-    V = hmac<H>::mac(K, V);
+    assign_secret(K, m.finish());
+    assign_secret(V, hmac<H>::mac(K, V));
   }
   wipe(K);
   wipe(V);

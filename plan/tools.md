@@ -1163,6 +1163,13 @@ Done:
   self-review, 2026-12-16.)
 - [ ] **H14.** `bench/collect.py --filter TEXT`, passed on to each benchmark binary. (From
   the 12k AES-GCM and Huffman self-review, 2026-12-23.)
+- [ ] **H15.** A new tools/perf/exits.py: VM exits a request, from the idle-timer batch's
+  `count.py`; and `insn.py` over a benchmark's `--filter` for two binaries. (From the 12k
+  idle-timer and signing self-reviews, 2026-12-23.)
+- [ ] **H16.** A check that refuses a committed `*.profraw` (an LLVM profile a test run
+  writes in its working directory): one reached main's merge from `speed`
+  (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
+  under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
 
 Done:
 

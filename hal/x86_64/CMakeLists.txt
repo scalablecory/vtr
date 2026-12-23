@@ -20,6 +20,8 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME x86_64_unwind_frames_test SOURCES tests/x86_64_unwind_frames_test.cpp
     DEPS x86_64 unwind)
   vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS x86_64)
+  # When the idle source writes its timer's register: the same header the image compiles.
+  vtr_test(NAME x86_64_deadline_test SOURCES tests/x86_64_deadline_test.cpp DEPS x86_64 random)
   vtr_test(NAME x86_64_hypervisor_test SOURCES tests/x86_64_hypervisor_test.cpp DEPS x86_64)
   vtr_test(NAME x86_64_entropy_test SOURCES tests/entropy_test.cpp DEPS x86_64 random)
   vtr_test(NAME x86_64_crypto_features_test SOURCES tests/crypto_features_test.cpp

@@ -42,6 +42,10 @@ to 4). This file is how tests are written here.
   outside, both placed by the test. Code that accepts a range (packet or block sizes) is
   also run at the smallest accepted value, not only the usual ones.
 - A test that injects a fault also checks something only the fault can cause.
+- Code that handles a secret: list each named local that holds or derives from one; each
+  gets a stack search (`vtr/testing/own_stack.hpp`) and a mutant of its own. Search after
+  the smallest function holding it as well as after the whole operation (later frames
+  hide a leak), and run a change to a wipe on `linux-coverage` too, unoptimized.
 - For checks that guard an interface, write the table of entry points against checks
   before the mutants: an empty cell is a missing check or a stated reason. A compound
   effect (several words cleared) gets a mutant per part, not one for the whole call.

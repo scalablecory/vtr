@@ -2,7 +2,8 @@
 // on (a QEMU image: the host's libc would measure something else), against the versions
 // they replaced (bytewise memcmp, `std; rep movsb` backward, rep movsb at every size).
 // memcmp compares equal buffers (a full scan); memmove copies with dst 8 bytes past src,
-// the overlap that takes the backward path. Then checks the runtime's results against
+// the overlap that takes the backward path. The write of the timer's deadline is timed too:
+// in a guest it leaves to the host. Then checks the runtime's results against
 // bytewise references at every size to 300 and every alignment.
 #include <cstdint>
 #include <cstring>
@@ -60,6 +61,25 @@ void row(const char* what, std::size_t n, std::uint64_t now, std::uint64_t old) 
                        static_cast<unsigned long long>(old % 1000 / 100));
 }
 
+// What the idle source writes each time the core goes idle, against a CPUID, which always
+// leaves the guest. The deadline is minutes away, and disarmed at the end.
+void timer_rows() {
+  namespace cpu = vtr::x86_64::cpu;
+  constexpr std::uint32_t ia32_tsc_deadline = 0x6e0;
+  constexpr std::size_t few_rounds = 4096; // ps_per_call's shorter loop: these are slow
+  const std::uint64_t later = cpu::rdtsc() + (std::uint64_t{1} << 40);
+  const auto line = [](const char* what, std::uint64_t ps) {
+    vtr::platform::print("%-24s %7llu.%01llu ns\n", what,
+                         static_cast<unsigned long long>(ps / 1000),
+                         static_cast<unsigned long long>(ps % 1000 / 100));
+  };
+  std::uint64_t tick = later;
+  line("TSC-deadline write",
+       ps_per_call([&] { cpu::wrmsr(ia32_tsc_deadline, ++tick); }, few_rounds));
+  cpu::wrmsr(ia32_tsc_deadline, 0);
+  line("CPUID", ps_per_call([] { (void)cpu::cpuid(0); }, few_rounds));
+}
+
 void fill(std::size_t n) {
   for (std::size_t i = 0; i < n; ++i)
     a[i] = b[i] = static_cast<unsigned char>(i * 7 + 3);
@@ -79,6 +99,7 @@ int vtr::platform::app_main() noexcept {
     row("memcpy", n, ps_per_call([n] { copy_runtime(b, a + 32, n); }, n),
         ps_per_call([n] { copy_old(b, a + 32, n); }, n));
   }
+  timer_rows();
   bool ok = true;
   unsigned char ref[400];
   for (std::size_t n = 0; n <= 300; ++n)

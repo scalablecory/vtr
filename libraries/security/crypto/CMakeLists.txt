@@ -8,7 +8,7 @@ vtr_library(NAME crypto KIND portable DEPS core random SOURCES src/sha2.cpp
   src/chacha20_poly1305.cpp src/aes_gcm.cpp src/aes_x86.cpp src/aes_arm.cpp src/hmac_drbg.cpp
   src/x25519.cpp src/ecdh_p256.cpp src/ecdh_p384.cpp src/ecdsa_p256.cpp src/ecdsa_p384.cpp
   src/ed25519.cpp src/rsa_pkcs1.cpp src/rsa_pss.cpp)
-foreach(t hash aead aes_gcm drbg mp x25519 ecdsa ed25519 rsa)
+foreach(t hash aead aes_gcm drbg mp x25519 ecdsa crypto_signing ed25519 rsa)
   # The public-key suites run every Wycheproof case at both limb widths: in a debug build
   # 37 s (ecdsa) and 32 s (rsa) alone, at load 15 (2026-12-12), and three times that under
   # ASan. They run as shards (crypto_ecdsa_test_1 to _6, crypto_rsa_test_1 to _4; every
@@ -24,10 +24,11 @@ foreach(t hash aead aes_gcm drbg mp x25519 ecdsa ed25519 rsa)
   elseif(t STREQUAL "ed25519")
     set(timeout 900)
   endif()
-  vtr_test(NAME crypto_${t}_test SOURCES tests/${t}_test.cpp DEPS crypto TIMEOUT ${timeout}
+  string(REPLACE "crypto_crypto_" "crypto_" name "crypto_${t}_test")
+  vtr_test(NAME ${name} SOURCES tests/${t}_test.cpp DEPS crypto TIMEOUT ${timeout}
            SHARDS ${shards})
-  if(TARGET crypto_${t}_test)
-    target_compile_definitions(crypto_${t}_test PRIVATE
+  if(TARGET ${name})
+    target_compile_definitions(${name} PRIVATE
       VTR_CRYPTO_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
   endif()
 endforeach()

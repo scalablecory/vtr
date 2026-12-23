@@ -19,8 +19,9 @@
 //
 // Ownership: the volume owns its cache memory (the caller's span, which must outlive it)
 // and lends sectors to the device one request at a time, awaiting each; operations are
-// not cancellable and must each run to completion before the volume is destroyed. Data
-// moves through the cache between the device and the caller's leases. A file handle is
+// not cancellable and must each run to completion before the volume is destroyed. File data
+// moves between the device and the caller's leases, two or more whole neighbouring sectors
+// in one request, and the rest through the cache. A file handle is
 // a plain value; two handles writing one file, or a handle to a removed file, are not
 // supported (the README lists it). Operations on one volume must not run concurrently
 // (one at a time: the API does not lock).
@@ -45,6 +46,8 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vtr/block/sector_cache.hpp>
+#include <vtr/block/sector_run.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/panic.hpp>
@@ -193,23 +196,30 @@ struct volume_stats {
 template <class V>
 struct checker;
 
-// CacheSectors: sectors the cache holds (at least 4: an allocation needs the FAT sectors
-// of two entries in the cache at once, each of which may straddle two sectors on FAT12);
+namespace detail {
+// What a cached sector holds, which decides when sync() writes it.
+enum class sector_kind : std::uint8_t { data, fat, dir, boot };
+
+// The most sectors a step (a *_step function, fat_peek or fat_poke) needs in the cache at the
+// same time: an allocation, the FAT entries of the chain's last cluster and of the new one,
+// each across two sectors on FAT12. A directory step needs three at most (such an entry and
+// the directory's sector), the others one entry's. A FAT sector's copies need no slots.
+inline constexpr std::size_t sectors_a_step = 4;
+} // namespace detail
+
+// CacheSectors: sectors the cache holds, at least the most a step needs at the same time;
 // `cache` memory must be CacheSectors * sector size bytes, aligned to the device's
 // buffer_alignment.
 template <io::block_device D, std::size_t CacheSectors = 8>
 class volume {
-  static_assert(CacheSectors >= 4);
+  static_assert(detail::sectors_a_step <= block::sectors_together &&
+                    CacheSectors >= block::sectors_together,
+                "a step would load its sectors in turn for ever");
   template <class V>
   friend struct checker;
-  enum class kind : std::uint8_t { data, fat, dir, boot };
+  using kind = detail::sector_kind;
   enum class access : std::uint8_t { read, write, overwrite };
-  struct cache_entry {
-    std::uint64_t lba = 0;
-    std::uint64_t age = 0;
-    kind k = kind::data;
-    bool valid = false, dirty = false, fresh = false;
-  };
+  using cache_entry = block::cached_sector<kind>;
   // What a step over cached sectors ended with.
   enum class step : std::uint8_t { ok, end, miss, eoc, corrupt, no_space };
 
@@ -284,13 +294,18 @@ public:
 
   // --- files -------------------------------------------------------------------------------------
   // Appends up to lease.tailroom() bytes of `f` from `offset` to the lease; the count (0
-  // at or past the end).
+  // at or past the end). After an error the lease holds the bytes read before it. Two or more
+  // whole sectors are read into the lease directly when its memory meets the device's
+  // alignment there (offset and lease both at a multiple of it).
   task<std::pair<result<std::size_t>, vtr::lease>> read(file& f, std::uint64_t offset,
                                                         vtr::lease l);
 
   // Writes the lease's active region at `offset`, extending the file (a gap from the old
   // end is zero-filled). All clusters are allocated before any byte is written: with no
-  // space, nothing changes. The lease comes back.
+  // space, nothing changes. The lease comes back. Two or more whole sectors go to the device
+  // directly, as read() says, before sync(). After an io error the size and the entry are as
+  // before, the bytes in the range may have changed, and clusters it took stay with the
+  // handle: write again through it, or they are lost until a repair.
   task<std::pair<result<std::size_t>, vtr::lease>> write(file& f, std::uint64_t offset,
                                                          vtr::lease l) {
     auto r = co_await write_bytes(f, offset, l.bytes(), false);
@@ -309,7 +324,7 @@ private:
   // --- the sector cache
   // ------------------------------------------------------------------------------
   std::byte* memory(std::size_t i) const noexcept { return mem_.data() + i * ss_; }
-  static kind group(const cache_entry& e) noexcept { return e.fresh ? kind::data : e.k; }
+  static kind group(const cache_entry& e) noexcept { return e.fresh ? kind::data : e.content; }
   std::uint32_t clean_bit() const noexcept {
     return l_.type == fat_type::fat16 ? 0x8000u : 0x08000000u;
   }
@@ -318,6 +333,8 @@ private:
   // zeroed for overwrite), or for overwrite a free or clean slot taken; else nullptr.
   std::byte* fast(std::uint64_t lba, kind k, access a) noexcept;
 
+  // Writes the sector in slot `i`: a FAT sector to each copy (copy 0's LBA, then a FAT's size
+  // on), or to the active one alone when mirroring is off (its LBA is already that one's).
   task<result<void>> write_back(std::size_t i);
 
   // The cache slot for `lba`, read from the device unless `a` is overwrite (zero-filled
@@ -334,8 +351,16 @@ private:
     co_return result<void>{};
   }
 
-  // A slot to reuse: an empty one, the least recently used clean one, the least recently
-  // used dirty data one (written back), else everything is synced first.
+  // A run: whole sectors that go between the device and the caller's buffer in one request, not
+  // through the cache. Returns how many one request may move to or from the start of `buffer`,
+  // from byte `pos` of `f` (sector `lba`, in the handle's current cluster): what
+  // block::run_sectors allows, through neighbouring clusters, as far as the cached FAT shows
+  // them. 0 when that is fewer than two or `pos` is inside a sector: the cache then moves one.
+  std::uint32_t run_at(file& f, std::uint64_t pos, std::uint64_t lba,
+                       std::span<const std::byte> buffer, block::direction way) noexcept;
+
+  // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
+  // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
 
   result<void> fail_mount(error e) noexcept {
@@ -410,8 +435,10 @@ private:
   // Clusters in the chain from `first` (bounded).
   task<result<std::uint32_t>> chain_length(std::uint32_t first);
 
-  task<result<std::size_t>> write_bytes(file& f, std::uint64_t offset,
-                                        std::span<const std::byte> data, bool zeros_only);
+  // Extends `f` as needed, zeroes from its old end to `offset` and writes `data` there; with
+  // `zeros_only` (`data` is then empty) the zeros alone, for truncate().
+  task<result<std::size_t>> write_bytes(file& f, std::uint64_t offset, std::span<std::byte> data,
+                                        bool zeros_only);
 
   // Releases clusters an extension took past the chain's first `had` clusters.
   task<result<void>> undo_extend(file& f, std::uint32_t old_first, std::uint32_t had);
@@ -491,6 +518,7 @@ private:
   D* dev_ = nullptr;
   std::span<std::byte> mem_{};
   std::uint32_t ss_ = 512;
+  block::transfer_limits limits_{}; // of one request, from the device's geometry
   layout l_{};
   std::array<cache_entry, CacheSectors> cache_{};
   std::uint64_t clock_ = 0;

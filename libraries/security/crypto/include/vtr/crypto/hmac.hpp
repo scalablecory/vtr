@@ -87,7 +87,7 @@ template <hash H>
     m.update(info);
     const std::byte counter[1] = {static_cast<std::byte>(i)};
     m.update(counter);
-    t = m.finish();
+    assign_secret(t, m.finish());
     const std::size_t take = std::min(t.size(), out.size() - done);
     std::copy_n(t.begin(), take, out.begin() + static_cast<std::ptrdiff_t>(done));
     done += take;

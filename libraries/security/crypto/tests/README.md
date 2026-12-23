@@ -98,6 +98,21 @@ and verify; strict DER; r and s of 0 and n refused. It runs as six ctest shards,
 `crypto_ecdsa_test_1` to `_6` (vtr_test's SHARDS: every case in one of them), and
 `crypto_rsa_test` as four: each fits well under a minute under ASan.
 
+## crypto_signing_test
+
+At both limb widths: each of the generator table's 16 entries against the general
+multiplication, which the vectors above check; the comb against it for 0 to 17, the order
+and 9 on each side, 2^256 - 1, each single bit, runs of ones across the teeth's edges and
+200 random scalars; P-384 has no table. The stack after a call
+(`vtr/testing/own_stack.hpp`; not under a sanitizer): RFC 6979 A.2.5's signature leaves
+neither the key, the nonce (as octets, limbs, recoded or in Montgomery form), its inverse
+nor the K and V it came from, nor k G's projective coordinates or 1/z; a multiplication
+not its result (x, y, z), the comb no table entry or its negative, and the conversion neither
+1/z nor the affine point; a P-256 agreement neither key, point, 1/z nor secret; an X25519
+agreement neither scalar, secret, 1/z nor the ladder's four last coordinates; an Ed25519
+signature neither key, prefix, nonce (nor its hash and that hash's reduced halves), k G,
+1/z nor the challenge times the key; the DRBG not its output; SHA-2 no message schedule.
+
 ## crypto_ed25519_test
 
 Both limb widths: RFC 8032 7.1 (5 cases); Wycheproof Ed25519 (210 cases); non-canonical
@@ -117,7 +132,8 @@ PSS modulus with a nonzero top byte.
 ## Fuzz targets and footprint
 
 - `crypto_aead_fuzz`: random records refused with nothing written; round trips; for
-  ChaCha20-Poly1305 and both AES-GCM key sizes (portable path).
+  ChaCha20-Poly1305 and both AES-GCM key sizes, the input choosing the path that seals;
+  the portable and the accelerated path both open the record.
 - `crypto_verify_fuzz` (seed corpus `fuzz/corpus_verify/`): point and signature
   decoding, every verifier on random input (a forgery traps), sign-verify round trips.
 - `crypto_footprint_tls_minimal`: an X25519 + P-256 + DRBG composition

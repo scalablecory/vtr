@@ -54,7 +54,8 @@ lost, torn or reordered):
    device flush: file data and the sectors of clusters allocated since the last sync (a
    new directory's first cluster included), then the FATs (every copy) and FSInfo, then
    directory sectors. A dirty FAT or directory sector the cache must evict makes a full
-   `sync()` first; dirty data evicted between syncs is flushed before the next FAT write.
+   `sync()` first. Data that reached the device between syncs (evicted from the cache, or
+   written there directly by `write`) is flushed before the next FAT write.
 2. **remove and shrinking truncate** make the directory change durable (a `sync()`)
    before any cluster is freed, so a cluster is never named by a durable entry and
    reused at once.
@@ -97,16 +98,17 @@ lost, torn or reordered):
 ## Ownership, cancellation, allocation
 
 The volume owns its sector cache (the caller's span, which must outlive the volume) and
-lends one sector at a time to the device, awaiting each request; file data moves between
-the cache and the caller's leases. Operations are not cancellable, must not run
-concurrently on one volume (there is no lock), and each must finish before the volume is
-destroyed. A `fat::file` is a plain value (first cluster, size, entry position): two
-handles writing one file, or a handle kept across `remove` of its file, are not
-supported (the volume cannot see them). `open` with `write = false` gives a handle whose
-writes fail with `read_only`. No allocation; coroutine frames come from the default pool
-(the deepest chain is a path lookup: `open`, `walk_to_parent`, `find`, `search`, `load`,
-`sector`, `victim`, `sync`, `write_back`, the device's awaiter; `search` holds a 512-byte
-UTF-16 name and a scan state with another).
+lends one sector at a time to the device, awaiting each request. File data moves through
+the cache, except for two or more whole neighbouring sectors, which go between the device
+and the caller's lease in one request (Limits). Operations are not cancellable, must not
+run concurrently on one volume (there is no lock), and each must finish before the volume
+is destroyed. A `fat::file` is a plain value (first cluster, size, entry position): two
+handles writing one file, or a handle kept across `remove` of its file, are not supported
+(the volume cannot see them). `open` with `write = false` gives a handle whose writes fail
+with `read_only`. No allocation; coroutine frames come from the default pool (the deepest
+chain is a path lookup: `open`, `walk_to_parent`, `find`, `search`, `load`, `sector`,
+`victim`, `sync`, `write_back`, the device's awaiter; `search` holds a 512-byte UTF-16
+name and a scan state with another).
 
 Work on cached sectors is done by plain functions; a coroutine is awaited only to bring a
 sector in, which suspends on the device. Where symmetric transfer is not a tail call
@@ -123,13 +125,27 @@ on a directory of a few thousand slots.
 - Long names compare case-insensitively for ASCII letters only.
 - Short names are generated `BASIS~N` with N counting up until one is free (each try
   scans the directory, so creating many similar names in one directory is quadratic).
+- One request moves whole sectors in neighbouring clusters, up to the device's transfer
+  limit and to the end of what the cached FAT sectors show, when the lease's memory there
+  meets the device's alignment. So give `read` and `write` aligned leases and offsets at
+  whole sectors: other data moves one sector a request. A read also stops before a sector
+  that only the cache has. Sectors read this way are not cached: reading them again asks
+  the device again.
+- After a `write` that fails with `io`, the size and the entry are as before, the bytes in
+  its range may have changed, and clusters it took stay with the handle (written again
+  through it, or lost until a repair).
 - A write past a file's end walks its chain from the handle's position, which the last
   write left at its last cluster: appends through one handle cost the same at any
   length. A new handle, or a write before the position, walks from the first cluster.
 - Format takes a power-of-two cluster size up to 128 sectors, a media byte of 0xF0 or
   0xF8 to 0xFF, and a FAT12/16 root of at least one entry (`invalid_argument`).
-- The cache holds at least 4 sectors (`static_assert`): an allocation needs the FAT
-  sectors of two entries at once, each of which may straddle two sectors on FAT12.
+- The cache holds at least 4 sectors (`static_assert`), the most a step needs at the same
+  time (`detail::sectors_a_step`): an allocation the FAT sectors of two entries, each of
+  which may straddle two sectors on FAT12; a directory's next slot three (such an entry and
+  the slot's own); every other step one entry's or one sector. A step that lacks one is run
+  again after the load, and `block::slot_to_reuse` keeps the sectors it has, so four loads
+  are enough whatever the volume holds. The FAT's copies are written from one slot, and
+  checked one sector at a time.
 - The checker needs a bitmap of `check_bitmap_words(layout)` words (one bit a cluster)
   and walks directories to depth `max_check_depth` (32).
 
@@ -157,12 +173,17 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   flag, files and directories on each type (again with a four-sector cache, every
   eviction path), no space, a failing device, a read-only mount, and the checker finding
   each kind of damage.
+- `fat_cache_test`: an append that needs two or four FAT sectors at once, from a cache full
+  of dirty data, usual and smallest.
 - Interop with `mkfs.fat`, mtools and `fsck.fat -n`, both ways (a skip without the
   tools).
 - `fat_crash_test`: a power cut at every write of a workload on FAT12 and FAT16 (every
   second on FAT32) with lost, torn and reordered writes; the volume mounts dirty, holds
   the guarantees above, and `repair()` leaves it clean. In `fat_test`: write order on a
   write-through device; each kind of damage repaired.
+- `fat_run_test`: data in runs of sectors: how many requests 1 MiB takes, cached sectors
+  inside a run, a request failing in the middle, buffers and limits a run does not fit,
+  broken chains, and a power cut at each write showing no size before its data.
 - `fat_fuzz`: random volumes of each type mounted, checked, walked and written; every
   call ends, and none reaches past the volume's last sector.
 - Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs, each
@@ -172,15 +193,19 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
 
 `fat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
 through a 16-sector cache, a 512-byte append to a 4 to 8 MiB file, create and remove.
-2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang
-(clang 20, optimized), under the measurement lock on a quiet machine (1-minute load 0.77
-to 1.08, no other work), `tools/bench/collect.py --runs 5 fat_bench`, fastest median of
-five:
+2026-12-23, AMD Ryzen 9 5950X (32 hardware threads, WSL2, not pinned), linux-clang (clang
+20, optimized), under the measurement lock (1-minute load 1.2 to 1.5),
+`tools/bench/collect.py --runs 5`, fastest median of five, beside the version that moved
+every sector through the cache:
 
-| Benchmark | µs/op |
-|---|---|
-| `stat` of the 64th long name in a directory | 38.2 |
-| 64 KiB overwrite of a file (16-sector cache) | 63.4 |
-| 64 KiB read of a file (16-sector cache) | 36.2 |
-| 512-byte append to a 4 to 8 MiB file (16-sector cache) | 0.78 |
-| create and remove a file (two syncs each) | 2.96 |
+| Benchmark | µs/op | one sector a request |
+|---|---|---|
+| `stat` of the 64th long name in a directory | 15.5 | 14.8 |
+| 64 KiB overwrite of a file (16-sector cache) | 2.42 | 27.1 |
+| 64 KiB read of a file (16-sector cache) | 2.39 | 15.0 |
+| 512-byte append to a 4 to 8 MiB file (16-sector cache) | 0.39 | 0.33 |
+| create and remove a file (two syncs each) | 1.26 | 1.29 |
+
+On QEMU's NVMe (kvm-x86_64, `storage_demo_uefi`, three runs, a load of 2) 64 KiB of a file
+take 112 to 138 µs to write and 83 to 97 µs to read; one request of that size takes 104 to
+109 µs. One sector a request, they took 8.1 to 9.0 ms.
