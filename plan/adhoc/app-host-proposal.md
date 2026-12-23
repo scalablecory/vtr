@@ -23,7 +23,8 @@ The protocol libraries are clean: `ntp`, `mdns`, `dhcp6`, `linklocal`, `log` and
 `libraries/net/web/` for the clock.
 
 The misplaced names are the visible part. The larger cost is that each host connects the
-options to each other by hand, and there are three hosts.
+options to each other by hand. There are three hosts, and a Windows one is to be added
+(the owner, 2026-12-23).
 
 This proposes three steps, each useful alone, in this order:
 
@@ -32,7 +33,8 @@ This proposes three steps, each useful alone, in this order:
 2. **The clock moves to `ntp`.** `web` stops depending on `ntp` and `timebase`.
 3. **A `vtr::app` layer below `web`** holds the options and services that are not web.
 
-If only one is done, it should be step 1.
+If only one is done, it should be step 1. It should land before the Windows host's
+composition is written, which is then the first host built on it.
 
 ## What is there today
 
@@ -122,7 +124,12 @@ to a registry, and the root names none. Step 1 extends that to the rest.
 
 ## Pressure from the plan
 
-More options are planned:
+**A fourth host.** The owner, 2026-12-23: a Windows web host should be added with the IOCP
+and Registered I/O work (phase 13g, M9). On today's structure it would start as a copy of
+the Linux root, the one furthest from the shared model, and every option after it would be
+wired four times. "The Windows host" below says what it needs.
+
+**More options** are planned:
 
 | Item | Milestone | Adds |
 |---|---|---|
@@ -177,8 +184,12 @@ The set writes `/metrics` from the parts that have them, through one type-erased
 HTTPS has `tls` and `h3`.
 
 **1.5 One NTP part for both native hosts**, over the host type, as `native_mdns` and
-`native_ipv6` already are. Linux keeps its own mDNS and test-services parts, since there
-the OS owns the network, but they join the same set.
+`native_ipv6` already are.
+
+**1.6 One set of parts where the OS owns the network.** Linux's NTP, mDNS and
+test-services parts are written on io_uring types. They become templates over the host
+type's sockets, so that Windows uses them too. What stays per system is small: reading the
+name servers and the interface's addresses, and hearing that they changed.
 
 ### Step 2: the clock moves to `ntp`
 
@@ -240,10 +251,74 @@ code.
 **Not proposed: `app::run`.** `web::run` stays the only entry until a program without a
 web server needs one. Step 3 makes one possible; designing it now would be guessing.
 
+## The Windows host
+
+The goal: an unchanged `hello.cpp` builds as a Windows program with the features the Linux
+process has, except where this section names a gap. This is my reading of the owner's
+direction, by the standard they set for Hyper-V.
+
+The backends are in place on the `windows` branch (read at `afb456494`, not yet in main):
+`iocp` and `rio` pass the shared contracts, and http, http2, tls, quic, dns and ntp run
+over `iocp` unchanged. What a host needs beyond them:
+
+| Need | On Linux | On Windows today |
+|---|---|---|
+| Portable libraries | all | `web`, `web-json`, `json`, `log`, `mdns`, `http3`, `qpack`, `stability` are not in the registry's Windows list |
+| Entropy | `random-linux` | a stand-in in the branch's tests; a component is an open item |
+| Waking the loop from another thread | not needed | **not possible**; an open item (a doorbell) |
+| Stopping | signals | Ctrl+C and console close arrive on another thread: needs the doorbell |
+| Address and route changes | rtnetlink | change callbacks, also on another thread: needs the doorbell |
+| Name servers | `/etc/resolv.conf` | to be read from the IP Helper API |
+| The log's sink | `log-linux`, which never blocks | none; a console write can block |
+| `web::fetcher` | `dns::connector` | `vtr/dns/connect.hpp` does not compile there; an open item |
+| mDNS on port 5353 | shared with avahi | `iocp` can share a port, but Windows' own responder uses it, and multicast is untested |
+| The error page's stack trace | captured at `__cxa_throw` | the Microsoft ABI throws another way: no trace at first |
+
+**IOCP or Registered I/O.** The host type names its stream and datagram types, so both are
+one host with two backends. I would make IOCP the default and Registered I/O a build
+choice: its measured gain is for small exchanges (11 to 22%) and UDP bursts (40%), with 2%
+on bulk TCP, and it has costs an ordinary host should not take unasked. An idle connection
+holds a buffer, and a close can end in a reset, bounded by `close_wait`, which has no
+default and which the host must set. HTTP/3 over its UDP sockets is the case to measure
+first.
+
+**What Windows cannot check.** Footprint gates do not run there (decision 0210 item 8).
+Pay-for-use is held by the Linux gates, which cover the shared set class once step 1 is
+done and would not cover a separate Windows root.
+
+**Tests.** The simulated twin is shared. hello-web's Linux tests need a Windows run over
+loopback: each route over HTTP/1.1, HTTP/2 and HTTP/3, on both backends. The branch's
+tests bind to loopback only, so mDNS and Registered I/O on a real network need a separate
+decision.
+
+**Draft plan item**, for phase 13g, "Windows I/O backends":
+
+```markdown
+- [ ] A Windows web host (the owner, 2026-12-23: "a windows web host should be added with
+      iocp/rio work"): `hello.cpp`, unchanged, as a Windows program.
+  - [ ] The doorbell: another thread wakes the port (decision 0029's counterpart).
+  - [ ] An entropy component, `random-linux`'s counterpart.
+  - [ ] `web`, `web-json`, `json`, `log`, `mdns`, `http3`, `qpack`, `stability` and what
+        they need, in the registry's Windows list; `vtr/dns/connect.hpp` compiling there.
+  - [ ] A console log sink that never blocks the loop.
+  - [ ] Name servers, interface addresses and their changes, from Windows.
+  - [ ] The composition over `iocp`, on the hosts' shared set class.
+  - [ ] The same over `rio`, chosen at build time, with numbers for both.
+  - [ ] hello-web's tests on Windows; each feature seen, or named as not seen.
+```
+
+The first five do not touch the web hosts, so they can start now. The composition waits
+for step 1.
+
 ## Alternatives
 
-- **Do nothing.** Nothing is broken. M7's transports and each later option pay the wiring
-  cost again, and the twin keeps testing its own wiring.
+- **Write the Windows host first, then unify.** It would show what Windows needs before
+  the shared design is fixed. But it means writing about 400 lines of wiring to be thrown
+  away, and unifying four roots in place of three. The table above gives most of what it
+  would teach.
+- **Do nothing.** Nothing is broken. The Windows host becomes a fourth root, M7's
+  transports and each later option are wired in all four, and the twin keeps testing its
+  own wiring.
 - **Rename only (step 3 without step 1).** Fixes how it reads. Costs most of the edits and
   leaves the wiring as it is.
 - **Step 1 only.** Most of the gain with no API change. `web` still holds names that are
@@ -286,8 +361,10 @@ decision, so most of the last row is not work.
 
 - **Not during M5.** It has open items in the web hosts, and this would conflict with
   each.
-- **Before M7.** Encrypted DNS adds up to three options, and would be the first to
-  benefit.
+- **Now, beside M5:** the Windows host's first five sub-items, on the `windows` branch.
+- **Step 1 right after M5,** then the Windows composition on it. The Windows work already
+  runs ahead of its milestone (M9), so step 1 is what the composition would wait for.
+- **Step 1 before M7.** Encrypted DNS adds up to three options.
 - **Step 1 before M6's numbers are recorded,** if it goes in M6, so they are not taken
   twice.
 - Steps 2 and 3 can follow at any time. The longer step 3 waits, the more there is to
@@ -302,8 +379,8 @@ decision, so most of the last row is not work.
 - **Step 2:** `web` builds without `ntp` and `timebase`.
 - **Step 3:** a check fails when `app-host` includes `vtr/http/` or `vtr/web/`, and each
   changed `--forbid` was seen to fail.
-- **All:** a trial option, added on every host and then dropped, touches only its own
-  files.
+- **The Windows host is the real test of step 1:** it adds a host type and the
+  system-specific readers, and no wiring between options.
 
 ## What was checked, and what was not
 
@@ -315,7 +392,10 @@ decision, so most of the last row is not work.
   small sources and no image size.
 - **The set class and `connect` (1.1, 1.2) were not prototyped.** They follow patterns the
   hosts already use, but Linux is the uncertain one: its server is built before the ring
-  and closed after it, and options such as `ipv6` choose types early.
+  and closed after it, and options such as `ipv6` choose types early. Sharing its parts
+  with Windows (1.6) is not prototyped either.
+- **The Windows table** comes from the branch's READMEs, decisions, registry and plan
+  items. Nothing was built or run on Windows for this.
 - Nothing was built or measured for size.
 
 ## Questions for the owner
@@ -325,4 +405,4 @@ decision, so most of the last row is not work.
    second user and `app::run` should be designed with it. If they all do, step 3 is about
    clarity alone, and stopping after step 1 or 2 is reasonable.
 2. **Where should it go in the plan?** The recommendation is step 1 at the start of M6,
-   and the rest before M7.
+   the Windows composition after it, and steps 2 and 3 before M7.
