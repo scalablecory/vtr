@@ -185,8 +185,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         cause, the minute, one reset: `serve_to_end` and `reset_after`,
         `m1_sim_hyperv_host`). `hyperv.cpp` hands it `platform::reset`, which only the
         real host has seen called there.
-  - [ ] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, in a quiet
-        window.
+  - [x] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, from a quiet
+        window (`platforms/hyperv-x86_64/README.md`, "Benchmarks", 2026-12-22).
 - [ ] hello-web on Hyper-V. The owner's direction (2026-12-22): "hello-web needs to support
       Hyper-V to the same degree it supports KVM/QEMU. this means display log."
   - [x] The firmware's framebuffer on a Generation 2 VM (Windows build 26300): 1024x768,
@@ -202,16 +202,16 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         is unknown, so it is refused there.
     - [x] The event log names the host as the source of that reading, and the RTC elsewhere
           (`platforms/web-host/common/include/vtr/web_host/event_log.hpp`).
-  - [ ] The real host: each of hello-web's features seen there, or named as not seen.
+  - [x] The real host: each of hello-web's features seen there, or named as not seen.
     - [x] All but the picture (`tools/hyperv/hv_hello.py`, 2026-12-22, Windows build 26300;
           the table is in `platforms/hyperv-x86_64/tests/README.md`): HTTP/1.1, HTTP/2,
           HTTP/3, mDNS and the live log, an adapter that comes back or is replaced under
           load, a console that stalls. Named as not seen, for want of a router or a rival:
           SLAAC, DHCPv6, link-local IPv4, a name that is taken.
-    - [ ] The log on the display, in colour, at boot and after traffic.
-  - [ ] The runner's `screenshot` keeps Hyper-V's picture, which has four bytes more than its
-        pixels; `hv_run.py` has to find out what they are. Written, and tried on no Hyper-V
-        until `runner_check.ps1` has run and the owner has installed it.
+    - [x] The log on the display, in colour, at boot and after traffic, in Hyper-V's own
+          pictures of the screen (2026-12-22).
+  - [x] The runner's `screenshot` keeps Hyper-V's picture, and `hv_run.py` makes a PNG file of
+        it: the whole length in four bytes, then the pixels (`tools/hyperv/README.md`).
 
 ## Windows I/O backends (from phase 11c)
 

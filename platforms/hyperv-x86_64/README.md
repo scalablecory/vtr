@@ -118,6 +118,21 @@ mixture.
 
 `hyperv_guest_bench` times, in the guest, what the hypervisor costs the image: a read of
 its clock beside one of the CPU's, a hypercall that does nothing, and how late a sleeper
-resumes. `hyperv_guest_bench_qemu` runs it. Its numbers have not been taken in a quiet
-window yet. The rates in `tests/README.md` are what a check on a shared PC happened to
-show.
+resumes. `hyperv_guest_bench_qemu` runs it.
+
+2026-12-22, AMD Ryzen 9 5950X, clang 20.1.2, one image on both, five runs each, with a
+1-minute load average of 0.38 to 0.50 in WSL and Windows' processors 1.4 to 2.8% busy:
+
+| | Hyper-V, Windows build 26300 | QEMU 11.1.4 in WSL |
+|---|---|---|
+| the clock, Hyper-V's | 7.6 ns | 7.6 ns |
+| the clock, the CPU's | 7.6 ns | 7.6 ns |
+| a hypercall that the host refuses | 510.5 ns | 3,177.5 ns |
+| a sleep of 200 us ends late by, median of the runs' means | 11.5 us | 24.5 us |
+| the same, the best and the worst of all sleeps | 7.0 and 160.1 us | 16.6 and 211.2 us |
+
+The clocks and the hypercall are the fastest of the five runs, each of five rounds. The
+columns do not compare KVM with Hyper-V: WSL is a VM on the same Hyper-V, so QEMU's guest
+is nested, and each of its exits passes through both.
+
+The rates in `tests/README.md` are what a check on a shared PC happened to show.

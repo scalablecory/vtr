@@ -52,6 +52,10 @@ Each acts on `vtr-test` alone, and what it makes goes with the VM.
 
 What a refused action said is in the result's `events`.
 
+A picture of Hyper-V's has 1,572,868 bytes: its whole length in four bytes, the high byte
+first, then the pixels. The runner keeps what comes, up to 4 MiB. `hv_run.py` checks the
+length, says what it found, and copies a picture that it cannot explain as it is.
+
 ## What the runner may do
 
 `runner.ps1` runs elevated, as the scheduled task `\vtr\hyperv-runner`. It takes no
@@ -65,17 +69,14 @@ the whole of what installing it gives away.
 
 ## What the installed runner cannot do
 
-The installed runner is older than the copy here (2026-12-22, Windows build 26300): its
-sha256 begins dcfa15bb. `screenshot` fails with it: Hyper-V's pictures have 1,572,868
-bytes, four more than the pixels, and it keeps only one of exactly the pixels' size. The
-copy here keeps what comes, up to 4 MiB, and `hv_run.py` looks for a length in the four
-bytes. It says what it found, and copies a picture that it cannot explain as it is.
+The installed runner is the copy here (2026-12-22, Windows build 26300): its sha256 begins
+4971ee14.
 
-What neither can do:
-
-- **The first text after a reset** may be lost, until the runner has found the pipe again.
-  The first line of the boot was missing in the last run that showed it. The copy here
-  looks again sooner, which is not tried on Hyper-V.
+- **The first text after a reset** is lost, until the runner has found the pipe again. In a
+  run with five resets each boot lacked its beginning: three lines at best, and twice
+  every line up to the event log's first. The runner looks again after 5 ms, which is not
+  what decides it; what does is not known. So never look for a boot's first lines after a
+  reset, or count boots by them.
 - **A disk that changes in place, or is write-protected.** Hyper-V refuses `swap-disk` and
   `add-read-only-disk`.
 - **A larger MTU** is a setting of the host's switch, which the runner does not touch.

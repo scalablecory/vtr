@@ -82,7 +82,8 @@ to the VM's address by a Windows program, and Windows' `curl.exe` where the tabl
 | mDNS | Windows found `http://vtr.local/` and `https://vtr.local/` by itself; DNS-SD's two services answered |
 | IPv6 | the link-local address, by `curl.exe` over HTTP and HTTPS, and over HTTP/3 |
 | the event log on the console, and live at `/log` | every kind of line that a run has |
-| the display's size and grid | 1024x768, 128 columns, 48 rows. The picture itself has not been seen |
+| the display's size and grid | 1024x768, 128 columns, 48 rows |
+| the log on the display | in Hyper-V's own pictures of the screen, 3 s after the start and up to 27 s: the blue status line, and the log in its colours, from "time from the host" to the clock's move to NTP's. After 67 requests, at 60 s and 140 s: the requests over HTTP/1.1, HTTP/2 and HTTP/3, the older lines scrolled away, the status line counting on |
 
 With a request over HTTP/1.1, HTTP/2 and HTTP/3 in turn, about four of each in 3 s, and
 in the first run one connection to `/log`:
