@@ -112,7 +112,8 @@ server loss, RELEASE on stop, INIT-REBOOT from storage (ACK and NAK), link retur
 NAK, silence), and option overload. `tests/dhcp_readdress_test.cpp`: another hardware
 address, before a run and while bound, with a server that keeps records and is silent to a
 client it does not know, or sends it a NAK. `tests/dhcp_lease_times_test.cpp`: T1 and
-leases too short to work with, zero included. `fuzz/message_fuzz.cpp`
+leases too short to work with, zero included, and that a lease ended by a NAK or by its
+time ends the connections from its address. `fuzz/message_fuzz.cpp`
 (`dhcp_message_fuzz`) fuzzes the parser and a build/parse round trip, seeded from
 `fuzz/corpus/`. The TAP integration test in `examples/web-app` takes a lease from dnsmasq.
 Buffer bounds: "the longest message build writes is max_request_size", "build into a
