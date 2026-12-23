@@ -367,19 +367,28 @@ TEST_CASE("m1-sim hyperv: a host that keeps the adapter's channel ends the servi
   w.app->host.mute.clear();
 }
 
-TEST_CASE("m1-sim hyperv: an adapter that comes back with another address is not used") {
-  sim_world w(alone(46));
+TEST_CASE("m1-sim hyperv: another adapter in the first one's place gets a lease of its own, and "
+          "every client is served") {
+  sim_world w(serving(46));
   w.start();
   w.run_for(minutes(2));
+  REQUIRE(w.app->dhcp->current() == dhcp::state::bound);
+  const dhcp_server_stats before = w.server_stats;
+  w.app->host.rescind(w.app->port_model.device);
+  w.run_for(seconds(5));
   w.app->port_model.mac[5] ^= 1;
-  w.app->port_model.say_rndis({3, 12, 0});
-  w.run_for(seconds(30));
-  CHECK(w.app->ended == adapter_end::other_address);
-  CHECK(said("network: the adapter came back with another address\n"));
-  CHECK_EQ(w.app->net_adapter.recoveries(), 0u);
-  CHECK(!w.app->net_adapter.nic.running());
-  CHECK_EQ(w.app->host.gpadls(), 1u); // the disk's; the adapter's memory is back
-  CHECK(w.app->device_clean());
+  w.app->host.add(w.app->port_model.device);
+  w.run_for(milliseconds(100));
+  CHECK(w.app->net_adapter.nic.running());
+  CHECK(w.app->st->mac() == w.app->net_adapter.nic.mac());
+  CHECK(!w.app->st->interface().configured()); // the first adapter's lease is not used
+  w.run_for(seconds(15));
+  CHECK(w.app->dhcp->current() == dhcp::state::bound);
+  CHECK_EQ(w.server_stats.discovers, before.discovers + 1);
+  CHECK_EQ(w.server_stats.reboots, before.reboots);
+  check_served(w);
+  CHECK_EQ(w.app->net_adapter.recoveries(), 1u);
+  CHECK_EQ(w.app->resets, 0u);
 }
 
 TEST_CASE("m1-sim hyperv: a disk swapped, removed and put back is read again, clients served") {
@@ -523,12 +532,12 @@ TEST_CASE("m1-sim hyperv: an image that cannot go on says why, and resets after 
   sim_world w(alone(55));
   w.start();
   w.run_for(minutes(2));
-  w.app->port_model.mac[5] ^= 1;
+  w.app->host.mute.insert(hv::channel_message_type::gpadl_teardown);
   w.app->port_model.say_rndis({3, 12, 0});
   int waited = 0;
-  for (; w.app->ended != adapter_end::other_address && waited < 60; ++waited)
+  for (; w.app->ended != adapter_end::channel_kept && waited < 60; ++waited)
     w.run_for(seconds(1));
-  CHECK(said("cannot go on: the network adapter has another address; a reset in 60 s\n"));
+  CHECK(said("cannot go on: the host keeps the network adapter's channel; a reset in 60 s\n"));
   w.run_for(seconds(58));
   CHECK_EQ(w.app->resets, 0u);
   w.run_for(seconds(3));
@@ -536,6 +545,7 @@ TEST_CASE("m1-sim hyperv: an image that cannot go on says why, and resets after 
   w.run_for(minutes(3));
   CHECK_EQ(w.app->resets, 1u);
   CHECK_EQ(w.spins, 0u);
+  w.app->host.mute.clear();
 }
 
 TEST_CASE("m1-sim hyperv: an image stopped while it waits to reset does not reset") {
@@ -543,8 +553,8 @@ TEST_CASE("m1-sim hyperv: an image stopped while it waits to reset does not rese
   w.start();
   w.run_for(minutes(2));
   io::cancel_source stop;
-  w.app->own_ex.spawn(web_app::hyperv::reset_after(
-      w.app->own_ex, &print, adapter_end::channel_kept, [&w] { ++w.app->resets; }, stop.token()));
+  w.app->own_ex.spawn(
+      web_app::hyperv::reset_after(w.app->own_ex, &print, [&w] { ++w.app->resets; }, stop.token()));
   w.run_for(seconds(30));
   CHECK(said("cannot go on: the host keeps the network adapter's channel; a reset in 60 s\n"));
   stop.request_cancel();

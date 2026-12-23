@@ -298,6 +298,18 @@ void client<Socket, Timers, Host, Store, Frames>::address_lost() noexcept {
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
           class Frames>
+void client<Socket, Timers, Host, Store, Frames>::set_mac(io::mac_address mac) noexcept {
+  mac_ = mac;
+  lose_lease();
+  if (!running_)
+    return;
+  link_returned_ = true; // run() starts over: from INIT, as nothing is bound
+  if (wake_)
+    wake_->request_cancel();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
+          class Frames>
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_token stop) {
   running_ = true;
   if constexpr (!std::is_same_v<Store, no_lease_store>) {

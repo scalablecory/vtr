@@ -90,7 +90,6 @@ started_nic<found_device> found_nic::start(const nic_wiring& wiring) noexcept {
     }
     if (end == hyperv_guest::boot::channel_kept)
       run_before_stack(on, hyperv_guest::reset_after(detail::loop_executor(), &platform::print,
-                                                     hyperv_guest::adapter_end::channel_kept,
                                                      &platform::reset, never.token()));
   }
   const started_nic<virtio_nic::device> virtio = virtio_nic::start(wiring);

@@ -255,6 +255,13 @@ public:
   // discovery starts again. The stack calls this through its address-lost hook.
   void address_lost() noexcept;
 
+  // The interface has another hardware address (an adapter was replaced). That is another
+  // client to a server (RFC 2131 2: chaddr, option 61), so the lease, the old identity's, is
+  // given up before this returns, stored copy included, and discovery starts at once. Not
+  // INIT-REBOOT: a server without a record of the client stays silent (4.3.2). Nor is the old
+  // address asked for: it is allocated until the old lease ends (4.3.1).
+  void set_mac(io::mac_address mac) noexcept;
+
   // Runs the client until `stop` is canceled; then releases the lease (if configured) and
   // unconfigures the interface.
   vtr::task<void> run(io::cancel_token stop);
