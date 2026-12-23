@@ -1049,7 +1049,8 @@ line), each part's absence still proven by a footprint gate.
             dual-stack UDP (the lease's DNS server mapped, then DHCPv6's) and whose
             `dns::connector` runs over dual-stack TCP; `web_host::fetcher_of_set` refuses
             `web::fetcher6` without `web::ipv6` and `web::fetcher` with it, by
-            `static_assert`. On Linux the two names are one type (above). Claude's
+            `static_assert`. On Linux the two names are one type (above;
+            `hello_web_events6_linux` fetches through `web::fetcher6` there). Claude's
             reading: the lead chose (B) over a run-time flag (A, +4,880 B .text on every
             fetching image) and leaving it open (C). `hello_web_events6` (events_app.cpp
             with `web::ipv6`) now builds for every host; `hello_web_events6_twin` (4
