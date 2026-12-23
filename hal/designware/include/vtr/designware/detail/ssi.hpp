@@ -203,7 +203,8 @@ bool ssi_controller<B, Clock, Cs, Depth, Dma>::start_next() noexcept {
     c0 |= ctrlr0_scpol;
   const std::uint32_t divider = s->payload.params.baudr;
   wr(ssienr, 0);
-  wr(ctrlr0, c0);
+  // Whole, not modified: with SSTE set, a native select would end after each word.
+  wr(ctrlr0, c0 & ~ctrlr0_sste);
   wr(baudr, divider);
   wr(txftlr, tx_depth_ / 2);
   rx_tl_ = mask_ = ~0u;

@@ -212,6 +212,34 @@ TEST_CASE("designware ssi: CTRLR0 carries each mode and word size, written disab
   CHECK_EQ(f.model.config_live, 0u);
 }
 
+TEST_CASE(
+    "designware ssi: a native select holds through a burst on a block that resets SSTE to 1") {
+  for (const spi::mode md :
+       {spi::mode::mode0, spi::mode::mode1, spi::mode::mode2, spi::mode::mode3}) {
+    fixture<native_t> f(false, {.sste = true});
+    auto d = f.ctl.attach({.chip_select = 0, .mode = md, .max_hz = 1'000'000});
+    REQUIRE(d.has_value());
+    spi::completion c;
+    CHECK(f.run(send(*d, filled(f, 4), message::write(4), c)));
+    CHECK(c.status.has_value());
+    CHECK_EQ(f.t0.words, 4u);
+    CHECK_EQ(f.t0.selects, 1u);
+    // The model does have the bit: set by hand, it splits the same burst where SCPH is 0.
+    using namespace designware::ssi_regs;
+    const std::uint32_t mode_word = f.model.ctrlr0;
+    f.model.write(ssienr, 0);
+    f.model.write(ctrlr0, mode_word | ctrlr0_sste);
+    f.model.write(ssienr, 1);
+    for (std::uint32_t i = 0; i < 4; ++i)
+      f.model.write(dr0, i);
+    f.model.write(ser, 1);
+    f.model.advance_to(f.model.clock.at + time::milliseconds(1));
+    CHECK_EQ(f.t0.words, 8u);
+    CHECK_EQ(f.t0.selects, spi::cpha(md) ? 2u : 5u);
+    CHECK_EQ(f.model.violations(), 0u);
+  }
+}
+
 TEST_CASE("designware ssi: attach refuses what the block cannot do") {
   fixture<native_t> f;
   using spi::device_config;

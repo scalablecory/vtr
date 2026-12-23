@@ -10,11 +10,12 @@ What each test covers; the README's Verification summarises it.
   good (nine pulses, `bus_stuck`) and for three (a STOP, the transfer again); an idle bus
   left alone; SCL held (ABORT, forced disable, `bus_stuck`, then working); no lines; a
   dropped link.
-- `designware_ssi_test` (16 cases): the SPI contract on native and GPIO selects, polled and
-  by interrupt; the FIFO and word-size probes; the divider; CTRLR0 per mode; attach's
-  refusals; a native select's one burst and its refusal past the FIFO; GPIO transfers past
-  the FIFO, TX and RX FIFOs of different depths, a FIFO running dry, setup, hold and idle
-  times, active high; 4 and 32-bit words; a dropped link.
+- `designware_ssi_test` (17 cases): the SPI contract on native and GPIO selects, polled
+  and by interrupt; the FIFO and word-size probes; the divider; CTRLR0 per mode, and SSTE
+  cleared on a block that resets it to 1; attach's refusals; a native select's one burst
+  and its refusal past the FIFO; GPIO transfers past the FIFO, TX and RX FIFOs of
+  different depths, a FIFO running dry, setup, hold and idle times, active high; 4 and
+  32-bit words; a dropped link.
 - `designware_i2s_test` (21 cases): decision 0088's I²S contract polled and by interrupt;
   the build read from COMP_PARAM and start's refusals (all ones, no direction, a narrow APB
   or word); a direction the block lacks; open's refusals (format, widths, role, a rate off

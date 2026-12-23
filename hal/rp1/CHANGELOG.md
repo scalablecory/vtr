@@ -6,6 +6,8 @@
   lost. The driver reads STATUS once more and delivers it. The read costs one PCIe round
   trip an edge, on such pins only. Hazard: a pulse between STATUS's read and IRQRESET is
   lost.
+- `spi_block::start` refuses a `native_selects` above the instance's count
+  (`invalid_argument`), which it capped before.
 
 ## 0.5.0
 

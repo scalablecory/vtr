@@ -262,11 +262,12 @@ ones), `not_started`, `busy`, `in_use`, `invalid_argument`, `timeout`. A refused
 `claim` or `route` changes nothing the caller can see; `pll_lock`'s timeout leaves the old
 setting programmed. The GPIO bank answers with `gpio::error` (decision 0088):
 `invalid_argument` (a pin past 27, a value that is no FUNCSEL), `unsupported` (an empty
-cell of Table 4, a drive strength the pads lack), `in_use`, `busy` (a second level waiter),
-`canceled`, `disarmed`, `not_armed`, and `fault` when a pad, CTRL or RIO_IN reads all ones;
-a refused request writes nothing. The I²C and SPI blocks answer with `i2c::error` and
-`spi::error` (designware's README, "Errors"); `start` is `invalid_argument` for a block
-that is not I²C, `unsupported` for SPI4, SPI7 or a block that is not SPI, both before any
+cell of Table 4, a drive strength the pads lack), `in_use`, `busy` (a second level
+waiter), `canceled`, `disarmed`, `not_armed`, and `fault` when a pad, CTRL or RIO_IN reads
+all ones; a refused request writes nothing. The I²C and SPI blocks answer with
+`i2c::error` and `spi::error` (designware's README, "Errors"); `start` is
+`invalid_argument` for a block that is not I²C or for more native selects than the SPI
+instance has, `unsupported` for SPI4, SPI7 or a block that is not SPI, all before any
 access. The PWM blocks answer with `pwm::error`: `start` is `invalid_argument` for a block
 that is not PWM or a bad config, `unsupported` for an unknown clk_pwm, `fault` for
 GLOBAL_CTRL reading all ones, `in_use` with channels bound; an apply fails with `timeout`
@@ -278,13 +279,13 @@ or the PLL reads all ones or the generator does not take the setting (the output
 off). The ADC answers with `adc::error`: `start` is `invalid_argument` (another block, a
 bad config) and `unsupported` (clk_adc unknown or below 96 kHz) before any access, `fault`
 for CS reading all ones; a capture rate is `unsupported` faster than one conversion or
-slower than DIV reaches; an operation fails with `conversion` (an entry's ERR),
-`timeout` past its bound and `fault` for a register reading all ones, START_MANY cleared
-in each case. The I²S blocks answer with `i2s::error` (designware's README, "Errors");
-`start` is `invalid_argument` for a block that is not I²S, and `start` and `open` are
-`unsupported` while clk_i2s is unknown, before any access. The DMA block answers with
-designware's `dma_error` (designware's README, "Errors"); `start` is `unsupported` for a
-block that is not the DMA controller, before any access.
+slower than DIV reaches; an operation fails with `conversion` (an entry's ERR), `timeout`
+past its bound and `fault` for a register reading all ones, START_MANY cleared in each
+case. The I²S blocks answer with `i2s::error` (designware's README, "Errors"); `start` is
+`invalid_argument` for a block that is not I²S, and `start` and `open` are `unsupported`
+while clk_i2s is unknown, before any access. The DMA block answers with designware's
+`dma_error` (designware's README, "Errors"); `start` is `unsupported` for a block that is
+not the DMA controller, before any access.
 
 ## Limits and frames
 - 88 blocks in BAR1 plus the SRAM; 61 sources; 64 MSIX_CFG registers. A platform line is

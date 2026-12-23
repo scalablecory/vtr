@@ -622,12 +622,12 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] `rp2350`'s synchronous `i2c_master` ported onto `designware::i2c_controller`
             (its poll-count bounds stay until then).
       - [x] The two copies of the submission... (done: plan/done/phase-13f-peripheral-drivers.md)
-      - [ ] The SSI driver clears CTRLR0's SSTE (bit 24) explicitly, and the model gains an
-            SSTE-at-reset option with a test: a DW_apb_ssi 4.x with SSTE set pulses SS_n
-            between words in modes 0 and 2, so a native-select burst would not hold its
-            select. SSTE goes on the "To verify on hardware" list (the self-review).
-      - [ ] `rp1::spi_block` refuses a `native_selects` count above the instance's rather
-            than capping it.
+      - [x] CTRLR0's SSTE (bit 24) is named and written 0, and the model has an
+            SSTE-at-reset option with a test. The bit was written 0 before too (CTRLR0 is
+            written whole for each transfer, never modified), so no transfer was wrong.
+            SSTE is on the README's "To verify on hardware" list.
+      - [x] `rp1::spi_block` refuses a `native_selects` count above the instance's
+            (`invalid_argument` at start, before any access) rather than capping it.
       - [ ] The adversarial review.
 - [x] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor. (done: plan/done/phase-13f-peripheral-drivers.md)
       - [ ] PWM's other modes (leading edge, phase-correct, PDM, PPM, the serialisers), the

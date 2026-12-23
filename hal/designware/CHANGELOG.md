@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The SPI controller names CTRLR0's SSTE and writes it 0 (it was 0 before too), so a native
+  select holds through a burst whatever the block resets it to. `ssi_model` has the bit as
+  an option.
+
 ## 0.3.0
 
 - DW_axi_dmac (`axi_dmac.hpp`): start with a bounded reset, channels claimed with their

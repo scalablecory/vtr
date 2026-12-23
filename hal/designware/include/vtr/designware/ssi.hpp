@@ -93,9 +93,10 @@ inline constexpr std::uint32_t ctrlr0 = 0x00, ctrlr1 = 0x04, ssienr = 0x08, ser 
 // DMACR: RDMAE 0, TDMAE 1.
 inline constexpr std::uint32_t dmacr_rdmae = 1u << 0, dmacr_tdmae = 1u << 1;
 // CTRLR0: DFS 3:0 (frame size - 1, when the block takes it there), FRF 5:4 (0 Motorola),
-// SCPH 6, SCPOL 7, TMOD 9:8 (0 transmit and receive), DFS_32 20:16.
+// SCPH 6, SCPOL 7, TMOD 9:8 (0 transmit and receive), DFS_32 20:16, SSTE 24 (with
+// SCPH 0, SS_n goes inactive between words; the driver keeps it 0).
 inline constexpr std::uint32_t ctrlr0_scph = 1u << 6, ctrlr0_scpol = 1u << 7, dfs_mask = 0xfu,
-                               dfs32_shift = 16, dfs32_mask = 0x1fu << 16;
+                               dfs32_shift = 16, dfs32_mask = 0x1fu << 16, ctrlr0_sste = 1u << 24;
 // SR: BUSY, TFNF, TFE, RFNE, RFF.
 inline constexpr std::uint32_t sr_busy = 1u << 0, sr_tfnf = 1u << 1, sr_tfe = 1u << 2,
                                sr_rfne = 1u << 3, sr_rff = 1u << 4;

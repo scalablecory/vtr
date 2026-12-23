@@ -235,6 +235,8 @@ headers; phase 15 on a Pi 5):
 - DFS_32 in CTRLR0 20:16 with 3:0 not taking a write, versus DFS in 3:0 (Linux spi-dw-core).
 - Words written with SER clear held until SER selects a line, then sent in one burst.
 - SS_n released when the TX FIFO empties, on RP1's v4.02a as 4.10 describes for v4.01a.
+- CTRLR0's SSTE (bit 24, as the RP2040's block has it): the driver writes it 0, whatever it
+  resets to, and SS_n then stays active between the words of a burst in modes 0 and 2.
 - SDA held low at a START seen as ARB_LOST in IC_TX_ABRT_SOURCE.
 - TX_FLUSH_CNT counting every command dropped by an abort, those written after it while
   the FIFO is held flushed included.
@@ -279,7 +281,7 @@ headers; phase 15 on a Pi 5):
 Per-test detail is in `tests/README.md`.
 - `designware_i2c_test` (19 cases): the I²C contract polled, by interrupt and without
   lines; the SCL counts; refusals; transfers past the FIFOs; NAKs, stretches, the bus clear.
-- `designware_ssi_test` (16 cases): the SPI contract on native and GPIO selects, polled and
+- `designware_ssi_test` (17 cases): the SPI contract on native and GPIO selects, polled and
   by interrupt; the probes and divider; past the FIFO; select timing; word sizes.
 - `designware_i2s_test` (21 cases): the I²S contract polled and by interrupt; the build and
   refusals; widths; streams past the FIFO, also polled only at next_due(); gaps reported and
