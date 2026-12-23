@@ -144,6 +144,20 @@ constexpr setup_packet set_port_feature(std::uint8_t port, std::uint16_t feature
 constexpr setup_packet clear_port_feature(std::uint8_t port, std::uint16_t feature) noexcept {
   return {request_type::class_ | request_type::to_other, request::clear_feature, feature, port, 0};
 }
+// CLEAR_TT_BUFFER (11.24.2.3): the hub's transaction translator `tt` (1 for a hub with one, or
+// one used as such) drops the bulk or control packet it has of `buffer`, the value that
+// tt_buffer() gives. A control endpoint's packets are of either direction: a request for each.
+inline constexpr std::uint8_t request_clear_tt_buffer = 8;
+inline constexpr std::uint16_t tt_buffer_in = 1u << 15;
+constexpr std::uint16_t tt_buffer(const pipe& of) noexcept {
+  const bool in = of.type != transfer_type::control && of.dir == direction::in;
+  return static_cast<std::uint16_t>((of.endpoint & 0xfu) | (of.address & 0x7fu) << 4 |
+                                    static_cast<unsigned>(of.type) << 11 |
+                                    (in ? tt_buffer_in : 0u));
+}
+constexpr setup_packet clear_tt_buffer(std::uint16_t buffer, std::uint8_t tt) noexcept {
+  return {request_type::class_ | request_type::to_other, request_clear_tt_buffer, buffer, tt, 0};
+}
 
 // GET_PORT_STATUS polls after SET_FEATURE(PORT_RESET), 10 ms apart: a port in reset for
 // 10 to 20 ms (7.1.7.5 TDRSTR) has finished well within them.

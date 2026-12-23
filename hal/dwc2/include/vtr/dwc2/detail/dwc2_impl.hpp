@@ -82,7 +82,7 @@ std::expected<void, init_error> host<B, Dma>::init(B bus, Dma& dma) noexcept {
   wedged_ = 0; // the soft reset stopped every channel
   if constexpr (translates_transactions) {
     split_.channels = {};
-    split_.on_sof = false;
+    split_.on_sof = split_.clearing = false;
     split_forget();
   }
   ready_ = true;
@@ -165,7 +165,16 @@ bool host<B, Dma>::poll() noexcept {
   for (unsigned c = 0; c < channels_; ++c) {
     if (ch_[c].t != nullptr || wedged(c))
       continue;
-    usb::transfer* t = q_.next();
+    usb::transfer* t = nullptr;
+    if constexpr (translates_transactions) {
+      if (split_clear(c)) {
+        progress = true;
+        continue;
+      }
+      t = q_.next([this](const usb::transfer& waiting) { return split_may_run(waiting); });
+    } else {
+      t = q_.next();
+    }
     if (t == nullptr)
       break;
     progress = true;
@@ -621,8 +630,13 @@ void host<B, Dma>::finish(unsigned c, io::result<std::size_t> r) noexcept {
   r_.template write<reg::haintmsk>(r_.template read<reg::haintmsk>().raw() & ~(1u << c));
   write_ch(c, reg::hcintmsk, 0);
   ch = chan{};
-  if constexpr (translates_transactions)
+  if constexpr (translates_transactions) {
     split_.channels[c] = {};
+    if (t == &split_.clear_request) {
+      split_cleared(r.has_value());
+      return;
+    }
+  }
   if (t != nullptr)
     q_.finish(*t, std::move(r));
 }

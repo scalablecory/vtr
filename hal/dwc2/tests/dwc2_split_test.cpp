@@ -19,8 +19,11 @@
 #include <vtr/usb/hub.hpp>
 #include <vtr/usb/testing/sim_keyboard.hpp>
 
+#include <array>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <vector>
 
 using namespace vtr;
 using dwc2::testing::host_dma;
@@ -154,7 +157,7 @@ struct fixture {
 
   host_dma dma;
   sim_dwc2 dev;
-  hub_model hub;
+  hub_model hub{8};
   ecm_model fn;
   keyboard_model kbd;
   driver drv;
@@ -429,7 +432,8 @@ TEST_CASE("dwc2 splits: a packet's lost transactions are tried three times") {
     REQUIRE(!bad.status);
     CHECK(bad.error() == io::error::io_failure);
     CHECK_EQ(f.drv.stats().transaction_errors, 1u);
-    CHECK_EQ(f.drv.split_counts().abandoned, complete ? 1u : 0u);
+    // A start split with no answer may have reached the TT too.
+    CHECK_EQ(f.drv.split_counts().abandoned, 1u);
   }
 }
 
@@ -553,6 +557,9 @@ TEST_CASE("dwc2 splits: an interrupt read the TT never answers fails after three
   REQUIRE(!t.status);
   CHECK(t.error() == io::error::io_failure);
   CHECK_EQ(f.drv.split_counts().late, 3u);
+  f.turns(12);
+  CHECK_EQ(f.drv.split_counts().abandoned, 0u); // the TT drops it with the frame
+  CHECK(f.hub.tt_clears.empty());
 }
 
 TEST_CASE("dwc2 splits: a pipe a TT cannot carry is refused") {
@@ -563,6 +570,11 @@ TEST_CASE("dwc2 splits: a pipe a TT cannot carry is refused") {
   REQUIRE(f.finish(t, 4));
   REQUIRE(!t.status);
   CHECK(t.error() == io::error::invalid_argument);
+  usb::pipe slow = f.in;
+  slow.speed = usb::speed::low; // whose packets have 8 bytes at most
+  waiter low(slow, f.pool.try_acquire());
+  REQUIRE(f.finish(low, 4));
+  CHECK(low.error() == io::error::invalid_argument);
   usb::pipe odd = f.out;
   odd.max_packet = 10; // the second packet would start off a word
   waiter two(odd, f.filled(20));
@@ -663,6 +675,336 @@ TEST_CASE("dwc2 splits: a device behind an unplugged hub fails its transfers") {
   REQUIRE(f.finish(t));
   REQUIRE(!t.status);
   CHECK(t.error() == io::error::io_failure);
+}
+
+// --- several interrupt endpoints behind one TT --------------------------------------------------
+
+// Seven keyboards on ports of `hub`; the first `on_second` of them are on a second high-speed
+// hub behind it instead.
+struct many_keys : fixture {
+  static constexpr unsigned count = 7;
+  static constexpr std::uint8_t second_port = 8, first_address = 10;
+
+  explicit many_keys(usb::speed s, unsigned on_second = 0) : below(drv, ex, pool) {
+    make_high_speed(second);
+    if (on_second > 0) {
+      hub.plug(second_port, &second);
+      REQUIRE(enumerate(second_port, 2, second_d).has_value());
+      io::result<void> r = std::unexpected(io::error::closed);
+      REQUIRE(run(start_hub(below, second_d, r)));
+      REQUIRE(r.has_value());
+    }
+    for (unsigned k = 0; k < count; ++k) {
+      boards.push_back(std::make_unique<keyboard_model>(s));
+      const auto port = static_cast<std::uint8_t>(k + 1);
+      const auto address = static_cast<std::uint8_t>(first_address + k);
+      const bool inner = k < on_second;
+      (inner ? second : hub).unplug(port);
+      (inner ? second : hub).plug(port, boards.back().get());
+      usb::device d;
+      io::result<void> r = std::unexpected(io::error::closed);
+      REQUIRE(run(plug_in(*this, inner ? below : hd, port, address, d, r)));
+      REQUIRE(r.has_value());
+      boards.back()->configuration = 1;
+      pipes[k] = usb::pipe{address, 1, usb::direction::in, usb::transfer_type::interrupt, 8, 10, s};
+    }
+  }
+  static task<void> start_hub(hub_driver& h, usb::device& d, io::result<void>& out) {
+    out = co_await h.start(d, {});
+  }
+  // Submits a read of each in microframe `at` of a frame, with a report there for it.
+  // With `packets` over 1, each read has room for as many, and there are as many reports.
+  void read_all(unsigned at, std::uint8_t key, unsigned packets = 1) {
+    reads.clear();
+    while ((dev.microframe & 7) != at)
+      turn();
+    for (unsigned k = 0; k < count; ++k) {
+      for (unsigned i = 0; i < packets; ++i)
+        boards[k]->press(0, {static_cast<std::uint8_t>(key + k)});
+      const std::span<std::byte> room(bytes[k], std::size_t{8} * packets);
+      reads.push_back(std::make_unique<waiter>(pipes[k], lease::borrow(room)));
+      drv.submit(*reads.back());
+    }
+  }
+  [[nodiscard]] unsigned done() const {
+    unsigned n = 0;
+    for (const auto& r : reads)
+      n += r->done;
+    return n;
+  }
+  // Every read has its own keyboard's report.
+  void check_reports(std::uint8_t key) {
+    for (unsigned k = 0; k < count; ++k) {
+      REQUIRE(reads[k]->done);
+      REQUIRE(reads[k]->status.has_value());
+      CHECK_EQ(*reads[k]->status, 8u);
+      CHECK_EQ(std::to_integer<unsigned>(reads[k]->buffer.bytes()[2]), key + k);
+    }
+  }
+
+  hub_model second{8};
+  hub_driver below;
+  usb::device second_d;
+  std::vector<std::unique_ptr<keyboard_model>> boards;
+  std::array<usb::pipe, count> pipes{};
+  alignas(64) std::byte bytes[count][64]{};
+  std::vector<std::unique_ptr<waiter>> reads;
+};
+
+TEST_CASE("dwc2 splits: low-speed interrupt endpoints that share a TT do not collide") {
+  many_keys f(usb::speed::low);
+  for (unsigned at = 0; at < 8; ++at) {
+    f.read_all(at, static_cast<std::uint8_t>(4 + at));
+    f.turns(3 * 8);
+    f.check_reports(static_cast<std::uint8_t>(4 + at));
+  }
+  CHECK_EQ(f.dev.tt.expired, 0u);
+  CHECK_EQ(f.drv.split_counts().late, 0u);
+  CHECK_EQ(f.drv.split_counts().retries, 0u);
+}
+
+TEST_CASE("dwc2 splits: six low-speed reports fit one frame, and the seventh is in the next") {
+  many_keys f(usb::speed::low);
+  f.read_all(6, 4); // the start splits go from microframe 0 on
+  f.turns(1 + 8);
+  CHECK_EQ(f.done(), 6u);
+  f.turns(8);
+  f.check_reports(4);
+}
+
+TEST_CASE("dwc2 splits: a frame's packets take no time from the next frame's") {
+  many_keys f(usb::speed::low);
+  f.read_all(6, 4, 2); // 14 packets, six a frame
+  f.turns(1 + 3 * 8);
+  CHECK_EQ(f.done(), many_keys::count);
+  CHECK_EQ(f.drv.split_counts().late, 0u);
+}
+
+TEST_CASE("dwc2 splits: full-speed interrupt endpoints that fit a TT together all go at once") {
+  many_keys f(usb::speed::full);
+  const auto before = f.drv.split_counts().deferred;
+  f.read_all(6, 4); // the start splits go from microframe 0 on
+  f.turns(1 + 8);
+  f.check_reports(4);
+  CHECK_EQ(f.drv.split_counts().deferred, before);
+}
+
+TEST_CASE("dwc2 splits: the TTs of two hubs have their interrupt packets side by side") {
+  many_keys f(usb::speed::low, 3);
+  f.read_all(6, 4); // the start splits go from microframe 0 on
+  f.turns(1 + 8);
+  f.check_reports(4); // three behind one hub, four behind the other
+  CHECK_EQ(f.drv.split_counts().deferred, 1u);
+  CHECK_EQ(f.drv.split_counts().late, 0u);
+}
+
+// --- a packet the hub has to drop ---------------------------------------------------------------
+
+TEST_CASE("dwc2 splits: the hub drops the packet of a transfer canceled with no answer") {
+  bulk_fixture f;
+  f.dev.tt.never = true;
+  waiter in(f.in, f.pool.try_acquire()); // the function has nothing to send
+  f.drv.submit(in);
+  f.turns(10);
+  in.cancel();
+  REQUIRE(f.settle(in, dwc2::split_drain_microframes + 12));
+  CHECK(in.error() == io::error::canceled);
+  REQUIRE(f.dev.tt.buffer.size() == 1u);
+  f.dev.tt.never = false;
+  f.turns(12);
+  CHECK(f.dev.tt.buffer.empty());
+  REQUIRE(f.hub.tt_clears.size() == 1u);
+  CHECK_EQ(f.hub.tt_clears[0], 0x9052u); // bulk IN of endpoint 2 at address 5
+  CHECK_EQ(f.drv.split_counts().cleared, 1u);
+  CHECK_EQ(f.drv.split_counts().uncleared, 0u);
+  CHECK_EQ(f.drv.running(), 0u);
+  waiter out(f.out, f.filled(100)); // with one buffer, it had no other way through
+  REQUIRE(f.finish(out, 100));
+  CHECK(out.status.has_value());
+  f.turns(2); // no start-of-frame interrupt is left on
+  CHECK((f.dev.s.peek(dwc2::reg::gintmsk::offset) & dwc2::bits::gintsts_sof) == 0);
+}
+
+TEST_CASE("dwc2 splits: a packet that the TT took with its answers lost is dropped too") {
+  bulk_fixture f;
+  f.dev.tt.lose_acks = 3;
+  waiter t(f.out, f.filled(30));
+  REQUIRE(f.finish(t, 12));
+  CHECK(t.error() == io::error::io_failure);
+  f.turns(12);
+  CHECK(f.dev.tt.buffer.empty());
+  REQUIRE(f.hub.tt_clears.size() == 1u);
+  CHECK_EQ(f.hub.tt_clears[0], 0x1052u);
+  waiter in(f.in, f.pool.try_acquire());
+  f.fn.to_host.push_back(usb::testing::bytes(30, std::byte{9}));
+  REQUIRE(f.finish(in, 100));
+  CHECK(in.status.has_value());
+}
+
+TEST_CASE(
+    "dwc2 splits: a transfer canceled as its start split's answer is lost leaves the TT free") {
+  bulk_fixture f;
+  f.dev.tt.lose_acks = 1;
+  waiter t(f.out, f.filled(30));
+  f.drv.submit(t);
+  f.turn(); // the start split is on the channel
+  t.cancel();
+  f.drv.poll(); // the driver knows before the TT answers
+  REQUIRE(f.settle(t, 4));
+  CHECK(t.error() == io::error::canceled);
+  CHECK_EQ(f.dev.tt.lose_acks, 0u);
+  f.turns(12);
+  CHECK(f.dev.tt.buffer.empty());
+  CHECK_EQ(f.drv.split_counts().cleared, 1u);
+}
+
+TEST_CASE("dwc2 splits: a control endpoint's packet is dropped in both directions") {
+  for (const unsigned skip : {1u, 4u}) { // in the SETUP stage, and in the data stage
+    bulk_fixture f;
+    REQUIRE(f.enumerate(keyboard_port, 6, f.plugged).has_value());
+    usb::pipe ep0 = f.plugged.ep0;
+    waiter t(ep0, f.pool.try_acquire());
+    t.setup = usb::get_descriptor(usb::descriptor::device, 0, 18);
+    f.drv.submit(t);
+    f.turns(skip);
+    f.dev.tt.never = true;
+    f.turns(4);
+    t.cancel();
+    REQUIRE(f.settle(t, dwc2::split_drain_microframes + 12));
+    CHECK(t.error() == io::error::canceled);
+    REQUIRE(f.dev.tt.buffer.size() == 1u);
+    f.dev.tt.never = false;
+    const auto starts = f.dev.tt.starts;
+    waiter next(ep0, f.pool.try_acquire());
+    next.setup = usb::get_descriptor(usb::descriptor::device, 0, 18);
+    f.drv.submit(next);
+    for (int i = 0; i < 20 && f.hub.tt_clears.size() < 2; ++i) {
+      CHECK_EQ(f.dev.tt.starts, starts); // the endpoint waits for both requests
+      f.turn();
+    }
+    CHECK(f.dev.tt.buffer.empty());
+    REQUIRE(f.settle(next, 80));
+    CHECK(next.status.has_value());
+    REQUIRE(f.hub.tt_clears.size() == 2u);
+    CHECK_EQ(f.hub.tt_clears[0], 0x0060u);
+    CHECK_EQ(f.hub.tt_clears[1], 0x8060u);
+    CHECK_EQ(f.drv.split_counts().cleared, 1u);
+  }
+}
+
+TEST_CASE("dwc2 splits: a hub that refuses to drop a packet is not asked again") {
+  bulk_fixture f;
+  f.hub.stall_tt_clears = true;
+  f.dev.tt.lose_starts = 3;
+  waiter t(f.out, f.filled(30));
+  REQUIRE(f.finish(t, 12));
+  f.turns(20);
+  CHECK_EQ(f.drv.split_counts().uncleared, 1u);
+  CHECK_EQ(f.drv.split_counts().cleared, 0u);
+  CHECK_EQ(f.drv.running(), 0u);
+  waiter next(f.out, f.filled(30));
+  REQUIRE(f.finish(next, 20));
+  CHECK(next.status.has_value());
+}
+
+TEST_CASE("dwc2 splits: what a dropped packet concerns waits for the hub, for a bounded time") {
+  bulk_fixture f;
+  f.dev.busy_control = 1;
+  f.dev.tt.lose_starts = 3;
+  waiter t(f.out, f.filled(30));
+  REQUIRE(f.finish(t, 12));
+  const auto starts = f.dev.tt.starts;
+  waiter same(f.out, f.filled(30));
+  waiter hub_status(f.hub_d.ep0, f.pool.try_acquire());
+  hub_status.setup = usb::get_hub_status();
+  f.drv.submit(same);
+  f.drv.submit(hub_status);
+  f.turns(dwc2::split_clear_microframes - 20);
+  CHECK_EQ(f.dev.tt.starts, starts);
+  CHECK_EQ(f.drv.running(), 1u); // the driver's own request
+  waiter other(f.in, f.pool.try_acquire());
+  f.fn.to_host.push_back(usb::testing::bytes(30, std::byte{9}));
+  REQUIRE(f.finish(other, 12)); // another endpoint does not wait
+  CHECK(other.status.has_value());
+  REQUIRE(f.settle(same, 40));
+  CHECK(same.status.has_value());
+  CHECK_EQ(f.drv.split_counts().uncleared, 1u);
+  f.dev.busy_control = 0;
+  REQUIRE(f.settle(hub_status, 20));
+  CHECK(hub_status.status.has_value());
+}
+
+TEST_CASE("dwc2 splits: a packet is dropped after the request the hub is busy with") {
+  bulk_fixture f;
+  f.dev.busy_control = 1;
+  waiter hub_status(f.hub_d.ep0, f.pool.try_acquire());
+  hub_status.setup = usb::get_hub_status();
+  f.drv.submit(hub_status);
+  f.turns(2);
+  f.dev.tt.lose_starts = 3;
+  waiter t(f.out, f.filled(30));
+  REQUIRE(f.finish(t, 12));
+  f.turns(20);
+  CHECK_EQ(f.drv.running(), 1u);
+  f.dev.busy_control = 0;
+  REQUIRE(f.settle(hub_status, 20));
+  f.turns(20);
+  CHECK_EQ(f.drv.split_counts().cleared, 1u);
+}
+
+TEST_CASE("dwc2 splits: more packets to drop than the driver remembers are counted") {
+  bulk_fixture f;
+  f.dev.busy_control = 1;
+  f.dev.tt.lose_starts = 1000;
+  std::vector<unsigned> given_up;
+  for (unsigned i = 0; i <= dwc2::max_channels; ++i) {
+    const auto ep = static_cast<std::uint8_t>(1 + i % 15);
+    const bool in = i >= 15;
+    usb::pipe pipe{5,
+                   ep,
+                   in ? usb::direction::in : usb::direction::out,
+                   usb::transfer_type::bulk,
+                   64,
+                   0,
+                   usb::speed::full};
+    waiter t(pipe, in ? f.pool.try_acquire() : f.filled(30));
+    REQUIRE(f.finish(t, 12));
+    given_up.push_back((in ? 0x9050u : 0x1050u) + ep);
+  }
+  CHECK_EQ(f.drv.split_counts().abandoned, dwc2::max_channels + 1u);
+  CHECK_EQ(f.drv.split_counts().uncleared, 1u);
+  f.dev.busy_control = 0;
+  f.dev.tt.lose_starts = 0;
+  f.turns(10 * dwc2::max_channels);
+  CHECK_EQ(f.drv.split_counts().cleared, dwc2::max_channels + 0u);
+  REQUIRE(f.hub.tt_clears.size() == dwc2::max_channels);
+  for (unsigned i = 0; i < dwc2::max_channels; ++i) // in the order they were given up
+    CHECK_EQ(f.hub.tt_clears[i], given_up[i]);
+}
+
+TEST_CASE("dwc2 splits: a reset, a lost port and a shutdown end the wait for a hub") {
+  for (const int how : {0, 1, 2}) {
+    bulk_fixture f;
+    f.dev.busy_control = 1;
+    f.dev.tt.lose_starts = 6;
+    waiter first(f.out, f.filled(30)), second(f.in, f.pool.try_acquire());
+    REQUIRE(f.finish(first, 12));
+    REQUIRE(f.finish(second, 12));
+    CHECK_EQ(f.drv.running(), 1u);
+    if (how == 0)
+      f.drv.set_port_reset(true);
+    else if (how == 1)
+      f.dev.detach();
+    else
+      f.drv.shutdown();
+    f.turns(6);
+    CHECK_EQ(f.drv.running(), 0u);
+    CHECK(f.hub.tt_clears.empty());
+    CHECK_EQ(f.drv.split_counts().cleared, 0u);
+    if (how == 0) // the second packet is forgotten: the reset emptied the hub
+      CHECK_EQ(f.drv.split_counts().uncleared, 1u);
+    CHECK_EQ(f.drv.stats().halt_timeouts, 0u);
+  }
 }
 
 } // namespace

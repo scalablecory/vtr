@@ -154,6 +154,7 @@ public:
   unsigned finish_on_disable = 0; // packets a channel still moves after CHDIS
   bool ignore_wlength = false;    // review P13BU-6: a device that answers past wLength
   std::uint32_t frozen = 0;       // channels (bits) that neither move, nor halt, nor see CHDIS
+  std::uint8_t busy_control = 0;  // the device at this address NAKs on endpoint 0
   std::uint64_t packets = 0, naks = 0, toggle_mismatches = 0, halts_by_disable = 0;
   unsigned max_enabled = 0;
   std::uint64_t repeats = 0; // split INs with the other data PID than the driver asked for
@@ -483,6 +484,9 @@ private:
       ++tt.start_naks;
       halt(c, bits::hcint_nak);
       return;
+    } else if (held != tt.buffer.end()) {
+      acknowledge_start(c);
+      return;
     }
     if (!k.in) { // the device's answer now; the core sees it at the complete split
       const auto dma = s.peek(at(c, dwc2::reg::hcdma));
@@ -494,11 +498,18 @@ private:
       s.poke(at(c, dwc2::reg::hctsiz), tsiz);
       s.poke(at(c, dwc2::reg::hcdma), dma);
     }
-    if (periodic)
+    if (periodic) {
+      tt.run_periodic(k, hub, (hcchar_[c] & bits::hcchar_lspddev) != 0, hcchar_[c] & 0x7ff);
       tt.frames[place] = k;
-    else
+    } else {
       tt.buffer[hub] = k;
-    halt(c, bits::hcint_ack);
+    }
+    acknowledge_start(c);
+  }
+  void acknowledge_start(unsigned c) {
+    const bool lost = tt.lose_acks > 0;
+    tt.lose_acks -= lost;
+    halt(c, lost ? bits::hcint_xacterr : bits::hcint_ack);
   }
 
   void complete_split(unsigned c, const tt_model::packet& k, std::uint8_t hub, bool periodic,
@@ -524,7 +535,7 @@ private:
     const std::uint32_t apart = microframe - mine.started;
     if (periodic && apart < 2)
       violations.push_back("an interrupt complete split before its answer can be there");
-    if (tt.never || (!periodic && apart <= tt.slow)) {
+    if (tt.never || (periodic ? apart <= 4 && microframe < mine.ready : apart <= tt.slow)) {
       ++tt.nyets;
       halt(c, bits::hcint_nyet);
       return;
@@ -579,6 +590,30 @@ private:
     s.raise(at(c, dwc2::reg::hcint), why | bits::hcint_chhltd);
   }
 
+  // The device NAKs: the core asks again by itself.
+  bool refuse_control(unsigned c) {
+    constexpr std::uint64_t who = std::uint64_t{0x7f} << bits::hcchar_devaddr_shift |
+                                  std::uint64_t{0xf} << bits::hcchar_epnum_shift;
+    for (unsigned o = 0; o < c; ++o)
+      if (enabled(o) && ((hcchar_[o] ^ hcchar_[c]) & who) == 0)
+        violations.push_back("two requests at once to one endpoint 0");
+    ++naks;
+    return false;
+  }
+
+  // The device at `addr` did `request`: what that changes outside the function.
+  void apply_request(std::uint8_t addr, const usb::setup_packet& request) {
+    // CLEAR_FEATURE(ENDPOINT_HALT) restarts the endpoint at DATA0 (9.4.5).
+    if (request.request == usb::request::clear_feature &&
+        request.request_type == usb::request_type::to_endpoint &&
+        request.value == usb::feature_endpoint_halt)
+      toggles_[endpoint_key{addr, static_cast<std::uint8_t>(request.index & 0xf),
+                            (request.index & 0x80) != 0}] = false;
+    if (request.request == usb::request_clear_tt_buffer &&
+        request.request_type == (usb::request_type::class_ | usb::request_type::to_other))
+      tt.clear(addr, request.value);
+  }
+
   // One packet of channel c's stage.
   bool step_channel(unsigned c) {
     const auto hc = static_cast<std::uint32_t>(hcchar_[c]);
@@ -631,6 +666,8 @@ private:
       s.poke(at(c, dwc2::reg::hcdma), dma);
     };
     control_state& cs = control_[addr];
+    if (ep == 0 && busy_control != 0 && addr == busy_control)
+      return refuse_control(c);
     if (pid == bits::pid_setup) {
       if (type != usb::transfer_type::control || in || size != 8) {
         violations.push_back("a SETUP stage that is not 8 bytes OUT on a control endpoint");
@@ -667,12 +704,7 @@ private:
           return true;
         }
         f->after_status();
-        // CLEAR_FEATURE(ENDPOINT_HALT) restarts the endpoint at DATA0 (9.4.5).
-        if (cs.setup.request == usb::request::clear_feature &&
-            cs.setup.request_type == usb::request_type::to_endpoint &&
-            cs.setup.value == usb::feature_endpoint_halt)
-          toggles_[endpoint_key{addr, static_cast<std::uint8_t>(cs.setup.index & 0xf),
-                                (cs.setup.index & 0x80) != 0}] = false;
+        apply_request(addr, cs.setup);
         advance(0, true);
         halt(c, bits::hcint_xfercompl);
         return true;

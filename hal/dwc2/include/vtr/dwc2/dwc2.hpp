@@ -341,6 +341,23 @@ private:
   // The start-of-frame interrupt: the channels whose microframe has come go on.
   bool split_sof() noexcept
     requires translates_transactions;
+  void split_watch_frames() noexcept
+    requires translates_transactions;
+  // When the TT is done with channel c's interrupt packet, started in microframe `at`: ns of its
+  // frame, or 0 if that is too late for its complete splits.
+  std::uint32_t split_fits(unsigned c, std::uint32_t at) noexcept
+    requires translates_transactions;
+  // The hub may keep channel c's packet, which is given up: it is to drop it.
+  void split_lose(unsigned c) noexcept
+    requires translates_transactions;
+  // Starts the next Clear_TT_Buffer on free channel c; false if there is none to start.
+  bool split_clear(unsigned c) noexcept
+    requires translates_transactions;
+  void split_cleared(bool taken) noexcept
+    requires translates_transactions;
+  // Whether `t` may run beside the Clear_TT_Buffers that are due.
+  bool split_may_run(const usb::transfer& t) const noexcept
+    requires translates_transactions;
   // A transaction ended with `hcint`: nothing while the stage goes on, or how it ended.
   std::optional<std::uint32_t> split_ended(unsigned c, std::uint32_t hcint) noexcept
     requires translates_transactions;

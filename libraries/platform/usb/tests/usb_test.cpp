@@ -1159,4 +1159,45 @@ TEST_CASE("usb: enumeration refuses a device whose descriptors disagree on bMaxP
   CHECK(!r && r.error() == io::error::io_failure);
 }
 
+TEST_CASE("usb: Clear_TT_Buffer names a packet by its endpoint, its device and its direction") {
+  // Table 11-15's wValue: endpoint 3..0, address 10..4, type 12..11, IN 15.
+  pipe bulk_in{0x55, 9, direction::in, transfer_type::bulk, 64, 0, speed::full};
+  CHECK_EQ(tt_buffer(bulk_in), 0x9559u);
+  bulk_in.dir = direction::out;
+  CHECK_EQ(tt_buffer(bulk_in), 0x1559u);
+  pipe ep0 = control_pipe(127, 8, speed::low);
+  ep0.dir = direction::in; // a control endpoint has no direction of its own
+  CHECK_EQ(tt_buffer(ep0), 0x07f0u);
+  const setup_packet s = clear_tt_buffer(0x9559, 1);
+  CHECK_EQ(s.request_type, 0x23u);
+  CHECK_EQ(s.request, 8u);
+  CHECK_EQ(s.value, 0x9559u);
+  CHECK_EQ(s.index, 1u);
+  CHECK_EQ(s.length, 0u);
+}
+
+TEST_CASE("usb: a transfer the controller may not run yet stays in line, and others pass it") {
+  transfer_queue q;
+  pipe first = control_pipe(1, 64, speed::high), second = control_pipe(2, 64, speed::high);
+  transfer a, b, c;
+  a.p = &first;
+  b.p = &second;
+  c.p = &first;
+  for (transfer* each : {&a, &b, &c})
+    each->on_complete = [](transfer&) noexcept {};
+  q.submit(a);
+  q.submit(b);
+  q.submit(c);
+  const auto not_first = [&](const transfer& t) { return t.p != &first; };
+  CHECK(q.next(not_first) == &b);
+  CHECK(!first.busy);
+  CHECK(q.next(not_first) == nullptr);
+  CHECK(q.next() == &a);
+  q.finish(a, std::size_t{0});
+  q.finish(b, std::size_t{0});
+  CHECK(q.next() == &c);
+  q.finish(c, std::size_t{0});
+  q.deliver();
+}
+
 } // namespace
