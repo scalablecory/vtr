@@ -36,7 +36,7 @@ constexpr std::string_view upstream_date = "Mon, 14 Dec 2026 12:00:00 GMT";
 // dual-stack listener (mirrored there: change both).
 task<void> upstream_connection(net::legacy::tcp6_stream s, buffer_pool& pool,
                                io::ipv6_address* peer, io::cancel_token stop) {
-  *peer = s.peer_endpoint().address;
+  *peer = s.peer_endpoint().address();
   std::string seen;
   vtr::lease in = pool.try_acquire();
   while (seen.find("\r\n\r\n") == std::string::npos) {
@@ -91,8 +91,9 @@ task<void> get(net::stack& client, buffer_pool& pool, io::ipv6_endpoint to, std:
 
 struct twin {
   // `v4`: the segment is dual-stack; otherwise IPv6-only (no DHCP lease's DNS server).
-  // upstream.test's records: `a` (unspecified: none) and `aaaa` (likewise).
-  twin(bool v4, io::ipv4_address a, io::ipv6_address aaaa)
+  // upstream.test's records: `a` (unspecified: none) and `aaaa` (likewise). `answers_dhcp6`
+  // false: no DHCPv6 server, so the lease's server (mapped) is the resolver's only one.
+  twin(bool v4, io::ipv4_address a, io::ipv6_address aaaa, bool answers_dhcp6 = true)
       : env(random::key{3, 6}), sim(3, {}), router(sim.seg) {
     for (std::uint8_t host = 1; host <= 4; ++host)
       sim.add_host(host, v4);
@@ -101,7 +102,8 @@ struct twin {
     script.hosts[0] = {"upstream.test", a, 300, aaaa};
     dns_socket.emplace(sim.hosts[0]->net.udp6_bind(dns::server_port));
     sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
-    sim.ex.spawn(hello_twin::dhcp6_server(sim.hosts[0]->net, on_prefix(1), dhcp6, stop.token()));
+    if (answers_dhcp6)
+      sim.ex.spawn(hello_twin::dhcp6_server(sim.hosts[0]->net, on_prefix(1), dhcp6, stop.token()));
     sim.ex.spawn(router.run(sim.ex, stop.token()));
     listener.emplace(*net::legacy::tcp6_listen(sim.hosts[2]->net, 80));
     sim.ex.spawn(upstream(*listener, upstream_pool, sim.ex, &peer, stop.token()));
@@ -113,8 +115,9 @@ struct twin {
     started = vtr::platform::app_main();
     web::sim_host::current = nullptr;
     REQUIRE(started == 0);
+    const unsigned servers6 = answers_dhcp6 ? 1 : 0;
     REQUIRE(sim.run_until(
-        [&] { return env.ipv6->global() != io::ipv6_address{} && env.ipv6->dns_count == 1; },
+        [&] { return env.ipv6->global() != io::ipv6_address{} && env.ipv6->dns_count == servers6; },
         seconds(30)));
   }
   ~twin() {
@@ -176,6 +179,15 @@ TEST_CASE("hello-web events6 twin: the fetcher reaches a name with an A record a
   CHECK_EQ(got.second, upstream_date);
   CHECK(t.peer == io::ipv6_address::mapped(addr(2)));
   CHECK_EQ(t.lines("I dns upstream.test → 10.0.0.3").size(), 1u);
+}
+
+TEST_CASE("hello-web events6 twin: with no DHCPv6 server the fetcher asks the lease's DNS "
+          "server over IPv4, mapped") {
+  twin t(true, io::ipv4_address{}, on_prefix(3), false);
+  const auto got = t.request("/fetch");
+  CHECK_EQ(got.first, 200);
+  CHECK_EQ(got.second, upstream_date);
+  CHECK(t.peer == t.env.ipv6->global());
 }
 
 TEST_CASE("hello-web events6 twin: on an IPv6-only segment the fetcher asks DHCPv6's DNS "

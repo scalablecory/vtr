@@ -954,9 +954,20 @@ line), each part's absence still proven by a footprint gate.
       - [x] (f)'s part: `hello_web_mdns` (mdns/hello_mdns.cpp) is now a subset of
             `hello_web`; delete it with (f), its twin cases and `hello_web_mdns_qemu`
             moved into `hello_web_twin` and `hello_web_qemu`.
-      - [ ] The ready line comes once vtr.local is announced, which may be before the
-            lease: `hello_web_qemu` may then see no `/now` 503 (it requires the 503 line
-            only when it saw one; the twin tests the 503).
+      - [x] `/now`'s 503 is seen on QEMU every run: `hello_web_qemu_no_rtc` (kvm-x86_64,
+            24.9 s) boots hello_web with QEMU's RTC at 2000-01-01, which the clock refuses
+            as implausible, and no DHCP server, so nothing can give the image a time. Once
+            vtr.local is served (on its link-local address, before any lease) it requires
+            the RTC's "implausible" line, `/now` at the link-local address answering 503
+            with Retry-After and no Date, and the 503's warning on the console; then it
+            starts dnsmasq and requires the lease and NTP's time. The ready line's timing
+            is unchanged. Claude's reading: in `hello_web_qemu` QEMU's RTC seeds the
+            clock, so `/now` answers with the RTC's time before NTP's and never 503 there;
+            the lead chose this run over making the check optional (2026-12-22).
+        - [ ] The display's 503 line is still checked only when a run saw the 503
+              (`hello_web_qemu`'s screen check, and `hello_web_hyperv_qemu`'s with
+              `--no-rtc`): the new run has no display, so no test sees the 503 on the
+              screen every run.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
@@ -1033,21 +1044,41 @@ line), each part's absence still proven by a footprint gate.
               .text, within the 4 to 6 KB estimate.
           - [x] `platforms/web-host/README.md`'s Linux fetcher paragraph says the connector
                 races the addresses (RFC 8305).
-      - [ ] The fetcher's resolver on the UEFI and simulated hosts (`web::fetcher`'s type
-            does not depend on the options) asks A records over IPv4 alone; hello.cpp does
-            not fetch. The Linux host's is dual-stack (above).
+      - [x] With `web::ipv6` the fetcher on the UEFI and simulated hosts asks AAAA too: a
+            handler names `web::fetcher6`, whose resolver is a `listed_resolver` over
+            dual-stack UDP (the lease's DNS server mapped, then DHCPv6's) and whose
+            `dns::connector` runs over dual-stack TCP; `web_host::fetcher_of_set` refuses
+            `web::fetcher6` without `web::ipv6` and `web::fetcher` with it, by
+            `static_assert`. On Linux the two names are one type (above). Claude's
+            reading: the lead chose (B) over a run-time flag (A, +4,880 B .text on every
+            fetching image) and leaving it open (C). `hello_web_events6` (events_app.cpp
+            with `web::ipv6`) now builds for every host; `hello_web_events6_twin` (4
+            cases: AAAA asked and fetched over IPv6 from the SLAAC address, A alone over
+            IPv4, the lease's server alone at its mapped address, DHCPv6's server on an
+            IPv6-only segment); `hello_web_fetcher6_refused` for the two refusals.
+            Footprint: hello_web_events (no `web::ipv6`) +0 on kvm-x86_64 and linux-gcc.
+        - [ ] The UEFI host's `fetcher6_for` is built (hello_web_events6 for kvm-x86_64)
+              but runs in no test: `hello_web_events_qemu` has no IPv6 lab, so no QEMU run
+              fetches over IPv6 or from DHCPv6's server on UEFI.
       - [x] Tested on QEMU: DHCPv6's DNS server used alone on UEFI,
             `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the lease names no DNS server
             (dnsmasq sends no option 6), the routes, then `/now` NTP's time from the IPv6
             source found through DHCPv6's server; its mutation (DHCPv6's servers dropped
             from the NTP part's list) killed there, where `hello_web_qemu` lets it
             survive.
-      - [ ] HTTP/3 over both families, as decision 0108 items 14 and 29 have it (one
-            dual-stack socket under `web::ipv6`, which `host_h3.hpp` binds), untested
-            over IPv6. Claude's reading: this replaced "HTTP/3 listeners per family", an
-            agent's wording against the accepted decision; the gap is a request over
-            HTTP/3 to the IPv6 address and Alt-Svc on an IPv6 connection, in the twin and
-            `hello_web_qemu`.
+      - [x] HTTP/3 over both families, as decision 0108 items 14 and 29 have it (one
+            dual-stack socket under `web::ipv6`, which `host_h3.hpp` binds), tested over
+            IPv6. Claude's reading: this replaced "HTTP/3 listeners per family", an
+            agent's wording against the accepted decision. `hello_web_h3_twin` (10 cases):
+            with a router's advertisement, HTTP/3 at the SLAAC address then at the IPv4
+            one on the same socket (two connections, three answers), and Alt-Svc on IPv6
+            TCP connections to ports 80 and 443, then HTTP/3 there. `hello_web_qemu`
+            (kvm-x86_64, 20.6 s): aioquic reaches the guest's SLAAC address (5 pages on
+            one connection, as at the leased one), and Alt-Svc over IPv6 TCP equals
+            IPv4's on both ports. No HTTP/3 code is IPv6's alone (the socket gives each
+            peer as an IPv6 endpoint, IPv4 ones mapped), so the twin's mutant drops the
+            stack's native IPv6 UDP delivery; a QEMU mutant there fails earlier checks
+            (DHCPv6, NTP over IPv6) first, so none is kept for `hello_web_qemu`.
       - [x] The UEFI lease resolver's report to the event log is tested hosted: the
             resolver moved to the common `lease_resolver.hpp` (over any host), and
             `hello_web_lease_resolver` kills its report mutant, no longer an expected

@@ -114,8 +114,7 @@ struct fetched {
 // until it closes or `stop`.
 template <class Endpoint>
 task<void> fetch(net::stack& from, exec::executor& ex, quic_client& side,
-                 http3::testing::client& app, Endpoint to, io::cancel_token stop,
-                 fetched* out) {
+                 http3::testing::client& app, Endpoint to, io::cancel_token stop, fetched* out) {
   constexpr bool v6 = std::is_same_v<Endpoint, io::ipv6_endpoint>;
   using socket = std::conditional_t<v6, net::legacy::udp6_socket, socket_type>;
   auto bound = [&] {
@@ -146,9 +145,9 @@ task<void> get_plain(net::stack& client, buffer_pool& pool, Endpoint to, std::st
   auto s = co_await hello_tls::connect_to(client, to);
   if (!s)
     co_return;
-  if (!(co_await io::write_all(*s, hello_tls::request_of(pool, path), {},
-                               io::write_option::flush))
-           .status)
+  const auto sent = co_await io::write_all(*s, hello_tls::request_of(pool, path),
+                                           io::cancel_token{}, io::write_option::flush);
+  if (!sent.status)
     co_return;
   std::string text;
   co_await hello_twin::read_all(*s, pool, &text);
@@ -364,8 +363,8 @@ TEST_CASE("hello-web h3 twin: the awaited, pulling and streaming routes run over
   app.requests.push_back(get("/log"));
   fetched seen;
   io::cancel_source stop_client;
-  host.sim.ex.spawn(
-      fetch(host.sim.hosts[2]->net, host.sim.ex, host.client, app, stop_client.token(), &seen));
+  host.sim.ex.spawn(fetch(host.sim.hosts[2]->net, host.sim.ex, host.client, app,
+                          io::ipv4_endpoint{addr(2), 443}, stop_client.token(), &seen));
   REQUIRE(host.sim.run_until([&] { return app.requests[0].received > 0; }, seconds(30)));
   CHECK(!app.requests[0].done); // it streams
   stop_client.request_cancel();

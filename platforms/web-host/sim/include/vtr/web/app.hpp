@@ -266,8 +266,9 @@ struct fetch6_parts {
   // <vtr/web_host/ipv6_option.hpp>, which web::ipv6's part includes) is complete where it
   // is instantiated.
   template <class View>
-  static std::size_t servers(const void* self,
-                             std::span<io::ipv6_address, web_host::max_listed_servers> out) noexcept {
+  static std::size_t
+  servers(const void* self,
+          std::span<io::ipv6_address, web_host::max_listed_servers> out) noexcept {
     const auto* built = static_cast<const fetch6_parts*>(self);
     std::size_t count = 0;
     if (built->home->dns_server != io::ipv4_address{})
@@ -377,15 +378,13 @@ struct bundle<Api, std::tuple<Options...>, State...> {
   using clock_type = web_host::clock_for<Options...>;
   using context_type = part_context<Options...>;
   // fetcher6 with web::ipv6, fetcher without (fetcher_of_set refuses the other pairings).
-  using fetcher_type =
-      typename web_host::fetcher_of_set<Api, fetcher, fetcher6,
-                                        context_type::template has<ipv6>>::type;
+  using fetcher_type = typename web_host::fetcher_of_set<Api, fetcher, fetcher6,
+                                                         context_type::template has<ipv6>>::type;
   using application_type = web_host::application<Api, fetcher_type, clock_type,
                                                  web_host::view_for<Options...>, State...>;
-  using parts_type =
-      std::conditional_t<!application_type::fetches, no_fetch_parts,
-                         std::conditional_t<std::is_same_v<fetcher_type, fetcher6>, fetch6_parts,
-                                            fetch_parts>>;
+  using parts_type = std::conditional_t<
+      !application_type::fetches, no_fetch_parts,
+      std::conditional_t<std::is_same_v<fetcher_type, fetcher6>, fetch6_parts, fetch_parts>>;
   using log_option = web_host::event_log_of<Options...>;
   using events_type = typename events_of<log_option, context_type>::type;
   static constexpr bool secure = context_type::secure;
