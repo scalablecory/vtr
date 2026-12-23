@@ -34,8 +34,8 @@
 ## 4. Rework
 
 - **A wrong claim to the lead.** I wrote that the last line's standalone stage covers the
-  hole of C1 without opening `run.py`. It compiles nothing: E19. I had taken a stage's name
-  for what it does, which is the defect itself.
+  hole of C1 without opening `run.py`. It compiles nothing: E19. I had taken a stage's
+  name for what it does, which is the defect itself.
 - **A stale `main`.** `gate --changed` first listed components that I had only merged from
   origin: this checkout fetches and never moves its `main`. `tools/merge_base.py` came
   from that, late, and C1's "why did the skip not apply" has the same answer in part.
@@ -86,10 +86,11 @@
   required library changed, the output names the cheaper check."
 - The same file, "Designing the change": "Footprint and `insn` diffs compare against the
   merge base (`git merge-base HEAD main`) when main has moved, not `main`:
-  `footprint.py diff --base REV` takes the revision; `insn.py --base` takes a binary, built
-  at the merge base in a scratch worktree." Proposed: "Footprint and `insn` diffs compare
-  against the merge base: `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]`
-  and `insn.py BIN --base-rev` take it by default."
+  `footprint.py diff --base REV` takes the revision; `insn.py --base` takes a binary,
+  built at the merge base in a scratch worktree." Proposed: "Footprint and `insn` diffs
+  compare against the merge base:
+  `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]` and
+  `insn.py BIN --base-rev` take it by default."
 - The same file, "Cost": "Measure every preset the change compiles into". Add: "in one
   call, `-p kvm-x86_64,qemu-aarch64`; the base is kept, so a second diff takes seconds."
 - `.claude/rules/headers.md`, line 50: "`footprint.py diff --symbols --base main`".
