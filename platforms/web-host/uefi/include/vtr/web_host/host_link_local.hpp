@@ -37,7 +37,7 @@ public:
       : native_link_local(context.running.stack, context.running.ex,
                           context.template option<link_local>(), context.running.new_key(),
                           &forward_loss, &context.running.dhcp) {
-    net::attach_device<&linklocal::broadcast_link_local_arp>(context.running.stack,
+    detail::attach_nic<&linklocal::broadcast_link_local_arp>(context.running.stack,
                                                              context.running.nic);
   }
 

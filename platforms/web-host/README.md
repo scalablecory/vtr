@@ -547,6 +547,9 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/uefi.hpp`: the NIC contract (`nic_wiring`, `started_nic`),
   the machine and `nic_machine`, `start`, the console's DHCP host, the run loop,
   `run_services` and its hooks, `listen_or_panic`, `print_ready`.
+- `uefi/include/vtr/web_host/machine.hpp`: `machine_clock` and `clock_of`, the clock the
+  machine runs on: the platform's (an image that finds it at boot has its own file of this
+  name).
 - `uefi/include/vtr/web_host/virtio_nic.hpp`: `virtio_nic`.
 - `uefi/include/vtr/web_host/intel_nic.hpp`: `e1000e_nic`, `igb_nic` and their shared
   bring-up.
