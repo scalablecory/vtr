@@ -16,6 +16,10 @@
 // flushes run on a thread of Windows' pool instead (block.hpp). That thread touches one
 // slot's payload and hands it back; nothing of the program runs there.
 //
+// Registered memory: register_memory() names memory that Windows then keeps locked for as
+// long as the ring lives. A transfer whose buffer lies in it says so by itself, and Windows
+// need not lock the buffer for that transfer. Buffers from anywhere else work as before.
+//
 // Limits: operations wait in the ring's completion queue, whose size is fixed when the ring
 // is made. Each holds two places there, its own and one for the request that cancels it, so
 // a full ring can still be ended. An operation beyond that fails at once with
@@ -27,6 +31,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
 #include <vtr/io/growing_op_table.hpp>
 #include <vtr/iocp/port.hpp>
 
@@ -69,6 +75,8 @@ struct ring_stats {
   std::uint64_t cancels = 0;     // cancel requests given to Windows
   std::uint64_t flushes = 0;     // flushes given to the thread pool
   std::uint64_t packets = 0;     // packets asked of the port before it slept
+  std::uint64_t registered = 0;  // transfers whose buffer was in registered memory
+  std::uint64_t refusals = 0;    // times Windows refused to register memory
 };
 
 // The ring. Its files are block_file (block.hpp).
@@ -93,6 +101,16 @@ public:
   // What has not ended yet: transfers, cancel requests and flushes.
   [[nodiscard]] std::size_t in_flight() const noexcept { return expected_ + flushing_; }
   [[nodiscard]] const ring_stats& stats() const noexcept { return stats_; }
+
+  // Registers `memory`, 1 byte to 4 GiB less one, that no earlier call named: a pool's, say.
+  // It outlives the ring, and stays registered as long. The port's next pass asks Windows;
+  // until Windows has agreed, and for good when it refuses, transfers there are ordinary
+  // ones. A refusal holds the port's thread until the transfers under way in registered
+  // memory have ended (Windows drops all of it, and the ring registers the rest again).
+  // Throws: std::bad_alloc, with nothing registered.
+  void register_memory(std::span<std::byte> memory);
+  // The bytes that are registered now.
+  [[nodiscard]] std::size_t registered_bytes() const noexcept;
 
   // For the operations of a file (src/block.cpp). queue_*: gives Windows the operation in
   // `slot` at the next pass; false when the queues are full.
@@ -123,6 +141,27 @@ private:
   bool submit() noexcept;
   // Delivers what has completed. True when there was something.
   bool collect() noexcept;
+  // Registered memory, as Windows' IORING_BUFFER_INFO has it.
+  struct region {
+    std::byte* at;
+    std::uint32_t size;
+  };
+  // Whether some region waits to be asked for, for the first time or after a refusal.
+  [[nodiscard]] bool registration_due() const noexcept {
+    return !registering_ && (agreed_ < regions_.size() || usable_ < agreed_);
+  }
+  // Queues the next request, when one is due and there is room for it.
+  void ask_registration() noexcept;
+  void registration_ended(bool agreed) noexcept;
+  // Where in registered memory a buffer lies; `region` is not_registered when none holds
+  // all of it.
+  struct place {
+    std::uint32_t region;
+    std::uint32_t offset;
+  };
+  static constexpr std::uint32_t not_registered = UINT32_MAX;
+  [[nodiscard]] place place_of(const std::byte* at, std::uint32_t size) const noexcept;
+  friend struct transfer_buffer;
   void deliver(op_slot& slot, std::int64_t result) noexcept;
   void wait_for_packet() noexcept;
   void open(const ring_options& options);
@@ -142,6 +181,15 @@ private:
   std::size_t cancelable_ = 0;    // transfers that hold a place for a cancel's completion
   std::size_t flushing_ = 0;      // operations with the thread pool, not yet delivered
   bool packet_asked_ = false;     // packet_ is waiting for the event
+  // The regions, by their index in Windows' table. The first agreed_ were registered once;
+  // the first usable_ are now, none from a request until Windows has agreed to it. A request
+  // names the first asked_: those agreed_ and one more, so that a refusal is about that one.
+  std::vector<region> regions_;
+  std::uint32_t agreed_ = 0;
+  std::uint32_t usable_ = 0;
+  std::uint32_t asked_ = 0;
+  bool registering_ = false;  // Windows has a request and may read regions_
+  std::vector<region> newer_; // regions_ and what came while registering_; else empty
   table_type table_;
   ring_stats stats_{};
   // Written by the pool's threads too: slots flushed, and callbacks not yet done with this

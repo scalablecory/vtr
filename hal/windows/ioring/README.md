@@ -12,6 +12,7 @@ no directory operations.
 - `ring`: the queues, their submission in one call per pass of the port, and cancellation.
 - `block_file` (`io::block_device`): reads, writes, flush and durable writes, through the
   system cache or past it.
+- Registered memory: a pool's memory named once to the ring, which transfers then use.
 
 API: `vtr/ioring/ring.hpp` (`ring`, `ring_options`), `vtr/ioring/block.hpp` (`block_file`,
 `block_options`). Example: `examples/ioring_copy.cpp`.
@@ -31,7 +32,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 - `include/vtr/ioring/block.hpp`: `block_file`, `file_handle` (a file and its operations
   under way), and the operations' policies.
 - `src/system.hpp`: Windows' ring functions, found when the first ring is made.
-- `src/ring.cpp`: the queues, the completions, the flushes and the ring's end.
+- `src/ring.cpp`: the queues, registered memory, the completions, the flushes and the
+  ring's end.
 - `src/block.cpp`: opening, the operations, and a file's close.
 
 ## Ownership, cancellation, allocation
@@ -55,10 +57,18 @@ fixed size: at most `ring::entries()` transfers are under way, for all its files
 and each keeps a place for its own cancel. One more fails at once with `no_buffer_space`.
 The operations are awaiters with no frame.
 
+**Registered memory** (`ring::register_memory`) outlives the ring, and Windows keeps it in
+RAM as long. Any memory will do: the array under a `buffer_pool`, or a region that rio's
+engine registered too. A transfer uses the registration when its whole buffer lies in one
+region; every other buffer works as before. The list of regions comes from the heap.
+`registered_bytes()` and the counters `registered` and `refusals` say what became of it.
+
 ### Errors
 
 - `ring`'s constructor throws `invalid_argument` (`invalid_argument` for a queue size out
   of range, `unsupported` for a Windows without rings that write) and `io_failure`.
+- `ring::register_memory` throws `std::bad_alloc`, with nothing registered. A refusal by
+  Windows is no error: the memory is used unregistered.
 - `block_file::open` throws `invalid_argument` (`invalid_argument` for options it refuses
   or a file smaller than a block, `unsupported` for what is not a file on a disk) and
   `io_failure`, the file closed first.
@@ -81,11 +91,14 @@ its blocks hold the old bytes, the new ones or some of each. The file stays usab
   may hold it longer.
 - **Writing a part of a file that was never written holds the thread**: Windows writes the
   zeros before it first. Fill the file before.
+- **A refused registration holds the thread** until the transfers under way in registered
+  memory have ended. Register a pool's memory before the first transfer.
 
 ## Not supported
 
 - Creating, growing and naming files.
-- Registered buffers and files: in rehearsal they made little difference (decision 0212).
+- Taking memory back before the ring's end, and registered files (decision 0212).
+- A pool that registers memory as it grows, as rio's does.
 - A pass that submits part of what is queued.
 
 ## Verification
@@ -99,8 +112,10 @@ port's side are in iocp's.
 - `ioring_ring_test` (19 cases): the promises of decision 0212, full queues, and a wait
   shared with sockets. They read a pipe, whose reads stay under way for as long as the
   test wants.
+- `ioring_registered_test` (8 cases): the block contract with registered buffers, which
+  buffers count as registered, regions added beside transfers, and refusals.
 - **By injection only**: a Windows without I/O rings, one short of memory for a
-  submission, and one with no thread for a flush. Versions 1 and 2 are real rings, asked
+  submission, one that registers no memory, and one with no thread for a flush. Versions 1 and 2 are real rings, asked
   for by number.
 - **Not tested**: a full disk, a write-protected volume, a network file, and a disk's
   cancel (the disk of the test machine never granted one).
@@ -120,4 +135,6 @@ Nanoseconds for a transfer of 4 KiB, median of 5 runs, range in brackets:
 | unbuffered write, 32 under way | 9,879 (9,814-9,896) | 9,246 (9,174-9,259) |
 | cached read, 32 under way | 4,143 (4,075-4,541) | 3,806 (3,775-3,860) |
 
-The ring saves 2 to 8% with many transfers under way, and costs 3% with one.
+The ring saves 2 to 8% with many transfers under way, and costs 3% with one. The three
+cases with registered buffers were added after that and have no numbers from a quiet
+machine: in three rehearsals the runs of one case differed by more than the cases did.

@@ -56,9 +56,19 @@ task<void> transfer(ioring::block_file& f, buffer_pool& pool, way what, std::uin
   --*running;
 }
 
-void through_ring(std::uint64_t n, way what, bool direct, std::uint32_t depth) {
+enum class buffers { ordinary, registered };
+
+void through_ring(std::uint64_t n, way what, bool direct, std::uint32_t depth,
+                  buffers how = buffers::ordinary) {
   iocp::port port;
   ioring::ring ring(port);
+  if (how == buffers::registered) {
+    ring.register_memory(memory);
+    while (ring.registered_bytes() == 0) {
+      require(ring.stats().refusals == 0);
+      port.poll();
+    }
+  }
   auto f =
       ioring::block_file::open(ring, file_used.path(), {.block_size = block, .direct = direct});
   buffer_pool pool{memory, block, most};
@@ -67,6 +77,7 @@ void through_ring(std::uint64_t n, way what, bool direct, std::uint32_t depth) {
     start_detached(transfer(f, pool, what, &n, &running));
   while (running != 0)
     port.wait(time::instant::max());
+  require((ring.stats().registered != 0) == (how == buffers::registered));
 }
 
 void through_port(std::uint64_t n, way what, bool direct, std::uint32_t depth) {
@@ -114,17 +125,26 @@ BENCHMARK("the same on a completion port, no awaiter: unbuffered 4 KiB read, 1 u
 BENCHMARK("ioring: unbuffered 4 KiB read, 32 under way", n) {
   through_ring(n, way::read, true, 32);
 }
+BENCHMARK("ioring, registered buffers: unbuffered 4 KiB read, 32 under way", n) {
+  through_ring(n, way::read, true, 32, buffers::registered);
+}
 BENCHMARK("the same on a completion port, no awaiter: unbuffered 4 KiB read, 32 under way", n) {
   through_port(n, way::read, true, 32);
 }
 BENCHMARK("ioring: unbuffered 4 KiB write, 32 under way", n) {
   through_ring(n, way::write, true, 32);
 }
+BENCHMARK("ioring, registered buffers: unbuffered 4 KiB write, 32 under way", n) {
+  through_ring(n, way::write, true, 32, buffers::registered);
+}
 BENCHMARK("the same on a completion port, no awaiter: unbuffered 4 KiB write, 32 under way", n) {
   through_port(n, way::write, true, 32);
 }
 // Last, since the next unbuffered write to a block pays for taking it out of the cache.
 BENCHMARK("ioring: cached 4 KiB read, 32 under way", n) { through_ring(n, way::read, false, 32); }
+BENCHMARK("ioring, registered buffers: cached 4 KiB read, 32 under way", n) {
+  through_ring(n, way::read, false, 32, buffers::registered);
+}
 BENCHMARK("the same on a completion port, no awaiter: cached 4 KiB read, 32 under way", n) {
   through_port(n, way::read, false, 32);
 }

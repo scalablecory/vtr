@@ -25,6 +25,14 @@ if(WIN32 AND VTR_BUILD_TESTS)
       PASS_REGULAR_EXPRESSION "panics.hpp.*this test program ends here"
       FAIL_REGULAR_EXPRESSION "test\\(s\\)" LABELS "build-target:testing_child_steps_test")
   endforeach()
+  # A test program that an exception ends says which it was.
+  function(names_exception name filter says)
+    add_test(NAME ${name} COMMAND testing_child_steps_test ${filter})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "${says}"
+      FAIL_REGULAR_EXPRESSION "test\\(s\\)" LABELS "build-target:testing_child_steps_test")
+  endfunction()
+  names_exception(testing_thrown "thrown:" "exception: class std::runtime_error: nobody's")
+  names_exception(testing_thrown_elsewhere "thrown elsewhere:" "not a std::exception")
   # The compiler plugin the toolchain file builds and loads (decision 0210 item 9).
   add_test(NAME catch_on_stack_test COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/catch_on_stack_windows.py ${CMAKE_CXX_COMPILER}

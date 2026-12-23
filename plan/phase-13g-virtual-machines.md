@@ -362,9 +362,13 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           otherwise, and one more is refused with `no_buffer_space`. `INTENT.md` ("Limits")
           wants no limit that nobody set. Windows cannot enlarge a ring, so transfers past
           its size would wait in the ring's own list, or in a further ring.
-    - [ ] A ring takes no registered buffers, where `INTENT.md` ("One concept over many ways
-          of doing I/O") has registered memory behind the I/O buffer pool. Measured only in a
-          rehearsal: 8% saved on unbuffered reads, 16% on writes (decision 0212 item 9).
+    - [x] A ring takes registered memory, a pool's, and its transfers use it without a change
+          in the code above (2026-12-23; `INTENT.md`, "One concept over many ways of doing
+          I/O"; decision 0212 item 9). `ioring_registered_test`.
+      - [ ] `ioring_bench`'s three cases with registered buffers have no numbers from a quiet
+            machine yet.
+      - [ ] No pool registers memory with a ring as it grows, as rio's does with its engine.
+            The two would share the growth, so it belongs beside `paged_buffer_pool`.
     - [ ] Not tested, because this machine cannot produce it: a Windows before 11 22H2 (its
           refusal is tested by asking for interface versions 1 and 2), a full disk, a disk
           that grants a cancel, a power cut after a durable write.
@@ -380,17 +384,20 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           (2026-12-23; `INTENT.md`, "Memory" and "Limits").
     - [ ] What growth costs is not measured: the first read or write past the buffers there
           are registers a region, at most 64 MiB, on the loop's thread.
-    - [ ] One run of `rio_datagram_test` failed and printed nothing, not even its summary
-          (2026-12-23 00:58, after the usual 0.29 s, the first of a set of repeats beside
-          three other test programs). Windows logged no crash for it, though it does log
-          crashes here, and the exit code was not kept. The two causes found since fail with
-          a message, and it did not come back in 5 repeats. Should it: keep the exit code.
+    - [x] The run of `rio_datagram_test` that failed and printed nothing (2026-12-23 00:58):
+          very likely an exception that nothing caught. Windows had refused a bind to any
+          port, `iocp` threw `out_of_space`, and Microsoft's runtime ends such a program
+          without a word. The code of that time did so 6 times in about 935 runs under load.
+          Since then such a bind is tried 8 times, and the harness names the exception
+          (`testing_thrown`). No run crashed.
+      - [ ] Under load a bind can still fail 8 times in a row: once in about 935 runs, soon
+            after a load that left 8,359 TCP ports in TIME_WAIT, and in none of 2,738 later.
     - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
           before its peer's end, and that the close avoids it, is measured on loopback.
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
           Windows without Registered I/O, loss on the way, a multicast datagram's destination.
-    - [ ] A file's blocks into a socket without a copy: one region can serve both, but the
-          ring takes no registered buffers yet (decision 0212 item 9).
+    - [ ] A file's blocks into a socket without a copy: one region can serve both, and the
+          ring takes it (decision 0212 item 9), but the engine does not hand its regions out.
     - [ ] An idle connection with a read waiting holds a whole buffer. A receive of one byte
           first would hold 64 bytes, for one more request per message; not built.
 - [ ] A Windows web host (the owner, 2026-12-23: "a windows web host should be added with
