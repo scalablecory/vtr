@@ -230,9 +230,9 @@ QEMU models the blocks of the first six items; the last has register models.
         a capability list that loops and mapped an MSI-X table past its BAR; `mask_msi`
         could write the command register; `enumerate` took a retry for a function; the
         config fuzzer's own space hid the capability walks. Fixed, with tests.
-  - [ ] virtio's PCI transport takes a structure at any offset in its BAR: an odd one is
-        an unaligned MMIO access, a fault on Arm. Refuse what is not aligned as VIRTIO
-        1.2 4.1.4 requires.
+  - [x] virtio's PCI transport takes a structure only at an offset, and with a notify
+        multiplier, that VIRTIO 1.2 4.1.4 allows; it passes over any other and refuses a
+        device with no usable one (`virtio_pci_test.cpp`, `virtio_pci_fuzz`).
   - [x] The PCIe link state in the... (done: plan/done/phase-13f-peripheral-drivers.md)
 - [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
 

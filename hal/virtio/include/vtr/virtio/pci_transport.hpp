@@ -32,6 +32,16 @@ public:
   // size)` maps MMIO uncached and returns its address (machine::mmio_mapper). A structure
   // outside every bridge window, or one the mapper refuses, counts as a map failure and is
   // treated as absent.
+  //
+  // A structure must be where VIRTIO 1.2 says it is, or its registers would be read off
+  // their boundary, which faults on Arm: the common (4.1.4.3.1) and device (4.1.4.6.1)
+  // configurations at a multiple of 4; the notification structure at a multiple of 2, its
+  // notify_off_multiplier 0 or a power of two from 2 up (4.1.4.4.1; the stricter rule there
+  // is for VIRTIO_F_NOTIFICATION_DATA, not used here); the ISR byte anywhere (4.1.4.5). One
+  // that is not is passed over, since a device may offer several of a type in its order of
+  // preference (4.1.4). With no usable one of a type the driver reads, probe is false; for the
+  // device configuration, which a device type may lack, only if one was offered. A
+  // structure the driver does not use refuses nothing.
   template <pci::config_access C, class Map>
     requires machine::mmio_mapper<std::remove_cvref_t<Map>>
   bool probe(pci::device<C>& dev, const pci::host_bridge& bridge, Map&& map) noexcept {
@@ -43,6 +53,7 @@ public:
     dev.set_command(0x6); // memory space + bus master
     // Bounded: a capability list that loops has no last entry.
     unsigned seen = 0;
+    bool misplaced_config = false;
     for (std::uint8_t c = dev.find_capability(pci::cap::vendor); c && seen < pci::max_capabilities;
          c = dev.find_capability(pci::cap::vendor, c), ++seen) {
       const std::uint8_t type = dev.read8(c + 3), bar_index = dev.read8(c + 4);
@@ -64,6 +75,12 @@ public:
       const std::uint32_t mapped = len < need ? len : need;
       if (mapped == 0)
         continue; // nothing of it is used (a zero-length map is refused anyway)
+      const std::uint32_t mult = type == 2 ? dev.read32(c + 16) : 0;
+      if (!placed_well(type, off, mult)) { // passed over: another of its type may do
+        if (type == 4)
+          misplaced_config = true;
+        continue;
+      }
       auto* p = static_cast<volatile std::uint8_t*>(map_bar(b, off, mapped));
       if (p == nullptr) { // unreachable or not mapped: as if absent (a required one fails below)
         ++map_failures_;
@@ -78,7 +95,7 @@ public:
       case 2:
         if (!notify_) {
           notify_ = p;
-          notify_mult_ = dev.read32(c + 16);
+          notify_mult_ = mult;
           notify_len_ = len;
         }
         break;
@@ -96,7 +113,7 @@ public:
         break;
       }
     }
-    if (!common_ || !notify_ || !isr_)
+    if (!common_ || !notify_ || !isr_ || (!device_ && misplaced_config))
       return false;
     if (dev.read_msix(msix_)) {
       const pci::bar tb = dev.read_bar(msix_.table_bar);
@@ -219,6 +236,13 @@ public:
 private:
   static constexpr std::uint32_t common_size = 56; // through queue_device (4.1.4.3)
   static constexpr std::uint32_t device_max = 64;
+  // Whether a structure's offset (and the notification structure's multiplier) is one the
+  // specification allows: see probe().
+  static constexpr bool placed_well(std::uint8_t type, std::uint32_t off,
+                                    std::uint32_t multiplier) noexcept {
+    const std::uint32_t boundary = type == 3 ? 1 : type == 2 ? 2 : 4;
+    return off % boundary == 0 && multiplier != 1 && (multiplier & (multiplier - 1)) == 0;
+  }
   struct queue_entry {
     std::uint16_t index = 0, notify_off = 0;
   };
