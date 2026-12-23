@@ -68,6 +68,7 @@ TEST_CASE("each RNDIS message is written as specified, a query's offset apart") 
   CHECK(said(write_rndis_set(area, 10, rndis_object::packet_filter,
                              std::as_bytes(std::span(&value, 1)))) ==
         words({5, 32, 10, 0x0001010e, 4, 20, 0, 13}));
+  CHECK(said(write_rndis_keepalive(area, 12)) == words({8, 12, 12}));
   CHECK(said(write_rndis_keepalive_complete(area, 11)) == words({0x80000008, 16, 11, 0}));
   area.fill(std::byte{0xff});
   CHECK(said(write_rndis_packet(area, 1514, std::nullopt)) ==
@@ -222,6 +223,12 @@ TEST_CASE("control messages are parsed from their exact bytes") {
 
   CHECK_EQ(control({0x80000005, 16, 9, 0}, 16)->request_id, 9u);
   CHECK(!control({0x80000005, 16, 9}, 12));
+  const auto alive = control({0x80000008, 16, 10, 5}, 16);
+  REQUIRE(alive.has_value());
+  CHECK_EQ(alive->request_id, 10u);
+  CHECK_EQ(alive->status, 5u);
+  CHECK(control({0x80000008, 16, 10, 0}, 16).has_value());
+  CHECK(!control({0x80000008, 16, 10}, 12));
   CHECK_EQ(control({8, 12, 77}, 12)->request_id, 77u);
   CHECK(!control({8, 12}, 8));
   CHECK_EQ(control({7, 20, 0x4001000b, 0, 0}, 20)->status, rndis_media_connect);

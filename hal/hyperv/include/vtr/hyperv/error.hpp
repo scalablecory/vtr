@@ -54,7 +54,7 @@ enum class error : std::uint16_t {
   too_many_shares,   // every gpadl_slot is taken
   bad_shared_memory, // not whole, aligned pages, too few, or too many
   packet_too_long,   // for this ring, however empty
-  // A device on a channel has a domain of its own (netvsc_error.hpp).
+  // A device on a channel has a domain of its own (netvsc_error.hpp, storvsc_error.hpp).
 };
 
 constexpr const char* describe(error code) noexcept {

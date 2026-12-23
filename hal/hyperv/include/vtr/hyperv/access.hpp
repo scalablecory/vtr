@@ -7,6 +7,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <vtr/core/panic.hpp>
 #include <vtr/x86_64/cpu.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
@@ -55,9 +56,20 @@ struct msr_access {
 };
 static_assert(partition_access<msr_access>);
 
-// The physical address of a shared page (memory is identity mapped).
+// The physical address of what the hypervisor is to read or write (memory is identity mapped),
+// for a check of its alignment. An over-aligned object in a coroutine's frame has the frame's
+// alignment, at most 64, and the compiler, which goes by the type, would drop such a check.
+inline std::uint64_t checked_address(const void* shared) noexcept {
+  auto address = reinterpret_cast<std::uintptr_t>(shared);
+  asm("" : "+r"(address)); // from here on it may be any number
+  return address;
+}
+
+// The physical address of a shared page. Panics if it is not at the start of one.
 inline std::uint64_t address_of(const page& shared) noexcept {
-  return reinterpret_cast<std::uintptr_t>(&shared);
+  const std::uint64_t address = checked_address(&shared);
+  VTR_ASSERT(address % sizeof(page) == 0);
+  return address;
 }
 
 // The registers that name a shared page hold its page number above bit 12 and an enable bit

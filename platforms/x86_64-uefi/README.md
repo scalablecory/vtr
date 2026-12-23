@@ -47,6 +47,8 @@ takes about 11 ms.
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
+- `demo/hyperv_devices_demo.cpp`: the disks and the network adapter of a real Hyper-V
+  host. No test runs it: QEMU has neither device.
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).
 - `smoke/boot_smoke.cpp`: the phase 0 do-nothing image.
 
@@ -56,6 +58,30 @@ builds this directory; the host tests of its parts are in `hal/x86_64` and `hal/
 
 Example: `demo/tick_demo.cpp` (timers and an interrupt handoff on the executor, booted by
 `tick_demo_qemu`); the M1 web app (`examples/web-app/uefi.cpp`) is the full composition.
+
+### On Hyper-V
+
+A Generation 2 virtual machine boots an image from a VHDX (decision 0204).
+`tools/hyperv/hv_run.py` does it from WSL and prints the console; `hyperv_vhdx_qemu` boots
+such a file on QEMU. By hand:
+
+1. Make the disk from the ESP that the build leaves beside each image:
+   `python3 tools/image-builder/mkvhdx.py IMAGE.img IMAGE.vhdx`. Copy it to a folder that
+   Windows neither compresses nor encrypts. Give a VM only one disk made from one ESP.
+2. Make the VM, turn Secure Boot off, and send COM1, the image's console, to a named pipe.
+   In an elevated PowerShell:
+
+   ```powershell
+   New-VM -Name vtr -Generation 2 -MemoryStartupBytes 512MB -VHDPath C:\vtr\IMAGE.vhdx
+   Set-VMFirmware -VMName vtr -EnableSecureBoot Off
+   Set-VMComPort -VMName vtr -Number 1 -Path \\.\pipe\vtr
+   ```
+
+3. Open the pipe in a terminal that can (PuTTY: Serial, `\\.\pipe\vtr`), then
+   `Start-VM vtr`.
+
+With Secure Boot on, which is the default, the firmware refuses the image: it is not
+signed.
 
 Untrusted input: none (the firmware handoff is trusted; the tables and configuration space it leads to are parsed by `acpi` and `pci`, which are fuzzed)
 Footprint gate: `m1_footprint_uefi`
@@ -121,7 +147,8 @@ would not fit their pool (`unmappable`).
   equals `tools/test-runner/screen_text.py`'s rendering pixel for pixel),
   `display_none_qemu` (no display device: no GOP, no error), `no_x2apic_qemu` and
   `no_tsc_deadline_qemu` (a CPU without either is refused by name), and `hal/hyperv`'s
-  (`hyperv.cmake`).
+  (`hyperv.cmake`), with `hyperv_vhdx_qemu` (an image converted by `mkvhdx.py` boots from
+  a SCSI disk).
 - Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
   (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

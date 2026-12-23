@@ -1,0 +1,52 @@
+[
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "drive[1].lower()",
+    "to": "drive[1]",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "WSL's names of the drives are in lower case"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    if not drive:\n        sys.exit(",
+    "to": "    if not drive:\n        print(",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a path on no drive is refused by name"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "        image.unlink(missing_ok=True)",
+    "to": "        pass",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "images do not pile up in the inbox"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "            if refused.exists() and refused.stat().st_mtime_ns != before:",
+    "to": "            if refused.exists():",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "timeout": 20,
+    "why": "the refusal of an earlier request is not this run's"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    return 0 if ended['ok'] and not missing else 1",
+    "to": "    return 0 if ended['ok'] else 1",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a text that was expected and not said fails the run"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    return 0 if ended['ok'] and not missing else 1",
+    "to": "    return 0 if not missing else 1",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a run that the runner reports as failed fails"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    if not config.exists():",
+    "to": "    if False:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a machine without the runner is told so"
+  }
+]

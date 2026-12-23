@@ -10,6 +10,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <vtr/core/panic.hpp>
@@ -55,8 +56,9 @@ public:
     offered.require(privilege::synic);
     // The firmware may have left the controller on, with pages and sources of its own.
     shut_down();
-    messages = {};
-    events = {};
+    // In place: a page{} to assign from would be 4 KiB of the caller's stack or frame.
+    std::memset(messages.bytes, 0, sizeof messages.bytes);
+    std::memset(events.bytes, 0, sizeof events.bytes);
     set_page(reg::message_page, address_of(messages) | page_enable);
     set_page(reg::event_page, address_of(events) | page_enable);
     access_.write(reg::synic_control, access_.read(reg::synic_control) | page_enable);

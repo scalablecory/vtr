@@ -144,9 +144,19 @@ the rest was read for facts, from which notes were written and from those the co
 - mu_msvm, Hyper-V's UEFI firmware (Microsoft, BSD-2-Clause-Patent), commit db3b05ba4095,
   of MsvmPkg/NetvscDxe: parts of NetvscDxe.c, nvspprotocol.h and rndis.h.
 
-For StorVSC and the disk image, to be read by the batches that build them: Linux
-`drivers/scsi/storvsc_drv.c`, FreeBSD `sys/dev/hyperv/storvsc`, OpenVMM's storvsp, and
-[MS-VHDX].
+For StorVSC, on 2026-12-22, at the same revisions, for facts, from which notes were
+written and from those the code. The SCSI commands and sense codes are T10's (SPC, SBC),
+whose documents are not public: they are taken from the drivers below.
+
+- mu_msvm, of MsvmPkg/StorvscDxe: VstorageProtocol.h, StorchannelDxe.c, and parts of
+  ExtScsiPassThru.c and StorvscDxe.h. It was read first.
+- Linux: drivers/scsi/storvsc_drv.c.
+- FreeBSD, of sys/dev/hyperv/storvsc: hv_storvsc_drv_freebsd.c and hv_vstorage.h.
+- OpenVMM: lib.rs and the protocol of its storvsp, its guide's page on storvsp's channels,
+  and lib.rs of its scsidisk.
+
+For the disk image, on 2026-12-22: [MS-VHDX] 8.0 (2024-04-23), and no other
+implementation. Decision 0204 has the pages read on Secure Boot.
 
 ## Consequences
 
@@ -158,6 +168,8 @@ For StorVSC and the disk image, to be read by the batches that build them: Linux
 - The enlightenments' tests need `/dev/kvm`: QEMU's TCG has none of them.
 - The simulated VMBus host and the driver come from one reading of the same sources. Only
   QEMU, for part of VMBus, and the real host can contradict it.
+- KVM accepts hypercalls that Hyper-V refuses, so a test on QEMU does not show that one is
+  well formed. The models refuse what Hyper-V was seen to refuse.
 - Revisit item 5 if a real host's synthetic timers prove worse than its TSC-deadline
   timer, and item 1 if a part is wanted without the rest.
 
@@ -173,3 +185,7 @@ For StorVSC and the disk image, to be read by the batches that build them: Linux
 - The seam's cost to an image without Hyper-V, `hello_web` on kvm-x86_64 against main:
   115 bytes of symbols, of which 103 are the leaf search and the frequency register (item
   4), and none the timers, SynIC or memory-mapped APIC.
+- A real host (Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core,
+  2026-12-22) runs the hypercall page, the reference TSC page, the SynIC and the timers.
+  A probe posted messages from 14 places in two pages: status 4 unless the input was aligned
+  to 8 and all its 256 bytes were in one page, whatever the payload's size.

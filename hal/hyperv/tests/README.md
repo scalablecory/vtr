@@ -4,7 +4,8 @@ On the scripted hypervisor (`hypervisor_model.hpp`):
 
 - `hyperv_test`: discovery and each privilege, on scripted CPUID leaves; the hypercall
   page (enabled, locked by firmware, refused); message and event layouts, and every
-  status; the reference time's arithmetic, sequence 0, a change during the read and a page
+  status; a message's input in one page, from a coroutine too, and a shared page at the
+  start of one; the reference time's arithmetic, sequence 0, a change during the read and a page
   that never settles; the description and `errc` of the errors.
 - `hyperv_synic_test`: the SynIC's start, end and reserved bits; messages, the pending
   flag and end of message; impossible sizes; event flags; timer counts, direct and by
@@ -30,7 +31,8 @@ VMBus:
   host let go of it.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for
   space at once; completions that answer nothing; ids checked by an `io::op_table`; the
-  end of a channel seen from its own core and another; corrupt rings.
+  end of a channel seen from its own core and another; corrupt rings; the Dynamic Memory
+  handshake with the answers of QEMU and of Hyper-V.
 
 NetVSC, on a virtual switch port (`netvsp_model.hpp`) of that host, which checks every
 message of the driver's and can behave as Hyper-V does by the guests' accounts, or as
@@ -46,12 +48,37 @@ OpenVMM:
   packed; tags; a link that loses, repeats, reorders and damages; every slot, ring and
   lease run out; keepalives, link changes and HALT; and a host that lies about each
   offset, length, count, id and channel, or changes a message after sending it.
+- `hyperv_netvsc_keepalive_test`: the driver's own keepalives: what puts one off and what
+  does not; the answer in time, late, to another question, a failure or missing; no room
+  for it in the ring; and the timer gone after a stop, an end or a destroyed device.
+
+StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
+every packet, reads and writes the guest's memory when it carries a command out, and
+records a violation if a command's data changed or was released before that:
+
+- `hyperv_storvsc_message_test`: the bytes of each packet and command; results, sense data
+  and disks' answers parsed from copies of their exact size; what each result means.
+- `hyperv_storvsc_test`: the block contract suite with blocks of 512 and 4096 bytes, with
+  and without forced writes, and on a disk that knows no caching page; each step of
+  starting refused, answered wrongly, never, or canceled; stopping; what a disk says it
+  is; several disks; a disk over 2 TiB.
+- `hyperv_storvsc_data_test`: writes never completed, completed late, short, with an
+  error, with sense data, twice, or under a wrong number; flushes refused, lost, or behind
+  a reset; forced writes with and without the disk's help; rescinds, corrupt rings, disks
+  that are taken away, replaced, resized or write-protected; the largest transfer from any
+  place in a page; every slot in use and a full ring; callers that go away.
+- `hyperv_storvsc_loss_test`: writes not yet flushed when the disk is reset, replaced or
+  taken away, whoever hears of it, or when the controller is stopped, rescinded or timed
+  out; writes, flushes and forced writes in flight across that; the loss told once, to
+  someone who hears it; and nothing told when nothing was lost.
 
 Fuzz targets: `hyperv_host_fuzz` (any message slot, event page and reference page),
 `hyperv_vmbus_fuzz` (any channel message; rings whose indices, flags and data change at
-any moment) and `hyperv_netvsc_fuzz` (the message parsers, and the driver on a port that
-says anything at any time). On 2026-12-22, two minutes each: 16.5 million, 34.2 million
-and 199 thousand runs, no finding.
+any moment), `hyperv_netvsc_fuzz` and `hyperv_storvsc_fuzz` (the message parsers, and the
+driver on a port that says anything at any time; StorVSC's also swaps disks, and checks
+that no flush answers for writes to another). On 2026-12-22, two minutes each and two and
+a half for the last: 16.5 million, 34.2 million, 179 thousand and 682 thousand runs, no
+finding.
 
 Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
@@ -69,4 +96,4 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
 What only the simulated host shows: versions 5.0 and later, rescinds, refusals, late,
 double and missing answers, a host short of buffers, a host that waits for space, and all
-of NetVSC.
+of NetVSC and StorVSC.

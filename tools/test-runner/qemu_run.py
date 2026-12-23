@@ -46,6 +46,32 @@ def vars_template(arch):
     return AAVMF_VARS if arch == 'aarch64' else OVMF_VARS
 
 
+def boot_disk_args(image):
+    """The disk an x86-64 guest boots from: a VHDX (--vhdx) on a SCSI controller, as a
+    Generation 2 Hyper-V VM has it, or a bare ESP on virtio-blk."""
+    if image.endswith('.vhdx'):
+        return ['-drive', 'format=vhdx,file=' + image + ',if=none,id=esp',
+                '-device', 'virtio-scsi-pci', '-device', 'scsi-hd,drive=esp,bootindex=0']
+    return ['-drive', 'format=raw,file=' + image + ',if=none,id=esp',
+            '-device', 'virtio-blk-pci,drive=esp,bootindex=0']
+
+
+def vhdx_of(image, directory):
+    """The ESP `image` converted by mkvhdx.py (decision 0204), in `directory`. Exits unless
+    qemu-img finds the file sound and the disk in it unchanged."""
+    vhdx, raw = os.path.join(directory, 'disk.vhdx'), os.path.join(directory, 'disk.raw')
+    tool = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        'image-builder', 'mkvhdx.py')
+    qemu_img = qemu_binary('qemu-img')
+    for cmd in ([sys.executable, tool, image, vhdx, '--raw', raw],
+                [qemu_img, 'check', '-q', '-f', 'vhdx', vhdx],
+                [qemu_img, 'compare', '-q', '-f', 'vhdx', '-F', 'raw', vhdx, raw]):
+        done = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            sys.exit('qemu_run: %s failed: %s%s' % (' '.join(cmd), done.stdout, done.stderr))
+    return vhdx
+
+
 def drive_args(drives, nvme_drives=()):
     """Extra raw disks, each a virtio-blk-pci device after the boot ESP (modern only), then
     each of `nvme_drives` as the namespace of its own NVMe controller."""
@@ -214,9 +240,7 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
            '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
-           '-drive', 'format=raw,file=' + image + ',if=none,id=esp',
-           '-device', 'virtio-blk-pci,drive=esp,bootindex=0',
-           '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
+           *boot_disk_args(image), '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
     if netdev:
         cmd += ['-netdev', netdev, '-device', nic_device(mac, queues)]
     else:
@@ -302,7 +326,8 @@ class Guest:
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
-                 sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False):
+                 sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
+                 vhdx=False):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         sd_card = None
         if sd_mib:
@@ -311,8 +336,11 @@ class Guest:
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         if arch not in MCU_ARCHES:
             shutil.copy(vars_template(arch), vars_copy)
-        img_copy = os.path.join(self.tmp, 'esp.img')
-        shutil.copy(image, img_copy)
+        if vhdx:
+            img_copy = vhdx_of(image, self.tmp)
+        else:
+            img_copy = os.path.join(self.tmp, 'esp.img')
+            shutil.copy(image, img_copy)
         self.start = time.monotonic()
         cmd = qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu, arch=arch, smp=smp,
                            queues=queues, semihosting=semihosting, machine=machine,
@@ -575,6 +603,9 @@ def arg_parser():
                          '$VTR_SAVE_SCREEN_DIR/<image name>.png when that is set)')
     ap.add_argument('--no-vga', action='store_true',
                     help='x86-64: no display device at all (-vga none)')
+    ap.add_argument('--vhdx', action='store_true',
+                    help='x86-64: boot from a SCSI disk that is the image converted by '
+                         'mkvhdx.py, after qemu-img has checked it')
     ap.add_argument('--serve', action='store_true',
                     help='run until the guest stops or Ctrl-C, with no timeout and no expected '
                          'status; prints the first --forward\'s URL once it answers HTTP')
@@ -601,6 +632,8 @@ def main(argv=None):
         ap.error('--screen-text and --save-screen read the --screendump-after picture')
     if args.no_vga and args.arch != 'x86_64':
         ap.error('--no-vga is for x86-64 (the other machines have no default display)')
+    if args.vhdx and args.arch != 'x86_64':
+        ap.error('--vhdx is for x86-64')
     if args.screendump_after:
         if input_text:
             ap.error('--screendump-after types its own input')
@@ -615,7 +648,7 @@ def main(argv=None):
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
               monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve,
-              no_vga=args.no_vga)
+              no_vga=args.no_vga, vhdx=args.vhdx)
     try:
         if args.serve:
             return serve(g, args.forward)

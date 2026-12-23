@@ -67,6 +67,11 @@ driver gets to work with. No specification covers any of it.
   which may touch the rings for a moment more. Its server does answer a teardown then, but
   without asking the device, so no answer closes that window. An answer to a teardown posted
   before the rescind still ends the wait at once.
+
+  A real host (build 26300, below) did better than the maintainers' word: it answered every
+  teardown posted 0.2 s or more after the rescind. The bus still posts none, because older
+  hosts are said to stay silent. Whether an answer proves that the device is done is not
+  known for Hyper-V either.
 - **5. Order at the end of a channel:** CLOSE, then the teardown of its rings. After a rescind:
   CLOSE if the channel was open or its OPEN was posted, no teardown, and RELID_RELEASED once
   no shared memory names the channel. Linux and FreeBSD post that CLOSE too; OpenVMM ignores
@@ -117,11 +122,24 @@ The sources read, with their revisions, are in decision 0200's list.
 - Every signal is a hypercall: the monitor pages, by which a guest batches them on old hosts,
   are not used.
 - The simulated host and the driver come from one reading of the sources, as decision 0200
-  says. QEMU has contradicted neither for version 4.0; for 5.x and 6.0 only a real host can.
+  says. QEMU has contradicted neither for version 4.0, nor a real host for 6.0; 4.1 and 5.x
+  have run on neither.
 - Revisit item 1 when a device needs address space from the VMBus's ACPI node.
 
 ## Evidence
 
+- On a real host (Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core,
+  2026-12-22) `hyperv_vmbus_demo` ends well with version 6.0: 1 and 100 pages shared and
+  taken back, answers held up, an unload and a reconnect. The channel, to Dynamic Memory,
+  had two differences from QEMU's: its answers hold transaction id 0, not the request's,
+  and capabilities of none are answered with 0, not 7 (why is not known). The simulated
+  device answers either way (`hyperv_vmbus_channel_test`).
+- There, a network adapter was removed while it sent as fast as it could, three times. A
+  probe, not kept, posted GPADL_TEARDOWN 0.2 s and 0.6 s after the rescind, for the receive
+  buffer and for the rings, and got each GPADL_TORNDOWN within about 2 ms. Compared every
+  0.5 ms for 12 s from the moment the guest saw the end, neither the rings nor the receive
+  buffer changed, with 60 frames in flight. A write between the rescind and that moment
+  would not have been seen.
 - `hyperv_vmbus_qemu` and `hyperv_vmbus_smp_qemu` go through every message QEMU's bus
   implements, against its balloon device, on one core and with the channel on another.
 - In `hyperv_vmbus_test` an open and a close are canceled, and the channel rescinded, at each

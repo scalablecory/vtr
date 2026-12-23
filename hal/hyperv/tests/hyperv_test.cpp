@@ -1,19 +1,23 @@
 // Discovery, hypercalls and reference time against scripted CPUID leaves and the model of
 // hypervisor_model.hpp.
-#include "hypervisor_model.hpp"
 #include <array>
+#include <coroutine>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <vtr/coro/task.hpp>
 #include <vtr/hyperv/features.hpp>
 #include <vtr/hyperv/hypercall.hpp>
 #include <vtr/hyperv/reference_time.hpp>
+#include <vtr/hyperv/testing/hypervisor_model.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using hyperv::error;
 using hyperv::privilege;
+namespace model = hyperv::testing;
 
 namespace {
 
@@ -55,6 +59,31 @@ std::optional<error> thrown(Call call) {
       return static_cast<error>(e.detail());
   }
   return std::nullopt;
+}
+
+// Gives a coroutine its frame `at` bytes into a page.
+struct placed_frames {
+  alignas(4096) std::byte memory[3 * 4096];
+  std::size_t at = 0;
+  void* allocate(std::size_t bytes, std::size_t) noexcept {
+    return bytes <= sizeof memory - at ? memory + at : nullptr;
+  }
+  void deallocate(void*, std::size_t, std::size_t) noexcept {}
+};
+
+// Waits after a post, as one that finds no buffer does. Flattened, so that the post is in this
+// frame unless it refuses to be inlined; left alone, the compiler might not inline it here.
+[[gnu::flatten]] task<void> post_twice(std::allocator_arg_t, placed_frames&, model::port& port,
+                                       std::span<const std::byte> payload, int& out_posted) {
+  for (int i = 0; i < 2; ++i) {
+    out_posted += hyperv::detail::post_message_status(port, 1, 7, payload) == 0 ? 1 : 0;
+    co_await std::suspend_always{};
+  }
+}
+
+// The address of a page that is not on a page, which UBSan would stop at before we do.
+__attribute__((no_sanitize("alignment"))) std::uint64_t address_at(const std::byte* bytes) {
+  return hyperv::address_of(*reinterpret_cast<const hyperv::page*>(bytes));
 }
 
 } // namespace
@@ -210,6 +239,36 @@ TEST_CASE("a posted message is laid out as the hypervisor reads it") {
   CHECK(host.posted[19] == std::byte{0});
   CHECK(hyperv::post_message(port, 1, 7, payload));
   CHECK(host.posted[255] == std::byte{0x5a});
+}
+
+TEST_CASE("the hypervisor reads an input that is aligned to 8 and in one page") {
+  // What Hyper-V (Windows build 26300) took and refused of an input of 256 bytes.
+  for (const std::uint64_t at : {0, 8, 16, 24, 128, 3840})
+    CHECK(hyperv::detail::input_readable(0x7000 + at, 256));
+  for (const std::uint64_t at : {1, 4, 3848, 3856, 4072, 4080, 4088, 4092})
+    CHECK(!hyperv::detail::input_readable(0x7000 + at, 256));
+}
+
+TEST_CASE("a message posted by a coroutine is in one page, wherever its frame is") {
+  model::hypervisor host;
+  model::port port{&host};
+  const auto frames = std::make_unique<placed_frames>();
+  for (frames->at = 0; frames->at < 4096; frames->at += 64) {
+    const std::array<std::byte, 8> payload{std::byte{0x5a}};
+    int posted = 0;
+    const auto poster = post_twice(std::allocator_arg, *frames, port, payload, posted);
+    while (!poster.done())
+      poster.handle().resume();
+    CHECK_EQ(posted, 2);
+    CHECK_EQ(host.input % 256, 0u);
+  }
+  CHECK_EQ(host.calls, 2 * 64);
+}
+
+TEST_CASE("a page that is not at the start of one is not given to the hypervisor") {
+  const auto memory = std::make_unique<std::array<hyperv::page, 2>>();
+  CHECK(testing::panics([&] { (void)address_at((*memory)[0].bytes + 64); }));
+  CHECK(!testing::panics([&] { (void)address_at((*memory)[1].bytes); }));
 }
 
 TEST_CASE("a host without buffers is a value, and other statuses throw") {

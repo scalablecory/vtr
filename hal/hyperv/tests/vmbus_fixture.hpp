@@ -3,7 +3,6 @@
 // text: "ok", "canceled", or what the failure says.
 #pragma once
 
-#include "vmbus_host.hpp"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -12,11 +11,16 @@
 #include <utility>
 #include <vector>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/hyperv/testing/vmbus_host.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace model {
 
+using namespace vtr::hyperv::testing;
+using vtr::hyperv::channel_message_type;
+using vtr::hyperv::guid;
+using vtr::hyperv::testing::access; // not POSIX's
 namespace hv = vtr::hyperv;
 
 inline constexpr hv::features every_feature{~std::uint64_t{0}, true};

@@ -53,6 +53,7 @@ architectures use the system QEMU on `PATH`.
 | `--screen-text` | with `--screendump-after`: the whole screendump must equal `screen_text.py`'s rendering of the serial log's `screen:` lines (a text_grid screen) |
 | `--save-screen PNG` | with `--screendump-after`: keep the screendump as a PNG; `$VTR_SAVE_SCREEN_DIR` keeps every one, named for the image and its devices |
 | `--no-vga` | x86-64 with no display device (`-vga none`) |
+| `--vhdx` | x86-64: boot from a SCSI disk that is the image converted by `tools/image-builder/mkvhdx.py` (decision 0204), after `qemu-img` has checked it |
 | `--no-semihosting` | the guest ends the run by reset or power-off |
 | `--halts` | `riscv32` without semihosting: pass when every `--expect` appears and the output then stops |
 | `--serve` | serve mode (`tools/run.py`): no timeout, no expected status and no checks; prints the first `--forward`'s URL once GET / answers there with any status, and runs until the guest stops (0 if with status 33) or Ctrl-C (0). QEMU runs in its own process group, so Ctrl-C reaches only `qemu_run.py`, which kills it; it gets SIGTERM if `qemu_run.py` dies first |

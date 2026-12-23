@@ -1,13 +1,13 @@
 // A hostile virtual switch port. The first byte picks what the rest is:
 //   'p'  4 bytes for a message's length, then the start of a PACKET message;
 //   'c'  a control message;
-//   'd'  the whole driver on the simulated host (tests/netvsp_model.hpp): 6 bytes for a word
-//        of an answer to change while it starts, then steps, each an operation and its operands;
+//   'd'  the whole driver on the simulated host (testing/netvsp_model.hpp): 6 bytes for a
+//        word of an answer to change while it starts, then steps, each an operation and its
+//        operands;
 //   'x'  the rest is hexadecimal text (blanks and line ends ignored) for one of the above, as
 //        the seeds are.
 // Whatever the host does, every lease comes back exactly once: a frame when the host completes
 // it or is gone, the shared memory when the driver has stopped.
-#include "../tests/netvsp_model.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -20,9 +20,11 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/hyperv/netvsc.hpp>
+#include <vtr/hyperv/testing/netvsp_model.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 
 namespace hv = vtr::hyperv;
+namespace model = vtr::hyperv::testing;
 
 namespace {
 
@@ -147,7 +149,9 @@ vtr::task<void> receiving(machine& all, std::size_t room) {
   all.receiving = false;
 }
 
-vtr::task<void> pause(machine& all) { (void)co_await all.ex.sleep_for(vtr::time::microseconds(5)); }
+vtr::task<void> pause(machine& all, vtr::time::duration span = vtr::time::microseconds(5)) {
+  (void)co_await all.ex.sleep_for(span);
+}
 
 void send(machine& all, std::size_t bytes) {
   vtr::lease frame = all.pool.take(bytes);
@@ -159,8 +163,8 @@ void send(machine& all, std::size_t bytes) {
 }
 
 void one_step(machine& all, cursor& in) {
-  switch (in.byte() % 8) {
-  case 0: { // what is in the receive buffer
+  switch (in.byte() % 16) { // 10 to 15 do nothing
+  case 0: {                 // what is in the receive buffer
     const std::size_t at = in.half() % (8 * 4096);
     const std::uint32_t bytes = in.byte();
     for (std::size_t i = 0; i < bytes; ++i)
@@ -202,6 +206,18 @@ void one_step(machine& all, cursor& in) {
     else if (auto* const channel = all.port.channel(); channel != nullptr && channel->open)
       all.host.set_index(*channel, in.byte() % 2 != 0, in.byte() % 4, in.half());
     return;
+  case 8: { // the host answers keepalives, says no to them, or stops answering
+    const std::uint32_t how = in.byte() % 3;
+    all.port.mute_rndis.clear();
+    if (how == 2)
+      all.port.mute_rndis.insert(8);
+    all.port.rndis_status[8] = how;
+    return;
+  }
+  case 9: { // time without a word, up to 16 s: keepalives go out, and may find no answer
+    all.run(pause(all, vtr::time::milliseconds(in.byte() * 64)));
+    return;
+  }
   default:
     return;
   }

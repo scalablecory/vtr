@@ -98,6 +98,10 @@ std::size_t write_rndis_set(std::span<std::byte> out, std::uint32_t request_id, 
   return header + value.size();
 }
 
+std::size_t write_rndis_keepalive(std::span<std::byte> out, std::uint32_t request_id) noexcept {
+  return put(out, std::array<std::uint32_t, 3>{number(rndis_type::keepalive), 12, request_id});
+}
+
 std::size_t write_rndis_keepalive_complete(std::span<std::byte> out,
                                            std::uint32_t request_id) noexcept {
   return put(out, std::array<std::uint32_t, 4>{number(rndis_type::keepalive_complete), 16,
@@ -181,6 +185,7 @@ std::optional<rndis_control> parse_rndis_control(std::span<const std::byte> mess
     out.status = word(message, 2);
     return out;
   case rndis_type::set_complete:
+  case rndis_type::keepalive_complete:
   case rndis_type::initialize_complete:
   case rndis_type::query_complete:
     if (words_there < 4)
@@ -191,7 +196,8 @@ std::optional<rndis_control> parse_rndis_control(std::span<const std::byte> mess
   default:
     return out;
   }
-  if (out.status != rndis_success || out.type == rndis_type::set_complete)
+  if (out.status != rndis_success || out.type == rndis_type::set_complete ||
+      out.type == rndis_type::keepalive_complete)
     return out;
   if (out.type == rndis_type::initialize_complete) {
     if (words_there < 13)

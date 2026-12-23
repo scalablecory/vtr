@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <vtr/core/panic.hpp>
 #include <vtr/hyperv/access.hpp>
 #include <vtr/hyperv/error.hpp>
 #include <vtr/hyperv/features.hpp>
@@ -84,7 +85,14 @@ inline constexpr std::uint16_t status_insufficient_buffers = 0x13;
 inline constexpr std::uint64_t call_post_message = 0x5c, call_signal_event = 0x5d;
 inline constexpr std::uint64_t fast_call = 1u << 16; // the input is in the registers
 
-// HvCallPostMessage's input. Aligned to its size, so it never crosses a page.
+// Whether the hypervisor reads `bytes` of input at `address`: it wants them aligned to 8 and
+// in one page, unused ones included (TLFS, "Hypercall Interface"). Hyper-V answers
+// invalid_alignment to anything else; KVM does not look at the page.
+constexpr bool input_readable(std::uint64_t address, std::uint64_t bytes) noexcept {
+  return address % 8 == 0 && address / 4096 == (address + bytes - 1) / 4096;
+}
+
+// HvCallPostMessage's input. Aligned to its size, so on a stack it never crosses a page.
 struct alignas(256) post_message_input {
   std::uint32_t connection = 0;
   std::uint32_t reserved = 0;
@@ -113,19 +121,23 @@ constexpr error status_error(std::uint16_t status) noexcept {
   }
 }
 
-// HvCallPostMessage's status. The type and the payload's size can be posted.
+// HvCallPostMessage's status. The type and the payload's size can be posted. The input is on
+// this call's own stack, so another core or an interrupt handler that posts has its own. Never
+// inlined: Clang would put it in the frame of a coroutine that calls this, aligned to 64.
 template <hypercall_port Port>
-std::uint16_t post_message_status(Port& port, std::uint32_t connection, std::uint32_t type,
-                                  std::span<const std::byte> payload) noexcept {
+[[gnu::noinline]] std::uint16_t post_message_status(Port& port, std::uint32_t connection,
+                                                    std::uint32_t type,
+                                                    std::span<const std::byte> payload) noexcept {
   post_message_input input{.connection = connection,
                            .type = type,
                            .payload_size = static_cast<std::uint32_t>(payload.size())};
   if (!payload.empty())
     std::memcpy(input.payload, payload.data(), payload.size());
+  const std::uint64_t address = checked_address(&input);
+  VTR_ASSERT(input_readable(address, sizeof input));
   // The hypervisor reads the input through its address, which the compiler cannot see.
   __atomic_signal_fence(__ATOMIC_SEQ_CST);
-  const auto status = static_cast<std::uint16_t>(
-      port.call(call_post_message, reinterpret_cast<std::uintptr_t>(&input), 0));
+  const auto status = static_cast<std::uint16_t>(port.call(call_post_message, address, 0));
   __atomic_signal_fence(__ATOMIC_SEQ_CST);
   return status;
 }

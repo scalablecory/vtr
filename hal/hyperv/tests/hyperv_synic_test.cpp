@@ -1,5 +1,4 @@
 // The SynIC and the synthetic timer against the model of hypervisor_model.hpp.
-#include "hypervisor_model.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -7,6 +6,7 @@
 #include <memory>
 #include <vector>
 #include <vtr/hyperv/synic.hpp>
+#include <vtr/hyperv/testing/hypervisor_model.hpp>
 #include <vtr/hyperv/timer.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -14,6 +14,7 @@
 using namespace vtr;
 using hyperv::error;
 using hyperv::privilege;
+namespace model = hyperv::testing;
 
 namespace {
 

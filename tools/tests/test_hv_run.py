@@ -1,0 +1,90 @@
+"""hv_run.py against a stand-in for the elevated runner, in folders of the test's own."""
+import contextlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+_SPEC = importlib.util.spec_from_file_location('hv_run', ROOT / 'tools' / 'hyperv' / 'hv_run.py')
+hv_run = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(hv_run)
+
+
+class HvRun(unittest.TestCase):
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.runner = Path(held.name, 'runner')
+        self.inbox = Path(held.name, 'inbox')
+        (self.runner / 'out').mkdir(parents=True)
+        # As PowerShell writes it, with a byte order mark.
+        (self.runner / 'config.json').write_text('{"inbox": "C:\\\\in"}', encoding='utf-8-sig')
+        self.image = Path(held.name, 'a.vhdx')
+        self.image.write_bytes(b'vhdxfile, and more')
+        self.request = None
+        self.sent = None
+
+    def run_tool(self, *options, said='', ok=True, refuse=False):
+        def start():
+            self.request = json.loads((self.inbox / 'request.json').read_text())
+            self.sent = (self.inbox / self.request['image']).read_bytes()
+            files = self.runner / 'out' / ('' if refuse else self.request['id'])
+            files.mkdir(exist_ok=True)
+            if not refuse:
+                (files / 'console.txt').write_text(said)
+            self.answer = files / 'result.json'
+
+        def later(_seconds):
+            self.answer.write_text(json.dumps({'ok': ok}), encoding='utf-8-sig')
+
+        out = io.StringIO()
+        with mock.patch.object(hv_run, 'wsl_path', return_value=self.inbox), \
+                mock.patch.object(hv_run.time, 'sleep', later), \
+                contextlib.redirect_stdout(out):
+            status = hv_run.main([str(self.image), '--runner', str(self.runner), *options],
+                                 start)
+        return status, out.getvalue()
+
+    def test_a_windows_path_is_found_from_wsl(self):
+        self.assertEqual(hv_run.wsl_path('C:\\Users\\a b\\in'), Path('/mnt/c/Users/a b/in'))
+        with self.assertRaises(SystemExit):
+            hv_run.wsl_path('\\\\server\\share')
+
+    def test_the_request_says_what_was_asked_and_the_image_does_not_stay(self):
+        status, _ = self.run_tool('--seconds', '7', '--network', '--cores', '2', '--until', 'x',
+                                  '--event', '3:reset')
+        self.assertEqual(status, 0)
+        self.assertEqual(self.sent, b'vhdxfile, and more')
+        name = self.request.pop('id')
+        self.assertEqual(self.request, {
+            'image': name + '.vhdx', 'seconds': 7, 'until': ['x'], 'network': True,
+            'memory_mb': 512, 'cores': 2, 'events': [{'at': 3, 'do': 'reset'}]})
+        self.assertFalse((self.inbox / (name + '.vhdx')).exists())
+
+    def test_what_was_expected_and_not_said_fails(self):
+        self.assertEqual(self.run_tool('--expect', 'demo ok', said='demo ok\n')[0], 0)
+        status, out = self.run_tool('--expect', 'demo ok', said='demo\n')
+        self.assertEqual(status, 1)
+        self.assertIn('not said: demo ok', out)
+
+    def test_a_run_that_failed_and_a_refused_request_fail(self):
+        self.assertEqual(self.run_tool(ok=False)[0], 1)
+        self.assertEqual(self.run_tool(ok=False, refuse=True)[0], 1)
+
+    def test_an_earlier_refusal_is_not_taken_for_this_run(self):
+        (self.runner / 'out' / 'result.json').write_text('{"ok": false}')
+        self.assertEqual(self.run_tool()[0], 0)
+
+    def test_no_runner_is_said_so(self):
+        (self.runner / 'config.json').unlink()
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_tool()
+        self.assertIn('no runner', str(stopped.exception))
+
+
+if __name__ == '__main__':
+    unittest.main()
