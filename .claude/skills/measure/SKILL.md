@@ -56,7 +56,9 @@ which waits for a quiet machine and refuses rather than measure a busy one.
 ## 2. Micro-benchmarks
 
 A hot-path library's `benchmarks/<name>_bench.cpp` (`.claude/rules/tests.md`,
-"Benchmarks"). Build the optimized preset, then:
+"Benchmarks"). Before asking for a window (`MEASURE:`), name the question each run answers
+and the two builds that differ in nothing else, and run the script once end to end with
+one round, and once with a side missing: it has to fail. Build the optimized preset, then:
 
 ```sh
 tools/check.py build -p linux-clang <name>_bench

@@ -23,7 +23,7 @@ constexpr std::uint32_t block_bytes = 48;
 constexpr std::uint32_t capacity = 5;
 
 using shared_page = block_page<alloc::concurrent, no_hardening>;
-constexpr shared_page::id owner{1}, other{2};
+enum class freed_by : std::uint8_t { owner, other };
 
 struct block_area {
   alignas(16) std::byte bytes[capacity * block_bytes];
@@ -49,16 +49,16 @@ std::vector<void*> take_all(Page& page, block_area& area) {
   return out;
 }
 
-// Rounds of taking every block and freeing them all, from `self`.
+// Rounds of taking every block and freeing them all, by `who`.
 template <class Page>
-void serves_rounds(Page& page, typename Page::id page_owner, typename Page::id self) {
+void serves_rounds(Page& page, freed_by who = freed_by::owner) {
   block_area area;
   for (int round = 0; round < 3; ++round) {
     const std::vector<void*> blocks = take_all(page, area);
     CHECK_EQ(blocks.size(), std::size_t{capacity});
     CHECK_EQ(page.used(), capacity);
     for (void* block : blocks)
-      page.deallocate(block, page_owner, self);
+      who == freed_by::owner ? page.deallocate(block) : page.deallocate_remote(block);
   }
   CHECK_EQ(take_all(page, area).size(), std::size_t{capacity});
 }
@@ -67,19 +67,28 @@ void serves_rounds(Page& page, typename Page::id page_owner, typename Page::id s
 
 TEST_CASE("gheap page: every block is served once a round, on one core") {
   block_page<alloc::local, no_hardening> plain(block_bytes, capacity, {});
-  serves_rounds(plain, {}, {});
+  serves_rounds(plain);
   block_page<alloc::local, hardened> keyed(block_bytes, capacity, hardened::page_key(0x5a5a1234));
-  serves_rounds(keyed, {}, {});
+  serves_rounds(keyed);
+}
+
+TEST_CASE("gheap page: on one core whose a page is takes no memory and is not looked at") {
+  using one = gheap::heap_id<alloc::local>;
+  static int a, b;
+  CHECK(std::is_empty_v<one>);
+  CHECK(one::of(&a) == one::of(&b));
+  using many = gheap::heap_id<alloc::concurrent>;
+  CHECK(many::of(&a) != many::of(&b));
 }
 
 TEST_CASE("gheap page: every block is served once a round, freed by its owner or another heap") {
   shared_page mine(block_bytes, capacity, {});
-  serves_rounds(mine, owner, owner);
+  serves_rounds(mine);
   shared_page theirs(block_bytes, capacity, {});
-  serves_rounds(theirs, owner, other);
+  serves_rounds(theirs, freed_by::other);
   block_page<alloc::concurrent, hardened> keyed(block_bytes, capacity,
                                                 hardened::page_key(0x5a5a1234));
-  serves_rounds(keyed, owner, other);
+  serves_rounds(keyed, freed_by::other);
 }
 
 TEST_CASE("gheap page: another heap's free is counted when the owner takes it back") {
@@ -88,9 +97,9 @@ TEST_CASE("gheap page: another heap's free is counted when the owner takes it ba
   void* const first = page.allocate(area.bytes);
   void* const second = page.allocate(area.bytes);
   REQUIRE(second != nullptr);
-  page.deallocate(first, owner, owner);
+  page.deallocate(first);
   CHECK_EQ(page.used(), 1u);
-  page.deallocate(second, owner, other);
+  page.deallocate_remote(second);
   CHECK_EQ(page.used(), 1u); // the owner has not looked yet
   CHECK(page.allocate(area.bytes) == first);
   CHECK(page.allocate(area.bytes) == second);
@@ -105,8 +114,8 @@ TEST_CASE("gheap page: a hardened page's links are not the pointers they lead to
   block_page<alloc::local, hardened> page(block_bytes, capacity, hardened::page_key(key));
   void* const first = page.allocate(area.bytes);
   void* const second = page.allocate(area.bytes);
-  page.deallocate(first, {}, {});
-  page.deallocate(second, {}, {});
+  page.deallocate(first);
+  page.deallocate(second);
   std::uintptr_t link = 0;
   std::memcpy(&link, second, sizeof link);
   CHECK_EQ(link, reinterpret_cast<std::uintptr_t>(first) ^ key);
@@ -153,7 +162,7 @@ TEST_CASE("gheap page: three threads free to a page while its owner allocates") 
         if (block->copy != ~block->sequence)
           bad.fetch_add(1);
         std::memset(static_cast<void*>(block), 0xee, sizeof *block);
-        page.deallocate(block, owner, {t + 2});
+        page.deallocate_remote(block);
         freed.fetch_add(1);
       }
     });
@@ -167,7 +176,7 @@ TEST_CASE("gheap page: three threads free to a page while its owner allocates") 
     auto* const block = ::new (memory) stamped{i, ~i};
     const std::size_t to = i++ % (threads + 1);
     if (to == threads) { // one block in four is the owner's own free
-      page.deallocate(block, owner, owner);
+      page.deallocate(block);
       ++own;
       continue;
     }

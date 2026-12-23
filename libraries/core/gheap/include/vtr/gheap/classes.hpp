@@ -51,9 +51,17 @@ struct size_classes {
   static constexpr bool serves(std::size_t bytes, std::size_t align) noexcept {
     return bytes <= largest && (align == alloc::natural || align <= Shape.page_bytes);
   }
+  // Whether small_class has the class: most requests, and all of them served.
+  static constexpr bool is_small(std::size_t bytes, std::size_t align) noexcept {
+    return bytes <= small_bytes && align <= alloc::alignment;
+  }
+  // class_of for those, by a look at a table.
+  VTR_ALLOC_FORCE_INLINE static constexpr std::size_t small_class(std::size_t bytes,
+                                                                  std::size_t align) noexcept {
+    return small_table[align == alloc::natural][(bytes + alloc::alignment - 1) / alloc::alignment];
+  }
   // The smallest class that serves it.
-  VTR_ALLOC_FORCE_INLINE static constexpr std::size_t class_of(std::size_t bytes,
-                                                               std::size_t align) noexcept {
+  static constexpr std::size_t class_of(std::size_t bytes, std::size_t align) noexcept {
     const std::size_t aligned = alloc::resolve_alignment(bytes, align);
     std::size_t cls = alloc::buckets::index(bytes < aligned ? aligned : bytes);
     if (aligned > alloc::alignment)
@@ -95,6 +103,16 @@ private:
     return table;
   }();
   static_assert(run_table[count - 1] < pages);
+  // The class of each 16-byte step up to small_bytes: aligned as malloc does, then naturally.
+  static constexpr std::size_t small_bytes = 2048;
+  static constexpr auto small_table = [] {
+    std::array<std::array<std::uint8_t, small_bytes / alloc::alignment + 1>, 2> table{};
+    for (const std::size_t natural : {std::size_t{0}, std::size_t{1}})
+      for (std::size_t step = 0; step < table[natural].size(); ++step)
+        table[natural][step] = static_cast<std::uint8_t>(
+            class_of(step * alloc::alignment, natural != 0 ? alloc::natural : alloc::alignment));
+    return table;
+  }();
 };
 
 } // namespace vtr::gheap

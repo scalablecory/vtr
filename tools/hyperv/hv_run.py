@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Boot a VHDX in the Hyper-V VM vtr-test from WSL, and print what its console said.
+
+The elevated half is runner.ps1, installed once by install.ps1 (tools/hyperv/README.md).
+This half copies the image to the runner's inbox, writes the request, starts the scheduled
+task and waits for its result. The inbox is the one the runner was installed with.
+
+usage: hv_run.py IMAGE.vhdx [--seconds N] [--until TEXT]... [--expect TEXT]... [--network]
+                 [--memory MB] [--cores N] [--event SECONDS:ACTION]... [--runner FOLDER]
+Exit status: 0 if the run ended as it should and every --expect was said, else 1.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+RUNNER = pathlib.Path('/mnt/c/Program Files/vtr-hyperv')
+SCHTASKS = '/mnt/c/Windows/System32/schtasks.exe'
+TASK = r'\vtr\hyperv-runner'
+RUN_MARGIN_S = 90  # to make the VM, and to delete it
+
+
+def wsl_path(windows):
+    """Where WSL has a path of a Windows drive."""
+    drive = re.fullmatch(r'([A-Za-z]):\\(.*)', windows)
+    if not drive:
+        sys.exit('hv_run: not a path on a drive: ' + windows)
+    return pathlib.Path('/mnt', drive[1].lower(), *drive[2].split('\\'))
+
+
+def event(text):
+    at, colon, action = text.partition(':')
+    if not colon or not at.isdigit():
+        raise argparse.ArgumentTypeError('not SECONDS:ACTION: ' + text)
+    return {'at': int(at), 'do': action}
+
+
+def parse(argv):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('image', type=pathlib.Path)
+    ap.add_argument('--seconds', type=int, default=30)
+    ap.add_argument('--until', action='append', default=[])
+    ap.add_argument('--expect', action='append', default=[])
+    ap.add_argument('--network', action='store_true')
+    ap.add_argument('--memory', type=int, default=512)
+    ap.add_argument('--cores', type=int, default=1)
+    ap.add_argument('--event', action='append', type=event, default=[],
+                    metavar='SECONDS:ACTION')
+    ap.add_argument('--runner', type=pathlib.Path, default=RUNNER)
+    return ap.parse_args(argv)
+
+
+def start_task():
+    subprocess.run([SCHTASKS, '/run', '/tn', TASK], check=True, stdout=subprocess.DEVNULL)
+
+
+def run(args, inbox, start):
+    """The result, and the folder of the run's files."""
+    name = 'r%d-%d' % (time.time(), os.getpid())
+    out = args.runner / 'out'
+    inbox.mkdir(parents=True, exist_ok=True)
+    image = inbox / (name + '.vhdx')
+    refused = out / 'result.json'  # a refused request has no folder of its own
+    before = refused.stat().st_mtime_ns if refused.exists() else None
+    try:
+        shutil.copyfile(args.image, image)
+        (inbox / 'request.json').write_text(json.dumps({
+            'id': name, 'image': image.name, 'seconds': args.seconds, 'until': args.until,
+            'network': args.network, 'memory_mb': args.memory, 'cores': args.cores,
+            'events': args.event}))
+        start()
+        deadline = time.monotonic() + args.seconds + RUN_MARGIN_S
+        result = out / name / 'result.json'
+        while not result.exists():
+            if refused.exists() and refused.stat().st_mtime_ns != before:
+                result = refused
+                break
+            if time.monotonic() > deadline:
+                sys.exit('hv_run: no result in time; is another run going on?')
+            time.sleep(0.25)
+        return json.loads(result.read_text(encoding='utf-8-sig')), out / name
+    finally:
+        image.unlink(missing_ok=True)
+
+
+def main(argv=None, start=start_task):
+    args = parse(argv)
+    config = args.runner / 'config.json'
+    if not config.exists():
+        sys.exit('hv_run: no runner in %s (tools/hyperv/README.md installs it)' % args.runner)
+    inbox = wsl_path(json.loads(config.read_text(encoding='utf-8-sig'))['inbox'])
+    ended, files = run(args, inbox, start)
+
+    console = files / 'console.txt'
+    said = console.read_text(errors='replace') if console.exists() else ''
+    print(said)
+    log = files / 'hyperv-log.txt'
+    if log.exists():
+        print("--- Hyper-V's log\n" + log.read_text(encoding='utf-8-sig', errors='replace'))
+    print('--- ' + json.dumps(ended))
+    missing = [text for text in args.expect if text not in said]
+    for text in missing:
+        print('hv_run: not said: ' + text)
+    return 0 if ended['ok'] and not missing else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

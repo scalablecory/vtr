@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <vtr/exec/scope.hpp>
+#include <vtr/hyperv/testing/dynamic_memory.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -107,6 +108,37 @@ task<void> wait_writable(open_channel& f, std::size_t bytes, time::duration time
   when = f.loop.now();
 }
 
+// A Dynamic Memory device that knows version 2.0. QEMU's answers repeat the request's
+// transaction id, and accept capabilities of none; Hyper-V's hold 0, and do not.
+model::host_device memory_device(bool as_qemu) {
+  using namespace hyperv::testing;
+  model::host_device device = model::echo_device();
+  device.type = dynamic_memory_class;
+  device.on_packet = [as_qemu](model::vmbus_host& host, model::host_channel& channel,
+                               const model::host_packet& packet) {
+    dm_version_request asked;
+    CHECK(packet.payload.size() >= sizeof asked);
+    std::memcpy(&asked, packet.payload.data(), sizeof asked);
+    const bool version = asked.header.type == dm_type::version_request;
+    struct {
+      dm_header header;
+      std::uint64_t word;
+    } answer{};
+    answer.header = {version ? dm_type::version_response : dm_type::capabilities_response,
+                     sizeof answer, as_qemu ? asked.header.transaction : 0};
+    if (version)
+      answer.word = asked.major == 2 && asked.minor == 0 ? 1 : 0;
+    else
+      answer.word = as_qemu ? 7 : 0;
+    CHECK(host.send(channel, 6, 0, 0, {}, bytes_of(answer)));
+  };
+  return device;
+}
+task<void> shake(exec::executor& ex, hyperv::vmbus_channel& channel,
+                 hyperv::testing::dm_answers& out) {
+  out = co_await hyperv::testing::dm_handshake(ex, channel);
+}
+
 } // namespace
 
 TEST_CASE("packets come back in order, through many turns of both rings") {
@@ -135,6 +167,23 @@ TEST_CASE("a version 4.0 host exchanges packets the same way") {
   REQUIRE(got.has_value());
   CHECK_EQ(number_in(got->payload), 42u);
   CHECK_EQ(f.close(channel), ok);
+}
+
+TEST_CASE("the Dynamic Memory handshake ends well with QEMU's answers and with Hyper-V's") {
+  for (const bool as_qemu : {true, false}) {
+    model::host_device memory = memory_device(as_qemu);
+    bus_fixture f;
+    f.host.add(memory);
+    hyperv::vmbus_channel channel(f.ex);
+    CHECK_EQ(f.open(channel, f.offered(hyperv::testing::dynamic_memory_class)), ok);
+    hyperv::testing::dm_answers got;
+    f.run(shake(f.ex, channel, got));
+    CHECK_EQ(got.refused.value_or(99), 0u);
+    CHECK_EQ(got.accepted.value_or(99), 1u);
+    CHECK_EQ(got.capable.value_or(99), as_qemu ? 7u : 0u);
+    CHECK(got.good());
+    CHECK_EQ(f.close(channel), ok);
+  }
 }
 
 TEST_CASE("the host hears of the first packet only, until it has read them") {

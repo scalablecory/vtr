@@ -23,7 +23,7 @@ only here.
 | `virtio/` | the virtio driver: PCI transport, feature negotiation, net, blk | driver |
 | `nvme/` | NVMe: one namespace over a polled I/O queue pair, the PCI register window | driver |
 | `x86_64/` | CPU setup, paging, x2APIC and MSI, interrupt entry, TSC clock, RDSEED/RDRAND, COM1, MMIO, PCI port access | machine |
-| `hyperv/` | the Hyper-V guest's side of the hypervisor's own interface: discovery, hypercalls, the reference time clock, SynIC messages and events, synthetic timers as the idle source (decision 0200); VMBus: offers, shared memory, channels and their rings (decision 0201); NetVSC, its network adapter, as an `io::packet_device` (decision 0202) | machine |
+| `hyperv/` | the Hyper-V guest's side of the hypervisor's own interface: discovery, hypercalls, the reference time clock, SynIC messages and events, synthetic timers as the idle source (decision 0200); VMBus: offers, shared memory, channels and their rings (decision 0201); NetVSC, its network adapter, as an `io::packet_device` (decision 0202); StorVSC, its SCSI disks, as `io::block_device`s (decision 0203) | machine |
 | `aarch64/` | translation tables, vectors, the GIC's use (interrupt entry, wired lines, the inter-core doorbell), generic timer, FEAT_RNG, the PL011 console, PSCI and spin-table core start, semihosting | machine |
 | `arm/` | Arm IP blocks shared by Arm boards (decision 0059): the GICv2 (GIC-400) with SGIs, wired SPIs and the v2m MSI frame; the PL011 UART, its interrupt-driven port and byte stream | driver |
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
@@ -59,6 +59,7 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | Hyper-V's SynIC, synthetic timers, reference time (QEMU's `hv-*` properties) | `hal/hyperv` | `synic.hpp`, `timer.hpp`, `reference_time.hpp` |
 | Hyper-V's VMBus (QEMU's `vmbus-bridge`) | `hal/hyperv` | `vmbus.hpp`, `vmbus_channel.hpp` |
 | Hyper-V's synthetic network adapter (NetVSC) | `hal/hyperv` | `netvsc.hpp` |
+| Hyper-V's synthetic SCSI controller and its disks (StorVSC) | `hal/hyperv` | `storvsc.hpp` |
 | UEFI boot services, memory map, ConOut | `hal/uefi` | |
 | GICv2 (GIC-400) and v2m MSI frame | `hal/arm` (its use on a core: `hal/aarch64`) | `gicv2.hpp` |
 | PL011 UART, including the RP2350's | `hal/arm` (the boot console over it: `hal/aarch64`) | `pl011.hpp`, `pl011_stream.hpp` |

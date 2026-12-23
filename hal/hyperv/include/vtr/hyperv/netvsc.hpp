@@ -10,6 +10,9 @@
 // buffer shared with it for good, where it could change them at any time, so a message's
 // header is copied out, then checked, and the frame is copied to the caller's lease.
 //
+// A host that has said nothing for a while is asked whether it still answers (RNDIS's
+// KEEPALIVE). If it says nothing for as long again, or says no, that ends the device.
+//
 // What the host has not given back is never released: not on failure, nor by the destructor,
 // which drops such leases. stop() is what gets everything back, also after a rescind.
 #pragma once
@@ -96,9 +99,13 @@ struct netvsc_config {
   std::uint16_t mtu = 1500;                         // asked for; the host may lower it to 1500
   time::duration reply_timeout = time::seconds(10); // each answer
   time::duration drain_timeout = time::seconds(1);  // stop(): each thing it says to the host
+  // How long the host may say nothing before it is sent a keepalive, and then until the device
+  // is given up. Each may take a quarter longer. 5 s is what [MS-RNDIS] has for USB.
+  time::duration keepalive_idle = time::seconds(5);
   // start() panics on what this refuses.
   [[nodiscard]] bool valid() const noexcept {
-    return mtu >= 1500 && mtu <= netvsc_mtu_max && reply_timeout.ns > 0 && drain_timeout.ns > 0;
+    return mtu >= 1500 && mtu <= netvsc_mtu_max && reply_timeout.ns > 0 && drain_timeout.ns > 0 &&
+           keepalive_idle.ns >= time::milliseconds(1).ns;
   }
 };
 
@@ -112,6 +119,7 @@ struct netvsc_stats {
   std::uint64_t send_failed = 0;       // completed by the host with an error
   std::uint64_t unexpected = 0;        // packets and control messages that answer nothing
   std::uint64_t called_invalid = 0;    // messages of the device's that the host could not use
+  std::uint64_t keepalives = 0;        // sent to a host that said nothing
 };
 
 // One network adapter. Not moved: the bus and the interrupts hold its channel's address.
@@ -152,8 +160,10 @@ public:
   // A tagged frame (802.1Q) is given and taken with its tag in place.
 
   class receive_awaiter;
-  // Throws, from the await: `io_failure` with what ended the device; `state_conflict`
-  // (closed) if stopped. Values: canceled; message_too_long, the frame dropped.
+  // Throws, from the await: `io_failure` with what ended the device: what broke the channel,
+  // `host_timeout` or netvsc_error's `refused` after a keepalive, or its `halted`;
+  // `state_conflict` (closed) if stopped. Values: canceled; message_too_long, the frame
+  // dropped.
   [[nodiscard]] receive_awaiter receive(lease buffer, io::cancel_token token = {}) noexcept;
 
   // no_buffer_space, a value, when every slot is in use or the ring is full.
@@ -194,10 +204,22 @@ private:
   // How stop() takes leave.
   enum class goodbye : std::uint8_t { drain, filter, halt, revoke, done };
   enum class sent : std::uint8_t { yes, full, failed };
-  // What ended the device: what broke the channel or, if that is empty, the host's HALT.
+  // What ended the device: what broke the channel or silenced the host or, if that is empty,
+  // what the host said.
   struct ending {
-    std::optional<error> channel;
+    std::optional<error> channel = {};
+    netvsc_error said = netvsc_error::halted;
+    bool farewell = false;           // the channel still works, so stop() takes leave on it
     [[noreturn]] void raise() const; // as `io_failure`
+  };
+  // Where a keepalive of the device's own is.
+  enum class probe : std::uint8_t {
+    none,
+    due,   // to be sent when it can be
+    asked, // sent; not answered, or not delivered if reply_type_ is empty
+  };
+  struct tick_timer : exec::timer {
+    netvsc* owner = nullptr;
   };
   // A message of the device's own that the host reads from work_, until it completes it.
   struct own_message {
@@ -233,6 +255,11 @@ private:
   void owe(std::uint32_t transfer) noexcept;
   void ask_for_room() noexcept;
   void answer_keepalive() noexcept;
+  void watch_host() noexcept;
+  void unwatch_host() noexcept;
+  void arm_tick() noexcept;
+  void on_tick() noexcept;
+  void send_keepalive() noexcept;
   void frame_done(const netvsc_received& frame, bool good) noexcept;
   void drop_received() noexcept;
   std::optional<io::completion<std::size_t>> take(lease& buffer) noexcept;
@@ -282,6 +309,13 @@ private:
   nvsp_message nvsp_reply_;
   rndis_control reply_; // `value` refers to reply_bytes_
   std::array<std::byte, 32> reply_bytes_{};
+
+  // The silence of the host, in ticks: quarters of keepalive_idle.
+  tick_timer tick_;        // armed while the device runs and has not failed
+  bool ticked_ = false;    // since the last poll that read all there was
+  bool heard_ = false;     // a message came from the host since the last tick
+  std::uint8_t quiet_ = 0; // ticks without one, since that or since the last keepalive
+  probe probe_ = probe::none;
 
   // Lists of slots: the index of the first, or the number of slots if there is none.
   std::uint32_t free_send_ = 0, free_transfer_ = 0, owed_transfer_ = 0;

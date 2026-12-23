@@ -3,7 +3,6 @@
 // stands still and this file is the host: it reads each packet's header from the guest's ring
 // and answers it, on the same core, and never touches a frame. The guest's signals, which are
 // hypercalls, are masked.
-#include "../tests/netvsp_model.hpp"
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -14,10 +13,12 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/hyperv/netvsc.hpp>
+#include <vtr/hyperv/testing/netvsp_model.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 namespace hv = vtr::hyperv;
+namespace model = vtr::hyperv::testing;
 
 namespace {
 

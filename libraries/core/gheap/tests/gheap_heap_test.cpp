@@ -107,6 +107,8 @@ TEST_CASE("gheap classes: every size gets the smallest class that holds and alig
         const std::size_t cls = classes::class_of(bytes, align);
         const std::size_t need = alloc::resolve_alignment(bytes, align);
         wrong += classes::block_bytes(cls) < bytes || classes::block_align(cls) < need;
+        if (classes::is_small(bytes, align))
+          wrong += classes::small_class(bytes, align) != cls;
         for (std::size_t less = cls; less-- > 0 && classes::block_bytes(less) >= bytes;)
           wrong += classes::block_align(less) >= need;
       }

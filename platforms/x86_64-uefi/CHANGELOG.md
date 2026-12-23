@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- An image as a disk for a Generation 2 Hyper-V VM (`tools/image-builder/mkvhdx.py`,
+  decision 0204), booted by `hyperv_vhdx_qemu`; the README has the steps on Hyper-V.
 - `gheap_qemu`: the general heap (`gheap`) under churn on the system pages, with the page
   tables checked after it; also on `aarch64-uefi` and `aarch64-kernel`.
 - `hyperv_demo` and `hyperv_smp_demo`: `hal/hyperv` booted under QEMU/KVM's `hv-*`

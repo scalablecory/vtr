@@ -69,9 +69,9 @@ public:
   [[nodiscard]] void* allocate(std::size_t bytes, std::size_t align = alloc::natural) noexcept {
     if (!alloc::valid_alignment(align)) [[unlikely]]
       return nullptr;
-    if (classes::serves(bytes, align)) [[likely]]
-      return allocate_class(classes::class_of(bytes, align));
-    return store_->allocate_large(bytes, align);
+    if (classes::is_small(bytes, align)) [[likely]]
+      return allocate_class(classes::small_class(bytes, align));
+    return allocate_other(bytes, align);
   }
   // The class, or that there is none, chosen at compile time.
   template <std::size_t Size, std::size_t Align = alloc::natural>
@@ -90,18 +90,21 @@ public:
       return;
     if (segment_type::of(block) == block) [[unlikely]]
       return store_->deallocate_large(block);
-    free_block(block);
+    free_small(block, any_class{});
   }
   // The same, with the size and alignment it was allocated (or last reallocated) with.
   void deallocate(void* block, std::size_t bytes, std::size_t align) noexcept {
     if (block == nullptr)
       return;
+    if constexpr (hardening::checks)
+      if (classes::is_small(bytes, align)) [[likely]]
+        return free_small(block, classes::small_class(bytes, align));
     if (!classes::serves(bytes, align)) [[unlikely]]
       return store_->deallocate_large(block);
     if constexpr (hardening::checks)
-      free_sized(block, classes::class_of(bytes, align));
+      free_small(block, classes::class_of(bytes, align));
     else
-      free_block(block);
+      free_small(block, any_class{});
   }
   template <std::size_t Size, std::size_t Align = alloc::natural>
   void deallocate(void* block) noexcept {
@@ -184,28 +187,38 @@ private:
     return allocate_slow(cls);
   }
   [[gnu::noinline]] void* allocate_slow(std::size_t cls) noexcept;
+  // What small_class does not have.
+  [[gnu::noinline]] void* allocate_other(std::size_t bytes, std::size_t align) noexcept {
+    if (classes::serves(bytes, align)) [[likely]]
+      return allocate_class(classes::class_of(bytes, align));
+    return store_->allocate_large(bytes, align);
+  }
 
   // The run an address is in, by the address alone, which any thread may ask of any block. The
-  // hardened policy panics when there is none, or when it is not a block's first.
-  static slot& run_of(const Store& store, const void* block) noexcept {
-    return place_of(store, block).run;
-  }
+  // hardened policy panics when there is none, or when no block of its class starts there. The
+  // offset may still be behind the run's last block: page.holds() says.
   struct block_place {
     slot& run;
     std::size_t offset; // of the block from the run's first; 0 with no_hardening
   };
+  // `Known`: the caller has found the block's segment in the map.
+  template <bool Known = false>
   static block_place place_of(const Store& store, const void* block) noexcept;
   // The run of a small block that its caller gives up: every way to free or reallocate one
-  // starts here. `self` is the caller's heap, or no heap's id. The hardened policy panics as
-  // run_of does, when the block is free, and when it is of `self`'s and was never handed out
-  // (another heap's count may move meanwhile).
-  static slot& run_given(const Store& store, const void* block, heap_id<sync> self) noexcept;
-  // The same for a caller that says the block's class: panics when it is another.
+  // starts here. `self` is the caller's heap, or no heap's id; `cls` the block's class if the
+  // caller says one. The hardened policy panics as place_of does, when the class is another,
+  // when the block is free, and when the run has no such block: of `self`'s, one never handed
+  // out; of another heap's, whose count may move meanwhile, one behind the last.
+  struct any_class {}; // in `cls`'s place: the caller says none
+  template <bool Known = false, class Class = any_class>
   static slot& run_given(const Store& store, const void* block, heap_id<sync> self,
-                         std::size_t cls) noexcept;
-  void free_block(void* block) noexcept;
-  void free_sized(void* block, std::size_t cls) noexcept;
-  // The free itself, of a block of `run`.
+                         Class cls = {}) noexcept;
+  // A free of a small block. Where the map's first look does not find the segment the rest is
+  // free_searched's, so that the common way calls nothing and saves no registers.
+  template <class Class>
+  void free_small(void* block, Class cls) noexcept;
+  template <class Class>
+  [[gnu::noinline]] void free_searched(void* block, Class cls) noexcept;
   void free_into(slot& run, void* block) noexcept;
   [[gnu::noinline]] void free_remote(slot& run, void* block) noexcept;
   // After a free by the owner to a run that was full or is empty now.

@@ -1,6 +1,7 @@
 # 0202: NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed
 
-- Status: proposed (four deviations from [MS-RNDIS] wait for the owner, below)
+- Status: proposed (its deviations from [MS-RNDIS] are accepted by the PC's lead, whom the
+  owner told to decide; "what is followed", below, says how)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `hal/hyperv/`
@@ -124,25 +125,71 @@ These input rules are relaxed:
 - the channel that NVSP names for a frame may be any number but 1, the control channel's:
   Hyper-V's firmware sends its frames on 2. The document knows no numbers for channels.
 
-**Not accepted: four deviations wait for the owner.** Until they are answered, the plan
-item stays open.
+**Three deviations are accepted,** a, b and d: the owner, asked on 2026-12-22 to accept
+them, told the PC's lead to decide; accepted by the lead. That covers these three and sets
+no precedent: the standing delegation in `plan/rules.md` leaves protocol deviations out.
 
-- **a. A QUERY without input has InformationBufferOffset 20, not 0** (2.2.4). Linux,
-  FreeBSD and Hyper-V's firmware send 20, and FreeBSD notes that Hyper-V refuses 0.
+- **a. A QUERY without input has InformationBufferOffset 20, not 0** (2.2.4). Its peers:
+  Linux, FreeBSD and Hyper-V's firmware send 20, and FreeBSD notes that Hyper-V refuses 0.
 - **b. RESET is never sent** (3.1.5, 3.1.6). If an answer to `start` breaks the protocol
   or does not come, `start` throws, and `stop()` says HALT and closes the channel. Opening
-  it again starts afresh.
-- **c. There is no KeepAliveTimer** (3.1.2): the driver sends no KEEPALIVE of its own. It
-  answers the host's. A keepalive would be one more request in the device's own message
-  slot, sent from `poll()` after a time without traffic.
+  it again starts afresh. Its peers: Linux, FreeBSD and Hyper-V's firmware send no RESET.
 - **d. One bad received message does not end the device.** Once a device is initialized,
   3.1.5 wants HALT after a message of an impossible size, and RESET after one with an
   invalid field, in the wrong state or on the wrong channel. The driver drops that message
   alone, counts it (`stats().receive_malformed`), and goes on. Otherwise one bad frame
-  would end the link.
+  would end the link. Its peers: Linux and FreeBSD drop a bad message and go on.
+  Microsoft's own firmware (mu_msvm) does not: it treats one as fatal.
 
-For b and c: Linux, FreeBSD and Hyper-V's firmware send neither RESET nor KEEPALIVE. For
-d: Linux and FreeBSD drop a bad message and go on; the firmware treats one as fatal.
+**b is extended to the keepalive.** This is wider than what the owner was asked, and was
+decided by the PC's lead on 2026-12-22. The text: "KeepAliveTimer Expiry: The host MUST
+issue a REMOTE_NDIS_RESET_MSG message to the device when this timer expires" (3.1.6), and
+after an answer that is not a success, "the host sends a REMOTE_NDIS_RESET_MSG message"
+(3.1.5.4). Instead the device ends: calls throw `host_timeout` or
+`netvsc_error::refused`, and `stop()` says HALT and closes the channel. The reason is b's:
+closing the channel is the reset, and no peer sends RESET.
+
+**The KeepAliveTimer itself (3.1.2) is followed,** though none of those guests has one:
+
+- After `keepalive_idle` without a message from the host, the driver sends a KEEPALIVE.
+  The document leaves the time to the bus and has 5 s for USB; 5 s is the default. A frame
+  or control message counts, the completion of a packet does not: it is VMBus's, not
+  RNDIS's, and the document speaks of "control or data traffic from the device".
+- The host then has as long again to say something. The document gives no separate time
+  for the answer.
+- While an answer is missing, other traffic keeps the device going, as it resets the
+  timer. A second KEEPALIVE is not sent, since only one request may be outstanding
+  (3.1.4). So a host that never answers one, but sends frames, is given up at the next
+  silence.
+- The time is counted in quarters by one timer, so a received message costs one store and
+  no timer is armed for it. A silence is therefore noticed up to a quarter late.
+- The timer runs from the end of `start`, not from INITIALIZE's answer: until then a
+  request is always outstanding, and each has a bound of its own.
+- An answer can be counted on, as far as reading shows. The document says of the network's
+  side: "The device MUST respond with a REMOTE_NDIS_KEEPALIVE_CMPLT message" (3.2.5.4).
+  OpenVMM's netvsp does, with success, from receive buffers kept for control messages, so
+  frames that the guest holds do not delay it. Hyper-V's own switch is not public, and no
+  guest we read asks it, but a real host answered each one (below). One that did not would
+  lose every idle adapter after 10 to 12.5 s.
+
+### On a real host
+
+Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core on the Default
+Switch, 2026-12-22, by `hyperv_devices_demo`:
+
+- NVSP 6.1, an MTU of 1500, and `start` without a send buffer: the switch does not insist
+  on one. It completed 2.3 million broadcasts of 60 bytes from a probe in about 6 s.
+- An idle link for 65 s: 9 keepalives, each answered. The adapter also outlived 20 s of the
+  VM's suspension.
+- Nothing malformed, unexpected or falsely called invalid: the three checks that no other
+  guest makes refused nothing. One or two frames were received in a run, so for received
+  frames this says little.
+- The host repeats our transaction id in its completions of NVSP's set-up, of RNDIS
+  control messages and of frames, and our request id in the replies to INITIALIZE, QUERY
+  and KEEPALIVE. The driver relies on both. Dynamic Memory does not (decision 0201).
+- The switch disconnected and connected again: the link down, then up. The adapter removed:
+  the device ends with `closed`, and `stop` returns the receive buffer. One added again
+  starts, with another MAC address, and its link goes down and up once at the start.
 
 ## Consequences
 
@@ -157,18 +204,17 @@ d: Linux and FreeBSD drop a bad message and go on; the firmware treats one as fa
 - The memory of the receive buffer is the composition's to size: about 2 KiB for each
   frame that can be waiting.
 - The driver and the simulated host come from one reading of the sources, so a shared
-  mistake would pass every test. Only a real host can show it. The first suspects are the
-  missing send buffer and the three checks no guest makes: `stats().receive_malformed`
-  counts what the first two refuse, and the third ends `start` with
-  `netvsc_error::bad_reply`.
-- Revisit when the driver runs on a real host (the send buffer, offloads), or on several
-  cores (subchannels).
+  mistake would pass every test. Only a real host can show it. One has cleared the
+  keepalive and the missing send buffer. The checks no guest makes have met few received
+  frames there: `stats().receive_malformed` counts what they refuse.
+- Revisit when the driver has carried an application's traffic on a real host (the send
+  buffer, offloads), or on several cores (subchannels).
 
 ## Evidence
 
 - The packet-device contract suite passes on three kinds of simulated host
   (`hyperv_netvsc_test`), which between them take each side of the table above.
 - `hyperv_netvsc_fuzz` runs the parsers, and the whole driver, against a port that says
-  anything at any time: every lease comes back once. Two minutes, 199,099 runs, no
+  anything at any time: every lease comes back once. Two minutes, 179,462 runs, no
   finding.
 - The sources read, with their revisions, are in decision 0200's list.
