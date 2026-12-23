@@ -155,7 +155,11 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           +4,592, .data +24.
       - [ ] hello_web's .rodata grows about 4.6 KB with the pulled bodies on both
             presets, which the symbol diff does not attribute (likely the image's name
-            table).
+            table). Suggested: `llvm-readelf-20 -S` on the base and head ELFs, the
+            input `.rodata.*` sections in an lld `-Map`, and `llvm-strings-20` diffed
+            for new panic or assert texts.
+      - [ ] `http3::server`'s `Frames` supplies only the handler tasks' frames; the
+            quic driver's and `serve`'s still come from the default pool.
     - [x] `/metrics` counts HTTP/3's answers in a `requests.http3` row, its refusals as
           that row's `bad_requests` (`http3::server_stats::protocol_answers`), and the
           service's counters in an `h3` object (connections, refused connections and
