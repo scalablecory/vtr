@@ -131,7 +131,8 @@ inline detached_starter run_detached(detached_hook* hook, const char* name) {
   if (std::exception_ptr failure = std::exchange(task_frame.promise().failure, nullptr)) {
     if (hook == nullptr || hook->on_failure == nullptr)
       escaped_detached(name, failure);
-    hook->on_failure(hook, std::move(failure));
+    // Microsoft's exception_ptr has no move constructor, only a copy.
+    hook->on_failure(hook, std::move(failure)); // NOLINT(performance-move-const-arg)
   }
   if (hook && hook->on_done)
     hook->on_done(hook);

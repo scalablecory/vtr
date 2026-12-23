@@ -1146,6 +1146,23 @@ def standalone_skip(cdir, force, root=ROOT):
     return ("no CMake file it reads changed since main's merge base (--standalone runs it)")
 
 
+def standalone_steps(name, cdir, build_dir):
+    """The standalone build's steps, (label, command) in order. A Windows component builds
+    with the Windows toolchain, and only its own library: the tests of the libraries it
+    depends on, which a whole build includes, are written for Linux, and its own run in the
+    windows-clang preset."""
+    configure = ['cmake', '-S', cdir, '-B', build_dir, '-G', 'Ninja', '-DVTR_WERROR=ON']
+    if cdir.startswith('hal/windows/'):
+        toolchain = os.path.join(ROOT, 'cmake', 'toolchains', 'windows-x86_64.cmake')
+        return [('configure', configure + ['-DCMAKE_TOOLCHAIN_FILE=' + toolchain]),
+                ('build', ['cmake', '--build', build_dir, '--target',
+                           'vtr_' + name.replace('-', '_')])]
+    return [('configure', configure + ['-DCMAKE_CXX_COMPILER=/usr/bin/g++-14']),
+            ('build', ['cmake', '--build', build_dir]),
+            ('tests', ['ctest', '--test-dir', build_dir, '--output-on-failure', '-j8', '-LE',
+                       '^(netns|qemu)$'])]
+
+
 def gate_script(label, cmd, timeout=3600):
     log = log_path('gate-' + label)
     st, out, secs = run(cmd, log, timeout=timeout)
@@ -1287,13 +1304,8 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
     else:
         b = os.path.join('build', 'standalone', name)
         drop_foreign_cache(os.path.join(ROOT, b), os.path.join(ROOT, cdir))
-        if not (gate_script('standalone configure ' + name, [
-                'cmake', '-S', cdir, '-B', b, '-G', 'Ninja',
-                '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14', '-DVTR_WERROR=ON']) and gate_script(
-                    'standalone build ' + name, ['cmake', '--build', b]) and gate_script(
-                        'standalone tests ' + name,
-                        ['ctest', '--test-dir', b, '--output-on-failure', '-j8', '-LE',
-                         '^(netns|qemu)$'])):
+        if not all(gate_script('standalone %s %s' % (step, name), cmd)
+                   for step, cmd in standalone_steps(name, cdir, b)):
             ok = False
             failed.append('standalone')
     return ok
