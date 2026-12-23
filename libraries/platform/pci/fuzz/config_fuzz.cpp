@@ -28,7 +28,7 @@ struct fuzz_space {
     const unsigned i = off / 4;
     if (i >= 4 && i < 10 && v == ~0u)
       v = size_mask[f][i - 4]; // the device answers a sizing write as it likes
-    if (i == 1) // the status half is not writable: the capability-list bit stays
+    if (i == 1)                // the status half is not writable: the capability-list bit stays
       v = (v & 0xffffu) | (cfg[f][1] & 0xffff0000u);
     cfg[f][i] = v;
   }
