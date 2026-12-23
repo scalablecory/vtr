@@ -437,5 +437,11 @@
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots_dashboard.py"},
   {"file": "examples/hello-web/metrics.js", "why": "a pool's row gives the bytes, not KiB",
    "from": "${Math.round(p.bytes/1024)} KiB", "to": "${p.bytes} KiB",
-   "cmd": "python3 -m unittest -q tools/tests/test_screenshots_dashboard.py"}
+   "cmd": "python3 -m unittest -q tools/tests/test_screenshots_dashboard.py"},
+  {"file": "tools/tests/test_screenshots_dashboard.py", "why": "a slow page is judged by a look taken before it came to rest",
+   "from": "        return timeout * (len(readings) - 1)", "to": "        return timeout * len(readings)",
+   "cmd": "python3 -m unittest -q tools.tests.test_screenshots_dashboard.ClockAtRest"},
+  {"file": "tools/tests/test_screenshots_dashboard.py", "why": "a page that never comes to rest is waited on without end, or judged",
+   "from": "                raise RuntimeError('the page did not come to rest in %d s' % most)\n", "to": "                return timeout\n",
+   "cmd": "python3 -m unittest -q tools.tests.test_screenshots_dashboard.ClockAtRest"}
 ]

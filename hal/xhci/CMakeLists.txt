@@ -11,6 +11,8 @@ vtr_test(NAME xhci_test SOURCES tests/xhci_test.cpp tests/xhci_error_test.cpp
   tests/xhci_caps_test.cpp tests/xhci_quarantine_test.cpp
   tests/xhci_restart_test.cpp tests/xhci_pages_test.cpp
   tests/xhci_hub_loss_test.cpp tests/xhci_configure_test.cpp DEPS xhci executor pools simulation)
+vtr_test(NAME xhci_storage_test SOURCES tests/xhci_storage_test.cpp DEPS xhci executor pools
+  simulation)
 vtr_fuzz(NAME xhci_event_fuzz SOURCES fuzz/event_fuzz.cpp DEPS xhci executor pools simulation
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME xhci_caps_fuzz SOURCES fuzz/caps_fuzz.cpp DEPS xhci executor pools simulation
@@ -19,11 +21,13 @@ vtr_benchmark(NAME xhci_bench SOURCES benchmarks/xhci_bench.cpp DEPS xhci execut
   simulation)
 vtr_example(NAME xhci_example SOURCES examples/xhci_example.cpp DEPS xhci executor pools
   simulation RUN FOOTPRINT xhci)
-foreach(t xhci_test xhci_event_fuzz xhci_caps_fuzz xhci_bench xhci_example)
+foreach(t xhci_test xhci_storage_test xhci_event_fuzz xhci_caps_fuzz xhci_bench xhci_example)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()
 endforeach()
-if(TARGET xhci_test) # the model checks a dma_wmb before each doorbell (decision 0095)
-  target_compile_definitions(xhci_test PRIVATE VTR_BARRIER_TRACE)
-endif()
+foreach(t xhci_test xhci_storage_test)
+  if(TARGET ${t}) # the model checks a dma_wmb before each doorbell (decision 0095)
+    target_compile_definitions(${t} PRIVATE VTR_BARRIER_TRACE)
+  endif()
+endforeach()

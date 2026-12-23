@@ -1,15 +1,17 @@
-// Part of the freestanding link probe: drivers of controllers that 32-bit machines have too,
-// instantiated whole with every option. Header-only code is otherwise compiled only as an
-// application uses it, and no image for a 32-bit preset uses these, so a mix of integer types
-// that is an error only where std::uint32_t is `unsigned long` would show first at a board.
+// Part of the freestanding link probe: drivers that 32-bit machines can use too, instantiated whole
+// with every option. Header-only code is otherwise compiled only as an application uses it, and no
+// image for a 32-bit preset uses these, so a mix of integer types that is an error only where
+// std::uint32_t is `unsigned long` would show first at a board.
 #include <cstdint>
 #include <expected>
 #include <span>
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/dwc2/splits.hpp>
+#include <vtr/exec/executor.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/sdhci/adma2.hpp>
 #include <vtr/sdhci/sdhci.hpp>
+#include <vtr/usb/mass_storage.hpp>
 
 // (Not an unnamed namespace: the instantiations would be local, and unused functions.)
 namespace driver_options {
@@ -47,3 +49,6 @@ template class vtr::sdhci::host<vtr::sdhci::sdio_slot<
 template class vtr::dwc2::host<driver_options::register_bus, driver_options::direct_domain>;
 template class vtr::dwc2::host<vtr::dwc2::splits<driver_options::register_bus>,
                                driver_options::direct_domain>;
+template class vtr::usb::msc::disk<
+    vtr::dwc2::host<driver_options::register_bus, driver_options::direct_domain>,
+    vtr::exec::executor>;

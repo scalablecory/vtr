@@ -140,7 +140,28 @@ under the delegation; each item's history is in the 13b file):
             and behind a hub (`kernel_usb_kbd_raspi3b_qemu`,
             `kernel_usb_kbd_hub_raspi3b_qemu`). Behind a high-speed hub, as on a Pi 3B,
             only the register model has it (`dwc2_split_test`).
-      - [ ] Mass storage under `block`, against QEMU's `usb-storage`.
+      - [x] Mass storage as an `io::block_device` over any controller (decision 0232):
+            `usb::msc::disk`, the Bulk-Only Transport with the SCSI commands a stick
+            needs. On the models of both controllers it passes the block contract and
+            recovers from every fault the transport names (`usb_mass_storage_test`,
+            `dwc2_storage_test`, `xhci_storage_test`, `usb_mass_storage_fuzz`). QEMU's
+            `usb-storage` is the independent check: FAT and exFAT over DWC2, on the root
+            port and behind a hub, and over xHCI, there also with 4 KiB blocks, 3 TiB,
+            write protection, a medium inserted later, two units, and a stick pulled out
+            during a read (the `kernel_*storage*_qemu` tests).
+        - [ ] A real stick. The check sheet in 13k has the row
+              (`kernel_usb_storage_demo`).
+        - [ ] A stick pulled out over DWC2 on QEMU: its model asserts when a device it is
+              to ask again after a NAK is gone (`usb_ep_get`), so only the register model
+              shows it.
+        - [ ] Logical units other than 0 (a reader with several slots), USB Attached SCSI,
+              START STOP UNIT, UNMAP, and sticks that need special handling. No image asks
+              for them.
+        - [ ] Two sets of SCSI commands: `vtr/usb/scsi.hpp` and the few in
+              `hal/hyperv/include/vtr/hyperv/storvsc_message.hpp`. One header for both
+              would need a component that both may depend on.
+        - [ ] FAT and exFAT take the disk through `mass_storage_legacy.hpp`; it goes when
+              they are converted (13j's E9).
       - [ ] NCM, against a model written from the USB class specification.
 
 Moved at 13b's close (2026-12-13, Claude under the delegation):
@@ -359,7 +380,7 @@ QEMU models the blocks of the first six items; the last has register models.
       `partial: isochronous endpoints, streams, USB 3 hubs, link power management,
       suspend and remote wakeup, and more than one interrupter or event ring segment are
       not supported (decision 0091)`;
-      `partial: no mass-storage class driver (usb-storage is enumerated only)`;
+      (Mass storage came later: decision 0232, under "USB classes".)
       `partial: scratchpads, 64-byte contexts, port power switching and legacy handoff are
       tested on the register model only (QEMU has none of them)`;
       `partial: VL805's firmware load is written in 13k (item 12); RP1 and VL805 on hardware are phase 15`;
@@ -459,6 +480,12 @@ QEMU models the blocks of the first six items; the last has register models.
       (`libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp:111`,
       `fat_impl.hpp:396-404`); exFAT does the same. **Basis:** 64 KiB are 128 requests. They
       take FAT 36 us from memory (its README); no real or emulated device was timed.
+    - **A USB stick on QEMU** (2026-12-23, three runs, a load of 1 on 32 threads): the
+      64 KiB take 0.41 to 0.46 ms by one request and 12.8 to 13.6 ms by 128 over xHCI, 0.47
+      to 0.48 and 24.4 to 25.0 ms over DWC2. With 4 KiB blocks, 16 requests take 2.1 to
+      2.3 ms. These are the device's requests alone, with no file system
+      (`kernel_xhci_storage_virt_qemu`, `kernel_usb_storage_raspi3b_qemu`; a real stick
+      prints the same line).
     - **Ends with no change if** 64 KiB from QEMU's SD card and NVMe take under twice as
       long as one request of that size.
     - **Change:** whole sectors in neighbouring clusters go straight to or from the caller's

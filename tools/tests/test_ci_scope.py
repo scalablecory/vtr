@@ -93,7 +93,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_modes_propagate_scope_to_stage_and_status(self):
         for mode in ('outer', 'last-line', 'status'):
-            with patch.object(sys, 'argv', ['run.py', mode, 'outer', '--scope', 'm5']), \
+            with patch.object(sys, 'argv', ['run.py', mode, '--scope', 'm5']), \
                     patch.dict(run.TIERS, {'outer': (['fixture'], 30),
                                            'last-line': (['fixture'], 30)}), \
                     patch.dict(run.STAGES, {'fixture': lambda dl, dry: 0}), \

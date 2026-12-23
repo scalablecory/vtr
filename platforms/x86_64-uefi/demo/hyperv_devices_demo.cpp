@@ -9,7 +9,9 @@
 // - the adapter's version, address and MTU, and its counters every 10 s. One frame is sent,
 //   and then nothing but the driver's keepalives. An adapter that goes is stopped, and the
 //   next one offered is started.
-// The boot disk is only read. A disk that comes later is written to if it is blank.
+// The boot disk is only read. A disk that comes later is written to if its first MiB and its
+// last 64 KiB are zeros (testing/blank_disk.hpp). Data that lies only between them is not
+// seen, so this runs in the test VM of tools/hyperv alone, whose runner makes that disk.
 #include "dynamic_memory.hpp"
 #include <algorithm>
 #include <array>
@@ -24,6 +26,7 @@
 #include <vtr/hyperv/reference_time.hpp>
 #include <vtr/hyperv/storvsc.hpp>
 #include <vtr/hyperv/synic.hpp>
+#include <vtr/hyperv/testing/blank_disk.hpp>
 #include <vtr/hyperv/timer.hpp>
 #include <vtr/hyperv/vmbus.hpp>
 #include <vtr/platform/platform.hpp>
@@ -120,24 +123,24 @@ task<void> flush(hyperv::storvsc_disk& disk) {
   }
 }
 
-bool all_zero(const lease& block) {
-  const auto bytes = block.bytes();
-  return !bytes.empty() && std::ranges::all_of(bytes, [](std::byte b) { return b == std::byte{}; });
-}
+// Where a blank disk is written to: within what looks_blank has read, at any block size.
+constexpr std::uint32_t write_at_byte = 512'000;
+static_assert(write_at_byte + page_bytes <= hyperv::testing::blank_front_bytes);
 
 // Writes a block of a disk with nothing on it, by each way of making it last, and reads it.
 task<void> write_blank(hyperv::storvsc_disk& disk) {
+  const std::uint64_t block = write_at_byte / disk.geometry().block_size;
   for (const auto option : {io::block_write::none, io::block_write::fua}) {
     const bool forced = option == io::block_write::fua;
     const auto pattern = static_cast<std::byte>(forced ? 0xa5 : 0x5a);
     lease data = demo::page_lease(page_bytes);
     data.commit(disk.geometry().block_size);
     std::ranges::fill(data.bytes(), pattern);
-    const auto written = co_await disk.write_blocks(1000, std::move(data), {}, option);
+    const auto written = co_await disk.write_blocks(block, std::move(data), {}, option);
     print("disk %u: a write%s: %s\n", disk.address().lun, forced ? ", forced" : "",
           written.status ? "ok" : "no room");
     co_await flush(disk);
-    const lease back = co_await read_block(disk, 1000);
+    const lease back = co_await read_block(disk, block);
     const bool same =
         !back.bytes().empty() && back.bytes().front() == pattern && back.bytes().back() == pattern;
     print("disk %u: it reads back: %s\n", disk.address().lun, same ? "yes" : "no");
@@ -153,11 +156,11 @@ task<void> examine(hyperv::storvsc_disk& disk, bool writable) {
     print("disk %u: %llu blocks of %u bytes, cache %d, forced writes %d, read only %d\n", unit,
           static_cast<unsigned long long>(shape.block_count), shape.block_size,
           shape.volatile_cache, shape.native_fua, shape.read_only);
-    const lease first = co_await read_block(disk, 0);
     const lease second = co_await read_block(disk, 1);
     const bool table =
         second.bytes().size() >= 8 && std::memcmp(second.bytes().data(), "EFI PART", 8) == 0;
-    const bool blank = all_zero(first) && all_zero(second);
+    const bool blank =
+        co_await hyperv::testing::looks_blank(disk, demo::page_lease(16 * page_bytes));
     print("disk %u: %s\n", unit, table ? "a partition table" : blank ? "blank" : "something else");
     co_await flush(disk);
     if (writable && blank)

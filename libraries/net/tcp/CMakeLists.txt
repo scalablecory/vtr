@@ -47,7 +47,7 @@ vtr_fuzz(NAME tcp_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS tcp
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 # The stateful target in the other builds, on the same corpus (review P9T-7): the
 # smallest, CUBIC, and pacing. (Names end in _fuzz, which tools/fuzz/campaign.py looks
-# for; a campaign on them shares the corpus, so run them with --no-merge.)
+# for; its merge only adds to a corpus that several targets share.)
 foreach(variant IN ITEMS "minimal:VTR_TCP_TIMESTAMPS=0,VTR_TCP_SACK=0,VTR_TCP_ECN=0"
                          "cubic:VTR_TCP_CUBIC=1" "pacing:VTR_TCP_PACING=1")
   string(REPLACE ":" ";" parts "${variant}")

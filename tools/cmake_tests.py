@@ -905,7 +905,13 @@ def interpret(preset='linux-gcc', root=ROOT):
     it.cache.update(MACHINE_PATHS)
     it.cache.update(cache)
     if toolchain:
+        # CMake cross-compiles when the toolchain sets CMAKE_SYSTEM_NAME, even to the host's.
+        del it.scope['CMAKE_SYSTEM_NAME']
         it.run_file(toolchain, new_scope=False)
+        if 'CMAKE_SYSTEM_NAME' in it.scope:
+            it.scope['CMAKE_CROSSCOMPILING'] = 'TRUE'
+        else:
+            it.scope['CMAKE_SYSTEM_NAME'] = 'Linux'
     if it.lookup('CMAKE_SYSTEM_NAME') == 'Windows':
         it.scope['WIN32'] = '1'  # project() sets it
     it.run_file(os.path.join(root, 'CMakeLists.txt'), new_scope=True)

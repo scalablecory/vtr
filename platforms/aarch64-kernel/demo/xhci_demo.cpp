@@ -6,7 +6,8 @@
 // in turn and enumerates what it finds:
 // - default: usb-net (CDC-ECM) brought up, and an ARP exchange with QEMU's user network
 //   gateway (both bulk directions, the DMA, the interrupt); a usb-storage on a USB 3 port
-//   enumerated at super speed (no mass-storage class driver: its descriptors only);
+//   enumerated at super speed, and no more;
+// - VTR_XHCI_STORAGE: a stick on a root port, checked by storage_check.hpp;
 // - VTR_XHCI_KBD: usb-kbd (HID boot keyboard): keys the test types through the monitor
 //   (sendkey) arrive as characters;
 // - VTR_XHCI_HUB: usb-hub with usb-net behind its port 1 (a route string, the hub's slot
@@ -35,6 +36,9 @@
 #ifdef VTR_XHCI_KBD
 #include "typing.hpp"
 #endif
+#ifdef VTR_XHCI_STORAGE
+#include "storage_check.hpp"
+#endif
 #ifdef VTR_XHCI_HUB
 #include <vtr/usb/hub.hpp>
 #endif
@@ -62,6 +66,9 @@ host_t hc;
 // write to for good (vtr/xhci/xhci.hpp, "Quarantine"): static storage, never a task's frame.
 #ifdef VTR_XHCI_KBD
 std::optional<usb::hid::keyboard<host_t, exec::executor>> keys;
+#endif
+#ifdef VTR_XHCI_STORAGE
+std::optional<usb::msc::legacy::disk<host_t, exec::executor>> stick;
 #endif
 std::optional<ecm_t> nic;
 bool level = false; // INTx: rearm after each service
@@ -251,6 +258,18 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   std::uint8_t next_address = 1;
   // Let the ports settle (a USB 3 link trains; a USB 2 connection shows).
   co_await ex.sleep_for(time::milliseconds(200));
+#ifdef VTR_XHCI_STORAGE
+  const auto any = [] {
+    for (unsigned p = 1; p <= hc.ports(); ++p)
+      if (hc.port(p).connected)
+        return true;
+    return false;
+  };
+  if (!any())
+    platform::print("xhci: waiting for a stick\n");
+  for (const auto end = ex.now() + time::seconds(20); !any() && ex.now() < end;)
+    co_await ex.sleep_for(time::milliseconds(100));
+#endif
   for (unsigned p = 1; p <= hc.ports(); ++p) {
     if (!hc.port(p).connected)
       continue;
@@ -274,6 +293,8 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
     scratch.reset();
     if (d.descriptor.device_class == usb::class_hub)
       ok = co_await hotplug(ex, d);
+#elif defined(VTR_XHCI_STORAGE)
+    ok |= co_await demo::check_stick("xhci", hc, ex, stick.emplace(hc, ex), d, std::move(scratch));
 #elif defined(VTR_XHCI_HUB)
     if (d.descriptor.device_class != usb::class_hub)
       continue;
@@ -301,7 +322,8 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
     ok |= co_await network(ex, d, std::move(scratch));
 #endif
   }
-#if !defined(VTR_XHCI_KBD) && !defined(VTR_XHCI_HUB) && !defined(VTR_XHCI_HOTPLUG)
+#if !defined(VTR_XHCI_KBD) && !defined(VTR_XHCI_HUB) && !defined(VTR_XHCI_HOTPLUG) &&              \
+    !defined(VTR_XHCI_STORAGE)
   platform::print("xhci: usb-storage %s\n", storage_seen ? "enumerated at super speed" : "absent");
 #else
   (void)storage_seen;

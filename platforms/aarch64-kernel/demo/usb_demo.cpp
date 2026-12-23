@@ -15,6 +15,8 @@
 // keyboard with on a Pi 3B, so it has the firmware power the USB block first.
 // With VTR_USB_DEMO_HOTPLUG as well (kernel_usb_hotplug_demo) nothing is typed: the hub's ports
 // are watched, and the demo ends when a device was plugged in and one pulled out.
+// With VTR_USB_DEMO_STORAGE as well (kernel_usb_storage_demo) the device is a USB stick, checked
+// by storage_check.hpp.
 #include "catching.hpp"
 
 #include <cstring>
@@ -31,7 +33,11 @@
 #include <vtr/usb/hub.hpp>
 #endif
 #ifdef VTR_USB_DEMO_KBD
+#ifdef VTR_USB_DEMO_STORAGE
+#include "storage_check.hpp"
+#else
 #include "typing.hpp"
+#endif
 
 #include <vtr/bcm2835/firmware.hpp>
 #include <vtr/dwc2/splits.hpp>
@@ -161,10 +167,28 @@ task<bool> exercise(exec::executor& ex, usb::device& root, lease scratch) {
 }
 #else
 // The class driver lends the controller its own members, so it is not in a task's frame.
+#ifdef VTR_USB_DEMO_STORAGE
+std::optional<usb::msc::legacy::disk<host_t, exec::executor>> stick;
+constexpr const char* wanted = "stick";
+bool is_wanted(std::span<const std::byte> config) {
+  return usb::msc::find_storage(config).has_value();
+}
+task<bool> use(exec::executor& ex, usb::device& d, lease scratch) {
+  return demo::check_stick("usb", hc, ex, stick.emplace(hc, ex), d, std::move(scratch));
+}
+#else
 std::optional<usb::hid::keyboard<host_t, exec::executor>> keys;
+constexpr const char* wanted = "boot keyboard";
+bool is_wanted(std::span<const std::byte> config) {
+  return usb::hid::find_keyboard(config).has_value();
+}
+task<bool> use(exec::executor& ex, usb::device& d, lease scratch) {
+  return demo::typed_vtr("usb", hc, ex, keys.emplace(hc, ex), d, std::move(scratch));
+}
+#endif
 
 // Looks at the hub's ports in turn, each device at the address after its port's number, up to
-// the first boot keyboard. On a Pi 3B port 1 is the board's own Ethernet.
+// the first that is wanted. On a Pi 3B port 1 is the board's own Ethernet.
 task<bool> find_behind(exec::executor& ex, hub_t& hub, usb::device& behind, lease& scratch) {
   for (std::uint8_t port = 1; port <= hub.ports(); ++port) {
     const auto address = static_cast<std::uint8_t>(port + 1);
@@ -172,10 +196,10 @@ task<bool> find_behind(exec::executor& ex, hub_t& hub, usb::device& behind, leas
       continue; // nothing there, or nothing that answers
     describe(behind);
     const auto read = co_await usb::read_configuration(hc, ex, behind, 0, scratch, {});
-    if (read && usb::hid::find_keyboard(scratch.bytes()))
+    if (read && is_wanted(scratch.bytes()))
       co_return true;
   }
-  platform::print("usb: no boot keyboard on the hub's %u ports\n", hub.ports());
+  platform::print("usb: no %s on the hub's %u ports\n", wanted, hub.ports());
   co_return false;
 }
 
@@ -192,8 +216,7 @@ task<bool> exercise(exec::executor& ex, usb::device& root, lease scratch) {
     if (!co_await find_behind(ex, hub, behind, scratch))
       co_return false;
   }
-  co_return co_await demo::typed_vtr("usb", hc, ex, keys.emplace(hc, ex), *found,
-                                     std::move(scratch));
+  co_return co_await use(ex, *found, std::move(scratch));
 }
 #endif
 

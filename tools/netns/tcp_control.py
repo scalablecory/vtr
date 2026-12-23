@@ -31,9 +31,11 @@ def bounded(text, limit):
 
 
 class Capture:
-    """Own bounded collectors; failed diagnostics never replace a functional failure."""
+    """Own bounded collectors; failed diagnostics never replace a functional failure.
+    WAIT: the most seconds a collector has to be ready, and again to end."""
 
-    def __init__(self, port, families=(4, 6)):
+    def __init__(self, port, families=(4, 6), wait=3):
+        self.wait = wait
         self.children = []
         self.errors = []
         self.stopped = False
@@ -57,7 +59,7 @@ class Capture:
                     entry['proc'] = subprocess.Popen(command, stdout=output, stderr=subprocess.PIPE)
                 self.children.append(entry)
                 # Confirm capture before returning to the caller's diagnosed connections.
-                deadline = time.monotonic() + 3
+                deadline = time.monotonic() + wait
                 expected = ('link-type LINUX_SLL2 (Linux cooked v2), snapshot length %d bytes'
                             % snapshot).encode()
                 while len(entry['stderr']) < 8192 and time.monotonic() < deadline:
@@ -87,7 +89,7 @@ class Capture:
             try:
                 if proc.poll() is None:
                     proc.send_signal(signal.SIGINT)
-                _, diagnostic = proc.communicate(timeout=3)
+                _, diagnostic = proc.communicate(timeout=self.wait)
                 entry['stderr'] += diagnostic or b''
             except (OSError, subprocess.TimeoutExpired) as error:
                 self.errors.append('IPv%d collector stop: %s' % (family, type(error).__name__))
@@ -98,7 +100,7 @@ class Capture:
                     self.errors.append('IPv%d collector kill: %s'
                                        % (family, type(terminal).__name__))
                 try:
-                    _, diagnostic = proc.communicate(timeout=3)
+                    _, diagnostic = proc.communicate(timeout=self.wait)
                     entry['stderr'] += diagnostic or b''
                 except (OSError, subprocess.TimeoutExpired) as terminal:
                     self.errors.append('IPv%d collector terminal: %s'
