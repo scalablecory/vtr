@@ -28,7 +28,8 @@
 // Faults: `hang_commands`, `fail_next` (a completion code for the next command of a type),
 // `cnr_sticks`, `hcrst_sticks`, `halt_sticks` (HCHalted stays; the controller, if it runs,
 // goes on), `bios_keeps`, `strict_stop` (Context State
-// Error for Stop Endpoint on an endpoint that is not running; QEMU's is lenient),
+// Error for Stop Endpoint on an endpoint that is not running; QEMU's is lenient), `late`
+// (an endpoint that starts later than its doorbell: late_start.hpp, from Linux's notes),
 // `trailing_success` (an extra success event after a short packet mid-TD),
 // `babble_next_control`, `error_next_packet`, host_error(), inject() of any event TRB.
 //
@@ -36,6 +37,9 @@
 // independent check is QEMU's qemu-xhci (the kernel_xhci_*_qemu tests), and hardware in
 // phase 15.
 #pragma once
+
+#include "host_dma.hpp"
+#include "late_start.hpp"
 
 #include <cstring>
 #include <map>
@@ -54,75 +58,6 @@ namespace vtr::xhci::testing {
 using usb::testing::bytes;
 using usb::testing::function;
 using usb::testing::reply;
-
-// A coherent DMA domain over host memory whose bus addresses are the host pointers; every
-// live mapping is kept, and the model reaches memory only through one.
-struct host_dma {
-  static constexpr bool coherent = true;
-  using direction = machine::dma_direction;
-  struct entry {
-    const std::byte* p;
-    std::size_t n;
-    direction dir;
-    bool fixed;
-  };
-  std::vector<entry> maps;
-  long refused = 0, mismatched = 0;
-  long capacity = -1; // transfer mappings available (-1: unlimited)
-  bool refuse_static = false;
-  std::uint64_t offset = 0; // added to every bus address (an address above 4 GiB, say)
-
-  std::expected<dma_addr, machine::dma_error> map(const lease& l, direction d) {
-    if (capacity == 0) {
-      ++refused;
-      return std::unexpected(machine::dma_error::exhausted);
-    }
-    if (capacity > 0)
-      --capacity;
-    const auto r = machine::dma_range(l);
-    maps.push_back({r.data(), r.size(), d, false});
-    return dma_addr{reinterpret_cast<std::uint64_t>(r.data()) + offset};
-  }
-  void unmap(const lease& l, direction d) {
-    const auto r = machine::dma_range(l);
-    for (auto it = maps.begin(); it != maps.end(); ++it)
-      if (!it->fixed && it->p == r.data() && it->n == r.size() && it->dir == d) {
-        maps.erase(it);
-        return;
-      }
-    ++mismatched;
-  }
-  std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte> s) {
-    if (refuse_static) {
-      ++refused;
-      return std::unexpected(machine::dma_error::unaddressable);
-    }
-    maps.push_back({s.data(), s.size(), direction::both, true});
-    return dma_addr{reinterpret_cast<std::uint64_t>(s.data()) + offset};
-  }
-  void unmap_static(std::span<const std::byte> s) {
-    for (auto it = maps.begin(); it != maps.end(); ++it)
-      if (it->fixed && it->p == s.data() && it->n == s.size()) {
-        maps.erase(it);
-        return;
-      }
-    ++mismatched;
-  }
-  // The host bytes of [a, a + n), if one live mapping covers them for the access.
-  std::byte* reach(std::uint64_t a, std::size_t n, bool write) const {
-    const std::uint64_t h = a - offset;
-    for (const auto& m : maps) {
-      const auto base = reinterpret_cast<std::uint64_t>(m.p);
-      if (h >= base && h + n <= base + m.n &&
-          (m.dir == direction::both ||
-           (write ? m.dir == direction::from_device : m.dir == direction::to_device)))
-        return reinterpret_cast<std::byte*>(h);
-    }
-    return nullptr;
-  }
-  [[nodiscard]] long live() const { return static_cast<long>(maps.size()); }
-};
-static_assert(machine::dma_domain<host_dma>);
 
 struct sim_options {
   unsigned usb3_ports = 4, usb2_ports = 4; // xHCI ports 1..usb3, then the USB 2 ones
@@ -144,6 +79,7 @@ public:
   bool hang_commands = false;
   bool cnr_sticks = false, hcrst_sticks = false, halt_sticks = false, bios_keeps = false;
   bool strict_stop = true;
+  late_start late; // endpoints that start later than their doorbell
   bool trailing_success = false;
   bool babble_next_control = false;
   unsigned error_next_packet = 0;
@@ -305,6 +241,7 @@ public:
     }
     if (!running())
       return any;
+    late.step([&](unsigned id, unsigned dci) { start(id, dci); });
     for (unsigned id = 1; id <= slots_.size(); ++id) {
       auto& s = slots_[id - 1];
       if (!s.enabled)
@@ -404,6 +341,7 @@ private:
     seg_size_ = 0;
     ev_enq_ = 0;
     ev_pcs_ = true;
+    late.reset();
     for (auto& s : slots_)
       s = slot_state{};
     slots_.resize(o_.slots);
@@ -826,12 +764,16 @@ private:
       violation("doorbell for no slot or endpoint");
       return;
     }
-    endpoint& e = slots_[target - 1].ep[value];
+    if (slots_[target - 1].ep[value].state != ep_ctx::stopped || !late.holds(target, value))
+      start(target, value);
+  }
+  void start(unsigned id, unsigned dci) {
+    endpoint& e = slots_[id - 1].ep[dci];
     if (e.state == ep_ctx::stopped)
       e.state = ep_ctx::running;
     if (e.state == ep_ctx::running)
       e.kicked = true;
-    write_endpoint(target, value);
+    write_endpoint(id, dci);
   }
   void run_commands() {
     if (!running())
@@ -884,6 +826,7 @@ private:
     slot_state& s = slots_[id - 1];
     switch (type) {
     case trb_type::disable_slot:
+      late.forget(id);
       s = slot_state{};
       return cc::success;
     case trb_type::address_device:
@@ -916,8 +859,11 @@ private:
         return cc::endpoint_not_enabled;
       endpoint& e = s.ep[dci];
       if (e.state != ep_ctx::running) {
-        if (strict_stop)
+        if (strict_stop) {
+          if (late.starts_after_stop(id, dci))
+            start(id, dci);
           return cc::context_state;
+        }
         e.state = ep_ctx::stopped;
         write_endpoint(id, dci);
         return cc::success;

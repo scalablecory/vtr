@@ -430,6 +430,7 @@ void host<B, Dma, L>::activate(slot& s, unsigned dci, usb::transfer& t) noexcept
   e.queued = e.done = e.mapped = e.short_seen = false;
   e.need_stop = e.need_reset = e.need_dequeue = e.need_hub = e.need_deconfigure = false;
   e.need_address = is_set_address(t);
+  e.stop_again = e.stop_waits = false;
   e.moved = 0;
   e.result = std::size_t{0};
   s.active |= 1u << dci;
@@ -605,6 +606,7 @@ bool host<B, Dma, L>::service() noexcept {
       }
     }
   }
+  release_stops();
   if (!cmd_.active)
     progress |= next_command();
   return progress;
@@ -651,6 +653,8 @@ bool host<B, Dma, L>::command_for(unsigned i, slot& s, unsigned d) noexcept {
     return false;
   const int si = static_cast<int>(i);
   if (e.need_stop) {
+    if (e.stop_waits)
+      return false;
     issue({0, 0, ctl::type(trb_type::stop_endpoint) | ctl::slot(s.id) | ctl::endpoint(d)},
           trb_type::stop_endpoint, si, d, 0);
     return true;

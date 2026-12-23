@@ -5,10 +5,11 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-72 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp` and
-`tests/xhci_quarantine_test.cpp`: 63 over the register model `tests/sim_xhci.hpp`, which
-checks the driver's rings, contexts, commands and data toggles against its own reading of
-xHCI 1.2 and records every violation (a fixture, `tests/fixture.hpp`, fails on any).
+88 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
+`tests/xhci_quarantine_test.cpp` and `tests/xhci_restart_test.cpp`: 79 over the register
+model `tests/sim_xhci.hpp`, which checks the driver's rings, contexts, commands and data
+toggles against its own reading of xHCI 1.2 and records every violation (a fixture,
+`tests/fixture.hpp`, fails on any).
 
 - Bring-up and its refusals and bounded waits; USB 2 and 3 enumeration at every speed and
   with PSIs; 64-byte contexts; scratchpads; the legacy handoff.
@@ -24,6 +25,12 @@ xHCI 1.2 and records every violation (a fixture, `tests/fixture.hpp`, fails on a
   memory that is still its own; the look that finds it halted, `init()` before and after,
   and enumeration anew; each completion code for Disable Slot and Stop Endpoint that does
   or does not prove that DMA stopped.
+- In `xhci_restart_test.cpp`: Stop Endpoint answered with Context State. An endpoint that
+  starts after its doorbell (`tests/late_start.hpp`, from Linux's description of real
+  controllers, not from the driver), seen as Stopped and as Running, with data and
+  without; one that never settles, at its bound; each endpoint state; events of this
+  transfer, of the one before it, and Stopped events; another device, a disconnect, a
+  shutdown and a lost completion in the meantime.
 - `tests/xhci_caps_test.cpp`: nine over `tests/caps_model.hpp`: a controller that starts
   after `init` gave up, a status of all ones, and seven for a register window that counts
   accesses outside it: doorbells, interrupter 0 and the ports ending at the window's end
@@ -51,5 +58,5 @@ xHCI 1.2 and records every violation (a fixture, `tests/fixture.hpp`, fails on a
 
 ## Mutations
 
-All 58 entries of `mutations.json` are killed, by `xhci_test` but for one that
+All 75 entries of `mutations.json` are killed, by `xhci_test` but for one that
 `xhci_caps_fuzz_replay` kills.

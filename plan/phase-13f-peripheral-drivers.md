@@ -269,10 +269,15 @@ QEMU models the blocks of the first six items; the last has register models.
         as decision 0215 item 4 for the BCM2835's DMA engine), then `init()` works again; a
         Disable Slot or Stop Endpoint whose completion code does not prove that DMA stopped
         halts the controller (`xhci_quarantine_test.cpp`).
-    - [ ] The completion codes that count as proof (the README's table) compared with the
-          text of xHCI 1.2, 4.6.4 and 4.6.9, which could not be read when they were chosen,
-          and with VL805 and RP1 (phase 15): a controller whose endpoint context lags may
-          say Running after a Context State error, which halts it without need.
+    - [x] Stop Endpoint's Context State error, compared with Linux as a reference
+          (`xhci_handle_cmd_stop_ep`; commits fd9d55d190c0 and 42b758137601), which
+          contradicted the first table twice: some controllers start an endpoint
+          milliseconds after its doorbell, so neither Stopped nor Running says what
+          becomes of the buffer. Stop Endpoint is sent again, paced and bounded, and then
+          the controller is halted (`xhci_restart_test.cpp`).
+    - [ ] The README's table compared with the text of xHCI 1.2, 4.6.4 and 4.6.9, which
+          could not be read, and with VL805 and RP1 (phase 15), of which nothing was
+          found in Linux's handler or in those commits.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
 - [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below

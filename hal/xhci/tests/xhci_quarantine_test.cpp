@@ -12,23 +12,6 @@ using namespace xt;
 
 namespace {
 
-// A bulk IN with no data to read yet: on its ring, its buffer mapped.
-struct waiting_read : detached_hook {
-  waiting_read(pipes& f, io::cancel_token t = {}) {
-    on_done = [](detached_hook* h) noexcept { static_cast<waiting_read*>(h)->done = true; };
-    lease buffer = f.pool.try_acquire();
-    storage = buffer.storage();
-    start_detached(transfer_task(f.drv, f.in, std::move(buffer), t, out), this);
-    f.spin(10);
-    REQUIRE(!done);
-    REQUIRE(f.dma.live() == 2); // the driver's memory and the buffer
-  }
-  bool closed() const { return done && !out.status && out.status.error() == io::error::closed; }
-  io::completion<std::size_t> out{std::unexpected(io::error::timed_out), {}};
-  const std::byte* storage = nullptr;
-  bool done = false;
-};
-
 // What makes the driver halt a controller that then does not halt.
 enum class cause : std::uint8_t { shutdown, host_error, command_limit };
 void wedge(pipes& f, cause why, const bool& completed) {
@@ -239,8 +222,8 @@ TEST_CASE("xhci: Slot Not Enabled for a Disable Slot releases the slot, nothing 
 }
 
 TEST_CASE("xhci: a failed Stop Endpoint halts the controller before the buffer goes back") {
-  // Context State with an endpoint that says Running is no proof either.
-  for (const std::uint8_t code : {xhci::cc::trb, xhci::cc::resource, xhci::cc::context_state}) {
+  // (Context State is not final: xhci_restart_test.cpp.)
+  for (const std::uint8_t code : {xhci::cc::trb, xhci::cc::resource, xhci::cc::invalid}) {
     pipes f;
     io::cancel_source src;
     waiting_read r(f, src.token());

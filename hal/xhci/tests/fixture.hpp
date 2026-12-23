@@ -249,6 +249,24 @@ struct pipes : fixture {
   usb::pipe in{}, out{};
 };
 
+// A bulk IN with no data to read yet: on its ring, its buffer mapped.
+struct waiting_read : detached_hook {
+  waiting_read(pipes& f, io::cancel_token t = {}) {
+    on_done = [](detached_hook* h) noexcept { static_cast<waiting_read*>(h)->done = true; };
+    lease buffer = f.pool.try_acquire();
+    storage = buffer.storage();
+    start_detached(transfer_task(f.drv, f.in, std::move(buffer), t, out), this);
+    f.spin(10);
+    REQUIRE(!done);
+    REQUIRE(f.dma.live() == 2); // the driver's memory and the buffer
+  }
+  bool failed_with(io::error e) const { return done && !out.status && out.status.error() == e; }
+  bool closed() const { return failed_with(io::error::closed); }
+  io::completion<std::size_t> out{std::unexpected(io::error::timed_out), {}};
+  const std::byte* storage = nullptr;
+  bool done = false;
+};
+
 // The ECM model on a port, enumerated and started, for the packet contract.
 struct ecm_fixture : fixture {
   explicit ecm_fixture(usb::speed spd = usb::speed::super, sim_xhci::options mo = {})

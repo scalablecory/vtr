@@ -54,9 +54,14 @@
 // the controller is done with them; any other code halts the controller, like a command
 // that never completes, since the driver cannot tell what it still does:
 //  - Disable Slot: Success, or Slot Not Enabled (the slot runs nothing);
-//  - Stop Endpoint: Success, Slot or Endpoint Not Enabled (there is no such endpoint), or
-//    Context State while the endpoint's context does not say Running (it had stopped by
-//    itself, halted for example).
+//  - Stop Endpoint: Success, or Slot or Endpoint Not Enabled (there is no such endpoint).
+//    Context State depends on the endpoint's context and the TD's events. Halted and Error
+//    end the TD; Stopped does once an event has shown that the endpoint ran after the TD's
+//    doorbell. Otherwise the endpoint may be about to start (some controllers do so
+//    milliseconds after the doorbell, their context still saying Stopped), so Stop
+//    Endpoint is sent again every `stop_recheck`; after `stop_limit` the controller is
+//    halted. The transfer keeps its buffer, uncompleted, meanwhile, and other endpoints go
+//    on. The README's table names the source of each row.
 //
 // Quarantine. The controller has stopped when USBSTS.HCHalted reads 1: it has finished its
 // transactions, and on PCI Express that read passes no write the controller made before.
@@ -156,6 +161,10 @@ inline constexpr time::duration reset_limit = time::seconds(1);
 inline constexpr time::duration halt_limit = time::milliseconds(100); // HCH within 16 ms
 // How often a controller that did not halt is looked at again.
 inline constexpr time::duration wedged_recheck = time::milliseconds(1);
+// An endpoint that Stop Endpoint does not stop: how often it is sent again, and how long
+// after the first failure the controller is halted instead.
+inline constexpr time::duration stop_recheck = time::milliseconds(1);
+inline constexpr time::duration stop_limit = time::milliseconds(100);
 inline constexpr std::uint32_t wait_polls = 10'000'000;
 inline constexpr std::uint16_t interrupt_moderation = 160; // 40 us (250 ns units)
 
@@ -174,6 +183,8 @@ struct host_stats {
   std::uint64_t transfers = 0, tds = 0, commands = 0;
   std::uint64_t short_packets = 0, stalls = 0, babble = 0, transaction_errors = 0, other_errors = 0;
   std::uint64_t cancels = 0;          // Stop Endpoint for a cancellation
+  std::uint64_t stop_retries = 0;     // Stop Endpoint answered as if the endpoint may yet run
+  std::uint64_t stop_timeouts = 0;    // ... until stop_limit: the controller was halted
   std::uint64_t resets = 0;           // Reset Endpoint after a halt
   std::uint64_t dequeues = 0;         // Set TR Dequeue Pointer
   std::uint64_t reconfigurations = 0; // endpoints dropped and added (stale, or changed)
@@ -281,12 +292,12 @@ public:
   }
 
   bool poll() noexcept;
-  // When poll() has something to do that no interrupt announces: a command's limit, or the
-  // next look at a wedged controller; instant::max() for neither.
+  // When poll() has something to do that no interrupt announces: a command's limit, a Stop
+  // Endpoint to send again, or the next look at a wedged controller; instant::max() for none.
   [[nodiscard]] time::instant next_due() noexcept {
-    return wedged_       ? clock_.now() + wedged_recheck
-           : cmd_.active ? cmd_.issued + command_limit
-                         : time::instant::max();
+    if (wedged_)
+      return clock_.now() + wedged_recheck;
+    return cmd_.active ? std::min(stop_due_, cmd_.issued + command_limit) : stop_due_;
   }
 
   // Halts the controller (at most halt_limit), fails every transfer with closed, and gives
@@ -324,6 +335,10 @@ private:
     bool need_stop = false, need_reset = false, reset_tsp = false, need_dequeue = false;
     bool need_hub = false, need_deconfigure = false, need_address = false;
     bool short_seen = false, cmd_busy = false;
+    // Its Stop Endpoint failed though it may yet run: since `stop_since`, and until
+    // `stop_due_` it is not sent again (`stop_waits`). Only with need_stop.
+    bool stop_again = false, stop_waits = false;
+    std::uint32_t stop_since = 0; // low half of the clock's microseconds
     std::uint16_t td_first = 0, td_count = 0;
     std::uint32_t moved = 0;
     io::result<std::size_t> result{std::size_t{0}};
@@ -522,6 +537,10 @@ private:
 
   void on_command(const event& ev) noexcept;
   void on_configured(slot& s, endpoint& e, const command& c, bool ok, std::uint8_t code) noexcept;
+  void on_stopped(endpoint& e, std::uint8_t code, unsigned state) noexcept;
+  void stop_later(endpoint& e) noexcept;
+  // The endpoints whose Stop Endpoint waited may send it again, once `stop_due_` is past.
+  void release_stops() noexcept;
   // A recovery command failed: the endpoint is dropped and added before its next use.
   void fallback(endpoint& e) noexcept;
 
@@ -563,6 +582,8 @@ private:
   unsigned cmd_enq_ = 0, ev_deq_ = 0, first_at_ = 0;
   bool cmd_cycle_ = true, ev_cycle_ = true;
   command cmd_{};
+  // When every endpoint that waits to send Stop Endpoint again may: max() while none does.
+  time::instant stop_due_ = time::instant::max();
   attach pending_{};
   std::uint32_t ring_free_ = 0;
   std::array<slot, L::slots> slots_{};

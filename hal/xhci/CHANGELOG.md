@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Stop Endpoint answered with Context State while the endpoint may still start (some
+  controllers start it milliseconds after the doorbell) is sent again every
+  `stop_recheck`, for at most `stop_limit`, and then the controller is halted; the
+  transfer keeps its buffer meanwhile. An endpoint that said Stopped used to give the
+  buffer back at once, and one that said Running to halt the controller. `next_due()` also
+  names the next stop. New: `stop_recheck`, `stop_limit`, `host_stats::stop_retries`,
+  `stop_timeouts`. Hazard: canceling a transfer on such a controller can take `stop_limit`.
 - A controller that does not halt within `halt_limit` no longer gets its buffers taken
   away: the driver is `wedged()`, transfers complete as `closed` without their leases, and
   the leases, rings and contexts stay mapped until `poll()` sees the controller halted;
