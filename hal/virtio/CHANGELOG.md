@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `pci_transport::probe` ends on a capability list that loops (it did not), and an MSI-X
+  table that ends past its BAR, or lies in no memory BAR, is not mapped: the device is
+  used without MSI-X, counted in `map_failures()`.
 - `net.hpp` and `blk.hpp` keep the declarations and their contracts; the member
   functions' bodies moved, unchanged, into `detail/net_impl.hpp` and
   `detail/blk_impl.hpp`, which they include. No change in behaviour or API.

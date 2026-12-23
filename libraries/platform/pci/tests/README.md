@@ -22,8 +22,13 @@ link state, error reporting and clearing (an error arriving between read and cle
 kept), root port AER, and the reset stepper's every outcome (done, timed out, no device,
 link down, no link reporting, conventional bus, blocking form), each with its bound.
 
-## Mutations not in mutations.json
+## pci_test.cpp
 
-The library's mutation runs were not recorded (the README pointed to a CHANGELOG entry
-that lists none; the commit that added enumeration names one finding, the extended
-capability walk's low-pointer check). There is no `mutations.json` yet.
+`tests/pci_test.cpp`: ECAM addressing, the read-only scan (vendor IDs that mean no
+function or not ready, a bus two bridges name), BAR sizing, host bridge windows.
+
+## Mutations
+
+`mutations.json` holds the read-only scan's vendor ID checks and the MSI mask register's
+offset, all killed. The runs from when enumeration, the capability walks and the reset
+stepper were written were not recorded.

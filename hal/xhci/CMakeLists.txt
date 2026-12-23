@@ -7,14 +7,16 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # port. Header-only.
 vtr_library(NAME xhci KIND driver HEADER_ONLY DEPS core buffer async-io machine regs time usb barrier)
 vtr_test(NAME xhci_test SOURCES tests/xhci_test.cpp tests/xhci_error_test.cpp
-  DEPS xhci executor pools simulation)
+  tests/xhci_caps_test.cpp DEPS xhci executor pools simulation)
 vtr_fuzz(NAME xhci_event_fuzz SOURCES fuzz/event_fuzz.cpp DEPS xhci executor pools simulation
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_fuzz(NAME xhci_caps_fuzz SOURCES fuzz/caps_fuzz.cpp DEPS xhci executor pools simulation
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/caps_corpus)
 vtr_benchmark(NAME xhci_bench SOURCES benchmarks/xhci_bench.cpp DEPS xhci executor pools
   simulation)
 vtr_example(NAME xhci_example SOURCES examples/xhci_example.cpp DEPS xhci executor pools
   simulation RUN FOOTPRINT xhci)
-foreach(t xhci_test xhci_event_fuzz xhci_bench xhci_example)
+foreach(t xhci_test xhci_event_fuzz xhci_caps_fuzz xhci_bench xhci_example)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()

@@ -149,6 +149,30 @@ TEST_CASE("pci: enumeration, BAR sizing and MSI-X capability") {
   CHECK_EQ(table[7], 0u);
 }
 
+TEST_CASE("pci: the scan passes over a vendor ID of zero and one that says retry") {
+  static fake_config c{};
+  const std::uint32_t ids[] = {0x10410000u, 0xffff0001u, 0x10411af4u}; // zero, retry, present
+  for (unsigned i = 0; i < 3; ++i) {
+    c.fns[0][i][0].present = true;
+    c.fns[0][i][0].cfg[0] = ids[i];
+  }
+  c.fns[0][2][0].cfg[3] = 0x00800000; // multifunction: function 3 is not ready either
+  c.fns[0][2][3].present = true;
+  c.fns[0][2][3].cfg[0] = 0xffff0001u;
+  // Function 0 not ready: the device's others are not asked, though one would answer.
+  c.fns[0][3][0].present = true;
+  c.fns[0][3][0].cfg[0] = 0xffff0001u;
+  c.fns[0][3][0].cfg[3] = 0x00800000;
+  c.fns[0][3][1].present = true;
+  c.fns[0][3][1].cfg[0] = 0x10411af4u;
+  unsigned found = 0;
+  pci::enumerate(c, [&](pci::device<fake_config>& d) {
+    ++found;
+    CHECK(d.addr() == pci::address{0, 2, 0});
+  });
+  CHECK_EQ(found, 1u);
+}
+
 TEST_CASE("pci: a bus that two bridges name is scanned once") {
   static fake_config c{};
   for (int d : {1, 2}) { // two bridges, both claiming bus 1

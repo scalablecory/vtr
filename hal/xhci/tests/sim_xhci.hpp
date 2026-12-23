@@ -137,7 +137,7 @@ class sim_xhci {
 public:
   using options = sim_options;
   static constexpr std::uint32_t caplength = 0x80, runtime = 0x2000, doorbells = 0x3000;
-  static constexpr std::uint32_t xecp = 0x40;
+  static constexpr std::uint32_t xecp = 0x40, window = 0x4000; // `window`: the BAR's size
 
   // Faults.
   bool hang_commands = false;

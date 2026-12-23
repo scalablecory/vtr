@@ -2,6 +2,7 @@
 // packet contract, ring wraparound, out-of-order completion, hostile used entries,
 // backpressure and shutdown with buffers in flight.
 #include "net_fixture.hpp"
+#include "pci_function.hpp"
 #include "sim_device.hpp"
 
 #include <vtr/core/endian.hpp>
@@ -1047,74 +1048,12 @@ TEST_CASE("virtio: the simulated device catches a driver that breaks the device 
 }
 
 namespace {
-// One PCI function with a 16 KiB memory BAR 0 at `bar_base`; BAR sizing as a device does.
-constexpr std::uint64_t bar_base = 0x10000;
-struct one_function {
-  std::uint32_t cfg[64]{};
-  std::uint32_t read32(pci::address, std::uint16_t off) { return cfg[off / 4]; }
-  void write32(pci::address, std::uint16_t off, std::uint32_t v) {
-    if (off == 0x04) // the status half is read-only here (no error bits to clear)
-      v = (v & 0xffffu) | (cfg[1] & 0xffff0000u);
-    cfg[off / 4] = off == 0x10 && v == ~0u ? ~(0x4000u - 1) : v;
-  }
-  void put(std::uint16_t off, const void* p, std::size_t n) {
-    std::memcpy(reinterpret_cast<std::byte*>(cfg) + off, p, n);
-  }
-  // A virtio vendor capability (VIRTIO 1.2 4.1.4) at `at`, linked to `next`.
-  void virtio_cap(std::uint8_t at, std::uint8_t next, std::uint8_t type, std::uint8_t bar,
-                  std::uint32_t offset, std::uint32_t length, std::uint32_t extra = 0) {
-    const std::uint8_t head[8] = {pci::cap::vendor, next, 20, type, bar, 0, 0, 0};
-    put(at, head, 8);
-    put(static_cast<std::uint16_t>(at + 8), &offset, 4);
-    put(static_cast<std::uint16_t>(at + 12), &length, 4);
-    put(static_cast<std::uint16_t>(at + 16), &extra, 4);
-  }
-};
-struct mapping {
-  std::uint64_t phys, size;
-};
-alignas(4096) std::byte bar0[0x4000];
-std::vector<mapping> mappings;
-// Where the CPU sees BAR 0: at its bus address, unless a test's bridge moves it.
-std::uint64_t bar_phys = bar_base;
-void* map_bar0(vtr::phys_addr phys, std::uint64_t size) {
-  mappings.push_back({phys.value - bar_phys + bar_base, size});
-  return bar0 + (phys.value - bar_phys);
-}
-const pci::host_bridge pc_bridge = pci::host_bridge::identity();
-bool mapped_at(std::uint64_t off) {
-  for (const auto& m : mappings)
-    if (m.phys == bar_base + off)
-      return true;
-  return false;
-}
-std::uint64_t mapped_size(std::uint64_t off) {
-  for (const auto& m : mappings)
-    if (m.phys == bar_base + off)
-      return m.size;
-  return 0;
-}
+using namespace virtio::testing::pci_fn; // pci_function.hpp
 using pci_driver = virtio::net_device<virtio::pci_transport, host_dma>;
 alignas(64) std::byte pci_dma_memory[pci_driver::memory_needed(256)];
-} // namespace
-
-namespace {
 std::uint64_t refuse_offset = ~0ull; // the BAR 0 offset the mapper refuses
 void* map_refusing(vtr::phys_addr phys, std::uint64_t size) {
   return phys.value == bar_phys + refuse_offset ? nullptr : map_bar0(phys, size);
-}
-void minimal_function(one_function& fn) {
-  fn.cfg[0] = 0x10411af4;
-  fn.cfg[1] = (1u << 20) | 0x0002;
-  fn.cfg[4] = bar_base;
-  fn.cfg[0x34 / 4] = 0x40;
-  fn.virtio_cap(0x40, 0x54, 1, 0, 0x0000, 0x100);
-  fn.virtio_cap(0x54, 0x68, 2, 0, 0x1000, 0x100, 4);
-  fn.virtio_cap(0x68, 0x7c, 3, 0, 0x2000, 0x10);
-  fn.virtio_cap(0x7c, 0xcc, 4, 0, 0x2100, 0x100);
-  fn.cfg[0xcc / 4] = (3u << 16) | 0x11; // MSI-X: four entries, table at 0x2800
-  fn.cfg[0xd0 / 4] = 0x2800;
-  fn.cfg[0xd4 / 4] = 0x2c00;
 }
 } // namespace
 

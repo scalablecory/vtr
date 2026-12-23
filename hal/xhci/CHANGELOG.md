@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `init` takes the size of the register window after the bus (the BAR's size).
+  The controller's CAPLENGTH, RTSOFF, DBOFF, port count and extended capability pointers
+  were followed wherever they led; now a register set outside the window, or a CAPLENGTH
+  that is not a multiple of 4, is `no_device`, and an extended capability outside it is
+  not read. New fuzz target `xhci_caps_fuzz`.
 - `xhci.hpp` keeps the declarations and their contracts; the member functions' bodies
   moved, unchanged, into `detail/xhci_impl.hpp` and `detail/xhci_events.hpp`, which it
   includes. No change in behaviour or API.

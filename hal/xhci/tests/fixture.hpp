@@ -87,7 +87,7 @@ struct basic_fixture {
   basic_fixture& operator=(const basic_fixture&) = delete;
 
   void init() {
-    auto r = drv.init(dev.bus(), dma, time::clock_ref(tick));
+    auto r = drv.init(dev.bus(), sim_xhci::window, dma, time::clock_ref(tick));
     ok = r.has_value();
     if (!ok) {
       err = r.error();

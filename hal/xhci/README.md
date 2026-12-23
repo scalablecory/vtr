@@ -41,7 +41,7 @@ composition binds
 the controller's MSI-X, MSI or INTx and calls `poll()` when it fires (a level-triggered
 line is re-armed after); `poll()` alone works without an interrupt.
 
-Untrusted input: what the controller writes into the event ring (transfer events with their pointers, codes and residues, command completions, port changes), fuzzed by `xhci_event_fuzz`
+Untrusted input: what the controller writes into the event ring (transfer events with their pointers, codes and residues, command completions, port changes), fuzzed by `xhci_event_fuzz`, and its capability registers and extended capability list (where its register sets are), fuzzed by `xhci_caps_fuzz`
 Footprint gate: `kernel_xhci_footprint`
 
 ## Files
@@ -57,6 +57,8 @@ Footprint gate: `kernel_xhci_footprint`
 - `tests/sim_xhci.hpp`: the register model over host memory with `usb::testing`
   functions on its ports and behind `hub_model`s, and `host_dma`, a coherent DMA domain
   that checks every controller access against live mappings.
+- `tests/caps_model.hpp`: a register window whose layout the test or the fuzzer writes,
+  counting accesses outside it.
 
 ## Ownership, cancellation, allocation
 
@@ -83,6 +85,9 @@ endpoint in use (`limits<8, 24, 8>`: about 104 KiB with 8 scratchpad pages).
   `wait_polls` reads, for a clock that does not move); the halt at shutdown `halt_limit`.
 - An interrupt IN on xHCI waits until the device sends: it never completes with
   `timed_out` (the controller does not report NAKs); a reader cancels it.
+- Registers: `init` takes the window's size (the BAR's) and accesses nothing past it. A
+  controller that places its operational, port, runtime or doorbell registers outside is
+  refused with `no_device`; an extended capability outside is not read.
 - DMA: a coherent domain only (a non-coherent one does not compile); a controller
   without AC64 refuses a domain that maps above 4 GiB (`no_memory`).
 
@@ -105,12 +110,16 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 50 cases over the register model `tests/sim_xhci.hpp`, which records
-  every violation of xHCI 1.2 by the driver's rings, contexts, commands and toggles:
-  bring-up and its refusals, enumeration at every speed, the CDC-ECM packet contract,
-  ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard, and (in
-  `xhci_error_test.cpp`) every error, cancellation race, forged event and exhaustion.
+- `xhci_test`: 57 cases, 50 of them over the register model `tests/sim_xhci.hpp`, which
+  records every violation of xHCI 1.2 by the driver's rings, contexts, commands and
+  toggles: bring-up and its refusals, enumeration at every speed, the CDC-ECM packet
+  contract, ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard,
+  and (in `xhci_error_test.cpp`) every error, cancellation race, forged event and
+  exhaustion; `xhci_caps_test.cpp` puts each register set and extended capability at and
+  past the end of the register window.
 - `xhci_event_fuzz`: hostile transfer, command and port events with transfers in flight.
+- `xhci_caps_fuzz`: hostile capability registers and extended capabilities, through
+  init, the port calls, a poll and shutdown: no access leaves the register window.
 - QEMU `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): `kernel_xhci_net_virt_qemu`,
   `kernel_xhci_kbd_virt_qemu`, `kernel_xhci_hub_virt_qemu` and the footprint checks.
 
