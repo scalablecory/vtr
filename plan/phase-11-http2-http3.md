@@ -153,6 +153,14 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             2026-12-22 delegation); if slower, typed stream and QUIC handles make the
             record path test nothing first. Claude's reading: the 32 bytes could then go
             behind a pointer (8) or through `provide()` and `start()`.
+        - [x] The `tls_stream_bench` cases: "tls-stream record path: server receives
+              (writes) 16 KiB (256 B), P" and the same with `with_quic_option<P>`, a
+              server over each provider and a plain client; built on linux-gcc and
+              linux-clang, `tls_stream_bench_smoke` passing on both.
+        - [ ] The numbers, under the measure skill on a quiet machine (requested from the
+              lead): `tools/perf/lock.py` around `tls_stream_bench --cpu 2 --repeat 9
+              --iterations 2000 --filter "16 KiB"` and `--iterations 20000 --filter
+              "256 B"`, linux-clang.
       - [ ] No 32-bit preset instantiates `tls::server` (any provider) or quic's
             `tls_server_session`: `vtr_freestanding_probe` has no tls file. Claude's
             reading: a `tests/freestanding/` probe of the client and server over

@@ -150,5 +150,7 @@ Per-test evidence is in `tests/README.md`; mutations in `tests/mutations.json`.
 
 ## Benchmarks
 
-`tls_stream_bench`. No numbers are recorded yet; they go in this section, with the
-machine and its load.
+`tls_stream_bench`: the record path of a server over `tls::with_quic_option<P>` against
+one over `P` (decision 0217's acceptance condition), the server receiving and writing, at
+16 KiB and 256 bytes per write. No numbers are recorded yet; they go in this section, with
+the machine and its load.
