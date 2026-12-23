@@ -48,13 +48,14 @@ SPI NOR second; the RP2350's is an open item, so until then the record is a prop
 - **1. A concept, `flash::device`,** in libraries/storage/flash, with `geometry()`,
   `read(offset, bytes, lease, token)`, `program(offset, lease, token)` and
   `erase(offset, bytes, token)`. Offsets and sizes are 64-bit bytes from the start of the
-  device. The operations are awaitables whose completions `poll()` delivers, as
-  `io::block_device`'s are.
-- **2. The geometry is four numbers:** the capacity, the program unit, the erase unit and
-  the largest transfer. Units are powers of two, the program unit divides the erase unit,
-  and the erase unit is the same over the whole device.
+  device. The operations are awaitables. What drives them is the driver's to say: a task
+  over an SPI controller and a timer, or an object that is polled.
+- **2. The geometry is three numbers:** the capacity, the program unit and the erase unit.
+  Units are powers of two, the program unit divides the erase unit, and the erase unit is
+  the same over the whole device.
   - A read takes any range. A program takes a range of whole program units, an erase of
     whole erase units. Anything else is `invalid_argument` before the device sees it.
+  - There is no largest transfer: a driver whose controller has one splits.
   - The driver splits a program at its part's pages, and may erase with any larger size
     the part has where the range allows it.
   - A part whose smallest erase size is not uniform is refused as `unsupported`.
@@ -81,39 +82,46 @@ SPI NOR second; the RP2350's is an open item, so until then the record is a prop
     memory device takes from the test how far a cut reaches: the operation's own range
     (the default), or the rest of each program page or erase unit that it touched. A
     filesystem in this tree must pass with the wider damage too.
-  - Success means that the part reported itself done, not that the cells hold the data. A
-    user that must know reads it back.
+  - Success means that the part reported itself done, and no failure in the ways it has to
+    report one, not that the cells hold the data. A user that must know reads it back.
 - **6. One operation at a time on the part.** Operations in flight have no order between
   them, so some must not be in flight together:
   - an erase, with anything that touches its erase units: it changes all of them;
   - a program, with a read or a program that overlaps its byte range. A log can so be read
     while its next page is written.
 
-  A read submitted during a program or an erase waits for the piece the part is working
-  on: at most one page or one erase command.
+  A piece is one page or one erase command. Operations take turns by the piece, in the
+  order they asked, so a read submitted during a program or an erase waits for the pieces
+  asked for before it. Any number may wait: they are linked through their own frames, and
+  no queue has a depth (decision 0124).
   - Where the image runs from the same flash, no instruction may be fetched from it from
     the command until the part is done (R2). That is the driver's business and not the
     contract's: its code for that time runs from RAM, with the other core parked and
-    interrupts held off or served from RAM. `poll()` then holds its core for up to one
-    piece, and the driver's README states the time.
+    interrupts held off or served from RAM. It then holds its core for up to one piece,
+    and the driver's README states the time.
 - **7. Every wait has a bound,** from the times the part's SFDP table gives, or a default
   that the driver documents. When it expires the operation throws `io_failure`
   (`timed_out`) and its range is unspecified. The part may still be working, so:
   - the driver sends it no other command than a status read, and operations submitted or
     queued meanwhile throw the same;
-  - `poll()` looks again by itself, and once the part is ready the driver works again;
-  - a new driver on a part that is busy waits for it within the same bound, then refuses.
-    It does not reset the part: a reset during a program or an erase may corrupt data (W4).
-- **8. Cancellation** completes a queued operation as `canceled` with nothing sent. One in
+  - once the part is ready again, the driver works again, with nothing asked of its user;
+  - a new driver on a part that is busy waits for it within a bound, then refuses. It does
+    not reset the part: a reset during a program or an erase may corrupt data (W4).
+- **8. Cancellation** completes a waiting operation as `canceled` with nothing sent. One in
   progress stops between pieces: the piece the part is working on is waited for, and the
   range is unspecified, even where all of it was done. For a read, the lease comes back
-  with what it held.
+  with what it held. An operation whose awaiter is destroyed is abandoned: its range is
+  unspecified, and the next operation first waits for the part.
 - **9. Values and throws** follow decision 0096 as `io::block_device` does. Values: the
-  bytes moved, `canceled`, and `no_buffer_space` for a full queue, at once. Throws:
+  bytes moved, `canceled`, and `no_buffer_space` for memory that ran out, at once. Throws:
   `invalid_argument` for misuse, `io_failure` for the device, `state_conflict`
   (`read_only`) for a part or range that is protected against writing. A driver looks for
   that protection when it opens the part, because a protected part does not execute a
-  program or an erase (W1, W2); that it does so without an error flag is assumed.
+  program or an erase (W1, W2). W names no flag that would say so; Micron's parts have one
+  (L1), and a driver reports it as the same `read_only`.
+- **10. A driver is two layers.** What a part's tables say, which bytes a command is, how a
+  range is split and what a status means are functions without I/O, tested and fuzzed
+  alone. The driver that joins them to a bus comes on top.
 
 ## What each promise is, what ends it, and its test
 | Promise | Ended by | Test |
@@ -136,7 +144,7 @@ cannot do it (QEMU's never reports busy) is reported as not tested there, not as
 - A read may wait for a sector erase, up to 400 ms on W's part. A user that cannot wait
   needs erase suspend, or a second part.
 - A filesystem keeps what it has completed out of a page it programs again, to survive the
-  wider damage. The geometry does not name the page; it is a fifth number if a filesystem
+  wider damage. The geometry does not name the page; it is a fourth number if a filesystem
   needs it.
 - The concept may move beside `io::block_device` later, if the owners of async-io want it
   there.
@@ -158,6 +166,9 @@ Sections and pages as printed.
 - **R**, RP2350 datasheet, release 9. **R1:** 5.4.8.9, `flash_op`: 4,096-byte erases,
   256-byte programs, D8h where `FLASH_DEVINFO` allows it. **R2:** `flash_range_erase`,
   5.4.8.10: an access to the flash during the operation returns a bus fault.
+- **L**, Linux's `drivers/mtd/spi-nor/`, read on 2026-12-22 as a reference for behaviour.
+  **L1:** `micron_st_nor_ready`: the flag status register's program, erase and protection
+  bits, sticky until cleared, with the write enable latch still set.
 - `research/drivers-13f.md`, "SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash".
 - `platforms/rp2350-gpsdo-hat/link.ld`: that image is executed in place.
 - Not read: Macronix's and ISSI's datasheets, and the full SEMPER one.
