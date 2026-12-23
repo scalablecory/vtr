@@ -36,7 +36,7 @@
     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat"],
-    "windows": ["allocators", "allocators-windows", "async-io", "coro", "core", "executor", "iocp"]
+    "windows": ["allocators", "allocators-windows", "async-io", "buffer", "coro", "core", "executor", "iocp", "time"]
   },
   "freestanding": {
     "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi"]},

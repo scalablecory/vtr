@@ -172,13 +172,16 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
   - [x] The Windows toolchain (2026-12-22, decision 0210): Clang 20 with the Microsoft ABI
         and Microsoft's library, the `windows-clang` preset, built from WSL2. Tests run on
         Windows itself, on the owner's PC, which stands in for Wine and for the VM. `core`,
-        `coro`, `executor`, `allocators` and `async-io` pass there, with the new
-        `allocators-windows`. Clang before 22.1.7 misplaces the object a handler catches
-        when its function is inlined into a coroutine; a compiler plugin prevents that and
-        fails the compile where it finds one (decision 0210 item 9).
-    - [ ] Built at `-O0`, `coro_test`, `async_io_test` and
-          `async_io_adapter_allocation_test` crash on Windows: `start_detached` resumes a
-          frame whose resume pointer is null. The preset is optimized and passes.
+        `coro`, `executor`, `allocators`, `async-io`, `buffer` and `time` pass there, with
+        the new `allocators-windows`. Clang 20 misplaces a caught object, and the object a
+        coroutine returns, when it compiles for Windows; a compiler plugin prevents both
+        (decision 0210 item 9).
+    - [ ] `pools` in the registry's Windows list: `pools_test.cpp` forks. With
+          `vtr::testing::panics` in place of its `dies`, as in `time_test.cpp`, all 45 cases
+          of its three test programs pass on Windows (tried 2026-12-22, not committed).
+    - [ ] The last-line tier's `standalone` stage (`tools/ci/run.py`) compiles nothing: it
+          looks for a target named `tcp`, and the target is `vtr_tcp`. Run on `tcp` alone it
+          reports success with no object file built (2026-12-22).
   - [x] IOCP (GAP-32; moved here from phase 14; 2026-12-22, decision 0211):
         `hal/windows/iocp`, TCP streams and listeners, UDP sockets, deadlines and the clock
         over a completion port. Each passes the shared contracts over IPv4 and IPv6, on
