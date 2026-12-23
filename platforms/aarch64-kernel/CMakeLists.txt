@@ -439,7 +439,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     --disk-text "4096=a superblock" --disk-unchanged ${xhci_stick} EXPECT ${stick_only_read})
   vtr_qemu_test(NAME kernel_xhci_storage_unreadable_virt_qemu IMAGE kernel_xhci_storage_demo
     TIMEOUT 120 ARGS ${virt} ${xhci_bus} --blank-disk 64 ${stick_mark} --disk-unchanged
-    --drive "if=none,id=d0,driver=blkdebug,image.driver=raw,image.file.driver=file,image.file.filename={tmp}/disk.img,inject-error.0.event=read_aio,inject-error.0.sector=0"
+    --drive "if=none,id=d0,driver=blkdebug,image.driver=raw,image.file.driver=file,image.file.filename={tmp}/disk.img,inject-error.0.event=none,inject-error.0.iotype=read,inject-error.0.sector=0"
     ${xhci_stick} --expect-status 35
     EXPECT "the stick failed: io_failure" "blocks read, 0 written")
   vtr_kernel_image(NAME kernel_xhci_storage_pull_demo SOURCES demo/xhci_demo.cpp

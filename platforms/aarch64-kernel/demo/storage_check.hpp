@@ -3,8 +3,8 @@
 // its first 64 KiB are `stick_mark` and then zeros, all of it read without an error. Any other,
 // an empty one too, is identified and read, no more, and the log says how to mark it. Emptiness
 // says nothing: ext4, LVM, btrfs and some RAID labels leave the first block zero. Nor does the
-// text alone: fdisk keeps the start of the first block, and mdadm and ZFS its first 4 KiB and
-// more, so a stick that was put to use after it was marked has something after the text.
+// text alone: mdadm's superblock (format 1.2) starts at 4 KiB and ZFS's labels at 8 KiB, so a
+// stick that was put to use after it was marked may have kept the text.
 //
 // A marked one gets a pattern in its middle and a text in its last block, then in its first
 // 32 MiB a FAT and an exFAT file system, each formatted, used, checked and mounted again; at the
@@ -286,7 +286,7 @@ vtr::task<bool> check_medium(const char* who, vtr::exec::executor& ex, Disk& dis
   if (sound)
     sound = co_await check_exfat(who, part);
   const bool again = co_await mark_again(who, blocks);
-  co_return sound && again;
+  co_return sound&& again;
 }
 
 // Reads until the stick is gone: the read ends with io_failure (not_connected).
