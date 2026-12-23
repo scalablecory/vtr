@@ -95,6 +95,8 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           [--display DEVICE] [--save-screen PNG]
                           [--cpu MODEL]   (QEMU's; the tests that import this one take it too)
                           [--expect TEXT]...   (each on the console once the image is ready)
+                          [--no-rtc WHY]   (the machine's RTC is refused for that reason: the
+                          log says so, /now never gives its time, NTP's first step is years)
 """
 import http.client
 import json
@@ -182,6 +184,10 @@ NOW_503_LINE = r' W http ' + PEER + r' GET /now HTTP/1\.1 503 '  # when the run 
 # (log::write_approximate_timestamp: `~HH:MM:SS.cc`).
 NOW_RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I http ' + PEER +
                 r' GET /now HTTP/1\.1 200 ')
+# The RTC's time, the line stamped with it (marked), until NTP's; and with --no-rtc.
+RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
+            r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$')
+NO_RTC_LINE = r' W ntp  no time from the RTC \(%s\): no time until NTP\'s$'
 # The event log's lines the run must have put on the console (SGR codes removed); the
 # pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record asked first).
 LOG_LINES = [
@@ -191,9 +197,7 @@ LOG_LINES = [
     r' E http ' + PEER + r' GET /fail HTTP/1\.1 threw: 500 ',
     r' I dns  pool\.ntp\.org → %(source)s$',
     r' I ntp  %(source)s added from the pool$',
-    # The RTC's time, the line stamped with it (marked), until NTP's.
-    r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
-    r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$',
+    RTC_LINE,
     NOW_503_LINE,
     NOW_RTC_LINE,
     r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER + r' GET /now HTTP/1\.1 200 ',
@@ -321,6 +325,8 @@ def check_time(addr, tls, source):
         if status == 200 and quality is not None and quality.startswith('synchronized stratum '):
             break
         if status == 200:
+            if '--no-rtc' in sys.argv:
+                return 'GET /now (%s) before NTP, with the RTC refused: %r' % (name, body)
             # The RTC's: QEMU's, the host's own time to a second, and no Date.
             late = ntp_peer.time_problem(body, slack=RTC_SLACK_S, source='rtc')
             if late or fields['Date'] is not None:
@@ -844,9 +850,14 @@ def check_screen(out, tmp, image, display, save, wanted):
         elif not re.search(want, plain, re.MULTILINE):
             return 'no log line matching %r on the console' % want
     moves = re.findall(MOVED_LINE + r'.*$', plain, re.MULTILINE)
-    if len(moves) != 1 or not SMALL_MOVE.search(moves[0]):
-        return 'not one move from the RTC\'s time to NTP\'s, by its error: %r' % moves
     steps = re.findall(r' I ntp  clock stepped by .*$', plain, re.MULTILINE)
+    if '--no-rtc' in sys.argv:
+        # No time to move from: a first step from where the clock's own scale starts.
+        if moves or not steps or SMALL_STEP.search(steps[0]):
+            return 'not one large step to NTP\'s time first: %r' % (moves + steps)
+        steps = steps[1:]
+    elif len(moves) != 1 or not SMALL_MOVE.search(moves[0]):
+        return 'not one move from the RTC\'s time to NTP\'s, by its error: %r' % moves
     for line in steps:
         if not SMALL_STEP.search(line):
             return 'a step that is not the RTC\'s error: %r' % line
@@ -975,6 +986,9 @@ def main():
     ready_line = re.compile(MDNS_READY % re.escape(served)) if mdns else READY
     source = HOST_ADDR6 if ipv6 else HOST_ADDR
     wanted = [line % {'source': re.escape(source)} for line in LOG_LINES]
+    if '--no-rtc' in sys.argv:
+        why = sys.argv[sys.argv.index('--no-rtc') + 1]
+        wanted[wanted.index(RTC_LINE)] = NO_RTC_LINE % re.escape(why)
     wanted += (MDNS_LOG_LINES if mdns else []) + (IPV6_LOG_LINES if ipv6 else [])
     wanted += HTTPS_LOG_LINES if secure else []
     if not ntp_peer.available():
