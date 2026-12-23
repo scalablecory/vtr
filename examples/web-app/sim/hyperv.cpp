@@ -138,6 +138,18 @@ TEST_CASE("m1-sim hyperv: an adapter that does not start is tried again, ever mo
   CHECK(w.app->device_clean());
 }
 
+TEST_CASE("m1-sim hyperv: a host that keeps the channel of a failed start ends the boot") {
+  sim_world w(alone());
+  w.app->port_model.versions.clear(); // the start fails with the channel open
+  w.app->host.mute.insert(hv::channel_message_type::gpadl_teardown);
+  w.app->own_ex.spawn(w.app->bring_up());
+  w.run_for(minutes(2));
+  CHECK(w.app->booted == boot::channel_kept);
+  CHECK_EQ(w.app->net_adapter.failed_starts(), 1u); // it is not tried again
+  CHECK(said("network: the host does not let go of the adapter: "));
+  w.app->host.mute.clear();
+}
+
 TEST_CASE("m1-sim hyperv: memory that is refused at a start is waited for") {
   sim_world w(alone());
   w.app->refuse_shared = true;

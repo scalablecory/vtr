@@ -176,7 +176,8 @@ task<void> serve_netvsc(guest& on, const char*& out) {
   out = end == app::adapter_end::other_address ? other_address : channel_kept;
 }
 
-// Says why, and restarts the machine after a wait; the test image finishes instead.
+// Says why, and restarts the machine after a wait; the test image finishes instead. The stack
+// may not have been built, and has no link: it is not polled.
 int end_of(guest& on, const char* why) {
 #ifdef VTR_WEB_APP_TEST_SERVICES
   (void)on;
@@ -184,7 +185,7 @@ int end_of(guest& on, const char* why) {
   return 1;
 #else
   exec::run(on.ex, app::wait_for_reset(on.ex, &platform::print, why), on.idle, on.irq, on.bus,
-            on.interrupts, on.disk.controller, on.disk, on.network.nic, on.network, *on.machine.st);
+            on.interrupts, on.disk.controller, on.disk, on.network.nic);
   platform::reset();
 #endif
 }
