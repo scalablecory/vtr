@@ -153,7 +153,8 @@ task<result<std::size_t>> volume<D, CacheSectors>::victim() {
     const bool data = group(e) == kind::data;
     if (!data)
       ++stats_.metadata_evictions;
-    // Metadata: everything is written, in order.
+    // Metadata: everything is written, in order. sync() may take this same slot for FSInfo;
+    // write_fsinfo() writes that back at once, so the slot is clean here either way.
     if (auto r = co_await (data ? write_back(slot) : sync()); !r)
       co_return std::unexpected(r.error());
   }

@@ -72,6 +72,10 @@ bitmap. It fails without ASan when the range check before `marked()` is removed.
 cluster whose FAT entry is in another sector than that of its last one: two sectors on
 FAT16, four on FAT12 (clusters 341 and 1365, each entry across two), with 16 slots and
 with 4. It ends within the reads of one scan of the FAT, and the volume checks clean.
+
+And a miss with 4 slots that all hold dirty FAT sectors of a file just removed (FAT32): the
+sync it needs loads FSInfo into the slot already chosen. FSInfo's new free count is on the
+disk before the slot is taken, and after a remount it agrees with the FAT.
 ## fat_run_test
 
 `tests/fat_run_test.cpp`: file data that goes between the device and the caller's buffer
