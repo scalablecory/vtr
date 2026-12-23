@@ -145,22 +145,25 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `tls_connection_option_test` (39 cases) and `tls_quic_option_test` (25) run
           both suites with every server over the option; `quic_tls_test` a handshake
           through it.
-      - [ ] With `web::h3`, each TCP TLS connection carries 32 bytes of QUIC state and
-            tests a handler pointer in each `receive`, `write`, `update_key` and `close`
-            (decision 0217); unmeasured. 0217 is accepted only once a `tls_stream_bench`
-            case shows the record path of `with_quic_option` within noise of the plain
-            provider (its "Acceptance condition", decided by Claude under the owner's
-            2026-12-22 delegation); if slower, typed stream and QUIC handles make the
-            record path test nothing first. Claude's reading: the 32 bytes could then go
-            behind a pointer (8) or through `provide()` and `start()`.
+      - [x] Measured: with `web::h3`, each TCP TLS connection carries 32 bytes of QUIC
+            state and tests a handler pointer in each `receive`, `write`, `update_key` and
+            `close` (decision 0217), within 1% of the plain provider on the record path
+            (below). 0217 was to be accepted only once a `tls_stream_bench` case shows the
+            record path of `with_quic_option` within noise of the plain provider (its
+            "Acceptance condition", decided by Claude under the owner's 2026-12-22
+            delegation); if slower, typed stream and QUIC handles make the record path
+            test nothing first. Claude's reading: the 32 bytes could then go behind a
+            pointer (8) or through `provide()` and `start()`.
         - [x] The `tls_stream_bench` cases: "tls-stream record path: server receives
               (writes) 16 KiB (256 B), P" and the same with `with_quic_option<P>`, a
               server over each provider and a plain client; built on linux-gcc and
               linux-clang, `tls_stream_bench_smoke` passing on both.
-        - [ ] The numbers, under the measure skill on a quiet machine (requested from the
-              lead): `tools/perf/lock.py` around `tls_stream_bench --cpu 2 --repeat 9
-              --iterations 2000 --filter "16 KiB"` and `--iterations 20000 --filter
-              "256 B"`, linux-clang.
+        - [x] The numbers (2026-12-23, ed58edc2a under `tools/perf/lock.py`, clang
+              20.1.2, i7-4810MQ pinned to CPU 2, median of 9, load 0.73 to 0.86), ns/op,
+              `P` then `with_quic_option<P>`: receives 16 KiB 1,750,603 and 1,748,069;
+              writes 16 KiB 1,758,116 and 1,741,543; receives 256 B 40,327 and 40,293;
+              writes 256 B 40,220 and 40,099. Every pair within 1%, the option never the
+              slower: 0217 is accepted.
       - [ ] No 32-bit preset instantiates `tls::server` (any provider) or quic's
             `tls_server_session`: `vtr_freestanding_probe` has no tls file. Claude's
             reading: a `tests/freestanding/` probe of the client and server over
