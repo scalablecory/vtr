@@ -620,6 +620,33 @@ class Finished(Exception):
         self.problem = problem
 
 
+# How long after the console's SLAAC line the responder's set must name the address
+# (check_announced_late): its wake is at once, its first probe within 250 ms (RFC 6762 8.1).
+LATE_ANNOUNCE_S = 5.0
+
+
+def check_announced_late(out):
+    """--dns6-late's RAs start after vtr.local is served, when the responder waits with
+    nothing due: only the host's IPv6 hook (uefi_services' ipv6_changed) wakes it for the
+    SLAAC address. Sending it no mDNS packet meanwhile (any would wake it to read the
+    addresses again), waits for the console's SLAAC line, then up to LATE_ANNOUNCE_S for the
+    responder's set marking that address added and its probing after: why not, or None."""
+    address = slaac_line(out).group(1)
+    late = re.compile(r' I mdns vtr\.local advertises %s \(\d+ of \d+, added\)\n'
+                      r'(?:[^\n]* mdns vtr\.local (?:no longer )?advertises [^\n]*\n)*'
+                      r'[^\n]* I mdns vtr\.local probing$' % re.escape(address), re.MULTILINE)
+    deadline = time.monotonic() + LATE_ANNOUNCE_S
+    while time.monotonic() < deadline:
+        if late.search(re.sub(r'\x1b\[[0-9;]*m', '', output(out))):
+            print('hello_qemu: the responder probes for %s, which came after vtr.local was '
+                  'served' % address)
+            return None
+        time.sleep(0.2)
+    return ('the responder was not told of %s, which came after vtr.local was served (no '
+            'address set marking it added, then probing, within %.0f s)' % (
+                address, LATE_ANNOUNCE_S))
+
+
 def check_dns6_only(addr, dnsmasq_log):
     """--dns6-only's checks: the lease named no DNS server (dnsmasq's DHCP log sent no
     option 6), and /now's time is NTP's from HOST_ADDR6, its pool found through DHCPv6's DNS
@@ -1051,6 +1078,9 @@ def main():
             if re.search(r'DHCP(REPLY|ADVERTISE)|RTR-ADVERT', log):
                 raise RuntimeError('dnsmasq sent an RA or answered DHCPv6 before the routes')
             print('hello_qemu: RAs and DHCPv6 start after the routes')
+            late_problem = check_announced_late(out)
+            if late_problem:
+                raise RuntimeError(late_problem)
         if dns6_only:
             raise Finished(check_dns6_only(addr, log + dns.read_log() if dns6_late else
                                            dns.read_log()))

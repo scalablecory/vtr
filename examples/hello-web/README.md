@@ -456,9 +456,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.
-- `hello_web_qemu_dns6_late` (kvm-x86_64, 21 s): as `hello_web_qemu_dns6`, but dnsmasq
+- `hello_web_qemu_dns6_late` (kvm-x86_64, 22 s): as `hello_web_qemu_dns6`, but dnsmasq
   sends no RA and answers no DHCPv6 until the routes have answered, so only the host's
-  IPv6 hook tells the NTP part of the server.
+  IPv6 hook tells the NTP part of the server, and the responder, waiting with nothing due,
+  of the SLAAC address: its set marks it added and it probes again within 5 s.
 - `hello_web_qemu_dns4` (kvm-x86_64, 22 s): an IPv4-only lab (no RA, no DHCPv6), so only
   the host's address hook tells the NTP part of the lease's DNS server: the routes, then
   `/now` NTP's time from the IPv4 source.

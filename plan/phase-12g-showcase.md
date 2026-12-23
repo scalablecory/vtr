@@ -1053,10 +1053,17 @@ line), each part's absence still proven by a footprint gate.
             `hello_web_lease_resolver` kills its report mutant, no longer an expected
             survivor. Still no image passes `web::event_log` without `web::ipv6` or
             fetches, so no QEMU test reaches it in an image.
-      - [ ] Untested on QEMU since hello_web passes `web::ipv6`: the UEFI set's
-            `ipv6_changed` to the responder (the lab's RA comes while it still probes),
-            kept in `mutations.json` as an expected survivor, the simulated set's same
-            wiring killed in the twin.
+      - [x] Tested on QEMU: the UEFI set's `ipv6_changed` to the responder.
+            `hello_web_qemu_dns6_late` (its RAs start only after vtr.local is served,
+            when the responder waits with nothing due) now waits for the console's SLAAC
+            line, then up to 5 s for the responder's address set marking that address
+            added and its probing after (`check_announced_late`). The mutant (the
+            `watch.watch(&ipv6_changed, this)` call removed) is no longer an expected
+            survivor: killed 10 runs in 10 on kvm-x86_64 (`mutate.py --only 119`, each
+            baseline and mutant boot under a minute; the passing run 22.1 s). Claude's
+            reading: the test's waits were ordered, not the lab's RA timing, and the code
+            under test is unchanged; hello_web_qemu's RA still comes while the responder
+            probes, so that run does not see the wiring.
   - [x] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
     and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
     (examples/hello-web/https/) and `hello_web_mdns` (examples/hello-web/mdns/)
