@@ -118,6 +118,37 @@ TEST_CASE("async-io accept gate: no descriptor free waits for a connection's end
   gate.connection_ended(); // with no loop waiting: nothing to wake
 }
 
+namespace {
+vtr::task<void> after_woken_by(accept_gate& gate, hand_timers& t, std::uint64_t& errors,
+                               cancel_token wake, outcome_seen* out) {
+  out->go_on = co_await gate.after(error::no_descriptors, t, vtr::time::milliseconds(100), 3,
+                                   errors, {}, wake);
+  out->done = true;
+}
+} // namespace
+
+TEST_CASE("async-io accept gate: a wait for a close given a wake token waits for it, not for "
+          "a connection's end") {
+  // A listener whose descriptors close after their connections end (io_uring's deferred
+  // close) gives the token fired when one is actually free (accept_loop.hpp).
+  accept_gate gate;
+  hand_timers t;
+  std::uint64_t errors = 0;
+  cancel_source freed;
+  outcome_seen seen;
+  vtr::start_detached(after_woken_by(gate, t, errors, freed.token(), &seen));
+  CHECK(!seen.done);
+  CHECK(t.asked_at == vtr::time::instant::max());
+  gate.connection_ended(); // the connection ended; its descriptor is not free yet
+  CHECK(!t.asked_token.requested());
+  freed.request_cancel(); // now it is
+  CHECK(t.asked_token.requested());
+  t.wake();
+  CHECK(seen.done);
+  CHECK(seen.go_on);
+  CHECK_EQ(errors, 1u);
+}
+
 TEST_CASE("async-io accept gate: a connection's end wakes every loop of the server waiting, "
           "and the next failure waits again") {
   accept_gate gate; // a plain and a TLS listener's loops share their server's gate

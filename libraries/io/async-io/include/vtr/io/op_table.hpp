@@ -13,7 +13,10 @@
 // comes before the backend is done with the buffer (a zero-copy send: its completion,
 // then the notification): pending -> completed and retained (complete_retained: the
 // waiter resumes with the result, the buffer stays) -> abandoned when the awaiter is done
-// (finish_slot) -> free at the terminal completion.
+// (finish_slot) -> free at the terminal completion. A multishot operation (one request
+// that completes several times: io_uring's multishot accept) stays pending across its
+// completions but the last (more(): each resumes the waiter registered then, if any), and
+// the last is terminal as any operation's.
 //
 // Two tables share these transitions (op_table_base): op_table<Payload, N>, N slots inside
 // the table, for a device's hardware queue of fixed depth; and growing_op_table
@@ -26,6 +29,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
 
@@ -110,6 +114,22 @@ public:
     s->result = result;
     s->flags = flags;
     return s->waiter;
+  }
+
+  // A completion of a multishot operation that is not its last (the backend posts more
+  // under the same id): the slot stays pending, its buffer and payload as they are. Returns
+  // the waiter to resume, taking it from the slot (the next completion resumes only a waiter
+  // registered again); null when none waits, the operation was abandoned (its owner's hook
+  // handled the completion), or the completion is stale (counted).
+  std::coroutine_handle<> more(op_id id) noexcept {
+    slot* s = lookup(id);
+    if (!s) {
+      ++stats_.stale_completions;
+      return {};
+    }
+    if (s->state != slot_state::pending)
+      return {};
+    return std::exchange(s->waiter, {});
   }
 
   // The operation's result, before its terminal completion: the waiter to resume (null if
