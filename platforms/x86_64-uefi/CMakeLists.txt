@@ -45,6 +45,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_uefi_image(NAME reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME reset_qemu IMAGE reset_demo TIMEOUT 60
     ARGS --expect-status 0 --forbid "finished with status" EXPECT "reset demo: resetting")
+  # A console that nobody reads for 3 s, twice (hal/x86_64's serial line): one bounded wait,
+  # then what was lost; and a panic that nobody hears still ends the image.
+  vtr_uefi_image(NAME console_stall_demo SOURCES demo/console_stall_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME console_stall_qemu IMAGE console_stall_demo TIMEOUT 60
+    ARGS --pause-after "nobody reads now" --expect-status 35 --forbid "FAILED"
+    EXPECT "vtr: console: [0-9]+ characters lost" "console stall: ok")
   # Several cores (decision 0037): each with its own executor, timer and interrupts. Not in
   # a single-core build (kvm-x86_64-1core, VTR_MAX_CORES 1).
   if(VTR_MAX_CORES GREATER 1)

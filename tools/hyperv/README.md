@@ -11,13 +11,45 @@ python3 tools/hyperv/hv_run.py IMAGE.vhdx --seconds 60 --expect "demo ok"
 
 - `--until TEXT` ends the run as soon as the console says it. Text after it is lost.
 - `--network` gives the VM an adapter on the Default Switch (NAT, with DHCP).
-- `--event SECONDS:ACTION` does something to the running VM: `remove-adapter`,
-  `add-adapter`, `disconnect-adapter`, `connect-adapter`, `add-disk` (blank, 64 MiB),
-  `remove-disk`, `suspend`, `resume`, `reset`.
+- `--event SECONDS:ACTION` does something to the running VM ("Actions").
+- `--cores N` and `--memory MB` give it 1 to 8 processors and 64 to 4096 MiB.
+- `--console-closed` starts it with nothing connected to its console (new).
 - The VM is deleted after each run, and one run goes on at a time.
 - WSL cannot reach the VM's address: Windows does not route between the two networks. A
   client on Windows can, such as its `curl.exe`. What the console has said so far is in
   `out\ID\console.txt` in the runner's folder while the run goes on.
+
+## Actions
+
+Each acts on `vtr-test` alone, and what it makes goes with the VM. "New" is in the copy of
+`runner.ps1` here and not yet in the installed one, and has never run.
+
+| Action | What it does to the VM | |
+|---|---|---|
+| `remove-adapter` | takes its network adapter away | |
+| `add-adapter` | gives it one on the Default Switch, with a new address | |
+| `restore-adapter` | the same, with the address of the one removed last | new |
+| `disconnect-adapter` | unplugs the adapter from the switch | |
+| `connect-adapter` | plugs it into the Default Switch | |
+| `tag-adapter` | puts the adapter's port into VLAN 2, so that nothing on the switch answers; the VM sees no tag | new |
+| `trunk-adapter` | lets the adapter's port carry tags 1 to 100, and untagged frames as before | new |
+| `untag-adapter` | takes both back | new |
+| `add-disk` | adds a blank disk of 64 MiB, which the VM may write | |
+| `add-read-only-disk` | the same, from a file marked read-only; Hyper-V may refuse it | new |
+| `swap-disk` | puts another blank disk, of 96 MiB, in the added one's place; again: puts one of 64 MiB there | new |
+| `grow-disk` | makes the added disk 64 MiB larger, at most 512 MiB | new |
+| `remove-disk` | takes the added disk away | |
+| `add-dvd` | adds a DVD drive with nothing in it | new |
+| `remove-dvd` | takes that drive away | new |
+| `suspend` | pauses the VM | |
+| `resume` | lets it go on | |
+| `reset` | resets it | |
+| `stop-reading` | nothing: the runner stays connected to its console and stops reading | new |
+| `read-again` | nothing: the runner reads on | new |
+| `close-console` | nothing: the runner disconnects from its console | new |
+| `open-console` | nothing: the runner connects to it again, or for the first time | new |
+
+What a refused action said is in the result's `events`.
 
 ## What the runner may do
 
@@ -48,7 +80,13 @@ host once it is installed.
   address, always. Changed: `restore-adapter` adds one with the address of the last removed.
 - **A console that nobody reads.** The runner reads the pipe all the time, so what the image
   does when it is full does not show. Changed: `stop-reading` leaves the pipe connected and
-  full until `read-again`. A pipe that nobody ever connects still cannot be tried.
+  full until `read-again`; `close-console` leaves it without a reader until
+  `open-console`, and `--console-closed` starts that way.
+- **Disks and adapters that change in other ways**: the other actions marked "new".
+
+Left out of the new one: a larger MTU, which is a setting of the host's switch; and saving
+the VM and starting it again, because deleting a saved VM is not tried and a failure there
+would leave `vtr-test` behind.
 
 An image that resets by itself does so for as long as the run lasts, and each reset is a
 line in the host's event log. Let it wait before each, and give the run a short `--seconds`

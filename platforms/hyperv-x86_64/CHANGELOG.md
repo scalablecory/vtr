@@ -12,4 +12,4 @@ Nothing yet.
   Hyper-V, over NetVSC and StorVSC, or over virtio-net where no adapter is offered
   (decision 0207). Known hazards: "A lasting fault makes a loop of resets", "An adapter
   replaced by another costs a minute", "The network device is chosen once",
-  "A console that nobody empties may hold the core".
+  "A console that nobody empties loses text".

@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -64,6 +65,21 @@ class HvRun(unittest.TestCase):
             'image': name + '.vhdx', 'seconds': 7, 'until': ['x'], 'network': True,
             'memory_mb': 512, 'cores': 2, 'events': [{'at': 3, 'do': 'reset'}]})
         self.assertFalse((self.inbox / (name + '.vhdx')).exists())
+
+    def test_a_console_that_nobody_connects_is_asked_for(self):
+        self.run_tool('--console-closed')
+        self.assertIs(self.request['console_closed'], True)
+
+    def test_each_action_is_done_and_described(self):
+        folder = ROOT / 'tools' / 'hyperv'
+        script = (folder / 'runner.ps1').read_text()
+        listed = re.search(r"^\$actions = ((?:'[a-z-]+',?\s+)+)", script, re.M)[1]
+        actions = re.findall(r"'([a-z-]+)'", listed)
+        self.assertEqual(actions, sorted(set(actions), key=actions.index))
+        done = re.findall(r"^    '([a-z-]+)' \{", script[script.index('function do_event'):], re.M)
+        self.assertEqual(sorted(actions), sorted(done))
+        table = re.findall(r'^\| `([a-z-]+)` \|', (folder / 'README.md').read_text(), re.M)
+        self.assertEqual(sorted(actions), sorted(table))
 
     def test_what_was_expected_and_not_said_fails(self):
         self.assertEqual(self.run_tool('--expect', 'demo ok', said='demo ok\n')[0], 0)

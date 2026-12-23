@@ -165,29 +165,23 @@ task<void> boot(guest& on, app::boot& out) {
       co_await app::bring_up(on.bus, {.vp = on.vp}, on.network, &platform::print, on.stop.token());
 }
 
-// Why the image cannot go on.
-constexpr const char* channel_kept = "the host keeps the network adapter's channel";
-constexpr const char* other_address = "the network adapter has another address";
-
-task<void> serve_netvsc(guest& on, const char*& out) {
-  on.ex.spawn(dump_counters(on));
-  const app::adapter_end end =
-      co_await app::serve(on.machine, on.network, on.disk, on.stop.token());
-  out = end == app::adapter_end::other_address ? other_address : channel_kept;
-}
-
-// Says why, and restarts the machine after a wait; the test image finishes instead. The stack
-// may not have been built, and has no link: it is not polled.
-int end_of(guest& on, const char* why) {
+// The image cannot go on: it says why, and restarts the machine after a wait. The test image
+// says why and ends, and the caller finishes with a failure.
+struct ending {
+  guest* on;
+  task<void> operator()(app::adapter_end end) const {
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  (void)on;
-  platform::print("cannot go on: %s\n", why);
-  return 1;
+    platform::print("cannot go on: %s\n", app::why(end));
+    co_return;
 #else
-  exec::run(on.ex, app::wait_for_reset(on.ex, &platform::print, why), on.idle, on.irq, on.bus,
-            on.interrupts, on.disk.controller, on.disk, on.network.nic);
-  platform::reset();
+    co_await app::reset_after(on->ex, &platform::print, end, &platform::reset, on->stop.token());
 #endif
+  }
+};
+
+task<void> serve_netvsc(guest& on) {
+  on.ex.spawn(dump_counters(on));
+  co_await app::serve_to_end(on.machine, on.network, on.disk, ending{&on}, on.stop.token());
 }
 
 // --- virtio-net ------------------------------------------------------------------------------
@@ -231,14 +225,17 @@ int run(guest& on) {
   exec::run(on.ex, boot(on, booted), on.idle, on.irq, on.bus, on.interrupts, on.network.nic);
   if (booted == app::boot::no_adapter)
     return run_virtio(on);
-  if (booted == app::boot::channel_kept)
-    return end_of(on, channel_kept);
+  if (booted == app::boot::channel_kept) { // there is no stack yet to poll
+    const ending stuck{&on};
+    exec::run(on.ex, stuck(app::adapter_end::channel_kept), on.idle, on.irq, on.bus, on.interrupts,
+              on.network.nic);
+    return 1;
+  }
   if (!on.machine.build_stack(on.network.nic, time::clock_ref(on.clock), tcp_buffers.pools()))
     return 1;
-  const char* why = channel_kept;
-  exec::run(on.ex, serve_netvsc(on, why), on.idle, on.irq, on.bus, on.interrupts,
-            on.disk.controller, on.disk, on.network.nic, on.network, *on.machine.st, on.watch);
-  return end_of(on, why);
+  exec::run(on.ex, serve_netvsc(on), on.idle, on.irq, on.bus, on.interrupts, on.disk.controller,
+            on.disk, on.network.nic, on.network, *on.machine.st, on.watch);
+  return 1;
 }
 } // namespace
 

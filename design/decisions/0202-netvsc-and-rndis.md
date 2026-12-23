@@ -197,8 +197,9 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
   VM's suspension.
 - Nothing malformed, unexpected or falsely called invalid: the three checks that no other
   guest makes refused nothing. The composition's image (decision 0207) received 984,000
-  frames in one run and 1.9 million in another, and the same holds there. None was dropped,
-  and each byte of the transfers was right.
+  frames in one run and 1.9 million in another, and the same holds there. None was dropped.
+  The bytes sent were compared with what they should be. Those received were counted, with
+  each segment's TCP checksum verified by the stack, and not compared.
 - No keepalive while frames come and go; one each 5 to 10 s once they stop.
 - The host repeats our transaction id in its completions of NVSP's set-up, of RNDIS
   control messages and of frames, and our request id in the replies to INITIALIZE, QUERY

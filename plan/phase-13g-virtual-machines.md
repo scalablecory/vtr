@@ -52,14 +52,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         feature hidden alone). Any other image panics as before (`no_x2apic_qemu`,
         `no_tsc_deadline_qemu`). Whether Hyper-V exposes either is for the real host.
   - [x] `hyperv_bench`'s first numbers, from a quiet machine (`hal/hyperv/README.md`).
-  - [ ] Where no hypervisor presents KVM's leaves, as on a real Hyper-V,
-        `find_hypervisor_leaves` executes 256 CPUIDs, each a VM exit, per call: 0.88 to
-        1.05 ms over ten boots of `hyperv_demo` with `kvm=off`, against 0.02 ms with the
-        leaves at 0x40000100 (2026-12-22, the Ryzen 9 5950X PC, KVM nested under Windows'
-        hypervisor). A boot searches twice on the first core (the TSC frequency, unless
-        CPUID leaf 0x15 gives it, and the x2APIC's MSI check) and once on each other core.
-        On the real host, whose exits are not nested, one search took 130 to 134 us
-        (`hyperv_demo`, three boots on the same PC). If it matters, search once a boot.
+  - [x] On a Hyper-V without KVM's leaves `find_hypervisor_leaves` executes 2 CPUIDs, each
+        a VM exit, not 256 (`x86_64_hypervisor_test`): behind Hyper-V's leaves, KVM's can
+        only be the next. The 256 took 130 to 134 us a search on the real host and about
+        1 ms nested under KVM (2026-12-22, the Ryzen 9 5950X PC), twice a boot and once
+        for each further core. Under a hypervisor that presents neither, all 256 are still
+        asked.
   - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
         as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
 - [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs,
@@ -110,8 +108,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         channel of a message (3.1.5), and the reserved words of a PACKET (2.2.14) and of
         the INITIALIZE reply (2.2.9).
   - [x] Traffic in quantity there, by the composition's image (2026-12-22): 984,000 frames
-        received in one run, none dropped or malformed, each byte of the transfers right
+        received in one run, none dropped or malformed. The bytes sent were compared with
+        what they should be, those received only counted
         (`platforms/hyperv-x86_64/tests/README.md`).
+  - [ ] The content of what is received there, end to end: the test image's discard counts
+        bytes and nothing in it echoes them. The stack verified each segment's TCP
+        checksum, which is all that speaks for the content.
   - [ ] Tags, a larger MTU and NVSP versions below 6.1 have not been seen on a real host.
   - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
         are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
@@ -174,8 +176,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [ ] An adapter replaced by another costs a minute and a boot, because the stack keeps
         the address it was built with (decision 0207, alternative h). On Hyper-V that is
         what removing and adding an adapter always does.
-  - [ ] That `hyperv.cpp` waits and resets after an end has no automatic test: QEMU offers
-        no adapter that could end. The wait and each end have theirs in the twin.
+  - [x] The twin runs what the image does from an end of the adapter to the reset (the
+        cause, the minute, one reset: `serve_to_end` and `reset_after`,
+        `m1_sim_hyperv_host`). `hyperv.cpp` hands it `platform::reset`, which only the
+        real host has seen called there.
   - [ ] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, in a quiet
         window.
 
@@ -209,10 +213,11 @@ features; what the machine shows is fixed with a test that fails without the fix
           2026-12-22: decisions 0200 to 0203 and 0207 ("On a real host") say what was seen
           and what was not.
     - [ ] The out-of-band channel is the serial console, COM1 on a named pipe, one-way. Each
-          run there was read through it, and `m1_hyperv` reads it on QEMU. Not covered: a
-          pipe that nobody connects or empties, where a write could hold the core
-          (`platforms/hyperv-x86_64/README.md`, "Known hazards"); the runner in
-          `tools/hyperv/` always reads. A channel that takes commands does not exist here:
+          run there was read through it, and `m1_hyperv` reads it on QEMU. A pipe that
+          nobody empties costs the image one wait of at most 300 ms, then a look at the port
+          for each text (`x86_64_serial_line_test`, `console_stall_qemu`). Not seen on
+          Hyper-V: such a pipe, or one never connected; both wait for the new runner. A
+          channel that takes commands does not exist here:
           phase 14's virtio-console is not on Hyper-V.
 - From phase 15, The owner's items:
   - [ ] Windows (phase 11c): the IOCP, Registered I/O and I/O-ring backends, developed and

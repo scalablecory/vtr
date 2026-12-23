@@ -208,6 +208,8 @@ TEST_CASE("m1-sim hyperv: a host that keeps the adapter's channel ends the servi
   w.app->port_model.say_rndis({3, 12, 0});
   w.run_for(minutes(2));
   CHECK(w.app->ended == adapter_end::channel_kept);
+  CHECK(said("cannot go on: the host keeps the network adapter's channel; a reset in 60 s\n"));
+  CHECK_EQ(w.app->resets, 1u);
   CHECK(said("network: the host does not let go of the adapter: "));
   CHECK_EQ(w.app->net_adapter.recoveries(), 0u);
   CHECK_EQ(w.app->link_changes(), 1u);
@@ -368,17 +370,35 @@ TEST_CASE("m1-sim hyperv: a host that keeps the disk's channel costs the disk, n
   w.app->host.mute.clear();
 }
 
-TEST_CASE("m1-sim hyperv: an image that cannot go on says why, and waits a minute to reset") {
+TEST_CASE("m1-sim hyperv: an image that cannot go on says why, and resets after a minute, once") {
   sim_world w(alone(55));
-  bool resets = false;
-  const auto end = [](app_host& h, bool& out) -> task<void> {
-    co_await web_app::hyperv::wait_for_reset(h.own_ex, &print, "the cause");
-    out = true;
-  };
-  w.app->own_ex.spawn(end(*w.app, resets));
-  w.run_for(seconds(59));
-  CHECK(said("cannot go on: the cause; a reset in 60 s\n"));
-  CHECK(!resets);
-  w.run_for(seconds(2));
-  CHECK(resets);
+  w.start();
+  w.run_for(minutes(2));
+  w.app->port_model.mac[5] ^= 1;
+  w.app->port_model.say_rndis({3, 12, 0});
+  int waited = 0;
+  for (; w.app->ended != adapter_end::other_address && waited < 60; ++waited)
+    w.run_for(seconds(1));
+  CHECK(said("cannot go on: the network adapter has another address; a reset in 60 s\n"));
+  w.run_for(seconds(58));
+  CHECK_EQ(w.app->resets, 0u);
+  w.run_for(seconds(3));
+  CHECK_EQ(w.app->resets, 1u);
+  w.run_for(minutes(3));
+  CHECK_EQ(w.app->resets, 1u);
+  CHECK_EQ(w.spins, 0u);
+}
+
+TEST_CASE("m1-sim hyperv: an image stopped while it waits to reset does not reset") {
+  sim_world w(alone(56));
+  w.start();
+  w.run_for(minutes(2));
+  io::cancel_source stop;
+  w.app->own_ex.spawn(web_app::hyperv::reset_after(
+      w.app->own_ex, &print, adapter_end::channel_kept, [&w] { ++w.app->resets; }, stop.token()));
+  w.run_for(seconds(30));
+  CHECK(said("cannot go on: the host keeps the network adapter's channel; a reset in 60 s\n"));
+  stop.request_cancel();
+  w.run_for(minutes(2));
+  CHECK_EQ(w.app->resets, 0u);
 }

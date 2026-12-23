@@ -135,6 +135,7 @@ struct app_host {
   web_app::hyperv::boot booted = web_app::hyperv::boot::canceled;
   // How the adapter's service ended; `started` until it does.
   web_app::hyperv::adapter_end ended = web_app::hyperv::adapter_end::started;
+  unsigned resets = 0; // of the machine, which the twin only counts
   bool switch_stalled = false;
   bool vouch_all = false;    // no checksum is vouched for: unused
   std::uint64_t bridged = 0; // frames from the segment handed to the switch port

@@ -55,12 +55,12 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`
   keeps its address, and its connections.
 - **The network device is chosen once.** While virtio-net serves, an adapter that the host
   offers later is not taken.
-- **A console that nobody empties may hold the core.** The console, COM1, is the image's one
-  channel beside the network: the boot's lines, the counters every 30 s, a panic. It is
-  one-way, and a Generation 2 VM has it only if `Set-VMComPort` gives it a pipe. A write
-  waits for room, at most 100,000 looks at the port for each byte, and each look leaves the
-  VM. What Hyper-V does with a pipe that is connected and not read, or never connected, has
-  not been seen.
+- **A console that nobody empties loses text.** The console, COM1, is the image's one channel
+  beside the network: the boot's lines, the counters every 30 s, a panic. It is one-way, and
+  a Generation 2 VM has it only if `Set-VMComPort` gives it a pipe. When the port takes
+  nothing the image waits once, 50 to 300 ms, and then drops text until it takes some again;
+  a line says how much was lost. What Hyper-V does with a pipe that is connected and not
+  read, or never connected, has not been seen.
 - **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as on
   the other devices (`netvsc.send_full`).
 
@@ -81,8 +81,9 @@ services (shutdown, time, heartbeat), saving and restoring the VM, Secure Boot, 
   `web_app_hyperv_no_bus_qemu`, `web_app_hyperv_no_adapter_qemu`.
 - The simulated twin `m1_sim_hyperv` (`examples/web-app/sim/`): the link fault matrix,
   shortages, a long run, and in `m1_sim_hyperv_host` what a host does to the devices.
-- Not covered: that `hyperv.cpp` calls the reset after each end it cannot recover from is
-  seen on the real host only, for the adapter with another address.
+- The twin goes as far as the reset, which it only counts. That `hyperv.cpp`'s is
+  `platform::reset()` has been seen on the real host only, for the adapter with another
+  address.
 - The mutations are in `tests/mutations.json`; those of `hyperv.cpp` run on `kvm-x86_64`.
 
 ## Benchmarks

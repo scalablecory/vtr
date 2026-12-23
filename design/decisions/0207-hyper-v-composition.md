@@ -93,9 +93,11 @@ For an end it cannot recover from:
 Windows build 26300, a Generation 2 VM with one core on the Default Switch, 2026-12-22
 (`platforms/hyperv-x86_64/tests/README.md` has the numbers):
 
-- The image takes a lease and serves within 9 s. Thousands of requests, 1.5 GB sent and half
-  a gigabyte received at a time, and both at once, are right to the byte, with no frame
-  dropped on receipt, none malformed, nothing unexpected and no page withheld.
+- The image takes a lease and serves within 9 s, and answers thousands of requests. What it
+  sent, 1.5 GB at a time, was compared with what it should be, byte for byte. What it
+  received, half a gigabyte at a time, was counted and not compared: the number of bytes is
+  right, and the stack, which checks each segment's TCP checksum itself, refused none. No
+  frame was dropped on receipt, none malformed, nothing unexpected and no page withheld.
 - With transfers going on, a switch disconnected for 8 s, and a VM suspended for 8 s, cost no
   connection.
 - An adapter removed and another added: "another address", 60 s, one reset, and the next

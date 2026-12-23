@@ -266,11 +266,31 @@ task<adapter_end> serve(Composition& machine, adapter<Memory>& network, boot_dis
 // the reset, so a cause that does would otherwise reset it many times a second.
 inline constexpr time::duration reset_pause = time::seconds(60);
 
-// Says why the image cannot go on, and waits. The caller resets the machine then.
-inline task<void> wait_for_reset(exec::executor& ex, print_fn print, const char* why) {
-  print("cannot go on: %s; a reset in %u s\n", why,
+// Why the image cannot go on after `end`, which is not `started` or `canceled`.
+constexpr const char* why(adapter_end end) noexcept {
+  return end == adapter_end::other_address ? "the network adapter has another address"
+                                           : "the host keeps the network adapter's channel";
+}
+
+// Says why the image cannot go on, waits, and calls `reset()`; not if `stop` came first.
+template <class Reset>
+task<void> reset_after(exec::executor& ex, print_fn print, adapter_end end, Reset reset,
+                       io::cancel_token stop) {
+  print("cannot go on: %s; a reset in %u s\n", why(end),
         static_cast<unsigned>(reset_pause.ns / 1'000'000'000));
-  co_await io::pause_until(ex, ex.now() + reset_pause, {});
+  co_await io::pause_until(ex, ex.now() + reset_pause, stop);
+  if (!stop.requested())
+    reset();
+}
+
+// serve(), and what the host does about an end it cannot recover from: `ending(end)`, a
+// task. The app runs on beside it, without a link.
+template <class Composition, class Memory, class Ending>
+task<void> serve_to_end(Composition& machine, adapter<Memory>& network, boot_disk<Memory>& disk,
+                        Ending ending, io::cancel_token stop) {
+  const adapter_end end = co_await serve(machine, network, disk, stop);
+  if (end != adapter_end::canceled)
+    co_await ending(end);
 }
 
 } // namespace web_app::hyperv

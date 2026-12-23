@@ -22,6 +22,7 @@ namespace vtr::platform {
 // --- the machine (hal/x86_64) ---------------------------------------------------------------
 namespace cpu = x86_64::cpu;
 // Serial console (COM1).
+using x86_64::console_try_again;
 using x86_64::format;
 using x86_64::print;
 using x86_64::serial_console;

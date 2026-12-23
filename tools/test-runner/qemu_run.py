@@ -329,7 +329,9 @@ class Guest:
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
                  sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
-                 vhdx=False):
+                 vhdx=False, pause_after=None, pause_seconds=0.0):
+        self.pause_after = re.compile(pause_after) if pause_after else None
+        self.pause_seconds = pause_seconds
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         sd_card = None
         if sd_mib:
@@ -390,6 +392,8 @@ class Guest:
             if self.echo:
                 sys.stdout.write('[%6.2f] %s' % (time.monotonic() - self.start, line))
                 sys.stdout.flush()
+            if self.pause_after and self.pause_after.search(line):
+                time.sleep(self.pause_seconds)
 
     def wait_for(self, pattern, timeout):
         deadline = time.monotonic() + timeout
@@ -586,6 +590,10 @@ def arg_parser():
                          'driver=null-co,node-name=d0,size=1M for a usb-storage, say')
     ap.add_argument('--input', help='text typed into the console (backslash escapes: \\n)')
     ap.add_argument('--input-after', help='type --input once the output matches this regex')
+    ap.add_argument('--pause-after', metavar='REGEX',
+                    help='stop reading the console for --pause-seconds after each line that '
+                         'matches: its pipe fills, and the serial port takes nothing more')
+    ap.add_argument('--pause-seconds', type=float, default=3.0)
     ap.add_argument('--monitor', action='store_true',
                     help='multiplex the console with the QEMU monitor (-serial mon:stdio): '
                          '--input "\\x01c...\\x01c" types monitor commands')
@@ -651,7 +659,8 @@ def main(argv=None):
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
               monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve,
-              no_vga=args.no_vga, vhdx=args.vhdx)
+              no_vga=args.no_vga, vhdx=args.vhdx, pause_after=args.pause_after,
+              pause_seconds=args.pause_seconds)
     try:
         if args.serve:
             return serve(g, args.forward)

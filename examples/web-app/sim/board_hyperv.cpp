@@ -117,10 +117,21 @@ task<void> bridge_in(app_host& h, io::cancel_token stop) {
       h.port_model.arrive(model::frame_bytes(b.begin(), b.end()));
   }
 }
+
+// hyperv.cpp's ending as shipped, with a reset that is only counted.
+struct ending {
+  app_host* host;
+  io::cancel_token stop;
+  task<void> operator()(web_app::hyperv::adapter_end end) const {
+    host->ended = end;
+    co_await web_app::hyperv::reset_after(
+        host->own_ex, &print, end, [out = &host->resets] { ++*out; }, stop);
+  }
+};
 } // namespace
 
 task<void> run_app(app_host& h, io::cancel_token stop) {
   h.own_ex.spawn(bridge_in(h, stop));
-  h.ended = co_await web_app::hyperv::serve(h.machine, h.net_adapter, h.disk, stop);
+  co_await web_app::hyperv::serve_to_end(h.machine, h.net_adapter, h.disk, ending{&h, stop}, stop);
 }
 } // namespace m1_sim
