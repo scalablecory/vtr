@@ -192,7 +192,7 @@
   "filter": "version negotiation"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/closing.cpp",
   "from": "  const duration floor = pto() * 3;",
   "to": "  const duration floor = duration::zero();",
   "test": "quic_connection_test",
@@ -288,7 +288,7 @@
   "filter": "without 1-RTT secrets"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/closing.cpp",
   "from": "  if (now >= handshake_deadline_) {",
   "to": "  if (false) {",
   "test": "quic_endpoint_test",
@@ -400,7 +400,7 @@
   "filter": "coalesced"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/closing.cpp",
   "from": "    if (now >= p.challenge_deadline) {",
   "to": "    if (false) {",
   "test": "quic_connection_test",

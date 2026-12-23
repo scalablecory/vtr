@@ -71,8 +71,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   client and a server connection behind an endpoint on an in-memory link with seeded
   faults and a virtual clock, and `transfer` for one-way stream transfers; used by these
   tests and by `http3`'s.
-- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), streams,
-  closing and timers.
+- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and streams.
+- `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
+  and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
   limits), acknowledgements, loss detection, the probe timeout and key updates.
 - `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.

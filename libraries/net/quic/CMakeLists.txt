@@ -6,7 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # TLS handshake plugs in through vtr/quic/tls.hpp. `tls` is used for HKDF-Expand-Label.
 vtr_library(NAME quic KIND portable DEPS core crypto tls random time async-io coro buffer pools
   SOURCES src/protection.cpp src/packet.cpp src/frame.cpp src/transport_params.cpp
-  src/recovery.cpp src/buffers.cpp src/connection.cpp src/send.cpp src/endpoint.cpp)
+  src/recovery.cpp src/buffers.cpp src/connection.cpp src/closing.cpp src/send.cpp src/endpoint.cpp)
 vtr_test(NAME quic_protection_test SOURCES tests/protection_test.cpp DEPS quic)
 vtr_test(NAME quic_codec_test SOURCES tests/codec_test.cpp DEPS quic)
 vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
