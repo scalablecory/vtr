@@ -29,10 +29,35 @@ same register model with the simulated SDIO card in its slot. The model gives th
 bytes of a block's last word a value no card sent, does not let a write clear the card
 interrupt, and has the interrupt in 4-bit mode only with the clock on and no data moving.
 
+## sdhci_adma2_test
+
+`tests/sdhci_adma2_test.cpp`: the driver with `adma2`, over the same model. Its controller
+sees only the copies that `tests/bounce_dma.hpp` makes when memory is mapped, so a buffer
+or a table that is written after its map, read before its unmap or used outside its
+mapping shows; it checks a store barrier before each command that starts DMA; and the
+fixture checks at its end that nothing is left mapped.
+
+- The block contract with no block through the port; 128 blocks by two descriptors; a read
+  after bytes the lease holds.
+- Through the port instead: no ADMA2, an address or a length off 4 bytes, a short table, a
+  domain without a mapping left (for the data, for the table), an address past 4 GiB (the
+  same two).
+- A table the controller refuses; a Transfer Complete with blocks left; cancellation and
+  shutdown while data moves, each stopped before the lease goes back.
+- A reset that never finishes: the lease is kept until `init()`, and never released by a
+  host destroyed first.
+- An SDIO card: 8 bytes by DMA, 7 through the port.
+
 ## sdhci_status_fuzz
 
-Raises hostile status bits while requests run.
+Raises hostile status bits while requests run, and lets the controller misbehave: resets
+that stick, a broken table, an early end. Four drivers play each input: a memory card's
+and an SDIO card's (7, 24 and 2 x 64 bytes, the card interrupt armed), by the port and by
+ADMA2.
 
 ## QEMU
 
-On QEMU raspi3b: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu`.
+On QEMU raspi3b: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu`. On virt with an `sdhci-pci`:
+`kernel_sd_pci_virt_qemu` (`platforms/aarch64-kernel/demo/sd_pci_demo.cpp`), which reads
+and writes 341 blocks in 29 card requests by ADMA2, checks them against the card image's
+pattern, and fails if a request went through the data port.

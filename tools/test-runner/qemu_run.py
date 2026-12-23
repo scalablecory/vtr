@@ -220,8 +220,10 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
         # The boards have no virtio NIC. With no --device, the netdev goes to the board's
         # on-board NIC (xlnx-zcu102: GEM0); with one, --netdev is only the backend and the
         # --device names the NIC on it (usb-net,netdev=n0 on raspi3b's USB).
-        # The board's SD slot (raspi3b: on the SDHCI until the GPIOs move it).
-        sd = ['-drive', 'if=sd,format=raw,file=' + sd_card] if sd_card else []
+        # The board's SD slot (raspi3b: on the SDHCI until the GPIOs move it). virt has none:
+        # there the card is the drive `sd0`, for a --device sd-card,drive=sd0.
+        slot = 'if=none,id=sd0' if machine == 'virt' else 'if=sd'
+        sd = ['-drive', slot + ',format=raw,file=' + sd_card] if sd_card else []
         if not devices:
             return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp, netdev,
                                        mac) + sd + drive_args(drives, nvme_drives)
@@ -613,7 +615,8 @@ def arg_parser():
                          '--input "\\x01c...\\x01c" types monitor commands')
     ap.add_argument('--sd-pattern', type=int, default=0, metavar='MIB',
                     help='aarch64-kernel: an SD card of MIB MiB (a power of two) with a '
-                         'pattern per block (sd_pattern_image) in the board\'s slot')
+                         'pattern per block (sd_pattern_image) in the board\'s slot; on virt, '
+                         'the drive of a --device sd-card,drive=sd0')
     ap.add_argument('--flash-check', type=int, default=0, metavar='MIB',
                     help='riscv32 sifive_u: a NOR flash of MIB MiB (32: the size of its part) '
                          'full of old data, which after the run must hold what nor_flash.py '

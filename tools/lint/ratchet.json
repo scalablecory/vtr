@@ -770,7 +770,7 @@
   "hal/sdhci/fuzz/status_fuzz.cpp": ["member `t` of `step_clock`"],
   "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp": ["local `r` in `step`"],
   "hal/sdhci/include/vtr/sdhci/sdhci.hpp": ["parameter `o` of `host::init`", "parameter `r` of `host::submit`"],
-  "hal/sdhci/tests/sdhci_test.cpp": ["local `f` in `TEST_CASE(\"sdhci: a canceled read resets the DAT line before the next command\")`", "name `l` in `write`"],
+  "hal/sdhci/tests/sdhci_test.cpp": ["local `f` in `TEST_CASE(\"sdhci: a canceled read resets the DAT line before the next command\")`"],
   "hal/sdhci/tests/sim_sdhci.hpp": ["local `c` in `run_command`", "member `s` of `sim_sdhci`"],
   "hal/skyworks/benchmarks/skyworks_bench.cpp": ["name `l` in `make_list`"],
   "hal/skyworks/include/vtr/skyworks/si534x.hpp": ["parameter `n` of `dco::open`", "parameter `n` of `n_den`", "parameter `n` of `n_num`", "parameter `n` of `n_update`", "parameter `n` of `synth::check_dco`", "parameter `n` of `synth::read_divider`", "parameter `n` of `synth::write_numerator`", "parameter `o` of `list_writable`", "parameter `o` of `synth::synth`", "parameter `s` of `dco::open`", "parameter `t` of `synth::synth`", "parameter `v` of `synth::write8`", "parameter `y` of `dco::set_offset`"],

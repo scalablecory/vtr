@@ -18,6 +18,10 @@ std::expected<void, init_error> host<B>::init(B bus, time::clock_ref clock, opti
   const std::uint32_t caps = r_.template read<reg::capabilities>().raw();
   if (!reset(bits::reset_all))
     return std::unexpected(init_error::reset_timeout);
+  if constexpr (takes_dma) {
+    dma_.after_reset();
+    dma_.attach(bus.domain, bus.table, (caps & bits::cap_adma2) != 0);
+  }
   base_hz_ = o.base_clock_hz;
   if (base_hz_ == 0) {
     const std::uint32_t mask =
@@ -31,6 +35,8 @@ std::expected<void, init_error> host<B>::init(B bus, time::clock_ref clock, opti
   // 3.3 V, then power on (3.3: the voltage is selected before the power bit is set).
   std::uint32_t hc = r_.template read<reg::host_control>().raw() & 0xff;
   hc &= ~(bits::hc_dma_mask | bits::hc_4bit | bits::hc_high_speed);
+  if constexpr (takes_dma)
+    hc |= (caps & bits::cap_adma2) != 0 ? bits::hc_dma_adma2 : 0u; // used by tm_dma_enable
   r_.template write<reg::host_control>(hc | bits::pc_volt_33);
   r_.template write<reg::host_control>(hc | bits::pc_volt_33 | bits::pc_power_on);
   r_.template write<reg::interrupt_status>(0xffffffffu); // clear what is pending
@@ -129,6 +135,10 @@ bool host<B>::poll() noexcept {
     if (!step())
       break;
     any = true;
+    if constexpr (takes_dma) {
+      if (!ready_) // its DMA did not stop: what is queued is refused by the next poll()
+        return true;
+    }
   }
   if (cur_ == nullptr) {
     const std::uint32_t st = r_.template read<reg::interrupt_status>().raw() & bits::int_used;
@@ -181,7 +191,11 @@ void host<B>::shutdown() noexcept {
   if (!ready_)
     return;
   if (cur_ != nullptr) {
-    (void)reset(bits::reset_cmd | bits::reset_dat);
+    const bool stopped = reset(bits::reset_cmd | bits::reset_dat);
+    if constexpr (takes_dma)
+      stop_dma(stopped);
+    else
+      (void)stopped;
     finish(std::unexpected(io::error::closed));
   }
   while (sd::request* r = q_.pop_front()) {
@@ -223,6 +237,12 @@ bool host<B>::step() noexcept {
       if (phase_ == phase::command && (st & bits::int_cmd_complete) && !(st & bits::err_cmd))
         read_response(r);
     }
+    if constexpr (takes_dma) {
+      if (st & bits::err_adma) {
+        ++dma_.stats.errors;
+        dma_.stats.last_error = r_.template read<reg::adma_error>().raw();
+      }
+    }
     r_.template write<reg::interrupt_status>(
         st &
         (bits::err_all | bits::int_error | bits::int_cmd_complete | bits::int_transfer_complete));
@@ -257,6 +277,10 @@ bool host<B>::step() noexcept {
       finish({});
     return true;
   case phase::data:
+    if constexpr (takes_dma) {
+      if (dma_.running())
+        return dma_step(r, st);
+    }
     if (r.data == sd::data_direction::read && (st & bits::int_buffer_read) && moved_ < r.blocks) {
       r_.template write<reg::interrupt_status>(bits::int_buffer_read);
       auto out = r.buffer.append(r.block_size);
@@ -378,6 +402,8 @@ bool host<B>::issue(sd::request& r) noexcept {
     if (r.blocks > 1)
       c |= bits::tm_multi_block;
     r_.template write<reg::block>((r.blocks << 16) | r.block_size);
+    if constexpr (takes_dma)
+      c |= start_dma(r);
   }
   r_.template write<reg::argument>(r.cmd.argument);
   r_.template write<reg::command>(c); // starts the command
@@ -428,11 +454,69 @@ io::error host<B>::map_error(std::uint32_t st) noexcept {
 template <regs::bus B>
 void host<B>::line_reset(bool dat) noexcept {
   ++stats_.line_resets;
-  if (!reset(bits::reset_cmd | (dat ? bits::reset_dat : 0u)))
+  const bool stopped = reset(bits::reset_cmd | (dat ? bits::reset_dat : 0u));
+  if (!stopped)
     ++stats_.reset_timeouts;
+  if constexpr (takes_dma)
+    stop_dma(stopped);
   r_.template write<reg::interrupt_status>(0xffff'0000u | bits::int_cmd_complete |
                                            bits::int_transfer_complete | bits::int_buffer_read |
                                            bits::int_buffer_write | bits::int_error);
+}
+
+template <regs::bus B>
+std::uint32_t host<B>::start_dma(const sd::request& r) noexcept
+  requires takes_dma
+{
+  const auto table = dma_.start(r);
+  if (!table)
+    return 0;
+  r_.template write<reg::adma_address>(*table);
+  return bits::tm_dma_enable;
+}
+
+template <regs::bus B>
+void host<B>::stop_dma(bool stopped) noexcept
+  requires takes_dma
+{
+  if (!dma_.running())
+    return;
+  if (stopped) {
+    dma_.end(*cur_);
+    return;
+  }
+  dma_.keep(*cur_);
+  r_.template write<reg::signal_enable>(0); // nobody is left to answer its line
+  ready_ = false;
+}
+
+template <regs::bus B>
+bool host<B>::dma_step(sd::request& r, std::uint32_t st) noexcept
+  requires takes_dma
+{
+  if (st & bits::int_transfer_complete) {
+    r_.template write<reg::interrupt_status>(bits::int_transfer_complete);
+    // The block count of a multi-block transfer ends at 0 (2.2.3): with blocks left, the
+    // controller ended early and said nothing else.
+    if (r.blocks > 1 && (r_.template read<reg::block>().raw() >> 16) != 0) {
+      line_reset(true);
+      ++stats_.data_errors;
+      finish(std::unexpected(io::error::io_failure));
+      return true;
+    }
+    dma_.end(r);
+    if (r.data == sd::data_direction::read)
+      (void)r.buffer.append(static_cast<std::uint32_t>(sd::data_bytes(r)));
+    stats_.data_blocks += r.blocks;
+    finish({});
+    return true;
+  }
+  if (st & (bits::int_buffer_read | bits::int_buffer_write)) { // the port is not used
+    r_.template write<reg::interrupt_status>(st & (bits::int_buffer_read | bits::int_buffer_write));
+    ++stats_.stray;
+    return true;
+  }
+  return false;
 }
 
 template <regs::bus B>

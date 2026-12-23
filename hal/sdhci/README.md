@@ -7,8 +7,8 @@ an `sd::host_controller` (`libraries/storage/sd`): the Arasan controller of the
 BCM2835/6/7 (the "EMMC" block of the Raspberry Pi 1 to 3, Zero and Zero 2 W), QEMU's
 `raspi3b`, and QEMU's `sdhci-pci`. `sd::card` runs over it as a block device, and with its
 SDIO option `sdio::bus` (`libraries/storage/sdio`, decision 0219). It uses programmed I/O
-through the buffer data port; it is not an SDMA or ADMA driver and does not do UHS
-signalling.
+through the buffer data port, or ADMA2 where the composition selects it; it is not an SDMA
+driver and does not do UHS signalling.
 
 - Software reset, 3.3 V bus power, the version 3 10-bit and version 2 power-of-two clock
   dividers, 1- and 4-bit bus; every wait bounded.
@@ -19,38 +19,56 @@ signalling.
   of the CMD and DAT lines; cancellation the same way.
 - High speed timing (`sd::high_speed_card`), where the capabilities have it or the caller
   gives the clock because they say nothing.
+- ADMA2, with `host<adma2<Bus, Domain>>`: the controller moves a request's data itself, by
+  descriptors of up to 32 KiB. What it cannot take goes through the data port, counted. A
+  `host<Bus>` has none of it, in code or in fields.
 - Only 32-bit register accesses (the BCM2835 drops narrower writes); card detect, or a
   slot without it.
 - For an SDIO card, `host<sdio_slot<Bus>>`: the card's interrupt, blocks of any size, and
   a CMD53 the card refuses ended at its response. A `host<Bus>` has none of it, in code or
   in fields.
 
-API: `vtr/sdhci/sdhci.hpp` (`host`, `sdio_slot`, `options`, `host_stats`, `init_error`);
-the contracts are in its comments. The composition binds the controller's interrupt and
-calls `poll()` when it fires (all status enables and signal enables are on, so a level
-line asserts while anything is pending).
+API: `vtr/sdhci/sdhci.hpp` (`host`, `sdio_slot`, `options`, `host_stats`, `init_error`)
+and `vtr/sdhci/adma2.hpp` (`adma2`, `adma2_table_bytes`, `adma2_stats`); the contracts are
+in their comments. The composition binds the controller's interrupt and calls `poll()`
+when it fires (all status enables and signal enables are on, so a level line asserts while
+anything is pending).
 
-Untrusted input: the controller's interrupt status while a request runs, fuzzed by `sdhci_status_fuzz`
-Footprint gate: `sdhci_footprint`
+Untrusted input: the controller's interrupt status while a request runs, fuzzed by
+`sdhci_status_fuzz` Footprint gate: `sdhci_footprint`
 
 ## Files
 
 - `include/vtr/sdhci/sdhci.hpp`: register words and bits, `host`, `sdio_slot`, `options`,
   `host_stats`, `init_error`.
+- `include/vtr/sdhci/adma2.hpp`: ADMA2 as an option of `host`: the bus wrapper `adma2`,
+  the descriptor table, the DMA mappings, `adma2_stats`.
 - `include/vtr/sdhci/detail/sdhci_impl.hpp`: the bodies of `host`'s operations (init,
   the clock and bus width, poll and its request steps, the line resets).
 - `tests/sim_sdhci.hpp`: the register model over `regs::sim_space` with an
   `sd::testing::sim_card` or an `sdio::testing::sim_io_card` in its slot; it checks the
   controller's rules (no command while inhibited, no data port access without buffer
-  ready, 32-bit accesses, resets).
+  ready, 32-bit accesses, resets) and walks an ADMA2 table.
+- `tests/bounce_dma.hpp`: the DMA domain it reaches memory through: a copy of each
+  mapping.
+- `tests/harness.hpp`: the card driver over the driver over the model, as a fixture.
 
 ## Ownership, cancellation, allocation
 
 A request's lease is held by the driver from `submit` to its completion (from `poll()`);
 reads append to it a block at a time, writes take blocks from its active region. A
 canceled request is completed at once with `canceled` after the CMD and DAT lines are
-reset (the controller holds no reference to memory: programmed I/O). `submit` only
-queues; completions run from `poll()` or `shutdown()`, never inline. Nothing allocates.
+reset. `submit` only queues; completions run from `poll()` or `shutdown()`, never inline.
+Nothing allocates.
+
+With programmed I/O the controller holds no reference to memory. With `adma2` it writes to
+a read's lease until it is done or its DAT line is reset, and the driver unmaps the lease
+and gives it back only then. When that reset does not finish within `reset_polls`, the
+driver keeps the lease, mapped: the request completes without it (its `buffer` is empty),
+the host stops, and later requests complete with `closed`. The next `init()` that resets
+the controller gives the lease back; a host destroyed before that never does. The
+descriptor table is the caller's and lives as long as the host, or, after such a
+destruction, for good.
 
 With an `sdio_slot`, an armed interrupt function is called once, from `poll()`, or from
 `shutdown()` and `init()`, which end a wait; its context must stay valid until the call or
@@ -79,6 +97,11 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
 - After `shutdown()` (or before `init`), every request submitted is completed with
   `closed` at the next `poll()`, canceled or not: `sd::card`'s `command_limit` relies on
   the host completing its requests, and this one always does while polled.
+- ADMA2: 8 bytes of table for each 32 KiB of a request (16 for `sd::card`'s largest);
+  data and table on 4-byte addresses below 4 GiB, lengths that are multiples of 4, one
+  mapping each per request. Any other request goes through the data port
+  (`adma2_stats::by_port`). It made the image of `kernel_sd_pci_virt_qemu` 2.4 KiB larger
+  than the same image with programmed I/O.
 - No coroutine frames: the driver is callback-driven; `sd::submit` is an awaiter.
 
 ## Known hazards
@@ -87,36 +110,46 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
   timeout (`timed_out`), not as `not_connected`.
 - The register model encodes the same reading of the specification as the driver; QEMU
   (`rpi_3b_sd_qemu`) is the independent check, a Pi in phase 15. For the SDIO option there
-  is none yet: QEMU has no SDIO card and never raises the card interrupt.
+  is none yet: QEMU has no SDIO card and never raises the card interrupt. For ADMA2 it is
+  `kernel_sd_pci_virt_qemu`, in which no transfer fails or is canceled.
 - High Speed Enable on the BCM2835 is not tried on hardware. From memory, not checked for
   this driver: Linux leaves the bit alone on this block and only raises the clock. If a
   board fails at 41.7 MHz, `sd::high_speed_card` goes back to default speed.
 - That the BCM2835's block drops the card interrupt with its status enable, and ignores
   the spare bytes of a block's last word, is assumed from the standard; its manual does
   not say so.
+- ADMA2 is not tried on hardware. To verify there:
+  - The block count is 0 after a multi-block transfer that ended well (2.2.3). The driver
+    fails a transfer that ends with blocks left (`io_failure`), so a controller that
+    leaves its count alone would fail every one.
+  - The reset of the DAT line has ended the DMA when it reads as finished (2.2.12).
+  - The ADMA Error Status names the state that failed (2.2.30).
 
 ## Not supported
 
-SDMA and ADMA2, UHS modes (1.8 V signalling, tuning, the preset values), SDIO read wait and
-interrupts between blocks, auto CMD12 and CMD23, the version 4 register set (64-bit
-addressing, host version 4 enable), eMMC boot partitions, more than one slot.
+SDMA, ADMA2 with 64-bit descriptors, ADMA3, UHS modes (1.8 V signalling, tuning, the
+preset values), SDIO read wait and interrupts between blocks, auto CMD12 and CMD23, the
+version 4 register set (64-bit addressing, host version 4 enable), eMMC boot partitions,
+more than one slot.
 
-The BCM2835's block (Pi 3B) has no SDMA or ADMA at all (BCM2835 ARM Peripherals, chapter 5:
-offset 0 is ARG2, and CONTROL0's DMA select bits are reserved). Its card and its SDIO stay
-on programmed I/O.
+The BCM2835's block (Pi 3B) has no SDMA or ADMA at all (BCM2835 ARM Peripherals, chapter
+5: offset 0 is ARG2, and CONTROL0's DMA select bits are reserved). Its card and its SDIO
+stay on programmed I/O.
 
 ## Verification
 
 - `sdhci_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register
   model, which fails on any access the core would refuse or any controller or card rule
-  broken: initialization, both clock dividers, the block contract for SDHC and SDSC
-  cards, multi-block transfers, every error mapping, cancellation, the bounded inhibit
-  wait, the interrupt line, shutdown and the requests after it.
-- `sdhci_sdio_test` (the same presets): the SDIO bus over the driver with its SDIO option
-  and the same model: a card started, frames of any size, the interrupt, a refused CMD53,
-  lost and damaged commands, shutdown.
-- `sdhci_status_fuzz`: hostile status bits while requests run.
-- QEMU raspi3b: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu`.
+  broken: both clock dividers, the block contract for SDHC and SDSC cards, every error
+  mapping, cancellation, the bounded inhibit wait, shutdown and the requests after it.
+- `sdhci_adma2_test` (the same presets): the block contract by DMA through a domain that
+  is not coherent, what goes by the port instead, ADMA errors, an early end, cancellation
+  and shutdown while data moves, a controller that does not stop.
+- `sdhci_sdio_test` (the same presets): the SDIO bus over the driver and the same model.
+- `sdhci_status_fuzz`: hostile status bits and controller faults while requests run, for a
+  memory card and an SDIO card, each by the data port and by ADMA2.
+- QEMU: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` by programmed I/O;
+  `kernel_sd_pci_virt_qemu`, an `sdhci-pci`, by ADMA2.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

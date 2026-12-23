@@ -1,5 +1,5 @@
 // A register model of an SD Host Controller (SD Host Controller Simplified Specification
-// 4.20) with one slot, programmed I/O only, for the driver tests: the registers as a
+// 4.20) with one slot, programmed I/O and ADMA2, for the driver tests: the registers as a
 // regs::sim_space of 32-bit words (an 8- or 16-bit access is a recorded fault, as the
 // BCM2835's Arasan core drops them), with the side effects the driver relies on:
 //  - Software Reset (0x2c byte 3) clears itself at once (never with `reset_sticks`) and
@@ -32,16 +32,32 @@
 // does not clear it, its status enable drops it, and with four data lines it is there only
 // while the SD clock runs and no data moves.
 //
+// ADMA2 (1.13), where the capabilities have it and `memory` is set: a command with DMA Enable
+// and 32-bit ADMA2 selected moves a block a step() by the descriptors at the ADMA System
+// Address (tran, link and nop lines), through `memory` only. The block count goes down to 0
+// (2.2.3). An invalid line, or a table that ends before the transfer (length mismatch), or an
+// address `memory` does not have, is an ADMA error with the ADMA Error Status (2.2.30). More
+// violations: DMA with another selection, a table or data address that is not a multiple of 4,
+// a table that goes on after the transfer, and, with VTR_BARRIER_TRACE, a command that starts
+// DMA with no store barrier before it. With `resets_stick` a software reset does nothing, and
+// the DMA runs on. Not modelled: SDMA, 64-bit descriptors, the DMA interrupt.
+//
 // Written from the SD Host Controller specification; it encodes the same reading of the
 // specification as the driver, so QEMU's sdhci (raspi3b, sdhci-pci: kernel_sd_raspi3b_qemu)
 // is the independent check, and in phase 15 a Pi.
 #pragma once
 
+#include "bounce_dma.hpp"
+
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
+#include <vtr/barrier/dma.hpp>
+#include <vtr/core/endian.hpp>
 #include <vtr/regs/sim.hpp>
 #include <vtr/sd/testing/sim_card.hpp>
 #include <vtr/sdhci/sdhci.hpp>
@@ -63,7 +79,7 @@ class sim_sdhci {
   using self = sim_sdhci;
 
 public:
-  using space = regs::sim_space<20>;
+  using space = regs::sim_space<22>;
   using options = sim_options;
   static constexpr bool memory_card = std::is_same_v<Card, sd::testing::sim_card>;
 
@@ -78,6 +94,10 @@ public:
   // Complete and no error (a fault the driver must not take as success); -1: never.
   int end_transfer_after = -1;
   unsigned commands = 0, resets = 0, blocks = 0;
+  bounce_dma* memory = nullptr;  // what ADMA2 reaches
+  bool resets_stick = false;     // from now on a software reset does nothing and never ends
+  bool break_next_table = false; // the next transfer's first line loses its Valid bit
+  unsigned dma_blocks = 0;       // blocks moved by ADMA2
 
   typename space::bus_type bus() noexcept { return s.bus(); }
   // The interrupt line: a status bit whose signal is enabled.
@@ -122,6 +142,10 @@ public:
     }
     if (!dat_active_)
       return false;
+    if (dma_) {
+      dma_block();
+      return true;
+    }
     if (reading_) {
       if (buf_ready_ || done_blocks_ == want_blocks_)
         return false;
@@ -166,6 +190,97 @@ public:
   }
 
 private:
+  // One block of a transfer that DMA moves.
+  void dma_block() {
+    const auto part = std::span(buf_).first(size_);
+    if (!reading_ && !dma_move(part))
+      return;
+    bool crc = false;
+    const bool moved =
+        inserted && (reading_ ? card_->read_block(part, crc) : card_->write_block(part, crc));
+    if (!moved || crc) {
+      end_data(moved ? bits::err_data_crc : bits::err_data_timeout);
+      return;
+    }
+    if (reading_ && !dma_move(part))
+      return;
+    ++blocks;
+    ++dma_blocks;
+    ++done_blocks_;
+    s.poke(reg::block::offset, (std::uint64_t{want_blocks_ - done_blocks_} << 16) | size_);
+    if (done_blocks_ == want_blocks_ || ends_early()) {
+      if (done_blocks_ == want_blocks_ && (piece_left_ != 0 || !last_piece_))
+        violations.push_back("a descriptor table longer than the transfer");
+      dat_active_ = false;
+      latch(bits::int_transfer_complete);
+    }
+  }
+  // Moves the block's bytes by the descriptors; false: an ADMA error ended the transfer.
+  bool dma_move(std::span<std::byte> part) {
+    while (!part.empty()) {
+      if (piece_left_ == 0 && !next_piece())
+        return false;
+      const auto n = std::min<std::size_t>(part.size(), piece_left_);
+      std::byte* at = memory->reach(piece_at_, n, reading_);
+      if (at == nullptr)
+        return adma_error(3); // ST_TFR
+      if (reading_)
+        std::memcpy(at, part.data(), n);
+      else
+        std::memcpy(part.data(), at, n);
+      piece_at_ += n;
+      piece_left_ -= static_cast<std::uint32_t>(n);
+      part = part.subspan(n);
+    }
+    return true;
+  }
+  // Fetches lines up to the next one that moves data.
+  bool next_piece() {
+    if (last_piece_)
+      return adma_error(4 | 3); // the table is shorter than the transfer
+    for (int lines = 0; lines < 1024; ++lines) {
+      if (line_at_ % 4 != 0)
+        violations.push_back("a descriptor at an address that is not a multiple of 4");
+      std::byte* line = memory->reach(line_at_, 8, false);
+      if (line == nullptr)
+        return adma_error(1); // ST_FDS
+      const std::uint32_t head =
+          load_le32(line) & ~std::uint32_t{std::exchange(break_next_table, false)};
+      const std::uint32_t address = load_le32(line + 4);
+      if ((head & 1) == 0)
+        return adma_error(1);
+      const std::uint32_t act = (head >> 4) & 3;
+      line_at_ = act == 3 ? address : line_at_ + 8;
+      last_piece_ = (head & 2) != 0;
+      if (act == 2) {
+        if (address % 4 != 0)
+          violations.push_back("a data address that is not a multiple of 4");
+        piece_at_ = address;
+        piece_left_ = (head >> 16) == 0 ? 65536 : head >> 16;
+        return true;
+      }
+      if (last_piece_)
+        return adma_error(4 | 3);
+    }
+    return adma_error(1);
+  }
+  bool adma_error(std::uint32_t where) {
+    s.poke(reg::adma_error::offset, where);
+    end_data(bits::err_adma);
+    return false;
+  }
+  void start_dma() {
+    if ((s.peek(reg::host_control::offset) & bits::hc_dma_mask) != bits::hc_dma_adma2 ||
+        (o_.capabilities & bits::cap_adma2) == 0 || memory == nullptr) {
+      violations.push_back("DMA the controller does not have, or has not selected");
+      dma_ = false;
+      return;
+    }
+    line_at_ = s.peek(reg::adma_address::offset);
+    piece_left_ = 0;
+    last_piece_ = false;
+  }
+
   std::uint32_t status() const noexcept {
     std::uint32_t v = static_cast<std::uint32_t>(s.peek(reg::interrupt_status::offset));
     if (v & bits::err_all)
@@ -206,6 +321,10 @@ private:
     s.add(reg::host_control2::offset, 4, regs::access::rw);
     s.add(reg::capabilities::offset, 4, regs::access::ro, o_.capabilities);
     s.add(reg::capabilities1::offset, 4, regs::access::ro);
+    if (o_.capabilities & bits::cap_adma2) {
+      s.add(reg::adma_error::offset, 4, regs::access::ro);
+      s.add(reg::adma_address::offset, 4, regs::access::rw);
+    }
     s.add(reg::version::offset, 4, regs::access::ro, std::uint64_t{o_.version} << 16);
   }
 
@@ -241,6 +360,8 @@ private:
     auto& m = *static_cast<self*>(ctx);
     if (w & (bits::reset_all | bits::reset_cmd | bits::reset_dat)) {
       ++m.resets;
+      if (m.resets_stick)
+        return;
       if (w & bits::reset_all)
         m.reset_everything();
       if (w & (bits::reset_all | bits::reset_cmd))
@@ -283,6 +404,10 @@ private:
       m.violations.push_back("a command with the bus unpowered or not at 3.3 V");
     if (!(cc & bits::cc_sd_enable) || !(cc & bits::cc_internal_stable))
       m.violations.push_back("a command with the SD clock off");
+#if defined(VTR_BARRIER_TRACE)
+    if ((c & bits::tm_dma_enable) != 0 && !m.command_check_.ordered())
+      m.violations.push_back("a command that starts DMA with no store barrier before it");
+#endif
     sl.value = w;
     m.cmd_ = c;
     m.pending_cmd_ = true;
@@ -378,6 +503,7 @@ private:
     // waits for some (its data timeout is far longer than a test's), the DAT line held.
     const std::uint32_t refusals = memory_card ? sd::status::errors : bits::sdio_failures;
     if (rep.words[0] & refusals) {
+      dma_ = false;
       dat_active_ = !memory_card;
       reading_ = true;
       buf_ready_ = false;
@@ -392,8 +518,11 @@ private:
     dat_active_ = true;
     buf_full_ = false;
     at_ = 0;
-    buf_ready_ = !reading_;
-    if (!reading_)
+    dma_ = (c & bits::tm_dma_enable) != 0;
+    if (dma_)
+      start_dma();
+    buf_ready_ = !reading_ && !dma_;
+    if (buf_ready_)
       latch(bits::int_buffer_write);
   }
 
@@ -452,6 +581,13 @@ private:
   bool high_speed_ = false; // Host Control 1's High Speed Enable
   std::uint32_t want_blocks_ = 0, done_blocks_ = 0, at_ = 0;
   std::array<std::byte, 512> buf_{};
+  // The running transfer's ADMA2: the next line, and what is left of the last one's piece.
+  bool dma_ = false, last_piece_ = false;
+  std::uint64_t line_at_ = 0, piece_at_ = 0;
+  std::uint32_t piece_left_ = 0;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check command_check_;
+#endif
 };
 
 } // namespace vtr::sdhci::testing

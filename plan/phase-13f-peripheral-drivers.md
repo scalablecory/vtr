@@ -55,10 +55,22 @@ under the delegation; each item's history is in the 13b file):
       the other, and changes nothing when that does not decide it
       (`libraries/storage/exfat/README.md`, "Crash consistency" point 8). `fsck.exfat -n`
       calls the repaired volumes clean (`exfat_check_test`, with exfatprogs).
-- [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today). Not for the Pi 3B: the BCM2835's
-      Arasan block has neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the
-      DMA select bits reserved), so its card and its SDIO stay on programmed I/O.
-      `sdhci-pci` tests it, and the Pi 4's second controller is its first board.
+- [ ] SDMA and ADMA2 in `hal/sdhci`. Not for the Pi 3B: the BCM2835's Arasan block has
+      neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the DMA select bits
+      reserved), so its card and its SDIO stay on programmed I/O. The Pi 4's second
+      controller is its first board.
+      - [x] ADMA2 with 32-bit descriptors: `sdhci::host<adma2<Bus, Domain>>`
+            (`adma2.hpp`), a memory card's or an SDIO card's blocks, on `sdhci-pci`
+            (`kernel_sd_pci_virt_qemu`). A host without it is unchanged: `rpi_3b_sd` +0.
+      - [ ] On a board: "Known hazards" in `hal/sdhci/README.md` has what to verify, and
+            the processor time of a request by DMA against programmed I/O is not measured.
+      - [ ] ADMA2 with 64-bit descriptors, for memory above 4 GiB: such a request goes
+            through the data port today.
+      - [ ] SDMA, for a controller that has no ADMA2.
+      - [ ] The same mistake in `hal/nvme` and `hal/virtio`'s block driver, by reading: a
+            read into a lease that holds bytes already is mapped `from_device`, whose
+            range starts at those bytes, so a domain that is not coherent may drop them.
+            No composition runs either on such a domain.
 - [ ] SD speed modes above default speed (CMD6 switch, high speed; UHS where a model
       can stand for the signalling), and an `sdhci-pci` composition on `q35` or `virt`.
       - [x] High speed, 50 MHz by CMD6: `sd::high_speed_card` over a controller that is an
@@ -68,7 +80,7 @@ under the delegation; each item's history is in the 13b file):
             (`hal/sdhci/README.md`, "Known hazards").
       - [ ] SDHOST at high speed: it is not an `sd::high_speed_host`.
       - [ ] UHS modes: 1.8 V signalling and tuning, on a model.
-      - [ ] The `sdhci-pci` composition.
+      - [x] The `sdhci-pci` composition, on `virt`: `kernel_sd_pci_demo`.
 - [ ] DWC2 split transactions: a full- or low-speed device behind a high-speed hub.
 - [ ] USB isochronous transfers (Claude, 2026-12-13: kept). USB audio is the use, and
       audio is one of the project's areas. It is testable on QEMU, so it stays out of
@@ -359,9 +371,10 @@ QEMU models the blocks of the first six items; the last has register models.
         SXP-08, a second `enable` of a function meanwhile is refused; SXP-10, a function
         whose `enable` threw is not enabled by another's. SXP-12 is in the documents: an
         error may be the last command's, and a removed card ends no interrupt's wait.
-  - [ ] `sdhci_status_fuzz` runs a memory card's host only: hostile status bits against a
-        host with an `sdio_slot` (the card interrupt, odd block sizes, R5) are not fuzzed.
-  - [ ] High speed (50 MHz), the 1.8 V modes and DMA for SDIO blocks.
+  - [x] `sdhci_status_fuzz` plays each input to a host with an `sdio_slot` too: the card
+        interrupt, blocks of 7, 24 and 64 bytes, R5.
+  - [ ] High speed (50 MHz) and the 1.8 V modes for SDIO. DMA for SDIO blocks is in
+        `hal/sdhci`'s ADMA2, not on the Pi 3B's controller, which has none.
   - [ ] No image selects the bus yet: 13k item 19 (Wi-Fi) is its first user, and measures
         its size in an image.
   - [ ] On hardware (phase 15): 0219's "To verify on hardware", the Arasan's card

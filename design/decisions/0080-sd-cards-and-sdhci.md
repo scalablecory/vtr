@@ -71,6 +71,8 @@ Where the card protocol lives:
   SDHOST for the card.
 - Programmed I/O costs a CPU word access per 4 bytes; SDMA or ADMA2 is a later addition
   behind the same driver (an option, not a second driver).
+  Changed 2026-12-23: ADMA2 is written, an option of the host's bus type
+  (`hal/sdhci`'s `adma2.hpp`), so that a host without it stays as it was.
 - High-speed and UHS modes (CMD6 switch, 1.8 V signalling, tuning) and SDIO are not
   covered; cards run at default speed (25 MHz, 4-bit).
   Changed 2026-12-23: SDIO is decision 0219. High speed (50 MHz by CMD6) is a type of its

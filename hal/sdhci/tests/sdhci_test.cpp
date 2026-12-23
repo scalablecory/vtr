@@ -6,161 +6,14 @@
 // Inhibit that never clears, and the interrupt line. Every fixture checks on destruction
 // that the model saw no access the hardware would refuse (only 32-bit accesses), no
 // controller rule broken and no card rule broken.
-#include "sim_sdhci.hpp"
-
-#include <vtr/coro/detached.hpp>
-#include <vtr/exec/executor.hpp>
-#include <vtr/io/testing/block_contract.hpp>
-#include <vtr/pools/buffer_pool.hpp>
-#include <vtr/sd/card.hpp>
-#include <vtr/sd/high_speed.hpp>
-#include <vtr/sim/world.hpp>
-#include <vtr/testing/testing.hpp>
+#include "harness.hpp"
 
 using namespace vtr;
+using namespace vtr::sdhci::testing;
 
 namespace {
-
-using sim_sdhci = sdhci::testing::sim_sdhci<>;
-using model_bus = sim_sdhci::space::bus_type;
-using driver = sdhci::host<model_bus>;
-using card_t = sd::card<driver, exec::executor>;
-
-constexpr std::uint32_t buf_size = 32768;
-constexpr std::uint32_t buf_count = 8;
-struct aligned_pool {
-  alignas(4096) std::byte memory[buffer_pool::memory_required(buf_size, buf_count)];
-  buffer_pool pool{memory, buf_size, buf_count};
-};
-
-// The card throws its failures (decision 0096): the helpers below return a thrown
-// failure's code as the status, with an empty buffer, and record its kind here
-// (thrown::none: nothing thrown).
-using io::testing::thrown;
-thrown last_thrown = thrown::none;
-template <class Op>
-task<void> settle(Op op, io::completion<std::size_t>& out) {
-  last_thrown = thrown::none;
-  try {
-    out = co_await std::move(op);
-  } catch (const vtr::failure& e) {
-    out = {std::unexpected(e.code()), {}};
-    last_thrown = io::testing::kind_of(e);
-  }
-}
-
-template <class Card>
-struct basic_fixture {
-  explicit basic_fixture(sd::testing::card_options co = {}, sim_sdhci::options mo = {},
-                         sdhci::options o = {}, bool start = true)
-      : sc(co), dev(sc, mo), card(drv, ex) {
-    auto r = drv.init(dev.bus(), time::clock_ref(clock), o);
-    ok = r.has_value();
-    if (!ok)
-      err = r.error();
-    if (ok && start)
-      up = init().has_value();
-  }
-  ~basic_fixture() {
-    drv.shutdown();
-    for (const char* v : dev.violations)
-      std::fprintf(stderr, "  the driver broke a controller rule: %s\n", v);
-    for (const char* v : sc.violations)
-      std::fprintf(stderr, "  the driver broke a card rule: %s\n", v);
-    CHECK(dev.violations.empty());
-    CHECK(sc.violations.empty());
-    if (dev.s.faults() != 0)
-      std::fprintf(stderr, "  register fault at 0x%x (kind %d, size %u, write %d)\n",
-                   dev.s.first_fault().offset, static_cast<int>(dev.s.first_fault().kind),
-                   dev.s.first_fault().size, static_cast<int>(dev.s.first_fault().write));
-    CHECK_EQ(dev.s.faults(), 0u);
-  }
-  basic_fixture(const basic_fixture&) = delete;
-  basic_fixture& operator=(const basic_fixture&) = delete;
-
-  sd::testing::sim_card sc;
-  sim_sdhci dev;
-  driver drv;
-  sim::world world;
-  sim::virtual_clock clock{world};
-  exec::executor ex{time::clock_ref(clock)};
-  Card card;
-  aligned_pool buffers;
-  bool ok = false, up = false;
-  sdhci::init_error err{};
-
-  using device_type = Card;
-  Card& device() { return card; }
-  lease buffer() { return buffers.pool.try_acquire(); }
-  std::size_t buffers_free() { return buffers.pool.available(); }
-  void lose_unflushed() {}
-  void fail_device() { dev.remove_card(); } // every request: not_connected
-
-  bool run(task<void> t, time::duration limit = time::seconds(60)) {
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
-    const time::instant end = world.now() + limit;
-    for (int spins = 0; !hook.done; ++spins) {
-      if (spins > 4'000'000)
-        return false;
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= dev.step();
-      progress |= drv.poll();
-      if (progress)
-        continue;
-      const time::instant d = ex.next_timer();
-      if (d == time::instant::max() || d > end)
-        return false;
-      world.wait(d);
-    }
-    return true;
-  }
-  static task<void> init_into(Card& c, io::result<void>& out) { out = co_await c.init({}); }
-  io::result<void> init() {
-    io::result<void> out = std::unexpected(io::error::closed);
-    REQUIRE(run(init_into(card, out)));
-    return out;
-  }
-  static task<void> read_into(Card& c, std::uint64_t lba, std::uint32_t n, lease buf,
-                              io::cancel_token t, io::completion<std::size_t>& out) {
-    co_await settle(c.read_blocks(lba, n, std::move(buf), t), out);
-  }
-  io::completion<std::size_t> read(std::uint64_t lba, std::uint32_t n = 1) {
-    io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
-    REQUIRE(run(read_into(card, lba, n, buffer(), {}, out)));
-    return out;
-  }
-  static task<void> write_into(Card& c, std::uint64_t lba, lease data,
-                               io::completion<std::size_t>& out) {
-    co_await settle(c.write_blocks(lba, std::move(data)), out);
-  }
-  io::completion<std::size_t> write(std::uint64_t lba, std::uint32_t n, std::uint8_t v) {
-    lease l = buffer();
-    std::memset(l.append(n * 512).data(), v, n * 512);
-    io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
-    REQUIRE(run(write_into(card, lba, std::move(l), out)));
-    return out;
-  }
-};
-
-using fixture = basic_fixture<card_t>;
+using fixture = basic_fixture<sd::card<driver, exec::executor>>;
 using high_speed_fixture = basic_fixture<sd::high_speed_card<driver, exec::executor>>;
-
-template <class Fixture = fixture>
-void contract_case(const char* name, sd::testing::card_options o = {}, sim_sdhci::options mo = {}) {
-  Fixture f(o, mo);
-  REQUIRE(f.up);
-  const auto r = io::testing::run_block_case(f, name);
-  if (!r.ok())
-    std::fprintf(stderr, "  block contract case %s failed at line %d: %s\n", r.suite_case, r.line,
-                 r.expr);
-  CHECK(r.ok());
-}
-
 } // namespace
 
 // --- initialization ------------------------------------------------------------------------
@@ -180,7 +33,7 @@ TEST_CASE("sdhci: init resets the controller, powers the bus at 3.3 V and sets 4
 }
 
 TEST_CASE("sdhci: a reset that never finishes fails init") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.reset_sticks = true;
   fixture f({}, mo, {}, false);
   CHECK(!f.ok);
@@ -188,7 +41,7 @@ TEST_CASE("sdhci: a reset that never finishes fails init") {
 }
 
 TEST_CASE("sdhci: an internal clock that never stabilizes fails init") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.clock_never_stable = true;
   fixture f({}, mo, {}, false);
   CHECK(!f.ok);
@@ -196,7 +49,7 @@ TEST_CASE("sdhci: an internal clock that never stabilizes fails init") {
 }
 
 TEST_CASE("sdhci: no base clock in the capabilities and none given fails init") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.capabilities = 1u << 24;
   fixture f({}, mo, {}, false);
   CHECK(!f.ok);
@@ -209,7 +62,7 @@ TEST_CASE("sdhci: no base clock in the capabilities and none given fails init") 
 }
 
 TEST_CASE("sdhci: a version 2 controller divides by powers of two") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.version = 1; // 2.00
   mo.capabilities = (50u << 8) | (1u << 24);
   fixture f({}, mo, {}, false);
@@ -239,14 +92,14 @@ TEST_CASE("sdhci: an SDHC card initializes over the controller: 4-bit bus, 25 MH
 
 TEST_CASE("sdhci: SDHC over the controller passes the block contract") {
   for (const char* name : io::testing::block_case_names)
-    contract_case(name);
+    contract_case<fixture>(name);
 }
 
 TEST_CASE("sdhci: SDSC over the controller passes the block contract") {
   sd::testing::card_options o;
   o.high_capacity = false;
   for (const char* name : io::testing::block_case_names)
-    contract_case(name, o);
+    contract_case<fixture>(name, o);
 }
 
 TEST_CASE("sdhci: multi-block reads and writes move every block through the buffer port") {
@@ -265,7 +118,7 @@ TEST_CASE("sdhci: multi-block reads and writes move every block through the buff
 }
 
 TEST_CASE("sdhci: a card is raised to high speed where the capabilities have it") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.capabilities |= sdhci::bits::cap_high_speed;
   high_speed_fixture f({}, mo);
   REQUIRE(f.up);
@@ -287,7 +140,7 @@ TEST_CASE("sdhci: a card is raised to high speed where the capabilities have it"
 }
 
 TEST_CASE("sdhci: high speed over the controller passes the block contract") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.capabilities |= sdhci::bits::cap_high_speed;
   for (const char* name : io::testing::block_case_names)
     contract_case<high_speed_fixture>(name, {}, mo);
@@ -302,7 +155,7 @@ TEST_CASE("sdhci: a controller without high speed is left at default speed") {
 }
 
 TEST_CASE("sdhci: a controller whose clock the caller gives is taken to have high speed") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.capabilities = 0; // the BCM2835's
   mo.base_clock_hz = 250'000'000;
   sdhci::options o;
@@ -457,7 +310,7 @@ TEST_CASE("sdhci: a read canceled after blocks arrived gives the lease back as i
 }
 
 TEST_CASE("sdhci: a Command Inhibit that never clears fails init at the command limit") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.inhibit_sticks = true;
   fixture g({}, mo, {}, false);
   REQUIRE(g.ok);
@@ -468,7 +321,7 @@ TEST_CASE("sdhci: a Command Inhibit that never clears fails init at the command 
 }
 
 TEST_CASE("sdhci: a Command Inhibit that never clears fails a request at inhibit_limit") {
-  sim_sdhci::options mo;
+  model::options mo;
   mo.inhibit_sticks = true;
   fixture g({}, mo, {}, false);
   REQUIRE(g.ok);

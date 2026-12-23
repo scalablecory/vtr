@@ -76,6 +76,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_rpi_3b>
       --forbid "vtr::virtio::" --forbid "vtr::e1000::" --forbid "vtr::cadence::gem"
       --forbid "serve_bulk" --forbid "vtr::tls::" --forbid "vtr::lan95xx::"
+      --forbid "vtr::sdhci::adma2_engine<"
       --require "hub_device<" --require "vtr::dwc2::host<" --require "ecm_device<"
       --require "vtr::sd::card<" --require "vtr::sdhci::host<"
       --require "vtr::net::stack" --require "vtr::platform::")

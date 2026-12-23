@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `adma2` (`adma2.hpp`): ADMA2 with 32-bit descriptors, over a `machine::dma_domain`,
+  selected by the host's bus type; `host::dma_stats()`. A host without it is unchanged.
+  Hazard: ADMA2 is not tried on hardware.
 - `host` is an `sd::high_speed_host`: `has_high_speed()` and `set_high_speed()`. Hazard:
   High Speed Enable on the BCM2835 is not tried on hardware.
 - `sdio_slot` (decision 0219): the card interrupt, blocks of any size and a CMD53 that

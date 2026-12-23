@@ -256,6 +256,24 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     set_tests_properties(kernel_pci_footprint kernel_pci_demo_footprint PROPERTIES LABELS "footprint")
   endif()
 
+  # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
+  # block, and the same checks as the Pi 3B's card (rpi_3b_sd_qemu) hold.
+  vtr_kernel_image(NAME kernel_sd_pci_demo SOURCES demo/sd_pci_demo.cpp
+    DEPS aarch64-kernel sdhci sd pools executor)
+  vtr_qemu_test(NAME kernel_sd_pci_virt_qemu IMAGE kernel_sd_pci_demo TIMEOUT 120
+    ARGS ${virt} --device sdhci-pci,id=sdhci,addr=4 --device sd-card,drive=sd0 --sd-pattern 4
+    EXPECT "sd: SDHCI 1b36:0007 at 00:04.0" "sd: blocks read and checked: 337"
+    "sd: write and read-back of 2 blocks ok"
+    "sd: [0-9]+ requests by ADMA2, 0 by the port, 0 ADMA errors, 0 leases kept"
+    "sd pci demo ok")
+  if(VTR_BUILD_TESTS)
+    add_test(NAME kernel_sd_pci_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_sd_pci_demo>
+      --require "vtr::sdhci::adma2_engine<" --forbid "vtr::bcm2835::sdhost" --forbid "vtr::xhci::")
+    set_tests_properties(kernel_sd_pci_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_sd_pci_demo")
+  endif()
+
   # xHCI on virt (phase 13f, decision 0091): qemu-xhci on the PCIe host (MSI-X), the USB
   # core and class drivers over hal/xhci. usb-net on a USB 2 port (ECM, ARP with the user
   # network's gateway) and usb-storage on a USB 3 port (enumerated at super speed); a
