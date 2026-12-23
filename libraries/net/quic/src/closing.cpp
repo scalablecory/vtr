@@ -42,6 +42,25 @@ void connection::enter_draining(instant now) noexcept {
   close_deadline_ = now + pto() * 3;
 }
 
+std::size_t connection::routing_cids(std::span<connection_id> out) const noexcept {
+  if (state_ == conn_state::idle || state_ == conn_state::closed)
+    return 0;
+  std::size_t n = 0;
+  for (const auto& c : local_cids_)
+    if (c.live && n < out.size())
+      out[n++] = c.cid;
+  if (role_ == role::server && !confirmed_ && n < out.size())
+    out[n++] = initial_dcid_;
+  return n;
+}
+
+std::size_t connection::closing_datagram(std::span<std::byte> out, instant now) noexcept {
+  if (state_ != conn_state::closing)
+    return 0;
+  close_pending_ = true;
+  return send(out, now).size;
+}
+
 void connection::finish() noexcept {
   state_ = conn_state::closed;
   for (auto& s : spaces_) {

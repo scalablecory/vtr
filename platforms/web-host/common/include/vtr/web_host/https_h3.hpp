@@ -6,16 +6,16 @@
 // announces HTTP/3 by Alt-Svc on TCP (<vtr/web_host/alt_svc.hpp>). Included by
 // <vtr/web/h3.hpp> only: an application without web::h3 links no QUIC, QPACK or HTTP/3.
 //
-// Memory: the endpoint's connection slots (h3_slot: a QUIC connection, its stream and
-// crypto buffers, and its TLS session; `web::h3::connections` of them) are one block from
-// the heap of the arena memory serve is given, taken when serve starts and given back when
-// it returns (refused: nothing is served over HTTP/3, counted in slot_refusals). Each
-// connection's HTTP/3 state, request records and arenas come from that memory too, the
-// datagrams from the host's datagram pool, the responses' buffers from its response pool
-// (http3::server, "Memory"). A dry pool or heap is answered at once (decision 0124): a
-// refused connection state closes it, a refused request is a 503. A free slot is what
-// admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused).
-// A dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
+// Memory: the endpoint's connection slots (h3_slot: a QUIC connection, its stream and crypto
+// buffers, and its TLS session; `web::h3::connections` of them), with the records of closed
+// connections (h3_closed_per_connection per slot), are one block from the heap of the arena memory
+// serve is given, taken when serve starts and given back when it returns (refused: nothing is
+// served over HTTP/3, counted in slot_refusals). Each connection's HTTP/3 state, request records
+// and arenas come from that memory too, the datagrams from the host's datagram pool, the responses'
+// buffers from its response pool (http3::server, "Memory"). A dry pool or heap is answered at once
+// (decision 0124): a refused connection state closes it, a refused request is a 503. A free slot is
+// what admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused). A
+// dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
 // (`no_datagram_buffer`).
 #pragma once
 
@@ -67,6 +67,12 @@ using h3_storage = quic::connection_storage<16, 8192, 4096, 64>;
 // session's, linked once (decision 0217).
 using h3_tls = quic::tls_server_session<tls_quic_provider, tls_signer>;
 
+// The endpoint's records of closed connections, per slot (quic::closed_connection): a slot
+// whose connection is closing or draining serves a new client while its record answers
+// for the old one, so a burst of connections that fail (h3spec opens a dozen in two
+// seconds, each closing for three PTOs) does not hold every slot.
+inline constexpr std::size_t h3_closed_per_connection = 4;
+
 // One endpoint slot: a QUIC connection over its storage and the TLS session its handshake
 // runs (made afresh for each connection the slot takes).
 struct h3_slot {
@@ -81,9 +87,12 @@ struct h3_slot {
 template <io::datagram_socket Socket, io::timer_service Timers>
 class h3_service {
 public:
-  // The memory one connection slot holds while serve runs (the slot and the pointer to its
-  // connection the endpoint reads): what the boot report counts per connection.
-  static constexpr std::size_t slot_bytes = sizeof(h3_slot) + sizeof(quic::connection*);
+  // The memory one connection slot holds while serve runs (the slot, the pointer to its
+  // connection the endpoint reads, and its share of the endpoint's records of closed
+  // connections): what the boot report counts per connection.
+  static constexpr std::size_t slot_bytes =
+      sizeof(h3_slot) + sizeof(quic::connection*) +
+      h3_closed_per_connection * sizeof(quic::closed_connection);
 
   // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
   // must outlive the service, as must the source behind `entropy` (the DRBG reseeds from it,
@@ -137,9 +146,15 @@ public:
     auto** connections = reinterpret_cast<quic::connection**>(slots_ + connections_);
     for (unsigned i = 0; i < connections_; ++i)
       connections[i] = &(::new (slots_ + i) h3_slot)->conn;
+    static_assert(alignof(quic::closed_connection) <= alignof(quic::connection*));
+    auto* closed = reinterpret_cast<quic::closed_connection*>(connections + connections_);
+    const std::size_t closed_count = connections_ * h3_closed_per_connection;
+    for (std::size_t i = 0; i < closed_count; ++i)
+      ::new (closed + i) quic::closed_connection{};
     {
       quic::endpoint ep(quic::endpoint_config{.connection = quic_config(), .tls = {this, &make}},
-                        std::span<quic::connection* const>(connections, connections_));
+                        std::span<quic::connection* const>(connections, connections_),
+                        std::span<quic::closed_connection>(closed, closed_count));
       http3::server_config cfg{};
       cfg.server_name = http.server_name;
       cfg.protocol.max_body = http.limits.max_body;
@@ -191,7 +206,8 @@ public:
   [[nodiscard]] std::uint64_t slot_refusals() const noexcept { return slot_refusals_; }
 
 private:
-  // The slots' block: the slots, then a pointer to each one's connection.
+  // The slots' block: the slots, then a pointer to each one's connection, then the records
+  // of closed connections (trivially destructible: nothing ends them).
   [[nodiscard]] std::size_t slots_bytes() const noexcept { return connections_ * slot_bytes; }
   quic::config quic_config() const noexcept {
     quic::config c{.entropy = entropy_, .static_key = static_key_};

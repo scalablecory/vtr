@@ -342,3 +342,140 @@ TEST_CASE("quic handshake: one that stalls ends at the handshake timeout, not th
   const config defaults{.entropy = random::entropy_ref(h.ent), .static_key = h.key};
   CHECK(defaults.handshake_timeout * 2 < defaults.idle_timeout);
 }
+
+namespace {
+
+// A second client for the harness's one slot: through the Retry a full endpoint sends,
+// then with its token. Returns whether the endpoint accepted it.
+struct newcomer {
+  std::unique_ptr<storage> st = std::make_unique<storage>();
+  connection c{st->memory()};
+  fake_tls tls{{.side = role::client, .seed = 10}};
+  std::array<std::byte, 1500> out{}, reply{};
+  bool arrive(harness& h, const path_address& from) {
+    REQUIRE(c.connect(*h.ccfg, tls, h.server_addr, h.now));
+    auto d = c.send(out, h.now);
+    auto r = h.ep->receive(std::span(out.data(), d.size), from, h.now, reply);
+    REQUIRE(r.reply > 0); // the Retry: no slot is free
+    c.receive(std::span(reply.data(), r.reply), h.server_addr, 0, h.now);
+    d = c.send(out, h.now);
+    return h.ep->receive(std::span(out.data(), d.size), from, h.now, reply).accepted;
+  }
+};
+
+// A datagram the established client sends: one byte on a new stream.
+std::vector<std::byte> client_datagram(harness& h) {
+  auto id = h.client.open_stream(stream_kind::bidi);
+  REQUIRE(id.has_value());
+  const std::byte one[1] = {std::byte{1}};
+  REQUIRE(h.client.write(*id, one, io::write_option::flush).has_value());
+  std::array<std::byte, 1500> out{};
+  const auto d = h.client.send(out, h.now);
+  REQUIRE(d.size > 0);
+  return {out.begin(), out.begin() + static_cast<std::ptrdiff_t>(d.size)};
+}
+
+// The endpoint's answer to `d` from `from`.
+std::vector<std::byte> answer(harness& h, std::span<std::byte> d, const path_address& from) {
+  std::array<std::byte, 1500> reply{};
+  const auto r = h.ep->receive(d, from, h.now, reply);
+  return {reply.begin(), reply.begin() + static_cast<std::ptrdiff_t>(r.reply)};
+}
+
+} // namespace
+
+TEST_CASE("quic endpoint: a closing connection's slot goes to a client; its record answers") {
+  // 10.2.1: a closing connection needs only its IDs and its CONNECTION_CLOSE. With the
+  // only slot closing, a new client takes it, and the old peer still gets the close.
+  harness h;
+  closed_connection records[1];
+  h.reconfigure_server(false, records);
+  REQUIRE(h.handshake());
+  h.server.close(0x42); // closing, its CONNECTION_CLOSE not yet sent
+  REQUIRE(h.server.state() == conn_state::closing);
+  newcomer b;
+  CHECK(b.arrive(h, addr(78, 1)));
+  CHECK_EQ(h.ep->statistics().retired, 1u);
+  CHECK(h.server.state() == conn_state::handshaking); // the slot holds b's connection
+  auto d = client_datagram(h);
+  // From another address: discarded (10.2.1).
+  CHECK(answer(h, d, addr(9, 9)).empty());
+  auto close = answer(h, d, h.client_addr[0]);
+  REQUIRE(!close.empty());
+  CHECK_EQ(h.ep->statistics().closed_replies, 1u);
+  // The old client reads it: the close it was owed, with its code.
+  h.client.receive(close, h.server_addr, 0, h.now);
+  CHECK(h.client.state() == conn_state::draining);
+  CHECK(h.client.close_reason().app);
+  CHECK_EQ(h.client.close_reason().code, 0x42u);
+}
+
+TEST_CASE("quic endpoint: a record answers the 1st, 2nd and 4th datagram, within 3x") {
+  harness h;
+  closed_connection records[1];
+  h.reconfigure_server(false, records);
+  REQUIRE(h.handshake());
+  const std::string_view why = "a reason of some forty bytes, sent back";
+  h.server.close(0x42, std::as_bytes(std::span(why)));
+  newcomer b;
+  REQUIRE(b.arrive(h, addr(78, 1)));
+  auto d = client_datagram(h);
+  // Bytes the client's datagram starts with: a short header naming the old connection.
+  std::vector<std::byte> tiny(d.begin(), d.begin() + 12);
+  // 12 bytes allow 36 back, less than the close with its reason: nothing (10.2.1's limit
+  // without keys).
+  CHECK(records[0].size > 3 * tiny.size());
+  CHECK(answer(h, tiny, h.client_addr[0]).empty());
+  std::vector<std::size_t> sizes;
+  for (int i = 0; i < 4; ++i)
+    sizes.push_back(answer(h, d, h.client_addr[0]).size());
+  // Datagrams 2 to 5: the 2nd and the 4th are answered, the 3rd and 5th not.
+  CHECK(sizes[0] == records[0].size);
+  CHECK_EQ(sizes[1], 0u);
+  CHECK(sizes[2] == records[0].size);
+  CHECK_EQ(sizes[3], 0u);
+  CHECK_EQ(h.ep->statistics().closed_replies, 2u);
+}
+
+TEST_CASE("quic endpoint: a record ends with the closing period, then resets answer") {
+  harness h;
+  closed_connection records[1];
+  h.reconfigure_server(false, records);
+  REQUIRE(h.handshake());
+  h.server.close(0x42);
+  newcomer b;
+  REQUIRE(b.arrive(h, addr(78, 1)));
+  auto d = client_datagram(h);
+  h.now = records[0].until; // the period is over: the record is free again
+  CHECK(answer(h, d, h.client_addr[0]).size() < d.size()); // a stateless reset
+  CHECK_EQ(h.ep->statistics().stateless_resets, 1u);
+  CHECK_EQ(h.ep->statistics().closed_replies, 0u);
+}
+
+TEST_CASE("quic endpoint: a draining connection's record sends nothing (10.2.2)") {
+  harness h;
+  closed_connection records[1];
+  h.reconfigure_server(false, records);
+  REQUIRE(h.handshake());
+  auto d = client_datagram(h); // held back: it names the connection, delivered at the end
+  h.client.close(7);
+  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::draining; }));
+  newcomer b;
+  CHECK(b.arrive(h, addr(78, 1)));
+  CHECK_EQ(h.ep->statistics().retired, 1u);
+  CHECK_EQ(records[0].size, 0u);
+  CHECK(answer(h, d, h.client_addr[0]).empty());
+  CHECK_EQ(h.ep->statistics().closed_replies, 0u);
+  CHECK(h.server.state() == conn_state::handshaking); // nor did it reach b's connection
+}
+
+TEST_CASE("quic endpoint: without records a closing connection keeps its slot") {
+  harness h;
+  REQUIRE(h.handshake());
+  h.server.close(0x42);
+  newcomer b;
+  CHECK(!b.arrive(h, addr(78, 1)));
+  CHECK_EQ(h.ep->statistics().refused, 1u);
+  CHECK_EQ(h.ep->statistics().retired, 0u);
+  CHECK(h.server.state() == conn_state::closing);
+}

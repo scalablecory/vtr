@@ -48,6 +48,14 @@ if(TARGET quic_hq)
     # leaves it out (tools/ci/run.py).
     set_tests_properties(quic_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
       LABELS "uring;build-target:quic_hq")
+    # h3spec's QUIC group (decision 0220) against quic_hq's server; exit 77, a skip, without
+    # the pinned binary (tools/interop/fetch-h3spec.sh). x86-64 only: the binary is.
+    if(NOT CMAKE_CROSSCOMPILING)
+      add_test(NAME quic_h3spec COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/interop/h3spec.py quic quic-hq $<TARGET_FILE:quic_hq>)
+      set_tests_properties(quic_h3spec PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+        LABELS "uring;build-target:quic_hq")
+    endif()
   endif()
 endif()
 # Pay-for-use (phase 11, decision 0063): HTTP/1.1 and HTTP/2 servers link no QUIC.

@@ -87,6 +87,13 @@ aioquic's server (a greeting and 70 KB). aioquic is found in `$VTR_AIOQUIC_PYTHO
 `~/.local/opt/aioquic-*/bin/python` (a venv installed from PyPI wheels whose SHA-256
 matched PyPI's published digests).
 
+## quic_h3spec
+
+Exit 77 without the pinned h3spec 0.1.15 (decision 0220). h3spec's "QUIC servers" group
+against `quic_hq serve` through `tools/interop/h3spec.py`: 42 cases pass; the KeyUpdate
+in Handshake case is a finding (RFC 9001 4.1.3) and the 0-RTT case pending (no early
+data), as the driver lists them.
+
 ## Fuzzing and examples
 
 `quic_packet_fuzz` (headers, frames, transport parameters, the endpoint, a client's

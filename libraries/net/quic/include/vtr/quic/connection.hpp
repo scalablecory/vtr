@@ -431,6 +431,15 @@ public:
   [[nodiscard]] std::size_t local_cid_length() const noexcept { return cfg_.local_cid_length; }
   [[nodiscard]] std::span<const std::byte> original_dcid() const noexcept { return odcid_.bytes(); }
 
+  // For endpoint only, which keeps a closing or draining connection in a record when it
+  // gives the slot to a new one (RFC 9000 10.2.1): every connection ID owns_cid() accepts,
+  // into `out` (max_local_cids + 1 hold them all); returns the count written.
+  [[nodiscard]] std::size_t routing_cids(std::span<connection_id> out) const noexcept;
+  // For endpoint only: in the closing state, the datagram that answers what arrives (the
+  // CONNECTION_CLOSE in every level with keys, as send() builds it, within the path's
+  // amplification budget), written into `out`; its size. 0 in any other state.
+  [[nodiscard]] std::size_t closing_datagram(std::span<std::byte> out, instant now) noexcept;
+
 private:
   // Conventions of the private members below: a `bool` handler of peer input returns false
   // when the packet is to be dropped or the connection has failed (fail() was called and

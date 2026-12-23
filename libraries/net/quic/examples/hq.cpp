@@ -273,6 +273,10 @@ struct server_slots {
   std::array<std::optional<connection>, slot_count> conns;
   std::array<std::optional<server_tls>, slot_count> tls;
   std::array<connection*, slot_count> ptrs{};
+  // Records of closed connections, so a slot whose connection is closing can serve a new
+  // client: h3spec opens a dozen connections that fail their handshake within its
+  // two-second wait, each closing for three PTOs.
+  std::array<closed_connection, 32> closed{};
   const server_tls::config* cfg = nullptr;
 
   explicit server_slots(const server_tls::config& c) : cfg(&c) {
@@ -439,7 +443,7 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
   const quic::config qcfg = qs.config();
   auto slots = std::make_unique<server_slots>(scfg);
   endpoint ep(endpoint_config{.connection = qcfg, .tls = {slots.get(), &server_slots::make}},
-              slots->ptrs);
+              slots->ptrs, slots->closed);
   auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!sock)
     return 2;
@@ -495,7 +499,7 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   endpoint ep(endpoint_config{.connection = qcfg,
                               .tls = {slots.get(), &server_slots::make},
                               .require_retry = has_flag(argc, argv, "--retry")},
-              slots->ptrs);
+              slots->ptrs, slots->closed);
   auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!sock)
     return 2;

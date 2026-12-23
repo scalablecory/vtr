@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `endpoint` takes an optional span of `closed_connection` records: when its slots run
+  out, a closing or draining connection's slot goes to the new client and its record
+  answers the old peer with the same CONNECTION_CLOSE, rate-limited and within three times
+  the bytes received, until the closing period ends (RFC 9000 10.2.1); counted in
+  `endpoint_stats::retired` and `closed_replies`. Found by h3spec, whose failing
+  handshakes held every slot of `quic_hq` for three PTOs each. The closing states moved to
+  `src/closing.cpp`. New hazard: **Slots of closed connections**.
 - `tls_server_session<P, Signer>` runs over `P` itself when it is
   `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
   with the same provider shares the session's `tls::server` type.

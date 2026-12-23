@@ -61,7 +61,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   `connection_storage`), its `config`, `stats`, events and close information, and the
   stream send and receive buffers.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
-  connection ID, Version Negotiation, Retry and stateless resets.
+  connection ID, Version Negotiation, Retry, stateless resets, and the records
+  (`closed_connection`) that answer for closed connections whose slots went to others.
 - `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
   endpoint over an `io::datagram_socket` and an `io::timer_service`.
 - `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
@@ -145,6 +146,12 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
   Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
   A flood of spoofed Initials therefore costs Retry packets (each smaller than its
   trigger), not slots; a flood of validated clients still fills them.
+- **Slots of closed connections.** With records (`closed_connection`, the endpoint's third
+  argument), a new client takes the slot of a closing or draining connection (RFC 9000
+  10.2.1 lets it keep only the IDs and the close packet): the record answers the old
+  peer's datagrams with the same CONNECTION_CLOSE until the closing period ends. Without a
+  free record such a connection keeps its slot until its period ends. An established
+  connection its peer abandoned holds its slot until the idle timeout.
 
 ## Verification
 - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
@@ -154,8 +161,8 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
   link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
   the test link's `link_config::valid`.
   `quic_misbehaviour_test` (38): each nameable peer misbehaviour closes with RFC 9000's
-  error, and resource exhaustion leaves the connection working. `quic_endpoint_test`:
-  routing, slots, stateless reset, Retry tokens.
+  error, and resource exhaustion leaves the connection working. `quic_endpoint_test`
+  (16): routing, slots, stateless reset, Retry tokens, records of closed connections.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   and interop with aioquic in both directions (`quic_interop`).
 - Fuzz target `quic_packet_fuzz`, 22 seeds; matrices `rfc9000.md`, `rfc9001.md`,

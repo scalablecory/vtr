@@ -130,10 +130,11 @@ std::size_t system_name_servers(std::span<io::ipv6_address> out) noexcept {
 } // namespace vtr::web::linux_host
 
 // Usage: APP [--port N] [--https-port N] [--interface IF] [--arena-page BYTES]
-// [--dns-timeout-ms MS] (the second for an application that asks for HTTPS, the third for one
-// that asks for mDNS; the fourth the request arenas' page size,
-// web_host::default_arena_page_bytes by default; the last the first round's wait of the
-// resolvers, web::ntp's and the fetcher's, dns::config's by default)
+// [--dns-timeout-ms MS] [--h3-connections N] (the second for an application that asks for
+// HTTPS, the third for one that asks for mDNS; the fourth the request arenas' page size,
+// web_host::default_arena_page_bytes by default; the fifth the first round's wait of the
+// resolvers, web::ntp's and the fetcher's, dns::config's by default; the last the QUIC
+// connections HTTP/3 serves at once, for one that asks for web::h3, its option's by default)
 int main(int argc, char** argv) {
   namespace host = vtr::web::linux_host;
   for (int i = 1; i < argc; ++i) {
@@ -149,10 +150,12 @@ int main(int argc, char** argv) {
       host::settings.arena_page_bytes = host::parse_page_bytes(option, argv[++i]);
     } else if (option == "--dns-timeout-ms" && i + 1 < argc) {
       host::settings.dns_timeout_ms = host::parse_timeout_ms(option, argv[++i]);
+    } else if (option == "--h3-connections" && i + 1 < argc) {
+      host::settings.h3_connections = host::parse_connections(option, argv[++i]);
     } else {
       std::fprintf(stderr,
                    "usage: %s [--port N] [--https-port N] [--interface IF] [--arena-page BYTES] "
-                   "[--dns-timeout-ms MS]\n",
+                   "[--dns-timeout-ms MS] [--h3-connections N]\n",
                    argv[0]);
       return 2;
     }

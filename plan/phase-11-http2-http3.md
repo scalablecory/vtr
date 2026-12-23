@@ -237,7 +237,34 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           and ::1) and `hello_web_qemu` (kvm-x86_64 and qemu-aarch64), pinning the key, and
           follows Alt-Svc from curl's HTTP/2 answer.
     - [ ] curl: the machine's curl 8.5.0 has no HTTP/3, and no build with it is here.
-    - [ ] h3spec: not installed on this machine.
+    - [x] h3spec 0.1.15 (decision 0220; `tools/interop/fetch-h3spec.sh`, pinned by
+          digest) runs as `quic_h3spec` (its QUIC group against `quic_hq`),
+          `hello_web_h3spec_quic` and `hello_web_h3spec_http3` (hello_web in a network
+          namespace), each a few seconds, through `tools/interop/h3spec.py`. Fixed with a
+          test of our own: a closing connection's slot now goes to a new client while a
+          `closed_connection` record answers for it (RFC 9000 10.2.1;
+          `quic_endpoint_test`), and a request without an authority is malformed (RFC
+          9114 4.3.1; `http3_connection_test`); the Linux host takes `--h3-connections N`.
+          The QUIC group: 42 passed, 1 finding, 1 pending; the HTTP/3 group: 40 passed, 2
+          findings.
+      - [ ] Finding, "MUST send unexpected_message TLS alert if KeyUpdate in Handshake is
+            received [TLS 6]": vtr closes with PROTOCOL_VIOLATION, as RFC 9001 4.1.3 asks
+            of Handshake data TLS has not consumed when the 1-RTT keys arrive (RFC 9000
+            11: a generic code can always be used); a KeyUpdate at 1-RTT gets 0x010a.
+            Claude's reading: RFC-backed, expected in the driver.
+      - [ ] Finding, "treats a repeated setting identifier as an error whatever its value
+            [HTTP/3 7.2.4]": vtr refuses a repeated known identifier and ignores an
+            unknown one repeated; RFC 9114 7.2.4 makes the receiver's check a MAY.
+            Claude's reading: RFC-backed, expected in the driver.
+      - [ ] Finding, "MUST NOT buffer an over-long frame on a control stream [HTTP/3
+            7.1]": vtr sends H3_FRAME_ERROR for the GOAWAY whose length is 1 GiB, as RFC
+            9114 7.1 asks of a payload with bytes after its fields; h3spec wants
+            H3_EXCESSIVE_LOAD (10.5, a MAY). Claude's reading: RFC-backed, expected in
+            the driver.
+      - [ ] Pending, "MUST send PROTOCOL_VIOLATION if CRYPTO in 0-RTT is received [TLS
+            8.3]": vtr accepts no 0-RTT, so h3spec cannot send it.
+      - [ ] A refused QUIC connection (every slot live) gets no CONNECTION_CLOSE with
+            CONNECTION_REFUSED (RFC 9000 5.2.2, a SHOULD): the endpoint stays silent.
   - [ ] QPACK images with HTTP/3 (the prepared-header item above).
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.

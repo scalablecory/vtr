@@ -56,4 +56,20 @@ inline std::uint32_t parse_timeout_ms(std::string_view option, std::string_view 
   return *value;
 }
 
+// A connection count's value (`--h3-connections`, web::h3::connections: the QUIC
+// endpoint's slots, each a few hundred KiB from the heap while HTTP/3 serves): decimal
+// digits alone, 1 to 4096. Anything else exits the process (status 2) with a message
+// naming `option`.
+inline unsigned parse_connections(std::string_view option, std::string_view text) {
+  constexpr unsigned least = 1, most = 4096;
+  const auto value = charconv::to_integer<unsigned>(text);
+  if (text.size() > 4 || !value.has_value() || *value < least || *value > most) {
+    std::fprintf(stderr, "%.*s: not a connection count (1 to 4096): %.*s\n",
+                 static_cast<int>(option.size()), option.data(), static_cast<int>(text.size()),
+                 text.data());
+    std::exit(2);
+  }
+  return *value;
+}
+
 } // namespace vtr::web::linux_host

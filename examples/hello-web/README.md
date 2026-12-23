@@ -519,6 +519,11 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `host_https_diagnostics` checks these diagnostics with forced failures; its fixtures
   and mutations live in `examples/web-app/tests/host_https_diagnostics_test.py` and
   `examples/web-app/tests/host_https_diagnostics_mutations.json`.
+- `hello_web_h3spec_quic` and `hello_web_h3spec_http3` (`tools/interop/h3spec.py`, label
+  netns, a few seconds each; decision 0220): h3spec 0.1.15's QUIC and HTTP/3 groups
+  against the Linux process's UDP 8443 in a namespace (`--h3-connections 64`), every case
+  passing but the findings and the pending 0-RTT case the driver lists; exit 77 without
+  the pinned binary.
 - `hello_web_linux_routed6` (`tests/hello_routed6_test.py`, label netns, 10 to 13 s): the
   Linux process in a namespace of its own behind a router namespace whose RAs give it a
   SLAAC address and a default route; GET / to that address, and NTP over IPv6 through the
