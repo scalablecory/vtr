@@ -25,7 +25,9 @@ API: `vtr/uring/ring.hpp` (`ring`, `monotonic_clock`), `vtr/uring/net.hpp`
 (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`, `udp_socket_source`,
 `tcp_stream_source`), `vtr/uring/net6.hpp` (`tcp6_stream`, `tcp6_listener`, `connect` to
 an `io::ipv6_endpoint`, `udp6_socket`, `udp6_socket_source`, `tcp6_stream_source`),
-`vtr/uring/buffer_ring.hpp` (`buffer_ring`), `vtr/uring/exchange.hpp`
+`vtr/uring/multishot.hpp` (`multishot_listener`, one multishot accept request with a
+queue bounded by the connection limit), `vtr/uring/buffer_ring.hpp` (`buffer_ring`),
+`vtr/uring/exchange.hpp`
 (`tcp_exchange_stream`), `vtr/uring/doorbell.hpp` (`doorbell`),
 `vtr/uring/tap.hpp` (`tap_device`, `segmenting_tap_device`), `vtr/uring/block.hpp`
 (`block_file`). Each header opens with its contract.
@@ -52,6 +54,10 @@ selects it (the M1 TAP image keeps `tap_device`).
 - `include/vtr/uring/net6.hpp`: the dual-stack IPv6 sockets: `tcp6_stream`,
   `tcp6_listener`, `connect` to an IPv6 endpoint, `udp6_socket`, their sources (a
   dual-stack resolver's sockets and connector's connections), their operation kinds.
+- `include/vtr/uring/multishot.hpp`: `multishot_listener` over `tcp_listener` or
+  `tcp6_listener` (`IORING_ACCEPT_MULTISHOT`, rearmed when the kernel ends the request),
+  its accept awaiter, `multishot_queue` (the connections no accept waits for) and
+  `multishot_stats`; `src/multishot.cpp` the queue's submission, completions and memory.
 - `include/vtr/uring/legacy.hpp`: the TCP types, `listen`, `connect`, the UDP socket, its
   source and `bind` (each in both families) in the form from before decision 0096
   (`uring::legacy`), for callers not yet converted.
@@ -91,6 +97,17 @@ some operations' descriptors by number only when it issues them (an SQE whose su
 was deferred; a linked `IORING_OP_SHUTDOWN`, which an io-wq worker issues after its send
 on kernels such as 6.14), and a number released earlier could be a new socket's by then.
 The ring must outlive its sockets; destroying the ring waits for outstanding operations.
+`ring::descriptor_freed()` fires at each close the ring makes, at once or at the deferred
+one, so a server's wait for a free descriptor (`io::accept_loop`) wakes when the number
+is free rather than at the connection's end.
+
+A `multishot_listener`'s request keeps one slot through all its completions; the
+connections no accept waits for are the listener's (its queue) until an accept takes one,
+and closing the listener closes them. Its queue state lives on the heap (`new`, so the
+listener can move with the request in the kernel), freed by the listener's close, or by
+the accept waiting then, once it resumes. A request no accept waits on when the listener
+closes is abandoned: its last completion frees the slot and closes any connection it
+brought.
 
 A `tcp_exchange_stream`'s state is allocated with it and freed once the handle is gone
 and its last operation in the kernel ended; a write's bytes stay the writer's and are sent
@@ -212,6 +229,12 @@ flight (twice the larger of the two, at most `max_completions`); past it the ker
 completions (`IORING_FEAT_NODROP`). The TAP device allocates one small shared block for
 in-flight accounting.
 
+A `multishot_listener`'s queue holds at most its `limit` connections (the server's
+connection limit): a descriptor each, in a run of the ring's page source that starts at
+256 and doubles up to `limit` as it fills. A connection past the limit is closed at once
+(`multishot_stats::overflow`); one the page source refuses room for too (`refused`), and
+an accept waiting for it then ends `no_buffer_space` (decision 0124: nothing waits).
+
 Fixed limits: the TAP device's MTU at most 1500. Each slot's payload holds either
 family's address (a `sockaddr_in6`, 12 bytes more than an IPv4 one). Frames: socket
 operations are awaiters and take none; `uring::connect` is one coroutine frame, in either
@@ -289,12 +312,10 @@ Separate library; nothing else depends on it except Linux composition roots.
   per 64-byte ping-pong message against 11477 to 12160 ns for a receive per message
   (about 4%), but provided buffers are the ring's, not the caller's lease, which the
   stream contract would have to allow; a registered descriptor 11284 to 12279 ns (no
-  difference). Multishot accept: 14190 to 14715 ns per connection against 17559 to
-  18421 ns (about 20%: a single accept re-arms through the poll path each time). Not
-  adopted: at up to 1000 requests per connection (the HTTP server's default) that is
-  under 0.1% of request cost, and it needs a multi-completion slot kind and an accept
-  queue that takes connections faster than the backlog would hand them over. It pays for
-  a server without keep-alive.
+  difference). Multishot accept, built since as `multishot_listener`, measured 14190 to
+  14715 ns per connection against 17559 to 18421 ns in that probe (about 20%: a single
+  accept re-arms through the poll path each time); `multishot_listener` itself has no
+  numbers yet.
   `write_owned` is an ordinary `MSG_WAITALL` send by default: the kernel still copies,
   the lease is just released after it. `tcp_stream::set_zero_copy(true)` makes it
   `IORING_OP_SEND_ZC` where the kernel has it (the slot completes with the kernel's
@@ -338,10 +359,16 @@ Separate library; nothing else depends on it except Linux composition roots.
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment;
 operations in flight growing the table past a chunk and one that cannot get memory failing
 at once; a persistent submission error panicking with its message),
-`uring_descriptor_test` (7 cases: a stream closed with operations in flight keeps its
+`uring_descriptor_test` (8 cases: a stream closed with operations in flight keeps its
 descriptor until their terminal completions, the next socket never shut down by a stale
 linked shutdown; several receives on one socket each ended by close; at once with none; at
-the ring's destruction; an accept with no descriptor free returning `no_descriptors`),
+the ring's destruction; `descriptor_freed` firing at the deferred close, not at `close()`;
+an accept with no descriptor free returning `no_descriptors`), `uring_multishot_test` (9
+cases: several connections from one submission; connections no accept waits for queued
+in order; past the limit, and with the queue's memory refused, closed and counted at once;
+a canceled accept and a close each ending the request with its slot freed, queued
+connections closed; EMFILE ending the request and the next accept rearming it; a second
+accept panicking),
 `uring_ipv6_test` (the stream, datagram, socket source and stream source contracts over
 ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the port taken in
 both families, IPv4 still through them with `net.ipv6.bindv6only` set), `uring_tap_netns`
@@ -366,7 +393,9 @@ killed but those whose `why` says why they survive (a cancel the kernel cuts sho
 under load; set_ttl's closed check, equivalent because the closed handle's EBADF maps to
 `closed`; a buffer returned between an empty ring and its ENOBUFS completion; a slot
 leaving its descriptor's list after its handler; the buffer ring's full-ring and 16-bit id
-guards, which no case reaches).
+guards, which no case reaches; multishot's close of a connection completed between an
+abandon and its cancel, and its error check on a CQE flagged F_MORE, which the kernel never
+posts).
 
 ## Benchmarks
 

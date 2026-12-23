@@ -129,12 +129,14 @@ struct outcome {
   bool slots_free = false;
   std::string alpn; // what the client's handshake selected (HTTPS_H2)
   std::uint64_t uploads_refused = 0, no_buffer = 0;
+  std::uint64_t refused = 0; // the server's ctx.refused
 };
 
 // `upload_streams` (HTTPS_H2): first another connection opens that many POST streams whose
-// bodies never come and holds them while the client's exchange runs.
+// bodies never come and holds them while the client's exchange runs. `hold_slots`: every
+// server slot is taken before the client connects (given back at the end).
 outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
-            [[maybe_unused]] std::uint32_t upload_streams = 0) {
+            [[maybe_unused]] std::uint32_t upload_streams = 0, bool hold_slots = false) {
   // The pools, slots and contexts outlive the network, whose stacks hold leases until
   // they go.
   constexpr std::size_t slot_count = 2;
@@ -182,6 +184,11 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
     auto l = net::legacy::tcp_listen(server.net, https_port);
     REQUIRE(l.has_value());
     n.ex.spawn(https_app::serve(*l, n.ex, n.ex, server_slots, ctx, stop.token(), h2_ptr));
+    https_app::slot* held[slot_count] = {};
+    if (hold_slots) {
+      for (auto*& one : held)
+        one = server_slots.take();
+    }
     std::string body(body_size, '\0');
     for (std::size_t i = 0; i < body.size(); ++i)
       body[i] = static_cast<char>('a' + i % 26);
@@ -200,6 +207,9 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
                                 &out.connected, &out.alpn),
                          time::seconds(600));
     release = true;
+    for (auto* one : held)
+      if (one != nullptr)
+        one->busy = false;
     // The server sees the client's close_notify and FIN, ends its connection and frees
     // the slot.
     (void)n.run_until([&] { return server_slots.in_use() == 0; }, time::seconds(120));
@@ -213,6 +223,7 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
   }
   out.handshakes = ctx.handshakes;
   out.h2_connections = ctx.h2_connections;
+  out.refused = ctx.refused;
 #ifdef HTTPS_H2
   out.connections = h2.stats.connections;
   out.no_buffer = h2.stats.no_buffer;
@@ -267,6 +278,18 @@ TEST_CASE("https-sim: the exchange completes under loss, duplication and reorder
     faults += o.retransmissions + o.out_of_order;
   }
   CHECK(faults > 4);
+}
+
+TEST_CASE("https-sim: a connection with no slot free is closed at once and counted") {
+  // The accept loop's policy: no TLS memory for the connection, so it is refused at once
+  // (decision 0124), never queued until a slot frees.
+  const auto o = run(11, {}, 12, 0, true);
+  CHECK(o.finished); // the client's exchange ends: the server closed it
+  CHECK(o.connected);
+  CHECK(!o.r.handshake);
+  CHECK_EQ(o.refused, 1u);
+  CHECK_EQ(o.handshakes, 0u);
+  CHECK(o.slots_free); // the held slots given back, none leaked
 }
 
 #ifdef HTTPS_H2
