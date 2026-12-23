@@ -325,11 +325,10 @@ task<void> mapped_case(two_ports& t, rio::udp6_socket& to, rio::udp_socket& from
 TEST_CASE("rio: a datagram names its source and the address it was sent to") {
   two_ports t;
   auto from = bound(t.on, depth(1));
-  auto to = bound(t.on, depth(4));
-  ended in;
-  struct {
-    io::datagram_info<ipv4_endpoint> info;
-  } got;
+  // Another address of the loopback network than the sender's.
+  constexpr auto elsewhere = io::ipv4_address::from_octets(127, 0, 0, 2);
+  auto to = rio::udp_socket::bind(t.on, {elsewhere, 0}, depth(4));
+  io::datagram_info<ipv4_endpoint> got;
   auto exchange = [](two_ports& on, rio::udp_socket& a, rio::udp_socket& b,
                      io::datagram_info<ipv4_endpoint>* out) -> task<void> {
     (void)co_await a.send_to(letter(on.pool, 10, 0), b.local_endpoint());
@@ -337,9 +336,9 @@ TEST_CASE("rio: a datagram names its source and the address it was sent to") {
     if (received.status)
       *out = *received.status;
   };
-  REQUIRE(drive(t.own, exchange(t, from, to, &got.info)));
-  CHECK(got.info.source == from.local_endpoint());
-  CHECK(got.info.destination == loopback<ipv4_endpoint>().address());
+  REQUIRE(drive(t.own, exchange(t, from, to, &got)));
+  CHECK(got.source == from.local_endpoint());
+  CHECK(got.destination == elsewhere);
   // A dual-stack socket on the mapped loopback address sees an IPv4 peer as mapped.
   auto six = rio::udp6_socket::bind(
       t.on, {io::ipv6_address::mapped(loopback<ipv4_endpoint>().address()), 0}, depth(4));

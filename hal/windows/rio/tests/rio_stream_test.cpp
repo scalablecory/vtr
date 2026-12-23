@@ -306,6 +306,7 @@ TEST_CASE("rio: an engine destroyed with connections closing ends them and frees
   std::vector<sockets> made;
   for (int i = 0; i < 4; ++i)
     made.push_back(open_sockets(p));
+  time::instant start;
   {
     rio::engine on(p, roomy());
     for (sockets& s : made) {
@@ -320,7 +321,10 @@ TEST_CASE("rio: an engine destroyed with connections closing ends them and frees
     }
     CHECK_EQ(on.closing(), 4u);
     CHECK_EQ(on.buffers().available(), 60u);
+    start = iocp::monotonic_clock{}.now();
   } // the pool checks that every buffer came back
+  // Not by Windows' own timeout, which ends such a connection after two minutes.
+  CHECK(iocp::monotonic_clock{}.now() - start < time::seconds(5));
   for (sockets& s : made)
     CHECK(was_reset(p, s.peer));
 }
@@ -446,6 +450,29 @@ TEST_CASE("rio: a canceled write whose bytes were all copied goes out whole and 
   CHECK(got == bytes);
 }
 
+TEST_CASE("rio: a stream closed after its peer's end still sends what is under way") {
+  iocp::port p;
+  rio::engine on(p, limits(64, 4, 1 << 20));
+  auto [client, server] = registered_pair(on);
+  ended asked, end;
+  REQUIRE(drive(p, write(client, {}, &asked, {}, io::write_option::flush_and_shutdown_write)));
+  REQUIRE(drive(p, read(server, &end)));
+  CHECK(end.ok && end.got.empty());
+  const auto bytes = pattern(500'000);
+  io::cancel_source cancel;
+  ended sent, all;
+  start_detached(write(server, bytes, &sent, cancel.token()));
+  cancel.request_cancel(); // it goes on without its caller
+  CHECK(turn_until(p, [&] { return sent.done; }));
+  CHECK(sent.ok);
+  server.close();
+  CHECK_EQ(on.closing(), 1u); // for the bytes, not for the peer's end
+  std::vector<std::byte> got;
+  REQUIRE(drive(p, read_slowly(client, &got, 1, &all)));
+  CHECK(all.ok);
+  CHECK(got == bytes);
+}
+
 TEST_CASE("rio: canceling a write sent from the engine's buffers gives them back by a reset") {
   iocp::port p;
   rio::engine on(p, limits(64, 4, 1 << 20));
@@ -523,7 +550,7 @@ TEST_CASE("rio: with every buffer in use, reads and writes end no_buffer_space a
 
 TEST_CASE("rio: a write larger than every buffer together goes out in pieces") {
   iocp::port p;
-  rio::engine on(p, limits(64, 3, 1000));
+  rio::engine on(p, limits(64, 2, 1000)); // one of them is the reader's
   auto [client, server] = registered_pair(on, {.sends = 2});
   const auto bytes = pattern(50'500);
   ended sent, end;

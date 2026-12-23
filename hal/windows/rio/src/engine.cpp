@@ -34,7 +34,8 @@ void find_functions() {
 
 // The limits, if they can be served.
 const engine_limits& checked(const engine_limits& limits) {
-  if (limits.requests == 0 || limits.requests > RIO_MAX_CQ_SIZE / 2 || limits.close_wait.ns <= 0 ||
+  // Windows itself refuses a queue for no request.
+  if (limits.requests > RIO_MAX_CQ_SIZE / 2 || limits.close_wait.ns <= 0 ||
       (limits.buffers != 0 && limits.buffer_size == 0))
     vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
   find_functions();
@@ -127,13 +128,13 @@ engine::~engine() {
   }
   port_.withdraw(*notice_);
   functions().RIOCloseCompletionQueue(static_cast<RIO_CQ>(queue_));
-  if (notified_ && packet_sure_) {
-    notice_->self = nullptr; // it frees itself when the port takes the packet
+  if (!notified_) {
+    delete notice_;
     return;
   }
-  if (notified_) // nothing ended since it was asked for, and nothing will
-    port_.packet_withdrawn();
-  delete notice_;
+  // The packet was asked for with a request outstanding, and that request has ended, so
+  // the packet is on its way. The notice frees itself when the port takes it.
+  notice_->self = nullptr;
 }
 
 bool engine::reserve(std::uint32_t requests) noexcept {
@@ -241,7 +242,7 @@ bool engine::collect() noexcept {
       panic("rio: Windows reports a corrupt completion queue");
     if (count == 0)
       break;
-    any = packet_sure_ = true;
+    any = true;
     taken += count;
     stats_.completions += count;
     for (const RIORESULT& result : std::span(results).first(count)) {
@@ -265,7 +266,6 @@ void engine::notify() noexcept {
     return;
   // Asked with something in the queue already, Windows sends the packet at once: nothing
   // is slept through.
-  packet_sure_ = false;
   ++stats_.notifies;
   const INT code = functions().RIONotify(static_cast<RIO_CQ>(queue_));
   VTR_ASSERT(code == ERROR_SUCCESS); // the queue is ours, and no packet is due

@@ -156,6 +156,7 @@ record needs only its file; the record holds the full status.
 | [0210](0210-windows-toolchain.md) | Building for Windows, and testing on it | proposed |
 | [0211](0211-iocp-backend.md) | The I/O completion port backend | proposed |
 | [0212](0212-windows-io-rings.md) | Files on Windows I/O rings | proposed |
+| [0213](0213-windows-registered-io.md) | TCP and UDP on Windows Registered I/O | proposed |
 
-Proposed, waiting on the owner (10): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0210](0210-windows-toolchain.md), [0211](0211-iocp-backend.md), [0212](0212-windows-io-rings.md).
+Proposed, waiting on the owner (11): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0210](0210-windows-toolchain.md), [0211](0211-iocp-backend.md), [0212](0212-windows-io-rings.md), [0213](0213-windows-registered-io.md).
 <!-- end generated -->

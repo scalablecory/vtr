@@ -380,8 +380,6 @@ bool stream_state::run() noexcept {
 
 io::outcome<stream_state*> open_stream(engine& on, iocp::native_socket socket,
                                        const stream_options& options) {
-  if (socket == iocp::no_socket)
-    io::raise_failure(io::error::closed);
   if (options.sends == 0 || options.sends > max_sends || on.limits().buffers == 0)
     io::raise_failure(io::error::invalid_argument);
   auto state = std::make_unique<stream_state>(on);
@@ -390,7 +388,7 @@ io::outcome<stream_state*> open_stream(engine& on, iocp::native_socket socket,
   if (!on.open_queue(*state, socket, 1, options.sends)) {
     const io::error code = last_error();
     on.unreserve(1 + options.sends);
-    // Windows' answer for a socket that was not opened for it.
+    // Windows' answer for a socket that was not opened for it; a closed one's is `closed`.
     io::raise_failure(code == io::error::unsupported ? io::error::invalid_argument : code);
   }
   state->sends = options.sends;

@@ -153,7 +153,6 @@ private:
   void* queue_ = nullptr;         // the RIO_CQ: room for twice limits_.requests
   notice* notice_ = nullptr;      // owned, until its packet if one is due
   bool notified_ = false;         // a packet was asked for and has not arrived
-  bool packet_sure_ = false;      // something ended since, so the packet is on its way
   std::uint32_t reserved_ = 0;    // by sockets that are open or closing
   std::uint32_t outstanding_ = 0; // requests Windows has not ended
   std::uint32_t draining_ = 0;    // those of them whose socket is closed

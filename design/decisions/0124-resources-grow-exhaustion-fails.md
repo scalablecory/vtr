@@ -6,7 +6,7 @@
 - Governs: `libraries/io/async-io/`, `libraries/core/pools/`, `libraries/core/coro/`,
   `libraries/core/core/`, `libraries/core/allocators/`, `libraries/core/arena/`,
   `libraries/io/executor/`, `libraries/io/simulation/`, `hal/linux/uring/`,
-  `hal/windows/iocp/`, `hal/windows/ioring/`, `libraries/net/http/`,
+  `hal/windows/iocp/`, `hal/windows/ioring/`, `hal/windows/rio/`, `libraries/net/http/`,
   `libraries/net/http2/`, `libraries/net/http3/`,
   `libraries/net/qpack/`, `libraries/net/quic/`, `libraries/net/mdns/`,
   `libraries/formats/json/`, `libraries/net/web-json/`, `platforms/web-host/`, `examples/hello-web/`, `examples/https/`, `examples/web-app/`,

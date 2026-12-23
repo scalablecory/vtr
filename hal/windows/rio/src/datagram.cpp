@@ -77,7 +77,7 @@ struct datagram_state final : socket_state {
   std::unique_ptr<datagram_op*[]> senders;     // by slot: whose send it is, if anyone's
   std::unique_ptr<std::uint32_t[]> free_sends; // the free slots, `free_count` of them
   std::uint32_t free_count;
-  io::error receive_failure{}; // a receive could not be posted: those that wait end with it
+  io::error receive_failure{}; // why a receive could not be posted again (deaf())
   bool cancels = false;        // an operation's cancel was asked for
   datagram_stats stats;
 
@@ -90,6 +90,10 @@ struct datagram_state final : socket_state {
   }
   std::byte* send_slot(std::uint32_t i) const noexcept {
     return memory.bytes().data() + receive_stride * limits.receives + send_stride * i;
+  }
+  // Nothing waits, and no receive is left that could bring anything.
+  bool deaf() const noexcept {
+    return receive_failure != io::error{} && waiting + posted + queued_receives == 0;
   }
   void post(std::uint32_t slot) noexcept;
   void take(datagram_op& op) noexcept;
@@ -211,7 +215,7 @@ bool datagram_state::run() noexcept {
   }
   if (!open)
     resumed |= end_receivers(io::error::closed, true);
-  else if (receive_failure != io::error{} && waiting == 0)
+  else if (deaf())
     resumed |= end_receivers(receive_failure, true);
   return resumed;
 }
@@ -286,7 +290,7 @@ bool start_receive(datagram_op& op) noexcept {
       state->take(op);
       return true;
     }
-    if (state->receive_failure != io::error{})
+    if (state->deaf())
       return ended(op, state->receive_failure);
   }
   state->receivers.push_back(op);

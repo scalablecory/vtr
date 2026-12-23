@@ -204,9 +204,21 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
     - [ ] Not tested, because this machine cannot produce it: a Windows before 11 22H2 (its
           refusal is tested by asking for interface versions 1 and 2), a full disk, a disk
           that grants a cancel, a power cut after a durable write.
-  - [ ] Registered I/O (GAP-33), for TCP and UDP. The probe in the gap review's
-        `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a file", ran: one
-        region registers with Registered I/O and with an I/O ring.
+  - [x] Registered I/O (GAP-33; 2026-12-22, decision 0213): `hal/windows/rio`, TCP streams and
+        UDP sockets over registered memory on the completion port's loop. Both pass the shared
+        contracts over IPv4 and IPv6, on Windows, over loopback only. The probe in the gap
+        review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a file", ran:
+        one region registers with Registered I/O and with an I/O ring.
+    - [ ] `rio_bench` has no numbers: it needs a quiet window. If TCP saves less than about
+          10% there, the item is open again.
+    - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
+          before its peer's end, and that the close avoids it, is measured on loopback.
+    - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
+          Windows without Registered I/O, loss on the way, a multicast datagram's destination.
+    - [ ] A file's blocks into a socket without a copy: one region can serve both, but the
+          ring takes no registered buffers yet (decision 0212 item 9).
+    - [ ] An idle connection with a read waiting holds a whole buffer. A receive of one byte
+          first would hold 64 bytes, for one more request per message; not built.
 
 ## On the owner's Windows machine (from phase 15)
 

@@ -8,3 +8,7 @@ foreach(name IN ITEMS contract datagram failure stream)
   vtr_test(NAME rio_${name}_test DEPS rio coro
     SOURCES tests/rio_${name}_test.cpp ../iocp/tests/loopback_only.cpp)
 endforeach()
+vtr_example(NAME rio_echo SOURCES examples/rio_echo.cpp ../iocp/tests/loopback_only.cpp
+  DEPS rio coro RUN)
+vtr_benchmark(NAME rio_bench SOURCES benchmarks/rio_bench.cpp ../iocp/tests/loopback_only.cpp
+  DEPS rio coro)

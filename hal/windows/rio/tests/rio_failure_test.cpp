@@ -3,6 +3,7 @@
 #include "../src/native.hpp"
 #include "fixtures.hpp"
 
+#include <span>
 #include <vtr/io/testing/thrown.hpp>
 
 using namespace vtr;
@@ -171,19 +172,19 @@ TEST_CASE("rio: when receives cannot be posted again, the datagrams there arrive
     return from.send_to(std::move(out), to.local_endpoint());
   };
   const auto receiving = [&] { return to.receive_from(pool.try_acquire()); };
-  outcome_of sent[2];
-  for (outcome_of& each : sent)
-    REQUIRE(drive(p, record(sending, &each)));
+  outcome_of got[4], sent[2];
+  for (outcome_of& each : std::span(got).first(3))
+    start_detached(record(receiving, &each));
   const replaced calls;
   real_receive = calls.real.RIOReceiveEx;
   rio::functions().RIOReceiveEx = &refuse_receive;
-  outcome_of got[3];
-  start_detached(record(receiving, &got[0]));
-  start_detached(record(receiving, &got[1]));
-  start_detached(record(receiving, &got[2]));
+  for (outcome_of& each : sent)
+    REQUIRE(drive(p, record(sending, &each)));
   // The third waits for a datagram that no receive is left for: it ends instead.
   CHECK(turn_until(p, [&] { return got[0].done && got[1].done && got[2].done; }));
   CHECK(got[0].ok && got[1].ok && !got[2].ok);
+  start_detached(record(receiving, &got[3])); // a later one ends inside the call
+  CHECK(got[3].done && !got[3].ok);
 }
 
 TEST_CASE("rio: a send whose request Windows refuses ends with it, and its slot is free") {

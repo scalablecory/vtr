@@ -16,7 +16,8 @@ port serves.
   sources a DNS resolver takes.
 - Everything over IPv4 and over IPv6, where sockets are dual-stack: an IPv4 peer appears as
   a mapped address.
-- A hook for another completion queue served by the same loop (`packet_source`).
+- A hook for another completion queue served by the same loop (`packet_source`), and the
+  option `registered_io`, which opens a socket for `hal/windows/rio`.
 
 API: `vtr/iocp/port.hpp` (`port`, `monotonic_clock`, `from_win32`, `packet_source`),
 `vtr/iocp/net.hpp` (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`,
@@ -102,8 +103,9 @@ A lease goes back to its pool before the throw. A write that threw may have sent
 ## Not supported
 
 - Waking the port from another thread.
-- Windows' zero-copy paths (Registered I/O, `TransmitFile`), and sockets under a layered
-  provider without real handles.
+- Windows' zero-copy paths: `TransmitFile`, and Registered I/O, which is `hal/windows/rio`'s.
+  A socket opened with `registered_io` connects and accepts here; its data goes through rio.
+- Sockets under a layered provider without real handles.
 - The error queue of a UDP socket beyond what a receive reports.
 
 ## Verification
@@ -116,7 +118,7 @@ anywhere else. Mutations: `tests/mutations.json`.
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
   4 KiB socket buffers.
 - `iocp_ownership_test` (20 cases): the promises of decision 0211.
-- `iocp_port_test` (24 cases): deadlines, slots, a refused connect with a deadline, a
+- `iocp_port_test` (25 cases): deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine, addresses, options, packet sources and error codes.
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.
