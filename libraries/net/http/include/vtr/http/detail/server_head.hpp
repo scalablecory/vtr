@@ -632,7 +632,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   try {
     if constexpr (mixed)
       start_watch(in, head);
-    co_await h_->stream(head, body, out);
+    co_await detail::call_stream(*h_, head, body, out, *s_);
   } catch (const std::exception& e) {
     threw = true;
     if constexpr (answers_failures)

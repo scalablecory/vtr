@@ -46,6 +46,22 @@ struct peer_echo_awaited {
   }
 };
 
+// The streaming kind: streams the peer it was given ("peer <address>"), or "no peer".
+struct peer_streamer {
+  template <class Body, class Out>
+  task<void> stream(const http::request_head&, Body&, Out& out) {
+    (void)co_await out.write("no peer");
+    (void)co_await out.finish();
+  }
+  template <class Body, class Out>
+  task<void> stream(const http::request_head&, Body&, Out& out, io::ipv6_address peer) {
+    char text[46];
+    const std::string line = "peer " + std::string(text, io::format(peer, text));
+    (void)co_await out.write(line);
+    (void)co_await out.finish();
+  }
+};
+
 // The reply to one GET over a stream made by `wrap` from the server's end.
 template <class F, class Wrap>
 task<void> get_over(F& f, Wrap wrap, std::string* reply) {
@@ -89,6 +105,21 @@ TEST_CASE("http: an awaited handler that asks for the peer gets it") {
   std::string reply;
   REQUIRE(f.run(get_over(f, v4_peer, &reply)));
   CHECK(reply.ends_with("\r\n\r\npeer ::ffff:10.0.0.9"));
+}
+
+TEST_CASE("http: a streaming handler that asks for the peer gets it, and is called without it "
+          "over a stream that does not know it") {
+  {
+    fixture_t<peer_streamer> f;
+    std::string reply;
+    REQUIRE(f.run(get_over(f, v4_peer, &reply)));
+    CHECK(reply.find("peer ::ffff:10.0.0.9") != std::string::npos);
+  }
+  fixture_t<peer_streamer> f;
+  std::string reply;
+  REQUIRE(f.run(get_over(f, no_peer, &reply)));
+  CHECK(reply.find("no peer") != std::string::npos);
+  CHECK(reply.find("peer ::") == std::string::npos);
 }
 
 TEST_CASE("http: over a stream that does not know its peer the handler is called without it") {

@@ -335,19 +335,19 @@ host's sinks and reports to it through `web_host::host_events` (`event_log.hpp`)
 request with its peer's address (a mapped IPv4 one as IPv4), its status and time
 (`logged_handler` around the application's handler, which asks the servers for the peer:
 `http::peer_handler`; info below 400, notice for 4xx, warning for 5xx, error when the
-handler threw; a request an events route streams is reported when its stream ends, with no
-peer, which the servers do not give a streamed request), the line fitted to a 100-column
-console with an IPv6 peer by cutting a long method and then the path (`request_line.hpp`),
-each DNS answer of the NTP service's and the fetcher's resolvers (`reported_resolver`,
-`lease_resolver`), each TLS handshake and its failure, the NTP pool's sources added and
-replaced, each source's state change and kiss, each step and slew of the clock, each mDNS
-state change and before it the change of addresses that caused it, as every address the
-responder now advertises, a line each, numbered, with those gained marked, then a line per
-address lost ("vtr.local advertises A (1 of 2)", "vtr.local advertises B (2 of 2,
-added)", "vtr.local no longer advertises C"; "advertises no address" when none is left;
-all at warning when one was lost; the responder's observer, `native_mdns.hpp`), each
-address a field of its own so none is cut, the lines logged whole or not at all
-(`log::logger::room`), with `web::link_local` (UEFI and the twin) each
+handler threw; a request an events route streams is reported when its stream ends, with
+its peer too: `http::peer_streaming_handler`, on HTTP/1.1, HTTP/2 and HTTP/3), the line
+fitted to a 100-column console with an IPv6 peer by cutting a long method and then the
+path (`request_line.hpp`), each DNS answer of the NTP service's and the fetcher's
+resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake and its failure, the
+NTP pool's sources added and replaced, each source's state change and kiss, each step and
+slew of the clock, each mDNS state change and before it the change of addresses that
+caused it, as every address the responder now advertises, a line each, numbered, with
+those gained marked, then a line per address lost ("vtr.local advertises A (1 of 2)",
+"vtr.local advertises B (2 of 2, added)", "vtr.local no longer advertises C"; "advertises
+no address" when none is left; all at warning when one was lost; the responder's observer,
+`native_mdns.hpp`), each address a field of its own so none is cut, the lines logged whole
+or not at all (`log::logger::room`), with `web::link_local` (UEFI and the twin) each
 change of the link-local address ("link-local address A bound", "given up for a lease",
 "given up", and a warning for "lost to a conflict"), and on UEFI the lease and the
 carrier. The sinks: on Linux the console on stderr, coloured on a terminal unless

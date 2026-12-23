@@ -123,12 +123,14 @@ public:
   {
     return handler_->streams(head);
   }
-  template <class Body, class Out>
-    requires requires(Handler& h, const http::request_head& head, Body& body, Out& out) {
-      h.stream(head, body, out);
-    }
-  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out) {
-    return handler_->stream(head, body, out);
+  // Streams as `Handler` does, in each form it has (with the peer,
+  // http::peer_streaming_handler).
+  template <class Body, class Out, class... Peer>
+    requires requires(Handler& h, const http::request_head& head, Body& body, Out& out,
+                      const Peer&... peer) { h.stream(head, body, out, peer...); }
+  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out,
+                         const Peer&... peer) {
+    return handler_->stream(head, body, out, peer...);
   }
   void on_failure(const http::request_head& head, const std::exception* thrown) noexcept
     requires requires(Handler& h) { h.on_failure(head, thrown); }

@@ -750,8 +750,9 @@ TEST_CASE("hello-web events twin: a live-log stream whose client goes frees its 
   log.reset(); // the client goes while the stream waits for a line
   (void)t.sim.run_until([&] { return t.env.live_log->streams() == 0; }, seconds(10));
   CHECK_EQ(t.env.live_log->streams(), 0u);
-  // The stream's request is logged once it ends.
-  CHECK_EQ(t.lines("I http :: GET /log HTTP/1.1 200 ").size(), 1u);
+  // The stream's request is logged once it ends, from the client's address.
+  CHECK_EQ(t.lines("I http 10.0.0.4 GET /log HTTP/1.1 200 ").size(), 1u);
+  CHECK(t.lines("I http :: ").empty());
 }
 
 namespace {

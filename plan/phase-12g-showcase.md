@@ -1526,12 +1526,30 @@ line), each part's absence still proven by a footprint gate.
             `netstack_owned_test`). The twin's response pool is a fixed 8 (a simulation);
             the UEFI host's is a `paged_buffer_pool`, so there it costs pages, not
             refusals. Not changed in this batch.
-        - [ ] A streamed request is logged with the unspecified peer: the servers do not
-          pass a streaming handler its peer.
-          - [ ] Larger than a sweep fix: the streaming kind's `stream(head, body, out)` has
-            no peer form; both servers' call sites (http's `stream_request`, http2's
-            `run_streaming`), `http::peer.hpp`'s dispatch, `logged_handler`'s forwarding and
-            http's frame budgets change together.
+        - [x] A streamed request is logged from its real peer on HTTP/1.1, HTTP/2 and
+          HTTP/3: `http::peer_streaming_handler` and `detail::call_stream` (`peer.hpp`),
+          called at http's `stream_request`, http2's `run_streaming` and http3's
+          `run_streamed` (the QUIC connection's remote address); `logged_handler::stream`
+          takes the peer, and the Alt-Svc wrapper forwards it. No per-connection stash: a
+          handler without the four-argument form is called as before. Tests: a case each
+          in `http_peer_test`, `http2_peer_test` and `http3_server_test`;
+          `hello_web_events_twin` (HTTP/1.1), `hello_web_events_h2_twin` and
+          `hello_web_h3_twin` (HTTP/2 on TCP 443 through the Alt-Svc wrapper, and HTTP/3)
+          read the logged line's address. Eight mutations killed (http, http2, http3, quic
+          and hello-web specs). http's frame budgets (`http_frames`,
+          `http_frames_awaited`) pass on linux-gcc and linux-clang unchanged.
+          Footprint (kvm-x86_64, against the branch's previous commit): `hello_minimal` +0;
+          `hello_web` symbols 1890004 -> 1891621 (+1617; `.text` +1616): `stream_request`
+          +1055, `run_streamed` +295, `run_streaming` +220, `logged_handler::stream` +8,
+          the quic driver +31.
+          - [x] Found on the way: a QUIC connection the idle timeout closed was never
+            turned again (`driver::serve` skips a closed slot), so the http3 server kept
+            its running streams until another connection turned the loop; a `/log` stream
+            whose client went silently outlived it. The driver now runs the handler once
+            more after its timer closes a connection (`quic_adapter_test`).
+          - [ ] partial: HTTP/1.1's `stream_request` grows 1055 bytes in `hello_web` for
+            the peer (two connection types, both behind the Alt-Svc wrapper), where
+            HTTP/2's grows 220; not looked into.
         - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),
           and there is no `id:`, so a client that reconnects gets the ring again from its
           oldest line.

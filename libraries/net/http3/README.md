@@ -167,8 +167,9 @@ memory.
   body read in pieces with credit following the reads, a read past frame octets, the
   framing the head says, trailers (blocked on the encoder stream, past the limit), a
   Content-Length broken, the rest refused after an early answer, a reset, `gather`.
-- `http3_server_test` (24 cases, over the simulator's datagrams with QUIC's test
-  handshake): each handler kind, fields, a throw before and after the head, 503 on no
+- `http3_server_test` (25 cases, over the simulator's datagrams with QUIC's test
+  handshake): each handler kind, fields, a streaming handler given the QUIC connection's
+  peer (`http::peer_streaming_handler`), a throw before and after the head, 503 on no
   response buffer (buffered and awaited) and on a refused task frame, a 431 counted in
   `protocol_answers`, a pulled body past the stream's credit, a stalled reader holding the
   client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a mixed

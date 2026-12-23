@@ -25,6 +25,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/h3.hpp>
+#include <vtr/web/live_log.hpp>
 #include <vtr/web/ntp.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 #include <vtr/web_host/self_signed.hpp>
@@ -275,6 +276,28 @@ TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h
   CHECK(secure.head.find("h2=") == std::string::npos);
 }
 
+TEST_CASE("hello-web h3 twin: a live-log stream over HTTP/2 on TCP 443 is logged when it ends, "
+          "from the client's address") {
+  h3_twin host;
+  using tls_side_type = hello_tls::client_tls<pinned, web_host::uptime_clock<exec::executor>>;
+  tls_side_type tls_side(host.sim.ex, pinned{});
+  tls_side.auth.pin = std::string(host.env.identity->pin());
+  hello_tls::h2_seen seen;
+  // GET /log, then the connection closed at once: its end stops the stream's handler.
+  REQUIRE(host.sim.run(hello_tls::h2_frames(host.sim.hosts[2]->net, tls_side,
+                                            io::ipv4_endpoint{addr(2), 443},
+                                            {{"vtr.local", "/log"}}, {}, 0, &seen),
+                       seconds(120)));
+  REQUIRE(seen.h2);
+  REQUIRE(host.sim.run_until([&] { return host.env.live_log->streams() == 0; }, seconds(120)));
+  std::vector<std::string> lines;
+  for (std::string& line : host.logged())
+    if (line.find(" GET /log ") != std::string::npos)
+      lines.push_back(std::move(line));
+  REQUIRE(lines.size() == 1u);
+  CHECK(lines[0].starts_with("I http 10.0.0.4 GET /log HTTP/2 "));
+}
+
 TEST_CASE("hello-web h3 twin: an HTTP/2 connection on TCP 443 is told of HTTP/3 by one ALTSVC "
           "frame on stream 0, for its first request's origin") {
   h3_twin host;
@@ -397,6 +420,16 @@ TEST_CASE("hello-web h3 twin: the awaited, pulling and streaming routes run over
   stop_client.request_cancel();
   REQUIRE(host.sim.run_until([&] { return seen.ended; }, seconds(30)));
   CHECK(host.sim.run_until([&] { return host.env.h3->running_peak >= 1; }, seconds(1)));
+  // The client went without a CONNECTION_CLOSE: the server's idle timeout ends the
+  // connection and stops the stream (no other connection turns meanwhile). The request is
+  // logged then, from the client's address, not the unspecified one.
+  REQUIRE(host.sim.run_until([&] { return host.env.live_log->streams() == 0; }, seconds(120)));
+  std::vector<std::string> lines;
+  for (std::string& line : host.logged())
+    if (line.find(" GET /log ") != std::string::npos)
+      lines.push_back(std::move(line));
+  REQUIRE(lines.size() == 1u);
+  CHECK(lines[0].starts_with("I http 10.0.0.4 GET /log HTTP/3 200 "));
 }
 
 namespace {

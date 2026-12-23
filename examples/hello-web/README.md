@@ -275,22 +275,23 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 11 cases): hello.cpp over HTTP/3 on the
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 12 cases): hello.cpp over HTTP/3 on the
   simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
   404 and `/metrics`, no Alt-Svc over HTTP/3 and the service's counts; `/metrics`' `http3`
   row (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on
-  port 80 (every TLS alternative) and on TCP 443 (h3 alone); an HTTP/2 connection on TCP
-  443 read frame by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3
-  for its first request's origin before the response's HEADERS; with a router's
-  advertisement, HTTP/3 at the SLAAC address and then at the IPv4 one on the same
-  dual-stack socket, and Alt-Svc on IPv6 TCP connections to both ports, then HTTP/3 there;
-  a POST past the QUIC stream's window pulled as it arrives (201), one past `max_body`
-  413; a POST answered 201 and read back, `/fail` a 500 counted as a handler failure,
-  `/log` streaming until the client cancels; three seeds of link loss, jitter and
-  duplication; a connection whose state the heap refuses closed at once
-  (`refused_connections`), the next one served; HTTP/3's slots refused at start, so
-  neither TCP port announces it, HTTP/2 sends no ALTSVC frame, and no QUIC connection is
-  served. Mutations in `tests/mutations.json`.
+  port 80 (every TLS alternative) and on TCP 443 (h3 alone); a `/log` stream over HTTP/2
+  on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443 read frame
+  by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for its first
+  request's origin before the response's HEADERS; with a router's advertisement, HTTP/3 at
+  the SLAAC address and then at the IPv4 one on the same dual-stack socket, and Alt-Svc on
+  IPv6 TCP connections to both ports, then HTTP/3 there; a POST past the QUIC stream's
+  window pulled as it arrives (201), one past `max_body` 413; a POST answered 201 and read
+  back, `/fail` a 500 counted as a handler failure, `/log` streaming until the client goes
+  silently, then ended by the server's idle timeout and logged from the client's address;
+  three seeds of link loss, jitter and duplication; a connection whose state the heap
+  refuses closed at once (`refused_connections`), the next one served; HTTP/3's slots
+  refused at start, so neither TCP port announces it, HTTP/2 sends no ALTSVC frame, and no
+  QUIC connection is served. Mutations in `tests/mutations.json`.
 - `hello_web_twin` (`sim/twin_ntp4.cpp`, 1 case): an IPv4-only NTP composition waits
   for its lease without polling, synchronizes through its DNS server, and follows
   lease loss and a replacement DNS server. The mutation spec is
@@ -404,24 +405,24 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   record in order as the console colours it, a stalled reader told `dropped N` while the
   logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
   stops acknowledging altogether (held until the 30 s write timeout) each while 300 other
-  requests and a pipelined pair are served with no 503, a gone client's slot freed, the
-  fetcher's lookup and its resolver following the lease's DNS server (given up, bound
-  again), a TLS handshake and a refused one in the log, the status line's kiss timed on a
-  clock the test sets (kept while not synchronized, then `status_kiss_shown` from its
-  arrival), a console line's time as it was when logged (the RTC's, marked, though NTP's
-  came before the console printed it); on Linux the realtime clock's Date on both schemes,
-  and `/fetch` by name over IPv4 though the name has an AAAA record.
-  `hello_web_events_qemu` (`tests/events_qemu_test.py`), on x86-64 and AArch64, runs the
-  native image with DHCP-selected DNS and a real HTTP upstream. It checks the copied
-  upstream Date body, an awaited throw logged once as 500 followed by a successful fetch
-  on the same connection and on a new connection, refusal and resolver failure yielding
-  502 followed by recovery, `/ticks`, and repeated `/log` connections closed by the
-  client. The credentialed HTTPS listener serves too. Without `web::ntp`, UEFI selects no
-  clock and sends no Date header on either scheme; Linux uses realtime. Outgoing HTTPS
-  fetch remains covered by web and web-app only. `hello_web_events6_linux`, the same
-  program built with `HELLO_EVENTS_IPV6` (`hello_web_events6`: it passes `web::ipv6` and
-  takes `web::fetcher6`): the fetch asks AAAA through resolv.conf's IPv6 server and
-  connects over IPv6, and to the A record's address when IPv6 refuses.
+  requests and a pipelined pair are served with no 503, a gone client's slot freed (its
+  request logged from its address), the fetcher's lookup and its resolver following the
+  lease's DNS server (given up, bound again), a TLS handshake and a refused one in the
+  log, the status line's kiss timed on a clock the test sets (kept while not synchronized,
+  then `status_kiss_shown` from its arrival), a console line's time as it was when logged
+  (the RTC's, marked, though NTP's came before the console printed it); on Linux the
+  realtime clock's Date on both schemes, and `/fetch` by name over IPv4 though the name
+  has an AAAA record. `hello_web_events_qemu` (`tests/events_qemu_test.py`), on x86-64 and
+  AArch64, runs the native image with DHCP-selected DNS and a real HTTP upstream. It
+  checks the copied upstream Date body, an awaited throw logged once as 500 followed by a
+  successful fetch on the same connection and on a new connection, refusal and resolver
+  failure yielding 502 followed by recovery, `/ticks`, and repeated `/log` connections
+  closed by the client. The credentialed HTTPS listener serves too. Without `web::ntp`,
+  UEFI selects no clock and sends no Date header on either scheme; Linux uses realtime.
+  Outgoing HTTPS fetch remains covered by web and web-app only. `hello_web_events6_linux`,
+  the same program built with `HELLO_EVENTS_IPV6` (`hello_web_events6`: it passes
+  `web::ipv6` and takes `web::fetcher6`): the fetch asks AAAA through resolv.conf's IPv6
+  server and connects over IPv6, and to the A record's address when IPv6 refuses.
   `hello_web_events6_twin` (`sim/events6_twin_test.cpp`, 4 cases), that program on the
   simulated host: a name with an AAAA record alone fetched over IPv6 from the SLAAC
   address, one with an A record alone over IPv4, with no DHCPv6 server the lease's DNS
@@ -432,10 +433,11 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
   `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
   `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.
-  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 3 cases), the program built
+  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 4 cases), the program built
   with `HELLO_EVENTS_H2`: port 80 announces `h2=":443"; ma=86400` by Alt-Svc, an error
   answer too, and the HTTPS port nothing, no ALTSVC frame over HTTP/2 either (decision
-  0108 item 17).
+  0108 item 17); a live-log stream over HTTP/2 logged when the connection's end stops it,
+  from the client's address.
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose

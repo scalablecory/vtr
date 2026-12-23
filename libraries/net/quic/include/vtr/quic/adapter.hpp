@@ -123,7 +123,11 @@ public:
   // Serves an endpoint until `stop`. `handler(connection&)` runs for a slot that is not
   // idle when a datagram went to it, its timer is due, or after a wait that ended without
   // a datagram (a timer or wake()); a datagram costs the handler and send loop of its own
-  // connection only, not of every slot (review P11Q-40).
+  // connection only, not of every slot (review P11Q-40). A connection its timer closed
+  // (the idle timeout, or the end of closing or draining) gets one more run, so the handler
+  // sees its closed event: a closed slot is not run again, and without that run a silent
+  // peer's state would outlive its connection. A datagram never closes a server's
+  // connection at once (a stateless reset drains it).
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop) {
     time::duration backoff = time::milliseconds(1);
@@ -139,8 +143,14 @@ public:
         if (all || c == only || c->next_timeout() <= now) {
           ++stats_->turns;
           handler(*c);
-          if (c->next_timeout() <= now)
+          if (c->next_timeout() <= now) {
             c->on_timeout(now);
+            if (c->state() == conn_state::closed) { // the idle timeout: its closed event
+              ++stats_->turns;
+              handler(*c);
+              continue;
+            }
+          }
           co_await send_all(*c, backoff, stop);
         }
         const time::instant t = c->next_timeout();
