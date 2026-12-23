@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- QUIC mode: a KeyUpdate is unexpected_message (CRYPTO_ERROR 0x010a, RFC 9001 6) at every
+  level, also when it follows the message that moves TLS to the next level or arrives at
+  a level TLS has left, where other bytes stay PROTOCOL_VIOLATION (4.1.3);
+  `handshake_reader::unread_type()` names what `check_boundary()` refuses.
+
 - `with_quic_option<P>` (decision 0217): one server type for both transports, a
   connection QUIC's once `set_quic()` gives it a handler (`over_quic()`), a stream's
   otherwise; `has_quic_option` and `quic_capable` name it. A program serving TLS over TCP

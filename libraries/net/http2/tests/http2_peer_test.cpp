@@ -62,6 +62,22 @@ struct peer_echo_pulling : peer_echo_awaited {
 };
 static_assert(http::pulling_handler<peer_echo_pulling>);
 
+// The streaming kind: streams the peer it was given ("peer <address>"), or "no peer".
+struct peer_streamer {
+  template <class Body, class Out>
+  task<void> stream(const http::request_head&, Body&, Out& out) {
+    (void)co_await out.write("no peer");
+    (void)co_await out.finish();
+  }
+  template <class Body, class Out>
+  task<void> stream(const http::request_head&, Body&, Out& out, io::ipv6_address peer) {
+    char text[46];
+    const std::string line = "peer " + std::string(text, io::format(peer, text));
+    (void)co_await out.write(line);
+    (void)co_await out.finish();
+  }
+};
+
 const io::ipv6_endpoint v6_peer{io::ipv6_address::from_groups(0xfd00, 0x76, 0x74, 0, 0, 0, 0, 9),
                                 40000};
 
@@ -104,6 +120,19 @@ TEST_CASE("h2: a pulling handler that asks for the peer gets its address") {
   auto [client, server] = sim::legacy::make_stream_pair(f.b);
   CHECK_EQ(get_body(f, peer_known(std::move(server), v6_peer), client),
            std::string("peer fd00:76:74::9"));
+}
+
+TEST_CASE("h2: a streaming handler that asks for the peer gets its address, and is called "
+          "without it over a stream that does not know it") {
+  {
+    fixture_t<peer_streamer> f;
+    auto [client, server] = sim::legacy::make_stream_pair(f.b);
+    CHECK_EQ(get_body(f, peer_known(std::move(server), v6_peer), client),
+             std::string("peer fd00:76:74::9"));
+  }
+  fixture_t<peer_streamer> f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  CHECK_EQ(get_body(f, std::move(server), client), std::string("no peer"));
 }
 
 TEST_CASE("h2: over a stream that does not know its peer the handler is called without it") {

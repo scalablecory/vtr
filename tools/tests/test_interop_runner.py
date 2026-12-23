@@ -137,6 +137,8 @@ class EndpointTest(unittest.TestCase):
             self.assertEqual(runner.main(['x', 'nonesuch', 'quic-go', '/bin/true']), 2)
             self.assertEqual(runner.main(['x', 'handshake', 'nonesuch', '/bin/true']), 2)
             self.assertEqual(runner.main(['x', 'handshake', 'quic-go']), 2)
+            # http3 is hello_web_qns's: without it the case is refused, not run on quic_hq.
+            self.assertEqual(runner.main(['x', 'http3', 'quic-go', '/bin/true']), 2)
         self.assertIn('usage: interop_runner.py CASE PEER QUIC_HQ', err.getvalue())
 
 

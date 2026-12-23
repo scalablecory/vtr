@@ -6,7 +6,9 @@
 //   using api = web::routes<web::get<"/", hello>, web::events<"/log", log_stream>>;
 //
 // `fn` is `vtr::task<void>(web::event_writer&, State&...)`: after the writer, each
-// parameter is one of the router's state objects, bound by its type. The path is literal
+// parameter is one of the router's state objects, bound by its type, or
+// `const http::request_head&`, the request's head (its fields, a reconnecting client's
+// Last-Event-ID among them), valid until `fn` returns. The path is literal
 // (no capture) and the route takes no predicates. A router whose table holds an events
 // route is http's mixed handler (http::mixed_handler): the server asks it per request,
 // and only a GET or HEAD whose target's path is an events route's, as written, takes the

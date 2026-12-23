@@ -618,8 +618,26 @@ line), each part's absence still proven by a footprint gate.
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.
-    - [ ] A3: HTTP/2 ALTSVC frames (RFC 7838 section 4): the server sends one on
-      stream 0 with `web::h3{}`.
+    - [x] A3: HTTP/2 ALTSVC frames (RFC 7838 section 4): the server sends one on
+      stream 0 with `web::h3{}`. Done: a handler with `alt_svc()`
+      (`http2::alt_svc_handler`) has its value sent once per connection in an ALTSVC
+      frame on stream 0 before the response's HEADERS, for the origin `https://` and the
+      first request's `:authority` (lower case, port 443 dropped; an empty, over-long or
+      userinfo-bearing authority skipped for the next request's; none over the peer's
+      frame size or without room for a response head after it). The web host's TCP side
+      at the HTTPS port gives it (`h3_announced_handler`) only when HTTP/3 is served, so
+      the plain port (no h2c there) and a host with `web::h2` and no `web::h3` send none;
+      the Alt-Svc field stays. Tests: `http2_altsvc_test` (7 cases); twins
+      `hello_web_h3_twin` (the frame, and none when HTTP/3's slots are refused) and
+      `hello_web_events_h2_twin` (none); `hello_web_linux` and `hello_web_qemu` read the
+      frame raw at each address (`tests/h2_altsvc.py`). curl 8.5.0 (nghttp2 1.59.0) does
+      not read it: libcurl does not enable nghttp2's ALTSVC extension
+      (`nghttp2_option_set_builtin_recv_extension_type` is not among its imports), so it
+      drops the frame and follows the Alt-Svc field; nghttp is not installed here.
+      Firefox and Chromium read ALTSVC frames (from their sources; not run here). Code
+      size (kvm-x86_64, against the commit before it): hello_web symbols +786 (.text
+      +784; `announce` +405, `write_altsvc` inlined), hello_minimal +0. 18 mutations
+      killed (http2 and hello-web specs).
     - [x] Verify before relying on it: 0108 item 18 says reissuing the certificate on
       an address change is safe because a handshake reads the chain only inside one
       synchronous write; read `tls::server` to confirm (its author did not), or keep
@@ -1419,9 +1437,13 @@ line), each part's absence still proven by a footprint gate.
           (`fill_requests` on all three hosts). The twin: a field line without a colon
           counted in HTTP/1.1's row; a refusal at a limit of 4 in the unknown row
           (`sim/twin_limits.cpp`); the fill from both servers' counters.
-          - [ ] HTTP/2's `bad_requests` is shown only by the fill's unit case (counters
-            set by hand): no twin case sends an HTTP/2 field list over the limits or a
-            stream error and reads it back from `/metrics`.
+          - [x] HTTP/2's `bad_requests` from a real exchange: a twin case
+            (`sim/twin_https.cpp`, through `sim/h2_frames.hpp`) sends, on one TLS
+            connection, a GET whose 90 fields come to more than `max_header_list_size`
+            (answered 431) and a HEADERS frame written by hand with an upper-case field
+            name (RST_STREAM(PROTOCOL_ERROR)), and reads `"bad_requests":2` in `/metrics`'
+            HTTP/2 row, its status classes 0 (neither reached the handler). 2 mutations
+            killed (each addend of the row's sum).
       - [x] DHCP and mDNS events in `/metrics`: a `dhcp` object from the DHCPv4 client's
         counters on UEFI (the only host that runs one) and an `mdns` object from the
         responder's with `web::mdns` on all three hosts (`fill_dhcp`, `fill_mdns` in
@@ -1475,31 +1497,83 @@ line), each part's absence still proven by a footprint gate.
         gets `dropped 16` while 20 lines are logged; a client that goes frees its slot.
         `hello_web_footprint_live_log` requires it in `hello_web`,
         `hello_minimal_footprint_no_ntp` forbids it.
-        - [ ] A reader stalled at the TCP level is not shown in the twin: its 8 fixed
-          response buffers run out first. Each flush's buffer stays held until the peer
-          acknowledges it, so a stream sending faster than the ACKs come back uses them
-          all. The stream's next write then fails (`response_stream::ensure_buffer`),
-          which ends the stream instead of making it wait, and pipelined requests on
-          other connections get 503 "no response buffer". Decision 0117 item 5 says a
-          stream holds "at most one response buffer"; that holds per send, not per
-          stream. The twin's stalled case therefore drives `log_stream` over a scripted
-          writer that stalls, not over TCP.
-        - [ ] A streamed request is logged with the unspecified peer: the servers do not
-          pass a streaming handler its peer.
-          - [ ] Larger than a sweep fix: the streaming kind's `stream(head, body, out)` has
-            no peer form; both servers' call sites (http's `stream_request`, http2's
-            `run_streaming`), `http::peer.hpp`'s dispatch, `logged_handler`'s forwarding and
-            http's frame budgets change together.
-        - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock),
-          and there is no `id:`, so a client that reconnects gets the ring again from its
-          oldest line.
-          - [ ] Larger than a sweep fix: `log_stream` cannot see Last-Event-ID, since
-            `event_writer` carries no request field; the router would pass it from the
-            head (its field values outlive the drop watcher: http copies the head's bytes
-            into the request's arena before parsing, `server_head.hpp`'s `copy_into`, and
-            the arena lives until the request ends). The ids themselves are cheap: the
-            feed's sequence numbers, a resume at Last-Event-ID + 1 when the ring still
-            holds it, else the "dropped" event as now.
+        - [x] A reader stalled at the TCP level holds at most one response buffer
+          (decision 0117 amendment A1). The owned-write contract is now tcp's, for every
+          protocol on the native stack, not http's: `tcp::connection::owned_room` copies
+          an owned write of at most a segment into the send ring (its buffer back at once)
+          and lends a larger one only when less than a segment of the newest range waits
+          unsent, so a stream holds one unsent buffer plus what the peer's window has in
+          flight. No pool-buffer wait (0124): the write waits on the peer.
+          `hello_web_events_twin`: a `/log` reader that stops reading over HTTP, and one
+          over HTTPS (TLS copies records into the ring already), each while 300 requests
+          and a pipelined pair on another connection get no 503, then (HTTP) reading again
+          gets the `dropped` event; a client that stops acknowledging altogether keeps its
+          stream until the server's 30 s `write_timeout` (held 30 to 40 s), then 10 more
+          requests are served. `netstack_owned_test.cpp`: five 2 KiB writes and at most
+          two buffers held by a stalled reader (before: twelve and nine), small writes
+          none, a black-holed peer 6 buffers for 342 s until retransmission gives up, an 8
+          MiB download 153 ms virtual either way (wall median 16.5 ms before, 16.4 ms
+          after, 15 runs, load 0.96; measured before the copy path, which the download's
+          16 KiB writes do not take).
+          - [ ] Code size: `footprint.py diff --symbols --base 81054aa93 -p kvm-x86_64`:
+            `hello_web` +327 bytes, `hello_minimal` +267 (`connection::owned_room` +234,
+            `stack::write_now` +111, the write awaiters -61, `after_change` -17; in
+            `hello_web` also the KeyUpdate fix's tls +60). Every program with native TCP
+            pays it; `owned_room` out of line is the candidate to shrink.
+          - [ ] partial: a peer that stops acknowledging holds what its window took
+            (large lent writes; up to the 8 send ranges) until the http `write_timeout`
+            or, for a protocol without one, until retransmission gives up (342 s in
+            `netstack_owned_test`). The twin's response pool is a fixed 8 (a simulation);
+            the UEFI host's is a `paged_buffer_pool`, so there it costs pages, not
+            refusals. Not changed in this batch.
+        - [x] A streamed request is logged from its real peer on HTTP/1.1, HTTP/2 and
+          HTTP/3: `http::peer_streaming_handler` and `detail::call_stream` (`peer.hpp`),
+          called at http's `stream_request`, http2's `run_streaming` and http3's
+          `run_streamed` (the QUIC connection's remote address); `logged_handler::stream`
+          takes the peer, and the Alt-Svc wrapper forwards it. No per-connection stash: a
+          handler without the four-argument form is called as before. Tests: a case each
+          in `http_peer_test`, `http2_peer_test` and `http3_server_test`;
+          `hello_web_events_twin` (HTTP/1.1), `hello_web_events_h2_twin` and
+          `hello_web_h3_twin` (HTTP/2 on TCP 443 through the Alt-Svc wrapper, and HTTP/3)
+          read the logged line's address. Eight mutations killed (http, http2, http3, quic
+          and hello-web specs). http's frame budgets (`http_frames`,
+          `http_frames_awaited`) pass on linux-gcc and linux-clang unchanged.
+          Footprint (kvm-x86_64, against the branch's previous commit): `hello_minimal` +0;
+          `hello_web` symbols 1890004 -> 1891621 (+1617; `.text` +1616): `stream_request`
+          +1055, `run_streamed` +295, `run_streaming` +220, `logged_handler::stream` +8,
+          the quic driver +31.
+          - [x] Found on the way: a QUIC connection the idle timeout closed was never
+            turned again (`driver::serve` skips a closed slot), so the http3 server kept
+            its running streams until another connection turned the loop; a `/log` stream
+            whose client went silently outlived it. The driver now runs the handler once
+            more after its timer closes a connection (`quic_adapter_test`).
+          - [ ] partial: HTTP/1.1's `stream_request` grows 1055 bytes in `hello_web` for
+            the peer (two connection types, both behind the Alt-Svc wrapper), where
+            HTTP/2's grows 220; not looked into.
+        - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock).
+          - [x] Each `/log` event has `id:`, the line's sequence number in the feed, and a
+            client that reconnects resumes after its Last-Event-ID
+            (`live_detail::resume_from`): from the next line while the ring holds it, past
+            the ring a `dropped N` event first, and for an id the feed never wrote (the
+            next line's or larger, past 64 bits, not a decimal number) a `dropped` event
+            whose data is `unknown`, then the ring from its oldest line. The router gives
+            an events handler the request's head when it names `const http::request_head&`
+            (`events_argument`), so no field goes into `event_writer` and a handler that
+            does not name it is called as before. Tests: five `hello_web_events_twin`
+            cases (the boundaries at the last line, the oldest held, one past each; over
+            HTTP end to end), a `web_events_test` case, and `hello_web_qemu`'s `/log` read
+            now checks that ids count up by one. Nine mutations killed (hello-web spec).
+            Footprint (kvm-x86_64, against the previous commit): `hello_minimal` +0;
+            `hello_web` symbols 1891621 -> 1892140 (+519): `log_stream` +160,
+            `batch::fill` +223, the router's `stream` +136 over the three protocols
+            (passing the head).
+          - [ ] partial: no image has an events route whose handler names no head, so the
+            router's `stream` is not measured for one; `start_events` passes the head
+            into an inlined call that then drops it. Suggested: a `web_footprint` variant
+            with such a route.
+          - [ ] `examples/hello-web/sim/events_twin_test.cpp` is 1051 lines: split the
+            live-log cases into a file of their own. (From the batch's self-review,
+            2026-12-23.)
       - [x] The page's log panel: `log.js` at `/log.js` (embedded as `metrics.js` is), an
         `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
         lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads

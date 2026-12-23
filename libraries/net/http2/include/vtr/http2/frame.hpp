@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string_view>
 
@@ -21,6 +22,7 @@ enum class frame_type : std::uint8_t {
   goaway = 0x7,
   window_update = 0x8,
   continuation = 0x9,
+  altsvc = 0xa,           // RFC 7838 4: sent by a server, ignored on receipt (an unknown type's)
   priority_update = 0x10, // RFC 9218 7.1
 };
 
@@ -159,6 +161,20 @@ constexpr std::size_t write_priority_update(std::byte* p, std::uint32_t stream,
   for (std::size_t i = 0; i < value.size(); ++i)
     p[frame_header_size + 4 + i] = static_cast<std::byte>(value[i]);
   return frame_header_size + 4 + value.size();
+}
+// An ALTSVC frame (RFC 7838 4) on `stream` at `out`: the Origin-Len, `origin` (an origin's
+// ASCII serialization on stream 0, empty on another stream) and an Alt-Svc field value. The
+// caller keeps `origin` under 2^16 octets and the frame under the peer's frame size.
+inline std::size_t write_altsvc(std::byte* out, std::uint32_t stream, std::string_view origin,
+                                std::string_view value) noexcept {
+  const std::size_t length = 2 + origin.size() + value.size();
+  write_frame_header(out, {static_cast<std::uint32_t>(length), frame_type::altsvc, 0, stream});
+  std::byte* at = out + frame_header_size;
+  at[0] = static_cast<std::byte>(origin.size() >> 8);
+  at[1] = static_cast<std::byte>(origin.size());
+  std::memcpy(at + 2, origin.data(), origin.size());
+  std::memcpy(at + 2 + origin.size(), value.data(), value.size());
+  return frame_header_size + length;
 }
 
 } // namespace vtr::http2

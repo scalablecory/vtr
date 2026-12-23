@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `driver::serve` runs the handler once more for a connection its timer closed (the idle
+  timeout), so the handler sees the closed event: before, a closed slot was skipped, and
+  a server whose client went silently kept that connection's state (http3's running
+  streams) until another connection turned the loop.
 - A server receiving a client Initial that repeats CRYPTO data it has sends its
   unacknowledged Initial and Handshake packets again at once, at most
   `max_handshake_speedups` times a connection (RFC 9002 6.2.3). Found by the QUIC interop

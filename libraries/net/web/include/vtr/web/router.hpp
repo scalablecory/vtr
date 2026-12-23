@@ -331,7 +331,7 @@ public:
     typename detail::dependent<event_writer, Out>::type writer(out);
     vtr::task<void> run;
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-      (void)((at == I ? (run = start_events<I>(writer), true) : false) || ...);
+      (void)((at == I ? (run = start_events<I>(writer, head), true) : false) || ...);
     }(std::make_index_sequence<table::count>{});
     co_await std::move(run);
   }
@@ -378,22 +378,34 @@ private:
     }(std::make_index_sequence<table::count>{});
     return found;
   }
-  // Route I's events handler called with `writer` and the state objects its parameters
-  // after the writer name (by type); an empty task for a route that is not an events route.
+  // Route I's events handler called with `writer` and what its parameters after the writer
+  // name (by type): a state object, or the request's head; an empty task for a route that
+  // is not an events route.
   template <std::size_t I, class Writer>
-  vtr::task<void> start_events(Writer& writer) {
+  vtr::task<void> start_events(Writer& writer, const http::request_head& head) {
     if constexpr (event_at<I>) {
-      return call_events(table::template at<I>::handler.stream, writer);
+      return call_events(table::template at<I>::handler.stream, writer, head);
     } else {
       (void)writer;
+      (void)head;
       return {};
     }
   }
   template <class... A>
   using events_fn = vtr::task<void> (*)(event_writer&, A...);
   template <class Writer, class... A>
-  vtr::task<void> call_events(events_fn<A...> fn, Writer& writer) {
-    return fn(writer, std::get<std::remove_cvref_t<A>&>(states_)...);
+  vtr::task<void> call_events(events_fn<A...> fn, Writer& writer, const http::request_head& head) {
+    (void)head; // for a handler that names no head
+    return fn(writer, events_argument<A>(head)...);
+  }
+  // An events handler's parameter of type `A`: the head for `const http::request_head&`,
+  // else the state object of that type.
+  template <class A>
+  decltype(auto) events_argument(const http::request_head& head) noexcept {
+    if constexpr (std::is_same_v<std::remove_cvref_t<A>, http::request_head>)
+      return (head);
+    else
+      return (std::get<std::remove_cvref_t<A>&>(states_));
   }
 
   // A body-route table's request: matched once; when the route chosen binds a body, the body

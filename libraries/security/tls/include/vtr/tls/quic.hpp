@@ -19,11 +19,12 @@
 //     handler; its absence is missing_extension.
 //   - ALPN is required (8.1): a client must list protocols, and a handshake that
 //     negotiates none fails with no_application_protocol on either side.
-//   - a received KeyUpdate is unexpected_message (6: QUIC updates its own keys); none is
-//     sent. No EndOfEarlyData (8.3): 0-RTT is never offered nor accepted.
-//   - handshake bytes at a level other than the one TLS reads at are unexpected_message;
-//     at an earlier one, or left unread when TLS moves to the next level, they are
-//     PROTOCOL_VIOLATION (4.1.3).
+//   - a received KeyUpdate is unexpected_message (6: QUIC updates its own keys) at every
+//     level, the one below included; none is sent. No EndOfEarlyData (8.3): 0-RTT is never
+//     offered nor accepted.
+//   - other handshake bytes at a level other than the one TLS reads at are
+//     unexpected_message; at an earlier one, or left unread when TLS moves to the next
+//     level, they are PROTOCOL_VIOLATION (4.1.3).
 //
 // And, when QUIC is not the transport, a ClientHello carrying quic_transport_parameters
 // is unsupported_extension (8.2), as any extension the client may not send.

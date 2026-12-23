@@ -37,9 +37,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
 ## Files
 
 - `include/vtr/tcp/tcp.hpp`: the whole interface: `seq`, `segment` and its header codec,
-  `byte_ring` and `send_buffer`, the `reno` and `cubic` congestion controllers, `config`,
-  `state`, `connection_stats` and `connection`, with the feature switches
-  (`has_timestamps`, `has_sack`, ...).
+  the `reno` and `cubic` congestion controllers, `config`, `state`, `connection_stats` and
+  `connection`, with the feature switches (`has_timestamps`, `has_sack`, ...).
+- `include/vtr/tcp/detail/send_buffer.hpp`: `byte_ring` and `send_buffer`, the
+  connection's storage, which `tcp.hpp` includes.
 - `include/vtr/tcp/challenge_limiter.hpp`: `challenge_limiter`, the budget of challenge
   ACKs that a stack's connections share (`tcp.hpp` includes it).
 - `src/tcp.cpp`: the segment codec, the send buffer and ring, and the connection's setup
@@ -77,17 +78,22 @@ connections to the same destination. `connection_stats::mss_decreases` and
 `black_holes` count both.
 
 ## Ownership and allocation
-No allocation: each connection works in two caller-provided spans (receive and send rings),
-which are its independent memory budget. The receive ring bounds the advertised window and
-picks the window scale shift. A `challenge_limiter`, if given, is shared and must outlive
-the connections. `offer_sink` lends the connection a waiting reader's buffer: in-order data
-that arrives while the receive ring is empty is copied straight there (one copy instead of
-two; `connection_stats::direct_bytes`), and `take_sunk` withdraws it. On the send side,
-`write_external(span, token)` lends a span instead of copying it into the send ring: the
-send buffer (`send_buffer`) keeps copied and lent bytes in write order as a queue of at
-most eight ranges, frames are built from the lent memory (retransmissions too), and the
-token comes back from `take_released` once the peer acknowledged the span, or at once on
-abort or reset.
+No allocation: each connection works in two caller-provided spans (receive and send
+rings), which are its independent memory budget. The receive ring bounds the advertised
+window and picks the window scale shift. A `challenge_limiter`, if given, is shared and
+must outlive the connections. `offer_sink` lends the connection a waiting reader's buffer:
+in-order data that arrives while the receive ring is empty is copied straight there (one
+copy instead of two; `connection_stats::direct_bytes`), and `take_sunk` withdraws it. On
+the send side, `write_external(span, token)` lends a span instead of copying it into the
+send ring: the send buffer (`send_buffer`) keeps copied and lent bytes in write order as a
+queue of at most eight ranges, frames are built from the lent memory (retransmissions
+too), and the token comes back from `take_released` once the peer acknowledged the span,
+or at once on abort or reset. `owned_room(n)` is the admission a caller holding a buffer
+for each write uses (decision 0117 amendment A1): a write of at most a segment that the
+ring can hold is copied (`copies_owned`), so its buffer goes back at once; a larger one is
+lent only when what waits unsent is less than a segment and part of the newest range
+(`lend_room`), so one writer holds one buffer unsent plus what the peer's window has in
+flight, whatever the reader's pace.
 
 Fixed limits: the two rings' sizes (the composition's), 4 out-of-order ranges, 8 send
 ranges, a window shift of at most 14. No coroutines, no frames: a connection is a state

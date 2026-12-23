@@ -81,16 +81,16 @@
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "      quic_.violation = level < quic_.read;",
-  "to": "      quic_.violation = false;",
+  "from": "          level < quic_.read &&\n          (data.empty() ||",
+  "to": "          false &&\n          (data.empty() ||",
   "test": "tls_quic_test",
   "why": "bytes at a level TLS has left are PROTOCOL_VIOLATION (RFC 9001 4.1.3)",
   "filter": "wrong level"
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
-  "from": "            quic_.violation = quic_.read != before;",
-  "to": "            quic_.violation = false;",
+  "from": "                quic_.read != before && reader_.unread_type() != handshake_type::key_update;",
+  "to": "                false && reader_.unread_type() != handshake_type::key_update;",
   "test": "tls_quic_test",
   "why": "bytes left unread at a key change are PROTOCOL_VIOLATION (RFC 9001 4.1.3)",
   "filter": "wrong level"
@@ -351,5 +351,7 @@
   "test": "tls_quic_test",
   "why": "decision 0217: with_quic_option makes a provider QUIC-capable",
   "filter": "with_quic_option refuses with_quic"
- }
+ },
+ {"file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp", "from": "quic_.read != before && reader_.unread_type() != handshake_type::key_update;", "to": "quic_.read != before && true;", "test": "tls_quic_test", "filter": "KeyUpdate at Initial", "why": "RFC 9001 6: a KeyUpdate left after a key change is unexpected_message, not 4.1.3's PROTOCOL_VIOLATION"},
+ {"file": "libraries/security/tls/include/vtr/tls/connection.hpp", "from": "(data.empty() || data.front() != static_cast<std::byte>(handshake_type::key_update));", "to": "(data.empty() || true);", "test": "tls_quic_test", "filter": "KeyUpdate at Initial", "why": "RFC 9001 6: a KeyUpdate at a level TLS has left is unexpected_message, not PROTOCOL_VIOLATION"}
 ]

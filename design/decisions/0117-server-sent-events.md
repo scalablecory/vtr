@@ -3,8 +3,9 @@
 - Status: auto-accepted (implemented 2026-12-17, before the owner could accept it)
 - Date: 2026-12-17
 - Phase: 12g
-- Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `platforms/web-host/`, `libraries/net/http3/`
+- Governs: `examples/hello-web/`, `libraries/net/http/`, `libraries/net/http2/`,
+  `libraries/net/http3/`, `libraries/net/netstack/`, `libraries/net/netstack/tests/`,
+  `libraries/net/tcp/`, `libraries/net/web/`, `platforms/web-host/`
 
 ## Context
 
@@ -111,6 +112,32 @@ bound.
 - A handler that throws after the head went out resets the stream, as any streaming
   handler's failure does (decision 0096 item 19); before, it is the bare 500 (no error
   page: `failure_response` is the buffered kinds').
+
+## Amendments
+
+- **A1. Item 5's bound holds at the TCP level, by the peer's window (2026-12-23).** Item 5
+  held per send, not per stream: on the native stack an owned write (`write_owned`)
+  completed as soon as the TCP send buffer had a free range (`tcp::send_buffer::max_ranges`,
+  8) and kept its lease until the peer acknowledged it, so a reader whose receive window
+  had closed let one stream queue eight unsent response buffers, the twin's whole response
+  pool, and other connections got 503 "no response buffer". With the window still open, an
+  event stream's flushes (a line each, far smaller than a segment) were all in flight and
+  each held its buffer until its ACK: in the twin, six log lines in quick succession
+  emptied the response pool and the stream's next write failed, ending it. Now every owned
+  write of `net::tcp_stream` is admitted by `tcp::connection::owned_room()`: one of at
+  most a segment that fits the send ring is copied into it and its buffer goes back at
+  once (`copies_owned()`); a larger one is lent only when what waits unsent is less than a
+  segment and part of the newest range (`lend_room()`), so the peer's window and ACKs pace
+  it. A stream holds at most one response buffer unsent, plus the large writes the peer's
+  window holds in flight (min(cwnd, rwnd, 8 ranges), released as they are acknowledged),
+  whatever the reader's pace. The contract is tcp's, so it holds for every protocol on the
+  native stack (HTTP/1.1, HTTP/2's connection, the events route), not only for http. No
+  wait for a pool buffer is added (decision 0124): the write waits on the peer, as a full
+  range list made it wait before. HTTPS copies each record into the TCP send ring
+  (`tls_stream` writes borrowed leases), which bounds it already. A peer that stops
+  acknowledging altogether keeps the large writes in flight until retransmission gives up
+  (minutes) or the connection is ended; the http server's `write_timeout` ends a
+  response's write first. On Linux the kernel's socket buffer paces the copy.
 
 ## Evidence
 

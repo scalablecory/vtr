@@ -10,7 +10,16 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 suites (also over loss, duplication, jitter and corruption), ARP and ICMP, hostile random
 frames, zero windows, refused and timed-out connects, slot recycling, keyed ISNs and ports
 (an open skipping only a four-tuple a connection holds, the port shared with other
-destinations).
+destinations). Its fixture is `tests/netstack_test.hpp`. Over the lossy link the stream
+contract runs without its abort cases: nothing acknowledges an RST, so a lost one leaves
+the reader waiting for good (the IPv6 run's minimal-CUBIC build lost one once owned writes
+were paced). `tests/netstack_owned_test.cpp` (decision 0117 amendment A1): a reader that
+stops reading with 2 KiB owned writes queued holds five writes (four the window took and
+acknowledged, one unsent) and at most two buffers; 200-byte writes are copied, at most the
+waiting write's buffer out; a peer that stops acknowledging holds 6 buffers for 342 s of
+virtual time (twelve retransmissions), then every lease comes back; an 8 MiB download of
+16 KiB owned writes over a 1 ms link takes 153 ms of virtual time (54.8 MB/s), as before
+the admission changed.
 
 ## netstack_ipv4_test
 
