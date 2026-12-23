@@ -230,13 +230,19 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           host); `hello_web_events_h2` (tests/events_app.cpp with `HELLO_EVENTS_H2`) and
           `hello_web_events_h2_twin` (2 cases). hello_web_events, which has neither, is
           +0 bytes (kvm-x86_64, linux-gcc).
-  - [ ] Interop with curl and aioquic, and h3spec (decision 0125 item 12; aioquic is
-        decision 0063's development test input).
+  - [x] Interop with curl and aioquic, and h3spec (decision 0125 item 12; aioquic is
+        decision 0063's development test input): all three run; h3spec's findings are open
+        below.
     - [x] aioquic 1.9.3 (`examples/hello-web/tests/h3_client.py`) fetches `/`, an item, a
           404, `/metrics` and the dashboard over HTTP/3 from `hello_web_linux` (127.0.0.1
           and ::1) and `hello_web_qemu` (kvm-x86_64 and qemu-aarch64), pinning the key, and
           follows Alt-Svc from curl's HTTP/2 answer.
-    - [ ] curl: the machine's curl 8.5.0 has no HTTP/3, and no build with it is here.
+    - [x] curl 8.24.0 over ngtcp2 1.27.0, nghttp3 1.20.0 and OpenSSL 3.5.10 (decision
+          0222; `tools/interop/fetch-curl-h3.sh` builds it in `~/.local/opt/curl-8.24.0`
+          from digest-checked release archives, about five minutes) GETs `/`, an item and a
+          404 over HTTP/3 alone from `hello_web_linux` (127.0.0.1 and ::1), pinning the key,
+          on one connection each, and follows Alt-Svc from TCP to HTTP/3 itself
+          (`h3_fetch.check_curl`; exit 77 without the build).
     - [x] h3spec 0.1.15 (decision 0220; `tools/interop/fetch-h3spec.sh`, pinned by
           digest) runs as `quic_h3spec` (its QUIC group against `quic_hq`),
           `hello_web_h3spec_quic` and `hello_web_h3spec_http3` (hello_web in a network

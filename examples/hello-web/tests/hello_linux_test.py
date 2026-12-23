@@ -26,7 +26,9 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    connection, pinning the key, from each host address; port 8080 announces
    `h3=":8443"; ma=86400, h2=":8443"; ma=86400` by Alt-Svc and TCP 8443 `h3=":8443";
    ma=86400` (decision 0108 item 17); and a client follows Alt-Svc from curl's HTTP/2
-   answer to HTTP/3 for the same body;
+   answer to HTTP/3 for the same body; curl with HTTP/3 (decision 0222; exit 77 without
+   it) GETs the same three over HTTP/3 alone from each host address on one connection,
+   pinning the key, and follows Alt-Svc from TCP to HTTP/3 itself;
 5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
    the page (the exception and the trace of its throw, each frame named and classed by the
    executable's appended name table), else a bare 500;
@@ -90,6 +92,8 @@ import h3_fetch  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
           ('/items/9', 404, None)]
+# The checks this run could not make (a peer not installed): exit 77 at the end, never a pass.
+skipped = []
 
 
 # The most connection buffers one HTTP/2 connection may hold under h2_load (one body at a
@@ -706,6 +710,16 @@ def main():
                     lambda path: get(8080, path))
             if problem is None and h3:
                 problem = check_h3(hosts, pem, pin, tls)
+            if problem is None and h3:
+                curl_h3 = h3_fetch.curl_h3()
+                if curl_h3 is None:
+                    skipped.append('curl with HTTP/3 is not built (tools/interop/'
+                                   'fetch-curl-h3.sh, decision 0222)')
+                else:
+                    problem = h3_fetch.check_curl(
+                        curl_h3, hosts, 8443, CHECKS, pem, pin,
+                        lambda s: print('hello_linux: ' + s),
+                        tempfile.mkdtemp(prefix='vtr-hello-'))
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
@@ -776,6 +790,10 @@ def main():
             print('--- TCP controls before application cleanup ---\n' + capture.evidence(problem))
         print_failure_output(proc, event_log)
         sys.exit('hello_linux FAILED: ' + problem)
+    if skipped:
+        for why in skipped:
+            print('SKIP: ' + why)
+        sys.exit(77)
     print('hello_linux ok')
 
 
