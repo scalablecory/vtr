@@ -35,6 +35,9 @@ generic over a `regs` bus, so the host tests run them against simulated register
 - `include/vtr/riscv/riscv.hpp`: the machine's API (`board`, `setup`, the clock, idle,
   software lines, console, semihosting exit, the trap entry) and the inline CSR and
   interrupt-enable wrappers.
+- `include/vtr/riscv/console_hook.hpp`: `VTR_RISCV_CONSOLE(fn)`, an image's own console in
+  place of the NS16550. The HAL's output calls `vtr_rv_console_put`, a weak alias of its
+  own function that the macro replaces, so an image without one is unchanged.
 - `include/vtr/riscv/interrupt_hook.hpp`: `VTR_RISCV_INTERRUPT_HOOK(cause, fn)`, an
   image's own `noexcept` code run on one interrupt cause before the HAL's handling, for
   device tests and latency measurement. The trap entry calls `vtr_rv_route`, a weak
@@ -96,6 +99,10 @@ generic over a `regs` bus, so the host tests run them against simulated register
 - **A function frame larger than the guard can skip it.** The guard is 512 bytes. A
   frame that moves `sp` further and writes only below the guard is not caught. The
   compiler writes the return address at the top of a frame, so most overflows touch it.
+- **A console that takes nothing loses text.** `print` and `write` wait once for the
+  NS16550, 100 ms, and then drop text at one look at it each, until it takes some again; a
+  line then says how many characters were lost. An exception's report and a panic wait
+  once more each. The bounds are `libraries/platform/machine`'s.
 - **Division by zero does not trap on RISC-V**: it gives all ones (the ISA's rule).
 
 ## Not supported
@@ -143,14 +150,15 @@ on the chip in phase 15:
   simulated registers (the carry retry, the write order, a stuck transmitter counted).
 - Booted on `qemu-riscv32` (`platforms/riscv32-virt`): sleeps that sleep and software
   lines (`rv_constrained_qemu`), the PMP guard's faults (`rv_overflow_qemu`,
-  `rv_guard_top_qemu`, `rv_guard_load_qemu`), frame exhaustion (`rv_frames_qemu`),
-  halting without semihosting (`rv_*halt_qemu`), a second hart parked
-  (`rv_smp2_qemu`) and PLIC device lines (`rv_plic_qemu`). The interrupt hook on the
-  machine timer, a backtrace from it ending at the stack switch with the trap stack
-  under half used, and a throw from it into std::terminate: `interrupt_hook_qemu`,
-  `interrupt_hook_throw_qemu` (`tests/freestanding/interrupt_hook.cpp`); without a
-  hook, `vtr_rv_route` stays an alias and the stack switch is not linked
-  (`interrupt_hook_unused_footprint`).
+  `rv_guard_top_qemu`, `rv_guard_load_qemu`), frame exhaustion (`rv_frames_qemu`), halting
+  without semihosting (`rv_*halt_qemu`), a second hart parked (`rv_smp2_qemu`), PLIC
+  device lines (`rv_plic_qemu`) and a console that nobody reads (`rv_console_stall_qemu`).
+  The interrupt hook on the machine timer, a backtrace from it ending at the stack switch
+  with the trap stack under half used, and a throw from it into std::terminate:
+  `interrupt_hook_qemu`, `interrupt_hook_throw_qemu`
+  (`tests/freestanding/interrupt_hook.cpp`); without a hook, `vtr_rv_route` stays an alias
+  and the stack switch is not linked (`interrupt_hook_unused_footprint`, which also checks
+  `vtr_rv_console_put`). An image's own console: `rv_spi_nor_sifive_u_qemu`.
 - Per-test evidence is in `tests/README.md`; the mutation specs, most of them QEMU runs,
   are in `tests/mutations.json`. The stack switch's `mscratch` handoff survives its
   mutation: it matters only to a fault inside a hook, which no image takes.

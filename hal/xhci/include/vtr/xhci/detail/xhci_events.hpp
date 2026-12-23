@@ -126,9 +126,7 @@ void host<B, Dma, L>::on_transfer(const event& ev) noexcept {
   case cc::stopped:
   case cc::stopped_length_invalid:
   case cc::stopped_short_packet:
-    e.done = true;
-    e.result = std::unexpected(io::error::canceled);
-    return;
+    return; // the Stop Endpoint's own completion ends the TD
   case cc::stall:
     ++stats_.stalls;
     halted(e, io::error::unsupported, false);
@@ -354,6 +352,10 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
     }
     return;
   case trb_type::disable_slot:
+    if (!ok && ev.code != cc::slot_not_enabled) {
+      fail_controller(); // the slot may still run
+      return;
+    }
     ++stats_.slots_disabled;
     release(s);
     return;
@@ -395,16 +397,7 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
     on_configured(s, *e, c, ok, ev.code);
     return;
   case trb_type::stop_endpoint:
-    e->need_stop = false;
-    if (!ok && ev.code == cc::context_state && ep_state(s, c.dci) == ep_ctx::halted) {
-      e->need_reset = true;
-      e->reset_tsp = false;
-    }
-    if (!e->done) { // the TD did not finish first: it ends here
-      e->done = true;
-      e->result = std::unexpected(io::error::canceled);
-    }
-    e->need_dequeue = true;
+    on_stopped(*e, ev.code, ep_state(s, c.dci));
     return;
   case trb_type::reset_endpoint:
     e->need_reset = false;
@@ -419,6 +412,65 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
   default:
     return;
   }
+}
+
+// Stop Endpoint's completion, with the endpoint's context as it is now. The TD is the record
+// of its doorbell: `done` is set by an event that names one of its TRBs, which the
+// controller sends only after it ran them (a TD before it on the ring has other TRBs).
+template <regs::bus B, machine::dma_domain Dma, class L>
+void host<B, Dma, L>::on_stopped(endpoint& e, std::uint8_t code, unsigned state) noexcept {
+  if (code == cc::context_state) {
+    if (state == ep_ctx::halted) {
+      if (!e.need_reset) { // (its event asked for the reset already)
+        e.need_reset = true;
+        e.reset_tsp = false;
+      }
+    } else if (state != ep_ctx::error) {
+      if (!e.need_stop)
+        return; // the TD's own event ended it while the command was on its way
+      if (state != ep_ctx::stopped || !e.done) {
+        stop_later(e);
+        return;
+      }
+    }
+  } else if (code != cc::success && code != cc::slot_not_enabled &&
+             code != cc::endpoint_not_enabled) {
+    fail_controller(); // the endpoint may still run
+    return;
+  }
+  e.need_stop = false;
+  if (!e.done) { // the TD did not finish first: it ends here
+    e.done = true;
+    e.result = std::unexpected(io::error::canceled);
+  }
+  e.need_dequeue = true;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+void host<B, Dma, L>::stop_later(endpoint& e) noexcept {
+  ++stats_.stop_retries;
+  const time::instant now = clock_.now();
+  const auto us = static_cast<std::uint32_t>(now.since_epoch().count_us());
+  if (!e.stop_again) {
+    e.stop_again = true;
+    e.stop_since = us;
+  } else if (us - e.stop_since >= static_cast<std::uint32_t>(stop_limit.count_us())) {
+    ++stats_.stop_timeouts;
+    fail_controller();
+    return;
+  }
+  e.stop_waits = true;
+  stop_due_ = now + stop_recheck; // (later for one that waits already: each had its turn)
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+void host<B, Dma, L>::release_stops() noexcept {
+  if (stop_due_ == time::instant::max() || clock_.now() < stop_due_)
+    return;
+  stop_due_ = time::instant::max();
+  for (auto& s : slots_)
+    for (auto& e : s.ep)
+      e.stop_waits = false;
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
@@ -481,10 +533,39 @@ void host<B, Dma, L>::on_port(unsigned n) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
+void host<B, Dma, L>::await_halt() noexcept {
+  if (wait([&] { return at_halt(); }, halt_limit))
+    return;
+  ++stats_.halt_timeouts;
+  wedged_ = true;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+bool host<B, Dma, L>::leave_quarantine() noexcept {
+  if (!at_halt())
+    return false;
+  wedged_ = false;
+  for (auto& k : kept_)
+    if (!k.buffer.empty()) {
+      dma_->unmap(k.buffer, k.dir);
+      k.buffer = vtr::lease{};
+    }
+  unmap_memory();
+  return true;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+host<B, Dma, L>::~host() {
+  shutdown();
+  if (wedged_)
+    for (auto& k : kept_)
+      (void)k.buffer.detach(); // leaked: the controller may still write to it
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
 void host<B, Dma, L>::halt_and_release() noexcept {
   wr(op_ + op::usbcmd, rd(op_ + op::usbcmd) & ~(bits::cmd_run | bits::cmd_inte));
-  if (!wait([&] { return (rd(op_ + op::usbsts) & bits::sts_hch) != 0; }, halt_limit))
-    ++stats_.halt_timeouts;
+  await_halt();
   ready_ = false;
   for (auto& s : slots_)
     if (s.st != slot_state::free) {
@@ -494,11 +575,14 @@ void host<B, Dma, L>::halt_and_release() noexcept {
   q_.fail_pending(io::error::closed);
   pending_ = attach{};
   cmd_ = command{};
+  stop_due_ = time::instant::max();
   unmap_memory();
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
 void host<B, Dma, L>::unmap_memory() noexcept {
+  if (wedged_)
+    return; // the controller may still use it
   if (mapped_)
     dma_->unmap_static(
         std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_), sizeof(mem_)));

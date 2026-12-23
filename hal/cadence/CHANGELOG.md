@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `uart` has `room` and `send`, for a writer with a wait of its own.
 - `gem.hpp` keeps the declarations and their contracts; the member functions' bodies
   moved, unchanged, into `detail/gem_impl.hpp`, which it includes. No change in
   behaviour or API.

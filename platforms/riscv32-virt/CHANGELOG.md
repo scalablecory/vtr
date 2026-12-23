@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `rv_spi_nor_demo`, an image for QEMU's `sifive_u` with a serial NOR flash part, and its
+  twin `rv_spi_nor_sim`. The board's addresses are in a header per board; images for
+  `virt` have the same code as before.
+
 - Provide the C ABI `memchr` required by unused compiled library sections retained by
   the all-library freestanding probe. The native memory contract checks the provider.
 

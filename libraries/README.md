@@ -21,7 +21,7 @@ what each library is for, how they depend on each other and what conventions the
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
 | [`media/`](media/README.md) | color, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, gain-curve, audio-dynamics, audio-meter, contour, text-grid |
 | [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream |
-| [`storage/`](storage/README.md) | block, partition, fat, exfat, sd |
+| [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, flash, spi-nor |
 | [`formats/`](formats/README.md) | json |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision

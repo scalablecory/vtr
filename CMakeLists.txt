@@ -180,6 +180,7 @@ if(VTR_FREESTANDING)
       set(hook_aliases --alias vtr_a64_route=vtr_a64_exception)
     elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
       set(hook_aliases --alias vtr_rv_route=vtr_rv_trap
+        --alias vtr_rv_console_put=vtr_rv_uart_put
         --forbid "^vtr_rv_call_on_interrupted_stack$")
     else()
       set(hook_aliases --alias vtr_cm_route_system=vtr_cm_unexpected

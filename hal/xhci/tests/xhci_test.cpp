@@ -32,6 +32,14 @@ TEST_CASE("xhci: init programs the controller and starts it with interrupter 0")
   CHECK_EQ(f.drv.port_major(1), 3u);
   CHECK_EQ(f.drv.port_major(5), 2u);
   CHECK_EQ(f.dma.live(), 1); // the one static mapping
+  CHECK_EQ(f.drv.ports_left_out(), 0u);
+}
+
+TEST_CASE("xhci: init says how many root ports it leaves out") {
+  fixture f({.usb3_ports = 20, .usb2_ports = 15});
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.ports(), xhci::max_ports);
+  CHECK_EQ(f.drv.ports_left_out(), 35u - xhci::max_ports);
 }
 
 TEST_CASE("xhci: an interrupt is raised for an event and poll acknowledges it") {

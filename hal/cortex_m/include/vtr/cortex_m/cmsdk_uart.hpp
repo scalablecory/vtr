@@ -37,14 +37,18 @@ public:
       v.template set<tx_enable>(1).template set<tx_interrupt>(0).template set<rx_interrupt>(0);
     });
   }
-  // True if the character went into the transmit buffer.
+  // Whether the transmit buffer takes a character now, and the write for a caller that knows
+  // it does: for a writer with a wait of its own (a console's machine::serial_line).
+  [[nodiscard]] bool room() noexcept { return !r_.template get<tx_full>(); }
+  void send(char byte) noexcept { r_.template write<data>(static_cast<std::uint8_t>(byte)); }
+  // Waits for room, for each character anew. True if the character went into the buffer.
   bool put(char c) noexcept {
-    for (unsigned i = 0; r_.template get<tx_full>(); ++i)
+    for (unsigned i = 0; !room(); ++i)
       if (i == max_polls) {
         ++dropped_;
         return false;
       }
-    r_.template write<data>(static_cast<std::uint8_t>(c));
+    send(c);
     return true;
   }
   [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_; }
