@@ -3,8 +3,8 @@
 - Status: auto-accepted (implemented 2026-12-17, before the owner could accept it)
 - Date: 2026-12-17
 - Phase: 12g
-- Governs: `libraries/net/web/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `platforms/web-host/`, `libraries/net/http3/`
+- Governs: `libraries/net/http/`, `libraries/net/http2/`, `libraries/net/http3/`,
+  `libraries/net/web/`, `platforms/web-host/`
 
 ## Context
 

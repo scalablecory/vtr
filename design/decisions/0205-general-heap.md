@@ -4,10 +4,10 @@
   to 6 are that day's decisions)
 - Date: 2026-12-22
 - Phase: 13i
-- Governs: `ARCHITECTURE.md`, `CLAUDE.md`, `plan/rules.md`, `.claude/rules/`,
-  `libraries/core/allocators/`, `libraries/core/gheap/`, `hal/linux/allocators-hosted/`,
-  `hal/linux/gheap-linux/`, `hal/linux/malloc-shim/`, `libraries/io/simulation/`,
-  `platforms/uefi-common/demo/`
+- Governs: `.claude/rules/`, `ARCHITECTURE.md`, `CLAUDE.md`,
+  `hal/linux/allocators-hosted/`, `hal/linux/gheap-linux/`, `hal/linux/malloc-shim/`,
+  `libraries/core/allocators/`, `libraries/core/gheap/`, `libraries/io/simulation/`,
+  `plan/rules.md`, `platforms/uefi-common/demo/`
 
 ## Context
 

@@ -4,7 +4,7 @@
 - Date: 2026-12-08
 - Phase: 7
 - Governs: `examples/hosted-http-client/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `libraries/net/web/`, `libraries/net/qpack/`, `libraries/net/http3/`,
+  `libraries/net/http3/`, `libraries/net/qpack/`, `libraries/net/web/`,
   `showcases/hello-web.md`
 
 ## Context

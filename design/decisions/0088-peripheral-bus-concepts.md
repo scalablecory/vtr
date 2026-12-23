@@ -3,8 +3,9 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
-- Governs: `hal/bcm2835/`, `hal/designware/`, `hal/rp1/`, `libraries/platform/adc/`, `libraries/platform/gpio/`, `libraries/platform/i2c/`,
-  `libraries/platform/i2s/`, `libraries/platform/pwm/`, `libraries/platform/spi/`,
+- Governs: `hal/bcm2835/`, `hal/designware/`, `hal/rp1/`, `libraries/platform/adc/`,
+  `libraries/platform/gpio/`, `libraries/platform/i2c/`, `libraries/platform/i2s/`,
+  `libraries/platform/pwm/`, `libraries/platform/spi/`,
   `tests/freestanding/link_probe.cpp`
 
 ## Context

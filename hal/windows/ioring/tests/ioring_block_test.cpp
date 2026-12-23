@@ -169,6 +169,26 @@ TEST_CASE("ioring block_file: a flush does not hold the loop") {
   CHECK(flushed.status.has_value());
 }
 
+TEST_CASE("ioring block_file: a flush that ends while the loop sleeps wakes it") {
+  static PTP_SIMPLE_CALLBACK work;
+  const replaced slow(
+      ioring::functions().start_work,
+      +[](PTP_SIMPLE_CALLBACK run, PVOID with, PTP_CALLBACK_ENVIRON around) {
+        work = run;
+        return ::TrySubmitThreadpoolCallback(
+            [](PTP_CALLBACK_INSTANCE i, PVOID slot) {
+              ::Sleep(20);
+              work(i, slot);
+            },
+            with, around);
+      });
+  file_fixture f;
+  ending e;
+  start_detached(flush_all(f.dev, &e));
+  f.events.wait(now() + time::seconds(5));
+  CHECK(e.done);
+}
+
 TEST_CASE("ioring block_file: a flush Windows has no thread for fails at once with "
           "no_buffer_space") {
   file_fixture f;

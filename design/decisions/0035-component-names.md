@@ -4,9 +4,9 @@
 - Date: 2026-12-09
 - Phase: 8
 - Governs: `hal/linux/allocators-hosted/`, `hal/linux/random-linux/`,
-  `hal/linux/topology-linux/`, `hal/windows/allocators-windows/`,
-  `libraries/core/time/`, `libraries/io/async-io/`,
-  `libraries/io/executor/`, `libraries/io/simulation/`, `libraries/net/netstack/`
+  `hal/linux/topology-linux/`, `hal/windows/allocators-windows/`, `libraries/core/time/`,
+  `libraries/io/async-io/`, `libraries/io/executor/`, `libraries/io/simulation/`,
+  `libraries/net/netstack/`
 
 ## Context
 The 2026-12-09 review (C-O1, C-O2) found components whose CMake target, include

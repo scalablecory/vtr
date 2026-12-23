@@ -323,5 +323,32 @@
   "filter": "iocp: set_ttl sets the hops of unicast and multicast datagrams; 0 restores them",
   "preset": "windows-clang",
   "why": "restoring the defaults lets multicast leave the link"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    take_ready(); // a source",
+  "to": "    if (false)\n      take_ready(); // a source",
+  "test": "iocp_port_test",
+  "filter": "iocp: a packet source that always has something does not starve a socket",
+  "preset": "windows-clang",
+  "why": "a busy I/O ring starves the port's sockets"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  passing_ = std::exchange(sources_, nullptr);\n  while (passing_ != nullptr) {\n    packet_source& source = *passing_;\n    passing_ = source.next;",
+  "to": "  passing_ = std::exchange(sources_, nullptr);\n  while (passing_ != nullptr || (passing_ = std::exchange(sources_, nullptr)) != nullptr) {\n    packet_source& source = *passing_;\n    passing_ = source.next;\n    if (++stats_.timer_arms > 100)\n      break;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a packet source is asked once per pass, and only when it asked to be",
+  "preset": "windows-clang",
+  "why": "a source that asks again within its pass keeps the thread"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  for (packet_source** list : {&sources_, &passing_})",
+  "to": "  for (packet_source** list : {&sources_})",
+  "test": "iocp_port_test",
+  "filter": "iocp: a packet source withdrawn during a pass is not asked again",
+  "preset": "windows-clang",
+  "why": "a source destroyed by another one's completion is still called"
  }
 ]

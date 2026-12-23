@@ -4,9 +4,9 @@
   2026-12-20; accepted requirements below include implementation still open)
 - Date: 2026-12-20
 - Phase: 11b
-- Governs: `hal/linux/uring/`, `libraries/core/buffer/`, `libraries/core/pools/`,
-  `libraries/io/async-io/`, `libraries/io/simulation/`, `libraries/net/http/`,
-  `libraries/net/netstack/`, `CLAUDE.md`, `ARCHITECTURE.md`, `design/architecture.md`
+- Governs: `ARCHITECTURE.md`, `CLAUDE.md`, `design/architecture.md`, `hal/linux/uring/`,
+  `libraries/core/buffer/`, `libraries/core/pools/`, `libraries/io/async-io/`,
+  `libraries/io/simulation/`, `libraries/net/http/`, `libraries/net/netstack/`
 
 ## Context
 

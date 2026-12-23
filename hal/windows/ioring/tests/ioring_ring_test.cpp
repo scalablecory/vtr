@@ -131,6 +131,20 @@ TEST_CASE("ioring ring: a port goes on after a ring that waited on it is gone") 
   f.events.wait(now() + time::milliseconds(5));
 }
 
+TEST_CASE("ioring ring: a port goes on after a ring's packet came") {
+  ring_fixture f;
+  pipe_reads pipe(*f.files);
+  ending e;
+  start_detached(pipe.read(f.buffer(), &e));
+  f.events.wait(now() + time::milliseconds(5));
+  REQUIRE(pipe.source.put("x"));
+  f.events.wait(time::instant::max()); // the packet ends it
+  REQUIRE(e.done);
+  const auto dequeues = f.events.stats().dequeues;
+  f.events.poll();
+  CHECK_EQ(f.events.stats().dequeues, dequeues); // nothing is to come
+}
+
 TEST_CASE("ioring ring: a canceled read ends as canceled, and only from the port") {
   ring_fixture f;
   pipe_reads pipe(*f.files);
@@ -147,6 +161,20 @@ TEST_CASE("ioring ring: a canceled read ends as canceled, and only from the port
   CHECK(e.kind == thrown::none);
   CHECK_EQ(f.pool.available(), 16u);
   CHECK_EQ(f.files->stats().cancels, 1u);
+}
+
+TEST_CASE("ioring ring: a read canceled and then closed is asked to end once") {
+  ring_fixture f;
+  pipe_reads pipe(*f.files);
+  io::cancel_source stop;
+  ending e;
+  start_detached(pipe.read(f.buffer(), &e, stop.token()));
+  f.events.poll();
+  stop.request_cancel();
+  pipe.file.close();
+  CHECK_EQ(f.files->stats().cancels, 1u);
+  CHECK(f.turn([&] { return f.files->in_flight() == 0; }));
+  CHECK(e.code == io::error::closed);
 }
 
 TEST_CASE("ioring ring: an abandoned read keeps its buffer until Windows lets go") {
@@ -310,10 +338,11 @@ task<void> send(iocp::udp_socket& s, lease from, io::ipv4_endpoint to) {
 }
 } // namespace
 
-TEST_CASE("ioring ring: a file that always has something ready does not starve a socket") {
+TEST_CASE("ioring ring: a busy file and a socket are both served by one port") {
   file_fixture f;
   const io::ipv4_endpoint loopback{io::ipv4_address::from_octets(127, 0, 0, 1), 0};
-  auto a = iocp::udp_socket::bind(f.events, loopback);
+  iocp::port senders; // of its own, or the send's end would turn the port's loop
+  auto a = iocp::udp_socket::bind(senders, loopback);
   auto b = iocp::udp_socket::bind(f.events, loopback);
   bool stop = false;
   bool arrived = false;
@@ -323,6 +352,7 @@ TEST_CASE("ioring ring: a file that always has something ready does not starve a
   for (int i = 0; i < 1000 && !arrived; ++i)
     f.events.wait(time::instant::max());
   CHECK(arrived);
+  senders.poll();
   stop = true;
   CHECK(turn_until(f.events, [&] { return f.files.in_flight() == 0; }));
 }

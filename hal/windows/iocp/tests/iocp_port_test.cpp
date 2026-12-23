@@ -434,6 +434,84 @@ TEST_CASE("iocp: set_ttl sets the hops of unicast and multicast datagrams; 0 res
   CHECK(caught_from([&] { s.set_ttl(7); }) == (caught{thrown::state_conflict, vtr::errc::closed}));
 }
 
+namespace {
+// A packet source that asks to be served again in every pass while `again`, and says it
+// delivered something.
+struct scripted_source : iocp::packet_source {
+  explicit scripted_source(port& on) : at(on) {
+    pass = [](iocp::packet_source& s, bool) noexcept {
+      auto& self = static_cast<scripted_source&>(s);
+      ++self.passes;
+      if (self.other != nullptr)
+        self.at.withdraw(*self.other);
+      if (self.again)
+        self.at.serve(self);
+      return true;
+    };
+    packet = [](iocp::packet_source&) noexcept { return false; };
+  }
+  scripted_source(const scripted_source&) = delete;
+  scripted_source& operator=(const scripted_source&) = delete;
+  ~scripted_source() { at.withdraw(*this); }
+  port& at;
+  bool again = true;
+  int passes = 0;
+  scripted_source* other = nullptr; // withdrawn in this one's pass
+};
+} // namespace
+
+TEST_CASE("iocp: a packet source that always has something does not starve a socket") {
+  port p;
+  port senders; // of its own, or the send's end would turn the port's loop
+  fixed_buffer_pool<2048, 4> pool;
+  auto from = iocp::udp_socket::bind(senders, loopback<ipv4_endpoint>());
+  auto to = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  scripted_source busy(p);
+  p.serve(busy);
+  arrival<ipv4_endpoint> got;
+  start_detached(receive(to, pool.try_acquire(), &got));
+  p.wait(now() + time::milliseconds(1)); // the receive's start is behind it
+  start_detached(send(from, letter(pool), to.local_endpoint()));
+  for (int i = 0; i < 1000 && !got.done; ++i)
+    p.wait(now() + time::milliseconds(1));
+  CHECK(got.info.has_value());
+  to.close();
+  while (p.in_flight() != 0) // before the pool goes
+    p.poll();
+  senders.poll();
+}
+
+TEST_CASE("iocp: a packet source is asked once per pass, and only when it asked to be") {
+  port p;
+  scripted_source source(p);
+  p.poll();
+  CHECK_EQ(source.passes, 0);
+  p.serve(source);
+  p.serve(source); // once is enough
+  p.poll();
+  CHECK_EQ(source.passes, 1);
+  source.again = false;
+  const auto start = now();
+  p.wait(start + time::seconds(2)); // it delivers, so the port does not sleep
+  CHECK(now() - start < time::seconds(1));
+  CHECK_EQ(source.passes, 2);
+  p.poll();
+  CHECK_EQ(source.passes, 2);
+}
+
+TEST_CASE("iocp: a packet source withdrawn during a pass is not asked again") {
+  port p;
+  scripted_source first(p);
+  scripted_source second(p);
+  first.other = &second;
+  p.serve(second);
+  p.serve(first); // the last to ask is the first served
+  p.poll();
+  p.poll();
+  CHECK_EQ(first.passes, 2);
+  CHECK_EQ(second.passes, 0);
+}
+
 TEST_CASE("iocp: Windows error codes map to io::error") {
   using io::error;
   const std::pair<DWORD, error> cases[] = {{ERROR_OPERATION_ABORTED, error::canceled},
@@ -464,6 +542,11 @@ TEST_CASE("iocp: Windows error codes map to io::error") {
                                            {WSAENOTSOCK, error::closed},
                                            {WSAEOPNOTSUPP, error::unsupported},
                                            {WSAEAFNOSUPPORT, error::unsupported},
+                                           {ERROR_NOT_SUPPORTED, error::unsupported},
+                                           {ERROR_INVALID_FUNCTION, error::unsupported},
+                                           {ERROR_DISK_FULL, error::no_space},
+                                           {ERROR_HANDLE_DISK_FULL, error::no_space},
+                                           {ERROR_WRITE_PROTECT, error::read_only},
                                            {ERROR_GEN_FAILURE, error::io_failure}};
   for (const auto& [code, want] : cases) {
     if (iocp::from_win32(code) != want)

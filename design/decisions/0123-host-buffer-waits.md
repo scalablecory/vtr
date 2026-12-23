@@ -3,8 +3,8 @@
 - Status: superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
-- Governs: `platforms/web-host/`, `examples/hello-web/`, `examples/web-app/`,
-  `tests/hello-minimal/`, `plan/phase-11b-io-model.md`, `plan/adhoc/m5-app-source-cost.md`
+- Governs: `examples/hello-web/`, `examples/web-app/`, `plan/adhoc/m5-app-source-cost.md`,
+  `plan/phase-11b-io-model.md`, `platforms/web-host/`, `tests/hello-minimal/`
 
 ## Context
 

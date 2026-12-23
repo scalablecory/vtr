@@ -155,6 +155,7 @@ record needs only its file; the record holds the full status.
 | [0206](0206-allocator-benchmark-peers.md) | The allocators the general heap is measured against | proposed |
 | [0210](0210-windows-toolchain.md) | Building for Windows, and testing on it | proposed |
 | [0211](0211-iocp-backend.md) | The I/O completion port backend | proposed |
+| [0212](0212-windows-io-rings.md) | Files on Windows I/O rings | proposed |
 
-Proposed, waiting on the owner (9): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0210](0210-windows-toolchain.md), [0211](0211-iocp-backend.md).
+Proposed, waiting on the owner (10): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0210](0210-windows-toolchain.md), [0211](0211-iocp-backend.md), [0212](0212-windows-io-rings.md).
 <!-- end generated -->

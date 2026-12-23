@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `libraries/net/web/`, `examples/web-app/`, `platforms/web-host/`
+- Governs: `examples/web-app/`, `libraries/net/web/`, `platforms/web-host/`
 
 ## Context
 Phase 12d's `web` puts a typed router over `http`'s plain handler. The owner set its

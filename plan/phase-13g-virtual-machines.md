@@ -197,9 +197,16 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           layered socket provider, an accept without a free descriptor, multicast, a gather
           over 1 GiB, a wildcard port held against another program.
     - [ ] The upper layers over it (this phase's exit criteria).
-  - [ ] Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the probe
-        in the gap review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a
-        file".
+  - [x] Windows I/O rings (GAP-34; 2026-12-22, decision 0212): `hal/windows/ioring`, files as
+        block devices on a ring that the completion port's loop serves. It passes the shared
+        block contract on Windows, cached and unbuffered.
+    - [ ] `ioring_bench` has no numbers: it needs a quiet window.
+    - [ ] Not tested, because this machine cannot produce it: a Windows before 11 22H2 (its
+          refusal is tested by asking for interface versions 1 and 2), a full disk, a disk
+          that grants a cancel, a power cut after a durable write.
+  - [ ] Registered I/O (GAP-33), for TCP and UDP. The probe in the gap review's
+        `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a file", ran: one
+        region registers with Registered I/O and with an I/O ring.
 
 ## On the owner's Windows machine (from phase 15)
 

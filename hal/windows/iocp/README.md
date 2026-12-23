@@ -6,7 +6,8 @@ Names: target `vtr::iocp`, include `<vtr/iocp/...>`, namespace `vtr::iocp`.
 
 Windows' sockets over an I/O completion port, under the async-io concepts (decision 0211):
 the counterpart of `hal/linux/uring`. A program drives the port alone or hands it to an
-executor. It does no name resolution and no file I/O.
+executor. It does no name resolution, and files are `hal/windows/ioring`'s, which the same
+port serves.
 
 - The port (`io::blocking_event_source`): completions, and deadlines from a high-resolution
   timer. Its operations in flight grow with the memory it can get (decision 0124).
@@ -15,11 +16,12 @@ executor. It does no name resolution and no file I/O.
   sources a DNS resolver takes.
 - Everything over IPv4 and over IPv6, where sockets are dual-stack: an IPv4 peer appears as
   a mapped address.
+- A hook for another completion queue served by the same loop (`packet_source`).
 
-API: `vtr/iocp/port.hpp` (`port`, `monotonic_clock`, `from_win32`), `vtr/iocp/net.hpp`
-(`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`, `udp_socket_source`,
-`tcp_stream_source`, and `tcp6_stream` and the others for IPv6). Example:
-`examples/iocp_echo.cpp`, with the port as the only loop.
+API: `vtr/iocp/port.hpp` (`port`, `monotonic_clock`, `from_win32`, `packet_source`),
+`vtr/iocp/net.hpp` (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`,
+`udp_socket_source`, `tcp_stream_source`, and `tcp6_stream` and the others for IPv6).
+Example: `examples/iocp_echo.cpp`, with the port as the only loop.
 
 Untrusted input: none (Windows parses the network; the ancillary data comes from it)
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
@@ -114,8 +116,8 @@ anywhere else. Mutations: `tests/mutations.json`.
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
   4 KiB socket buffers.
 - `iocp_ownership_test` (20 cases): the promises of decision 0211.
-- `iocp_port_test` (21 cases): deadlines, slots, a refused connect with a deadline, a
-  cancel and an abandoned coroutine, addresses, options and error codes.
+- `iocp_port_test` (24 cases): deadlines, slots, a refused connect with a deadline, a
+  cancel and an abandoned coroutine, addresses, options, packet sources and error codes.
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.
 - **Not tested**: a layered provider, no descriptor for an accept, a gather over 1 GiB,

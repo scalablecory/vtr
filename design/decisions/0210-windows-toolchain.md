@@ -3,11 +3,7 @@
 - Status: proposed (decided by Claude under the owner's delegation of 2026-12-13)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `cmake/toolchains/windows-x86_64.cmake`, `cmake/toolchains/catch_on_stack.cpp`,
-  `cmake/vtr.cmake`, `cmake/registry.json`, `CMakeLists.txt`, `tools/testing/`,
-  `tools/tidy_profiles.py`, `hal/windows/allocators-windows/`, `hal/windows/iocp/`,
-  `libraries/core/core/`, `libraries/core/coro/`, `libraries/core/buffer/`,
-  `libraries/core/time/`
+- Governs: `CMakeLists.txt`, `cmake/`, `hal/`, `libraries/`, `tools/`
 
 ## Context
 

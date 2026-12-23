@@ -3,8 +3,8 @@
 - Status: auto-accepted (decided by Claude under the owner's 2026-12-09 delegation; implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-11
 - Phase: 11
-- Governs: `libraries/net/quic/`, `tools/interop/fetch-ordinary.sh`,
-  `tools/interop/aioquic-requirements.txt`
+- Governs: `libraries/net/quic/`, `tools/interop/aioquic-requirements.txt`,
+  `tools/interop/fetch-ordinary.sh`
 
 ## Context
 Phase 11 asks for `quic` (RFC 9000 transport, RFC 9001 TLS mapping, RFC 9002 recovery and

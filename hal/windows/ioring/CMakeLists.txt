@@ -9,3 +9,7 @@ foreach(name IN ITEMS block ring)
   vtr_test(NAME ioring_${name}_test SOURCES tests/ioring_${name}_test.cpp tests/scratch_file.cpp
     DEPS ioring pools)
 endforeach()
+vtr_example(NAME ioring_copy SOURCES examples/ioring_copy.cpp tests/scratch_file.cpp
+  DEPS ioring pools RUN)
+vtr_benchmark(NAME ioring_bench SOURCES benchmarks/ioring_bench.cpp tests/scratch_file.cpp
+  DEPS ioring pools)
