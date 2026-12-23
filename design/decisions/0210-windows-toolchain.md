@@ -4,7 +4,7 @@
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `cmake/toolchains/windows-x86_64.cmake`, `cmake/vtr.cmake`,
-  `cmake/registry.json`, `CMakeLists.txt`, `tools/testing/`,
+  `cmake/registry.json`, `CMakeLists.txt`, `tools/testing/`, `tools/tidy_profiles.py`,
   `hal/windows/allocators-windows/`, `libraries/core/core/`, `libraries/core/coro/`
 
 ## Context
@@ -69,8 +69,8 @@ PC itself through WSL's interop.
 ## Consequences
 
 - One tree, one set of scripts, two systems: `check.py test -p windows-clang` is all a
-  change needs. A machine without the Build Tools cannot configure the preset, and the
-  tools still read its test names.
+  change needs. A machine without the Build Tools cannot configure the preset. The tools
+  still read its test names there, and lint names the Windows sources it left unchecked.
 - Clang's frontend with Microsoft's library is a second reading of every header, and has
   already found code that relied on libstdc++ alone.
 - Item 9 is easy to forget, and nothing checks it: the compiler gives no warning. A newer

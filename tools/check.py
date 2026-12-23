@@ -66,7 +66,7 @@ SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests
 TIDY_DIRS = ('libraries/', 'hal/')
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tidy_profiles import TIDY_CROSS  # noqa: E402
+from tidy_profiles import TIDY_CROSS, TIDY_MACHINE, absent_here  # noqa: E402
 
 ERROR_RX = re.compile(r'(\berror:|undefined reference|undefined symbol|^CMake Error)')
 NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from|'
@@ -917,10 +917,15 @@ def cmd_lint(args):
     # Sources that compile only for another architecture are checked against that
     # architecture's compile database (they hold its inline assembly).
     groups = {}
+    profiles = TIDY_CROSS | TIDY_MACHINE
     for u in all_units:
-        preset = next((p for pre, p in TIDY_CROSS.items() if u.startswith(pre)), 'linux-clang')
+        preset = next((p for pre, p in profiles.items() if u.startswith(pre)), 'linux-clang')
         groups.setdefault(preset, []).append(u)
     for preset, units in sorted(groups.items()):
+        if absent_here(preset):
+            print('[skip] tidy %s (%d translation units): its headers are not on this machine' %
+                  (preset, len(units)))
+            continue
         if not ensure_configured(preset):
             return 1
         # clang-tidy needs only the compile database, current with the CMake files: no

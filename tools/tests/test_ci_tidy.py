@@ -154,8 +154,9 @@ class TidyMetadata(unittest.TestCase):
         import sys
         sys.path.insert(0, str(TOOLS))
         import check
+        profiles = check.TIDY_CROSS | check.TIDY_MACHINE
         files = [pre + 'example.cpp' if pre.endswith('/') else pre
-                 for pre in check.TIDY_CROSS] + [self.src]
+                 for pre in profiles] + [self.src]
         seen = {}
         def units(bdir, sources, args):
             seen.update((f, Path(bdir).name) for f in sources)
@@ -164,13 +165,33 @@ class TidyMetadata(unittest.TestCase):
                 patch.object(run.os.path, 'exists', return_value=True), \
                 patch.object(run, 'cross_tidy_args', return_value=[]), \
                 patch.object(run, 'tidy_units', side_effect=units), \
+                patch.object(check, 'absent_here', return_value=False), \
                 patch.object(run, 'Ledger'):
             run.stage_tidy(None, True)
         self.assertEqual(set(seen), set(files))
         for f, preset in seen.items():
-            expected = next((p for pre, p in check.TIDY_CROSS.items() if f.startswith(pre)),
+            expected = next((p for pre, p in profiles.items() if f.startswith(pre)),
                             'linux-clang')
             self.assertEqual(preset, expected)
+
+    def test_a_profile_whose_headers_are_elsewhere_is_named_and_not_run(self):
+        import check
+        source = 'hal/windows/example/src/example.cpp'
+        with patch.object(run, 'sources', return_value=[source]), \
+                patch.object(check, 'absent_here', side_effect='windows-clang'.__eq__), \
+                patch.object(run, 'Ledger'):
+            result = run.stage_tidy(None, False)
+        self.assertEqual(result.state, 'clean')
+        self.assertIn('1 windows-clang sources unchecked (no headers here)', result.note)
+
+    def test_headers_are_looked_for_only_for_a_machine_profile(self):
+        import tidy_profiles
+        with patch.object(tidy_profiles.glob, 'glob', return_value=[]), \
+                patch.dict(tidy_profiles.os.environ, {'VTR_WINDOWS_VC_ROOT': ''}):
+            self.assertTrue(tidy_profiles.absent_here('windows-clang'))
+            self.assertFalse(tidy_profiles.absent_here('linux-clang'))
+            tidy_profiles.os.environ['VTR_WINDOWS_VC_ROOT'] = '/somewhere'
+            self.assertFalse(tidy_profiles.absent_here('windows-clang'))
 
     def test_native_sources_select_their_actual_compiled_profiles(self):
         from tidy_profiles import TIDY_CROSS
