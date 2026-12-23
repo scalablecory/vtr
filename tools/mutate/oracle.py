@@ -66,18 +66,23 @@ def limit(m, timeout, baseline_s):
     return DEFAULT_TIMEOUT
 
 
-def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None):
+def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None, log=None):
     """Runs the mutant's oracle and prints its line; returns its verdict. `timeout` is an
-    explicit --timeout or None; `times` ({oracle key: seconds}) the baselines' times."""
+    explicit --timeout or None; `times` ({oracle key: seconds}) the baselines' times; `log`
+    (a times.Recorder) gets the time of a mutant that has a verdict."""
     label = apply.label_of(m, tree.root, index)
     base = (times or {}).get(oracle_key(m, preset, timeout))
     seconds = limit(m, timeout, base)
+    start = time.monotonic()
     got, why = apply.with_mutant(m, tree, lambda path: run_oracle(
         m, m.get('preset') or preset, path, seconds, tree.root))
     if got is None:
         print('[INVALID] %s: %s' % (label, why))
         return 'invalid'
+    took = time.monotonic() - start
     verdict, why = classify(*got)
+    if log and verdict != 'invalid':
+        log.mutant(m, took)
     if verdict == 'invalid' and 'timed out' in why and seconds != limit(m, timeout, None):
         why += ' (the limit, %d s, is %d times its baseline\'s %.1f s, at least %d s; ' \
                '--timeout S sets it)' % (seconds, SCALE, base, FLOOR)
@@ -129,12 +134,13 @@ def oracle_key(m, preset, timeout):
     return ('test', m['test'], m.get('filter') or '', m.get('preset') or preset)
 
 
-def baseline(muts, preset, timeout, root, seen=None, times=None):
+def baseline(muts, preset, timeout, root, seen=None, times=None, log=None):
     """Runs each distinct oracle of `muts` once on the unmodified tree; prints a line for
     each that does not pass, and returns how many did not. `seen` ({oracle: verdict})
     carries the oracles an earlier call ran (another spec's): they are not run again, and
     one that failed then counts again. `times` ({oracle: seconds}), when given, gets each
-    run's time, from which `limit` scales a mutant's."""
+    run's time, from which `limit` scales a mutant's; `log` (a times.Recorder) that of each
+    run that passed."""
     seen = {} if seen is None else seen
     keys = []
     for m in muts:
@@ -147,9 +153,12 @@ def baseline(muts, preset, timeout, root, seen=None, times=None):
         start = time.monotonic()
         out, status = run_oracle(m, m.get('preset') or preset, None, m.get('timeout')
                                  or timeout or DEFAULT_TIMEOUT, root)
+        took = time.monotonic() - start
         if times is not None:
-            times[key] = time.monotonic() - start
+            times[key] = took
         verdict, why = classify(out, status)
+        if log and verdict == 'survived':
+            log.baseline(m, took, out)
         seen[key] = verdict
         if verdict != 'survived':
             tail = ' | '.join(l.strip() for l in out.strip().splitlines()[-3:])

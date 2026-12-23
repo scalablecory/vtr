@@ -15,7 +15,10 @@ from . import oracle
 from . import rename
 from . import since
 from . import spec as specs
+from . import times
 
+# A run whose low estimate is over this many seconds needs --yes.
+YES_OVER = 600
 # tools/mutate/cli.py: the checkout is two levels up.
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
@@ -57,8 +60,12 @@ def parse_args(doc, argv=None):
     ap.add_argument('--list', action='store_true',
                     help='print the selected entries per spec, and run nothing')
     ap.add_argument('--estimate', '--dry-run', dest='estimate', action='store_true',
-                    help='print per spec the selected entries by oracle kind and a rough '
-                    'cost, and run nothing')
+                    help='print per spec the selected entries by oracle kind and what they '
+                    'would cost, and run nothing')
+    ap.add_argument('--yes', action='store_true',
+                    help='run also when the estimate is over %d minutes' % (YES_OVER // 60))
+    ap.add_argument('--keep-going', action='store_true',
+                    help='run the other mutants when one cannot be written or does not build')
     ap.add_argument('--since', metavar='REV',
                     help='only entries added since REV, or whose file or oracle changed '
                     'since; without --spec, of every tracked spec')
@@ -361,9 +368,19 @@ def run_main(doc, argv, root, held):
                     print('%s  [%s]' % (apply.label_of(m, tree.root, i),
                                         m.get('cmd') or '%s%s' % (m['test'], ' "%s"' % m[
                                             'filter'] if m.get('filter') else '')))
-        for line in estimate.summary(groups, a.preset, tables, tree.root):
+        for line in estimate.summary(groups, a.preset, tables, tree, not a.no_baseline)[0]:
             print(line)
         return 0
+    if not a.check and any(sel for _, sel in groups):
+        # What it costs, before anything is built.
+        lines, cost = estimate.summary(groups, a.preset, tables, tree, not a.no_baseline)
+        print(lines[-1])
+        if cost.low > YES_OVER and not a.yes:
+            print('mutate: refused: %s: over %d min needs --yes%s' % (
+                cost.text(), YES_OVER // 60, '' if cost.basis['measured'] == cost.entries else
+                '; what is not measured can be several times too high'))
+            return 2
+        sys.stdout.flush()
     # A run of some entries checks the whole spec first, without building: an entry it left
     # out may have gone stale (`ci.sh deps` once failed on an entry next to the ones a
     # `--match` run had just passed). The selected entries still run; the exit status says.
@@ -382,8 +399,10 @@ def run_main(doc, argv, root, held):
     for s in apply.STOPS:
         held.callback(signal.signal, s, signal.signal(s, stop))
     results = []
+    log = times.Recorder(tree, a.preset, lambda m: estimate.kind(m, a.preset, tables))
+    held.callback(log.save)
     try:
-        return run_groups(a, groups, tree, bool(whole), bool(checked), results)
+        return run_groups(a, groups, tree, bool(whole), bool(checked), results, log)
     except Stopped as e:
         print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
               'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
@@ -402,25 +421,34 @@ def stop(signum, _):
     raise Stopped(signal.Signals(signum).name)
 
 
-def run_groups(a, groups, tree, whole, checked, results):
+def run_groups(a, groups, tree, whole, checked, results, log=None):
     """Runs the selected entries of `groups`; the exit status. Each entry's verdict is
-    appended to `results` as it is known."""
-    # One spec at a time, its summary printed when it finishes, so a run cut short (a
-    # timeout) keeps the verdicts of the specs it finished.
+    appended to `results` as it is known, and `log` (a times.Recorder) gets the times."""
     many = len(groups) > 1
-    refused, invalid, seen, times = [], 0, {}, {}
+    # Every spec's mutants are compiled first (seconds each), so one that does not build
+    # shows before any oracle's build and run (--check returned above unless --compile).
+    ready, dbs = [], {}
     for name, sel in groups:
         sel, early = apply.applicable(sel, tree.root)
-        # Every run compiles its mutants first (seconds each), so one that does not build
-        # shows before any oracle's build and run (--check returned above unless --compile).
         if not a.no_compile:
-            sel, broken = compile_.compile_pass(sel, a.preset, tree)
+            sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log)
             early += broken
-        invalid += early
-        if a.check:
-            continue
+        ready.append((name, sel, early))
+    invalid = sum(early for _, _, early in ready)
+    if a.check:
+        return 1 if invalid or checked else 0
+    if invalid and not a.keep_going:
+        print('mutate: %d of %d selected mutant(s) cannot be written or do not build: no '
+              'oracle ran (fix them, or --keep-going runs the others)'
+              % (invalid, sum(len(sel) for _, sel in groups)))
+        return 1
+    # One spec at a time, its summary printed when it finishes, so a run cut short (a
+    # timeout) keeps the verdicts of the specs it finished.
+    refused, seen, took = [], {}, {}
+    for name, sel, early in ready:
         if sel and not a.no_baseline and oracle.baseline([m for _, m in sel], a.preset,
-                                                         a.timeout, tree.root, seen, times):
+                                                         a.timeout, tree.root, seen, took,
+                                                         log):
             print('mutate: refused%s: an oracle fails without any mutation, so every mutant '
                   'would count as killed (fix it, or --no-baseline if it is known)'
                   % (' ' + name if many else ''))
@@ -429,13 +457,11 @@ def run_groups(a, groups, tree, whole, checked, results):
         first = len(results)
         results += ['invalid'] * early
         for i, m in sel:
-            results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, times))
+            results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, took, log))
             sys.stdout.flush()
         if many:
             oracle.summarize(results[first:], name)
             sys.stdout.flush()
-    if a.check:
-        return 1 if invalid or checked else 0
     if refused and not results:
         return 1
     if a.append_to and results == ['killed']:

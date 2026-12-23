@@ -6,6 +6,7 @@ import os
 import re
 import shlex
 import subprocess
+import time
 
 from . import apply
 from . import contain
@@ -122,15 +123,18 @@ def compile_check(path, db, test=None, root=None):
     return 'built', ''
 
 
-def compile_pass(muts, preset, tree):
+def compile_pass(muts, preset, tree, dbs=None, log=None):
     """Compiles each mutant of `muts` ((index, entry) pairs); prints a line for each that
     does not build, and returns the pairs that did or could not be checked, and the
-    number that did not build."""
-    dbs, keep, invalid, unchecked = {}, [], 0, 0
+    number that did not build. `dbs` ({preset: CompileDb}) keeps the databases read for the
+    next call (another spec's); `log` (a times.Recorder) gets each mutant's time."""
+    dbs = {} if dbs is None else dbs
+    keep, invalid, unchecked = [], 0, 0
     for i, m in muts:
         p = m.get('preset') or preset
         if p not in dbs:
             dbs[p] = CompileDb(os.path.join(tree.root, 'build', p))
+        start = time.monotonic()
         got, why = apply.with_mutant(m, tree, lambda path: compile_check(
             path, dbs[p], m.get('test'), tree.root))
         verdict, detail = got if got else ('invalid', why)
@@ -140,6 +144,8 @@ def compile_pass(muts, preset, tree):
             path = apply.entry_path(m, tree.root)[1]
             if compile_check(path, dbs[p], m.get('test'), tree.root)[0] == 'invalid':
                 verdict = 'unchecked'
+        if log:
+            log.compile(m, time.monotonic() - start)
         if verdict == 'invalid':
             print('[INVALID] %s: %s' % (apply.label_of(m, tree.root, i), detail))
             invalid += 1

@@ -329,7 +329,7 @@ class EveryTrackedSpec(Repo):
         p = self.run_tool('--since', 'HEAD', '--estimate')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn('one_mutations.json: 1 entry since HEAD (0 added, 1 whose', p.stdout)
-        self.assertIn('mutate: one_mutations.json: 1 entry (cmd 1), 1 oracle(s), ~20 s',
+        self.assertIn('mutate: one_mutations.json: 1 entry (cmd 1), 1 oracle(s), ',
                       p.stdout)
 
     def test_a_check_py_test_entry_follows_its_test_s_cmake_directory(self):

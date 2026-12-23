@@ -223,7 +223,9 @@ def test_problems(m, tests, root, stats=None, patch_cases_=None, unwritten=None)
 class CtestTables:
     """tests(preset) for spec_problems: {ctest name: sources or None}, tools/cmake_tests.py's
     reading, once per preset; `.dirs(preset)` gives {ctest name: the directory whose CMake
-    files add it} from the same reading. Each is None when the preset cannot be read."""
+    files add it} from the same reading, and `.wraps(preset)` {ctest name: whether it is a
+    script run on a binary the preset builds}. Each is None when the preset cannot be
+    read."""
 
     def __init__(self, root):
         self.root, self.cache = root, {}
@@ -233,11 +235,12 @@ class CtestTables:
             try:
                 it = cmake_tests.interpret(preset, self.root)
                 self.cache[preset] = (cmake_tests.sources_of(it),
-                                      cmake_tests.dirs_of(it, self.root))
+                                      cmake_tests.dirs_of(it, self.root),
+                                      cmake_tests.wraps_of(it))
             except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
                 print('mutate: check-spec: tests of %s unchecked (tools/cmake_tests.py: %s)'
                       % (preset, str(e)[:120]))
-                self.cache[preset] = (None, None)
+                self.cache[preset] = (None, None, None)
         return self.cache[preset]
 
     def __call__(self, preset):
@@ -245,6 +248,9 @@ class CtestTables:
 
     def dirs(self, preset):
         return self.read(preset)[1]
+
+    def wraps(self, preset):
+        return self.read(preset)[2]
 
 
 def ctest_tables(root):
