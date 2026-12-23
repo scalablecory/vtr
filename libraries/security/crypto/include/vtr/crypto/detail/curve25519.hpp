@@ -71,6 +71,22 @@ struct curve25519 {
     return r;
   }
 
+  // One step of the ladder (RFC 7748 section 5): (x2, z2) is doubled and (x3, z3) becomes the
+  // sum of the two. Never inlined: a step over public values then covers its working space.
+  [[gnu::noinline]] static void ladder_step(fe& x2, fe& z2, fe& x3, fe& z3, const fe& x1) noexcept {
+    const fe A = add(x2, z2), AA = mul(A, A);
+    const fe B = sub(x2, z2), BB = mul(B, B);
+    const fe E = sub(AA, BB);
+    const fe C = add(x3, z3), D = sub(x3, z3);
+    const fe DA = mul(D, A), CB = mul(C, B);
+    fe s = add(DA, CB);
+    x3 = mul(s, s);
+    s = sub(DA, CB);
+    z3 = mul(x1, mul(s, s));
+    x2 = mul(AA, BB);
+    z2 = mul(E, add(AA, mul(a24, E)));
+  }
+
   // X25519(k, u) (RFC 7748 section 5): the scalar is clamped, the top bit of u masked and
   // u taken modulo p (non-canonical values are accepted, as the RFC requires).
   static void x25519(std::byte out[32], const std::byte k[32], const std::byte u[32]) noexcept {
@@ -97,23 +113,21 @@ struct curve25519 {
       mp::cswap(x2.data(), x3.data(), mp::mask_of(swap), N);
       mp::cswap(z2.data(), z3.data(), mp::mask_of(swap), N);
       swap = kt;
-      const fe A = add(x2, z2), AA = mul(A, A);
-      const fe B = sub(x2, z2), BB = mul(B, B);
-      const fe E = sub(AA, BB);
-      const fe C = add(x3, z3), D = sub(x3, z3);
-      const fe DA = mul(D, A), CB = mul(C, B);
-      fe s = add(DA, CB);
-      x3 = mul(s, s);
-      s = sub(DA, CB);
-      z3 = mul(x1, mul(s, s));
-      x2 = mul(AA, BB);
-      z2 = mul(E, add(AA, mul(a24, E)));
+      ladder_step(x2, z2, x3, z3, x1);
     }
     mp::cswap(x2.data(), x3.data(), mp::mask_of(swap), N);
     mp::cswap(z2.data(), z3.data(), mp::mask_of(swap), N);
-    const fe r = plain(mul(x2, invert(z2)));
+    fe zinv = invert(z2);
+    fe r = mul(x2, zinv);
+    mp::from_mont(r.data(), r.data(), p);
     mp::to_le(out, 32, r.data(), N);
-    wipe_object(scalar);
+    x2 = x3 = x1; // public values, for the step that covers the last one
+    z2 = z3 = p.one;
+    ladder_step(x2, z2, x3, z3, x1);
+    [[maybe_unused]] volatile L covered = z2[0]; // so the compiler keeps the step
+    mp::cover_product(p);
+    for (fe* secret : {&scalar, &zinv, &r, &x2, &z2, &x3, &z3})
+      wipe_object(*secret);
     wipe(e);
   }
 
@@ -144,6 +158,14 @@ struct curve25519 {
     const fe G = sub(A, B), F = add(C, G);
     r = {mul(E, F), mul(G, H), mul(F, G), mul(E, H)};
   }
+  // As weierstrass<C, L>::cover_working_space: after a secret multiplication.
+  [[gnu::always_inline]] static void cover_working_space() noexcept {
+    point spare = base();
+    add(spare, spare, spare);
+    [[maybe_unused]] volatile L added = spare.z[0];
+    dbl(spare, spare);
+    [[maybe_unused]] volatile L doubled = spare.z[0];
+  }
   static void negate(point& r, const point& a) noexcept {
     r = a;
     r.x = sub(fe{}, a.x);
@@ -168,25 +190,29 @@ struct curve25519 {
       else
         add(table[i], table[i - 1], P);
     }
-    point acc = identity();
+    point acc = identity(), chosen;
     for (std::size_t w = 64; w-- > 0;) {
       for (int i = 0; i < 4; ++i)
         dbl(acc, acc);
       const L nibble = (k[(4 * w) / mp::limb_bits<L>] >> ((4 * w) % mp::limb_bits<L>)) & 15;
-      point chosen = identity();
+      chosen = identity();
       for (std::size_t j = 0; j < 16; ++j)
         select(chosen, table[j], chosen, mp::eq_mask<L>(L(j), nibble));
       add(acc, acc, chosen);
     }
     r = acc;
+    cover_working_space();
+    wipe_object(acc);
+    wipe_object(chosen);
   }
 
   // RFC 8032 5.1.2: y little-endian with the low bit of x in bit 255.
   static void encode(std::byte out[32], const point& P) noexcept {
-    const fe zinv = invert(P.z);
+    fe zinv = invert(P.z);
     const fe x = plain(mul(P.x, zinv)), y = plain(mul(P.y, zinv));
     mp::to_le(out, 32, y.data(), N);
     out[31] |= static_cast<std::byte>((x[0] & 1) << 7);
+    wipe_object(zinv);
   }
 
   // RFC 8032 5.1.3, strictly: y >= p is refused, as is x = 0 with the sign bit set, and
@@ -240,6 +266,9 @@ struct curve25519 {
     mp::to_mont(hi.data(), hi.data(), l);
     mp::mod_add(r.data(), lo.data(), hi.data(), l);
     mp::from_mont(r.data(), r.data(), l);
+    mp::cover_product(l);
+    wipe_object(lo); // in signing, the two give the nonce
+    wipe_object(hi);
   }
   // (a + b c) mod L for a, b < L and any 256-bit c (b in Montgomery form times plain c is
   // the plain product).
@@ -249,6 +278,8 @@ struct curve25519 {
     fe prod;
     mp::mont_mul(prod.data(), bm.data(), c.data(), l);
     mp::mod_add(r.data(), a.data(), prod.data(), l);
+    mp::cover_product(l);
+    wipe_object(prod); // in signing, b is public and c the key
   }
 };
 

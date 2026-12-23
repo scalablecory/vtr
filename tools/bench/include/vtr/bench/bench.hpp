@@ -21,9 +21,17 @@
 
 namespace vtr::bench {
 
+// Has the compiler make `v`: for a result nothing else reads.
 template <class T>
 inline void do_not_optimize(T const& v) {
   asm volatile("" : : "r,m"(v) : "memory");
+}
+// Has the compiler make `value` and then forget what it knows about it: for an input, which
+// would otherwise be a known constant that the measured code is specialized for.
+// do_not_optimize only reads its argument, so a constant passed through it stays known.
+template <class T>
+inline void hide(T& value) {
+  asm volatile("" : "+m"(value) : : "memory");
 }
 inline void clobber() { asm volatile("" : : : "memory"); }
 

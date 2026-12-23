@@ -55,6 +55,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vtr/block/sector_cache.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
@@ -216,22 +217,30 @@ struct volume_stats {
 template <class V>
 struct checker;
 
-// CacheSectors: sectors the cache holds (at least 4: an entry set spans up to three
-// sectors, all cached at once while it is updated); `cache` memory must be CacheSectors *
-// sector size bytes, aligned to the device's buffer_alignment.
+namespace detail {
+// What a cached sector holds, which decides when sync() writes it.
+enum class sector_kind : std::uint8_t { data, alloc, dir, boot };
+
+// The most sectors a step needs in the cache at the same time: gather(), those of an entry set
+// that begins in the last slot of a 512-byte sector. The mount's look at a system cluster
+// needs three (its chain's FAT sector, the bitmap's and the bitmap's own), a cluster's bit or
+// a directory entry two (a FAT sector and its own), the others one.
+inline constexpr std::size_t sectors_a_step = 1 + ((max_set_entries - 1) * 32 + 511) / 512;
+static_assert(sectors_a_step >= 3);
+} // namespace detail
+
+// CacheSectors: sectors the cache holds, more than a step needs at the same time; `cache`
+// memory must be CacheSectors * sector size bytes, aligned to the device's buffer_alignment.
 template <io::block_device D, std::size_t CacheSectors = 8>
 class volume {
-  static_assert(CacheSectors >= 4);
+  static_assert(detail::sectors_a_step <= block::sectors_together &&
+                    CacheSectors >= block::sectors_together,
+                "a step would load its sectors in turn for ever");
   template <class V>
   friend struct checker;
-  enum class kind : std::uint8_t { data, alloc, dir, boot };
+  using kind = detail::sector_kind;
   enum class access : std::uint8_t { read, write, overwrite };
-  struct cache_entry {
-    std::uint64_t lba = 0;
-    std::uint64_t age = 0;
-    kind k = kind::data;
-    bool valid = false, dirty = false, fresh = false;
-  };
+  using cache_entry = block::cached_sector<kind>;
   // What a step over cached sectors ended with.
   enum class step : std::uint8_t { ok, end, miss, eoc, corrupt, no_space, taken, broken };
   using set_bytes = std::array<std::byte, max_set_entries * 32>;
@@ -332,7 +341,7 @@ public:
 private:
   static constexpr std::uint64_t max_offset = std::uint64_t{1} << 62;
   std::byte* memory(std::size_t i) const noexcept { return mem_.data() + i * ss_; }
-  static kind group(const cache_entry& e) noexcept { return e.fresh ? kind::data : e.k; }
+  static kind group(const cache_entry& e) noexcept { return e.fresh ? kind::data : e.content; }
   std::uint64_t clusters_for(std::uint64_t bytes) const noexcept {
     return (bytes >> l_.cluster_shift) + ((bytes & (l_.cluster_bytes - 1)) != 0); // cannot wrap
   }
@@ -362,8 +371,8 @@ private:
     co_return result<void>{};
   }
 
-  // A slot to reuse: an empty one, the least recently used clean one, the least recently
-  // used dirty data one (written back), else everything is synced first.
+  // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
+  // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
 
   result<void> fail_mount(error e) noexcept {

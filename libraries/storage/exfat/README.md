@@ -168,7 +168,11 @@ come from the default pool (the deepest chain is a create in a growing directory
 - One FAT is used (with two, the active one; TexFAT is not supported); files up to 2^62
   bytes; names up to 255 UTF-16 units; paths of any length (no `.` or `..` components:
   `invalid_name`); directories up to 256 MiB (6.2.1).
-- The cache holds at least 4 sectors (`static_assert`): an entry set spans up to three.
+- The cache holds at least 4 sectors (`static_assert`), more than a step needs at the same
+  time (`detail::sectors_a_step`): an entry set spans up to three; the mount's look at a
+  system cluster's bit takes three too (its chain's FAT sector, the bitmap's and the
+  bitmap's own); a cluster's bit or the next directory entry two; every other step one.
+  `block::slot_to_reuse` keeps those a step has while it loads the next.
 - The up-case table needs room for its mappings (`unsupported` when it does not fit).
 - The checker needs a bitmap of `check_bitmap_words(layout)` words (a bit a cluster:
   reached), a repair `repair_bitmap_words(layout)` (a second bit: claimed twice); both walk
@@ -222,6 +226,8 @@ TRIM, repair.
   the backup boot region, format, mount refusals and VolumeDirty, files and directories
   with 512-byte and 4 KiB clusters (again with a four-sector cache), growth in place and
   conversion to a chain, rename, no space, a failing device and a read-only mount.
+- `exfat_cache_test`: an entry set of two or three sectors updated from a cache full of
+  dirty data, usual and smallest.
 - `exfat_check_test`: the checker finding each kind of damage and `repair()` leaving it
   clean, a benign primary's secondaries kept as its set and other secondaries outside a
   set removed as orphans, an unknown critical primary in the root refused at mount and a

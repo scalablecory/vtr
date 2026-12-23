@@ -7,8 +7,10 @@ Here each id has the prefix `WR-` where its finding stands, so that the index ca
 it: N1 is WR-N1. References inside the text keep the short form. The headings below under
 "Findings by area" list every id. No finding was changed; the places are those of the
 commit named below, and [phase 12k](../../phase-12k-review-speed-findings.md) says which
-faults were fixed since. Left out: the per-file ledger the coverage table was counted from
-(2 MB of notes), its list of files, and the rough working notes.
+faults were fixed since. [unplaced-findings.md](unplaced-findings.md) checks the findings
+that no phase places against the code; placing them waits for the owner. Left out: the
+per-file ledger the coverage table was counted from (2 MB of notes), its list of files,
+and the rough working notes.
 
 Read on the snapshot of `main` at 397aa2bd4, 2026-12-23. Reading only: nothing was built, run or measured. This is the second edition: the first filtered a third of the code, this one read all of it. A gain is an estimate unless it says "measured in the tree". Finding numbers (N1, S3) point into the files listed below.
 

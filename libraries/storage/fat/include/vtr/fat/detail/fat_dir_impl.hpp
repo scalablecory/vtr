@@ -11,7 +11,7 @@ namespace vtr::fat {
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<std::size_t>> volume<D, CacheSectors>::write_bytes(file& f, std::uint64_t offset,
-                                                               std::span<const std::byte> data,
+                                                               std::span<std::byte> data,
                                                                bool zeros_only) {
   if (!f.writable)
     co_return std::unexpected(error::read_only);
@@ -45,7 +45,7 @@ task<result<std::size_t>> volume<D, CacheSectors>::write_bytes(file& f, std::uin
     f.cached_index = at_index;
     f.cached_cluster = at_cluster;
   }
-  // Zero the gap between the old end and the write, then the data, a sector at a time.
+  // Zero the gap between the old end and the write, then the data, a sector or a run at a time.
   const std::uint64_t gap_end = zeros_only ? end : offset;
   std::uint64_t pos = f.size < gap_end ? f.size : gap_end;
   std::size_t done = 0;
@@ -68,8 +68,21 @@ task<result<std::size_t>> volume<D, CacheSectors>::write_bytes(file& f, std::uin
     const std::uint32_t in_cluster = static_cast<std::uint32_t>(pos % l_.cluster_bytes);
     const std::uint64_t lba = l_.cluster_sector(c) + in_cluster / ss_;
     const std::uint32_t in_sector = in_cluster % ss_;
+    const auto rest = data.subspan(done);
+    if (const std::uint32_t run = gap ? 0 : run_at(f, pos, lba, rest, block::direction::write)) {
+      const auto bytes = rest.first(std::size_t{run} * ss_);
+      need_flush_ = true; // before a FAT or directory sector that names these
+      stats_.sector_writes += run;
+      const bool written =
+          co_await block::transfer(*dev_, block::direction::write, lba, run, bytes);
+      block::run_written(std::span<cache_entry>(cache_), lba, run, written);
+      if (!written)
+        co_return std::unexpected(error::io);
+      done += bytes.size();
+      continue;
+    }
     std::uint64_t n = ss_ - in_sector;
-    const std::uint64_t left = gap ? gap_end - pos : data.size() - done;
+    const std::uint64_t left = gap ? gap_end - pos : rest.size();
     if (n > left)
       n = left;
     // A whole sector written, or one past the old end of the file: nothing to keep.
@@ -87,7 +100,7 @@ task<result<std::size_t>> volume<D, CacheSectors>::write_bytes(file& f, std::uin
       std::memset(s + in_sector, 0, static_cast<std::size_t>(n));
       pos += n;
     } else {
-      std::memcpy(s + in_sector, data.data() + done, static_cast<std::size_t>(n));
+      std::memcpy(s + in_sector, rest.data(), static_cast<std::size_t>(n));
       done += static_cast<std::size_t>(n);
     }
   }
@@ -506,7 +519,7 @@ task<result<void>> volume<D, CacheSectors>::write_fsinfo() {
   for (std::size_t i = 0; i < CacheSectors; ++i)
     if (cache_[i].valid && cache_[i].lba == l_.fsinfo_sector && cache_[i].dirty)
       if (auto r = co_await write_back(i); !r)
-        co_return r;
+        co_return std::unexpected(r.error());
   co_return result<void>{};
 }
 

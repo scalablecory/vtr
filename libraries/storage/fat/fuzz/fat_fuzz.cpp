@@ -82,14 +82,15 @@ task<void> run(device& d, volume& v, bool& done) {
     co_await walk(v, v.root(), 0);
     if (auto f = co_await v.open("/Fuzzed file name.txt", {.create = true, .truncate = true})) {
       lease w = lease::borrow(data_mem);
-      std::memset(w.append(1500).data(), 0x5a, 1500);
-      auto [wn, back] = co_await v.write(*f, 10, std::move(w));
+      // A gap, a part of a sector, three whole ones (a run) and a part again.
+      std::memset(w.append(sizeof data_mem).data(), 0x5a, sizeof data_mem);
+      auto [wn, back] = co_await v.write(*f, 12, std::move(w));
       if (wn) {
         back.clear();
-        auto [rn, r] = co_await v.read(*f, 10, std::move(back));
+        auto [rn, r] = co_await v.read(*f, 12, std::move(back));
         // A volume whose FAT links the new chain into itself may read back other bytes;
         // only the count is an invariant.
-        if (rn && *rn > 1500)
+        if (rn && *rn > sizeof data_mem)
           __builtin_trap();
       }
       (void)co_await v.truncate(*f, 3);

@@ -13,6 +13,9 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   the same with what it wrote to stderr, and `holds_in_child(f)`, whether a call that may
   crash (a use-after-free repro) or, given a limit, spin returns true, each run in a child
   process without a core dump (hosted only; `core_test` tests the limit).
+- `include/vtr/testing/own_stack.hpp`: `own_stack`, a stack a call runs on that is searched
+  afterwards for copies of a secret (Linux without a sanitizer; tested by
+  `testing_own_stack_test`, used by `crypto_aes_gcm_test` and `crypto_ecdsa_stack_test`).
 - `src/child_posix.cpp`, `src/child_windows.cpp`, `src/child_windows.hpp`: that child, by
   `fork` and on Windows by starting the program again (decision 0210 item 6). There a case
   that takes other steps the second time fails the program, and a program that an uncaught

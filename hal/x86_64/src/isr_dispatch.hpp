@@ -25,6 +25,9 @@ template <class Eoi>
   core_block* const b = this_core_block();
   if (v == timer_vector) {
     ++b->timer_interrupts; // the wakeup from hlt is the point; the loop fires timers
+    // Taken, so no longer armed, even where a hypervisor delivered it a little before its
+    // tick by this core's TSC.
+    b->timer_armed = 0;
     eoi();
     return;
   }

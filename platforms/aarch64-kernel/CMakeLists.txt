@@ -206,10 +206,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     DEPS aarch64-kernel bcm2835 dwc2 usb pools block fat exfat)
   target_compile_definitions(kernel_usb_storage_demo PRIVATE VTR_USB_DEMO_KBD VTR_USB_DEMO_STORAGE)
   set(stick_file --drive "if=none,id=d0,format=raw,file={tmp}/disk.img" --blank-disk)
-  # The demo writes only to a stick that carries the mark (demo/storage_check.hpp's stick_mark,
-  # the same text), and puts it back.
-  set(stick_mark --disk-text "0=vtr: overwrite this stick")
-  set(stick_marked ${stick_mark} --disk-holds "0=vtr: overwrite this stick")
+  # The demo writes only to a stick that carries the mark
+  # (vtr/block/testing/overwrite_mark.hpp's, the same text), and puts it back.
+  set(stick_mark --disk-text "0=vtr: overwrite this disk")
+  set(stick_marked ${stick_mark} --disk-holds "0=vtr: overwrite this disk")
   set(stick_checked "64 KiB at block [0-9]+ and the last block, [0-9]+: written and read back"
     "FAT on the stick: a file written, mounted again and read, the check clean"
     "exFAT on the stick: a file written, mounted again and read, the check clean"
@@ -426,7 +426,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   # is zeros with data after it (ext4 on a whole stick starts so), one with data 4 KiB after an
   # old mark (as mdadm leaves it), and a marked one whose first block cannot be read.
   set(stick_only_read "the stick does not carry the mark: it was only read"
-    "printf 'vtr: overwrite this stick' . sudo dd of=/dev/sdX bs=64K conv=sync,fsync"
+    "printf 'vtr: overwrite this disk' . sudo dd of=/dev/sdX bs=64K conv=sync,fsync"
     "blocks read, 0 written, 0 recoveries" "xhci demo ok")
   vtr_qemu_test(NAME kernel_xhci_storage_unmarked_virt_qemu IMAGE kernel_xhci_storage_demo
     TIMEOUT 120 ARGS ${virt} ${xhci_bus} ${stick_file} 64 --disk-unchanged ${xhci_stick}

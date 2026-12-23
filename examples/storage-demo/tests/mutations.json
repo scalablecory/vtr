@@ -1,0 +1,5 @@
+[
+ {"file": "examples/storage-demo/uefi.cpp", "from": "  if (prepared && ok && marked) {", "to": "  if (prepared && ok) {", "test": "storage_demo_unmarked_uefi", "preset": "kvm-x86_64", "why": "the test disk is not written without its owner's mark"},
+ {"file": "examples/storage-demo/uefi.cpp", "from": "  if (ok && marked) {", "to": "  if (ok) {", "test": "storage_demo_unmarked_uefi", "preset": "kvm-x86_64", "why": "the NVMe namespace is not written without its owner's mark"},
+ {"file": "examples/storage-demo/uefi.cpp", "from": "  marked = false;\n", "to": "", "test": "storage_demo_unmarked_uefi", "preset": "kvm-x86_64", "expect": "survives", "why": "it matters only with a marked test disk and no NVMe disk, which no test boots"}
+]
