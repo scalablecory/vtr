@@ -49,6 +49,15 @@ constexpr std::uint64_t rotr64(std::uint64_t x, int n) noexcept {
   return (x >> n) | (x << (64 - n));
 }
 
+// Zeroes a message schedule, which may hold a key, as wipe does but a word at a time: it is
+// an eighth of a short message's time by octets.
+template <class Word, std::size_t N>
+void wipe_schedule(Word (&w)[N]) noexcept {
+  volatile Word* p = w;
+  for (std::size_t i = 0; i < N; ++i)
+    p[i] = 0;
+}
+
 // The common buffering of both families: fill the partial block, compress whole blocks
 // straight from the input, keep the tail.
 template <std::size_t Block, class Compress, class State>
@@ -100,8 +109,8 @@ void pad(State* state, const std::byte* buffer, std::uint64_t length, Compress c
 
 void detail::sha256_compress(std::uint32_t state[8], const std::byte* in,
                              std::size_t blocks) noexcept {
+  std::uint32_t w[64]; // each block writes all of it, so one wipe after the last is enough
   for (; blocks != 0; --blocks, in += 64) {
-    std::uint32_t w[64];
     for (int i = 0; i < 16; ++i)
       w[i] = load_be32(in + 4 * i);
     for (int i = 16; i < 64; ++i) {
@@ -135,14 +144,14 @@ void detail::sha256_compress(std::uint32_t state[8], const std::byte* in,
     state[5] += f;
     state[6] += g;
     state[7] += h;
-    wipe(std::span<std::byte>(reinterpret_cast<std::byte*>(w), sizeof w));
   }
+  wipe_schedule(w);
 }
 
 void detail::sha512_compress(std::uint64_t state[8], const std::byte* in,
                              std::size_t blocks) noexcept {
+  std::uint64_t w[80];
   for (; blocks != 0; --blocks, in += 128) {
-    std::uint64_t w[80];
     for (int i = 0; i < 16; ++i)
       w[i] = load_be64(in + 8 * i);
     for (int i = 16; i < 80; ++i) {
@@ -176,8 +185,8 @@ void detail::sha512_compress(std::uint64_t state[8], const std::byte* in,
     state[5] += f;
     state[6] += g;
     state[7] += h;
-    wipe(std::span<std::byte>(reinterpret_cast<std::byte*>(w), sizeof w));
   }
+  wipe_schedule(w);
 }
 
 void sha256::update(std::span<const std::byte> in) noexcept {

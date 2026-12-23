@@ -98,8 +98,9 @@
   "from": "  to = from;\n  wipe_object(from);",
   "to": "  to = from;",
   "test": "crypto_signing_test",
-  "filter": "no key and no nonce",
-  "why": "the MAC a nonce comes from is left on the stack"
+  "filter": "a generated secret",
+  "preset": "linux-clang",
+  "why": "assign_secret leaves the returned object as it was"
  },
  {
   "file": "libraries/security/crypto/src/hmac_drbg.cpp",
@@ -108,5 +109,7 @@
   "test": "crypto_signing_test",
   "filter": "a generated secret",
   "why": "the DRBG leaves its output, a new private key, on the stack"
- }
+ },
+ {"file": "libraries/security/crypto/include/vtr/crypto/detail/ec.hpp", "from": "assign_secret(V, hmac<H>::mac(K, V));\n      for", "to": "V = hmac<H>::mac(K, V);\n      for", "test": "crypto_signing_test", "filter": "no key and no nonce", "why": "the MAC that is the nonce is left on the stack"},
+ {"file": "libraries/security/crypto/src/sha2.cpp", "from": "    p[i] = 0;", "to": "    (void)p[i];", "test": "crypto_signing_test", "filter": "message schedule", "why": "a message schedule, which may hold a key, is left on the stack"}
 ]

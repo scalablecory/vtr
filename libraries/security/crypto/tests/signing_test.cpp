@@ -217,6 +217,33 @@ TEST_CASE("crypto ecdsa: a P-256 signature leaves no key and no nonce on the sta
   CHECK_EQ(left, "");
 }
 
+// The schedule starts with the block's words, in this machine's byte order.
+template <class H, class Word>
+void hashing_leaves_no_block() {
+  std::array<std::byte, 3 * H::block_size> message;
+  for (std::size_t i = 0; i < message.size(); ++i)
+    message[i] = static_cast<std::byte>(i * 7 + i / 64);
+  H hasher; // not finished: the padding's block would cover the last one's schedule
+  auto hash = [&] { hasher.update(message); };
+  vtr::testing::own_stack stack;
+  stack.run(hash);
+  for (std::size_t block = 0; block < 3; ++block) {
+    std::array<Word, 4> words; // the first of its schedule
+    for (std::size_t i = 0; i < words.size(); ++i) {
+      const std::byte* at = message.data() + block * H::block_size + i * sizeof(Word);
+      words[i] = 0;
+      for (std::size_t j = 0; j < sizeof(Word); ++j)
+        words[i] = static_cast<Word>(words[i] << 8 | std::to_integer<Word>(at[j]));
+    }
+    CHECK(!stack.holds_object(words));
+  }
+}
+
+TEST_CASE("crypto sha2: hashing leaves no block's message schedule on the stack") {
+  hashing_leaves_no_block<crypto::sha256, std::uint32_t>();
+  hashing_leaves_no_block<crypto::sha512, std::uint64_t>();
+}
+
 TEST_CASE("crypto drbg: a generated secret is not left on the stack") {
   random::seeded_source entropy(7);
   auto drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
