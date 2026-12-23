@@ -149,7 +149,8 @@ and checks the model's `violations` and `faults()` at zero.
   polled (re-armed, neither fires again in 2 ms); the identity of a `w25q80` and 147 bytes
   more through SPI0. QEMU ends each operation inside the register access that starts it,
   so the first `poll()` finds it done, and SPI0's driver, which turns its interrupts on
-  when it first has to wait, never does.
+  when it first has to wait, never does. Nor does QEMU's SPI0 drive a chip select: the
+  flash answers one command a boot, and the select is checked on the model only.
 
 ## Mutations not in mutations.json
 
