@@ -375,9 +375,12 @@ test evidence" item 4).
 
 ## 9. What this implies
 
-The adopt list, in priority order for M5 (the hello-web protocols first, then the rest),
-with the wiring each needs. Done already: h2spec, hpack-test-case, qifs, tlsfuzzer,
-testssl.sh, x509-limbo (with BetterTLS sampled), Wycheproof, CAVP and JSONTestSuite.
+The adopt list, in the order to adopt them (the hello-web protocols first, then the rest),
+with the wiring each needs. It is a proposal, not scope: only what a phase of M5 already
+lists (h3spec, the QUIC interop runner in phase 11) is M5's; the owner decides the rest,
+and running a long suite as a scheduled job outside the three tiers is unsettled. Done
+already: h2spec, hpack-test-case, qifs, tlsfuzzer, testssl.sh, x509-limbo (with BetterTLS
+sampled), Wycheproof, CAVP and JSONTestSuite.
 
 1. **h3spec** (QUIC and HTTP/3 server error cases): a release binary, pinned by digest,
    run against `quic_hq` and hello-web's HTTP/3 port by a script shaped like
