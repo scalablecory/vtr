@@ -5,8 +5,8 @@
 // machine (hal/riscv: the CLINT's machine timer and software interrupt, the NS16550
 // console, the stack guard) and calls the application's `vtr::platform::app_main`. No
 // MMU, no networking: coroutine frames come from the default pool over the system pages,
-// every byte of RAM between .bss and the main stack's guard, and running out of them
-// panics.
+// every byte of RAM between .bss and the main stack's guard, and running out of them throws
+// out_of_space where the coroutine is called.
 #pragma once
 
 #include <cstddef>

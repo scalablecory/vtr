@@ -5,7 +5,7 @@
 // UART console, the main stack's limit) and calls the application's
 // `vtr::platform::app_main`. No MMU, no networking: coroutine frames come from the default
 // pool over the system pages, every byte of RAM between .bss and the main stack, and
-// running out of them panics.
+// running out of them throws out_of_space where the coroutine is called.
 #pragma once
 
 #include <cstddef>

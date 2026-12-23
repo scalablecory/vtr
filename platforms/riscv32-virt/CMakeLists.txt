@@ -49,14 +49,15 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
                         "exception while reporting one; halted")
   # A panic outside a trap, without semihosting: reported once, then halted.
   vtr_qemu_test(NAME rv_frames_halt_qemu IMAGE rv_frames_demo TIMEOUT 60
-    ARGS --halts EXPECT "vtr panic: coroutine frame allocation failed"
+    ARGS --halts EXPECT "vtr panic: exception escaped the detached task exec::run .*out_of_space"
                         "exit without a semihosting host; halted")
   vtr_qemu_test(NAME rv_smp2_qemu IMAGE rv_constrained_demo TIMEOUT 60
     ARGS --smp 2 EXPECT "interrupt handoff: 10 of 10 delivered" "constrained demo ok")
   vtr_mcu_image(NAME rv_frames_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
   target_compile_definitions(rv_frames_demo PRIVATE VTR_DEMO_FRAMES)
   vtr_qemu_test(NAME rv_frames_qemu IMAGE rv_frames_demo TIMEOUT 60
-    ARGS --expect-status 35 EXPECT "vtr panic: coroutine frame allocation failed")
+    ARGS --expect-status 35 EXPECT "awaiting a chain of"
+      "vtr panic: exception escaped the detached task exec::run .*out_of_space")
   # A device line through the PLIC: the goldfish RTC's alarm, masked until serviced.
   vtr_mcu_image(NAME rv_plic_demo SOURCES demo/plic_demo.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_plic_qemu IMAGE rv_plic_demo TIMEOUT 60

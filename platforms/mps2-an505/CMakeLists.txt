@@ -34,7 +34,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   vtr_mcu_image(NAME cm_frames_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
   target_compile_definitions(cm_frames_demo PRIVATE VTR_DEMO_FRAMES)
   vtr_qemu_test(NAME cm_frames_qemu IMAGE cm_frames_demo TIMEOUT 60
-    ARGS --expect-status 35 EXPECT "vtr panic: coroutine frame allocation failed")
+    ARGS --expect-status 35 EXPECT "awaiting a chain of"
+      "vtr panic: exception escaped the detached task exec::run .*out_of_space")
   # Costs timed in the guest (TCG: comparable between runs, not a real M33's).
   vtr_mcu_image(NAME cm_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS mps2-an505)
   vtr_qemu_test(NAME cm_runtime_bench_qemu IMAGE cm_runtime_bench TIMEOUT 120
