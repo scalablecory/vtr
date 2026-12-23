@@ -12,12 +12,16 @@ The cost is a range: each distinct oracle's baseline once, however many specs sh
 every entry's compile check and mutant. An oracle's part is taken from
 
   1. what it took here before (times.py);
-  2. else the middle half of what other oracles of its kind took;
-  3. else GUESS below.
+  2. else what other cases of the same test took;
+  3. else the middle half of what other oracles of its kind took, widened to GUESS while
+     those are few (four oracles of small libraries said 11 to 61 s for 15 of exFAT's, which
+     took 73 s; tools.md A35);
+  4. else GUESS below.
 
-To that comes once what the tool itself takes: its start, the reading of specs, CMake files
-and history, the digests of proven.py and the restores. It is what earlier runs took beyond
-their oracles, or GUESS.
+A compile check is taken likewise from the same file, then its component's, then those of its
+language. The high ends grow with the machine's load. To that comes once what the tool itself takes:
+its start, the reading of specs, CMake files and history, the digests of proven.py and the restores.
+It is what earlier runs took beyond their oracles, or GUESS.
 
 A baseline in a built tree rebuilds the unit that the last mutant left, so that much of a
 measured build is in the range. The rest is not: it can be an hour in a new tree, so it is
@@ -25,18 +29,25 @@ given apart ("first builds up to")."""
 import os
 
 from . import times
+from .units import C_FAMILY
 
 # (low, high) seconds, for what was never timed. The low ends are near the quickest seen (a
 # header-only test's mutant 0.4 s, a small image's 2.1 s): a run is refused by them. Whole
-# runs of library tests took 3 to 8 s per entry (tools.md A5).
-GUESS = {'mutant cmd': (0.3, 10), 'mutant host': (0.5, 35), 'mutant image': (2, 180),
+# runs of library tests took 3 to 8 s per entry (tools.md A5), and up to 14 s beside other
+# builds (A35).
+GUESS = {'mutant cmd': (0.3, 10), 'mutant host': (0.5, 20), 'mutant image': (2, 180),
          'run cmd': (0.3, 10), 'run host': (0.2, 5), 'run image': (1, 60),
          'build cmd': (0, 0), 'build host': (0, 30), 'build image': (0, 120),
-         'compile': (0.1, 5), 'tool': (1, 15)}
+         'compile c': (0.1, 5), 'compile py': (0, 0.1), 'compile other': (0, 0),
+         'tool': (1, 15)}
 # A measured time holds for another run within these factors: the machine is shared.
 SPREAD = (0.8, 1.3)
-# Fewer timed oracles of a kind than this say nothing about the kind.
-ENOUGH = 3
+# Fewer timed oracles of a kind than ENOUGH say nothing about the kind; fewer than MANY are
+# likely of one library, so GUESS bounds the range too.
+ENOUGH, MANY = 3, 12
+# At a load of the machine's thread count, a run may take 1 + CROWDED times as long: an
+# oracle of 16 s took 41 s at a load of 21 on 32 threads (tools.md A35).
+CROWDED = 1.5
 
 
 def ctest_costs(root, preset):
@@ -85,6 +96,24 @@ def middle(values):
     return v[quarter], v[len(v) - 1 - quarter]
 
 
+def pooled(times_, guess):
+    """The range that the recorded lists `times_` of like things give, or None with too few."""
+    means = [sum(v) / len(v) for v in times_ if v]
+    if len(means) < ENOUGH:
+        return None
+    low, high = middle(means)
+    return (low, high) if len(means) >= MANY else (min(low, guess[0]), max(high, guess[1]))
+
+
+def spread(times_):
+    """The range of the recorded seconds `times_` for one more run."""
+    return min(times_) * SPREAD[0], max(times_) * SPREAD[1]
+
+
+def language(path):
+    return 'py' if path.endswith('.py') else 'c' if path.endswith(C_FAMILY) else 'other'
+
+
 class Costs:
     """Ranges from the recorded times `known` (times.known) of the tree at `root`."""
 
@@ -95,10 +124,17 @@ class Costs:
     def of_kind(self, part, k):
         """The range of the timed oracles of kind `k`, or None with too few."""
         if (part, k) not in self.kinds:
-            means = [sum(v) / len(v) for key, v in self.known[part].items()
-                     if v and self.known['kind'].get(key) == k]
-            self.kinds[part, k] = middle(means) if len(means) >= ENOUGH else None
+            self.kinds[part, k] = pooled(
+                [v for key, v in self.known[part].items() if self.known['kind'].get(key) == k],
+                GUESS['%s %s' % (part, k)])
         return self.kinds[part, k]
+
+    def of_test(self, part, m):
+        """The range of the other cases of the entry's test, or None."""
+        name = times.oracle_name(dict(m, filter=''), self.preset)
+        found = [] if m.get('cmd') else [s for key, v in self.known[part].items()
+                                         if key.startswith(name) for s in v]
+        return spread(found) if found else None
 
     def ctest_time(self, m):
         """What ctest measured for the entry's tests, 0 for one it never timed."""
@@ -114,13 +150,18 @@ class Costs:
         oracle; basis is 'measured', 'similar' or 'guessed'."""
         own = self.known[part].get(times.oracle_name(m, self.preset))
         if own:
-            return (min(own) * SPREAD[0], max(own) * SPREAD[1]), 'measured'
+            return spread(own), 'measured'
+        case = self.of_test(part, m)
+        if case:
+            return case, 'similar'
         k = kind(m, self.preset, self.tests)
         like = self.of_kind(part, k)
         low, high = like or GUESS['%s %s' % (part, k)]
         t = self.ctest_time(m) if part != 'build' else 0
         if t:
-            low, high = max(low, t * SPREAD[0]), max(high, low + t * SPREAD[1])
+            high = max(high, low + t * SPREAD[1])
+            if not m.get('filter'):  # one case takes less than the test's whole run
+                low = max(low, t * SPREAD[0])
         return (low, high), 'similar' if like else 'guessed'
 
     def rebuild(self, m):
@@ -135,21 +176,32 @@ class Costs:
 
     def tool(self, muts, since):
         own = self.known['tool'].get(times.tool_name(muts, self.preset, since))
-        return (min(own) * SPREAD[0], max(own) * SPREAD[1]) if own else GUESS['tool']
+        return spread(own) if own else GUESS['tool']
 
     def compile(self, m):
         own = self.known['compile'].get(times.compile_name(m, self.preset))
         if own:
-            return min(own) * SPREAD[0], max(own) * SPREAD[1]
-        means = [sum(v) / len(v) for v in self.known['compile'].values() if v]
-        return middle(means) if len(means) >= ENOUGH else GUESS['compile']
+            return spread(own)
+        kin, k = {}, language(m['file'])
+        for key, v in self.known['compile'].items():
+            preset, path = key.split(' ', 1)
+            if language(path) == k:
+                kin[preset, path] = v
+
+        def near(path):  # libraries/AREA/NAME, or as much of another directory
+            return os.path.dirname(os.path.normpath(path)).split('/')[:3]
+        close = [s for (preset, path), v in kin.items() for s in v
+                 if preset == (m.get('preset') or self.preset) and near(path) == near(m['file'])]
+        guess = GUESS['compile ' + k]
+        return spread(close) if close else pooled(kin.values(), guess) or guess
 
 
 class Total:
     """The low and high seconds of a selection, its first builds, and what they rest on."""
 
-    def __init__(self):
+    def __init__(self, load=0):
         self.entries, self.low, self.high, self.builds = 0, 0.0, 0.0, 0.0
+        self.load, self.slower = load, 1 + CROWDED * load / (os.cpu_count() or 1)
         self.basis = {'measured': 0, 'similar': 0, 'guessed': 0}
 
     def add(self, r):
@@ -163,13 +215,16 @@ class Total:
             self.basis[b] += n
 
     def text(self):
-        """`4 to 9 min (80 of 90 entries measured, 10 guessed)`."""
-        out = span(self.low, self.high)
+        """`4 to 9 min (80 of 90 entries measured, 10 guessed)`; `at a load of 21` when that
+        makes the high end more than half as long again."""
+        out = span(self.low, self.high * self.slower)
         if self.builds >= 60:
-            out += ', first builds up to %s more' % duration(self.builds)
+            out += ', first builds up to %s more' % duration(self.builds * self.slower)
         n = self.basis
         if not self.entries:
             return out
+        if self.slower >= 1.5:
+            out += ' at a load of %.0f' % self.load
         if n['measured'] == self.entries:
             return out + ' (measured)'
         parts = ['%d of %d entries measured' % (n['measured'], self.entries)]
@@ -180,10 +235,10 @@ class Total:
         return out + ' (%s)' % ', '.join(parts)
 
 
-def total(sel, costs, seen, baseline=True):
+def total(sel, costs, seen, baseline=True, load=0):
     """The Total of a spec's selected entries. `seen` holds the oracles an earlier spec's
     baseline ran, which are not run again. `baseline` False: --no-baseline."""
-    t = Total()
+    t = Total(load)
     for _, m in sel:
         t.entries += 1
         t.add(costs.compile(m))
@@ -197,21 +252,25 @@ def total(sel, costs, seen, baseline=True):
         t.add(costs.range('run', m)[0])
         built, more = costs.rebuild(m)
         t.add(built)
-        t.builds += more
+        # The cases of one test share its binary, built once.
+        binary = 'built ' + times.oracle_name(dict(m, filter=''), costs.preset)
+        t.builds += more if binary not in seen else 0
+        seen.add(binary)
     return t
 
 
-def summary(groups, preset, tests, tree, baseline=True, since=None):
+def summary(groups, preset, tests, tree, baseline=True, since=None, load=None):
     """(the lines of --estimate: per spec its selected entries by kind and their cost, then
     with several specs the whole, the tool's own part included; the whole's Total). `since`:
-    --since chose the entries."""
+    --since chose the entries. `load`: the machine's, by default its 1-minute average."""
     costs = Costs(times.known(tree), preset, tests, tree.root)
-    lines, whole, seen = [], Total(), set()
+    load = os.getloadavg()[0] if load is None else load
+    lines, whole, seen = [], Total(load), set()
     muts = [m for _, sel in groups for _, m in sel]
     own = costs.tool(muts, since) if muts else (0, 0)
     whole.add(own)
     for name, sel in groups:
-        t = total(sel, costs, seen, baseline)
+        t = total(sel, costs, seen, baseline, load)
         whole.merge(t)
         if len(groups) == 1:
             t.add(own)

@@ -183,13 +183,6 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A34.** A shared fixture helper for the `tools/tests/test_mutate_*.py` files that
   copies the tool into a temporary repository and, on timeout, terminates the run before
   killing it. (From the mutate-lock tools self-review, 2026-12-15.)
-- [ ] **A35.** `mutate.py --estimate` does not know the machine's load, and takes an
-  oracle it never timed from similar ones: 17 entries, 15 of them `test_mutate_cli.py`'s,
-  said 85 s to 4 min and took 10.6 min, beside another worker's builds (load 21; the
-  oracle took 41 s, 16 s alone). Widen the range by the load, or say it. A second case:
-  15 exFAT entries, never timed, are said to take 9 to 81 s and took the Pi worker about
-  2 min (the estimator before A5 said 14 min). (From the Windows PC's tools batches 2 and
-  3, 2026-12-23.)
 - [ ] **A38.** 36 committed entries prove nothing: their mutants leave a parameter or a
   local unused, and -Werror refuses them (`tools/mutate.py --check-spec` names each since
   A7; all 36 were compiled and none builds: bcm2835 11, i2s 3, rp2350 3, clocksim 3,
@@ -227,6 +220,16 @@ Done:
   merges, 3,760 old entries of changed files, it names none (naming every entry that
   changed its function would have named 15, all sound); in batch 4 before its fix it
   names the two that were taken over. (The Windows PC's tools batch 5, 2026-12-23.)
+- [x] **A35.** `mutate.py --estimate` raises its high end with the machine's load and says
+  the load when that matters; an oracle never timed is estimated from the other cases of
+  its test, else from similar oracles, whose range is widened to the guesses while fewer
+  than 12 were timed; a compile check from its component's files; the cases of one test
+  build its binary once. (2026-12-23; `tools/mutate/estimate.py`. The Pi worker's four
+  figures, 4 to 7 times too high, came from the estimator before A5, which counted 30 s
+  for every build: its branch had not merged A5. The one after A5 was too low for tests
+  never timed: 12 to 32 s for 15 SD entries that took 103 s, now 15 s to 7 min, and 79 s
+  to 2 min once timed. From the Windows PC's tools batches 2 and 3: 17 entries said 85 s
+  to 4 min and took 10.6 min at a load of 21.)
 - [x] **A36.** `mutate.py` keeps its 10-minute limit in the run, not only in the estimate:
   without `--yes` it starts no oracle after 10 minutes, keeps the verdicts it has, says
   how many entries are left and prints the command that goes on with them (exit 3). The
@@ -1136,15 +1139,6 @@ Done:
 
 ## H. Perf, bench and the lock
 
-- [ ] **H1.** One benchmark selected exactly: `insn.py` refuses a filter that matches
-  several benchmarks, or gains an exact-name option, and `bench/collect.py --filter
-  TEXT` passes a filter to each benchmark and names every missing binary before it takes
-  the lock (it stops at the first). (From tools batch 5, 2026-12-15: a substring summed
-  two cases into a false 2x regression, and the http A/B pairs spent 6 of 8 minutes on
-  cases nobody asked for; also io-prototype step 4, 2026-12-16: a split case whose name
-  held the whole case's name read as +116%; io-prototype step 4 second, 2026-12-16; 11b
-  stream prototype, 2026-12-18; 13j E7, 2026-12-14: the measure skill says collect
-  passes one through, it has none; prepared heads, 2026-12-15.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the
@@ -1193,8 +1187,6 @@ Done:
 - [ ] **H13.** An inline_count.py in tools/perf: the instructions in one function's body
   as compiled, for fast-path claims (with D9 for choosing the image). (From the 12g arena
   self-review, 2026-12-16.)
-- [ ] **H14.** `bench/collect.py --filter TEXT`, passed on to each benchmark binary. (From
-  the 12k AES-GCM and Huffman self-review, 2026-12-23.)
 - [ ] **H15.** A new tools/perf/exits.py: VM exits a request, from the idle-timer batch's
   `count.py`; and `insn.py` over a benchmark's `--filter` for two binaries. (From the 12k
   idle-timer and signing self-reviews, 2026-12-23.)
@@ -1205,6 +1197,18 @@ Done:
 
 Done:
 
+- [x] **H1.** One benchmark is counted exactly: `insn.py --exact NAME`, and with either
+  option the instructions of benchmarks whose names hold NAME are taken off, on both sides
+  of `--base` (a base without the benchmark is said). `bench/collect.py --filter TEXT`
+  runs only the binaries that have such a benchmark, and refuses one that selects nothing
+  before it takes the lock; it named every missing binary already. (2026-12-23. From tools
+  batch 5, 2026-12-15: a substring summed two cases into a false 2x regression, and the
+  http A/B pairs spent 6 of 8 minutes on cases nobody asked for; also io-prototype step 4,
+  2026-12-16: a split case whose name held the whole case's name read as +116%;
+  io-prototype step 4 second, 2026-12-16; 11b stream prototype, 2026-12-18; 13j E7,
+  2026-12-14; prepared heads, 2026-12-15.)
+- [x] **H14.** `bench/collect.py --filter TEXT`: H1. (From the 12k AES-GCM and Huffman
+  self-review, 2026-12-23.)
 - [x] `tools/perf/insn.py` (00ef9b5c3); it answers the 12d web router self-review's
   callgrind script counting instructions per operation (2026-12-14).
 - [x] `bench/collect.py` keys rows by binary and benchmark, alternates runs, and `--ab A
