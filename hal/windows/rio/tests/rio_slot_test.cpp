@@ -231,6 +231,7 @@ TEST_CASE("rio: a stream whose slot does not fit locked_bytes is refused, its so
   REQUIRE(!second.has_value());
   CHECK(second.error() == io::error::no_buffer_space);
   CHECK(on.last_refusal().what == rio::resource::locked_bytes);
-  CHECK(right.socket() != iocp::no_socket);
+  // The refused stream took nothing.
+  CHECK(right.socket() != iocp::no_socket); // NOLINT(bugprone-use-after-move)
   CHECK_EQ(on.reserved(), 3u); // the first one's
 }
