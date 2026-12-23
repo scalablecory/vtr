@@ -354,15 +354,22 @@ TEST_CASE("rio: a flood of refused sends gives each its value, and the receives 
   pool_type pool;
   auto s =
       rio::udp_socket::bind(on, loopback<ipv4_endpoint>(), depth(4), {.report_unreachable = true});
-  const auto nobody = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()).local_endpoint();
   int refused = 0;
-  for (int i = 0; i < 40; ++i) { // ten times the depth
-    ended sent, in;
-    REQUIRE(drive(p, send(s, letter(pool, 10, 0), nobody, &sent)));
-    REQUIRE(drive(p, receive(s, pool.try_acquire(), &in)));
+  for (int i = 0; i < 10; ++i) { // more than twice the depth
+    ended in;
+    start_detached(receive(s, pool.try_acquire(), &in));
+    // Another program may take the port, and Windows limits these reports for the whole
+    // machine: send again, to another port, when none came within a second.
+    for (int tries = 0; tries < 10 && !in.done; ++tries) {
+      const auto nobody = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()).local_endpoint();
+      ended sent;
+      REQUIRE(drive(p, send(s, letter(pool, 10, 0), nobody, &sent)));
+      (void)turn_until(p, [&] { return in.done; });
+    }
+    REQUIRE(in.done);
     refused += in.value == io::error::connection_refused;
   }
-  CHECK_EQ(refused, 40);
+  CHECK_EQ(refused, 10);
   CHECK_EQ(s.stats().received, 0u);
   ended sent, in; // and datagrams still arrive
   REQUIRE(drive(p, send(s, letter(pool, 10, 0), s.local_endpoint(), &sent)));

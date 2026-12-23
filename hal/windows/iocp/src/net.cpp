@@ -54,11 +54,21 @@ socket_handle new_socket(port& p, bool v6, int type, bool registered = false) {
 bool bind_socket(native_socket socket, const socket_address& at) noexcept {
   return ::bind(socket, reinterpret_cast<const ::sockaddr*>(at.bytes.data()), at.size) == 0;
 }
+// How often a bind to any port is tried. Windows now and then refuses one, as out of
+// buffers or in use, with thousands of ports free; each try makes it choose again.
+constexpr int port_tries = 8;
+
 // Throws: state_conflict (address_in_use), also when another program holds the port
-// exclusively (WSAEACCES); invalid_argument (address_unavailable); io_failure.
-void bind_or_raise(native_socket socket, const socket_address& at) {
-  if (bind_socket(socket, at))
-    return;
+// exclusively (WSAEACCES); invalid_argument (address_unavailable); out_of_space when no port
+// is free; io_failure.
+void bind_or_raise(native_socket socket, const socket_address& at, bool any_port) {
+  for (int tries = any_port ? port_tries : 1; tries > 0; --tries) {
+    if (bind_socket(socket, at))
+      return;
+    const int code = ::WSAGetLastError();
+    if (code != WSAENOBUFS && code != WSAEADDRINUSE)
+      break;
+  }
   if (::WSAGetLastError() == WSAEACCES)
     io::raise_failure(io::error::address_in_use);
   raise_last();
@@ -285,7 +295,7 @@ vtr::task<io::outcome<basic_tcp_stream<E>>> open_stream(port& p, E to, io::cance
   if (o.nodelay)
     raise_unless(set_option(socket.socket(), IPPROTO_TCP, TCP_NODELAY, on));
   // ConnectEx takes only a bound socket.
-  bind_or_raise(socket.socket(), to_native(E{}));
+  bind_or_raise(socket.socket(), to_native(E{}), true);
   auto done = co_await io::slot_awaiter<detail::raising<connect_ops>>(
       p, vtr::lease{}, {&socket, to_native(to), is_v6<E>}, t);
   if (!done)
@@ -356,7 +366,7 @@ basic_tcp_listener<E> basic_tcp_listener<E>::listen(port& p, const E& ep, int ba
   listener.options_ = o;
   const native_socket socket = listener.socket_.socket();
   raise_unless(set_option(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, on));
-  bind_or_raise(socket, to_native(ep));
+  bind_or_raise(socket, to_native(ep), ep.port() == 0);
   if (::listen(socket, backlog) != 0)
     raise_last();
   return listener;
@@ -522,7 +532,7 @@ basic_udp_socket<E> basic_udp_socket<E>::bind(port& p, const E& ep, const option
     raise_unless(set_option(socket, SOL_SOCKET, SO_RANDOMIZE_PORT, on));
   raise_unless(report_destinations(socket, is_v6<E>));
   raise_unless(report_unreachable(socket, o.report_unreachable, o.registered_io));
-  bind_or_raise(socket, to_native(ep));
+  bind_or_raise(socket, to_native(ep), ep.port() == 0);
   raise_unless(apply(socket, o));
   return udp;
 }

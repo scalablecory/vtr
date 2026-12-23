@@ -384,18 +384,58 @@ TEST_CASE("iocp: UDP sockets share a port only when both ask for it") {
         }) == taken);
 }
 
+TEST_CASE("iocp: a bind to any port that Windows refuses is tried again, a few times") {
+  port p;
+  const auto server = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
+  for (const int code : {WSAENOBUFS, WSAEADDRINUSE}) {
+    // Sockets, listeners and outgoing connections alike.
+    refuse_binds(3, code);
+    CHECK(iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()).local_endpoint().port() != 0);
+    CHECK_EQ(refuse_binds(3, code), 0);
+    CHECK(iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>()).local_endpoint().port() != 0);
+    CHECK_EQ(refuse_binds(3, code), 0);
+    attempt out;
+    CHECK(drive(p, try_connect(p, server.local_endpoint(), &out)));
+    CHECK(out.connected);
+    CHECK_EQ(refuse_binds(1000, code), 0);
+    // One that is refused every time ends, with the reason Windows gave.
+    const caught threw =
+        caught_from([&] { (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()); });
+    CHECK_EQ(refuse_binds(0, 0), 1000 - 8);
+    CHECK(threw == (code == WSAENOBUFS
+                        ? caught{thrown::out_of_space, vtr::errc::no_buffer_space}
+                        : caught{thrown::state_conflict, vtr::errc::address_in_use}));
+  }
+  // A port that the program names is asked for once, and so is one refused for good.
+  refuse_binds(5, WSAEADDRINUSE);
+  CHECK(caught_from([&] { (void)iocp::tcp_listener::listen(p, server.local_endpoint()); }) !=
+        caught{});
+  CHECK_EQ(refuse_binds(5, WSAEACCES), 4);
+  CHECK(caught_from([&] { (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()); }) !=
+        caught{});
+  CHECK_EQ(refuse_binds(0, 0), 4);
+}
+
 namespace {
-// A socket sends to a port nobody holds, then to itself: what its first receive gets.
+// A socket sends to a port nobody holds; one that did not ask for the report then sends to
+// itself. What its first receive gets.
 template <class E>
 arrival<E> after_unreachable(bool report) {
   port p;
   fixed_buffer_pool<64, 4> pool;
-  const E nobody = iocp::basic_udp_socket<E>::bind(p, loopback<E>()).local_endpoint();
   auto s = iocp::basic_udp_socket<E>::bind(p, loopback<E>(), {.report_unreachable = report});
   arrival<E> got;
-  CHECK(drive(p, send(s, letter(pool), nobody)));
-  CHECK(drive(p, send(s, letter(pool), s.local_endpoint())));
-  CHECK(drive(p, receive(s, pool.try_acquire(), &got)));
+  start_detached(receive(s, pool.try_acquire(), &got));
+  // Another program may take the port, and Windows limits these reports for the whole
+  // machine: send again, to another port, when none came within a second.
+  for (int tries = 0; tries < (report ? 10 : 1) && !got.done; ++tries) {
+    const E nobody = iocp::basic_udp_socket<E>::bind(p, loopback<E>()).local_endpoint();
+    CHECK(drive(p, send(s, letter(pool), nobody)));
+    (void)turn_until(p, [&] { return got.done; });
+  }
+  if (!report)
+    CHECK(drive(p, send(s, letter(pool), s.local_endpoint())));
+  REQUIRE(turn_until(p, [&] { return got.done; }));
   return got;
 }
 } // namespace

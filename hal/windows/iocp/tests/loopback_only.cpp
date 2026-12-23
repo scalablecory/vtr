@@ -7,6 +7,7 @@
 // Winsock's functions are called through import pointers, which the linker takes from here
 // instead of ws2_32's import library; so this sees every call in the program, the library's
 // own too. It does not see a call made inside another DLL.
+#include <utility>
 #include <vtr/core/panic.hpp>
 
 #include <winsock2.h>
@@ -31,7 +32,16 @@ F winsock(const char* name) {
       reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"ws2_32.dll"), name)));
 }
 
+// The binds still to refuse, and with what error (refuse_binds).
+int binds_to_refuse = 0;
+int refusal = 0;
+
 int WSAAPI checked_bind(SOCKET socket, const ::sockaddr* at, int size) {
+  if (binds_to_refuse > 0) {
+    --binds_to_refuse;
+    ::WSASetLastError(refusal);
+    return SOCKET_ERROR;
+  }
   int type = 0;
   int length = sizeof type;
   const bool stream =
@@ -53,6 +63,13 @@ int WSAAPI checked_listen(SOCKET socket, int backlog) {
   return real(socket, backlog);
 }
 } // namespace
+
+namespace vtr::iocp::testing {
+int refuse_binds(int count, int error) noexcept { // declared in fixtures.hpp
+  refusal = error;
+  return std::exchange(binds_to_refuse, count);
+}
+} // namespace vtr::iocp::testing
 
 extern "C" {
 // The names the compiler gives the two import pointers.

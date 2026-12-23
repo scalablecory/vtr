@@ -14,6 +14,10 @@
 
 namespace vtr::iocp::testing {
 
+// The next `count` binds are refused with `error`, a Winsock code, without asking Windows.
+// Returns how many of the last call's were left. In loopback_only.cpp.
+int refuse_binds(int count, int error) noexcept;
+
 inline void print(const io::testing::report& r) {
   if (!r.ok())
     std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n", r.suite_case, r.expr,

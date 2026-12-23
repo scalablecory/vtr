@@ -386,5 +386,41 @@
   "filter": "iocp: a wait ends by a packet source's deadline, and the next wait forgets it",
   "preset": "windows-clang",
   "why": "a deadline that has passed ends every later wait at once: a spin"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "constexpr int port_tries = 8;",
+  "to": "constexpr int port_tries = 1;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "a bind that Windows refuses for no lasting reason fails its caller"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "any_port ? port_tries : 1",
+  "to": "any_port ? port_tries : port_tries",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "a named port that is taken is asked for again at once, in vain"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "code != WSAENOBUFS && code != WSAEADDRINUSE",
+  "to": "code != WSAENOBUFS",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "one of the two codes of a passing refusal is final"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "to_native(E{}), true);",
+  "to": "to_native(E{}), false);",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "an outgoing connection's bind is not tried again"
  }
 ]

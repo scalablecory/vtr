@@ -247,6 +247,13 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
           layered socket provider, an accept without a free descriptor, multicast, a gather
           over 1 GiB, a wildcard port held against another program.
+    - [ ] Random UDP ports are uneven: with seven ports that follow Windows' reserved
+          ranges, 6% of 4,000 binds got one of them (2026-12-23). A resolver could choose
+          its source port itself, from entropy.
+    - [ ] Each outgoing TCP connection holds a local port of its own until its TIME_WAIT
+          ends, out of 16,384. `SO_REUSE_UNICASTPORT`, which Windows documents for
+          `ConnectEx`, shared none in a probe: 3,000 connections to two peers took 3,000
+          ports. Whether it shares once ports run out is not known.
     - [x] The upper layers over it (this phase's exit criteria; 2026-12-22), no library
           edited: the tests of http, http2, tls, tls-stream, quic, dns, ntp and dhcp pass on
           Windows (but for those below), and `tests/windows/` runs each layer over iocp's

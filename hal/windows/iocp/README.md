@@ -69,7 +69,9 @@ them.
   reset), `invalid_argument` (`address_unavailable`) and `io_failure`. Values: the stream,
   `canceled`, `no_buffer_space`.
 - `listen` and `bind` throw `state_conflict` (`address_in_use`), `invalid_argument`
-  (`address_unavailable`) and `io_failure`, the socket closed first.
+  (`address_unavailable`), `out_of_space` and `io_failure`, the socket closed first.
+  Windows now and then refuses a bind to any port with thousands free (2 of 12,000
+  measured), so such a bind, `connect`'s too, is tried up to 8 times before it throws.
 - `accept`'s values are the stream and `io::is_accept_outcome`'s codes: `closed` for the
   listener's end, a connection lost before it was taken, `no_descriptors`.
 - A UDP receive and send keep `io::is_datagram_outcome`'s codes as values, since any host
@@ -88,6 +90,13 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   which.
 - A gather write sends at most 1 GiB in one operation and reports the part it sent.
 - One poll takes at most 64 completions from Windows.
+- Random UDP ports are not even: Windows gives the port after each range it has reserved
+  (`netsh int ipv4 show excludedportrange udp`) about 1 time in 100. With seven such
+  ports, 6% of the picks were one of them. A resolver's source ports are that much easier
+  to guess.
+- Windows limits its port-unreachable reports for the whole machine: a program of plain
+  sockets on loopback got 100 in a row, then lost some (Windows 11 build 26300). With
+  `report_unreachable`, a refusal may therefore never be reported: keep a deadline.
 
 ## Known hazards
 
@@ -122,7 +131,7 @@ anywhere else. Mutations: `tests/mutations.json`.
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
   4 KiB socket buffers.
 - `iocp_ownership_test` (20 cases): the promises of decision 0211.
-- `iocp_port_test` (26 cases): deadlines, slots, a refused connect with a deadline, a
+- `iocp_port_test` (27 cases): deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine, addresses, options, packet sources and error codes.
 - The upper layers over it: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no

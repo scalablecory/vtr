@@ -176,7 +176,8 @@ public:
   // Binds and listens, the port held exclusively (SO_EXCLUSIVEADDRUSE: without it another
   // program may bind the same port and take its connections). Port 0 picks one.
   // Throws: state_conflict (address_in_use) for a port taken; invalid_argument
-  // (address_unavailable) for an address not ours; io_failure for the rest.
+  // (address_unavailable) for an address not ours; out_of_space when Windows finds no port
+  // for port 0 in several tries; io_failure for the rest.
   static basic_tcp_listener listen(port& on, const E& ep, int backlog = 128,
                                    const tcp_options& options = {});
 
@@ -203,8 +204,9 @@ using tcp6_listener = basic_tcp_listener<io::ipv6_endpoint>;
 
 // Active open through ConnectEx. Values: canceled, no_buffer_space.
 // Throws: connection_failure (connection_refused, timed_out, network_unreachable,
-// host_unreachable, connection_reset); invalid_argument (address_unavailable); io_failure
-// for the rest. Windows tries a refused connection three times, so connection_refused takes
+// host_unreachable, connection_reset); invalid_argument (address_unavailable); out_of_space
+// or state_conflict (address_in_use) when Windows finds no port of ours; io_failure for the
+// rest. Windows tries a refused connection three times, so connection_refused takes
 // about two seconds.
 vtr::task<io::outcome<tcp_stream>> connect(port& on, io::ipv4_endpoint to,
                                            io::cancel_token token = {}, tcp_options options = {});
@@ -284,8 +286,9 @@ public:
   // Binds to `ep` with the options, holding the port exclusively unless reuse_address says
   // otherwise. Port 0 picks one at random (SO_RANDOMIZE_PORT; RFC 6056).
   // Throws: state_conflict (address_in_use) for an endpoint taken; invalid_argument
-  // (address_unavailable) for an address not ours; io_failure for the rest. The socket is
-  // closed when one is thrown.
+  // (address_unavailable) for an address not ours; out_of_space when Windows finds no port
+  // for port 0 in several tries; io_failure for the rest. The socket is closed when one is
+  // thrown.
   static basic_udp_socket bind(port& on, const E& ep, const options_type& options = {});
 
   io::slot_awaiter<recv_ops> receive_from(vtr::lease buffer, io::cancel_token token = {}) noexcept {
