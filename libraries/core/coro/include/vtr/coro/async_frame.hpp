@@ -144,7 +144,9 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
       break;
 #ifdef _MSC_VER
     // With Microsoft's library each source file has a no-op coroutine of its own, two words
-    // long, whose resume and destroy functions are one. No other coroutine's are.
+    // long, whose resume and destroy functions are one. The linker can fold another's two
+    // (/OPT:ICF) only where resuming does no more than free the frame, which no promise that
+    // suspends at its end does, as every one of vtr's: the walk would end there, early.
     std::uintptr_t resume = 0;
     std::memcpy(&resume, next, sizeof resume);
     if (resume == frame_function(next))
