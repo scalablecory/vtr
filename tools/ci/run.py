@@ -893,8 +893,19 @@ def inner(components, budget):
     rc, late = run_cmd(['ninja', '-C', bdir] + sorted(targets), log, dl.left())
     print('ci: [%s] build %d targets (%.0f s)' % ('left' if late else 'FAIL' if rc else 'ok',
                                                  len(targets), time.monotonic() - t0))
+    failed = ['format'] if bad else []
+
+    def last_line(left=''):
+        """inner's verdict: the steps that failed, by name, or the one LEFT unfinished."""
+        said = ['failed: ' + ', '.join(failed)] if failed else []
+        said += ['unfinished: ' + left] if left else []
+        print('ci: inner %s %s (%.0f s); log: %s' % (
+            ','.join(components), '; '.join(said) or 'passed', time.monotonic() - start, log))
+
     if rc or late:
-        print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + os.path.relpath(log, ROOT))
+        print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + log)
+        failed += [] if late else ['build']
+        last_line('build' if late else '')
         return 1
     lst = os.path.join(STATE, 'inner.tests')
     os.makedirs(STATE, exist_ok=True)
@@ -911,15 +922,16 @@ def inner(components, budget):
         print('ci: [left] test %d tests (%.0f s): the 5-minute limit came first%s; tests over a '
               'minute are defects to shrink\n    log: %s' % (
                   len(names), time.monotonic() - t0, ': ' + summary[-1].strip() if summary else '',
-                  os.path.relpath(log, ROOT)))
+                  log))
+        last_line('test')
         return 3
     print('ci: [%s] test %d tests (%.0f s)%s' % ('FAIL' if rc else 'ok', len(names), time.monotonic() - t0,
                                                 ': ' + summary[-1].strip() if summary else ''))
     if rc:
-        print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + os.path.relpath(log, ROOT))
-    total = time.monotonic() - start
-    print('ci: inner %s %s (%.0f s)' % (','.join(components), 'failed' if rc or bad else 'passed', total))
-    return 1 if rc or bad else 0
+        print('\n'.join('    ' + l for l in excerpt(log)) + '\n    log: ' + log)
+        failed.append('test')
+    last_line()
+    return 1 if failed else 0
 
 
 def as_result(r, log=None):
@@ -993,7 +1005,8 @@ def main():
         return inner(name.split(','), 300 if budget is None else budget)
     if mode == 'ctest':
         return run_ctest(name)
-    budget = TIERS[name][1] if budget is None else budget
+    tier = name
+    budget = TIERS[tier][1] if budget is None else budget
     stages = [(n, STAGES[n]) for n in names]
     if mode == 'status':
         pending = 0
@@ -1010,35 +1023,49 @@ def main():
         return 0 if not pending else 3
     start = time.monotonic()
     dl = Deadline(budget)
-    failed = left = 0
+    failed, left = [], []
     for name, fn in stages:
         if dl.left() < MIN_START:
             print('ci: [left] %s (not started: the budget is spent)' % name)
-            left += 1
+            left.append(name)
             continue
         t = time.monotonic()
         r = as_result(fn(dl, False))
         secs = time.monotonic() - t
         label = {'ok': 'ok', 'clean': 'ok', 'FAIL': 'FAIL', 'left': 'left'}[r.state]
-        print('ci: [%s] %s (%.0f s)%s' % (label, name, secs, (': ' + r.note) if r.note else ''))
+        print('ci: [%s] %s (%.0f s)%s%s' % (label, name, secs, (': ' + r.note) if r.note else '',
+                                            '; log: ' + r.log if r.log and label == 'ok' else ''))
         for l in r.detail:
             print('    ' + l)
         if r.log and r.state in ('FAIL', 'left'):
-            print('    log: ' + os.path.relpath(r.log, ROOT))
+            print('    log: ' + r.log)
         sys.stdout.flush()
-        failed += r.state == 'FAIL'
-        left += r.state == 'left'
-    total = time.monotonic() - start
-    load = open('/proc/loadavg').read().split()[:3]
+        if r.state == 'FAIL':
+            failed.append(name)
+        elif r.state == 'left':
+            left.append(name)
+    with open('/proc/loadavg') as f:
+        load = ' '.join(f.read().split()[:3])
+    print('ci: %s (%.0f s, load %s)' % (
+        verdict(failed, left, None if names == TIERS[tier][0] else names),
+        time.monotonic() - start, load))
+    return 1 if failed else 3 if left else 0
+
+
+def verdict(failed, left, selected=None):
+    """A tier's last line: the stages that failed and those left at the deadline, by name;
+    or that every one passed (of a tier's, or only those --only SELECTED)."""
+    said = []
     if failed:
-        print('ci: %d stages failed (%.0f s, load %s)' % (failed, total, ' '.join(load)))
-        return 1
+        said.append('%d stages failed: %s' % (len(failed), ', '.join(failed)))
     if left:
-        print('ci: budget spent with %d stages left; run again to continue (%.0f s, load %s)'
-              % (left, total, ' '.join(load)))
-        return 3
-    print('ci: every stage has passed at this tree (%.0f s, load %s)' % (total, ' '.join(load)))
-    return 0
+        said.append('budget spent with %d stages left: %s; run again to continue'
+                    % (len(left), ', '.join(left)))
+    if said:
+        return '; '.join(said)
+    if selected is not None:
+        return 'every stage selected has passed at this tree: ' + ', '.join(selected)
+    return 'every stage has passed at this tree'
 
 
 if __name__ == '__main__':

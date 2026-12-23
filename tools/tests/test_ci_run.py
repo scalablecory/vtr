@@ -4,7 +4,9 @@ Mutations: tools/tests/ci_run_mutations.json."""
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -114,6 +116,99 @@ class CommandLine(Runs):
         self.main('ctest', 'linux-gcc')
         self.assertEqual(self.started, [('inner', ['tcp', 'udp'], 300),
                                         ('inner', ['tcp'], 40), ('ctest', 'linux-gcc')])
+
+
+class LastLine(Runs):
+    """The last line of a tier's output is the verdict, with the stages by name."""
+
+    def last(self, *argv):
+        status, out, err = self.main(*argv)
+        self.assertEqual(err, '')
+        return status, out.splitlines()[-1]
+
+    def test_the_failed_stages_and_the_unfinished_ones_are_named(self):
+        self.results = {'one': run.Result('FAIL', 'x', '/logs/ci-one.log', ['detail']),
+                        'two': run.Result('left', 'y', '/logs/ci-two.log'),
+                        'far': run.Result('FAIL')}
+        status, line = self.last('last-line')
+        self.assertEqual(status, 1)
+        self.assertRegex(line, r'^ci: 2 stages failed: one, far; budget spent with 1 stages '
+                               r'left: two; run again to continue \(\d+ s, load ')
+        self.results = {'two': run.Result('left')}
+        status, line = self.last('outer')
+        self.assertEqual(status, 3)
+        self.assertRegex(line, r'^ci: budget spent with 1 stages left: two; run again')
+
+    def test_stages_the_budget_does_not_reach_are_named(self):
+        status, line = self.last('outer', '--budget', '1')
+        self.assertEqual((status, self.started), (3, []))
+        self.assertRegex(line, r'^ci: budget spent with 2 stages left: one, two; run again')
+
+    def test_a_passing_tier_says_so_and_each_stage_names_its_log(self):
+        self.results = {'one': run.Result('ok', '3 passed', '/logs/ci-one.log'),
+                        'two': run.Result('clean', 'unchanged')}
+        status, out, _ = self.main('outer')
+        self.assertEqual(status, 0)
+        lines = out.splitlines()
+        self.assertEqual(lines[1:3], ['ci: [ok] one (0 s): 3 passed; log: /logs/ci-one.log',
+                                      'ci: [ok] two (0 s): unchanged'])
+        self.assertRegex(lines[-1], r'^ci: every stage has passed at this tree \(\d+ s, load ')
+
+    def test_a_selection_that_passes_is_not_the_whole_tier(self):
+        _, line = self.last('outer', '--only', 'two')
+        self.assertRegex(line, r'^ci: every stage selected has passed at this tree: two \(')
+
+
+class Inner(unittest.TestCase):
+    """inner() on a fixture tree with one component of one test; every program it runs is
+    faked: STATUS gives each step's (exit status, stopped at the deadline)."""
+
+    def inner(self, budget=300, unformatted=False, **status):
+        with tempfile.TemporaryDirectory() as root, contextlib.ExitStack() as stack:
+            build, part = Path(root, 'build/linux-gcc'), Path(root, 'libraries/x/part')
+            build.mkdir(parents=True)
+            part.mkdir(parents=True)
+            (build / 'build.ninja').write_text('')
+            (build / 'vtr-manifest.json').write_text(json.dumps(
+                [{'name': 'part', 'dir': str(part)}]))
+            tests = {'backtraceGraph': {'nodes': [{'file': 0}],
+                                        'files': [str(part / 'CMakeLists.txt')]},
+                     'tests': [{'name': 'part_test', 'backtrace': 0,
+                                'command': [str(build / 'part_test')]}]}
+
+            def fake_run(cmd, **kwargs):
+                said = {'ctest': json.dumps(tests), 'ninja': 'part_test: phony'}
+                bad = cmd[0] == 'clang-format-20' and unformatted
+                return subprocess.CompletedProcess(cmd, int(bad), said.get(cmd[0], ''), '')
+
+            def fake_step(cmd, log, timeout, **kwargs):
+                step = 'test' if cmd[0] == 'ctest' else \
+                    'configure' if cmd[-1] == 'build.ninja' else 'build'
+                return status.get(step, (0, False))
+
+            for name, value in (('ROOT', root), ('STATE', root + '/state'),
+                                ('LOGS', root + '/logs'), ('run_cmd', fake_step),
+                                ('sources', lambda: ['libraries/x/part/a.cpp'])):
+                stack.enter_context(patch.object(run, name, value))
+            stack.enter_context(patch.object(run.subprocess, 'run', fake_run))
+            out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            code = run.inner(['part'], budget)
+            return code, out.getvalue().splitlines()[-1].replace(root, '')
+
+    def test_every_way_it_ends_has_a_last_line_naming_the_steps(self):
+        for given, code, said in (
+                ({}, 0, r'passed'),
+                ({'unformatted': True}, 1, r'failed: format'),
+                ({'build': (1, False)}, 1, r'failed: build'),
+                ({'build': (None, True)}, 1, r'unfinished: build'),
+                ({'test': (8, False)}, 1, r'failed: test'),
+                ({'test': (8, False), 'unformatted': True}, 1, r'failed: format, test'),
+                ({'test': (8, False), 'budget': 5}, 3, r'unfinished: test'),
+                ({'build': (1, False), 'unformatted': True}, 1, r'failed: format, build')):
+            status, line = self.inner(**given)
+            self.assertEqual(status, code, given)
+            self.assertRegex(line, r'^ci: inner part %s \(\d+ s\); log: /logs/ci-inner\.log$'
+                             % said)
 
 
 if __name__ == '__main__':

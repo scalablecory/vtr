@@ -723,19 +723,12 @@ Done:
   manifest; until then the tree-only checks run before the reconfigure. (From the
   workers' self-reviews, 2026-12-13: 211 s for a text-only branch; the deps worker: 75 s
   per CMake-touching merge.)
-- [ ] **E3.** `ci.sh deps` names the failed unit tests in its summary, and a failed log
-  survives the next run. (From the Windows PC's 13g and 13i self-reviews, 2026-12-22: a
-  concurrent run overwrote the only record of one failure.)
 - [ ] **E4.** Two `ci.sh deps` tool tests fail under load and pass alone; neither may
   depend on wall-clock time: test_screenshots_dashboard's "a log stream that ends is
   stale whatever it showed" (its 2 s fill wait) and `tools/tests/test_tcp_control.py`'s
   "successful collector reaps and reports packet cap and kernel drops" (1 != 0). (Filed
   twice on 2026-12-22: load 7.5, a 338 s deps run; and under a worker's build load, the
   tcp_control case passing five reruns alone.)
-- [ ] **E5.** Every tier ends with a one-line verdict naming the failed stages (today the
-  count), so a truncated read still shows a failure, and a successful compact summary
-  includes the full stage-log path. (From the workers' self-reviews, 2026-12-13; also
-  validation-batch upkeep, 2026-12-19.)
 - [ ] **E6.** `ci.sh deps --profile` prints each step's seconds (whole-stage times swing
   about 10 s with load). (From the 13h tool batch 3 self-review, 2026-12-14.)
 - [ ] **E7.** Failures that say what to do: `ci.sh deps` names the phase file that
@@ -782,6 +775,17 @@ Done:
   `ci_sh_mutations.json` and `source_lint_mutations.json`.) (From the Tidy reporting
   self-review, 2026-12-19; also upkeep's help probes, 2026-12-19; 2026-12-21: `--help` ran
   the full outer tier for 1201 s.)
+- [x] **E3.** A failed `ci.sh` stage names the unit tests that failed (`failed tests:`, the
+  line before its log's path, so a gate's and a tier's excerpts show it), and each run
+  writes a log of its own: a failed one stays in `build/ci-logs/runs/` whatever runs
+  beside it or after it, and `build/ci-logs/deps.log` is still the last run's.
+  (2026-12-23; `tools/tests/test_ci_sh.py`, `tools/tests/ci_sh_mutations.json`.) (From the
+  Windows PC's 13g and 13i self-reviews, 2026-12-22.)
+- [x] **E5.** Every tier ends with one line that names the failed stages and those left at
+  the deadline (`inner`: its steps, on every way out), and a stage that passes gives its
+  log's full path; `--only` says that the selected stages passed, not the tier.
+  (2026-12-23; `tools/tests/test_ci_run.py`, `tools/tests/ci_run_mutations.json`.) (From
+  the workers' self-reviews, 2026-12-13; also validation-batch upkeep, 2026-12-19.)
 - [x] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
   `cmake/registry.json` and configures again (80 s once, then 8 s).
 - [x] `ci.sh build-test` runs `run.py ctest`, which fails on an empty selection
