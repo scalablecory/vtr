@@ -2,7 +2,7 @@
 
 Status: experimental (0.1.0). Decision 0207.
 
-Names: images `web_app_hyperv`, `web_app_hyperv_test`.
+Names: images `web_app_hyperv`, `web_app_hyperv_test`, `hyperv_guest_bench`.
 
 The M1 web application (DHCPv4, mDNS, HTTP/1.1 with a greeting and uptime) as an image for a
 Generation 2 virtual machine on Hyper-V: the x86_64-uefi platform with `hal/hyperv`'s clock,
@@ -77,8 +77,11 @@ services (shutdown, time, heartbeat), saving and restoring the VM, Secure Boot, 
   shortages, a long run, and in `m1_sim_hyperv_host` what a host does to the devices.
 - Not covered: that `hyperv.cpp` calls the reset after each end it cannot recover from is
   seen on the real host only, for the adapter with another address.
-- The mutations are in `tests/mutations.json`.
+- The mutations are in `tests/mutations.json`; those of `hyperv.cpp` run on `kvm-x86_64`.
 
 ## Benchmarks
 
-None yet: the rates in `tests/README.md` are what a check on a shared PC happened to show.
+`hyperv_guest_bench` times, in the guest, what the hypervisor costs the image: a read of its
+clock beside one of the CPU's, a hypercall that does nothing, and how late a sleeper resumes.
+`hyperv_guest_bench_qemu` runs it. Its numbers have not been taken in a quiet window yet. The
+rates in `tests/README.md` are what a check on a shared PC happened to show.

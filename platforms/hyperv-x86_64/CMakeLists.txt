@@ -14,12 +14,17 @@ include(${app}/cmake/common.cmake) # web_app_deps, m1_forbid_*
 vtr_require(x86_64-uefi)
 set(host ${VTR_ROOT}/platforms/web-host)
 # virtio-net is the UEFI web host's bring-up of it alone, without that host's machine.
+set(sources ${app}/hyperv.cpp ${host}/uefi/src/virtio_nic.cpp)
+set(deps x86_64-uefi hyperv virtio pci dns dhcp netstack allocators buffer random sync
+  ${web_app_deps})
+vtr_uefi_image(NAME web_app_hyperv SOURCES ${sources} DEPS ${deps})
+vtr_uefi_image(NAME web_app_hyperv_test SOURCES ${sources} DEPS ${deps})
 foreach(image IN ITEMS web_app_hyperv web_app_hyperv_test)
-  vtr_uefi_image(NAME ${image} SOURCES ${app}/hyperv.cpp ${host}/uefi/src/virtio_nic.cpp
-    DEPS x86_64-uefi hyperv virtio pci dns dhcp netstack allocators buffer random sync
-    ${web_app_deps})
   target_include_directories(${image} PRIVATE ${host}/uefi/include ${host}/common/include)
 endforeach()
+# What the hypervisor costs, timed in the guest.
+vtr_uefi_image(NAME hyperv_guest_bench SOURCES benchmarks/guest_bench.cpp
+  DEPS x86_64-uefi hyperv executor)
 target_compile_definitions(web_app_hyperv_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
 if(NOT VTR_BUILD_TESTS)
   return()
@@ -29,6 +34,9 @@ endif()
 # VMBus is QEMU's bus with the one device it has.
 set(cpu host,hv-vpindex,hv-time,hv-synic,hv-stimer,-x2apic,-tsc-deadline)
 set(vmbus --device vmbus-bridge --device hv-balloon)
+
+vtr_qemu_test(NAME hyperv_guest_bench_qemu IMAGE hyperv_guest_bench TIMEOUT 60
+  ARGS --cpu ${cpu} EXPECT "hypercall +[0-9]+" "sleep of 200 us +late by [0-9]+" "guest bench ok")
 
 # Each boot that finds no network says what it lacks, and fails.
 vtr_qemu_test(NAME web_app_hyperv_absent_qemu IMAGE web_app_hyperv TIMEOUT 60
