@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `peer_streaming_handler` and `detail::call_stream` (`peer.hpp`): a streaming
+  handler with `stream(head, body, out, peer)` is called so when the connection knows its
+  peer, by this server and by http2's and http3's; the three-argument form is unchanged.
 - Changed: a sent reply's teardown (`detail::end_reply`) and `response_more`'s checks
   past its inline state are out of line, so the HTTP/1 send loops grow less for the
   response chain (hello_minimal `buffered_request` +668 bytes on kvm-x86_64, was +1000).

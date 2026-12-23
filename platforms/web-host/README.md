@@ -317,13 +317,16 @@ from the host's response pool, a dry one answered 503 at once. `Alt-Svc` (decisi
 item 17; `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s
 `always_fields`): TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port
 every TLS alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`),
-HTTP/3 itself nothing. A host with `web::h2` and no `web::h3` announces
-`h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`, `serve_announcing_h2`); one
-with neither announces nothing, so a client is never sent to a version it does not serve.
-Each host specializes `h3_side_of` in its `host_h3.hpp`: the simulated host's binds the
-stack's UDP and seeds from the environment, Linux's binds an io_uring socket
-(`--https-port`) and prints `serving on h3://...`, UEFI's is a static over the image's
-entropy that panics when the port cannot be bound.
+HTTP/3 itself nothing; an HTTP/2 connection at the HTTPS port also gets
+`h3=":PORT"; ma=86400` in one ALTSVC frame on stream 0 (RFC 7838 4), for the first
+request's origin (`h3_announced_handler`, `http2::alt_svc_handler`), never on the plain
+port. A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain
+port alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
+client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
+its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
+environment, Linux's binds an io_uring socket (`--https-port`) and prints
+`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
+port cannot be bound.
 
 ### The event log
 
@@ -332,19 +335,19 @@ host's sinks and reports to it through `web_host::host_events` (`event_log.hpp`)
 request with its peer's address (a mapped IPv4 one as IPv4), its status and time
 (`logged_handler` around the application's handler, which asks the servers for the peer:
 `http::peer_handler`; info below 400, notice for 4xx, warning for 5xx, error when the
-handler threw; a request an events route streams is reported when its stream ends, with no
-peer, which the servers do not give a streamed request), the line fitted to a 100-column
-console with an IPv6 peer by cutting a long method and then the path (`request_line.hpp`),
-each DNS answer of the NTP service's and the fetcher's resolvers (`reported_resolver`,
-`lease_resolver`), each TLS handshake and its failure, the NTP pool's sources added and
-replaced, each source's state change and kiss, each step and slew of the clock, each mDNS
-state change and before it the change of addresses that caused it, as every address the
-responder now advertises, a line each, numbered, with those gained marked, then a line per
-address lost ("vtr.local advertises A (1 of 2)", "vtr.local advertises B (2 of 2,
-added)", "vtr.local no longer advertises C"; "advertises no address" when none is left;
-all at warning when one was lost; the responder's observer, `native_mdns.hpp`), each
-address a field of its own so none is cut, the lines logged whole or not at all
-(`log::logger::room`), with `web::link_local` (UEFI and the twin) each
+handler threw; a request an events route streams is reported when its stream ends, with
+its peer too: `http::peer_streaming_handler`, on HTTP/1.1, HTTP/2 and HTTP/3), the line
+fitted to a 100-column console with an IPv6 peer by cutting a long method and then the
+path (`request_line.hpp`), each DNS answer of the NTP service's and the fetcher's
+resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake and its failure, the
+NTP pool's sources added and replaced, each source's state change and kiss, each step and
+slew of the clock, each mDNS state change and before it the change of addresses that
+caused it, as every address the responder now advertises, a line each, numbered, with
+those gained marked, then a line per address lost ("vtr.local advertises A (1 of 2)",
+"vtr.local advertises B (2 of 2, added)", "vtr.local no longer advertises C"; "advertises
+no address" when none is left; all at warning when one was lost; the responder's observer,
+`native_mdns.hpp`), each address a field of its own so none is cut, the lines logged whole
+or not at all (`log::logger::room`), with `web::link_local` (UEFI and the twin) each
 change of the link-local address ("link-local address A bound", "given up for a lease",
 "given up", and a warning for "lost to a conflict"), and on UEFI the lease and the
 carrier. The sinks: on Linux the console on stderr, coloured on a terminal unless
@@ -429,7 +432,8 @@ an image on this host for a file that calls `run_services` itself.
   slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
   TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
 - `common/include/vtr/web_host/alt_svc.hpp`: `alt_svc` (the prepared Alt-Svc sets),
-  `announced_handler` (a handler with them as its `always_fields`), `h2_alt_svc` and
+  `announced_handler` (a handler with them as its `always_fields`), `h3_announced_handler`
+  (one that also names HTTP/3 for HTTP/2's ALTSVC frame), `h2_alt_svc` and
   `serve_announcing_h2` (a host with `web::h2` and no `web::h3`).
 - `linux/include/vtr/web_host/host_h3.hpp`, `sim/.../host_h3.hpp`,
   `uefi/.../host_h3.hpp`: each host's HTTP/3 side (`h3_side_of`) and `web::h3`'s part.
@@ -485,8 +489,9 @@ an image on this host for a file that calls `run_services` itself.
 - `{linux,sim,uefi}/include/vtr/web_host/host_metrics.hpp`: each host's part for
   `web::metrics` (none on Linux; an empty part on the twin and UEFI).
 - `common/include/vtr/web/live_log.hpp`: `web::live_log` (the option), `web::log_feed`
-  (the ring of formatted lines and the streams' wait), `web::log_stream` (the log
-  events route's handler) (decision 0116 amendment A2).
+  (the ring of formatted lines and the streams' wait), `web::log_stream` (the log events
+  route's handler: each line's sequence number its event's id, a reconnecting client's
+  Last-Event-ID resumed after) (decision 0116 amendment A2).
 - `common/include/vtr/web_host/log_feed_sink.hpp`: `log_feed_sink`, the log sink that
   prints into the feed as the console does (through a `log::text_target`; with
   `web::live_log` the UEFI host's paced console formats through one too, so the image
@@ -733,13 +738,15 @@ the image's life.
   `hello_web_footprint_https` requires the server side, HTTP/2 and `/cert` in `hello_web`,
   `hello_minimal_footprint_no_tls`, `_no_x509_writer` and `_no_h2` forbid them in a
   program without the options; the web-app's TLS tests run the host's server with
-  credentials. HTTP/3: `hello_web_h3_twin` (pages, Alt-Svc on both TCP ports, the awaited
-  and streaming kinds, link loss, a connection state the heap refuses closed at once),
-  `hello_web_linux` and `hello_web_qemu` (aioquic over HTTP/3 pinning the key, the
-  dashboard and `/metrics` included, both Alt-Svc values, a client following Alt-Svc from
-  HTTP/2); `hello_web_footprint_h3` requires it, `hello_minimal_footprint_no_h3` and
-  `hello_web_footprint_given_credentials` forbid it. `hello_web_events_h2_twin`: a host
-  with `web::h2` and no `web::h3` announces `h2` on the plain port, nothing on HTTPS.
+  credentials. HTTP/3: `hello_web_h3_twin` (pages, Alt-Svc on both TCP ports, HTTP/2's
+  ALTSVC frame and none when HTTP/3's slots are refused, the awaited and streaming kinds,
+  link loss, a connection state the heap refuses closed at once), `hello_web_linux` and
+  `hello_web_qemu` (aioquic over HTTP/3 pinning the key, the dashboard and `/metrics`
+  included, both Alt-Svc values, the ALTSVC frame read raw (`h2_altsvc.py`: curl 8.5 drops
+  it), a client following Alt-Svc from HTTP/2); `hello_web_footprint_h3` requires it,
+  `hello_minimal_footprint_no_h3` and `hello_web_footprint_given_credentials` forbid it.
+  `hello_web_events_h2_twin`: a host with `web::h2` and no `web::h3` announces `h2` on the
+  plain port, nothing on HTTPS.
 - Options: `hello_web_twin`'s `sim/twin_mdns.cpp` (vtr.local by query, DNS-SD's
   `_http._tcp` and `_https._tcp`, another name unanswered, a lossy link) and
   `hello_web_qemu` (the ready line, resolved and browsed through the namespace);

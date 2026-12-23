@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A streaming handler that asks for the peer (`http::peer_streaming_handler`) gets the
+  QUIC connection's remote address.
+
 - `server`'s fourth template argument, `Frames` (default `alloc::default_pool`), is the
   handler tasks' frame source, a constructor argument after the counters; a refused frame
   is 503 at once (`no_frame`). `tests/freestanding/http3_probe.cpp` builds the server

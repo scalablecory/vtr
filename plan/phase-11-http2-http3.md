@@ -253,15 +253,15 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           9114 4.3.1; `http3_connection_test`); the Linux host takes `--h3-connections N`.
           The QUIC group: 42 passed, 1 finding, 1 pending; the HTTP/3 group: 40 passed, 2
           findings.
-      - [ ] Finding, "MUST send unexpected_message TLS alert if KeyUpdate in Handshake is
-            received [TLS 6]": vtr closes with PROTOCOL_VIOLATION, as RFC 9001 4.1.3 asks
-            of Handshake data TLS has not consumed when the 1-RTT keys arrive (RFC 9000
-            11: a generic code can always be used); a KeyUpdate at 1-RTT gets 0x010a.
-            Fix: RFC 9001 6 says "Endpoints MUST treat the receipt of a TLS KeyUpdate
-            message as a connection error of type 0x010a", in every epoch; close with
-            0x010a here too, with a test of our own, and drop the entry from
-            `tools/interop/h3spec.py`'s list (the owner's "no RFC deviations" direction;
-            the lead, 2026-12-23).
+      - [x] Fixed, "MUST send unexpected_message TLS alert if KeyUpdate in Handshake is
+            received [TLS 6]": a KeyUpdate is a connection error 0x010a (RFC 9001 6) at
+            every level: Initial and Handshake as the next message, after the message that
+            moves TLS to the next level (where other unread bytes stay 4.1.3's
+            PROTOCOL_VIOLATION), at a level TLS has left, and at 1-RTT as before
+            (`tls_quic_test`, "a KeyUpdate at Initial and Handshake is unexpected_message,
+            never PROTOCOL_VIOLATION"; 2 mutations killed, `quic_mutations.json`). The
+            entry is gone from `tools/interop/h3spec.py`'s list; `quic_h3spec`: 43 passed,
+            0 failed, 1 pending.
       - [ ] Finding, "treats a repeated setting identifier as an error whatever its value
             [HTTP/3 7.2.4]": vtr refuses a repeated known identifier and ignores an
             unknown one repeated; RFC 9114 7.2.4 makes the receiver's check a MAY.
@@ -315,15 +315,19 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           quic-go, no PATH_CHALLENGE in the first server packet on the new path either),
           though ngtcp2's log shows each challenge answered; Wireshark fails to decrypt
           those packets. Not yet explained.
-    - [ ] Finding: http3 is unsupported against both peers, never attempted: the case
-          fetches three files (5 KB, 10 KB, 500 KB) from `/www` in one connection with
-          ALPN h3, and the image's server, `quic_hq`, offers only hq-interop, so
-          `run_endpoint.sh` answers 127. No transfer, ALPN or file-layout check fails.
-          `quic_hq` cannot take HTTP/3: quic may not depend on http
-          (`tools/check-deps/rules.json`). Claude's reading: the fix is an HTTP/3 server
-          of the runner's files in the image, best hello-web's own (web-host's
-          `h3_service`) with a static-directory option, so the case tests M5's path; not
-          small, so not in this batch.
+    - [x] Fixed: http3 succeeds against both peers (`quic_runner_quic_go_http3` 14.8 s,
+          `quic_runner_ngtcp2_http3` 13.1 s). The image holds `hello_web_qns`
+          (`examples/hello-web/qns/qns.cpp`) beside `quic_hq`, and `run_endpoint.sh` runs
+          it for the case: hello-web's HTTP/3 path (web-host's `h3_service`, the server
+          every web host's `web::h3` serves through, on an io_uring UDP socket, the
+          credentials read by `linux_tls.hpp`) with the route in the program alone, a
+          streaming handler of `/www`'s files (Content-Length before the first write,
+          HEAD the head alone, 404 for what `www_name` refuses or is not a regular file;
+          no new `web::` API, quic still depends on no http). The tests:
+          `hello_web_qns_names` (5 cases), `hello_web_qns_files` (curl over HTTP/3: two
+          files, HEAD, eight refusals); twelve mutations killed
+          (`examples/hello-web/tests/mutations.json`). The http3 cases are registered by
+          `examples/hello-web/CMakeLists.txt`, the others by quic's.
     - [ ] Findings, unsupported against both peers (`run_endpoint.sh` refuses them), each
           a feature quic's README lists as not supported, not a defect: zerortt (0-RTT,
           RFC 9001 4.6), v2 (QUIC version 2, RFC 9369), connectionmigration (use of

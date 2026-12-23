@@ -458,14 +458,15 @@ def check_dashboard(addr, tls):
 
 # How many events check_dashboard reads from /log: the ring holds the boot's lines by then.
 LOG_EVENTS = 3
-# An event of the live log (amendments A2 and A4): named for its level, its data a console
-# line.
-LOG_EVENT = re.compile(r'event:(debug|info|notice|warning|err)\ndata:([^\n]+)\n\n')
+# An event of the live log (amendments A2 and A4): named for its level, its id the line's
+# sequence number in the feed, its data a console line.
+LOG_EVENT = re.compile(r'event:(debug|info|notice|warning|err)\nid:(\d+)\ndata:([^\n]+)\n\n')
 
 
 def read_log(addr, tls, count):
     """The first `count` events of GET /log (text/event-stream, chunked), as (name, data)
-    pairs, the stream then closed by this side; or why not."""
+    pairs, the stream then closed by this side; or why not. Their ids must count up by
+    one from the first."""
     if tls is None:
         c = http.client.HTTPConnection(addr, 80, timeout=20)
     else:
@@ -487,7 +488,10 @@ def read_log(addr, tls, count):
         if not text.startswith('event:') or len(text) != sum(
                 len(m.group(0)) for m in LOG_EVENT.finditer(text)):
             return 'GET /log: not only level events: %r' % text[:300]
-        return events
+        ids = [int(e[1]) for e in events]
+        if ids != list(range(ids[0], ids[0] + len(ids))):
+            return 'GET /log: ids not consecutive: %r' % ids
+        return [(e[0], e[2]) for e in events]
     except (OSError, http.client.HTTPException) as e:
         return 'GET /log: %s' % e
     finally:

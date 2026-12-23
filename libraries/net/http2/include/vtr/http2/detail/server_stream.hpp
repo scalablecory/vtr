@@ -544,7 +544,7 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
   // the handler returned unfinished.
   bool threw = false;
   try {
-    co_await self.h_->stream(*c.head, reader, out);
+    co_await http::detail::call_stream(*self.h_, *c.head, reader, out, *self.s_);
   } catch (const std::exception& e) {
     if constexpr (answers_failures)
       threw = !self.stream_failed(failed_head(c), &e, out);

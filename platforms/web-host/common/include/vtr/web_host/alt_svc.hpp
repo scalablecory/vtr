@@ -1,6 +1,8 @@
 // The hosts' Alt-Svc announcements (decision 0108 item 17; RFC 7838 3): the field sets a host with
 // web::h3 or web::h2 puts on its responses, and the handler wrapper that gives a server one
-// (http::fielded_handler). On TCP at the HTTPS port: `h3=":PORT"; ma=86400`. On the plain port:
+// (http::fielded_handler). On TCP at the HTTPS port: `h3=":PORT"; ma=86400`, which an HTTP/2
+// connection there also sends in an ALTSVC frame on stream 0 (RFC 7838 4, for the first
+// request's origin: h3_announced_handler, http2::alt_svc_handler). On the plain port:
 // every TLS alternative the host serves, `h3=":PORT"; ma=86400`, then with web::h2
 // `h2=":PORT"; ma=86400`. Over HTTP/3: none. PORT is the HTTPS port the host listens on, so a host
 // never announces a version it does not serve. A host with web::h2 and no web::h3 announces
@@ -36,6 +38,9 @@ public:
     const std::string_view h3_value = alternative(one, "h3", port, {});
     tls_ = prepared(tls_image_, h3_value);
     plain_ = prepared(plain_image_, h2 ? alternative(both, "h2", port, h3_value) : h3_value);
+    constexpr std::string_view name = "Alt-Svc: ";
+    VTR_ASSERT(tls_.image.substr(0, name.size()) == name);
+    h3_ = tls_.image.substr(name.size(), h3_value.size()); // the value, in tls_image_
   }
   alt_svc(const alt_svc&) = delete;
   alt_svc& operator=(const alt_svc&) = delete;
@@ -44,6 +49,8 @@ public:
   [[nodiscard]] const http::prepared_view& tls() const noexcept { return tls_; }
   // On the plain port: every TLS alternative.
   [[nodiscard]] const http::prepared_view& plain() const noexcept { return plain_; }
+  // The TLS set's field value alone, for HTTP/2's ALTSVC frame (h3_announced_handler).
+  [[nodiscard]] std::string_view h3_value() const noexcept { return h3_; }
 
 private:
   friend class h2_alt_svc;
@@ -89,6 +96,7 @@ private:
 
   std::array<char, image_bytes> tls_image_{}, plain_image_{};
   http::prepared_view tls_, plain_;
+  std::string_view h3_; // tls_'s field value
 };
 
 // `Handler` with `fields` on every response (http::fielded_handler); it answers, streams,
@@ -115,12 +123,14 @@ public:
   {
     return handler_->streams(head);
   }
-  template <class Body, class Out>
-    requires requires(Handler& h, const http::request_head& head, Body& body, Out& out) {
-      h.stream(head, body, out);
-    }
-  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out) {
-    return handler_->stream(head, body, out);
+  // Streams as `Handler` does, in each form it has (with the peer,
+  // http::peer_streaming_handler).
+  template <class Body, class Out, class... Peer>
+    requires requires(Handler& h, const http::request_head& head, Body& body, Out& out,
+                      const Peer&... peer) { h.stream(head, body, out, peer...); }
+  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out,
+                         const Peer&... peer) {
+    return handler_->stream(head, body, out, peer...);
   }
   void on_failure(const http::request_head& head, const std::exception* thrown) noexcept
     requires requires(Handler& h) { h.on_failure(head, thrown); }
@@ -143,6 +153,23 @@ public:
 private:
   Handler* handler_;
   const http::prepared_view* fields_;
+};
+
+// announced_handler on TCP at the HTTPS port of a host with web::h3: an HTTP/2 connection
+// there also sends `value` (alt_svc::h3_value; empty when HTTP/3 is not served: nothing) in
+// an ALTSVC frame (http2::alt_svc_handler, RFC 7838 4); HTTP/1.1 has the field alone. The
+// text `value` views must outlive it, as the arguments announced_handler keeps.
+template <class Handler>
+class h3_announced_handler : public announced_handler<Handler> {
+public:
+  h3_announced_handler(Handler& handler, const http::prepared_view& fields,
+                       std::string_view value) noexcept
+      : announced_handler<Handler>(handler, fields), value_(value) {}
+
+  [[nodiscard]] std::string_view alt_svc() const noexcept { return value_; }
+
+private:
+  std::string_view value_;
 };
 
 // The plain port's set of a host with web::h2 and no web::h3 (the header comment), built

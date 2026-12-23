@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An events route's handler may name `const http::request_head&` after its writer, beside
+  its state objects: the router passes the request's head (a reconnecting client's
+  Last-Event-ID, for one). `web::log_stream` uses it: each line's event has the line's
+  sequence number as its id, and a reconnecting client resumes after its Last-Event-ID (a
+  "dropped" event for lines the ring lost, or with data "unknown" for an id the feed never
+  wrote).
+
 - The default error page goes on past the response buffer (http's further buffers): a page
   with causes arrives whole; with no buffer left for a piece it is replaced by its title
   and a line saying it was left out, never sent with pieces missing.

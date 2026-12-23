@@ -97,6 +97,8 @@ event connection::on_frame(const frame_header& h, std::span<const std::byte> p) 
     return on_continuation(h, p);
   case frame_type::priority_update:
     return on_priority_update(h, p);
+  case frame_type::altsvc: // a server ignores one (RFC 7838 4); a client keeps no alternatives
+    break;
   }
   // Unknown types are ignored (4.1, 5.5).
   if (!spend_control())

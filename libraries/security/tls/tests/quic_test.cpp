@@ -422,6 +422,52 @@ TEST_CASE("quic: a KeyUpdate after the handshake is unexpected_message (RFC 9001
   CHECK(d.sf.error == alert::unexpected_message);
 }
 
+TEST_CASE("quic: a KeyUpdate at Initial and Handshake is unexpected_message, never "
+          "PROTOCOL_VIOLATION (RFC 9001 6)") {
+  const bytes ku{std::byte{24}, std::byte{0}, std::byte{0}, std::byte{1}, std::byte{0}};
+  const auto refused = [](const auto& f) {
+    return f.failed && f.error == alert::unexpected_message && !f.violation;
+  };
+  { // Initial, in place of the ClientHello
+    quic_duo<> d;
+    d.make();
+    d.give(*d.s, d.sr, d.sf, message{quic_level::initial, ku});
+    CHECK(refused(d.sf));
+  }
+  // After the message that moves TLS to the next level, in the same CRYPTO data: 4.1.3
+  // would make other bytes left there PROTOCOL_VIOLATION.
+  for (const bool to_client : {false, true}) {
+    for (const std::byte last : {std::byte{1}, std::byte{2}, std::byte{20}}) {
+      if ((last == std::byte{1}) == to_client && last != std::byte{20})
+        continue; // the ClientHello goes to the server, the ServerHello to the client
+      quic_duo<> d;
+      d.tamper = [&](bool tc, message& m) {
+        if (tc == to_client && m.data[0] == last)
+          m.data.insert(m.data.end(), ku.begin(), ku.end());
+      };
+      CHECK(!d.run());
+      CHECK(refused(to_client ? d.cf : d.sf));
+    }
+  }
+  { // Handshake, in place of the client's Finished
+    quic_duo<> d;
+    d.tamper = [&](bool tc, message& m) {
+      if (!tc && m.data[0] == std::byte{20})
+        m.data.insert(m.data.begin(), ku.begin(), ku.end());
+    };
+    CHECK(!d.run());
+    CHECK(refused(d.sf));
+  }
+  { // at a level TLS has left, after the handshake
+    quic_duo<> d;
+    REQUIRE(d.run());
+    d.give(*d.s, d.sr, d.sf, message{quic_level::handshake, ku});
+    CHECK(refused(d.sf));
+    d.give(*d.c, d.cr, d.cf, message{quic_level::initial, ku});
+    CHECK(refused(d.cf));
+  }
+}
+
 TEST_CASE("quic: handshake bytes at the wrong level (4.1.3)") {
   { // a later level than TLS reads: unexpected_message
     quic_duo<> d;

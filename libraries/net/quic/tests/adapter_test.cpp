@@ -229,7 +229,73 @@ task<void> serve_counting(fixture& f, sim::legacy::datagram_socket& s, endpoint&
   co_await d.serve(ep, app, f.stop.token());
 }
 
+// Counts the closed events the handler polls.
+struct closed_counting_app {
+  std::size_t closed = 0;
+  bool idle = false; // the last closed event was the idle timeout's
+  void operator()(connection& c) {
+    event e;
+    while (c.poll_event(e))
+      if (e.kind == event_kind::closed) {
+        ++closed;
+        idle = c.close_reason().idle;
+      }
+  }
+};
+
+task<void> serve_closed(fixture& f, sim::legacy::datagram_socket& s, endpoint& ep,
+                        closed_counting_app& app, driver_stats& st) {
+  driver_t d(s, f.ex, f.pool, st);
+  co_await d.serve(ep, app, f.stop.token());
+}
+
+task<void> run_client_until(fixture& f, sim::legacy::datagram_socket& s, connection& c,
+                            fake_tls& tls, const config& cfg, client_app& app, driver_stats& st,
+                            io::cancel_token stop, bool& done) {
+  driver_t d(s, f.ex, f.pool, st);
+  if (c.connect(cfg, tls, to_path(f.server_ep), f.ex.now()))
+    co_await d.run(c, app, stop);
+  done = true;
+}
+
 } // namespace
+
+TEST_CASE("quic adapter: a connection the idle timeout closes runs its handler once more, "
+          "which sees the closed event") {
+  fixture f({.latency = time::milliseconds(5)}, 11);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::legacy::datagram_socket::bind(f.net, f.client_ep);
+  REQUIRE(ss.has_value());
+  REQUIRE(cs.has_value());
+  const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
+  auto srv = std::make_unique<server_side>();
+  endpoint ep(endpoint_config{.connection = cfg,
+                              .tls = {&srv->tls,
+                                      +[](void* p, std::size_t) noexcept -> tls_session* {
+                                        return static_cast<fake_tls*>(p);
+                                      }}},
+              srv->slots);
+  closed_counting_app sapp;
+  driver_stats sst, cst;
+  f.ex.spawn(serve_closed(f, *ss, ep, sapp, sst));
+  auto cst_mem = std::make_unique<storage>();
+  connection client(cst_mem->memory());
+  fake_tls ctls({.seed = 3});
+  client_app capp; // sends nothing
+  io::cancel_source client_stop;
+  bool done = false;
+  f.ex.spawn(run_client_until(f, *cs, client, ctls, cfg, capp, cst, client_stop.token(), done));
+  REQUIRE(f.run_until([&] { return srv->conn.handshake_confirmed(); }, time::seconds(10)));
+  client_stop.request_cancel(); // the client goes without a CONNECTION_CLOSE
+  REQUIRE(f.run_until([&] { return done; }, time::seconds(10)));
+  CHECK_EQ(sapp.closed, 0u);
+  // The server's idle timeout ends the connection with no datagram and no other slot.
+  CHECK(f.run_until([&] { return sapp.closed == 1; }, cfg.idle_timeout * 4));
+  CHECK_EQ(sapp.closed, 1u);
+  CHECK(sapp.idle);
+  CHECK(srv->conn.state() == conn_state::closed);
+  CHECK(f.shutdown());
+}
 
 TEST_CASE("quic adapter: a datagram runs its own connection's handler, not every slot's") {
   // Review P11Q-40: an idle connection in one slot, a 40 KB exchange in the other.

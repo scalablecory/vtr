@@ -153,18 +153,27 @@ public:
   {
     return handler_->streams(head);
   }
-  // Streams as `Handler` does, and reports the request when its stream ends: the status
-  // the stream sent (a failure when it ended by a throw), `took` the stream's whole life,
-  // from the unspecified peer (the servers give a streamed request none).
+  // Streams as `Handler` does, and reports the request from `peer` when its stream ends:
+  // the status the stream sent (a failure when it ended by a throw), `took` the stream's
+  // whole life (http::peer_streaming_handler: the servers call this form when their
+  // connection knows the peer).
   // Throws: what the handler throws (reported as a failure first).
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out,
+                         io::ipv6_address peer)
+    requires(http::mixed_handler<Handler>)
+  {
+    const detail::request_seen seen{&head, peer, events_->now()};
+    detail::request_report<Events, Out> report(*events_, seen, out);
+    co_await handler_->stream(head, body, out);
+    report.finish();
+  }
+  // As above, from a peer the connection does not know: the unspecified address.
   template <class Body, class Out>
   vtr::task<void> stream(const http::request_head& head, Body& body, Out& out)
     requires(http::mixed_handler<Handler>)
   {
-    const detail::request_seen seen{&head, io::ipv6_address{}, events_->now()};
-    detail::request_report<Events, Out> report(*events_, seen, out);
-    co_await handler_->stream(head, body, out);
-    report.finish();
+    return stream(head, body, out, io::ipv6_address{});
   }
 
   void on_failure(const http::request_head& head, const std::exception* thrown) noexcept
