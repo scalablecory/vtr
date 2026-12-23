@@ -316,7 +316,7 @@ int vtr::platform::app_main() noexcept {
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
   const char* how = bind_interrupt(c, *found);
-  if (auto r = hc.init(bus(phys->value), *dma, time::clock_ref(clock)); !r) {
+  if (auto r = hc.init(bus(phys->value), b0.size, *dma, time::clock_ref(clock)); !r) {
     print("xhci: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;
   }

@@ -28,6 +28,8 @@ struct fuzz_space {
     const unsigned i = off / 4;
     if (i >= 4 && i < 10 && v == ~0u)
       v = size_mask[f][i - 4]; // the device answers a sizing write as it likes
+    if (i == 1)                // the status half is not writable: the capability-list bit stays
+      v = (v & 0xffffu) | (cfg[f][1] & 0xffff0000u);
     cfg[f][i] = v;
   }
 };
@@ -49,6 +51,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     vtr::pci::msix_info m;
     (void)d.read_msix(m);
+    // Masking writes inside or past the capability, never the header below it.
+    vtr::pci::msi_info msi;
+    if (d.read_msi(msi)) {
+      const std::uint32_t header = d.read32(vtr::pci::reg::command);
+      (void)d.mask_msi(msi, 0, true);
+      if (d.read32(vtr::pci::reg::command) != header)
+        __builtin_trap();
+    }
   });
   if (functions > 4 * 256) // each of at most 256 buses once
     __builtin_trap();

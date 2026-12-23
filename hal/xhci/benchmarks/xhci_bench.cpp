@@ -42,7 +42,7 @@ struct rig {
   rig() {
     fn.speed = usb::speed::high;
     dev.attach(5, &fn);
-    (void)hc.init(dev.bus(), dma, time::clock_ref(clock));
+    (void)hc.init(dev.bus(), xhci::testing::sim_xhci::window, dma, time::clock_ref(clock));
     hc.set_port_reset(5, true);
     dev.step();
     waiter w;

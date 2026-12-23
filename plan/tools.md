@@ -12,7 +12,8 @@ spaces). Ticked items stay as the record.
 ## Tools
 
 - [ ] From the Windows PC's 13g and 13i self-reviews (2026-12-22):
-  - [ ] `check.py gate NAME[,NAME..]` runs lint and `ci.sh deps` once for all the names.
+  - [x] `check.py gate NAME[,NAME..]` runs lint and `ci.sh deps` once for all the names
+    (`GateSeveral` in `tools/tests/test_check_targets.py`).
   - [ ] `ci.sh deps` names the failed unit tests in its summary, and a failed log
     survives the next run (a concurrent run overwrote the only record of one failure).
   - [ ] `check.py test --repeat N` for QEMU tests.
@@ -20,8 +21,8 @@ spaces). Ticked items stay as the record.
   - [ ] `footprint.py` counts RISC-V's `amo*`, `lr` and `sc`; then
     `gheap_page_footprint` is registered on qemu-riscv32.
   - [ ] A short listing of a benchmark's measured loops.
-  - [ ] `gate_binary` excludes `.dtb` files, with a case in
-    `tools/tests/test_check_gate.py`.
+  - [x] `gate_binary` excludes `.dtb` files, with a case in
+    `tools/tests/test_check_targets.py`.
   - [x] `symbolize.py` and `trace_names.py` start `llvm-symbolizer` without
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
@@ -42,10 +43,9 @@ spaces). Ticked items stay as the record.
   wall-clock time.
 
 - [ ] From the test-suites research self-review (2026-12-22):
-  - [ ] A script, tools/research/repo_facts.py: one line per repository (canonical name,
-        licence
-    with the LICENSE file as fallback, last release, last commit) on GitHub, GitLab and
-    Codeberg.
+  - [ ] A new script, tools/research/repo_facts.py: one line per repository (canonical
+    name, licence with the LICENSE file as fallback, last release, last commit) on
+    GitHub, GitLab and Codeberg.
   - [ ] Backticked ctest names in `research/` checked to exist (`docs_check.py` or
     `compliance.py cases`); four were wrong from memory.
   - [ ] An inventory of the tests that run an external suite or peer.
