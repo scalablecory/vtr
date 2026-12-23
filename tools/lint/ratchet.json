@@ -292,8 +292,7 @@
   "platforms/x86_64-uefi/src/entry.cpp": ["comment: P9D-12"],
   "platforms/x86_64-uefi/tests/alloc_config_mismatch.cpp": ["comment: CA-3"],
   "tests/interoperability/tcp_differential.cpp": ["comment: phase 6c", "comment: phase 9", "comment: phase 9"],
-  "tools/bench/include/vtr/bench/bench.hpp": ["comment: C-G6", "comment: review 2026"],
-  "tools/testing/src/main.cpp": ["comment: C-T3", "comment: review 2026"]
+  "tools/bench/include/vtr/bench/bench.hpp": ["comment: C-G6", "comment: review 2026"]
  },
  "header-comment": {
   "libraries/core/core/include/vtr/core/memory.hpp": ["no header comment"]

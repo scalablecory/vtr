@@ -29,6 +29,13 @@ the test that proves it.
   network without root (user and network namespace, TAP, dnsmasq, QEMU on the smoke
   image); `tools/ci.sh` runs it. The QEMU and namespace tests of the compositions are
   registered with the compositions themselves.
+- `windows/`: the layers above the sockets over Windows' completion port (`hal/windows/iocp`),
+  their sources as they are. `include/` gives the names of `vtr::uring` to `vtr::iocp`, so
+  the HTTP client and the HTTPS examples (HTTP/1.1 and HTTP/2) compile for Windows without an
+  edit and run their `--self-test`, and so does `integration/http_failure_test.cpp`.
+  `layers_test.cpp` (`iocp_layers_test`, 9 cases) runs DNS, NTP and DHCP, and
+  `quic_test.cpp` (`iocp_quic_test`, 3 cases) QUIC with TLS, each also under a flood of port
+  unreachables. Mutations: `windows/mutations.json`.
 
 A new kind of cross-library test gets its directory here when its first test is written.
 

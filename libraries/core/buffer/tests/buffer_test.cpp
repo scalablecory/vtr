@@ -1,13 +1,18 @@
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstring>
 #include <string_view>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <sys/mman.h>
-#include <sys/wait.h>
-#include <unistd.h>
+#endif
 
 static_assert(sizeof(vtr::lease) == 40);
 static_assert(sizeof(vtr::local_slice) == 16);
@@ -31,6 +36,39 @@ std::string_view text(std::span<const std::byte> b) {
 void put(std::span<std::byte> dst, std::string_view s) {
   std::memcpy(dst.data(), s.data(), s.size());
 }
+
+// Addresses with no memory behind them, for spans too large to allocate; null when refused.
+class reserved_addresses {
+public:
+#if defined(_WIN32)
+  explicit reserved_addresses(std::size_t size) noexcept
+      : base_(::VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS)) {}
+  ~reserved_addresses() {
+    if (base_ != nullptr)
+      ::VirtualFree(base_, 0, MEM_RELEASE);
+  }
+#else
+  explicit reserved_addresses(std::size_t size) noexcept
+      : base_(::mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0)),
+        size_(size) {
+    if (base_ == MAP_FAILED)
+      base_ = nullptr;
+  }
+  ~reserved_addresses() {
+    if (base_ != nullptr)
+      ::munmap(base_, size_);
+  }
+#endif
+  reserved_addresses(const reserved_addresses&) = delete;
+  reserved_addresses& operator=(const reserved_addresses&) = delete;
+  [[nodiscard]] std::byte* data() const noexcept { return static_cast<std::byte*>(base_); }
+
+private:
+  void* base_;
+#if !defined(_WIN32)
+  std::size_t size_;
+#endif
+};
 } // namespace
 
 TEST_CASE("buffer: lease regions, prepend and release") {
@@ -101,23 +139,14 @@ TEST_CASE("buffer: a moved-from slice is empty") {
 }
 
 TEST_CASE("buffer: borrowing 4 GiB or more panics rather than truncating") {
-  // Address space only (PROT_NONE, never touched), in a child process: the panic ends it.
   constexpr std::size_t big = std::size_t{1} << 32;
-  void* p = ::mmap(nullptr, big + 1, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  REQUIRE(p != MAP_FAILED);
-  auto* base = static_cast<std::byte*>(p);
+  const reserved_addresses space(big + 1);
+  std::byte* const base = space.data();
+  REQUIRE(base != nullptr);
   CHECK_EQ(vtr::lease::borrow({base, big - 1}).capacity(), 0xffffffffu);
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    auto l = vtr::lease::borrow({base, big + 1}); // capacity 1 if truncated
-    vtr::testing::exit_child(l.capacity() == 1 ? 0 : 2);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(WIFSIGNALED(status) ||
-        (WIFEXITED(status) && WEXITSTATUS(status) != 0 && WEXITSTATUS(status) != 2));
-  ::munmap(p, big + 1);
+  CHECK(vtr::testing::panics([base] {
+    [[maybe_unused]] auto l = vtr::lease::borrow({base, big + 1}); // capacity 1 if truncated
+  }));
 }
 
 TEST_CASE("buffer: share needs only the control block's size of headroom, and panics short of it") {
@@ -134,19 +163,13 @@ TEST_CASE("buffer: share needs only the control block's size of headroom, and pa
     CHECK_EQ(text(s.bytes()), "hello"); // the control block did not overwrite the payload
   }
   CHECK_EQ(t.releases, 1);
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
+  CHECK(vtr::testing::panics([] {
     vtr::lease l(storage, sizeof storage, nullptr, nullptr);
     l.clear(sizeof(control) - 1);
     put(l.append(1), "x");
     [[maybe_unused]] auto s = vtr::share<vtr::local_count>(std::move(l));
-    vtr::testing::exit_child(2); // reached only if share() did not panic
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(WIFSIGNALED(status) ||
-        (WIFEXITED(status) && WEXITSTATUS(status) != 0 && WEXITSTATUS(status) != 2));
+    vtr::testing::exit_child(0); // before s's destructor, whose panic would pass for share()'s
+  }));
 }
 
 TEST_CASE("buffer: atomic slices share across copies") {

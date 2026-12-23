@@ -1,5 +1,4 @@
-#include <sys/wait.h>
-#include <unistd.h>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/time/tick_scale.hpp>
 #include <vtr/time/timer_heap.hpp>
@@ -19,20 +18,9 @@ static_assert(sizeof(timer_heap) == sizeof(void*) + sizeof(std::size_t));
 static_assert(sizeof(duration) == 8 && sizeof(instant) == 8);
 
 namespace {
-// Runs `f` in a child process; true if it ended other than by a clean exit (a panic).
-// `f` calls survived() right after the step that should panic.
+using vtr::testing::panics;
+// Ends a panics() child right after the step that should have panicked.
 [[noreturn]] void survived() { vtr::testing::exit_child(0); }
-template <class F>
-bool dies(F f) {
-  const ::pid_t pid = ::fork();
-  if (pid == 0) {
-    f();
-    vtr::testing::exit_child(0);
-  }
-  int status = 0;
-  ::waitpid(pid, &status, 0);
-  return !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-}
 } // namespace
 
 // duration and instant
@@ -141,9 +129,9 @@ struct throwing_clock {
 } // namespace
 
 TEST_CASE("time: clock_ref reads the clock it refers to, once per call") {
-  static_assert(clock<counting_clock>);
-  static_assert(!clock<not_a_clock>);
-  CHECK(!clock<throwing_clock>); // at run time, so a mutation of the concept is killed
+  static_assert(vtr::time::clock<counting_clock>);
+  static_assert(!vtr::time::clock<not_a_clock>);
+  CHECK(!vtr::time::clock<throwing_clock>); // at run time, so a mutation of the concept is killed
   counting_clock c;
   clock_ref r(c);
   c.t = 7;
@@ -355,7 +343,7 @@ TEST_CASE("time: contains() finds every node of its heap and none of another's")
 }
 
 TEST_CASE("time: inserting an armed node panics") {
-  CHECK(dies([] {
+  CHECK(panics([] {
     timer_heap h;
     timer_node a;
     h.insert(a);
@@ -365,13 +353,13 @@ TEST_CASE("time: inserting an armed node panics") {
 }
 
 TEST_CASE("time: erasing an unarmed node or another heap's root panics") {
-  CHECK(dies([] {
+  CHECK(panics([] {
     timer_heap h;
     timer_node a;
     h.erase(a); // panics
     survived();
   }));
-  CHECK(dies([] {
+  CHECK(panics([] {
     timer_heap h, other;
     timer_node a, b;
     h.insert(a);

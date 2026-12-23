@@ -241,12 +241,100 @@ with clang and the Microsoft ABI, and tested in a Windows VM the owner provides,
 Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08).
 
 - From phase 11c (2026-12-17):
-  - [ ] The Windows toolchain: clang with the Microsoft ABI, the second standard library,
-        Wine for development and testing here; the owner's VM, the authority, in phase
-        15. It needs a decision record. Then IOCP (GAP-32; moved here from phase 14).
-  - [ ] Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the probe
-        in the gap review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a
-        file".
+  - [x] The Windows toolchain (2026-12-22, decision 0210): Clang 20 with the Microsoft ABI
+        and Microsoft's library, the `windows-clang` preset, built from WSL2. Tests run on
+        Windows itself, on the owner's PC, which stands in for Wine and for the VM. `core`,
+        `coro`, `executor`, `allocators`, `async-io`, `buffer` and `time` pass there, with
+        the new `allocators-windows`. Clang 20 misplaces a caught object, and the object a
+        coroutine returns, when it compiles for Windows; a compiler plugin prevents both
+        (decision 0210 item 9).
+    - [ ] `pools` in the registry's Windows list: `pools_test.cpp` forks. With
+          `vtr::testing::panics` in place of its `dies`, as in `time_test.cpp`, all 45 cases
+          of its three test programs pass on Windows (tried 2026-12-22; the change waits in
+          `plan/briefs/windows-pc-patches/pools.patch`).
+    - [ ] The last-line tier's `standalone` stage (`tools/ci/run.py`) compiles nothing: it
+          looks for a target named `tcp`, and the target is `vtr_tcp`. Run on `tcp` alone it
+          reports success with no object file built (2026-12-22).
+  - [x] IOCP (GAP-32; moved here from phase 14; 2026-12-22, decision 0211):
+        `hal/windows/iocp`, TCP streams and listeners, UDP sockets, deadlines and the clock
+        over a completion port. Each passes the shared contracts over IPv4 and IPv6, on
+        Windows.
+    - [x] `iocp_bench` and `iocp_wait_bench` have their first numbers (2026-12-22, quiet
+          machine; `hal/windows/iocp/README.md`).
+    - [ ] The exchange stream contract does not run over it: iocp has no native exchange
+          stream (uring has one). It could run through `byte_stream_as_stream`.
+    - [ ] Another thread cannot wake the port: a doorbell over
+          `PostQueuedCompletionStatus`, the counterpart of uring's (decision 0029).
+    - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
+          layered socket provider, an accept without a free descriptor, multicast, a gather
+          over 1 GiB, a wildcard port held against another program.
+    - [ ] Random UDP ports are uneven: with seven ports that follow Windows' reserved
+          ranges, 6% of 4,000 binds got one of them (2026-12-23). A resolver could choose
+          its source port itself, from entropy.
+    - [ ] Each outgoing TCP connection holds a local port of its own until its TIME_WAIT
+          ends, out of 16,384. `SO_REUSE_UNICASTPORT`, which Windows documents for
+          `ConnectEx`, shared none in a probe: 3,000 connections to two peers took 3,000
+          ports. Whether it shares once ports run out is not known.
+    - [x] The upper layers over it (this phase's exit criteria; 2026-12-22), no library
+          edited: the tests of http, http2, tls, tls-stream, quic, dns, ntp and dhcp pass on
+          Windows (but for those below), and `tests/windows/` runs each layer over iocp's
+          sockets on loopback, also under a flood of port unreachables. iocp now reports
+          those only when asked: Windows' default let one client delay an NTP or QUIC
+          server's answers to the others by seconds.
+      - [ ] Six test programs do not compile there (`windows_unported_tests` in
+            `cmake/registry.json`), nor does `libraries/net/quic/examples/hq.cpp`: `fork`,
+            `dirent.h`, and in dns and quic one line each that only libstdc++ or the Itanium
+            ABI accepts. `vtr/dns/connect.hpp` (Happy Eyeballs) is therefore unusable on
+            Windows until its `detail/race.hpp` changes. All but `dns_connect_trace_test`
+            wait in `plan/briefs/windows-pc-patches/upper-layers.patch`.
+      - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
+            after each `connection_refused`, which any peer can cause on a socket that
+            reports them. A refusal needs no wait: each is reported once.
+      - [ ] No Windows entropy component: `tests/windows/entropy.cpp` stands in for one
+            (`random-linux`'s counterpart).
+      - [ ] `tls_interop`, `https_interop` and the other tests against openssl, curl and
+            h2spec do not run against the Windows programs, and two RFC 8448 checks of
+            `tls_trace_test` are skipped there without libcrypto.
+  - [x] Windows I/O rings (GAP-34; 2026-12-22, decision 0212): `hal/windows/ioring`, files as
+        block devices on a ring that the completion port's loop serves. It passes the shared
+        block contract on Windows, cached and unbuffered.
+    - [x] `ioring_bench` has its first numbers (2026-12-22, quiet machine;
+          `hal/windows/ioring/README.md`): 2 to 8% saved with 32 transfers under way.
+    - [ ] A ring's size is fixed when it is made, 256 transfers unless the program says
+          otherwise, and one more is refused with `no_buffer_space`. `INTENT.md` ("Limits")
+          wants no limit that nobody set. Windows cannot enlarge a ring, so transfers past
+          its size would wait in the ring's own list, or in a further ring.
+    - [ ] A ring takes no registered buffers, where `INTENT.md` ("One concept over many ways
+          of doing I/O") has registered memory behind the I/O buffer pool. Measured only in a
+          rehearsal: 8% saved on unbuffered reads, 16% on writes (decision 0212 item 9).
+    - [ ] Not tested, because this machine cannot produce it: a Windows before 11 22H2 (its
+          refusal is tested by asking for interface versions 1 and 2), a full disk, a disk
+          that grants a cancel, a power cut after a durable write.
+  - [x] Registered I/O (GAP-33; 2026-12-22, decision 0213): `hal/windows/rio`, TCP streams and
+        UDP sockets over registered memory on the completion port's loop. Both pass the shared
+        contracts over IPv4 and IPv6, on Windows, over loopback only. The probe in the gap
+        review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a file", ran:
+        one region registers with Registered I/O and with an I/O ring.
+    - [x] `rio_bench` has its first numbers (2026-12-22, quiet machine;
+          `hal/windows/rio/README.md`): TCP exchanges save 11 to 22%, bulk TCP 2%, UDP bursts
+          40%, so it is an option for busy servers with many small exchanges.
+    - [x] Its memory and its completion queue grow with use, and its limits are optional
+          (2026-12-23; `INTENT.md`, "Memory" and "Limits").
+    - [ ] What growth costs is not measured: the first read or write past the buffers there
+          are registers a region, at most 64 MiB, on the loop's thread.
+    - [ ] One run of `rio_datagram_test` failed and printed nothing, not even its summary
+          (2026-12-23 00:58, after the usual 0.29 s, the first of a set of repeats beside
+          three other test programs). Windows logged no crash for it, though it does log
+          crashes here, and the exit code was not kept. The two causes found since fail with
+          a message, and it did not come back in 5 repeats. Should it: keep the exit code.
+    - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
+          before its peer's end, and that the close avoids it, is measured on loopback.
+    - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
+          Windows without Registered I/O, loss on the way, a multicast datagram's destination.
+    - [ ] A file's blocks into a socket without a copy: one region can serve both, but the
+          ring takes no registered buffers yet (decision 0212 item 9).
+    - [ ] An idle connection with a read waiting holds a whole buffer. A receive of one byte
+          first would hold 64 bytes, for one more request per message; not built.
 - [ ] A Windows web host (the owner, 2026-12-23: "a windows web host should be added with
       iocp/rio work"): `hello.cpp`, unchanged, as a Windows program
       (`plan/adhoc/app-host-proposal.md`, "The Windows host"). The first five sub-items

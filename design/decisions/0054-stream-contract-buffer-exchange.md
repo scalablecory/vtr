@@ -4,8 +4,8 @@
 - Date: 2026-12-11
 - Phase: ad-hoc branch `gap-review`; would replace `io::byte_stream` of decision 0011
   and the stream parts of decision 0053
-- Governs: `hal/linux/uring/`, `libraries/io/async-io/`, `libraries/io/simulation/`,
-  `libraries/net/http/`
+- Governs: `hal/linux/uring/`, `hal/windows/rio/`, `libraries/io/async-io/`,
+  `libraries/io/simulation/`, `libraries/net/http/`
 ## Context
 The [M5 verdict](0119-m5-io-contract-verdict.md) rejects the measured replacement and
 retains current local-token APIs and binding WRITE requirements. The numbered proposal

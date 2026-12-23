@@ -9,11 +9,11 @@
 #include <vtr/exec/when_all.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <exception>
 #include <string>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <utility>
 
 using namespace vtr;
@@ -27,10 +27,10 @@ struct env {
 };
 
 // An exception type that counts its live objects, so a test sees each one released.
-struct boom {
+struct boom : std::exception {
   explicit boom(int c) noexcept : code(c) { ++live; }
-  boom(const boom& o) noexcept : code(o.code) { ++live; }
-  ~boom() { --live; }
+  boom(const boom& o) noexcept : std::exception(o), code(o.code) { ++live; }
+  ~boom() override { --live; }
   int code;
   static inline int live = 0;
 };
@@ -180,30 +180,6 @@ static_assert(noexcept(exec::event_loop(
     std::declval<exec::executor&>(), [] { return true; }, std::declval<sim::world&>())));
 static_assert(noexcept(vtr::start_detached(std::declval<task<void>>())));
 static_assert(noexcept(std::declval<exec::executor&>().spawn(std::declval<task<void>>())));
-
-// Runs `f` in a child process with its stderr captured; whether it ended other than by a
-// clean exit (a panic), and the text it wrote.
-template <class F>
-std::pair<bool, std::string> dies_with(F f) {
-  int fds[2];
-  REQUIRE(::pipe(fds) == 0);
-  const ::pid_t pid = ::fork();
-  if (pid == 0) {
-    ::dup2(fds[1], 2);
-    ::close(fds[0]);
-    f();
-    vtr::testing::exit_child(0);
-  }
-  ::close(fds[1]);
-  std::string text;
-  char buf[256];
-  for (::ssize_t n; (n = ::read(fds[0], buf, sizeof buf)) > 0;)
-    text.append(buf, static_cast<std::size_t>(n));
-  ::close(fds[0]);
-  int status = 0;
-  ::waitpid(pid, &status, 0);
-  return {!(WIFEXITED(status) && WEXITSTATUS(status) == 0), text};
-}
 } // namespace
 
 TEST_CASE("executor: a task_scope cancels the others when a child throws, joins all, rethrows the "
@@ -295,7 +271,7 @@ TEST_CASE("executor: cancellation stays a value through a chain of awaits") {
 }
 
 TEST_CASE("executor: an exception escaping a spawned task panics, naming the task") {
-  const auto [died, text] = dies_with([] {
+  const auto [died, text] = testing::panics_with([] {
     env e;
     exec::run(e.ex, spawns_thrower(e.ex), e.world);
   });
@@ -305,7 +281,7 @@ TEST_CASE("executor: an exception escaping a spawned task panics, naming the tas
 }
 
 TEST_CASE("executor: an exception escaping run's task panics, naming exec::run") {
-  const auto [died, text] = dies_with([] {
+  const auto [died, text] = testing::panics_with([] {
     env e;
     exec::run(e.ex, throws_now(3), e.world);
   });

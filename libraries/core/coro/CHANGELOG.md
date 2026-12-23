@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Builds and passes its tests on Windows (decision 0210). There the panic for an exception
+  that escapes a detached task names the exception's type only when it derives from
+  `std::exception`, as every vtr kind does.
+
 - A refused frame no longer panics (decision 0124): `frame_allocate` throws
   `out_of_space` (`no_space`) from the coroutine's call, and `frame_try_allocate` returns
   null. The detached starter takes its frame without a throw: `make_detached` returns a

@@ -22,6 +22,31 @@ if(VTR_FREESTANDING)
     components)
 endif()
 
+if(WIN32)
+  # The Windows backends and the portable components they carry (decision 0210): the list
+  # is what is built and tested there, nothing else is claimed.
+  foreach(c IN LISTS VTR_WINDOWS_COMPONENTS)
+    vtr_require(${c})
+  endforeach()
+  # What tls and ntp register by hand and Windows cannot run: symbol checks (item 8) and the
+  # POSIX program the openssl tests start.
+  if(TARGET tls_interop_peer)
+    set_target_properties(tls_interop_peer PROPERTIES EXCLUDE_FROM_ALL TRUE)
+  endif()
+  if(VTR_BUILD_TESTS)
+    foreach(c IN LISTS VTR_WINDOWS_COMPONENTS)
+      _vtr_find_dir(${c} dir)
+      get_property(tests DIRECTORY "${dir}" PROPERTY TESTS)
+      list(FILTER tests INCLUDE REGEX "footprint|^tls_interop$")
+      foreach(t IN LISTS tests)
+        set_tests_properties(${t} DIRECTORY "${dir}" PROPERTIES DISABLED TRUE)
+      endforeach()
+    endforeach()
+  endif()
+  add_subdirectory(tests/windows)
+  return()
+endif()
+
 foreach(c IN LISTS VTR_PORTABLE_COMPONENTS VTR_DRIVER_COMPONENTS)
   vtr_require(${c})
 endforeach()

@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-iocp VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME iocp KIND hosted DEPS async-io allocators coro SOURCES src/port.cpp src/net.cpp)
+target_link_libraries(vtr_iocp PUBLIC ws2_32 mswsock ntdll)
+foreach(name IN ITEMS contract ownership port)
+  vtr_test(NAME iocp_${name}_test DEPS iocp pools
+    SOURCES tests/iocp_${name}_test.cpp tests/native_helpers.cpp tests/loopback_only.cpp)
+endforeach()
+vtr_example(NAME iocp_echo SOURCES examples/iocp_echo.cpp tests/loopback_only.cpp
+  DEPS iocp pools RUN)
+foreach(name IN ITEMS iocp_bench iocp_wait_bench)
+  vtr_benchmark(NAME ${name} SOURCES benchmarks/${name}.cpp tests/loopback_only.cpp
+    DEPS iocp pools)
+endforeach()

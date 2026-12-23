@@ -3,9 +3,9 @@
 - Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
-- Governs: `hal/linux/uring/`, `libraries/io/async-io/`, `libraries/io/simulation/`,
-  `libraries/net/http/`, `libraries/net/netstack/`, `libraries/net/tcp/`,
-  `libraries/security/tls-stream/`
+- Governs: `hal/linux/uring/`, `hal/windows/iocp/`, `libraries/io/async-io/`,
+  `libraries/io/simulation/`, `libraries/net/http/`, `libraries/net/netstack/`,
+  `libraries/net/tcp/`, `libraries/security/tls-stream/`
 
 ## Context
 `io::byte_stream` (`libraries/io/async-io/include/vtr/io/concepts.hpp`) has `write(lease,

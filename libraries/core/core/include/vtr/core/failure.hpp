@@ -235,13 +235,15 @@ public:
       : failure(code, domain, detail) {}
 };
 
-// What a kind must be to be thrown: one of the eight, nothing it owns, and small enough
-// for one slot of the no-OS exception pool with room to spare (decision 0096 item 9).
+// What a kind must be to be thrown: one of the eight, nothing it owns, and at most 24 bytes
+// beside its std::exception (a vtable pointer, but in Microsoft's library), so that it
+// fits one slot of the no-OS exception pool with room to spare (decision 0096 item 9).
 template <class Kind>
 concept failure_kind =
     std::derived_from<Kind, failure> && std::is_final_v<Kind> &&
     std::is_nothrow_copy_constructible_v<Kind> && std::is_nothrow_destructible_v<Kind> &&
-    sizeof(Kind) <= 32 && std::is_constructible_v<Kind, errc, const error_domain*, std::uint16_t>;
+    sizeof(Kind) <= sizeof(std::exception) + 24 &&
+    std::is_constructible_v<Kind, errc, const error_domain*, std::uint16_t>;
 
 // Throws `Kind` with `code`. The one way library code throws (decision 0096 item 11):
 // out of line and cold, so the throw's code stays off the caller's path.

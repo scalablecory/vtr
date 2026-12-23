@@ -5,21 +5,22 @@
 #include <cstring>
 #include <exception>
 #include <string>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
 
+using vtr::testing::panics_with;
+
 // An exception type that counts its live objects, so a test sees each one released.
-struct boom {
+struct boom : std::exception {
   explicit boom(int c) noexcept : code(c) { ++live; }
-  boom(const boom& o) noexcept : code(o.code) { ++live; }
-  ~boom() { --live; }
+  boom(const boom& o) noexcept : std::exception(o), code(o.code) { ++live; }
+  ~boom() override { --live; }
   int code;
   static inline int live = 0;
 };
@@ -108,30 +109,6 @@ void hook_failure(vtr::detached_hook* self, std::exception_ptr failure) noexcept
 
 void hook_done(vtr::detached_hook* self) noexcept {
   static_cast<recording_hook*>(self)->done = true;
-}
-
-// Runs `f` in a child process with its stderr captured; the text it wrote and whether it
-// ended other than by a clean exit (a panic).
-template <class F>
-std::pair<bool, std::string> dies_with(F f) {
-  int fds[2];
-  REQUIRE(::pipe(fds) == 0);
-  const ::pid_t pid = ::fork();
-  if (pid == 0) {
-    ::dup2(fds[1], 2);
-    ::close(fds[0]);
-    f();
-    vtr::testing::exit_child(0);
-  }
-  ::close(fds[1]);
-  std::string text;
-  char buf[256];
-  for (::ssize_t n; (n = ::read(fds[0], buf, sizeof buf)) > 0;)
-    text.append(buf, static_cast<std::size_t>(n));
-  ::close(fds[0]);
-  int status = 0;
-  ::waitpid(pid, &status, 0);
-  return {!(WIFEXITED(status) && WEXITSTATUS(status) == 0), text};
 }
 
 // A coroutine with its frame from `frames`; `*ran` set when its body runs.
@@ -242,11 +219,11 @@ TEST_CASE("coro: a detached task's exception goes to its hook, before on_done") 
 
 TEST_CASE("coro: an exception escaping a detached task with no hook panics, naming it") {
   const auto [died, text] =
-      dies_with([] { vtr::start_detached(throws_now(9), nullptr, "worker"); });
+      panics_with([] { vtr::start_detached(throws_now(9), nullptr, "worker"); });
   CHECK(died);
   CHECK(text.find("exception escaped the detached task worker") != std::string::npos);
   CHECK(text.find("boom") != std::string::npos); // the type's (mangled) name
-  const auto [died_unnamed, unnamed] = dies_with([] {
+  const auto [died_unnamed, unnamed] = panics_with([] {
     recording_hook h; // on_done only: no on_failure, so it panics too
     h.on_done = &hook_done;
     vtr::start_detached(throws_now(9), &h);
@@ -254,7 +231,7 @@ TEST_CASE("coro: an exception escaping a detached task with no hook panics, nami
   CHECK(died_unnamed);
   CHECK(unnamed.find("exception escaped the detached task (unnamed)") != std::string::npos);
   const auto [died_clean, clean] =
-      dies_with([] { vtr::start_detached(returns(), nullptr, "worker"); });
+      panics_with([] { vtr::start_detached(returns(), nullptr, "worker"); });
   CHECK(!died_clean);
   CHECK(clean.empty());
 }

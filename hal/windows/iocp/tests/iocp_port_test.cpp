@@ -1,0 +1,664 @@
+// The port itself and what the contract suites do not ask of its sockets: waiting, slots,
+// error codes, options and addresses.
+#include "fixtures.hpp"
+
+#include <algorithm>
+#include <optional>
+#include <vector>
+#include <vtr/allocators/pages.hpp>
+#include <vtr/io/testing/thrown.hpp>
+#include <vtr/testing/panics.hpp>
+
+#define NOMINMAX
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+#include <Windows.h>
+
+using namespace vtr;
+using namespace vtr::iocp::testing;
+using io::ipv4_endpoint;
+using io::ipv6_endpoint;
+using io::testing::caught;
+using io::testing::caught_from;
+using io::testing::kind_of;
+using io::testing::thrown;
+using iocp::port;
+using iocp::wait_timer;
+
+namespace {
+time::instant now() { return iocp::monotonic_clock{}.now(); }
+
+struct limited_pages {
+  int allowed = 0;
+  int taken = 0;
+  static void* take(void* ctx, std::size_t bytes) noexcept {
+    auto* self = static_cast<limited_pages*>(ctx);
+    if (self->taken == self->allowed)
+      return nullptr;
+    ++self->taken;
+    return alloc::pages::allocate(bytes);
+  }
+  static void give(void* ctx, void* memory, std::size_t bytes) noexcept {
+    --static_cast<limited_pages*>(ctx)->taken;
+    alloc::pages::deallocate(memory, bytes);
+  }
+  io::op_page_source source() noexcept { return {this, &take, &give}; }
+};
+
+template <class E>
+struct arrival {
+  bool done = false;
+  std::optional<io::datagram_info<E>> info;
+  io::error code{};
+};
+template <class E>
+task<void> receive(iocp::basic_udp_socket<E>& s, lease buffer, arrival<E>* out,
+                   io::cancel_token stop = {}) {
+  auto c = co_await s.receive_from(std::move(buffer), stop);
+  if (c.status)
+    out->info = *c.status;
+  else
+    out->code = c.status.error();
+  out->done = true;
+}
+template <class E>
+task<void> send(iocp::basic_udp_socket<E>& s, lease buffer, E to, caught* threw = nullptr) {
+  try {
+    auto c = co_await s.send_to(std::move(buffer), to);
+    CHECK(c.status.has_value());
+  } catch (const vtr::failure& failed) {
+    if (threw != nullptr)
+      *threw = {kind_of(failed), failed.code()};
+  }
+}
+lease letter(buffer_pool& pool) {
+  lease one = pool.try_acquire();
+  one.append(1);
+  return one;
+}
+
+// A connect and what it came to.
+struct attempt {
+  bool done = false;
+  bool connected = false;
+  io::error code{};
+  caught threw{};
+};
+task<void> try_connect(port& p, ipv4_endpoint to, attempt* out, io::cancel_token t = {}) {
+  try {
+    auto s = co_await iocp::connect(p, to, t);
+    out->connected = s.has_value();
+    if (!s)
+      out->code = s.error();
+  } catch (const vtr::failure& failed) {
+    out->threw = {kind_of(failed), failed.code()};
+  }
+  out->done = true;
+}
+ipv4_endpoint nobody(port& p) {
+  return iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>()).local_endpoint();
+}
+} // namespace
+
+TEST_CASE("iocp tests: a UDP socket or a listener off loopback ends the test program") {
+  CHECK(vtr::testing::panics([] {
+    port p;
+    (void)iocp::udp_socket::bind(p, {});
+  }));
+  CHECK(vtr::testing::panics([] {
+    port p;
+    (void)iocp::udp6_socket::bind(p, {});
+  }));
+  CHECK(vtr::testing::panics([] {
+    port p;
+    (void)iocp::tcp_listener::listen(p, {});
+  }));
+  CHECK(!vtr::testing::panics([] {
+    port p;
+    (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+    (void)iocp::tcp6_listener::listen(p, loopback<ipv6_endpoint>());
+  }));
+}
+
+// --- waiting ------------------------------------------------------------------------------
+
+TEST_CASE("iocp: wait ends at its deadline, never before, and within a system tick") {
+  port p;
+  REQUIRE(p.timer() == wait_timer::high_resolution);
+  time::duration least = time::seconds(1);
+  for (int i = 0; i < 20; ++i) {
+    const auto deadline = now() + time::milliseconds(1);
+    p.wait(deadline);
+    const time::duration late = now() - deadline;
+    CHECK(late.ns >= 0);
+    least = std::min(least, late);
+  }
+  // The best of twenty: a busy machine delays some. A tick is 15.6 ms.
+  CHECK(least < time::milliseconds(5));
+  CHECK_EQ(p.stats().timer_arms, 20u);
+}
+
+TEST_CASE("iocp: without the high-resolution timer wait still ends after its deadline") {
+  limited_pages pages{.allowed = 2};
+  port p(pages.source(), wait_timer::system_tick);
+  REQUIRE(p.timer() == wait_timer::system_tick);
+  for (int i = 0; i < 5; ++i) {
+    const auto deadline = now() + time::milliseconds(3);
+    while (now() < deadline) // a tick may end just before it
+      p.wait(deadline);
+    CHECK(now() - deadline < time::seconds(1));
+  }
+  CHECK_EQ(p.stats().timer_arms, 0u);
+  CHECK(p.stats().dequeues <= 15u); // blocked, not turned
+}
+
+TEST_CASE("iocp: a wait whose deadline passed returns at once") {
+  port p;
+  const auto start = now();
+  for (int i = 0; i < 100; ++i)
+    p.wait(start - time::seconds(1));
+  CHECK(now() - start < time::milliseconds(500));
+  CHECK_EQ(p.stats().timer_arms, 0u);
+}
+
+TEST_CASE("iocp: a completion ends a wait before its deadline, and the next deadline holds") {
+  port p;
+  fixed_buffer_pool<64, 1> pool;
+  auto s = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  arrival<ipv4_endpoint> got;
+  io::cancel_source stop;
+  auto t = receive(s, pool.try_acquire(), &got, stop.token());
+  t.handle().resume();
+  stop.request_cancel(); // its completion comes from Windows, not from the port's own list
+  const auto start = now();
+  p.wait(start + time::seconds(30)); // arms the timer far ahead
+  CHECK(got.done);
+  CHECK_EQ(p.stats().timer_arms, 1u);
+  CHECK(now() - start < time::seconds(5));
+  const auto deadline = now() + time::milliseconds(20); // earlier than the armed one
+  p.wait(deadline);
+  CHECK(now() >= deadline);
+  CHECK(now() - deadline < time::seconds(5));
+  const auto later = now() + time::milliseconds(20);
+  p.wait(later); // the first timer is gone: it does not end this one
+  CHECK(now() >= later);
+}
+
+TEST_CASE("iocp: poll asks Windows only while it holds operations") {
+  port p;
+  fixed_buffer_pool<64, 1> pool;
+  for (int i = 0; i < 10; ++i)
+    CHECK(!p.poll());
+  CHECK_EQ(p.stats().dequeues, 0u);
+  auto s = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  arrival<ipv4_endpoint> got;
+  {
+    auto t = receive(s, pool.try_acquire(), &got);
+    t.handle().resume();
+    CHECK(!p.poll());
+    CHECK_EQ(p.stats().dequeues, 1u);
+  }
+  CHECK(turn_until(p, [&] { return p.in_flight() == 0; }));
+}
+
+// --- slots --------------------------------------------------------------------------------
+
+TEST_CASE("iocp: operations in flight grow the port's table past one chunk") {
+  port p;
+  constexpr std::uint32_t n = port::table_type::per_chunk + 2;
+  static fixed_buffer_pool<64, n> pool;
+  auto s = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  {
+    std::vector<task<void>> receives;
+    std::vector<arrival<ipv4_endpoint>> got(n);
+    for (std::uint32_t i = 0; i < n; ++i) {
+      receives.push_back(receive(s, pool.try_acquire(), &got[i]));
+      receives.back().handle().resume();
+    }
+    CHECK_EQ(p.in_flight(), std::size_t{n});
+    CHECK_EQ(p.table().chunks_held(), 2u);
+  }
+  CHECK(turn_until(p, [&] { return pool.available() == n; }));
+}
+
+TEST_CASE("iocp: an operation that cannot get a slot's memory fails at once") {
+  limited_pages pages{.allowed = 2}; // the table's directory and its first chunk
+  {
+    port p(pages.source());
+    constexpr std::uint32_t n = port::table_type::per_chunk;
+    static fixed_buffer_pool<64, n + 1> pool;
+    auto s = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+    {
+      std::vector<task<void>> receives;
+      std::vector<arrival<ipv4_endpoint>> got(n + 1);
+      for (std::uint32_t i = 0; i <= n; ++i) {
+        receives.push_back(receive(s, pool.try_acquire(), &got[i]));
+        receives.back().handle().resume();
+      }
+      CHECK(got[n].done);
+      CHECK(got[n].code == io::error::no_buffer_space);
+      CHECK_EQ(p.in_flight(), std::size_t{n});
+      CHECK_EQ(p.table().stats().exhausted, 1u);
+      CHECK_EQ(pool.available(), 1u);
+    }
+    CHECK(turn_until(p, [&] { return pool.available() == n + 1; }));
+  }
+  CHECK_EQ(pages.taken, 0);
+}
+
+// --- connecting to a port nobody listens on, which Windows tries for two seconds -----------
+
+TEST_CASE("iocp: a deadline ends a connect that Windows is still trying") {
+  port p;
+  const auto to = nobody(p);
+  io::cancel_source stop;
+  attempt a;
+  auto t = try_connect(p, to, &a, stop.token());
+  const auto start = now();
+  t.handle().resume();
+  const auto deadline = start + time::milliseconds(200);
+  while (!a.done && now() < deadline)
+    p.wait(deadline);
+  REQUIRE(!a.done); // refused later than this, or the case proves nothing
+  stop.request_cancel();
+  CHECK(turn_until(p, [&] { return a.done; }));
+  CHECK(a.code == io::error::canceled);
+  CHECK(!a.connected);
+  CHECK(now() - start < time::milliseconds(1500));
+  CHECK_EQ(p.table().in_use(), 0u);
+}
+
+TEST_CASE("iocp: a connect canceled as soon as it started ends at once") {
+  port p;
+  const auto to = nobody(p);
+  io::cancel_source stop;
+  attempt a;
+  auto t = try_connect(p, to, &a, stop.token());
+  const auto start = now();
+  t.handle().resume();
+  REQUIRE(p.in_flight() == 1);
+  stop.request_cancel();
+  CHECK(!a.done); // from poll, not from the request
+  CHECK(turn_until(p, [&] { return a.done; }));
+  CHECK(a.code == io::error::canceled);
+  CHECK(now() - start < time::milliseconds(1000));
+}
+
+TEST_CASE("iocp: a connect abandoned while Windows tries it closes its socket") {
+  port p;
+  const auto to = nobody(p);
+  attempt a;
+  const auto start = now();
+  {
+    auto t = try_connect(p, to, &a);
+    t.handle().resume();
+    REQUIRE(p.in_flight() == 1);
+  }
+  CHECK(turn_until(p, [&] { return p.in_flight() == 0; }));
+  CHECK(now() - start < time::milliseconds(1000));
+  CHECK_EQ(p.table().in_use(), 0u);
+}
+
+TEST_CASE("iocp: a connect to a port nobody listens on throws connection_refused") {
+  port p;
+  attempt a;
+  CHECK(drive(p, try_connect(p, nobody(p), &a)));
+  CHECK(a.threw == (caught{thrown::connection_failure, vtr::errc::connection_refused}));
+}
+
+// --- addresses and options ----------------------------------------------------------------
+
+TEST_CASE("iocp: a datagram carries its source and the address it was sent to") {
+  port p;
+  fixed_buffer_pool<64, 4> pool;
+  auto a = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  auto b = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  arrival<ipv4_endpoint> got;
+  CHECK(drive(p, send(a, letter(pool), b.local_endpoint())));
+  CHECK(drive(p, receive(b, pool.try_acquire(), &got)));
+  REQUIRE(got.info.has_value());
+  CHECK(got.info->source == a.local_endpoint());
+  CHECK(got.info->destination == b.local_endpoint().address());
+
+  auto a6 = iocp::udp6_socket::bind(p, loopback<ipv6_endpoint>());
+  auto b6 = iocp::udp6_socket::bind(p, loopback<ipv6_endpoint>());
+  arrival<ipv6_endpoint> got6;
+  CHECK(drive(p, send(a6, letter(pool), b6.local_endpoint())));
+  CHECK(drive(p, receive(b6, pool.try_acquire(), &got6)));
+  REQUIRE(got6.info.has_value());
+  CHECK(got6.info->source == a6.local_endpoint());
+  CHECK(got6.info->destination == io::ipv6_address::loopback());
+}
+
+TEST_CASE("iocp: an IPv4 datagram reaches an IPv6 socket with mapped addresses") {
+  port p;
+  fixed_buffer_pool<64, 4> pool;
+  const ipv6_endpoint mapped{loopback<ipv4_endpoint>()};
+  auto six = iocp::udp6_socket::bind(p, mapped);
+  auto four = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  CHECK(six.local_endpoint().is_v4());
+  arrival<ipv6_endpoint> got;
+  CHECK(drive(p, send(four, letter(pool), six.local_endpoint().v4())));
+  CHECK(drive(p, receive(six, pool.try_acquire(), &got)));
+  REQUIRE(got.info.has_value());
+  CHECK(got.info->source == ipv6_endpoint{four.local_endpoint()});
+  CHECK(got.info->destination == mapped.address());
+}
+
+TEST_CASE("iocp: an IPv4 client reaches an IPv6 listener and is seen mapped") {
+  port p;
+  auto listener = iocp::tcp6_listener::listen(p, ipv6_endpoint{loopback<ipv4_endpoint>()});
+  iocp::tcp_stream client;
+  iocp::tcp6_stream server;
+  CHECK(drive(p, connect_into(p, listener.local_endpoint().v4(), &client)));
+  CHECK(drive(p, accept_into(listener, &server)));
+  CHECK(server.peer_endpoint() == ipv6_endpoint{client.local_endpoint()});
+  CHECK(client.peer_endpoint() == listener.local_endpoint().v4());
+}
+
+TEST_CASE("iocp: a port taken throws address_in_use and leaves no socket open") {
+  port p;
+  constexpr caught taken{thrown::state_conflict, vtr::errc::address_in_use};
+  const auto listener = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
+  CHECK(caught_from([&] { (void)iocp::tcp_listener::listen(p, listener.local_endpoint()); }) ==
+        taken);
+  const unsigned before = open_handles();
+  for (int i = 0; i < 50; ++i)
+    (void)caught_from([&] { (void)iocp::tcp_listener::listen(p, listener.local_endpoint()); });
+  CHECK(open_handles() < before + 25);
+}
+
+TEST_CASE("iocp: UDP sockets share a port only when both ask for it") {
+  port p;
+  constexpr caught taken{thrown::state_conflict, vtr::errc::address_in_use};
+  const auto shared = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>(), {.reuse_address = true});
+  const auto at = shared.local_endpoint();
+  CHECK(caught_from([&] { (void)iocp::udp_socket::bind(p, at, {.reuse_address = true}); }) ==
+        caught{});
+  CHECK(caught_from([&] { (void)iocp::udp_socket::bind(p, at); }) == taken);
+  // Not even one that asks may take the port of one that did not.
+  const auto alone = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  CHECK(caught_from([&] {
+          (void)iocp::udp_socket::bind(p, alone.local_endpoint(), {.reuse_address = true});
+        }) == taken);
+}
+
+TEST_CASE("iocp: a bind to any port that Windows refuses is tried again, a few times") {
+  port p;
+  const auto server = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
+  for (const int code : {WSAENOBUFS, WSAEADDRINUSE}) {
+    // Sockets, listeners and outgoing connections alike.
+    refuse_binds(3, code);
+    CHECK(iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()).local_endpoint().port() != 0);
+    CHECK_EQ(refuse_binds(3, code), 0);
+    CHECK(iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>()).local_endpoint().port() != 0);
+    CHECK_EQ(refuse_binds(3, code), 0);
+    attempt out;
+    CHECK(drive(p, try_connect(p, server.local_endpoint(), &out)));
+    CHECK(out.connected);
+    CHECK_EQ(refuse_binds(1000, code), 0);
+    // One that is refused every time ends, with the reason Windows gave.
+    const caught threw =
+        caught_from([&] { (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()); });
+    CHECK_EQ(refuse_binds(0, 0), 1000 - 8);
+    CHECK(threw == (code == WSAENOBUFS
+                        ? caught{thrown::out_of_space, vtr::errc::no_buffer_space}
+                        : caught{thrown::state_conflict, vtr::errc::address_in_use}));
+  }
+  // A port that the program names is asked for once, and so is one refused for good.
+  refuse_binds(5, WSAEADDRINUSE);
+  CHECK(caught_from([&] { (void)iocp::tcp_listener::listen(p, server.local_endpoint()); }) !=
+        caught{});
+  CHECK_EQ(refuse_binds(5, WSAEACCES), 4);
+  CHECK(caught_from([&] { (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()); }) !=
+        caught{});
+  CHECK_EQ(refuse_binds(0, 0), 4);
+}
+
+namespace {
+// A socket sends to a port nobody holds; one that did not ask for the report then sends to
+// itself. What its first receive gets.
+template <class E>
+arrival<E> after_unreachable(bool report) {
+  port p;
+  fixed_buffer_pool<64, 4> pool;
+  auto s = iocp::basic_udp_socket<E>::bind(p, loopback<E>(), {.report_unreachable = report});
+  arrival<E> got;
+  start_detached(receive(s, pool.try_acquire(), &got));
+  // Another program may take the port, and Windows limits these reports for the whole
+  // machine: send again, to another port, when none came within a second.
+  for (int tries = 0; tries < (report ? 10 : 1) && !got.done; ++tries) {
+    const E nobody = iocp::basic_udp_socket<E>::bind(p, loopback<E>()).local_endpoint();
+    CHECK(drive(p, send(s, letter(pool), nobody)));
+    (void)turn_until(p, [&] { return got.done; });
+  }
+  if (!report)
+    CHECK(drive(p, send(s, letter(pool), s.local_endpoint())));
+  REQUIRE(turn_until(p, [&] { return got.done; }));
+  return got;
+}
+} // namespace
+
+TEST_CASE("iocp: a port unreachable ends a receive only on a socket that asked for it") {
+  CHECK(after_unreachable<ipv4_endpoint>(false).info.has_value());
+  CHECK(after_unreachable<ipv6_endpoint>(false).info.has_value());
+  CHECK(!after_unreachable<ipv4_endpoint>(true).info.has_value());
+  CHECK(!after_unreachable<ipv6_endpoint>(true).info.has_value());
+}
+
+TEST_CASE("iocp: a datagram larger than UDP carries throws message_too_long") {
+  port p;
+  static fixed_buffer_pool<70000, 1> pool;
+  auto s = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  lease buffer = pool.try_acquire();
+  buffer.commit(70000);
+  caught threw;
+  CHECK(drive(p, send(s, std::move(buffer), s.local_endpoint(), &threw)));
+  CHECK(threw == (caught{thrown::invalid_argument, vtr::errc::message_too_long}));
+  CHECK_EQ(pool.available(), 1u);
+}
+
+namespace {
+task<void> nodelay_pair(port& p, bool nodelay, iocp::tcp_stream* a, iocp::tcp_stream* b) {
+  auto listener =
+      iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>(), 16, {.nodelay = nodelay});
+  auto s = co_await iocp::connect(p, listener.local_endpoint(), {}, {.nodelay = nodelay});
+  VTR_ASSERT(s.has_value());
+  *a = std::move(*s);
+  co_await accept_into(listener, b);
+}
+} // namespace
+
+TEST_CASE("iocp: TCP_NODELAY is the application's choice, off by default") {
+  port p;
+  for (const bool nodelay : {false, true}) {
+    iocp::tcp_stream a, b;
+    CHECK(drive(p, nodelay_pair(p, nodelay, &a, &b)));
+    CHECK_EQ(option_of(a.socket(), IPPROTO_TCP, TCP_NODELAY) != 0, nodelay);
+    CHECK_EQ(option_of(b.socket(), IPPROTO_TCP, TCP_NODELAY) != 0, nodelay);
+  }
+}
+
+TEST_CASE("iocp: set_ttl sets the hops of unicast and multicast datagrams; 0 restores them") {
+  port p;
+  auto s = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  const int usual = option_of(s.socket(), IPPROTO_IP, IP_TTL);
+  s.set_ttl(7);
+  CHECK_EQ(option_of(s.socket(), IPPROTO_IP, IP_TTL), 7);
+  CHECK_EQ(option_of(s.socket(), IPPROTO_IP, IP_MULTICAST_TTL), 7);
+  s.set_ttl(0);
+  CHECK_EQ(option_of(s.socket(), IPPROTO_IP, IP_TTL), usual);
+  CHECK_EQ(option_of(s.socket(), IPPROTO_IP, IP_MULTICAST_TTL), 1);
+  auto six = iocp::udp6_socket::bind(p, loopback<ipv6_endpoint>());
+  six.set_ttl(9);
+  CHECK_EQ(option_of(six.socket(), IPPROTO_IPV6, IPV6_UNICAST_HOPS), 9);
+  s.close();
+  CHECK(caught_from([&] { s.set_ttl(7); }) == (caught{thrown::state_conflict, vtr::errc::closed}));
+}
+
+namespace {
+// A packet source that asks to be served again in every pass while `again`, and says it
+// delivered something.
+struct scripted_source : iocp::packet_source {
+  explicit scripted_source(port& on) : at(on) {
+    pass = [](iocp::packet_source& s, bool) noexcept {
+      auto& self = static_cast<scripted_source&>(s);
+      ++self.passes;
+      if (self.other != nullptr)
+        self.at.withdraw(*self.other);
+      if (self.again)
+        self.at.serve(self);
+      return true;
+    };
+    packet = [](iocp::packet_source&) noexcept { return false; };
+  }
+  scripted_source(const scripted_source&) = delete;
+  scripted_source& operator=(const scripted_source&) = delete;
+  ~scripted_source() { at.withdraw(*this); }
+  port& at;
+  bool again = true;
+  int passes = 0;
+  scripted_source* other = nullptr; // withdrawn in this one's pass
+};
+} // namespace
+
+TEST_CASE("iocp: a packet source that always has something does not starve a socket") {
+  port p;
+  port senders; // of its own, or the send's end would turn the port's loop
+  fixed_buffer_pool<2048, 4> pool;
+  auto from = iocp::udp_socket::bind(senders, loopback<ipv4_endpoint>());
+  auto to = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  scripted_source busy(p);
+  p.serve(busy);
+  arrival<ipv4_endpoint> got;
+  start_detached(receive(to, pool.try_acquire(), &got));
+  p.wait(now() + time::milliseconds(1)); // the receive's start is behind it
+  start_detached(send(from, letter(pool), to.local_endpoint()));
+  for (int i = 0; i < 1000 && !got.done; ++i)
+    p.wait(now() + time::milliseconds(1));
+  CHECK(got.info.has_value());
+  to.close();
+  while (p.in_flight() != 0) // before the pool goes
+    p.poll();
+  senders.poll();
+}
+
+TEST_CASE("iocp: a packet source is asked once per pass, and only when it asked to be") {
+  port p;
+  scripted_source source(p);
+  p.poll();
+  CHECK_EQ(source.passes, 0);
+  p.serve(source);
+  p.serve(source); // once is enough
+  p.poll();
+  CHECK_EQ(source.passes, 1);
+  source.again = false;
+  const auto start = now();
+  p.wait(start + time::seconds(2)); // it delivers, so the port does not sleep
+  CHECK(now() - start < time::seconds(1));
+  CHECK_EQ(source.passes, 2);
+  p.poll();
+  CHECK_EQ(source.passes, 2);
+}
+
+namespace {
+// A source that delivers nothing and has a deadline while `at` is set.
+struct timed_source : iocp::packet_source {
+  explicit timed_source(port& on) : owner(on) {
+    pass = [](iocp::packet_source& s, bool blocking) noexcept {
+      auto& self = static_cast<timed_source&>(s);
+      if (blocking && self.at)
+        self.owner.wake_by(*self.at);
+      return false;
+    };
+    packet = [](iocp::packet_source&) noexcept { return false; };
+  }
+  timed_source(const timed_source&) = delete;
+  timed_source& operator=(const timed_source&) = delete;
+  ~timed_source() { owner.withdraw(*this); }
+  port& owner;
+  std::optional<time::instant> at;
+};
+} // namespace
+
+TEST_CASE("iocp: a wait ends by a packet source's deadline, and the next wait forgets it") {
+  port p;
+  timed_source source(p);
+  const auto start = now();
+  source.at = start + time::milliseconds(30);
+  p.serve(source);
+  p.wait(start + time::seconds(5));
+  const auto took = now() - start;
+  CHECK(took >= time::milliseconds(30));
+  CHECK(took < time::seconds(1));
+  // Asked again without a deadline: the wait's own holds.
+  source.at.reset();
+  p.serve(source);
+  const auto again = now();
+  p.wait(again + time::milliseconds(60));
+  CHECK(now() - again >= time::milliseconds(60));
+  // The earlier of the two ends a wait.
+  const auto last = now();
+  source.at = last + time::seconds(5);
+  p.serve(source);
+  p.wait(last + time::milliseconds(20));
+  CHECK(now() - last < time::seconds(1));
+}
+
+TEST_CASE("iocp: a packet source withdrawn during a pass is not asked again") {
+  port p;
+  scripted_source first(p);
+  scripted_source second(p);
+  first.other = &second;
+  p.serve(second);
+  p.serve(first); // the last to ask is the first served
+  p.poll();
+  p.poll();
+  CHECK_EQ(first.passes, 2);
+  CHECK_EQ(second.passes, 0);
+}
+
+TEST_CASE("iocp: Windows error codes map to io::error") {
+  using io::error;
+  const std::pair<DWORD, error> cases[] = {{ERROR_OPERATION_ABORTED, error::canceled},
+                                           {WSAECONNRESET, error::connection_reset},
+                                           {ERROR_NETNAME_DELETED, error::connection_reset},
+                                           {WSAECONNREFUSED, error::connection_refused},
+                                           {ERROR_CONNECTION_REFUSED, error::connection_refused},
+                                           {ERROR_PORT_UNREACHABLE, error::connection_refused},
+                                           {WSAECONNABORTED, error::connection_aborted},
+                                           {ERROR_CONNECTION_ABORTED, error::connection_aborted},
+                                           {WSAETIMEDOUT, error::timed_out},
+                                           {ERROR_SEM_TIMEOUT, error::timed_out},
+                                           {WSAENOTCONN, error::not_connected},
+                                           {WSAEISCONN, error::already_connected},
+                                           {WSAEADDRINUSE, error::address_in_use},
+                                           {WSAEADDRNOTAVAIL, error::address_unavailable},
+                                           {WSAENETUNREACH, error::network_unreachable},
+                                           {ERROR_NETWORK_UNREACHABLE, error::network_unreachable},
+                                           {WSAEHOSTUNREACH, error::host_unreachable},
+                                           {ERROR_HOST_UNREACHABLE, error::host_unreachable},
+                                           {WSAENOBUFS, error::no_buffer_space},
+                                           {ERROR_NO_SYSTEM_RESOURCES, error::no_buffer_space},
+                                           {WSAEMFILE, error::no_descriptors},
+                                           {WSAEMSGSIZE, error::message_too_long},
+                                           {ERROR_MORE_DATA, error::message_too_long},
+                                           {ERROR_INVALID_USER_BUFFER, error::message_too_long},
+                                           {WSAEINVAL, error::invalid_argument},
+                                           {WSAENOTSOCK, error::closed},
+                                           {WSAEOPNOTSUPP, error::unsupported},
+                                           {WSAEAFNOSUPPORT, error::unsupported},
+                                           {ERROR_NOT_SUPPORTED, error::unsupported},
+                                           {ERROR_INVALID_FUNCTION, error::unsupported},
+                                           {ERROR_DISK_FULL, error::no_space},
+                                           {ERROR_HANDLE_DISK_FULL, error::no_space},
+                                           {ERROR_WRITE_PROTECT, error::read_only},
+                                           {ERROR_GEN_FAILURE, error::io_failure}};
+  for (const auto& [code, want] : cases) {
+    if (iocp::from_win32(code) != want)
+      std::fprintf(stderr, "  code %lu -> %s\n", code,
+                   io::to_string(iocp::from_win32(code)).data());
+    CHECK(iocp::from_win32(code) == want);
+  }
+}
