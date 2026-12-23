@@ -37,7 +37,7 @@ Where they differ:
   serves all the same. `hello_web_hyperv` does not touch a disk.
 
 `web_app_hyperv` is the shipped image, `web_app_hyperv_test` the one with the test
-services (TCP discard, chargen, `/stats`). The application's part is
+services (TCP discard, chargen, echo, `/stats`). The application's part is
 `examples/web-app/hyperv.cpp`.
 
 Build and run with the `kvm-x86_64` preset

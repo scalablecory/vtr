@@ -113,6 +113,12 @@ in the first run one connection to `/log`:
 | another adapter 3 s after the first was removed | a reset after the minute; the next boot served on its new address, 73 to 80 s after the last answer in three runs |
 | the console connected and not read for 65 s, then disconnected for 15 s | 480 of 480 answered, none later than 1.4 s after the one before; "244 console lines cut short" |
 
+With the bus taking its memory back on the host's answer (decision 0201, item 4), the first
+row again and a switch disconnected for 6 s, in one boot of 100 s (2026-12-23): 83 of 84
+requests answered over each of the three, 7.5 s at most without an answer, and the
+connection to `/log` still open at the end. `hv_hello.py events` fails a run past 5 failed
+requests or 15 s.
+
 Not seen there, and why:
 
 - Addresses by SLAAC and DHCPv6, and DNS over IPv6: the Default Switch has no router.
