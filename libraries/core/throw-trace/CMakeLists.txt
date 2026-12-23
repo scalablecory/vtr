@@ -21,6 +21,8 @@ vtr_library(NAME throw-trace KIND portable DEPS coro cxxabi
 if(WIN32)
   vtr_test(NAME throw_trace_causes_test SOURCES tests/throw_trace_causes_test.cpp
     DEPS throw-trace core)
+  vtr_test(NAME throw_trace_causes_microsoft_test
+    SOURCES tests/throw_trace_causes_microsoft_test.cpp DEPS throw-trace)
   return()
 endif()
 

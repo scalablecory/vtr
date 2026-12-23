@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - On Windows `cause_of` and `made_around` work, `find` and `counters` link and find
   nothing, and `captures` says so. Hazard: `cause_of` there depends on what a
-  `std::exception_ptr` of Microsoft's library points to.
+  `std::exception_ptr` of Microsoft's library points to. Where a newer runtime changed
+  that, a cause is reported without its exception.
 
 - The awaited part is shown under a `task_scope` (a child's chain ends at its starter and
   survives join's rethrow) and in an image (`coro_exceptions_qemu` prints it on the five

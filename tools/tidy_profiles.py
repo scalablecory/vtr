@@ -21,7 +21,9 @@ TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cor
 TIDY_MACHINE = {'hal/windows/': 'windows-clang',
                 # these read the Microsoft C++ ABI
                 'libraries/core/throw-trace/src/causes_microsoft.cpp': 'windows-clang',
-                'libraries/core/throw-trace/src/untraced_microsoft.cpp': 'windows-clang'}
+                'libraries/core/throw-trace/src/untraced_microsoft.cpp': 'windows-clang',
+                'libraries/core/throw-trace/tests/throw_trace_causes_microsoft_test.cpp':
+                    'windows-clang'}
 # What such a preset needs, as its toolchain file looks for it.
 MACHINE_HEADERS = {'windows-clang': (
     'VTR_WINDOWS_VC_ROOT', '/mnt/?/Program Files*/Microsoft Visual Studio/*/*/VC/Tools/MSVC/*')}

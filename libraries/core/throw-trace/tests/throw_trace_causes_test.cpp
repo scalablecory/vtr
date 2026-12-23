@@ -81,6 +81,40 @@ struct numbered_failure : number_first, std::exception {
 }
 void (*volatile wrap_numbered_fn)() = wrap_numbered;
 
+// A failure whose std::exception is a virtual base.
+struct shared_base : virtual std::exception {
+  const char* what() const noexcept override { return "shared"; }
+  int number = 44;
+};
+[[gnu::noinline]] void wrap_shared() {
+  try {
+    throw shared_base{};
+  } catch (const shared_base&) {
+    std::throw_with_nested(load_failed{});
+  }
+}
+void (*volatile wrap_shared_fn)() = wrap_shared;
+
+// A failure whose copy throws something else while `copies_throw` is set.
+bool copies_throw = false;
+struct copied_once : std::exception {
+  copied_once() = default;
+  copied_once(const copied_once& other) : std::exception(other) {
+    if (copies_throw)
+      throw 7;
+  }
+  copied_once& operator=(const copied_once&) = delete;
+  const char* what() const noexcept override { return "copied once"; }
+};
+[[gnu::noinline]] void wrap_copied() {
+  try {
+    throw copied_once{};
+  } catch (const copied_once&) {
+    std::throw_with_nested(load_failed{});
+  }
+}
+void (*volatile wrap_copied_fn)() = wrap_copied;
+
 // Writes over what earlier calls left on the stack.
 [[gnu::noinline]] void overwrite_stack() {
   volatile unsigned char used[32768];
@@ -204,6 +238,36 @@ TEST_CASE("throw-trace causes: a cause is the nest's own object, whole after the
     CHECK_EQ(std::string_view(whole->what()), std::string_view("numbered"));
     CHECK(static_cast<const void*>(whole) != static_cast<const void*>(c.exception));
   }
+}
+
+TEST_CASE("throw-trace causes: a cause whose std::exception is a virtual base is found in it") {
+  bool caught = false;
+  try {
+    wrap_shared_fn();
+  } catch (const std::exception& outer) {
+    caught = true;
+    const trace::cause c = trace::cause_of(outer);
+    REQUIRE(c.exception != nullptr);
+    const auto* whole = dynamic_cast<const shared_base*>(c.exception);
+    REQUIRE(whole != nullptr);
+    CHECK_EQ(whole->number, 44);
+  }
+  CHECK(caught);
+}
+
+TEST_CASE("throw-trace causes: a cause whose copy would throw is named without one") {
+  bool caught = false;
+  try {
+    wrap_copied_fn();
+  } catch (const std::exception& outer) {
+    caught = true;
+    copies_throw = true;
+    const trace::cause c = trace::cause_of(outer);
+    copies_throw = false;
+    REQUIRE(c.exception != nullptr);
+    CHECK_EQ(std::string_view(c.exception->what()), std::string_view("copied once"));
+  }
+  CHECK(caught);
 }
 
 TEST_CASE("throw-trace causes: an exception thrown outside a nest has no cause") {

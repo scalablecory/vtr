@@ -95,6 +95,7 @@ Null destructors and destructors that themselves throw and catch are supported.
 or outlives the thread that threw it. `cause_of` reaches a cause by rethrowing it:
 the C++ runtime takes one
 more exception (in an image, a pool slot) until it returns, and a full pool panics there.
+On Windows it rethrows nothing: it reads where the cause is from the throw's own record.
 The cause it returns is the nest's own object, valid while the outer exception lives.
 
 ### Errors
@@ -133,10 +134,12 @@ thrown, or whose hosted capture was dropped because the table was full.
   Microsoft's library (`_With_nested`) by their mangled names; another standard library's
   nest is named as it is.
 - On Windows `cause_of` finds the nest's own object through a `std::exception_ptr`, whose
-  first word points to a record of the exception. Microsoft's headers describe the record
-  but not that word. It panics on a record that is no C++ exception's, and
-  `throw_trace_causes_test` fails on a toolset that changed it. The rethrow makes a copy
-  there: a cause whose copy constructor throws another type ends the program.
+  two words point to a record of the exception and to its reference count. Microsoft's
+  headers describe the record but not those words, and a runtime installed after the build
+  can change them. `cause_of` compares the words with each other before it follows one,
+  and the record's marks before it reads the rest. Where one differs, the cause is there
+  without a name (`nested`, and a null `exception`). `throw_trace_causes_test` fails on
+  such a runtime.
 - On Linux, a C++ runtime that binds its own throws inside the library (built with
   `-Bsymbolic`) throws them untraced; `throw_trace_test`'s `vector::at` case fails on one.
 
@@ -175,14 +178,17 @@ thrown, or whose hosted capture was dropped because the table was full.
   handoff. Identical slot indices on distinct cores keep independent records;
   dependents name their primary; foreign-core access and an invalid platform index
   panic. This complements the five real image profiles and preserves core locality.
-- `throw_trace_causes_test` (9 cases): two wraps give three exceptions, each with its own
+- `throw_trace_causes_test` (11 cases): two wraps give three exceptions, each with its own
   trace (the cause's deeper); a cause found twice is one object, whole after the call,
-  also where the `std::exception` is not at its start; none outside a nest or in
-  a nest made outside a handler; a cause of another type is there, unnamed; each level
-  named by the class it was made around, an application's own `nested_exception` class by
-  itself; a failure kind (final) thrown with `throw_with_nested` drops its cause.
-  linux-gcc, linux-clang, and windows-clang, where it checks that there is no trace.
-  `windows_error_page_test` (`tests/windows/`) renders web's error page there.
+  also where the `std::exception` is not at its start or is a virtual base, or a copy of
+  the cause would throw; none outside a nest or in a nest made outside a handler; a cause
+  of another type is there, unnamed; each level named by the class it was made around, an
+  application's own `nested_exception` class by itself; a failure kind (final) thrown with
+  `throw_with_nested` drops its cause. linux-gcc, linux-clang, and windows-clang, where it
+  checks that there is no trace. `windows_error_page_test` (`tests/windows/`) renders
+  web's error page there.
+- `throw_trace_causes_microsoft_test` (2 cases, windows-clang): with one word of a real
+  nest's `exception_ptr` or record changed, the cause is there without a name.
 - `throw_causes_qemu` (`tests/freestanding/throw_causes.cpp`) wraps twice in an image and
   prints three traces, each level named by its class, the nest holding three pool slots
   and none after: kvm-x86_64,
