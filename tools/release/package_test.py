@@ -95,6 +95,9 @@ def check(name, src, version):
 
 
 def main():
+    if {'-h', '--help'} & set(sys.argv[1:]):
+        print(__doc__, end='')
+        return 0
     libs = released()
     if not libs:
         print('packages: no released library (Status: preview or stable) under libraries/ '

@@ -98,6 +98,9 @@
  {"file": "tools/release/package_test.py", "why": "a misspelt library name selects nothing, which passes",
   "from": "        if unknown:", "to": "        if False:",
   "cmd": "python3 -m unittest -q -f tools/tests/test_package_test.py"},
+ {"file": "tools/release/package_test.py", "why": "--help is taken for a library name and refused, not answered",
+  "from": "    if {'-h', '--help'} & set(sys.argv[1:]):", "to": "    if False:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_package_test.py"},
  {"file": "tools/release/package_test.py", "why": "a library with no public header passes on an empty consumer",
   "from": "    if not headers(src):", "to": "    if False:",
   "cmd": "python3 -m unittest -q -f tools/tests/test_package_test.py"}

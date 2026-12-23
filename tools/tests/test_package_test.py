@@ -70,6 +70,17 @@ class Packages(unittest.TestCase):
         self.assertEqual((status, out), (2, ['packages: not a released library: alpah']))
         self.assertEqual(self.ran, [])
 
+    def test_help_prints_the_usage_and_installs_nothing(self):
+        self.library('alpha')
+        (self.root / 'out/prefix').mkdir(parents=True)
+        for argv in (['--help'], ['alpha', '-h']):
+            status, out = self.main(*argv)
+            self.assertEqual(status, 0, argv)
+            self.assertIn('Usage: package_test.py [NAME...]   (default: every released library)',
+                          out)
+            self.assertEqual(self.ran, [])
+            self.assertTrue((self.root / 'out/prefix').is_dir())  # not deleted
+
     def test_a_library_with_no_public_header_fails(self):
         self.library('alpha', header=False)
         status, out = self.main('alpha')
