@@ -71,6 +71,22 @@ ranges were single echoes of 5.2 s at 16 KiB, and of 2.2 s and 5.9 s at 64 KiB. 
 runs at 64 KiB had TCP as it is, ten a RACK with a larger window, and nothing told them
 apart. On KVM an echo took 1.9 s with 16 KiB and 1.4 s with 64 KiB.
 
+#### hello-web and the send buffer
+
+`hello_web_hyperv` with a route that answers 4 MiB, which is not kept, asked by Windows'
+`curl.exe`, and `hello_web` on KVM asked from Linux (2026-12-23; one boot each, a value for
+each run; the machine was not quiet):
+
+| | 16 KiB | 64 KiB |
+|---|---|---|
+| Hyper-V, large answers | 108, 115, 115 MB/s | 112, 112, 112 MB/s |
+| Hyper-V, small answers, 1 connection | 3,958, 3,919 a second | 3,320, 3,699 a second |
+| Hyper-V, small answers, 24 connections | 17,199, 17,657 a second | 14,973, 15,641 a second |
+| KVM, large answers | 148, 204 MB/s | 190, 191 MB/s |
+| KVM, large answers over TLS | 17, 21 MB/s | 20, 20 MB/s |
+| KVM, small answers, 24 connections | 88,998, 87,438 a second | 97,796, 96,382 a second |
+| KVM, the page heap with 20 idle connections | 4,672 KiB | 5,680 KiB |
+
 With a transfer each way going on:
 
 | What the host did | What happened |

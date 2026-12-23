@@ -130,9 +130,17 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         `platforms/hyperv-x86_64/tests/README.md`, "Why TCP sends segments again there").
         The driver has no part in it, and nothing is lost: Windows holds its ACK while the
         whole send buffer is on its way, and the host reorders now and then.
-  - [ ] The native compositions' send buffer of 16 KiB (`native_tcp_tx`, and `tcp_tx` of
-        the web host) halves what a connection sends to Windows: 167 to 175 MB/s, and 334
-        to 359 with 64 KiB. All boards share the first, so the Linux lead decides.
+  - [ ] A send buffer that follows use, for the Linux lead. A raw stream to Windows sends 167
+        to 175 MB/s with the native compositions' 16 KiB (`native_tcp_tx`, and `tcp_tx` of
+        the web host) and 334 to 359 with 64 KiB. hello-web does not follow: neither its
+        large answers nor its requests a second gain clearly
+        (`platforms/hyperv-x86_64/tests/README.md`, "hello-web and the send buffer"). A
+        connection holds its buffer from the SYN on, so 64 KiB costs each idle one 48 KiB
+        more, and the size stays 16 KiB (the PC's lead, 2026-12-23).
+        An outline: `tcp::connection` takes and gives back its ring; `stack::write_now`
+        leases one at the first byte, and the ACK that empties it gives it back; a refused
+        lease is a new outcome of the write (`no_buffer_space`), with a case in the stream
+        contract suite. The receive buffer of 128 KiB could follow at the first data.
   - [x] RACK's reordering window adapts to what the host reorders (2026-12-23; decision
         0219; `rfc8985.md` #6; `tcp_test_reordering.cpp`). In a model with a segment in a
         hundred late and none lost, 2 MiB take 710 ms in the mean, and took 2,881; with 1%
