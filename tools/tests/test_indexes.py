@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -143,6 +144,35 @@ class Reviews(unittest.TestCase):
             table = indexes.reviews_index(root)
         self.assertIn('| S | 2026-12-12 | unnumbered | not counted |', table)
         self.assertIn('| T | 2026-12-12 | 1 (Y-) | not counted |', table)
+
+
+class Open(unittest.TestCase):
+    def open(self, name):
+        """(exit status, output lines) of `indexes.py open NAME`, on a tree where the
+        review 2026-12-11-gaps is a directory."""
+        with review_tree(report='# R\n\nIndex: ids `Y-`. Subject: S.\n\n## Y-1. one\n',
+                         **{'plan/reviews/2026-12-11-gaps/README.md': REPORT}) as root:
+            out = io.StringIO()
+            with mock.patch.object(indexes, 'ROOT', root), contextlib.redirect_stdout(out):
+                return indexes.main(['open', name]), out.getvalue().splitlines()
+
+    def test_a_file_lists_its_ids_and_their_states(self):
+        self.assertEqual(self.open('plan/reviews/2026-12-11-a.md'), (0, [
+            'Y-1: not cited', 'indexes: 2026-12-11-a.md: 1 ids, 1 open']))
+
+    def test_a_directory_is_its_readme(self):
+        for name in ('2026-12-11-gaps', 'plan/reviews/2026-12-11-gaps/',
+                     '2026-12-11-gaps/README.md'):
+            with self.subTest(name):
+                self.assertEqual(self.open(name), (0, [
+                    'X-1: fixed', 'X-2: phase 1', 'X-3: phase 1', 'X-4: phase 1',
+                    'indexes: 2026-12-11-gaps/README.md: 4 ids, 3 open']))
+
+    def test_a_name_that_is_no_report_is_refused_in_a_line(self):
+        for name, why in (('nope.md', 'No such file'), ('README.md', 'no index line')):
+            status, lines = self.open(name)
+            self.assertEqual((status, len(lines)), (1, 1))
+            self.assertIn(why, lines[0])
 
 
 class Decisions(unittest.TestCase):

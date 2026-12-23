@@ -866,6 +866,10 @@ Done:
   `tools/tests/test_plan.py`); the 13b stub closed and the "Not started" rows rewritten.
 - [x] `plan.py find` and `plan.py move` (2026-12-15, `tools/plan/move.py`).
 - [x] `tools/indexes.py diff REV` (2026-12-15).
+- [x] `tools/indexes.py open DIR` lists a review that is a directory (its `README.md`)
+  instead of crashing, and refuses a name that is no report in one line, exit 1
+  (2026-12-23; `tools/tests/test_indexes.py`, `tools/tests/indexes_mutations.json`; asked
+  by the Windows PC's lead).
 - [x] `plan.py resolve`, and staging an unmerged `PLAN.md` with no markers
   (2026-12-15).
 
