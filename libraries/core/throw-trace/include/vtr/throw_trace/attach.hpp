@@ -1,5 +1,6 @@
-// Between live storage (capture.cpp) and the coroutine boundary's wrap (awaited.cpp): the one
-// way the wrap writes a record, so capture.cpp needs nothing of coro.
+// Between live storage (capture.cpp, or hal/windows/throw-trace-windows) and the coroutine
+// boundary's wrap (awaited.cpp): the one way the wrap writes a record, so a capture needs
+// nothing of coro. Not for applications.
 #pragma once
 
 #include <cstdint>

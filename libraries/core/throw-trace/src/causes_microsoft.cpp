@@ -1,62 +1,29 @@
-// cause_of and made_around (causes.hpp) on the Microsoft ABI. Both read what the compiler and
-// the C++ runtime lay out, as bytes at the offsets that the toolset's own headers give
-// (ehdata.h and rttidata.h, the 64-bit forms). The one layout no header gives is that of
-// std::exception_ptr, and a runtime installed after the build can change it. So each step is
-// checked before the pointer it gives is followed, and a check that fails gives a cause that
-// is not named, never the program's end. throw_trace_causes_test fails on such a runtime.
+// cause_of and made_around (causes.hpp) on the Microsoft ABI. Both read what the compiler and the
+// C++ runtime lay out, as bytes at the offsets that the toolset's own headers give (ehdata.h and
+// rttidata.h, the 64-bit forms). No header gives the layout of std::exception_ptr
+// (microsoft_abi.hpp), and a runtime installed after the build can change it. So each step is
+// checked before the pointer it gives is followed, and a check that fails gives a cause that is not
+// named, never the program's end. throw_trace_causes_test fails on such a runtime.
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <exception>
 #include <string_view>
 #include <typeinfo>
 #include <vtr/throw_trace/causes.hpp>
+#include <vtr/throw_trace/microsoft_abi.hpp>
 
 namespace vtr::throw_trace {
-
-static_assert(sizeof(void*) == 8, "the offsets are those of the 64-bit ABI");
-static_assert(sizeof(std::exception_ptr) == 2 * sizeof(void*));
-
 namespace {
 
-template <class T>
-T read(const std::byte* from, std::size_t offset) noexcept {
-  T value;
-  std::memcpy(&value, from + offset, sizeof value);
-  return value;
-}
-
-// The EHExceptionRecord `held` points to, or null where it holds something else. The two words
-// of a std::exception_ptr point to the record and to the reference count, which is the
-// allocation's start with the record right after it: a virtual table pointer and two counts.
-const std::byte* record_of(const std::exception_ptr& held) noexcept {
-  constexpr std::uintptr_t count_size = sizeof(void*) + 2 * sizeof(std::uint32_t);
-  constexpr std::uint32_t cxx_exception = 0xE06D7363; // EH_EXCEPTION_NUMBER: "msc"
-  constexpr std::uint32_t cxx_parameters = 4;         // EH_EXCEPTION_PARAMETERS
-  constexpr std::uint32_t cxx_magic = 0x19930520;     // EH_MAGIC_NUMBER1
-  constexpr std::size_t code = 0, parameters = 24, magic = 32;
-  const auto* const words = reinterpret_cast<const std::byte*>(&held);
-  const auto count = read<std::uintptr_t>(words, sizeof(void*));
-  if (count == 0 || read<std::uintptr_t>(words, 0) != count + count_size)
-    return nullptr;
-  const auto* const record = read<const std::byte*>(words, 0);
-  if (read<std::uint32_t>(record, code) != cxx_exception)
-    return nullptr;
-  if (read<std::uint32_t>(record, parameters) != cxx_parameters)
-    return nullptr;
-  if (read<std::uint32_t>(record, magic) != cxx_magic)
-    return nullptr;
-  return record;
-}
+using microsoft::read;
 
 // The std::exception in the object `record` describes, or null when it has none that a
 // handler could catch. The throw's _ThrowInfo lists each type a handler can catch the object
 // as, and where in the object that type is. All but the record is the throwing compiler's.
 const std::exception* exception_in(const std::byte* record) noexcept {
-  constexpr std::size_t object_at = 40, info_at = 48, image_at = 56;
-  const auto* const object = read<const std::byte*>(record, object_at);
-  const auto* const info = read<const std::byte*>(record, info_at);
-  const auto* const image = read<const std::byte*>(record, image_at);
+  const std::byte* const object = microsoft::object_of(record);
+  const std::byte* const info = microsoft::info_of(record);
+  const std::byte* const image = microsoft::image_of(record);
   if (object == nullptr || info == nullptr || image == nullptr)
     return nullptr;
   constexpr std::size_t types_at = 12;                                      // _ThrowInfo
@@ -90,7 +57,7 @@ cause cause_of(const std::exception& thrown) noexcept {
   const std::exception_ptr inner = nest->nested_ptr();
   if (!inner)
     return {};
-  const std::byte* const record = record_of(inner);
+  const std::byte* const record = microsoft::record_of(&inner);
   return {.nested = true, .exception = record != nullptr ? exception_in(record) : nullptr};
 }
 

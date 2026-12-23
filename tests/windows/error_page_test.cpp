@@ -1,7 +1,6 @@
 // web's default error page in a Windows program, through http's boundary over simulated
-// streams: the exception, each cause inward and what they are named, with no trace, since
-// throw-trace captures none there. Everything else of the page is web_error_test's, which
-// needs traces.
+// streams: the exception, each cause inward and what they are named, each with a trace.
+// Everything else of the page is web_error_test's.
 #include <cstring>
 #include <exception>
 #include <string>
@@ -107,20 +106,35 @@ struct server {
     return reply;
   }
 };
+
+// Takes every trace that has a frame out of `page`, and returns how many there were.
+int take_traces(std::string& page) {
+  constexpr std::string_view heading = "trace (the throw first):\n  #0 0x";
+  int taken = 0;
+  for (std::size_t at = page.find(heading); at != std::string::npos; at = page.find(heading)) {
+    std::size_t end = page.find('\n', at) + 1;
+    while (page.compare(end, 2, "  ") == 0)
+      end = page.find('\n', end) + 1;
+    page.erase(at, end - at);
+    ++taken;
+  }
+  return taken;
+}
 } // namespace
 
 TEST_CASE("error page on Windows: a nest shows every cause inward, by the application's names") {
   server s;
   const std::string reply = s.get("/nested");
   CHECK(reply.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
-  const auto page = reply.substr(reply.find("\r\n\r\n") + 4);
+  std::string page = reply.substr(reply.find("\r\n\r\n") + 4);
+  CHECK_EQ(take_traces(page), 3);
   // Without symbols of its own, the page names a type as Microsoft's type_info does.
   const std::string outer = "exception: " + std::string(typeid(request_failed).name()) +
-                            "\nwhat: request failed\ntrace: none";
+                            "\nwhat: request failed\ncaused by: ";
   const std::string middle = "caused by: " + std::string(typeid(load_failed).name()) +
-                             "\nwhat: load <failed>\ntrace: none";
+                             "\nwhat: load <failed>\ncaused by: ";
   const std::string_view inner = "caused by: vtr::io_failure\ncode: I/O failure\n"
-                                 "what: I/O failure\ntrace: none";
+                                 "what: I/O failure\n";
   const std::size_t first = page.find(outer), second = page.find(middle), third = page.find(inner);
   REQUIRE(first != std::string::npos);
   REQUIRE(second != std::string::npos);

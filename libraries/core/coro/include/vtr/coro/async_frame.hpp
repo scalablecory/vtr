@@ -142,6 +142,14 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
     void* const next = reinterpret_cast<void*>(link);
     if (next == nullptr || next == end || next == came_from)
       break;
+#ifdef _MSC_VER
+    // With Microsoft's library each source file has a no-op coroutine of its own, two words
+    // long, whose resume and destroy functions are one. No other coroutine's are.
+    std::uintptr_t resume = 0;
+    std::memcpy(&resume, next, sizeof resume);
+    if (resume == frame_function(next))
+      break;
+#endif
     came_from = here;
     at = &std::coroutine_handle<async_frame>::from_address(next).promise();
   }

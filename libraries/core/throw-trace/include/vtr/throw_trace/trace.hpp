@@ -16,8 +16,12 @@
 // address. Records live until final exception release; hosted table exhaustion drops a
 // new trace and counts it rather than replacing a live record. The allocation wrap
 // clears reused storage, including never-thrown objects. A call without the capture
-// does not link (the undefined `__real___cxa_allocate_exception`), so a forgotten opt-in is
-// never a silent "no trace"; a system that has no capture says so (`captures`).
+// does not link (the undefined `__real___cxa_allocate_exception`, on Windows `find` itself),
+// so a forgotten opt-in is never a silent "no trace".
+//
+// On Windows the capture is hal/windows/throw-trace-windows, which wraps the Microsoft
+// runtime's functions instead; the rest of this comment holds there too, but that a rethrown
+// std::exception_ptr is a copy, with the original throw's record.
 //
 // Rethrow: `throw;`, `std::rethrow_exception` and a copy of a `std::exception_ptr` raise
 // the same object again without `__cxa_throw`, so `find` answers the original throw's
@@ -43,21 +47,21 @@
 
 namespace vtr::throw_trace {
 
-// Whether this system has a capture at all. On Windows none is written for the Microsoft
-// ABI: `find` and `counters` link in every program there and answer that nothing was
-// captured, so a printer says "this system keeps no traces", not "never thrown".
-#ifdef _WIN32
-inline constexpr bool captures = false;
-#else
+// Whether this system has a capture to link. Every one has.
 inline constexpr bool captures = true;
-#endif
 
 // The frames a record holds; a deeper stack keeps the innermost ones (record::truncated).
 inline constexpr std::size_t max_frames = 16;
 // Ordinary images reserve one record per primary exception pool slot per core.
 inline constexpr std::size_t slots = 4;
-// Maximum simultaneously traced live exceptions in a hosted process, across threads.
+// Maximum simultaneously traced live exception objects in a hosted process, across threads.
+// On Windows std::current_exception and std::rethrow_exception copy the object, and each copy
+// has a record: an exception that is held takes one, and one more while it is caught.
+#ifdef _WIN32
+inline constexpr std::size_t hosted_slots = 32;
+#else
 inline constexpr std::size_t hosted_slots = 16;
+#endif
 
 // One throw: the object thrown, the return addresses of the stack that threw it, and the
 // coroutines awaiting the one it left (none when it left no vtr coroutine, or not yet).
