@@ -84,9 +84,11 @@ it. A waiting operation is linked through its own frame.
 - `start` throws `io_failure` (`timed_out`) when no card answers or it does not become
   ready within a second, and `invalid_argument` (`unsupported`) for a card without I/O
   functions, without 3.3 V, or whose CIS lacks a mandatory tuple.
-- `enable` throws `io_failure` (`timed_out`) when the function did not become ready, after
-  it has disabled it, `state_conflict` (`exists`) when it is enabled, and
-  `invalid_argument` for a block size the function does not have.
+- `enable` throws `io_failure` (`timed_out`) when the function did not become ready, or
+  one that was enabled before did not go off, after it has disabled it; `state_conflict`
+  (`exists`) when it is enabled or another `enable` of it runs; and `invalid_argument` for
+  a block size the function does not have. After a command of it failed, the function may
+  still run in the card, until the bus next enables or disables one.
 - Reads and writes throw `invalid_argument` for an address outside the function's 17-bit
   space, no bytes, or a lease without room. Nothing was sent then.
 - `wait_interrupt` throws `state_conflict` (`exists`) while another waits, and
@@ -119,6 +121,10 @@ saw as a throw.
 - **A write that succeeded may still have failed in the function.** A card may report
   ERROR for a function's command in the answer to that function's next one (6.12 of the
   specification). The next operation then throws for the one before it.
+  So can one after a transfer whose data failed.
+- **A card that is removed does not end an interrupt's wait.** Nothing asks an idle card
+  anything. The wait ends once another operation finds the card gone, so a driver with
+  nothing else to do reads a register now and then.
 - **An interrupt whose cause is not cleared comes back at once.** It is a level. A loop
   that waits and does not clear it takes the bus and the core for itself.
 - **A controller that is not polled stops every wait.** The limits end a command through
@@ -152,6 +158,8 @@ To verify on hardware:
 - `sdio_bus_test`: 31 cases. Starting a card and refusing one, enabling, registers, how
   transfers are split, turns, cancellation, and the interrupt before, during and after a
   wait.
+- `sdio_enable_test`: 7 cases. A function enabled again, twice at once, through a start or
+  after a failure; an interrupt mask whose write failed; a CIS pointer's unused bits.
 - `sdio_fault_test`: 23 cases. Each of five things that can happen to a command, on a
   register that counts its writes, a FIFO and the card's own registers; R5's flags; data
   that fails or stops; lost cards; every command of a start disturbed once.

@@ -10,5 +10,6 @@ unlicensed (decision 0001).
   registers and CIS reader without I/O, the bus with its functions, turns, repeats and
   interrupt, and a simulated card and controller. Hazards: the README's "An `io_failure`
   leaves the effect unknown", "A write that succeeded may still have failed in the
-  function", "An interrupt whose cause is not cleared comes back at once" and "A
-  controller that is not polled stops every wait".
+  function", "A card that is removed does not end an interrupt's wait", "An interrupt
+  whose cause is not cleared comes back at once" and "A controller that is not polled
+  stops every wait".

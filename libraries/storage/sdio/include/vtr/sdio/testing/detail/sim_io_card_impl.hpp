@@ -308,6 +308,11 @@ inline std::uint8_t sim_io_card::read_common(std::uint32_t address) {
   if (address == cccr::io_ready) {
     std::uint8_t ready = 0;
     for (std::uint8_t n = 1; n <= o_.functions; ++n) {
+      if (functions[n].still_ready_polls > 0) { // going down, whatever is written meanwhile
+        --functions[n].still_ready_polls;
+        ready |= static_cast<std::uint8_t>(1u << n);
+        continue;
+      }
       if (((common[cccr::io_enable] >> n) & 1) == 0)
         continue;
       if (functions[n].ready_polls > 0)

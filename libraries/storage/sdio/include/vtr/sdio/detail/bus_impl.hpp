@@ -222,7 +222,7 @@ task<cis_info> bus<H>::read_cis(std::uint32_t pointer_at, cis_kind kind, bool& o
   std::uint32_t pointer = 0;
   for (std::uint8_t i = 0; i < detail::cis_pointer_bytes; ++i)
     pointer |= std::uint32_t{co_await read_register(pointer_at + i)} << (8 * i);
-  cis_reader reader(pointer, kind);
+  cis_reader reader(pointer & (address_space - 1), kind); // (its upper bits are not used)
   while (const auto address = reader.next())
     reader.take(co_await read_register(*address));
   out_present = reader.state() != cis_state::empty;
@@ -281,7 +281,7 @@ task<io::outcome<void>> bus<H>::start(io::cancel_token stop) {
   turn held(turns_);
   ++start_;
   started_ = lost_ = false;
-  io_enable_ = interrupt_enable_ = ready_ = 0;
+  io_enable_ = interrupt_enable_ = ready_ = used_ = setting_up_ = 0;
   block_size_ = {};
   wake_waiter();
   io::result<void> found = std::unexpected(io::error::canceled);
@@ -321,47 +321,83 @@ typename bus<H>::function_type bus<H>::function(std::uint8_t number) {
 }
 
 template <host_controller H>
-task<io::outcome<void>> bus<H>::enable(function_type f, function_config config,
-                                       io::cancel_token stop) {
+bus<H>::setting_up::~setting_up() {
+  if (!begun || self->start_ != start)
+    return;
+  self->setting_up_ &= static_cast<std::uint8_t>(~bit);
+  if ((self->ready_ & bit) == 0) // it failed: no later write enables the function again
+    self->io_enable_ &= static_cast<std::uint8_t>(~bit);
+}
+
+// The turn is waited for without the token: the caller undoes what was begun.
+template <host_controller H>
+task<bool> bus<H>::turn_function(function_type f, bool on, std::uint32_t block,
+                                 time::duration limit, io::cancel_token stop) {
   const std::uint8_t bit = static_cast<std::uint8_t>(1u << f.number_);
   time::instant until{};
-  bool ready = false;
-  for (bool set_up = false; !ready; set_up = true) {
-    if (set_up) {
+  for (bool written = false;; written = true) {
+    if (written) {
       if (stop.requested() || ex_->now() >= until)
-        break;
+        co_return false;
       co_await io::pause_until(*ex_, ex_->now() + ready_poll, stop);
     }
-    // After the set-up the turn is waited for without the token: what was begun is undone.
-    if (const auto got = co_await turns_.acquire(set_up ? io::cancel_token{} : stop); !got)
-      co_return std::unexpected(io::error::canceled);
+    (void)co_await turns_.acquire();
     turn held(turns_);
     check_start(f.start_);
-    if (!set_up) {
-      const std::uint32_t most = std::min<std::uint32_t>(f.info().max_block_size, max_bytes);
-      const std::uint32_t block = config.block_size != 0 ? config.block_size : most;
-      if (!config.valid() || block > most)
-        raise<invalid_argument>(io::error::invalid_argument);
-      if ((ready_ & bit) != 0)
-        raise<state_conflict>(io::error::exists);
-      const std::uint32_t at = fbr::base(f.number_) + fbr::block_size;
-      if ((info_.capability & cccr::multi_block) != 0) {
+    if (!written) {
+      if (on && (info_.capability & cccr::multi_block) != 0) {
+        const std::uint32_t at = fbr::base(f.number_) + fbr::block_size;
         for (std::uint8_t i = 0; i < 2; ++i)
           co_await write_register(at + i, static_cast<std::uint8_t>(block >> (8 * i)));
         block_size_[f.number_] = static_cast<std::uint16_t>(block);
       }
-      io_enable_ |= bit;
+      io_enable_ = static_cast<std::uint8_t>(on ? io_enable_ | bit : io_enable_ & ~bit);
+      used_ |= bit;
       co_await write_register(cccr::io_enable, io_enable_);
-      time::duration limit = config.ready_limit;
-      if (limit == time::duration{})
-        limit = std::max(f.info().ready_after, ready_limit);
       until = ex_->now() + limit;
     }
-    ready = (co_await read_register(cccr::io_ready) & bit) != 0;
-    if (ready)
-      ready_ |= bit;
+    if (((co_await read_register(cccr::io_ready) & bit) != 0) == on) {
+      if (on)
+        ready_ |= bit;
+      co_return true;
+    }
   }
-  if (ready)
+}
+
+template <host_controller H>
+task<io::outcome<void>> bus<H>::enable(function_type f, function_config config,
+                                       io::cancel_token stop) {
+  setting_up mine{this, f.start_, static_cast<std::uint8_t>(1u << f.number_)};
+  std::uint32_t block = config.block_size;
+  bool used = false;
+  {
+    if (const auto got = co_await turns_.acquire(stop); !got)
+      co_return std::unexpected(io::error::canceled);
+    turn held(turns_);
+    check_start(f.start_);
+    const std::uint32_t most = std::min<std::uint32_t>(f.info().max_block_size, max_bytes);
+    if (block == 0)
+      block = most;
+    if (!config.valid() || block > most)
+      raise<invalid_argument>(io::error::invalid_argument);
+    if (((ready_ | setting_up_) & mine.bit) != 0)
+      raise<state_conflict>(io::error::exists);
+    used = (used_ & mine.bit) != 0;
+    setting_up_ |= mine.bit;
+    mine.begun = true;
+  }
+  time::duration limit = config.ready_limit;
+  if (limit == time::duration{})
+    limit = std::max(f.info().ready_after, ready_limit);
+  // A function that has run is turned off first, until it says so: only then does turning
+  // it on reset it (table 6-2, IOEx).
+  bool turned = true;
+  for (bool on = !used; turned; on = true) {
+    turned = co_await turn_function(f, on, block, limit, stop);
+    if (on)
+      break;
+  }
+  if (turned)
     co_return io::outcome<void>{};
 
   (void)co_await disable(f, {});
@@ -541,6 +577,8 @@ task<io::outcome<std::uint8_t>> bus<H>::wait_interrupt(std::uint8_t mask, io::ca
       check_start(start);
       const bool write = !look && interrupt_enable_ != enabled;
       if (look || write) {
+        if (write)
+          interrupt_enable_ = 0; // not known, should the write fail
         const std::uint32_t word =
             co_await carry_out({.argument = write ? direct_write(0, cccr::interrupt_enable, enabled)
                                                   : direct_read(0, cccr::interrupt_pending),

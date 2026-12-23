@@ -139,7 +139,9 @@ struct bus_stats {
 //
 // Throws: each operation `state_conflict` (closed) as above and when the function is not
 // enabled; `io_failure` with not_connected for a lost card, timed_out or io_failure for a
-// failed command (the bus's header comment). A lease comes back with a value, and is
+// failed command (the bus's header comment). A card may report the error of a function's
+// command, or of its data, only in the answer to that function's next one (6.12): an
+// operation can then throw for the one before it. A lease comes back with a value, and is
 // released before a throw.
 template <class Bus>
 class function_ref {
@@ -152,11 +154,15 @@ public:
     return bus_->info().functions[number_];
   }
 
-  // Sets the function's block size, enables it and waits until it is ready. A function that
-  // did not become ready, or whose wait was canceled, is disabled again. Values: canceled.
-  // Throws: `io_failure` (timed_out) when it did not become ready; `invalid_argument` for a
-  // config that is not valid() or a block larger than the function's largest;
-  // `state_conflict` (exists) when it is enabled.
+  // Sets the function's block size, enables it and waits until it is ready. One that was
+  // enabled before under this start is first disabled and waited for until it is off, which
+  // resets it. A function that did not become ready, or whose wait was canceled, is disabled
+  // again; after any other throw it may still run in the card, until the next write of the
+  // enable register (another enable or disable). Values: canceled. Throws: `io_failure`
+  // (timed_out) when it did not go off, or become ready, within the limit;
+  // `invalid_argument` for a config that is not valid() or a block larger than the
+  // function's largest; `state_conflict` (exists) when it is enabled, or another enable() of
+  // it runs.
   auto enable(function_config config, io::cancel_token stop = {}) {
     return bus_->enable(*this, config, stop);
   }
@@ -216,7 +222,8 @@ public:
   task<io::outcome<void>> start(io::cancel_token stop = {});
 
   [[nodiscard]] bool started() const noexcept { return started_; }
-  // The card did not answer the bus's questions, and no start() has succeeded since.
+  // The card did not answer the bus's questions, and no start() has begun since. A card that
+  // is removed while no operation runs is not lost yet: the next operation finds out.
   [[nodiscard]] bool lost() const noexcept { return lost_; }
   [[nodiscard]] const card_info& info() const noexcept { return info_; }
   [[nodiscard]] const bus_stats& stats() const noexcept { return stats_; }
@@ -234,7 +241,9 @@ public:
   // Waits until a function of `mask` (bit n: function n) has its interrupt pending, and
   // gives those that have. Only these functions may raise the card's interrupt then. The
   // interrupt is a level: the user clears its cause in the function and waits again, and
-  // nothing raised in between is missed. There is one waiter at a time. Values: canceled.
+  // nothing raised in between is missed. There is one waiter at a time. A card that is
+  // removed does not end the wait by itself, only once an operation finds it gone: a driver
+  // with nothing else to do reads a register now and then. Values: canceled.
   // Throws: `state_conflict` (exists) while another waits, or (closed) as function_ref;
   // `invalid_argument` for a mask with no function, or with one the card does not have;
   // `io_failure` as every operation.
@@ -276,6 +285,14 @@ private:
     bus* self;
     ~wait_end();
   };
+  // An enable() of the start `start` is over: from `begun` on it had the function to itself.
+  struct setting_up {
+    bus* self;
+    std::uint32_t start;
+    std::uint8_t bit;
+    bool begun = false;
+    ~setting_up();
+  };
 
   task<io::outcome<void>> enable(function_type f, function_config config, io::cancel_token stop);
   task<io::outcome<void>> disable(function_type f, io::cancel_token stop);
@@ -292,6 +309,11 @@ private:
                                              std::uint32_t address, addressing mode,
                                              std::uint32_t bytes, vtr::lease buffer,
                                              io::cancel_token stop);
+
+  // Writes the function's I/O Enable bit (and before `on` its block size `block`), then
+  // waits until I/O Ready follows it; false when it did not within `limit`, or on `stop`.
+  task<bool> turn_function(function_type f, bool on, std::uint32_t block, time::duration limit,
+                           io::cancel_token stop);
 
   // Throws what an operation of the start `start` may not go on for.
   void check_start(std::uint32_t start) const;
@@ -329,9 +351,11 @@ private:
   bus_stats stats_{};
   std::array<std::uint16_t, max_function + 1> block_size_{}; // 0: the function has no blocks
   std::uint32_t start_ = 0;           // counts start()s: what a function_ref is checked against
-  std::uint8_t io_enable_ = 0;        // as written to the card
-  std::uint8_t interrupt_enable_ = 0; // as written to the card
+  std::uint8_t io_enable_ = 0;        // as next written to the card
+  std::uint8_t interrupt_enable_ = 0; // as written to the card; 0: not known, or never written
   std::uint8_t ready_ = 0;            // functions that enable() has finished with
+  std::uint8_t setting_up_ = 0;       // functions that an enable() is at work on
+  std::uint8_t used_ = 0;             // functions enabled since the start, by a write at least
   bool started_ = false, lost_ = false;
   bool waiting_ = false; // wait_interrupt() runs
   bool woken_ = false;   // raised_ has been given its unit

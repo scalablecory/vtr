@@ -8,6 +8,7 @@ vtr_library(NAME sdio KIND portable HEADER_ONLY
   DEPS core buffer coro time async-io executor sync sd)
 vtr_test(NAME sdio_protocol_test SOURCES tests/sdio_protocol_test.cpp DEPS sdio)
 vtr_test(NAME sdio_bus_test SOURCES tests/sdio_bus_test.cpp DEPS sdio pools simulation)
+vtr_test(NAME sdio_enable_test SOURCES tests/sdio_enable_test.cpp DEPS sdio pools simulation)
 vtr_test(NAME sdio_fault_test SOURCES tests/sdio_fault_test.cpp DEPS sdio pools simulation)
 vtr_test(NAME sdio_logged_card_test SOURCES tests/sdio_logged_card_test.cpp
   DEPS sdio pools simulation)

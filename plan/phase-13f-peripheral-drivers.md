@@ -321,6 +321,12 @@ QEMU models the blocks of the first six items; the last has register models.
         for those the models and the drivers still share one reading of the
         specification, since QEMU has no SDIO card and its controller never raises the
         card interrupt.
+  - [x] What the review found in the bus (`sdio_enable_test.cpp`): SXP-04, an interrupt mask
+        whose write failed is written again; SXP-05, a function enabled again is first
+        waited for until it is off; SXP-06, a CIS pointer's unused bits refuse no card;
+        SXP-08, a second `enable` of a function meanwhile is refused; SXP-10, a function
+        whose `enable` threw is not enabled by another's. SXP-12 is in the documents: an
+        error may be the last command's, and a removed card ends no interrupt's wait.
   - [ ] `sdhci_status_fuzz` runs a memory card's host only: hostile status bits against a
         host with an `sdio_slot` (the card interrupt, odd block sizes, R5) are not fuzzed.
   - [ ] High speed (50 MHz), the 1.8 V modes and DMA for SDIO blocks.

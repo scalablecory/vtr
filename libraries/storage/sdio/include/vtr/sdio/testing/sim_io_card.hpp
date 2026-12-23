@@ -71,6 +71,7 @@ struct sim_function {
   bool cause = false;                       // it wants an interrupt
   bool cause_sticks = false;                // a write does not clear it
   int ready_polls = 1;                      // reads of the ready register until it is; -1: never
+  int still_ready_polls = 0;                // such reads that say ready after it is disabled
   std::uint32_t refuse = 0;                 // flags for its next command (flag::failures)
 };
 

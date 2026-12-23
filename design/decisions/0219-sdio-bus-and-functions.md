@@ -133,6 +133,7 @@ was lost after the card had acted.
   | A transfer command | 1 s for the card's access time (S5), plus its bytes at the bus clock | item 6 |
   | Item 6 | 3 questions, 2 repeats | the card is lost, or `io_failure` |
   | A function's ready bit | its CIS, in steps of 10 ms (S8), at least 1 s; or the caller's | the function is disabled again; `timed_out` |
+  | The same bit to clear, before a function is enabled again (table 6-2, IOEx) | the same | it stays disabled; `timed_out` |
   | A CIS walk | the end of the CIS space, and 64 tuples | the CIS is refused |
   | An interrupt | none: it is an event. Cancellation and items 9 and 11 end it | |
 
@@ -165,6 +166,8 @@ was lost after the card had acted.
 | A lease is the bus's | the completion | every operation, failed and canceled ones too |
 | The turn | the operation's end, its questions and abort included | a second operation queued behind one that fails: the abort comes first |
 | A function is enabled | disable, a start, a lost card | an access to one that is not enabled |
+| A function is one `enable`'s to set up | its end, a start | a second one meanwhile; a start meanwhile; one that failed, then another function's |
+| The interrupt mask is what the bus last wrote | a write that failed: it is not known then | the old mask waited for again |
 | The controller's flag is armed | its rise, the waiter's end, shutdown | a flag raised before, during and after each |
 | A card holds its interrupt | the user's access that clears it | one that never clears; one for no function; one raised between two waits |
 | A card is lost | a start | each operation and a waiter, before and after |
