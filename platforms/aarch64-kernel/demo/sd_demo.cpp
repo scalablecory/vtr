@@ -1,7 +1,8 @@
 // The SD card on QEMU raspi3b (phase 13b, decision 0080): the Arasan SD host controller
 // (hal/sdhci) at the tree's `brcm,bcm2835-sdhci` node, its base clock from the node's clock
 // (the BCM2835's capabilities register does not give one), its interrupt bound through
-// the BCM2835 controller, and the card driver (libraries/storage/sd) over it. The card
+// the BCM2835 controller, and the card driver (libraries/storage/sd) over it, the card
+// raised to high speed. The card
 // pins (GPIO 48 to 53) are given to the Arasan block (ALT3), as the `mmc` overlay does on a
 // Pi 3B; QEMU's model routes the card to the SDHCI unless they are set to ALT0 (SDHOST).
 //
@@ -29,6 +30,7 @@
 #include <vtr/bcm2835/pins.hpp>
 #include <vtr/bcm2835/sdhost.hpp>
 #else
+#include <vtr/sd/high_speed.hpp>
 #include <vtr/sdhci/sdhci.hpp>
 #endif
 
@@ -42,7 +44,11 @@ constexpr const char* controller = "brcm,bcm2835-sdhost";
 using host_t = sdhci::host<bus>;
 constexpr const char* controller = "brcm,bcm2835-sdhci";
 #endif
+#if defined(VTR_SD_SDHOST)
 using card_t = sd::card<host_t, exec::executor>;
+#else
+using card_t = sd::high_speed_card<host_t, exec::executor>;
+#endif
 
 constexpr unsigned sd_line = 4;
 // 64 KiB leases: up to 128 blocks per request (the card driver's limit); each a run of the

@@ -8,14 +8,81 @@
 
 namespace vtr::sd::testing {
 
-inline void sim_card::power_cycle() {
+inline void sim_card::reset() {
   state_ = card_state::idle;
   ocr_ = ocr::voltage_window;
   rca_ = 0;
   width_ = 1;
+  cmd8_ = high_speed_ = switching_ = false;
+}
+
+inline void sim_card::power_cycle() {
+  reset();
+  build_registers();
   pending_ = 0;
-  app_ = cmd8_ = multi_ = blocklen_set_ = false;
+  app_ = multi_ = blocklen_set_ = false;
   o_.power_up_polls = 3;
+}
+
+// The controller's clock and timing against the card's, where the card's speed counts.
+inline void sim_card::check_bus() {
+  if (bus_hz == 0 || state_ == card_state::idle || state_ == card_state::ready ||
+      state_ == card_state::ident || state_ == card_state::stby)
+    return;
+  if (bus_high_speed != high_speed_)
+    violations.push_back("a command at another bus timing than the card's");
+  if (bus_hz > (high_speed_ ? 50'000'000u : 25'000'000u))
+    violations.push_back("a clock over the card's bus speed");
+}
+
+// SWITCH_FUNC (4.3.10): the status that goes out on the data lines, in the order of table
+// 4-13, bit 511 first.
+inline reply& sim_card::switch_function(reply& r, std::uint32_t argument) {
+  if (state_ != card_state::tran)
+    return illegal(r);
+  const bool set = (argument & (1u << 31)) != 0;
+  const std::uint32_t asked = argument & 0xf;
+  if ((argument & 0x00ff'fff0) != 0x00ff'fff0 || (argument & 0x7f00'0000) != 0)
+    violations.push_back("CMD6 for a group other than the bus speed, or a reserved bit set");
+  const std::uint32_t current = high_speed_ ? 1 : 0;
+  std::uint32_t selected = asked == 0xf ? current : asked;
+  if (selected > (o_.high_speed ? 1u : 0u) || (set && switch_refused))
+    selected = 0xf;
+  switch_status_.fill(std::byte{});
+  switch_status_[1] = std::byte{100};             // mA
+  for (std::size_t group = 0; group < 5; ++group) // groups 6 to 2: their default function
+    switch_status_[2 + 2 * group + 1] = std::byte{1};
+  switch_status_[13] = o_.high_speed ? std::byte{3} : std::byte{1};
+  switch_status_[16] = static_cast<std::byte>(selected);
+  switching_ = true;
+  next_speed_ = set && selected != 0xf ? selected == 1 : high_speed_;
+  multi_ = false;
+  state_ = card_state::data;
+  return r1(r, 0, card_state::tran);
+}
+
+inline reply& sim_card::block_command(reply& r, const sd::command& c) {
+  if (state_ != card_state::tran)
+    return illegal(r);
+  const bool write = c.index == cmd::write_block || c.index == cmd::write_multiple_block;
+  if (!o_.high_capacity && !blocklen_set_)
+    violations.push_back("a data command on SDSC before SET_BLOCKLEN");
+  std::uint64_t lba = c.argument;
+  if (!o_.high_capacity) {
+    if (c.argument % 512) {
+      violations.push_back("an SDSC byte address not on a block");
+      return status_error(r, status::address_error);
+    }
+    lba = c.argument / 512;
+  }
+  if (lba >= o_.blocks)
+    return status_error(r, status::out_of_range);
+  if (write && write_protected)
+    return status_error(r, status::wp_violation);
+  at_ = lba;
+  multi_ = c.index == cmd::read_multiple_block || c.index == cmd::write_multiple_block;
+  state_ = write ? card_state::rcv : card_state::data;
+  return r1(r, 0, card_state::tran);
 }
 
 inline reply
@@ -26,9 +93,12 @@ sim_card::command(const sd::command& c) { // sd::, as `command` names this funct
   log.push_back(static_cast<std::uint8_t>(app ? c.index + 100 : c.index));
   if (removed || no_answer.contains(c.index))
     return r;
-  // A command that ends a data state (CMD12) or that comes in one.
+  if (c.index != cmd::go_idle_state) // which starts the bus over, at default speed
+    check_bus();
+  // A command that ends a data state (CMD12, CMD0) or that comes in one.
   if ((state_ == card_state::data || state_ == card_state::rcv) &&
-      c.index != cmd::stop_transmission && c.index != cmd::send_status) {
+      c.index != cmd::stop_transmission && c.index != cmd::send_status &&
+      c.index != cmd::go_idle_state) {
     violations.push_back("a command during a data transfer other than CMD12 or CMD13");
     return illegal(r);
   }
@@ -61,12 +131,12 @@ sim_card::command(const sd::command& c) { // sd::, as `command` names this funct
   }
   switch (c.index) {
   case cmd::go_idle_state:
-    state_ = card_state::idle;
-    ocr_ = ocr::voltage_window;
-    rca_ = 0;
-    width_ = 1;
-    cmd8_ = false;
+    reset();
     return r; // no response
+  case cmd::switch_func:
+    if (!o_.switch_command)
+      return illegal(r);
+    return switch_function(r, c.argument);
   case cmd::send_if_cond:
     if (!o_.version2) {
       // A version 1 card does not know CMD8: no answer, and ILLEGAL_COMMAND in the next
@@ -157,32 +227,25 @@ sim_card::command(const sd::command& c) { // sd::, as `command` names this funct
   case cmd::read_single_block:
   case cmd::read_multiple_block:
   case cmd::write_block:
-  case cmd::write_multiple_block: {
-    if (state_ != card_state::tran)
-      return illegal(r);
-    const bool write = c.index == cmd::write_block || c.index == cmd::write_multiple_block;
-    if (!o_.high_capacity && !blocklen_set_)
-      violations.push_back("a data command on SDSC before SET_BLOCKLEN");
-    std::uint64_t lba = c.argument;
-    if (!o_.high_capacity) {
-      if (c.argument % 512) {
-        violations.push_back("an SDSC byte address not on a block");
-        return status_error(r, status::address_error);
-      }
-      lba = c.argument / 512;
-    }
-    if (lba >= o_.blocks)
-      return status_error(r, status::out_of_range);
-    if (write && write_protected)
-      return status_error(r, status::wp_violation);
-    at_ = lba;
-    multi_ = c.index == cmd::read_multiple_block || c.index == cmd::write_multiple_block;
-    state_ = write ? card_state::rcv : card_state::data;
-    return r1(r, 0, card_state::tran);
-  }
+  case cmd::write_multiple_block:
+    return block_command(r, c);
   default:
     return illegal(r);
   }
+}
+
+// Whether the next data block's CRC is bad.
+inline bool sim_card::spoils_block() noexcept {
+  if (data_crc_errors > 0) {
+    --data_crc_errors;
+    return true;
+  }
+  if (!high_speed_ || bad_after < 0)
+    return false;
+  if (bad_after == 0)
+    return true;
+  --bad_after;
+  return false;
 }
 
 inline bool sim_card::read_block(std::span<std::byte> out, bool& crc) {
@@ -192,7 +255,7 @@ inline bool sim_card::read_block(std::span<std::byte> out, bool& crc) {
       violations.push_back("a data block read with no read in progress");
     return false;
   }
-  if (at_ >= o_.blocks) { // a multi-block read past the end (4.3.3)
+  if (!switching_ && at_ >= o_.blocks) { // a multi-block read past the end (4.3.3)
     pending_ |= status::out_of_range;
     return false;
   }
@@ -200,12 +263,21 @@ inline bool sim_card::read_block(std::span<std::byte> out, bool& crc) {
     --data_stalls;
     return false;
   }
-  std::memcpy(out.data(), block(at_).data(), 512);
-  ++at_;
-  ++blocks_read;
-  if (data_crc_errors > 0) {
-    --data_crc_errors;
-    crc = true;
+  const std::span<const std::byte> from =
+      switching_ ? std::span<const std::byte>(switch_status_) : block(at_);
+  if (out.size() != from.size()) {
+    violations.push_back("a data block of another size than the card sends");
+    return false;
+  }
+  std::memcpy(out.data(), from.data(), from.size());
+  crc = spoils_block();
+  if (switching_) {
+    crc |= bad_switch_status > 0 && --bad_switch_status == 0;
+    switching_ = false;
+    high_speed_ = next_speed_;
+  } else {
+    ++at_;
+    ++blocks_read;
   }
   if (!multi_)
     state_ = card_state::tran;
@@ -223,11 +295,9 @@ inline bool sim_card::write_block(std::span<const std::byte> in, bool& crc) {
     pending_ |= status::out_of_range;
     return false;
   }
-  if (data_crc_errors > 0) {
-    --data_crc_errors;
-    crc = true;
+  crc = spoils_block();
+  if (crc)
     return true;
-  }
   std::memcpy(block(at_).data(), in.data(), 512);
   ++at_;
   ++blocks_written;
@@ -256,9 +326,10 @@ inline void sim_card::build_registers() {
   const char* name = "SDSIM";
   for (unsigned i = 0; i < 5; ++i)
     put(cid_, 103 - 8 * i, 96 - 8 * i, static_cast<std::uint8_t>(name[i]));
-  put(cid_, 55, 24, 0x12345678);
-  // CSD (5.3).
+  put(cid_, 55, 24, o_.serial);
+  // CSD (5.3). CCC: classes 0, 2, 4, 5, 7 and 8, and 10 for SWITCH_FUNC.
   put(csd_, 103, 96, o_.tran_speed);
+  put(csd_, 95, 84, o_.switch_command ? 0x5b5 : 0x1b5);
   if (o_.high_capacity) {
     put(csd_, 127, 126, 1);
     put(csd_, 83, 80, 9);
@@ -300,12 +371,14 @@ inline bool sim_host::poll() noexcept {
       return true;
     }
     if (r->data != data_direction::none &&
-        (r->block_size != 512 || r->blocks == 0 ||
+        (r->block_size != sim_card::block_size(r->cmd.index) || r->blocks == 0 ||
          (r->data == data_direction::read && r->buffer.tailroom() < data_bytes(*r)) ||
          (r->data == data_direction::write && r->buffer.size() != data_bytes(*r)))) {
       finish(std::unexpected(io::error::invalid_argument));
       return true;
     }
+    if (clock_hz == 0)
+      card_->violations.push_back("a command with the SD clock stopped");
     const reply rep = card_->command(r->cmd);
     if (r->cmd.response != response_type::none) {
       if (!rep.answered) {
@@ -328,14 +401,14 @@ inline bool sim_host::poll() noexcept {
   bool crc = false;
   if (r->data == data_direction::read) {
     std::array<std::byte, 512> b{};
-    if (!card_->read_block(b, crc)) {
+    if (!card_->read_block(std::span(b).first(r->block_size), crc)) {
       finish(std::unexpected(io::error::timed_out));
       return true;
     }
     if (lose_read_blocks > 0) {
       --lose_read_blocks; // a controller that drops a block and reports nothing
     } else {
-      std::memcpy(r->buffer.append(512).data(), b.data(), 512);
+      std::memcpy(r->buffer.append(r->block_size).data(), b.data(), r->block_size);
     }
   } else {
     if (!card_->write_block(r->buffer.bytes().subspan(moved_ * 512, 512), crc)) {

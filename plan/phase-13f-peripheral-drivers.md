@@ -50,9 +50,20 @@ under the delegation; each item's history is in the 13b file):
             (Linux moves them by the processor), and QEMU models no DREQ.
       - [ ] Untested: SDHOST on a board. Its README's "To verify on hardware" has the
             list, a full FIFO first.
-- [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today).
+- [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today). Not for the Pi 3B: the BCM2835's
+      Arasan block has neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the
+      DMA select bits reserved), so its card and its SDIO stay on programmed I/O.
+      `sdhci-pci` tests it, and the Pi 4's second controller is its first board.
 - [ ] SD speed modes above default speed (CMD6 switch, high speed; UHS where a model
       can stand for the signalling), and an `sdhci-pci` composition on `q35` or `virt`.
+      - [x] High speed, 50 MHz by CMD6: `sd::high_speed_card` over a controller that is an
+            `sd::high_speed_host` (`hal/sdhci`), with a fall-back to default speed. The
+            Pi 3B's demo runs its card at 41.7 MHz on QEMU (`rpi_3b_sd_qemu`).
+      - [ ] High speed on a board: whether the Pi 3B's block wants High Speed Enable
+            (`hal/sdhci/README.md`, "Known hazards").
+      - [ ] SDHOST at high speed: it is not an `sd::high_speed_host`.
+      - [ ] UHS modes: 1.8 V signalling and tuning, on a model.
+      - [ ] The `sdhci-pci` composition.
 - [ ] DWC2 split transactions: a full- or low-speed device behind a high-speed hub.
 - [ ] USB isochronous transfers (Claude, 2026-12-13: kept). USB audio is the use, and
       audio is one of the project's areas. It is testable on QEMU, so it stays out of

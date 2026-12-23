@@ -22,8 +22,9 @@ image serves all the same.
 - `web_app_rpi_3b_test`: with the test services (TCP discard, chargen, `/stats`).
 - `rpi_3b_bench`: ARP exchanges through the hub and the function, timed in the guest.
 - `rpi_3b_sd`: the SD card through the Arasan SDHCI (`hal/sdhci`, `libraries/storage/sd`,
-  decision 0080), the card pins (GPIO 48 to 53) set to ALT3 as the `mmc` overlay does;
-  it identifies the card, reads and checks blocks, writes two and reads them back.
+  decision 0080), the card pins (GPIO 48 to 53) set to ALT3 as the `mmc` overlay does; it
+  identifies the card, raises it to high speed (41.7 MHz of the 250 MHz clock), reads and
+  checks blocks, writes two and reads them back.
 - `rpi_3b_sdhost`: the same demo with the card on SDHOST (`hal/bcm2835`, the pins at ALT0),
   which leaves the Arasan controller free for the Wi-Fi chip. On a board it needs the core
   clock held still in config.txt (`hal/bcm2835/README.md`, "Known hazards").

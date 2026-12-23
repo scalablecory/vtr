@@ -43,14 +43,15 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_qemu_test(NAME rpi_3b_empty_hub_qemu IMAGE web_app_rpi_3b TIMEOUT 60
     ARGS ${raspi3b} ${hub} --expect-status 35
     EXPECT "usb: hub 0409:55aa, 8 ports" "usb: no CDC-ECM function")
-  # The board's SD card (decision 0080): the Arasan SDHCI, the card identified, blocks read
-  # and checked against the pattern of a 4 MiB card, a write read back; without a card, the
+  # The board's SD card (decision 0080): the Arasan SDHCI, the card identified and raised to
+  # high speed (250 MHz / 6 is the clock nearest below 50 MHz), blocks read and checked
+  # against the pattern of a 4 MiB card, a write read back; without a card, the
   # image says so and stops.
   vtr_kernel_image(NAME rpi_3b_sd SOURCES ${VTR_ROOT}/platforms/aarch64-kernel/demo/sd_demo.cpp
     DEPS aarch64-kernel sdhci sd pools)
   vtr_qemu_test(NAME rpi_3b_sd_qemu IMAGE rpi_3b_sd TIMEOUT 120
     ARGS ${raspi3b} --sd-pattern 4
-    EXPECT "sd: SDSC v2 card .*, 8192 blocks" "sd: blocks read and checked: 337"
+    EXPECT "sd: SDSC v2 card .*, 8192 blocks, .*, 4-bit bus at 41666666 Hz" "sd: blocks read and checked: 337"
     "sd: write and read-back of 2 blocks ok" "sd demo ok")
   vtr_qemu_test(NAME rpi_3b_no_card_qemu IMAGE rpi_3b_sd TIMEOUT 60
     ARGS ${raspi3b} --expect-status 35 EXPECT "sd: no card")

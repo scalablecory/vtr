@@ -17,6 +17,8 @@ signalling.
 - Single and multi-block reads and writes, one block per Buffer Read or Write Ready.
 - Command and data errors mapped (timeout, CRC, end bit, index), each followed by a reset
   of the CMD and DAT lines; cancellation the same way.
+- High speed timing (`sd::high_speed_card`), where the capabilities have it or the caller
+  gives the clock because they say nothing.
 - Only 32-bit register accesses (the BCM2835 drops narrower writes); card detect, or a
   slot without it.
 - For an SDIO card, `host<sdio_slot<Bus>>`: the card's interrupt, blocks of any size, and
@@ -86,15 +88,22 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
 - The register model encodes the same reading of the specification as the driver; QEMU
   (`rpi_3b_sd_qemu`) is the independent check, a Pi in phase 15. For the SDIO option there
   is none yet: QEMU has no SDIO card and never raises the card interrupt.
+- High Speed Enable on the BCM2835 is not tried on hardware. From memory, not checked for
+  this driver: Linux leaves the bit alone on this block and only raises the clock. If a
+  board fails at 41.7 MHz, `sd::high_speed_card` goes back to default speed.
 - That the BCM2835's block drops the card interrupt with its status enable, and ignores
   the spare bytes of a block's last word, is assumed from the standard; its manual does
   not say so.
 
 ## Not supported
 
-SDMA and ADMA2, high-speed and UHS modes (1.8 V signalling, tuning, the preset values),
-SDIO read wait and interrupts between blocks, auto CMD12 and CMD23, the version 4 register
-set (64-bit addressing, host version 4 enable), eMMC boot partitions, more than one slot.
+SDMA and ADMA2, UHS modes (1.8 V signalling, tuning, the preset values), SDIO read wait and
+interrupts between blocks, auto CMD12 and CMD23, the version 4 register set (64-bit
+addressing, host version 4 enable), eMMC boot partitions, more than one slot.
+
+The BCM2835's block (Pi 3B) has no SDMA or ADMA at all (BCM2835 ARM Peripherals, chapter 5:
+offset 0 is ARG2, and CONTROL0's DMA select bits are reserved). Its card and its SDIO stay
+on programmed I/O.
 
 ## Verification
 

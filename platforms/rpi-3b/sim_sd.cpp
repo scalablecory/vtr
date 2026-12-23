@@ -19,6 +19,7 @@
 #include <vtr/bcm2835/testing/sdhost_model.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/sd/high_speed.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -42,6 +43,14 @@ void print(const char* fmt, ...) noexcept {
 struct arasan {
   using model = sdhci::testing::sim_sdhci<>;
   using host = sdhci::host<model::space::bus_type>;
+  using card = sd::high_speed_card<host, exec::executor>;
+  static constexpr const char* bus = "4-bit bus at 41666666 Hz";
+  static model make(sd::testing::sim_card& sc) {
+    model::options o;
+    o.capabilities = 0; // as the BCM2835's
+    o.base_clock_hz = 250'000'000;
+    return model(sc, o);
+  }
   static void start(host& hc, model& dev, time::clock_ref clock, bool card_in) {
     dev.inserted = card_in;
     sdhci::options o;
@@ -54,6 +63,9 @@ struct arasan {
 struct sdhost {
   using model = bcm2835::testing::sdhost_model;
   using host = bcm2835::sdhost<model::space::bus_type>;
+  using card = sd::card<host, exec::executor>;
+  static constexpr const char* bus = "4-bit bus at 25000000 Hz";
+  static model make(sd::testing::sim_card& sc) { return model(sc); }
   static void start(host& hc, model& dev, time::clock_ref clock, bool) {
     hc.init(dev.bus(), clock, {.core_hz = 250'000'000});
   }
@@ -62,9 +74,9 @@ struct sdhost {
 
 template <class Controller>
 struct twin {
-  using card_t = sd::card<typename Controller::host, exec::executor>;
+  using card_t = Controller::card;
 
-  explicit twin(bool card_in) : sc(card_options()), dev(sc) {
+  explicit twin(bool card_in) : sc(card_options()), dev(Controller::make(sc)) {
     for (std::uint32_t lba = 0; lba < 8192; ++lba)
       for (std::uint32_t j = 0; j < 512; ++j)
         sc.block(lba)[j] = sd_demo::pattern_byte(lba, j);
@@ -145,6 +157,7 @@ void checks_the_card() {
   REQUIRE(t.run());
   CHECK(t.out == sd_demo::outcome::ok);
   CHECK(printed("sd: SDSC v2 card VT SDSIM, 8192 blocks"));
+  CHECK(printed(Controller::bus));
   CHECK(printed("sd: blocks read and checked: 337"));
   CHECK(printed("sd: write and read-back of 2 blocks ok"));
 }

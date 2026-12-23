@@ -2,7 +2,7 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec libraries/storage/sd/tests/mutations.json`),
-each on `include/vtr/sd/card.hpp` and killed by `sd_test` with the filter given.
+each killed by `sd_test` with the filter given.
 
 ## sd_test
 
@@ -17,6 +17,17 @@ each on `include/vtr/sd/card.hpp` and killed by `sd_test` with the filter given.
   version 1 card's ILLEGAL_COMMAND; R6 status bits; a refused init; a failed read's
   lease; a card pulled and put back with and without card detect; a card gone from a
   slot without card detect, every later request failing the same way.
+
+`tests/sd_high_speed_test.cpp`, in the same binary, over `high_speed_card`. The simulated
+card checks the controller's clock and timing against its own speed at every command:
+
+- The switch; a card or a controller without high speed; a switch refused; each of the
+  three switch statuses damaged; a switch without an answer, or whose status is lost.
+- The block contract for SDHC and SDSC at 50 MHz.
+- Three failures in a row and the fall-back; failures with a success between them.
+- A card pulled, put back or exchanged, between requests and during the switch.
+- Cancellation at each point of the switch, in `init()` and in a request; a second request
+  and an `init()` while one runs.
 
 ## Other runs of the card driver
 

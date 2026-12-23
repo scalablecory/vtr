@@ -13,6 +13,8 @@ refuse or any controller or card rule broken.
 - Initialization and its failures; both clock dividers.
 - The block contract suite for SDHC and SDSC cards over the controller; multi-block
   transfers.
+- High speed: raised and taken back with the SD clock stopped, by the capabilities or a
+  given clock, the block contract at 50 MHz; refused before init and after shutdown.
 - Every error mapping (command and data timeouts, CRC errors, removal); cancellation.
 - A stuck inhibit failed at `inhibit_limit` (not before); the interrupt line.
 - Shutdown and the requests after it (closed at once, also through `sd::card`).

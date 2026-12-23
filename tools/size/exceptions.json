@@ -10,11 +10,11 @@
   "function": 150
  },
  "files": {
-  "hal/virtio/tests/virtio_test.cpp": 1774,
-  "hal/xhci/tests/sim_xhci.hpp": 1565,
+  "hal/virtio/tests/virtio_test.cpp": 1713,
+  "hal/xhci/tests/sim_xhci.hpp": 1517,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
-  "libraries/net/http/tests/http_test.cpp": 1648,
+  "libraries/net/http/tests/http_test.cpp": 1644,
   "libraries/net/netstack/include/vtr/net/stack.hpp": 1463,
   "libraries/net/quic/src/connection.cpp": 1737,
   "libraries/net/quic/src/send.cpp": 1007,
@@ -34,9 +34,8 @@
   "libraries/net/netstack/src/stack_reasm6.cpp:stack::v6_on_fragment": 168,
   "libraries/net/tcp/fuzz/connection_fuzz.cpp:LLVMFuzzerTestOneInput": 267,
   "libraries/net/tcp/src/tcp_input.cpp:connection::on_segment": 191,
-  "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp:on_client_hello": 182,
+  "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp:on_client_hello": 171,
   "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp:scan": 198,
-  "libraries/storage/sd/include/vtr/sd/testing/detail/sim_card_impl.hpp:sim_card::command": 165,
   "platforms/aarch64-kernel/include/vtr/platform/board.hpp:describe": 160,
   "tools/audio-artifacts/export.cpp:run": 237
  }

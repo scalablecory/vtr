@@ -44,6 +44,9 @@ controller statements without a clause are from memory of those specifications.
 - The other direction (reasoned only): an endpoint that was dropped and got a transfer
   before the completion stays `configured`, with no context in the controller.
 - Repro: `xhci: an endpoint not dropped by SET_CONFIGURATION keeps its ring`.
+- What the controller does with the old context rests on this review and on Linux's
+  behaviour, not on the specification: its PDF forbids text extraction, and it was not
+  read for this.
 
 ## SXP-03 — confirmed: a refused reconfiguration frees a ring in use
 
@@ -53,6 +56,8 @@ controller statements without a clause are from memory of those specifications.
   The driver marks a stale endpoint unconfigured and frees its ring, with the result of
   SXP-02. Its next use adds the endpoint without dropping it.
 - Repro: `xhci: an endpoint whose reconfiguration is refused keeps its ring`.
+- That a refused command leaves the endpoint as it was rests on the same two sources as
+  SXP-02, not on the specification.
 
 ## SXP-04 — confirmed: an interrupt mask whose write failed is not written again
 

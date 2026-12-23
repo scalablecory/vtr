@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `rpi_3b_sd` runs its card at high speed (`sd::high_speed_card`).
 - `rpi_3b_sdhost`: the SD card demo on SDHOST, the chip's other SD controller, with
   `rpi_3b_sdhost_qemu` and a case each in its twin `rpi_3b_sd_sim`.
 - README: a `Names: images ...` line (a board platform has no target or include).

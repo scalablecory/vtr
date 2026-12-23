@@ -116,7 +116,8 @@ inline constexpr std::uint32_t int_used = int_cmd_complete | int_transfer_comple
                                           int_card_remove | err_all;
 // Capabilities (0x40).
 inline constexpr std::uint32_t cap_base_clock_shift = 8, cap_base_clock_mask_v3 = 0xff,
-                               cap_base_clock_mask_v2 = 0x3f, cap_volt_33 = 1u << 24;
+                               cap_base_clock_mask_v2 = 0x3f, cap_high_speed = 1u << 21,
+                               cap_volt_33 = 1u << 24;
 // Host Controller Version (high half of 0xfc), Specification Version Number.
 inline constexpr std::uint32_t version_shift = 16, version_mask = 0xff;
 inline constexpr std::uint32_t spec_v3 = 2; // 3.00
@@ -197,6 +198,15 @@ public:
   io::result<std::uint32_t> set_clock(std::uint32_t hz) noexcept;
 
   io::result<void> set_bus_width(std::uint8_t width) noexcept;
+
+  // High speed (sd::high_speed_host). A controller whose clock the caller gave is taken to
+  // have it, as its capabilities say nothing (the BCM2835's read 0). The timing changes with
+  // the SD clock stopped (2.2.11); the next set_clock() starts it.
+  bool has_high_speed() const noexcept {
+    return o_.base_clock_hz != 0 ||
+           (ready_ && (r_.template read<reg::capabilities>().raw() & bits::cap_high_speed) != 0);
+  }
+  io::result<void> set_high_speed(bool on) noexcept;
 
   // Queues `r`; it starts at the next poll() (never completes here).
   void submit(sd::request& r) noexcept { q_.push_back(r); }

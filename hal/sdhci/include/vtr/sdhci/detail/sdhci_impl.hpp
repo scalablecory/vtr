@@ -87,6 +87,18 @@ io::result<void> host<B>::set_bus_width(std::uint8_t width) noexcept {
 }
 
 template <regs::bus B>
+io::result<void> host<B>::set_high_speed(bool on) noexcept {
+  if (!ready_)
+    return std::unexpected(io::error::invalid_argument);
+  const std::uint32_t cc = r_.template read<reg::clock_control>().raw() & 0x00ff'ffff;
+  r_.template write<reg::clock_control>(cc & ~bits::cc_sd_enable);
+  std::uint32_t hc = r_.template read<reg::host_control>().raw() & 0x0000'ffff;
+  hc = on ? (hc | bits::hc_high_speed) : (hc & ~bits::hc_high_speed);
+  r_.template write<reg::host_control>(hc);
+  return {};
+}
+
+template <regs::bus B>
 bool host<B>::poll() noexcept {
   if (!ready_) { // not running: what was submitted since is refused
     bool any = false;

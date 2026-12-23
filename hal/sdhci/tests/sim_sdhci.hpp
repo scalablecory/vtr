@@ -21,7 +21,9 @@
 // the bus is unpowered or the SD clock is off; the buffer read or written when it is not
 // ready, or past a block; a response type, CRC check or index check that does not fit the
 // command (R2: 136 bits, no index check; R3: no CRC or index check; R1b: busy); a block
-// size other than 512 for a memory card.
+// size other than the memory card's (512, 64 for a switch status); High Speed Enable changed
+// while the SD clock runs. A memory card is told the clock and the timing it is run at, and
+// checks them against its speed (sim_card).
 //
 // With an SDIO card in the slot (sim_sdhci<sdio::testing::sim_io_card>): blocks of 1
 // to 512 bytes, whose last word is read with a value of its own in its spare bytes; a CMD53
@@ -49,6 +51,7 @@ namespace vtr::sdhci::testing {
 struct sim_options {
   std::uint32_t version = bits::spec_v3;                 // Specification Version Number
   std::uint32_t capabilities = (100u << 8) | (1u << 24); // 100 MHz base, 3.3 V
+  std::uint32_t base_clock_hz = 0;                       // where the capabilities do not say
   bool reset_sticks = false;
   bool clock_never_stable = false;
   bool inhibit_sticks = false; // Command Inhibit (CMD) never clears
@@ -88,6 +91,15 @@ public:
     return ((cc >> bits::cc_divider_lo_shift) & 0xff) |
            (((cc >> bits::cc_divider_hi_shift) & 3) << 8);
   }
+  std::uint32_t clock_hz() const noexcept {
+    const std::uint32_t base =
+        o_.base_clock_hz != 0
+            ? o_.base_clock_hz
+            : ((o_.capabilities >> bits::cap_base_clock_shift) & 0xff) * 1'000'000;
+    const std::uint32_t n = clock_divider();
+    return n == 0 ? base : base / (2 * n);
+  }
+  bool high_speed() const noexcept { return high_speed_; }
   // Command Inhibit (DAT): a data transfer or a busy the controller still runs.
   bool dat_busy() const noexcept { return dat_active_ || busy_end_; }
   bool four_bit() const noexcept {
@@ -186,7 +198,7 @@ private:
       s.add(off, 4, regs::access::ro);
     s.add(reg::data::offset, 4, regs::access::rw, 0, &on_data_read, &on_data_write, this);
     s.add(reg::present::offset, 4, regs::access::ro, 0, &on_present, nullptr, this);
-    s.add(reg::host_control::offset, 4, regs::access::rw);
+    s.add(reg::host_control::offset, 4, regs::access::rw, 0, nullptr, &on_host_control, this);
     s.add(reg::clock_control::offset, 4, regs::access::rw, 0, nullptr, &on_clock, this);
     s.add(reg::interrupt_status::offset, 4, regs::access::w1c, 0, &on_status, nullptr, this);
     s.add(reg::interrupt_enable::offset, 4, regs::access::rw);
@@ -218,6 +230,13 @@ private:
     if (m.dat_active_)
       m.violations.push_back("Block Size or Count written during a transfer");
   }
+  static void on_host_control(void* ctx, space::slot&, std::uint64_t w) noexcept {
+    auto& m = *static_cast<self*>(ctx);
+    const bool on = (w & bits::hc_high_speed) != 0;
+    if (on != m.high_speed_ && (m.s.peek(reg::clock_control::offset) & bits::cc_sd_enable) != 0)
+      m.violations.push_back("High Speed Enable changed while the SD clock runs");
+    m.high_speed_ = on;
+  }
   static void on_clock(void* ctx, space::slot& sl, std::uint64_t w) noexcept {
     auto& m = *static_cast<self*>(ctx);
     if (w & (bits::reset_all | bits::reset_cmd | bits::reset_dat)) {
@@ -245,6 +264,7 @@ private:
           reg::host_control::offset, reg::interrupt_status::offset, reg::interrupt_enable::offset,
           reg::signal_enable::offset, reg::host_control2::offset})
       s.poke(off, 0);
+    high_speed_ = false;
     pending_cmd_ = dat_active_ = buf_ready_ = buf_full_ = busy_end_ = false;
   }
 
@@ -309,9 +329,15 @@ private:
     if (want == sd::response_type::r2 && index_check)
       violations.push_back("R2 with an index check (it has no index)");
     const auto blk = static_cast<std::uint32_t>(s.peek(reg::block::offset));
-    size_ = memory_card ? 512 : blk & 0xfff;
-    if (data && memory_card && (blk & 0xfff) != 512)
-      violations.push_back("a block size other than 512 for a memory card");
+    size_ = blk & 0xfff;
+    if constexpr (memory_card) {
+      card_->bus_hz = clock_hz();
+      card_->bus_high_speed = high_speed_;
+      if (data && size_ != Card::block_size(index)) {
+        violations.push_back("a block size other than the memory card's");
+        size_ = Card::block_size(index);
+      }
+    }
     if (data && (size_ == 0 || size_ > 512)) {
       violations.push_back("a block size of 0, or over 512");
       size_ = 512;
@@ -423,6 +449,7 @@ private:
   std::uint32_t cmd_ = 0;
   bool pending_cmd_ = false, busy_end_ = false, dat_active_ = false, reading_ = false;
   bool buf_ready_ = false, buf_full_ = false;
+  bool high_speed_ = false; // Host Control 1's High Speed Enable
   std::uint32_t want_blocks_ = 0, done_blocks_ = 0, at_ = 0;
   std::array<std::byte, 512> buf_{};
 };

@@ -6,8 +6,8 @@ SD memory cards as block devices: the card's initialization, identification and 
 transfer commands (SD Physical Layer Simplified Specification 9.10), and
 `sd::card<Host, Timers>`, an `io::block_device` over any SD host controller. The
 controllers are drivers in `hal/` (`hal/sdhci`, `hal/bcm2835`'s `sdhost.hpp`); this
-library names no register. It is not an SDIO, MMC or eMMC driver and runs cards at default
-speed only.
+library names no register. It is not an SDIO, MMC or eMMC driver. `sd::card` runs a card
+at default speed; `sd::high_speed_card`, a type of its own, raises it to 50 MHz.
 
 - Command set, response types, R1 card status bits and states, OCR bits.
 - CSD versions 1 and 2 (capacity, maximum transfer rate) and CID parsing.
@@ -15,13 +15,16 @@ speed only.
   a 4-bit bus at the clock the CSD allows (at most 25 MHz).
 - Single and multi-block reads and writes, CMD12 after multi-block transfers, the busy
   wait after writes, recovery of the card after a failed or canceled transfer.
+- High speed by CMD6 where the card and the controller have it, with a fall-back to
+  default speed for a card or a slot that does not carry it.
 - The `io::block_device` contract; every command under a time limit.
 - `sd::testing::sim_card` and `sim_host`: a card model with faults and a host that runs
   it, for the library's tests and the controllers'.
 
 Entry points: `sd::card(host, timers)`, `init(cancel)`, `geometry()`, `read_blocks`,
-`write_blocks`, `flush`, `info()`, `stats()`; for controllers, the `sd::host_controller`
-concept, `sd::request` and `sd::submit`.
+`write_blocks`, `flush`, `info()`, `stats()`; `sd::high_speed_card`, the same with
+`high_speed()` and `speed_stats()`; for controllers, the `sd::host_controller` and
+`sd::high_speed_host` concepts, `sd::request` and `sd::submit`.
 
 Untrusted input: card responses (R1, R2, R3, R6, R7 words) and the bytes a controller reports moved, fuzzed by `sd_response_fuzz`
 Footprint gate: `sd_footprint`
@@ -29,10 +32,12 @@ Footprint gate: `sd_footprint`
 ## Files
 
 - `include/vtr/sd/sd.hpp`: commands, response types, status and OCR bits, CSD and CID
-  parsing, `request`, the `host_controller` concept, `submit`.
+  parsing, `request`, the `host_controller` and `high_speed_host` concepts, `submit`.
 - `include/vtr/sd/card.hpp`: `card`, `card_info`, `card_stats`, the time limits.
 - `include/vtr/sd/detail/card_impl.hpp`: the bodies of `card`'s operations (init and
   identification, block reads and writes, flush, the commands under them).
+- `include/vtr/sd/high_speed.hpp`: `high_speed_card`, `high_speed_stats`, the switch
+  status (`parse_switch_status`); its bodies are in `detail/high_speed_impl.hpp`.
 - `include/vtr/sd/legacy.hpp`: `legacy::card`, the card in the old form (every failure
   a code) for callers not yet converted.
 - `include/vtr/sd/testing/sim_card.hpp`: `sim_card` (the card's state machine with
@@ -70,8 +75,11 @@ bits and lost data, `timed_out` for a card that stays busy or a command past
 - At most 128 blocks (64 KiB) per request; blocks are 512 bytes.
 - Time limits: 1 s per command, 1 s for power-up (ACMD41 every 10 ms), 500 ms of busy
   after a write (CMD13 every 1 ms).
-- Coroutine frames: one task per operation plus one per command it sends (at most two
-  live at once), from the default frame allocator.
+- Coroutine frames: one task per operation plus one per command it sends (at most two live
+  at once), from the default frame allocator. `high_speed_card` adds one per operation,
+  and at most three more while a request has the card identified.
+- At high speed: 50 MHz at most; three requests in a row that fail with a transfer error
+  or no answer (`errors_before_fall_back`) take the card back to default speed.
 
 ## Known hazards
 
@@ -80,6 +88,11 @@ bits and lost data, `timed_out` for a card that stays busy or a command past
   retried.
 - Recovery after a failure is best effort: a card that does not come back to the
   transfer state fails the next request.
+- A failed switch to high speed is undone by CMD0, where the specification (4.3.10) asks
+  for a power cycle: no controller here can switch the card's power. A card that CMD0 does
+  not reset fails `init()`.
+- The requests that find out that high speed does not work are lost: up to three fail with
+  `io_failure` before the card goes back to default speed.
 - The command time limit relies on the host completing a request once polled (hal/sdhci
   completes with `closed` after shutdown); a host that is never polled hangs a request.
 
@@ -97,20 +110,21 @@ bits and lost data, `timed_out` for a card that stays busy or a command past
 
 ## Not supported
 
-High-speed and UHS modes (CMD6, 1.8 V signalling, tuning), SDIO, MMC and eMMC, the
-card's cache and command queue (4.17, 4.18), erase and discard, password locking, the
-write-protect commands, SPI mode, card removal events (a removed card is found by the
-next request, and a card put back is identified by the one after).
+UHS modes (1.8 V signalling, tuning), CMD6's other function groups, SDIO, MMC and eMMC,
+the card's cache and command queue (4.17, 4.18), erase and discard, password locking, the
+write-protect commands, SPI mode, card removal events (a removed card is found by the next
+request, and a card put back is identified by the one after).
 
 ## Verification
 
 `sd_test` (linux-gcc, linux-clang, linux-asan): CSD and CID parsing, initialization of
 each card kind and each init failure, the block contract suite for SDHC and SDSC cards,
-every error path (timeouts, CRC, status error bits, busy, removal, a controller that
-never completes, cancellation), programming errors, and a card pulled and put back.
-`sdhci_test` runs the same card driver behind the SDHCI register model, and
-`rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile
-answers. Per-test evidence: `tests/README.md`; mutation specs, each killed by `sd_test`:
+every error path (timeouts, CRC, status error bits, busy, removal, a controller that never
+completes, cancellation), programming errors, and a card pulled and put back; and in
+`sd_high_speed_test.cpp` the switch, its refusals and failures, the contract at 50 MHz and
+the fall-back. `sdhci_test` runs the same card driver behind the SDHCI register model, and
+`rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers.
+Per-test evidence: `tests/README.md`; mutation specs, each killed by `sd_test`:
 `tests/mutations.json`.
 
 ## Benchmarks

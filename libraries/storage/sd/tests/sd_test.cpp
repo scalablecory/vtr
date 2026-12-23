@@ -3,6 +3,8 @@
 // addressing, multi-block transfers and their STOP_TRANSMISSION, and each failure the
 // phase names (command timeout, bad response, CRC, card removed) plus a host that never
 // completes, a card that stays busy, write protection and a second request while one runs.
+#include "fixture.hpp"
+
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/block_contract.hpp>
@@ -21,125 +23,15 @@ using sd::testing::sim_host;
 
 namespace {
 
-constexpr std::uint32_t buf_size = 32768;
-constexpr std::uint32_t buf_count = 8;
-struct aligned_pool {
-  alignas(4096) std::byte memory[buffer_pool::memory_required(buf_size, buf_count)];
-  buffer_pool pool{memory, buf_size, buf_count};
-};
-
-using card_t = sd::card<sim_host, exec::executor>;
-
-// The card throws its failures (decision 0096): the helpers below return a thrown
-// failure's code as the status, with an empty buffer, and record its kind here
-// (thrown::none: nothing thrown).
 using io::testing::thrown;
-thrown last_thrown = thrown::none;
-template <class Op>
-task<void> settle(Op op, io::completion<std::size_t>& out) {
-  last_thrown = thrown::none;
-  try {
-    out = co_await std::move(op);
-  } catch (const vtr::failure& e) {
-    out = {std::unexpected(e.code()), {}};
-    last_thrown = io::testing::kind_of(e);
-  }
-}
-
-struct fixture {
-  explicit fixture(sd::testing::card_options o = {}, bool start = true)
-      : sc(o), host(sc), card(host, ex) {
-    if (start)
-      up = init().has_value();
-  }
-  ~fixture() {
-    for (const char* v : sc.violations)
-      std::fprintf(stderr, "  the driver broke a card rule: %s\n", v);
-    CHECK(sc.violations.empty() || expect_violations);
-  }
-  fixture(const fixture&) = delete;
-  fixture& operator=(const fixture&) = delete;
-
-  sim_card sc;
-  sim_host host;
-  sim::world w;
-  sim::virtual_clock clock{w};
-  exec::executor ex{time::clock_ref(clock)};
-  card_t card;
-  aligned_pool buffers;
-  bool up = false;
-  bool expect_violations = false;
-
-  using device_type = card_t;
-  card_t& device() { return card; }
-  lease buffer() { return buffers.pool.try_acquire(); }
-  std::size_t buffers_free() { return buffers.pool.available(); }
-  void lose_unflushed() {}                     // nothing is volatile: what completed is on the card
-  void fail_device() { host.present = false; } // every request: not_connected
-
-  bool run(task<void> t, time::duration limit = time::seconds(60)) {
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
-    const time::instant end = w.now() + limit;
-    for (int spins = 0; !hook.done; ++spins) {
-      if (spins > 2'000'000)
-        return false;
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= host.poll();
-      if (progress)
-        continue;
-      const time::instant d = ex.next_timer();
-      if (d == time::instant::max() || d > end)
-        return false;
-      w.wait(d);
-    }
-    return true;
-  }
-
-  static task<void> init_into(card_t& c, io::result<void>& out) { out = co_await c.init({}); }
-  io::result<void> init() {
-    io::result<void> out = std::unexpected(io::error::closed);
-    REQUIRE(run(init_into(card, out)));
-    return out;
-  }
-  static task<void> read_into(card_t& c, std::uint64_t lba, std::uint32_t n, lease l,
-                              io::cancel_token t, io::completion<std::size_t>& out) {
-    co_await settle(c.read_blocks(lba, n, std::move(l), t), out);
-  }
-  io::completion<std::size_t> read(std::uint64_t lba, std::uint32_t n = 1) {
-    io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
-    REQUIRE(run(read_into(card, lba, n, buffer(), {}, out)));
-    return out;
-  }
-  static task<void> write_into(card_t& c, std::uint64_t lba, lease l,
-                               io::completion<std::size_t>& out) {
-    co_await settle(c.write_blocks(lba, std::move(l)), out);
-  }
-  io::completion<std::size_t> write(std::uint64_t lba, std::uint32_t n, std::uint8_t v) {
-    lease l = buffer();
-    std::memset(l.append(n * 512).data(), v, n * 512);
-    io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
-    REQUIRE(run(write_into(card, lba, std::move(l), out)));
-    return out;
-  }
-  void fill(std::uint64_t lba, std::uint8_t v) { std::memset(sc.block(lba).data(), v, 512); }
-  std::size_t count(std::uint8_t cmd) const {
-    return static_cast<std::size_t>(std::count(sc.log.begin(), sc.log.end(), cmd));
-  }
-};
-
+using sd::tests::aligned_pool;
+using sd::tests::buf_count;
+using sd::tests::last_thrown;
+using sd::tests::settle;
+using card_t = sd::card<sim_host, exec::executor>;
+using fixture = sd::tests::card_fixture<card_t>;
 void contract_case(const char* name, sd::testing::card_options o = {}) {
-  fixture f(o);
-  REQUIRE(f.up);
-  const auto r = io::testing::run_block_case(f, name);
-  if (!r.ok())
-    std::fprintf(stderr, "  block contract case %s failed at line %d: %s\n", r.suite_case, r.line,
-                 r.expr);
-  CHECK(r.ok());
+  sd::tests::contract_case<fixture>(name, o);
 }
 
 } // namespace
@@ -277,12 +169,12 @@ TEST_CASE("sd: a relative address of 0 is asked for again") {
 TEST_CASE("sd: a card that never finishes power-up fails init with timed_out after 1 s") {
   fixture f({}, false);
   f.sc.never_powered_up = true;
-  const time::instant start = f.w.now();
+  const time::instant start = f.world.now();
   auto r = f.init();
   REQUIRE(!r.has_value());
   CHECK(r.error() == io::error::timed_out);
-  CHECK(f.w.now() - start >= sd::power_up_limit);
-  CHECK(f.w.now() - start < sd::power_up_limit + time::milliseconds(100));
+  CHECK(f.world.now() - start >= sd::power_up_limit);
+  CHECK(f.world.now() - start < sd::power_up_limit + time::milliseconds(100));
   CHECK(!f.card.ready());
 }
 
@@ -396,12 +288,12 @@ TEST_CASE("sd: a card that stays busy after a write throws io_failure (timed_out
   fixture f;
   REQUIRE(f.up);
   f.sc.busy_status_reads = 1'000'000;
-  const time::instant start = f.w.now();
+  const time::instant start = f.world.now();
   auto c = f.write(40, 1, 1);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::timed_out);
   CHECK(last_thrown == thrown::io_failure);
-  CHECK(f.w.now() - start >= sd::write_limit);
+  CHECK(f.world.now() - start >= sd::write_limit);
   CHECK_EQ(f.card.stats().busy_timeouts, 1u);
   CHECK_EQ(f.buffers_free(), buf_count);
 }
@@ -515,12 +407,12 @@ TEST_CASE("sd: a controller that never completes fails the request at command_li
   fixture f;
   REQUIRE(f.up);
   f.host.hang = true;
-  const time::instant start = f.w.now();
+  const time::instant start = f.world.now();
   auto c = f.read(1);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::timed_out);
   CHECK(last_thrown == thrown::io_failure);
-  CHECK(f.w.now() - start >= sd::command_limit);
+  CHECK(f.world.now() - start >= sd::command_limit);
   CHECK_EQ(f.buffers_free(), buf_count);
   f.host.hang = false;
   CHECK(f.read(1).status.has_value());

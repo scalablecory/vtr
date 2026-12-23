@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `host` is an `sd::high_speed_host`: `has_high_speed()` and `set_high_speed()`. Hazard:
+  High Speed Enable on the BCM2835 is not tried on hardware.
 - `sdio_slot` (decision 0219): the card interrupt, blocks of any size and a CMD53 that
   ends at a refusing R5, for `sdio::bus`. A host without it is unchanged.
 - The bodies of `host` move to `detail/sdhci_impl.hpp` (a pure move: `sdhci.hpp` keeps
