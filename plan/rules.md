@@ -226,12 +226,12 @@ hardware is brought up one target per milestone (M10 to M17).
 - **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a
   heap fits; pools and arenas stay preferred where performance calls for them.
 - **The milestones after M4** (the owner, 2026-12-17; `plan/milestones.md`): M5 the
-  hello-web showcase (closed by its dashboard page), M6 its performance, M7 encrypted
-  DNS in hello-web, M8 the Raspberry Pi drivers on QEMU and models, M9 Hyper-V and
-  Windows, M10 to M17 one per hardware target, M18 the rest of the libraries, M19 the
-  cloud images. A milestone takes items from any phase; work it needs moves ahead with
-  it. The rules below for hardware and cloud bring-up still hold, with "M5" read as
-  "the milestone before the bring-up".
+  hello-web showcase (closed by its dashboard page), M5b the application framework (phase
+  12i; the owner, 2026-12-23), M6 its performance, M7 encrypted DNS in hello-web, M8 the
+  Raspberry Pi drivers on QEMU and models, M9 Hyper-V and Windows, M10 to M17 one per
+  hardware target, M18 the rest of the libraries, M19 the cloud images. A milestone takes
+  items from any phase; work it needs moves ahead with it. The rules below for hardware
+  and cloud bring-up still hold, with "M5" read as "the milestone before the bring-up".
 - **Phases follow the milestones** (2026-12-17, at the owner's request to review the
   phases for cohesion): each open phase belongs to one milestone, which PLAN.md's
   milestone table names, so `tools/plan.py left --milestone MN` lists that milestone's

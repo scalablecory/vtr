@@ -8,6 +8,14 @@ routing-speed, prepared-head and frame-cost items moved to 12h (M6). `web`'s rou
 to and including coroutine handlers, had priority (the owner, 2026-12-13) and has
 landed. `web`'s static files are the first application that uses phase 12's storage.
 
+The application framework's B3 order (`plan/adhoc/app-host-proposal.md`, "B3"; the
+owner placed A1, B1, B2, A2 and A3 in phase 12i, M5b, on 2026-12-23): static files with
+conditional and range requests, on 12i's streamed responses; compression, as a property
+of a route or group; multipart uploads, on `web::body_reader`; more than one core, a set
+per core, with a design for shared state first; WebSockets (11e), authenticated by 12i's
+filters; OpenAPI from the route types; ACME and OpenTelemetry (12b) as 12i's services;
+sessions and cross-origin rules as filters; HTTP caching last.
+
 - [ ] `compress`: inflate first (a client must accept what servers send), deflate
       after, Zstandard later. It is streaming, bounded and freestanding, fuzzed, and
       benchmarked against zlib-ng and libdeflate. HTTP content coding and WebSocket
@@ -315,7 +323,7 @@ landed. `web`'s static files are the first application that uses phase 12's stor
         - a table with no such handler carries none of it (a footprint gate), and a
           test shows a declared field on HTTP/1.1 and HTTP/2 without the handler
           binding the response.
-  - [ ] filters on routes and groups, as a compile-time chain (S to M);
+  - Filters on routes and groups moved to phase 12i's B2 (M5b, 2026-12-23).
   - [ ] an OpenAPI document generated at compile time from the route types (M, optional);
   - [ ] static files on `fat`, with conditional (RFC 9110 13) and range (RFC 9110 14)
     requests. These are the first application that uses storage. Each is a catch-all
