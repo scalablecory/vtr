@@ -76,22 +76,23 @@ class Cost(unittest.TestCase):
                               (2, {'file': 'a.py', 'cmd': 'true'})]),
                   ('b.json', [(0, {'file': 'a.cpp', 'test': 'lab_test'})])]
         lines, whole = estimate.summary(groups, 'linux-gcc', tests, self.tree)
-        # Nothing was timed, so GUESS. a, low: three compiles 0.3, mutants 3 + 3 + 0.3,
+        # Nothing was timed, so GUESS. a, low: three compiles 0.3, mutants 2 + 2 (the test's
+        # 2.5 s in ctest) + 0.3,
         # baselines 2.5 * 0.8 (ctest's) + 0.3; high: 15, 35 + 35 + 10, 2 + 2.5 * 1.3, 10.
         self.assertEqual(lines[0], 'mutate: a.json: 3 entries (cmd 1, host 2), 2 oracle(s), '
-                                   '9 to 110 s (0 of 3 entries measured, 3 guessed)')
+                                   '7 to 110 s (0 of 3 entries measured, 3 guessed)')
         # b: the 40 s ctest measured, in the mutant's run and the baseline's.
         self.assertEqual(lines[1], 'mutate: b.json: 1 entry (image 1), 1 oracle(s), 64 s to '
                                    '4 min, first builds up to 2 min more (0 of 1 entries '
                                    'measured, 1 guessed)')
         # The whole, and the tool's own part once: 1 to 15.
-        self.assertEqual(lines[2], 'mutate: estimate: 2 spec(s), 4 entries, 74 s to 6 min, '
+        self.assertEqual(lines[2], 'mutate: estimate: 2 spec(s), 4 entries, 72 s to 6 min, '
                                    'first builds up to 2 min more (0 of 4 entries measured, '
                                    '4 guessed)')
-        self.assertAlmostEqual(whole.low, 74.0)
+        self.assertAlmostEqual(whole.low, 72.0)
         lines = estimate.summary(groups[:1], 'linux-gcc', tests, self.tree)[0]
         self.assertEqual(len(lines), 1)
-        self.assertIn(' 10 s to 2 min ', lines[0])
+        self.assertIn(' 8 s to 2 min ', lines[0])
         # Nothing selected takes nothing.
         self.assertEqual(estimate.summary([('a', [])], 'linux-gcc', tests, self.tree)[1].high, 0)
 

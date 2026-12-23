@@ -26,10 +26,11 @@ import os
 
 from . import times
 
-# (low, high) seconds, for what was never timed. The low ends are near what whole runs took
-# per entry (tools.md A5: 3 to 8 s for library tests, under 1 s for unit tests).
-GUESS = {'mutant cmd': (0.3, 10), 'mutant host': (3, 35), 'mutant image': (15, 180),
-         'run cmd': (0.3, 10), 'run host': (0.2, 5), 'run image': (5, 60),
+# (low, high) seconds, for what was never timed. The low ends are near the quickest seen (a
+# header-only test's mutant 0.4 s, a small image's 2.1 s): a run is refused by them. Whole
+# runs of library tests took 3 to 8 s per entry (tools.md A5).
+GUESS = {'mutant cmd': (0.3, 10), 'mutant host': (0.5, 35), 'mutant image': (2, 180),
+         'run cmd': (0.3, 10), 'run host': (0.2, 5), 'run image': (1, 60),
          'build cmd': (0, 0), 'build host': (0, 30), 'build image': (0, 120),
          'compile': (0.1, 5), 'tool': (1, 15)}
 # A measured time holds for another run within these factors: the machine is shared.
