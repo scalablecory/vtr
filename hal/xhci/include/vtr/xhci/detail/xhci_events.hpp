@@ -9,11 +9,11 @@
 
 namespace vtr::xhci {
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-bool host<B, Dma, L>::read_events() noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+bool host<B, Dma, A>::read_events() noexcept {
   bool any = false;
   for (unsigned n = 0; n < event_trbs; ++n) {
-    const trb& raw = mem_.events[ev_deq_];
+    const trb& raw = mem_->events[ev_deq_];
     if (((raw.control & ctl::cycle) != 0) != ev_cycle_)
       break;
     barrier::dma_rmb(); // the cycle bit before the other words
@@ -29,13 +29,13 @@ bool host<B, Dma, L>::read_events() noexcept {
   }
   if (any) {
     barrier::dma_rmb(); // the events read before their slots are returned
-    wr64(rt_ + rt::interrupter + rt::erdp, bus_of(&mem_.events[ev_deq_]) | bits::erdp_ehb);
+    wr64(rt_ + rt::interrupter + rt::erdp, bus_of(&mem_->events[ev_deq_]) | bits::erdp_ehb);
   }
   return any;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::on_event(const event& ev) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::on_event(const event& ev) noexcept {
   switch (ev.kind) {
   case trb_type::transfer_event:
     on_transfer(ev);
@@ -62,25 +62,25 @@ void host<B, Dma, L>::on_event(const event& ev) noexcept {
   }
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-auto host<B, Dma, L>::by_id(std::uint8_t id) noexcept -> slot* {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+auto host<B, Dma, A>::by_id(std::uint8_t id) noexcept -> slot* {
   if (id == 0)
     return nullptr;
-  for (auto& s : slots_)
-    if (s.st != slot_state::free && s.id == id)
-      return &s;
+  for (slot* s : slots_)
+    if (s != nullptr && s->id == id)
+      return s;
   return nullptr;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::on_transfer(const event& ev) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::on_transfer(const event& ev) noexcept {
   slot* s = by_id(ev.slot);
   if (s == nullptr || ev.endpoint == 0 || ev.event_data) {
     ++stats_.stray_events;
     return;
   }
   endpoint& e = s->ep[ev.endpoint];
-  if (e.t == nullptr || !e.queued || e.done || e.ring < 0) {
+  if (e.current == nullptr || !e.queued || e.done || e.ring == nullptr) {
     ++stats_.stray_events;
     return;
   }
@@ -95,10 +95,10 @@ void host<B, Dma, L>::on_transfer(const event& ev) noexcept {
     ++stats_.stray_events;
     return;
   }
-  const trb& x = mem_.rings[e.ring][idx];
+  const trb& x = e.ring[idx];
   const std::uint8_t type = ctl::type_of(x.control);
   const std::uint32_t len = x.status & 0x1ffff;
-  const usb::transfer& t = *e.t;
+  const usb::transfer& t = *e.current;
   const bool control = t.p->type == usb::transfer_type::control;
   const bool last = pos + 1 == e.td_count;
   switch (ev.code) {
@@ -151,8 +151,8 @@ void host<B, Dma, L>::on_transfer(const event& ev) noexcept {
   }
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::halted(endpoint& e, io::error why, bool keep_toggle) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::halted(endpoint& e, io::error why, bool keep_toggle) noexcept {
   e.done = true;
   e.result = std::unexpected(why);
   e.need_stop = false; // a halted endpoint is not stopped
@@ -161,10 +161,10 @@ void host<B, Dma, L>::halted(endpoint& e, io::error why, bool keep_toggle) noexc
   e.need_dequeue = true;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::td_done(slot& s, unsigned d, std::size_t moved) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::td_done(slot& s, unsigned d, std::size_t moved) noexcept {
   endpoint& e = s.ep[d];
-  usb::transfer& t = *e.t;
+  usb::transfer& t = *e.current;
   e.done = true;
   if (e.need_stop) // a stop asked for lost the race: the data is delivered
     e.need_stop = false;
@@ -184,8 +184,8 @@ void host<B, Dma, L>::td_done(slot& s, unsigned d, std::size_t moved) noexcept {
     snoop(s, e, t, moved);
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::snoop(slot& s, endpoint& e, const usb::transfer& t,
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::snoop(slot& s, endpoint& e, const usb::transfer& t,
                             std::size_t moved) noexcept {
   const usb::setup_packet& r = t.setup;
   const auto data = t.buffer.bytes().last(std::min<std::size_t>(moved, t.buffer.size()));
@@ -244,15 +244,15 @@ void host<B, Dma, L>::snoop(slot& s, endpoint& e, const usb::transfer& t,
         r.request == usb::request::clear_feature && r.value == usb::hub_feature::port_enable;
     if (!reset && !disable)
       return;
-    const int me = static_cast<int>(&s - slots_.data());
+    const int me = s.index;
     doom([&](const slot& c) { return c.where.parent == me && c.where.parent_port == port; });
     if (reset)
       expect_behind(s, me, port);
   }
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::expect_behind(const slot& s, int me, std::uint8_t port) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::expect_behind(const slot& s, int me, std::uint8_t port) noexcept {
   if (s.where.tier >= 5) {
     ++stats_.no_route;
     pending_ = attach{};
@@ -274,9 +274,9 @@ void host<B, Dma, L>::expect_behind(const slot& s, int me, std::uint8_t port) no
   pending_ = attach{true, w};
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
 template <class F>
-void host<B, Dma, L>::mark_stale(slot& s, F which) noexcept {
+void host<B, Dma, A>::mark_stale(slot& s, F which) noexcept {
   for (unsigned d = 2; d < 32; ++d)
     if (s.ep[d].configured && !s.ep[d].stale && which(d)) {
       s.ep[d].stale = true;
@@ -284,8 +284,8 @@ void host<B, Dma, L>::mark_stale(slot& s, F which) noexcept {
     }
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::read_config_map(slot& s, std::span<const std::byte> data) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::read_config_map(slot& s, std::span<const std::byte> data) noexcept {
   const auto head = usb::parse_configuration_header(data);
   if (!head || head->total_length != data.size())
     return;
@@ -316,8 +316,8 @@ void host<B, Dma, L>::read_config_map(slot& s, std::span<const std::byte> data) 
     s.config = nullptr;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::on_command(const event& ev) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::on_command(const event& ev) noexcept {
   if (!cmd_.active || ev.pointer != cmd_.at) {
     ++stats_.stray_events;
     return;
@@ -329,7 +329,7 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
     ++stats_.command_failures;
   if (c.slot < 0)
     return;
-  slot& s = slots_[c.slot];
+  slot& s = *slots_[c.slot]; // (a record outlives every command that names it)
   endpoint* e = c.dci != 0 ? &s.ep[c.dci] : nullptr;
   if (e != nullptr)
     e->cmd_busy = false;
@@ -339,8 +339,7 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
       s.id = ev.slot;
       s.st = slot_state::enabled;
       ++stats_.slots_enabled;
-      std::memset(device_ctx(s), 0, sizeof(mem_.device[0]));
-      mem_.dcbaa[s.id] = bus_of(device_ctx(s));
+      mem_->dcbaa[s.id] = s.at; // its context, all zero since the record was taken
     } else {
       if (ok) // an ID this driver cannot use: give it back... it has no record to match
         ++stats_.stray_events;
@@ -371,9 +370,9 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
       return;
     }
     if (ok) {
-      const std::uint8_t a = static_cast<std::uint8_t>(e->t->setup.value);
+      const std::uint8_t a = static_cast<std::uint8_t>(e->current->setup.value);
       if (addr_[a] != 0 && addr_[a] != c.slot + 1) // the address's old owner goes
-        doom([&](const slot& o) { return &o == &slots_[addr_[a] - 1]; });
+        doom([&](const slot& o) { return o.index == addr_[a] - 1; });
       s.st = slot_state::addressed;
       s.address = a;
       addr_[a] = static_cast<std::uint8_t>(c.slot + 1);
@@ -417,8 +416,8 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
 // Stop Endpoint's completion, with the endpoint's context as it is now. The TD is the record
 // of its doorbell: `done` is set by an event that names one of its TRBs, which the
 // controller sends only after it ran them (a TD before it on the ring has other TRBs).
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::on_stopped(endpoint& e, std::uint8_t code, unsigned state) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::on_stopped(endpoint& e, std::uint8_t code, unsigned state) noexcept {
   if (code == cc::context_state) {
     if (state == ep_ctx::halted) {
       if (!e.need_reset) { // (its event asked for the reset already)
@@ -446,8 +445,8 @@ void host<B, Dma, L>::on_stopped(endpoint& e, std::uint8_t code, unsigned state)
   e.need_dequeue = true;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::stop_later(endpoint& e) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::stop_later(endpoint& e) noexcept {
   ++stats_.stop_retries;
   const time::instant now = clock_.now();
   const auto us = static_cast<std::uint32_t>(now.since_epoch().count_us());
@@ -463,18 +462,19 @@ void host<B, Dma, L>::stop_later(endpoint& e) noexcept {
   stop_due_ = now + stop_recheck; // (later for one that waits already: each had its turn)
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::release_stops() noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::release_stops() noexcept {
   if (stop_due_ == time::instant::max() || clock_.now() < stop_due_)
     return;
   stop_due_ = time::instant::max();
-  for (auto& s : slots_)
-    for (auto& e : s.ep)
-      e.stop_waits = false;
+  for (slot* s : slots_)
+    if (s != nullptr)
+      for (auto& e : s->ep)
+        e.stop_waits = false;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::on_configured(slot& s, endpoint& e, const command& c, bool ok,
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::on_configured(slot& s, endpoint& e, const command& c, bool ok,
                                     std::uint8_t code) noexcept {
   if (c.variant == cfg_hub) {
     e.need_hub = false;
@@ -491,10 +491,10 @@ void host<B, Dma, L>::on_configured(slot& s, endpoint& e, const command& c, bool
     e.need_deconfigure = false;
     for (unsigned x = 2; x < 32; ++x) {
       endpoint& o = s.ep[x];
-      if (o.configured && o.t == nullptr) {
+      if (o.configured && o.current == nullptr) {
         if (ok) {
           o.configured = false;
-          free_ring(o);
+          free_ring(s, o);
         } else {
           o.stale = true;
         }
@@ -508,21 +508,21 @@ void host<B, Dma, L>::on_configured(slot& s, endpoint& e, const command& c, bool
     return;
   }
   e.configured = false;
-  free_ring(e);
+  free_ring(s, e);
   finish_now(s, c.dci,
              code == cc::bandwidth || code == cc::resource ? io::error::no_buffer_space
                                                            : io::error::io_failure);
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::fallback(endpoint& e) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::fallback(endpoint& e) noexcept {
   ++stats_.recovery_fallbacks;
   if (e.configured)
     e.stale = true;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::on_port(unsigned n) noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::on_port(unsigned n) noexcept {
   ++stats_.port_changes;
   const std::uint32_t v = rd(portsc(n));
   if (v & bits::portsc_changes)
@@ -532,61 +532,67 @@ void host<B, Dma, L>::on_port(unsigned n) noexcept {
     doom([&](const slot& s) { return s.where.root_port == n; });
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::await_halt() noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::await_halt() noexcept {
   if (wait([&] { return at_halt(); }, halt_limit))
     return;
   ++stats_.halt_timeouts;
   wedged_ = true;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-bool host<B, Dma, L>::leave_quarantine() noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+bool host<B, Dma, A>::leave_quarantine() noexcept {
   if (!at_halt())
     return false;
   wedged_ = false;
-  for (auto& k : kept_)
-    if (!k.buffer.empty()) {
-      dma_->unmap(k.buffer, k.dir);
-      k.buffer = vtr::lease{};
-    }
-  unmap_memory();
+  for (slot* s : slots_)
+    if (s != nullptr)
+      for (auto& e : s->ep)
+        if (!e.kept.empty()) {
+          dma_->unmap(e.kept, e.kept_dir);
+          e.kept = vtr::lease{};
+        }
+  give_memory();
   return true;
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-host<B, Dma, L>::~host() {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+host<B, Dma, A>::~host() {
   shutdown();
-  if (wedged_)
-    for (auto& k : kept_)
-      (void)k.buffer.detach(); // leaked: the controller may still write to it
+  // Wedged: the pages, and the leases kept in the records there, are leaked. The controller
+  // may still write to both.
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::halt_and_release() noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::halt_and_release() noexcept {
   wr(op_ + op::usbcmd, rd(op_ + op::usbcmd) & ~(bits::cmd_run | bits::cmd_inte));
   await_halt();
   ready_ = false;
-  for (auto& s : slots_)
-    if (s.st != slot_state::free) {
-      s.doom_error = io::error::closed;
-      release(s);
+  for (slot* s : slots_)
+    if (s != nullptr) {
+      s->doom_error = io::error::closed;
+      release(*s);
     }
   q_.fail_pending(io::error::closed);
   pending_ = attach{};
   cmd_ = command{};
   stop_due_ = time::instant::max();
-  unmap_memory();
+  give_memory();
 }
 
-template <regs::bus B, machine::dma_domain Dma, class L>
-void host<B, Dma, L>::unmap_memory() noexcept {
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::give_memory() noexcept {
   if (wedged_)
     return; // the controller may still use it
-  if (mapped_)
-    dma_->unmap_static(
-        std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_), sizeof(mem_)));
-  mapped_ = false;
+  for (slot* s : slots_)
+    if (s != nullptr)
+      give_slot(*s);
+  if (pads_ != nullptr)
+    give_run(pads_, scratchpad_bytes(), scratchpad_bytes());
+  if (mem_ != nullptr)
+    give_run(mem_, memory_bytes(), memory_bytes());
+  pads_ = nullptr;
+  mem_ = nullptr;
 }
 
 } // namespace vtr::xhci

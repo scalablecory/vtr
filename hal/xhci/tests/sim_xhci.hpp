@@ -659,12 +659,15 @@ private:
       violation("no scratchpad buffer array");
       return false;
     }
+    std::map<std::uint64_t, unsigned> given;
     for (unsigned i = 0; i < o_.scratchpads; ++i) {
       const auto page = load<std::uint64_t>(array + 8 * i);
       if (page == 0 || page % 4096 || dma_.reach(page, 4096, true) == nullptr) {
         violation("a scratchpad page that is not a mapped, aligned page");
         return false;
       }
+      if (!given.emplace(page, i).second)
+        violation("one page given as two scratchpads");
     }
     return true;
   }

@@ -76,16 +76,26 @@
 // init() refuses with `halt_timeout`.
 //
 // Destroying the driver halts the controller (a bounded wait). If it is wedged, or that
-// halt fails, the destructor waits no longer and frees nothing: it leaks the leases, never
-// calling their release. So
+// halt fails, the destructor waits no longer and frees nothing: it leaks its pages and the
+// leases, never calling their release. So
 // - what the leases came from must stay alive for the rest of the program (static storage):
 //   a buffer pool destroyed with one still out panics, rather than reuse the memory. The
 //   same goes for an object that lends the driver its own members, as
 //   usb::cdc::ecm_device and usb::hid::keyboard do;
-// - the driver itself must have static storage: the rings and contexts are its members, and
-//   the controller writes to the event ring and the device contexts;
 // - init() of a new driver on the controller finds it running, clears Run/Stop and refuses
 //   with `halt_timeout` until it has halted; then it resets the controller and works.
+//
+// Memory. Everything the controller sees comes from the page allocator `A` and is mapped
+// with the domain's map_static; none of it is in the driver object. The controller says how
+// much: init() takes the event ring, the command ring, the input context and the DCBAA (two
+// pages), and what the controller asks for as scratchpads (its pages, and two for their
+// list). A device takes one run when its first transfer to address 0 comes: its context,
+// rings for six endpoints and the driver's record of it; more endpoints take a page for each
+// four. The run goes back when the controller has completed the device's Disable Slot, or has
+// halted, never before. There is no limit but the controller's slots and the 127 USB
+// addresses. A page refused, or one the controller cannot reach (above 4 GiB without AC64),
+// is `no_memory` from init() and `no_buffer_space` for that transfer; nothing taken for it
+// stays taken, other devices go on, and a later attempt may succeed.
 //
 // Interrupts: interrupter 0 with one event ring segment. The platform delivers the
 // controller's MSI-X, MSI or INTx (a composition binds it; hal/xhci never names a
@@ -120,7 +130,11 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <new>
 #include <span>
+#include <utility>
+#include <vtr/allocators/allocator.hpp>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/address.hpp>
@@ -138,21 +152,9 @@ namespace vtr::xhci {
 
 static_assert(std::endian::native == std::endian::little, "TRBs and contexts are little-endian");
 
-// What a composition sizes: device slots (and device contexts), transfer rings (one per
-// endpoint in use, the control endpoints included) and scratchpad pages (what the
-// controller asks for in HCSPARAMS2 must fit, or init fails with no_memory).
-template <unsigned Slots = 8, unsigned Rings = 24, unsigned Scratchpads = 8>
-struct limits {
-  static_assert(Slots >= 1 && Slots <= 32, "1 to 32 device slots");
-  static_assert(Rings >= 1 && Rings <= 32, "1 to 32 transfer rings");
-  static_assert(Scratchpads <= 1023, "HCSPARAMS2 counts at most 1023 scratchpads");
-  static constexpr unsigned slots = Slots, rings = Rings, scratchpads = Scratchpads;
-};
-
 inline constexpr unsigned ring_trbs = 64;    // per transfer ring, the last a link TRB
 inline constexpr unsigned command_trbs = 32; // the command ring, the last a link TRB
 inline constexpr unsigned event_trbs = 256;  // the one event ring segment (4 KiB)
-inline constexpr unsigned max_ports = 32;    // root ports this driver keeps state for
 inline constexpr std::uint32_t page_bytes = 4096;
 // The largest transfer: 16 TRBs of 64 KiB (17 when the buffer does not start on a line).
 inline constexpr std::uint32_t max_transfer = 16 * max_trb_bytes;
@@ -175,8 +177,8 @@ enum class init_error : std::uint8_t {
   reset_timeout, // CNR or HCRST never cleared
   halt_timeout,  // the controller did not halt (before the reset; or this driver is
                  // wedged: try again later) or start
-  no_memory,     // the domain could not map the rings and contexts (or above 4 GiB
-                 // without AC64), or the controller wants more scratchpads than `limits`
+  no_memory,     // no pages for the rings, contexts and scratchpads, the domain could not
+                 // map them, or it maps them above 4 GiB for a controller without AC64
 };
 
 struct host_stats {
@@ -198,15 +200,15 @@ struct host_stats {
   std::uint64_t unknown_events = 0;     // of a type this driver does not use
   std::uint64_t event_ring_full = 0;
   std::uint64_t port_changes = 0, port_losses = 0; // slots doomed by a loss
-  std::uint64_t no_slot = 0;                       // no slot record or controller slot free
-  std::uint64_t no_ring = 0;                       // no transfer ring free
+  std::uint64_t no_slot = 0; // a device refused: the controller's slots in use, or no pages
+  std::uint64_t no_ring = 0; // an endpoint refused: no page for its ring
   std::uint64_t dma_map_failures = 0;
   std::uint64_t no_route = 0; // a hub deeper than the route string's five tiers
   std::uint64_t command_timeouts = 0, host_errors = 0, halt_timeouts = 0;
   std::uint64_t handoff_timeouts = 0; // the firmware kept the controller past reset_limit
 };
 
-template <regs::bus B, machine::dma_domain Dma, class L = limits<>>
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A = alloc::pages>
 class host;
 
 // One root port of a host as a usb::root_hub and usb::host_controller, for code written
@@ -228,7 +230,7 @@ private:
   unsigned n_;
 };
 
-template <regs::bus B, machine::dma_domain Dma, class L>
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
 class host {
   static_assert(Dma::coherent, "rings and contexts need a coherent DMA domain");
 
@@ -237,11 +239,12 @@ public:
   // names them): usb::hub_device enumerates them (vtr/usb/hub.hpp).
   static constexpr bool translates_transactions = true;
 
-  host() noexcept = default;
+  // `pages`: where the controller's memory comes from (see Memory above).
+  explicit host(A pages = A{}) noexcept : pages_(pages) {}
   host(const host&) = delete;
   host& operator=(const host&) = delete;
-  // shutdown(); a controller that did not halt keeps every lease and mapping it has, and
-  // may go on writing to this object's memory (see Quarantine above).
+  // shutdown(); a controller that did not halt keeps every page, lease and mapping it has
+  // (see Quarantine above).
   ~host();
 
   // Takes the controller from firmware (legacy support), halts and resets it, and brings
@@ -259,9 +262,7 @@ public:
   [[nodiscard]] bool wedged() const noexcept { return wedged_; }
   [[nodiscard]] const host_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] unsigned ports() const noexcept { return ports_; }
-  // Root ports the controller has past `max_ports`: they are not powered, and a device on
-  // one is never seen. Not 0: say so to the user.
-  [[nodiscard]] unsigned ports_left_out() const noexcept { return ports_left_out_; }
+  // Devices at once: the controller's slots, at most the 127 USB addresses.
   [[nodiscard]] unsigned slots_enabled_limit() const noexcept { return slots_en_; }
   [[nodiscard]] unsigned scratchpads() const noexcept { return scratchpads_; }
   [[nodiscard]] unsigned context_bytes() const noexcept { return stride_; }
@@ -271,7 +272,7 @@ public:
   }
   // The controller slot of USB address `a` (0: none), for diagnostics and tests.
   [[nodiscard]] std::uint8_t slot_of(std::uint8_t a) const noexcept {
-    return a < addr_.size() && addr_[a] != 0 ? slots_[addr_[a] - 1].id : 0;
+    return a < addr_.size() && addr_[a] != 0 ? slots_[addr_[a] - 1]->id : 0;
   }
   // Transfers on rings or waiting for their endpoint.
   [[nodiscard]] unsigned running() const noexcept;
@@ -304,7 +305,7 @@ public:
   }
 
   // Halts the controller (at most halt_limit), fails every transfer with closed, and gives
-  // back the domain's mapping; a controller that does not halt leaves the driver wedged().
+  // back the pages; a controller that does not halt leaves the driver wedged().
   // init() brings it up again.
   void shutdown() noexcept;
 
@@ -322,11 +323,18 @@ private:
     bool valid = false;
     path where{};
   };
-  // An endpoint's state (reset by assigning a fresh one), and the transfers waiting for
-  // it (a list, which cannot be assigned).
-  struct endpoint_state {
-    usb::transfer* t = nullptr;
-    std::int8_t ring = -1;
+  using ring = trb[ring_trbs]; // a transfer ring, the last TRB a link
+  // Memory taken from the allocator and mapped; `start` null for none.
+  struct run {
+    std::byte* start = nullptr;
+    std::uint64_t at = 0; // its bus address
+  };
+  // An endpoint of a device.
+  struct endpoint {
+    usb::transfer* current = nullptr; // the transfer that has it, null when none does
+    trb* ring = nullptr;              // its transfer ring, null when it has none
+    std::uint64_t ring_bus = 0;       // the ring's bus address
+    std::uint8_t ring_number = 0;     // the ring's bit in the slot's `rings_free`
     bool configured = false, stale = false;
     std::uint8_t type = 0;
     std::uint16_t mps = 0;
@@ -345,17 +353,38 @@ private:
     std::uint16_t td_first = 0, td_count = 0;
     std::uint32_t moved = 0;
     io::result<std::size_t> result{std::size_t{0}};
+    intrusive_list<usb::transfer> waiting; // for the endpoint, behind `current`
+    // While wedged_, the lease of the transfer that was on the ring: the controller may
+    // still use it. Empty otherwise.
+    vtr::lease kept;
+    machine::dma_direction kept_dir = machine::dma_direction::to_device;
   };
-  struct endpoint : endpoint_state {
-    intrusive_list<usb::transfer> waiting;
-  };
-  enum class slot_state : std::uint8_t { free, wanted, enabling, enabled, default_, addressed };
+  enum class slot_state : std::uint8_t { wanted, enabling, enabled, default_, addressed };
   struct config_map {
     std::uint8_t value = 0;               // bConfigurationValue, 0: none
     std::array<std::uint8_t, 32> iface{}; // by DCI: the interface, 0xff none
   };
+  // The controller's part of a device's memory, first in its run and mapped.
+  static constexpr unsigned first_rings = 6, page_rings = page_bytes / sizeof(ring);
+  struct alignas(page_bytes) device_memory {
+    std::byte context[2048]; // the device context, of 32- or 64-byte entries
+    ring rings[first_rings];
+  };
+  static_assert(sizeof(device_memory) == 2 * page_bytes);
+  struct ring_page {
+    ring* rings = nullptr;
+    std::uint64_t at = 0; // its bus address
+  };
+  // A device: the driver's record, behind its device_memory in the same run (the mapping
+  // ends before it). Alive from the first transfer to address 0 until its Disable Slot has
+  // completed or the controller has halted.
   struct slot {
-    slot_state st = slot_state::free;
+    device_memory* memory = nullptr;
+    std::uint64_t at = 0;                               // `memory`'s bus address
+    std::uint64_t rings_free = (1u << first_rings) - 1; // rings it holds and no endpoint uses
+    std::array<ring_page, (31 - first_rings + page_rings - 1) / page_rings> more{};
+    std::int8_t index = 0; // in slots_
+    slot_state st = slot_state::wanted;
     std::uint8_t id = 0; // the controller's slot ID
     path where{};
     usb::speed speed = usb::speed::full;
@@ -389,22 +418,36 @@ private:
     std::uint8_t psi_first = 0, psi_count = 0; // into psi_
   };
 
-  // The controller's memory, in the domain: every structure aligned past what the
-  // specification asks and placed so none crosses a 4 KiB page (or a 64 KiB line).
-  struct alignas(4096) memory {
+  // The controller's memory that is no device's: every structure aligned past what the
+  // specification asks and placed so none crosses a 4 KiB page (or a 64 KiB line). The list
+  // of the scratchpads' bus addresses follows it when there are any (one of more than 512
+  // crosses a page, and is contiguous there).
+  struct alignas(page_bytes) memory {
     trb events[event_trbs];
-    alignas(64) std::uint64_t dcbaa[L::slots + 1];
+    alignas(64) std::byte input[33 * 64]; // the control context and 32 of a device's
+    alignas(64) std::uint64_t dcbaa[usb::max_address + 1];
     alignas(64) struct {
       std::uint64_t base;
       std::uint32_t size, reserved;
     } erst[1];
     alignas(64) trb commands[command_trbs];
-    alignas(64) std::uint64_t scratch_array[L::scratchpads == 0 ? 1 : L::scratchpads];
-    alignas(4096) std::byte input[4096];
-    alignas(2048) std::byte device[L::slots][2048];
-    alignas(1024) trb rings[L::rings][ring_trbs];
-    alignas(4096) std::byte scratch[L::scratchpads == 0 ? 1 : L::scratchpads][page_bytes];
   };
+  static_assert(sizeof(memory) == 2 * page_bytes);
+  static constexpr std::size_t scratchpad_list_bytes = 2 * page_bytes; // 1023 at most
+  [[nodiscard]] std::size_t memory_bytes() const noexcept {
+    return sizeof(memory) + (scratchpads_ == 0 ? 0 : scratchpad_list_bytes);
+  }
+  [[nodiscard]] std::size_t scratchpad_bytes() const noexcept {
+    return std::size_t{scratchpads_} * page_bytes;
+  }
+
+  // `bytes` of zeroed pages, the first `shared` of them mapped where the controller can
+  // reach; a null run, with nothing taken, when either cannot be had.
+  run take_run(std::size_t bytes, std::size_t shared) noexcept;
+  void give_run(void* start, std::size_t bytes, std::size_t shared) noexcept;
+  // The memory and record of a new device as slots_[index], or null.
+  slot* take_slot(unsigned index) noexcept;
+  void give_slot(slot& s) noexcept;
 
   // --- registers -------------------------------------------------------------------------------
   std::uint32_t rd(std::uint32_t off) noexcept {
@@ -424,9 +467,10 @@ private:
   template <class F>
   bool wait(F done, time::duration limit) noexcept;
 
+  // The bus address of a place in *mem_ or the scratchpad list behind it.
   std::uint64_t bus_of(const void* p) const noexcept {
     return base_ + static_cast<std::uint64_t>(static_cast<const std::byte*>(p) -
-                                              reinterpret_cast<const std::byte*>(&mem_));
+                                              reinterpret_cast<const std::byte*>(mem_));
   }
 
   // The legacy support handoff (7.1.1) and the supported protocols (7.2).
@@ -439,20 +483,20 @@ private:
   std::uint32_t* ctx(std::byte* base, unsigned index) noexcept {
     return reinterpret_cast<std::uint32_t*>(base + std::size_t{index} * stride_);
   }
-  std::byte* device_ctx(const slot& s) noexcept { return mem_.device[&s - slots_.data()]; }
   unsigned ep_state(slot& s, unsigned dci) noexcept {
-    return ep_ctx::state(ctx(device_ctx(s), dci)[0]);
+    return ep_ctx::state(ctx(s.memory->context, dci)[0]);
   }
   // The input context with the slot context of `s` (route, speed, port, TT, hub fields).
   void begin_input(slot& s, std::uint32_t drop, std::uint32_t add) noexcept;
   void input_endpoint(unsigned dci, const endpoint& e, std::uint64_t dequeue) noexcept;
 
   // --- rings -----------------------------------------------------------------------------------
-  bool take_ring(endpoint& e) noexcept;
+  // Gives `e`, an endpoint of `s`, a ring: one the slot holds, else one of a new page.
+  bool take_ring(slot& s, endpoint& e) noexcept;
   void reset_ring(endpoint& e) noexcept;
-  void free_ring(endpoint& e) noexcept;
+  void free_ring(slot& s, endpoint& e) noexcept;
   std::uint64_t ring_at(const endpoint& e, unsigned i) const noexcept {
-    return bus_of(&mem_.rings[e.ring][i]);
+    return e.ring_bus + i * sizeof(trb);
   }
   std::uint64_t dequeue_of(const endpoint& e) const noexcept {
     return ring_at(e, e.enq) | (e.cycle ? 1u : 0u);
@@ -476,13 +520,13 @@ private:
   // The slot of the device at address 0: one enabled for the last reset and not addressed.
   int default_slot() noexcept;
   int new_slot(const path& where, usb::speed spd) noexcept;
-  void reset_slot(slot& s) noexcept;
 
   // --- dooming and releasing slots -------------------------------------------------------------
   template <class F>
   void doom(F which, io::error why = io::error::not_connected) noexcept;
-  // Every transfer of slot `s` completed with its doom error, its rings back, the record
-  // free (its controller slot disabled already, or never enabled).
+  // Every transfer of slot `s` completed with its doom error, and its memory given back,
+  // the record with it (its controller slot is disabled already or never was enabled, or
+  // the controller has halted); while wedged_ the memory stays.
   void release(slot& s) noexcept;
 
   // The transfer on endpoint `dci` of `s` completes with its result; the next waiting one
@@ -559,27 +603,21 @@ private:
   }
   // Run/Stop is clear: waits for the halt, or marks the driver wedged.
   void await_halt() noexcept;
-  // Wedged: once the controller has halted, gives the quarantined leases and the mapping
+  // Wedged: once the controller has halted, gives the quarantined leases and the pages
   // back. False: it has not.
   bool leave_quarantine() noexcept;
-  void unmap_memory() noexcept;
+  // Every page back, unless wedged_.
+  void give_memory() noexcept;
 
   regs::block<B> r_{};
   Dma* dma_ = nullptr;
   time::clock_ref clock_{null_clock_};
   std::uint32_t op_ = 0, rt_ = 0, db_ = 0, hcc_ = 0;
-  unsigned slots_en_ = 0, ports_ = 0, ports_left_out_ = 0, scratchpads_ = 0, stride_ = 32;
-  std::uint64_t base_ = 0;
-  bool mapped_ = false, ready_ = false;
-  bool wedged_ = false; // the controller did not halt; never with ready_
-  // While wedged_, the leases the controller may still use, by the transfer ring they were
-  // on; empty otherwise.
-  struct quarantined {
-    vtr::lease buffer;
-    machine::dma_direction dir = machine::dma_direction::to_device;
-  };
-  std::array<quarantined, L::rings> kept_{};
-  std::array<port_protocol, max_ports> port_info_{};
+  unsigned slots_en_ = 0, ports_ = 0, scratchpads_ = 0, stride_ = 32;
+  std::uint64_t base_ = 0; // *mem_'s bus address
+  bool ready_ = false;
+  bool wedged_ = false;                        // the controller did not halt; never with ready_
+  std::array<port_protocol, 255> port_info_{}; // as many as HCSPARAMS1 can count
   std::array<psi, 32> psi_{};
   unsigned psi_used_ = 0;
   unsigned cmd_enq_ = 0, ev_deq_ = 0, first_at_ = 0;
@@ -588,12 +626,14 @@ private:
   // When every endpoint that waits to send Stop Endpoint again may: max() while none does.
   time::instant stop_due_ = time::instant::max();
   attach pending_{};
-  std::uint32_t ring_free_ = 0;
-  std::array<slot, L::slots> slots_{};
-  std::array<std::uint8_t, usb::max_address + 1> addr_{}; // slot record + 1, by USB address
+  std::array<slot*, usb::max_address> slots_{};           // the first slots_en_ in use; null: none
+  std::array<std::uint8_t, usb::max_address + 1> addr_{}; // slots_ index + 1, by USB address
   usb::transfer_queue q_;
   host_stats stats_{};
-  memory mem_{};
+  // Held from init() until the controller has halted; `pads_` null when it asks for none.
+  memory* mem_ = nullptr;
+  std::byte* pads_ = nullptr;
+  [[no_unique_address]] A pages_;
 
   struct null_clock {
     time::instant now() noexcept { return {}; }

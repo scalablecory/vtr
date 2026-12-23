@@ -5,21 +5,28 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-88 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
-`tests/xhci_quarantine_test.cpp` and `tests/xhci_restart_test.cpp`: 79 over the register
+98 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`, `tests/xhci_pages_test.cpp`,
+`tests/xhci_quarantine_test.cpp` and `tests/xhci_restart_test.cpp`: 89 over the register
 model `tests/sim_xhci.hpp`, which checks the driver's rings, contexts, commands and data
-toggles against its own reading of xHCI 1.2 and records every violation (a fixture,
-`tests/fixture.hpp`, fails on any).
+toggles against its own reading of xHCI 1.2 and records every violation. A fixture,
+`tests/fixture.hpp`, fails on any, and on a page still held once the driver is gone.
 
 - Bring-up and its refusals and bounded waits; USB 2 and 3 enumeration at every speed and
-  with PSIs; 64-byte contexts; scratchpads; the legacy handoff.
+  with PSIs; 64-byte contexts; the legacy handoff.
 - The CDC-ECM packet contract at super, high and full speed; frames of every size; ring
   wrap; TRBs across 64 KiB lines; short packets in multi-TRB TDs.
 - Reconfiguration, also under a waiting read; Evaluate Context; hubs one and two deep with
   TTs; a HID keyboard.
 - In `xhci_error_test.cpp`: stalls, babble, transaction and buffer errors, cancellation
   races, stray and forged events, event ring wrap, failed commands, the command limit,
-  HSE, slot and ring exhaustion, DMA refusal and detach mid-transfer.
+  HSE, DMA refusal and detach mid-transfer.
+- In `xhci_pages_test.cpp`: a device's pages come back over 200 arrivals, and only after
+  its Disable Slot completed (a failed one: after the halt); a device refused by the
+  allocator, by the domain and by an address out of the controller's reach, with others
+  going on and a later one accepted; an endpoint refused alone; rings for all 31 endpoints
+  of a device; a controller's slots used up; 127 devices; a device on each of 255 root
+  ports; 0, 1, 31 and 1023 scratchpads; `init` without pages at each step; a controller of
+  32 address bits at 4 GiB.
 - In `xhci_quarantine_test.cpp`: a controller that does not halt (after `shutdown()`, a
   host error, the command limit, a failed command, the destructor) and writes late into
   memory that is still its own; the look that finds it halted, `init()` before and after,

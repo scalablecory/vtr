@@ -42,7 +42,10 @@ unchanged, and the DWC2 compositions must not pay for it.
 - **1.** `xhci::host<Bus, Dma, limits<Slots, Rings, Scratchpads>>` in `hal/xhci` is a
   `usb::host_controller`; each root port is a `usb::root_hub` through
   `port_view` (`host.root_port(n)`), so `reset_root_port`, `root_path`, `hub_path` and
-  the supervisor run per port.
+  the supervisor run per port. Changed 2026-12-23: `limits` is gone; the third parameter
+  is a page allocator (`alloc::pages`), from which the driver takes what the controller
+  asks for at `init()` and what each device needs when it comes, given back once the
+  controller has disabled the device's slot (decision 0113's pages on demand).
 - **2.** Address mapping as in alternative 3. The controller's own SET_ADDRESS gives the device
   its slot ID as address, which never reaches the core: the core's addresses are names
   for slots. A transfer to an address with no slot fails `not_connected`.

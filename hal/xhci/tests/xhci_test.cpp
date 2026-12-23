@@ -22,8 +22,8 @@ TEST_CASE("xhci: init programs the controller and starts it with interrupter 0")
   REQUIRE(f.ok);
   CHECK(f.dev.running());
   CHECK_EQ(f.drv.ports(), 8u);
-  CHECK_EQ(f.drv.slots_enabled_limit(), 8u); // limits<>, below the model's 32
-  CHECK_EQ(f.dev.config_register(), 8u);
+  CHECK_EQ(f.drv.slots_enabled_limit(), 32u); // all the model has
+  CHECK_EQ(f.dev.config_register(), 32u);
   CHECK(f.dev.dcbaap() != 0);
   CHECK((f.dev.usbcmd() & xhci::bits::cmd_inte) != 0);
   CHECK((f.dev.usbcmd() & xhci::bits::cmd_hsee) != 0);
@@ -32,14 +32,6 @@ TEST_CASE("xhci: init programs the controller and starts it with interrupter 0")
   CHECK_EQ(f.drv.port_major(1), 3u);
   CHECK_EQ(f.drv.port_major(5), 2u);
   CHECK_EQ(f.dma.live(), 1); // the one static mapping
-  CHECK_EQ(f.drv.ports_left_out(), 0u);
-}
-
-TEST_CASE("xhci: init says how many root ports it leaves out") {
-  fixture f({.usb3_ports = 20, .usb2_ports = 15});
-  REQUIRE(f.ok);
-  CHECK_EQ(f.drv.ports(), xhci::max_ports);
-  CHECK_EQ(f.drv.ports_left_out(), 35u - xhci::max_ports);
 }
 
 TEST_CASE("xhci: an interrupt is raised for an event and poll acknowledges it") {
@@ -109,21 +101,6 @@ TEST_CASE("xhci: init refuses memory the domain cannot map, or out of reach with
     CHECK(!f.ok);
     CHECK(f.err == xhci::init_error::no_memory);
   }
-}
-
-TEST_CASE("xhci: scratchpad buffers are given when the controller asks, and refused past limits") {
-  sim_xhci::options o;
-  o.scratchpads = 4;
-  {
-    fixture f(o);
-    REQUIRE(f.ok); // the model fails the start (HCE) without them
-    CHECK_EQ(f.drv.scratchpads(), 4u);
-    CHECK(f.dev.running());
-  }
-  o.scratchpads = 9; // limits<> holds 8
-  fixture g(o);
-  CHECK(!g.ok);
-  CHECK(g.err == xhci::init_error::no_memory);
 }
 
 TEST_CASE("xhci: the firmware hands the controller over through legacy support") {

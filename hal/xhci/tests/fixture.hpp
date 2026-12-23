@@ -1,17 +1,19 @@
 // The xHCI driver tests' fixture: the register model (sim_xhci.hpp) with usb::testing
 // functions on its ports, the driver over it, an executor on virtual time and the run
 // loop. On destruction it checks that the model saw no access a controller would refuse,
-// no broken rule and no toggle out of step, and that every mapping was given back.
+// no broken rule and no toggle out of step, and that every mapping and page was given back.
 #pragma once
 
 #include "sim_xhci.hpp"
 
 #include <cstdio>
 #include <cstring>
+#include <vtr/allocators/allocator.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/sim/memory.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
@@ -29,8 +31,8 @@ using xhci::testing::host_dma;
 using xhci::testing::sim_xhci;
 
 using model_bus = sim_xhci::bus_type;
-using driver = xhci::host<model_bus, host_dma>;
-using small_driver = xhci::host<model_bus, host_dma, xhci::limits<2, 3, 0>>;
+using page_source = sim::faulty_allocator<>;
+using driver = xhci::host<model_bus, host_dma, alloc::allocator_ref<page_source>>;
 using root = xhci::port_view<driver>;
 using ecm = usb::cdc::ecm_device<driver, exec::executor, 8>;
 
@@ -82,6 +84,7 @@ struct basic_fixture {
     CHECK_EQ(dev.toggle_mismatches, 0u);
     CHECK_EQ(dma.mismatched, 0);
     CHECK_EQ(dma.live(), 0);
+    CHECK_EQ(pages.pages_held(), 0u);
   }
   basic_fixture(const basic_fixture&) = delete;
   basic_fixture& operator=(const basic_fixture&) = delete;
@@ -98,7 +101,8 @@ struct basic_fixture {
   host_dma dma;
   sim_xhci dev;
   ticking_clock tick;
-  Driver drv;
+  page_source pages{1}; // the driver's memory
+  Driver drv{alloc::allocator_ref(pages)};
   bool ok = false;
   xhci::init_error err{};
   sim::world w;
@@ -258,7 +262,7 @@ struct waiting_read : detached_hook {
     start_detached(transfer_task(f.drv, f.in, std::move(buffer), t, out), this);
     f.spin(10);
     REQUIRE(!done);
-    REQUIRE(f.dma.live() == 2); // the driver's memory and the buffer
+    REQUIRE(f.dma.buffers() == 1);
   }
   bool failed_with(io::error e) const { return done && !out.status && out.status.error() == e; }
   bool closed() const { return failed_with(io::error::closed); }
