@@ -749,7 +749,7 @@ TEST_CASE("hello-web twin: before its lease NTP takes no timer wakeups, starts t
   // The other parts' timers (the stack's IPv6, DHCPv6's retries with no server, mDNS's
   // probes) fire 41 in these 30 s; a 250 ms poll for the lease would add 120, the NTP
   // client's one-second wait for a server 30.
-  CHECK(t.timers_fired_in(seconds(30)) < 50u);
+  CHECK(t.timers_fired_in(seconds(30)) < 50u + hello_twin::adapter_timers_in_30_s);
   CHECK_EQ(t.status().pool.lookups, 0u);
   t.lease();
   // The hook ends the part's wait: the pool's first lookup in the same millisecond.

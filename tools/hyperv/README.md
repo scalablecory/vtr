@@ -16,8 +16,9 @@ python3 tools/hyperv/hv_run.py IMAGE.vhdx --seconds 60 --expect "demo ok"
 - `--console-closed` starts it with nothing connected to its console.
 - The VM is deleted after each run, and one run goes on at a time.
 - WSL cannot reach the VM's address: Windows does not route between the two networks. A
-  client on Windows can, such as its `curl.exe`. What the console has said so far is in
-  `out\ID\console.txt` in the runner's folder while the run goes on.
+  client on Windows can, such as its `curl.exe`; a client in WSL goes through `relay.py`.
+  What the console has said so far is in `out\ID\console.txt` in the runner's folder while
+  the run goes on.
 
 ## Actions
 
@@ -47,15 +48,16 @@ Each acts on `vtr-test` alone, and what it makes goes with the VM.
 | `read-again` | nothing: the runner reads on |
 | `close-console` | nothing: the runner disconnects from its console |
 | `open-console` | nothing: the runner connects to it again, or for the first time |
+| `screenshot` | nothing: Hyper-V's own picture of its screen, scaled to 1024x768, goes to the run's folder; at most 8 in a run, and `--screens FOLDER` makes them PNG files |
 
 What a refused action said is in the result's `events`.
 
 ## What the runner may do
 
-`runner.ps1` runs elevated, as the scheduled task `\vtr\hyperv-runner`. It takes no command
-line: it reads one request from the inbox and refuses whatever it does not know. It touches
-one VM, `vtr-test`, and only if that carries its mark. It boots a private copy of the image,
-which has to be a fixed VHDX with no parent. It and its results are in
+`runner.ps1` runs elevated, as the scheduled task `\vtr\hyperv-runner`. It takes no
+command line: it reads one request from the inbox and refuses whatever it does not know.
+It touches one VM, `vtr-test`, and only if that carries its mark. It boots a private copy
+of the image, which has to be a fixed VHDX with no parent. It and its results are in
 `C:\Program Files\vtr-hyperv`, where only an administrator can change them.
 
 So any program of that user can boot an image in that VM, on the Default Switch. That is
@@ -63,16 +65,17 @@ the whole of what installing it gives away.
 
 ## What the installed runner cannot do
 
-The installed runner is the copy here (2026-12-22, Windows build 26300).
+The installed runner is older than the copy here (2026-12-22, Windows build 26300): its
+sha256 begins dcfa15bb. `screenshot` fails with it: Hyper-V's pictures have 1,572,868
+bytes, four more than the pixels, and it keeps only one of exactly the pixels' size. The
+copy here keeps what comes, up to 4 MiB, and `hv_run.py` looks for a length in the four
+bytes. It says what it found, and copies a picture that it cannot explain as it is.
 
-- **The first text after a reset** is lost, until the runner has found the pipe again: the
-  first lines of the boot were missing in one run.
-- **A clean-up may fail when the VM is just turning off.** Seen once, after `--until` had
-  ended a run at the image's last line: "The operation cannot be performed while the virtual
-  machine is in its current state", and the run counts as failed. The next run deleted what
-  was left and went on. Without the `--until` the runner waits for the VM to turn off.
-  To do when `runner.ps1` is next replaced, and no reason to replace it: `remove_ours`
-  waits, with a bound, until the VM is off before it removes it.
+What neither can do:
+
+- **The first text after a reset** may be lost, until the runner has found the pipe again.
+  The first line of the boot was missing in the last run that showed it. The copy here
+  looks again sooner, which is not tried on Hyper-V.
 - **A disk that changes in place, or is write-protected.** Hyper-V refuses `swap-disk` and
   `add-read-only-disk`.
 - **A larger MTU** is a setting of the host's switch, which the runner does not touch.
@@ -80,22 +83,22 @@ The installed runner is the copy here (2026-12-22, Windows build 26300).
   there would leave `vtr-test` behind.
 
 An image that resets by itself does so for as long as the run lasts, and each reset is a
-line in the host's event log. Let it wait before each, and give the run a short `--seconds`
-and an `--until`.
+line in the host's event log. Let it wait before each, and give the run a short
+`--seconds` and an `--until`.
 
 ## Installing it
 
-Read `runner.ps1` and `install.ps1`, put copies in a folder on a Windows drive, and take the
-hash of the runner you read (`sha256sum`). Then, in an elevated PowerShell of the user who
-will run images:
+Read `runner.ps1` and `install.ps1`, put copies in a folder on a Windows drive, and take
+the hash of the runner you read (`sha256sum`). Then, in an elevated PowerShell of the user
+who will run images:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1 -User DOMAIN\name `
   -Inbox C:\path\to\inbox -Sha256 HASH
 ```
 
-The same with `-Remove` takes the task and the folder away, results included. A new version
-of `runner.ps1` is installed by removing the old one first.
+The same with `-Remove` takes the task and the folder away, results included. A new
+version of `runner.ps1` is installed by removing the old one first.
 
 ## Files
 
@@ -103,6 +106,14 @@ of `runner.ps1` is installed by removing the old one first.
 - `hv_traffic.py`: boots `web_app_hyperv_test` with it and sends it traffic with Windows'
   `curl.exe`, unelevated, to the address of that run only. Tests:
   `tools/tests/test_hv_traffic.py`.
+- `hv_hello.py`: boots `hello_web_hyperv` with it and checks what hello_web's QEMU test
+  checks, HTTP/2 and HTTP/3 included, once (`serve`) or beside the events (`events`).
+  Tests: `tools/tests/test_hv_relay.py`.
+- `relay.py`: the VM's address in a network namespace of WSL, for Linux clients; it builds
+  `relay.cpp` with Clang 20 and the headers of Visual Studio's Build Tools.
+- `relay.cpp`: the Windows program that `relay.py` starts, unelevated, for each
+  connection. It takes an address of the Default Switch's network or a link-local one,
+  never listens, and ends by itself.
 - `runner.ps1`: the elevated half.
 - `runner_check.ps1`: runs it unelevated on Windows, by hand, against a fake Hyper-V and a
   fake console: the order of the events, the console's resets and stalls, the clean-up. It

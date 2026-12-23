@@ -5,8 +5,8 @@ On the scripted hypervisor (`hypervisor_model.hpp`):
 - `hyperv_test`: discovery and each privilege, on scripted CPUID leaves; the hypercall
   page (enabled, locked by firmware, refused); message and event layouts, and every
   status; a message's input in one page, from a coroutine too, and a shared page at the
-  start of one; the reference time's arithmetic, sequence 0, a change during the read and a page
-  that never settles; the description and `errc` of the errors.
+  start of one; the reference time's arithmetic, sequence 0, a change during the read and
+  a page that never settles; the description and `errc` of the errors.
 - `hyperv_synic_test`: the SynIC's start, end and reserved bits; messages, the pending
   flag and end of message; impossible sizes; event flags; timer counts, direct and by
   message.
@@ -94,6 +94,16 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
   the channel on another core than the bus's; `hyperv_vmbus_absent_qemu` and
   `hyperv_vmbus_no_device_qemu`, no bus and no device.
 
+The time service, on `time_sync_model.hpp`, which speaks either version of a reading and
+checks that each answer is one:
+
+- `hyperv_time_sync_test`: every answer's bytes, from copies of the messages' exact size;
+  versions agreed and refused; readings that cannot be true; and a reading taken from a
+  host that is honest, silent, gives no time, a probe first or nonsense, withdraws the
+  service, or is not waited for.
+- `hyperv_time_sync_fuzz`: any message after any agreement, and whole readings with
+  messages changed or cut. On 2026-12-22, one minute: 1.2 million runs, no finding.
+
 What only the simulated host shows: versions 5.0 and later, rescinds, refusals, late,
 double and missing answers, a host short of buffers, a host that waits for space, and all
-of NetVSC and StorVSC.
+of NetVSC, StorVSC and the time service.

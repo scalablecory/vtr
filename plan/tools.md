@@ -43,10 +43,9 @@ spaces). Ticked items stay as the record.
   wall-clock time.
 
 - [ ] From the test-suites research self-review (2026-12-22):
-  - [ ] A script, tools/research/repo_facts.py: one line per repository (canonical name,
-        licence
-    with the LICENSE file as fallback, last release, last commit) on GitHub, GitLab and
-    Codeberg.
+  - [ ] A new script, tools/research/repo_facts.py: one line per repository (canonical
+    name, licence with the LICENSE file as fallback, last release, last commit) on
+    GitHub, GitLab and Codeberg.
   - [ ] Backticked ctest names in `research/` checked to exist (`docs_check.py` or
     `compliance.py cases`); four were wrong from memory.
   - [ ] An inventory of the tests that run an external suite or peer.

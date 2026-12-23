@@ -19,6 +19,15 @@
 // with `wiring.rx_pool` as its receive pool, prints its console line, and returns the
 // device, which lives as the image; or prints why and returns a null device.
 //
+// A NIC type that finds its device at boot (decision 0208) may have two members more, each
+// found at compile time:
+//
+//   template <auto Edit> void device::attach_to(net::stack& st) noexcept;
+//       attaches what it found, as net::attach_device (Edit null) or attach_device<Edit> does
+//   template <class M> static void run(M& m, vtr::task<void> serving,
+//                                      io::cancel_source& stop) noexcept;
+//       the run loop of `m`, a nic_machine, on what it found, in place of detail::main_task's
+//
 // A service set `S` is what an image runs on the machine:
 //
 //   struct my_services {
@@ -52,6 +61,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <type_traits>
 #include <utility>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -66,6 +76,7 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/arena_pages.hpp>
+#include <vtr/web_host/machine.hpp>
 
 namespace vtr::web_host {
 struct limits_report; // <vtr/web_host/limits_report.hpp>
@@ -98,7 +109,7 @@ inline constexpr unsigned link_line = 1;
 struct nic_wiring {
   platform::interrupt_lines& lines;
   buffer_pool& rx_pool;
-  platform::clock& clock;
+  machine_clock& clock;
 };
 
 // What a NIC's start returns: the device (null when the image cannot start), and whether
@@ -254,6 +265,19 @@ extern template started_machine<link_local_dhcp_host> finish_start(net::stack&,
 // The receive pool and the executor's interrupt source start_platform built.
 buffer_pool& rx_buffers() noexcept;
 exec::interrupt_source& interrupts() noexcept;
+// The image's executor, for a NIC whose start awaits. After start_platform.
+exec::executor& loop_executor() noexcept;
+// Attaches `device` to `st`: through its attach_to when it has one (the header comment), else
+// as net::attach_device, with `Edit` when given.
+template <auto Edit = nullptr, class Device>
+void attach_nic(net::stack& st, Device& device) noexcept {
+  if constexpr (requires { device.template attach_to<Edit>(st); })
+    device.template attach_to<Edit>(st);
+  else if constexpr (std::is_null_pointer_v<decltype(Edit)>)
+    net::attach_device(st, device);
+  else
+    net::attach_device<Edit>(st, device);
+}
 // Installs the running service set's hooks (run_loop), and tells it of a carrier change.
 void use_hooks(const service_hooks& hooks) noexcept;
 void tell_link(bool up) noexcept;
@@ -326,7 +350,7 @@ nic_machine<Nic, Host>* start(const net::stack_limits& limits) noexcept {
     return nullptr;
   }
   stack_type& st = *built; // lives as the image: never destroyed
-  net::attach_device(st, *nic.device);
+  detail::attach_nic(st, *nic.device);
   const detail::started_machine<Host> base = detail::finish_start<Host>(st, nic.device->mac());
   if (base.base == nullptr)
     return nullptr;
@@ -340,9 +364,13 @@ template <class Nic, class Host>
 void run_loop(nic_machine<Nic, Host>& running, vtr::task<void> serving, io::cancel_source& stop,
               const service_hooks& hooks) noexcept {
   detail::use_hooks(hooks);
-  platform::idle_source idle;
-  exec::run(running.ex, detail::main_task(running, std::move(serving), stop), idle,
-            detail::interrupts(), running.nic, running.stack);
+  if constexpr (requires { Nic::run(running, std::move(serving), stop); }) {
+    Nic::run(running, std::move(serving), stop);
+  } else {
+    platform::idle_source idle;
+    exec::run(running.ex, detail::main_task(running, std::move(serving), stop), idle,
+              detail::interrupts(), running.nic, running.stack);
+  }
 }
 
 namespace detail {

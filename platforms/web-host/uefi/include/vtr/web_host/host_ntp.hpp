@@ -5,26 +5,24 @@
 // once a lease names a DNS server: until then it would only fail its lookups and back off.
 // The part learns of the lease through the host's address_changed hook (and with
 // web::ipv6, ipv6_changed), so it takes no timer wakeups before it.
-// The clock starts at the firmware's RTC (platform::rtc_seconds, rtc_seed.hpp) and gives
+// The clock starts at the firmware's RTC (machine.hpp's time_at_boot, rtc_seed.hpp) and gives
 // its time, not synchronized, until NTP sets it; an RTC that fails or reads an implausible
 // time leaves it without a time until then, which the event log says.
 // With web::event_log the service's events and each answer go to the log (the set points
 // the part at it, report_to).
 #pragma once
 
-#include <expected>
-#include <string_view>
 #include <type_traits>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
-#include <vtr/platform/platform.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web_host/hook_signal.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/listed_resolver.hpp>
+#include <vtr/web_host/machine.hpp>
 #include <vtr/web_host/ntp_option.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 #include <vtr/web_host/rtc_seed.hpp>
@@ -63,10 +61,7 @@ public:
                  context.running.new_key()) {
     // The firmware's RTC as the clock's start (rtc_seed.hpp): the first step is then its
     // error, not years.
-    const auto read = platform::rtc_seconds();
-    const web_host::rtc_seed seeded = web_host::seed_clock(
-        service_.clock(), read ? std::expected<std::int64_t, std::string_view>(*read)
-                               : std::unexpected(uefi::describe(read.error())));
+    const web_host::rtc_seed seeded = web_host::seed_clock(service_.clock(), time_at_boot());
     if constexpr (web_host::reports_anything<reports_type>)
       seed_ = seeded;
   }
