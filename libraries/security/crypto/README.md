@@ -81,7 +81,7 @@ Internals (`include/vtr/crypto/detail/`):
   over `curve25519<L>`.
 - `include/vtr/crypto/detail/rsa.hpp`: RSAVP1, EMSA-PKCS1-v1_5 by re-encoding and
   EMSA-PSS-VERIFY with MGF1 (public data, variable time).
-- `include/vtr/crypto/detail/aes.hpp`: the GHASH reduction and the declarations of the
+- `include/vtr/crypto/detail/aes.hpp`: the GHASH state's type and the declarations of the
   x86 and ARM accelerated AES-GCM paths.
 - `include/vtr/crypto/detail/declassify.hpp`: `declassify` and `declassify_bytes`, the
   public-decision markers the constant-time test hooks.
@@ -178,6 +178,10 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   the Cortex-M and RV32 arithmetic, at -O3) with each preset's compiler (review P10C-7).
   The AArch64, Cortex-M33 and RV32 machine code is not checked (valgrind does not run
   there), nor are variable-time instructions, which memcheck cannot see.
+- The accelerated AES-GCM paths wipe their key stream and the powers of H they make, and
+  read the round keys from the key object (`crypto_aes_gcm_test` searches the stack after
+  a seal and an open). The compiler may still spill a register: the search covers the
+  builds that run the test.
 - Only the long-lived secrets are wiped (private keys, nonces, shared secrets, the DRBG
   state, the intermediate scalars of signing). Field temporaries left on the stack by the
   arithmetic are not; a stack that outlives its secrets should be cleared by the caller.
@@ -213,8 +217,9 @@ debug build); the 1,000-iteration one is.
   `crypto_ct_planted` control.
 - `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`.
 
-Per-test evidence is in `tests/README.md`, with the mutations run so far (not yet
-written as `tests/mutations.json` specs) and the equivalent mutants.
+Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths
+are in `tests/mutations.json`; the older ones are listed in `tests/README.md` as prose,
+with the equivalent mutants.
 
 ## Benchmarks
 

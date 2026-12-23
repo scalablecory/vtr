@@ -12,6 +12,16 @@
 #if defined(__aarch64__)
 #include <sys/auxv.h>
 #endif
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#include <ucontext.h>
+#define VTR_TEST_OWN_STACK 1
+#endif
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) ||                         \
+    __has_feature(memory_sanitizer)
+#undef VTR_TEST_OWN_STACK // the sanitizers keep locals elsewhere
+#endif
+#endif
 
 using namespace vtr;
 using namespace vtr::crypto::testing;
@@ -362,3 +372,134 @@ TEST_CASE("crypto: aes-gcm seals and opens in place and refuses wrong sizes") {
     CHECK(!a.open(fixed<12>(iv), aad, small, std::span(out).first(0)));
   }
 }
+
+namespace {
+
+std::vector<std::byte> pattern(std::size_t n, unsigned start) {
+  std::vector<std::byte> v(n);
+  for (std::size_t i = 0; i < n; ++i)
+    v[i] = static_cast<std::byte>(i * 7 + start);
+  return v;
+}
+
+} // namespace
+
+// Text and additional data of every length from 0 to 300 cross each edge of the accelerated
+// paths: a part of a block, single blocks, groups of 4 and of 8, and their remainders.
+TEST_CASE("crypto: aes-gcm at every length to 300, apart and in place, matches the reference") {
+  const auto vs = variants();
+  for (std::size_t bits : {128u, 256u}) {
+    const auto key = pattern(bits / 8, 1);
+    for (auto f : vs) {
+      crypto::sha256 all;
+      for (std::size_t n = 0; n <= 300; ++n) {
+        const auto iv = pattern(12, static_cast<unsigned>(n)), text = pattern(n, 3),
+                   aad = pattern(300 - n, 5);
+        const auto sealed = gcm_seal(key, iv, aad, text, f);
+        REQUIRE(sealed.ok);
+        all.update(sealed.out);
+        CHECK(sealed.out == gcm_seal(key, iv, aad, text, vs[0]).out);
+        const auto opened = gcm_open(key, iv, aad, sealed.out, f);
+        CHECK(opened.ok && opened.out == text);
+
+        auto buf = text; // in place, both ways
+        buf.resize(n + 16);
+        auto in_place = [&](const auto& a) {
+          CHECK(a.seal(fixed<12>(iv), aad, std::span(buf).first(n), buf));
+          CHECK(buf == sealed.out);
+          CHECK(a.open(fixed<12>(iv), aad, buf, std::span(buf).first(n)));
+          CHECK(std::equal(text.begin(), text.end(), buf.begin()));
+        };
+        if (bits == 128)
+          in_place(crypto::aes128_gcm(fixed<16>(key), f));
+        else
+          in_place(crypto::aes256_gcm(fixed<32>(key), f));
+
+        const auto only_aad =
+            gcm_seal(key, pattern(12, static_cast<unsigned>(n + 1)), pattern(n, 9), {}, f);
+        REQUIRE(only_aad.ok);
+        all.update(only_aad.out);
+      }
+      // SHA-256 of pyca/cryptography's AESGCM outputs for the same inputs, in this order.
+      CHECK_EQ(to_hex(all.finish()),
+               bits == 128 ? "46706a4f4bd0678e2202f7d9eaf414a0cb0bdb01ae36a67e6aa06e07c20f2556"
+                           : "595b3044c9eb08a7614662e3d8d9c2b159f7308cd5ba3ac7ee24aec9688c8020");
+    }
+  }
+}
+
+#if defined(VTR_TEST_OWN_STACK)
+namespace {
+
+// Runs `work` on a stack of its own, which outlives it to be searched.
+class own_stack {
+public:
+  template <class F>
+  void run(F& work) {
+    ucontext_t inside;
+    getcontext(&inside);
+    inside.uc_stack.ss_sp = memory_.data();
+    inside.uc_stack.ss_size = memory_.size();
+    inside.uc_link = &outside_;
+    current = [](void* w) { (*static_cast<F*>(w))(); };
+    argument = &work;
+    makecontext(&inside, [] { current(argument); }, 0);
+    swapcontext(&outside_, &inside);
+  }
+  [[nodiscard]] bool holds(std::span<const std::byte> secret) const {
+    return std::search(memory_.begin(), memory_.end(), secret.begin(), secret.end()) !=
+           memory_.end();
+  }
+
+private:
+  static inline void (*current)(void*) = nullptr;
+  static inline void* argument = nullptr;
+  ucontext_t outside_{};
+  std::vector<std::byte> memory_ = std::vector<std::byte>(256 * 1024);
+};
+
+} // namespace
+
+TEST_CASE("crypto: aes-gcm's instructions leave no key stream, round key or power of H behind") {
+  if (!host().aes || !host().clmul)
+    SKIP("this host has no accelerated AES-GCM");
+  const auto key = pattern(16, 1), iv = pattern(12, 2), text = pattern(300, 3);
+  const crypto::aes128_gcm a(fixed<16>(key), host());
+  std::vector<std::byte> sealed(316), opened(300);
+  bool ok_seal = false, ok_open = false;
+  auto seal = [&] { ok_seal = a.seal(fixed<12>(iv), {}, text, sealed); };
+  auto open = [&] { ok_open = a.open(fixed<12>(iv), {}, sealed, opened); };
+  // A stack for each: the one's work would cover what the other leaves.
+  own_stack sealing, opening;
+  sealing.run(seal);
+  opening.run(open);
+  REQUIRE(ok_seal);
+  REQUIRE(ok_open);
+  REQUIRE(opened == text);
+  auto left_behind = [&](std::span<const std::byte> secret) {
+    return sealing.holds(secret) || opening.holds(secret);
+  };
+
+  for (std::size_t at = 0; at + 16 <= text.size(); at += 16) {
+    std::vector<std::byte> stream(16);
+    for (std::size_t i = 0; i < 16; ++i)
+      stream[i] = sealed[at + i] ^ text[at + i];
+    CHECK(!left_behind(stream));
+  }
+  for (int r = 0; r <= a.keyed().rounds; ++r)
+    CHECK(!left_behind(std::span(a.keyed().round_keys).subspan(16 * r, 16)));
+  // The paths hold H^i over x, x^-1 being x^127 + x^6 + x + 1, the last octet first.
+  std::vector<std::byte> zero(16), h(16), inverse(16);
+  crypto::detail::aes_encrypt_block(a.keyed(), zero.data(), h.data());
+  inverse[0] = std::byte{0xc2};
+  inverse[15] = std::byte{0x01};
+  auto power = ref_gf_mul(h, inverse);
+  std::string left; // the exponents found
+  for (int i = 1; i <= 4; ++i) {
+    if (left_behind(std::vector<std::byte>(power.rbegin(), power.rend())))
+      left += " " + std::to_string(i);
+    power = ref_gf_mul(power, h);
+  }
+  CHECK_EQ(left, "");
+}
+#endif
