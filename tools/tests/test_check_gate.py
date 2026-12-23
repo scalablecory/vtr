@@ -237,6 +237,10 @@ class Standalone(unittest.TestCase):
         self.assertEqual(steps['build'], ['cmake', '--build', 'b'])
         self.assertIn('ctest', steps['tests'])
 
+    def test_the_standalone_tests_leave_out_the_interop_runner_and_the_lab(self):
+        tests = dict(check.standalone_steps('quic', 'libraries/net/quic', 'b'))['tests']
+        self.assertEqual(tests[tests.index('-LE') + 1], '^(netns|qemu|interop-runner)$')
+
     def test_steps_left_out_do_not_run(self):
         ok, out, script = self.run_component(None, steps=('release',))
         self.assertEqual([c.args[0] for c in script.call_args_list], ['release tcp'])

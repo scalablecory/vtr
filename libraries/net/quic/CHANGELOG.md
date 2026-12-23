@@ -4,6 +4,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A server receiving a client Initial that repeats CRYPTO data it has sends its
+  unacknowledged Initial and Handshake packets again at once, at most
+  `max_handshake_speedups` times a connection (RFC 9002 6.2.3). Found by the QUIC interop
+  runner's handshakeloss case: quic-go's client otherwise gave up the handshake before the
+  server's backed-off PTO.
+- `quic_hq serve`: `--any` binds one dual-stack socket, the server's Handshake flight
+  has room for 32 KiB of certificates, and `--slots` and `--trace` serve the interop
+  runner's image (decision 0221), whose cases run as `quic_runner_<peer>_<case>`.
+- `endpoint` takes an optional span of `closed_connection` records: when its slots run
+  out, a closing or draining connection's slot goes to the new client and its record
+  answers the old peer with the same CONNECTION_CLOSE, rate-limited and within three times
+  the bytes received, until the closing period ends (RFC 9000 10.2.1); counted in
+  `endpoint_stats::retired` and `closed_replies`. Found by h3spec, whose failing
+  handshakes held every slot of `quic_hq` for three PTOs each. The closing states moved to
+  `src/closing.cpp`. New hazard: **Slots of closed connections**.
 - `tls_server_session<P, Signer>` runs over `P` itself when it is
   `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
   with the same provider shares the session's `tls::server` type.

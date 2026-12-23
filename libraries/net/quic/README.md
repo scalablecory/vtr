@@ -61,7 +61,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   `connection_storage`), its `config`, `stats`, events and close information, and the
   stream send and receive buffers.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
-  connection ID, Version Negotiation, Retry and stateless resets.
+  connection ID, Version Negotiation, Retry, stateless resets, and the records
+  (`closed_connection`) that answer for closed connections whose slots went to others.
 - `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
   endpoint over an `io::datagram_socket` and an `io::timer_service`.
 - `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
@@ -71,8 +72,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   client and a server connection behind an endpoint on an in-memory link with seeded
   faults and a virtual clock, and `transfer` for one-way stream transfers; used by these
   tests and by `http3`'s.
-- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), streams,
-  closing and timers.
+- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and streams.
+- `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
+  and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
   limits), acknowledgements, loss detection, the probe timeout and key updates.
 - `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.
@@ -144,19 +146,27 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
   Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
   A flood of spoofed Initials therefore costs Retry packets (each smaller than its
   trigger), not slots; a flood of validated clients still fills them.
+- **Slots of closed connections.** With records (`closed_connection`, the endpoint's third
+  argument), a new client takes the slot of a closing or draining connection (RFC 9000
+  10.2.1 lets it keep only the IDs and the close packet): the record answers the old
+  peer's datagrams with the same CONNECTION_CLOSE until the closing period ends. Without a
+  free record such a connection keeps its slot until its period ends. An established
+  connection its peer abandoned holds its slot until the idle timeout.
 
 ## Verification
 - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
   packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
   9002's arithmetic (`quic_recovery_test`).
-- `quic_connection_test` (34 cases): handshakes, transfers, twelve lossy and corrupting
+- `quic_connection_test` (35 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
   the test link's `link_config::valid`.
-  `quic_misbehaviour_test` (38): each nameable peer misbehaviour closes with RFC 9000's
-  error, and resource exhaustion leaves the connection working. `quic_endpoint_test`:
-  routing, slots, stateless reset, Retry tokens.
+  `quic_misbehaviour_test` (39): each nameable peer misbehaviour closes with RFC 9000's
+  error, and resource exhaustion leaves the connection working. `quic_endpoint_test`
+  (16): routing, slots, stateless reset, Retry tokens, records of closed connections.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
-  and interop with aioquic in both directions (`quic_interop`).
+  and interop with aioquic in both directions (`quic_interop`); h3spec's QUIC group
+  (`quic_h3spec`, decision 0220); the QUIC interop runner's cases against quic-go and
+  ngtcp2 (`quic_runner_<peer>_<case>`, decision 0221).
 - Fuzz target `quic_packet_fuzz`, 22 seeds; matrices `rfc9000.md`, `rfc9001.md`,
   `rfc9002.md`.
 - Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in

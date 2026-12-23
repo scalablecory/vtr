@@ -192,7 +192,7 @@
   "filter": "version negotiation"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/closing.cpp",
   "from": "  const duration floor = pto() * 3;",
   "to": "  const duration floor = duration::zero();",
   "test": "quic_connection_test",
@@ -288,7 +288,7 @@
   "filter": "without 1-RTT secrets"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/closing.cpp",
   "from": "  if (now >= handshake_deadline_) {",
   "to": "  if (false) {",
   "test": "quic_endpoint_test",
@@ -400,7 +400,7 @@
   "filter": "coalesced"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/closing.cpp",
   "from": "    if (now >= p.challenge_deadline) {",
   "to": "    if (false) {",
   "test": "quic_connection_test",
@@ -567,5 +567,133 @@
   "test": "quic_tls_test",
   "why": "decision 0217: over with_quic_option the session's machine is the TCP server's type",
   "filter": "over with_quic_option the session's machine"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (slot == slots_.size())\n    slot = retire_closing(now);",
+  "to": "  if (false)\n    slot = retire_closing(now);",
+  "test": "quic_endpoint_test",
+  "why": "10.2.1: a closing connection's slot goes to a new client once its record holds it",
+  "filter": "a closing connection's slot goes to a client"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (closed_connection* k = closed_for(h.dcid, now)) {",
+  "to": "  if (closed_connection* k = nullptr) {",
+  "test": "quic_endpoint_test",
+  "why": "10.2.1: the record answers the retired connection's peer with its CONNECTION_CLOSE",
+  "filter": "a closing connection's slot goes to a client"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (k.size == 0 || !(from == k.peer))",
+  "to": "  if (k.size == 0 || ((void)from, false))",
+  "test": "quic_endpoint_test",
+  "why": "10.2.1: a datagram from another address is discarded, not answered",
+  "filter": "a closing connection's slot goes to a client"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (k.size == 0 || !(from == k.peer))",
+  "to": "  if (!(from == k.peer))",
+  "test": "quic_endpoint_test",
+  "why": "10.2.2: a draining connection's record (no datagram) sends nothing",
+  "filter": "a draining connection's record sends nothing"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (++k.arrived < k.answered)",
+  "to": "  if (false)",
+  "test": "quic_endpoint_test",
+  "why": "10.2.1: the record's answers are rate-limited, doubling the datagrams between them",
+  "filter": "a record answers the 1st, 2nd and 4th datagram"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  k.answered = k.arrived * 2;",
+  "to": "  k.answered = k.arrived + 1;",
+  "test": "quic_endpoint_test",
+  "why": "10.2.1: the gap between answers doubles",
+  "filter": "a record answers the 1st, 2nd and 4th datagram"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (k.sent + k.size > 3 * k.received || reply.size() < k.size)",
+  "to": "  if (reply.size() < k.size)",
+  "test": "quic_endpoint_test",
+  "why": "10.2.1: without keys, never more than three times the bytes received",
+  "filter": "a record answers the 1st, 2nd and 4th datagram"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "    if (now >= k.until)\n      continue;",
+  "to": "    if ((void)now, false)\n      continue;",
+  "test": "quic_endpoint_test",
+  "why": "a record ends with the closing period: its IDs then get stateless resets",
+  "filter": "a record ends with the closing period"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (record == nullptr || slot == slots_.size())",
+  "to": "  if (slot == slots_.size())",
+  "test": "quic_endpoint_test",
+  "why": "without a free record a closing connection keeps its slot (and its peer its close)",
+  "filter": "without records a closing connection keeps its slot"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "    if ((st == conn_state::closing || st == conn_state::draining) &&",
+  "to": "    if ((st == conn_state::closing) &&",
+  "test": "quic_endpoint_test",
+  "why": "a draining connection's slot is retired too",
+  "filter": "a draining connection's record sends nothing"
+ },
+ {
+  "file": "libraries/net/quic/src/closing.cpp",
+  "from": "  close_pending_ = true;\n  return send(out, now).size;",
+  "to": "  return send(out, now).size;",
+  "test": "quic_endpoint_test",
+  "why": "the record holds the CONNECTION_CLOSE even when its timer has not asked for one",
+  "filter": "a record answers the 1st, 2nd and 4th datagram"
+ },
+ {
+  "file": "libraries/net/quic/src/closing.cpp",
+  "from": "    if (c.live && n < out.size())",
+  "to": "    if (false && n < out.size())",
+  "test": "quic_endpoint_test",
+  "why": "the record routes by the connection's own IDs",
+  "filter": "a closing connection's slot goes to a client"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    speed_up_handshake();",
+  "to": "    (void)0;",
+  "test": "quic_connection_test",
+  "why": "a client Initial repeating CRYPTO data resends the server's flight (RFC 9002 6.2.3)",
+  "filter": "repeating the ClientHello"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (role_ != role::server || handshake_speedups_ >= max_handshake_speedups)",
+  "to": "  if (role_ != role::server || handshake_speedups_ > max_handshake_speedups)",
+  "test": "quic_connection_test",
+  "why": "the early resends stop at max_handshake_speedups",
+  "filter": "repeating the ClientHello"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    ++handshake_speedups_;",
+  "to": "    (void)handshake_speedups_;",
+  "test": "quic_connection_test",
+  "why": "each early resend counts toward the limit",
+  "filter": "repeating the ClientHello"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "        requeue(l, rec);",
+  "to": "        (void)rec;",
+  "test": "quic_connection_test",
+  "why": "the early resend sends the unacknowledged packets' data again",
+  "filter": "repeating the ClientHello"
  }
 ]

@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""One QUIC interop runner case (decision 0221) with vtr's server against a peer's client:
+the runner at its pinned commit, the simulator and the peer's image at their pinned digests
+(tools/interop/fetch-interop-runner.sh installs all three), and an image of quic_hq over
+the runner's endpoint base (tools/interop/qns/), built here from the binary given.
+
+The runner's files stay as fetched: this adds tools/interop/qns/vtr-seccomp.yml through
+COMPOSE_FILE, which gives the server service alone Docker's default seccomp profile plus
+io_uring (vtr-seccomp.json), and calls the runner's InteropRunner with an implementation
+table naming vtr beside the peer.
+
+A case passes when the runner says "succeeded", or when it gives what FINDINGS lists for
+the case (each an open finding of phase 11; one that then succeeds is reported, so the
+list is kept true). Without the runner, its images or a usable Docker, exit 77 (a skip,
+never a pass); an image whose digest is not the pin's, exit 1. $VTR_INTEROP_LOGS names a
+directory to keep the runner's logs and captures in (CASE-PEER/), for a failure's reading.
+
+usage: interop_runner.py CASE PEER QUIC_HQ"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+QNS = os.path.join(HERE, 'qns')
+RUNNER = os.path.expanduser('~/.local/opt/quic-interop-runner-1458e18')
+SKIP = 77
+# A case's limit, under its ctest's TIMEOUT so the containers are removed first.
+CASE_SECONDS = 55
+
+# Mirrored in tools/interop/fetch-interop-runner.sh: change both.
+IMAGES = {
+    'sim': 'martenseemann/quic-network-simulator@sha256:'
+           '9ad1d3a2eb9e02957c6750fd92dc27378622f8a04c2c982d876d169ebbdfa2e1',
+    'base': 'martenseemann/quic-network-simulator-endpoint@sha256:'
+            '78d81987a522d543e0781f89c46954a6427588f891b52456f744391ac2b9909b',
+    'quic-go': 'martenseemann/quic-go-interop@sha256:'
+               '4dce3753b48965072ab837c9b9056d046810618f5687874cdd684e10f7eb2452',
+    'ngtcp2': 'ghcr.io/ngtcp2/ngtcp2-interop@sha256:'
+              '734bc5067b877033e300d091d0b42d093226558ef4354d0cfccd17fa49fb84bf',
+}
+PEERS = ('quic-go', 'ngtcp2')
+
+# The cases whose server side vtr's endpoint serves (run_endpoint.sh's list, by the names
+# the runner gives the client: change both); the others are refused with 127 there.
+CASES = ('handshake', 'transfer', 'longrtt', 'chacha20', 'multiplexing', 'retry',
+         'resumption', 'blackhole', 'keyupdate', 'ecn', 'amplificationlimit',
+         'handshakeloss', 'transferloss', 'handshakecorruption', 'transfercorruption',
+         'ipv6', 'rebind-port', 'rebind-addr', 'zerortt', 'http3', 'v2',
+         'connectionmigration')
+
+# (case, peer) -> (the runner's verdict, why): each an open finding of phase 11, under the
+# interop runner's sub-item there.
+_NO_ZERO_RTT = 'quic has no 0-RTT (RFC 9001 4.6): run_endpoint.sh refuses the case'
+_HQ_ONLY = 'quic_hq speaks hq-interop only, not HTTP/3 (RFC 9114): refused'
+_NO_V2 = 'quic has QUIC version 1 only, not version 2 (RFC 9369): refused'
+_NO_PREFERRED = ('the server offers no preferred_address (RFC 9000 9.6), which the case '
+                 'needs: refused')
+_REBIND = ('after a NAT rebinding the runner does not find a PATH_RESPONSE for each '
+           'PATH_CHALLENGE in the client capture (quic-go: nor a PATH_CHALLENGE in the '
+           'first server packet on the new path); the peer logs show the response')
+FINDINGS = {
+    ('zerortt', 'quic-go'): ('unsupported', _NO_ZERO_RTT),
+    ('zerortt', 'ngtcp2'): ('unsupported', _NO_ZERO_RTT),
+    ('http3', 'quic-go'): ('unsupported', _HQ_ONLY),
+    ('http3', 'ngtcp2'): ('unsupported', _HQ_ONLY),
+    ('v2', 'quic-go'): ('unsupported', _NO_V2),
+    ('v2', 'ngtcp2'): ('unsupported', _NO_V2),
+    ('connectionmigration', 'quic-go'): ('unsupported', _NO_PREFERRED),
+    ('connectionmigration', 'ngtcp2'): ('unsupported', _NO_PREFERRED),
+    ('ecn', 'quic-go'): ('unsupported', 'quic sends no ECN codepoints (RFC 9000 13.4)'),
+    ('ecn', 'ngtcp2'): ('failed', 'quic sends no ECN codepoints (RFC 9000 13.4)'),
+    ('rebind-port', 'quic-go'): ('failed', _REBIND),
+    ('rebind-port', 'ngtcp2'): ('failed', _REBIND),
+    ('rebind-addr', 'quic-go'): ('failed', _REBIND),
+    ('rebind-addr', 'ngtcp2'): ('failed', _REBIND),
+}
+
+VERDICTS = ('succeeded', 'failed', 'unsupported')
+
+DRIVE = r'''
+import json, sys
+sys.path.insert(0, '.')
+from interop import InteropRunner
+from testcases_quic import TESTCASES_QUIC
+impls, case, peer, output, logs = json.loads(sys.argv[1]), *sys.argv[2:6]
+tests = [t for t in TESTCASES_QUIC if t.name() == case]
+runner = InteropRunner(implementations=impls, client_server_pairs=[(peer, 'vtr')], tests=tests,
+                       measurements=[], output=output, markdown=False, debug=False,
+                       log_dir=logs)
+runner.run()
+'''
+
+
+def verdict_of(text, case):
+    """The runner's verdict on `case` in its JSON output `text`: 'succeeded', 'failed' or
+    'unsupported'. Raises ValueError when the output has no such case, or another verdict
+    (the runner stopped early, or its format changed)."""
+    out = json.loads(text)
+    results = out.get('results')
+    if not isinstance(results, list) or len(results) != 1:
+        raise ValueError('wanted the results of one pair, got %r' % (results,))
+    found = [r for r in results[0] if r.get('name') == case]
+    if len(found) != 1:
+        raise ValueError('no result for %s in %r' % (case, results[0]))
+    verdict = found[0].get('result')
+    if verdict not in VERDICTS:
+        raise ValueError('%s: verdict %r' % (case, verdict))
+    return verdict
+
+
+def judge(case, peer, verdict, findings=None):
+    """Why `verdict` on (case, peer) is not what this tree expects, or None."""
+    findings = FINDINGS if findings is None else findings
+    want = findings.get((case, peer), ('succeeded', None))[0]
+    if verdict == want:
+        return None
+    if want != 'succeeded' and verdict == 'succeeded':
+        return '%s against %s now succeeds: remove it from FINDINGS and the plan' % (case,
+                                                                                     peer)
+    return '%s against %s: %s, wanted %s' % (case, peer, verdict, want)
+
+
+def pinned_images(inspect=None):
+    """None when every pinned image is present at its digest (tagged as the runner names
+    it); 'absent: ...' when one is missing; 'wrong: ...' when one has another digest."""
+    def default_inspect(name):
+        r = subprocess.run(['docker', 'image', 'inspect', name, '--format',
+                            '{{json .RepoDigests}}'], capture_output=True, text=True,
+                           check=False)
+        return json.loads(r.stdout) if r.returncode == 0 else None
+    inspect = inspect or default_inspect
+    for pinned in IMAGES.values():
+        name = pinned.split('@')[0] + ':latest'
+        digests = inspect(name)
+        if digests is None:
+            return 'absent: %s' % name
+        if pinned not in digests:
+            return 'wrong: %s is %r, not %s' % (name, digests, pinned)
+    return None
+
+
+def build_image(quic_hq):
+    """The vtr endpoint's image from `quic_hq` (tagged by the binary's and the scripts'
+    digest, so an unchanged build is not rebuilt): its name."""
+    digest = hashlib.sha256()
+    for path in (quic_hq, os.path.join(QNS, 'Dockerfile'), os.path.join(QNS, 'run_endpoint.sh')):
+        with open(path, 'rb') as f:
+            digest.update(f.read())
+    tag = 'vtr-qns:' + digest.hexdigest()[:16]
+    with tempfile.TemporaryDirectory() as ctx:
+        shutil.copy(quic_hq, os.path.join(ctx, 'quic_hq'))
+        shutil.copy(os.path.join(QNS, 'run_endpoint.sh'), ctx)
+        shutil.copy(os.path.join(QNS, 'Dockerfile'), ctx)
+        subprocess.run(['docker', 'build', '-q', '--build-arg', 'BASE=' + IMAGES['base'],
+                        '-t', tag, ctx], check=True, capture_output=True)
+    return tag
+
+
+def main(argv):
+    if len(argv) != 4 or argv[1] not in CASES or argv[2] not in PEERS:
+        print(__doc__.rsplit('\n', 1)[-1], file=sys.stderr)
+        return 2
+    case, peer, quic_hq = argv[1], argv[2], argv[3]
+    if not os.path.exists(os.path.join(RUNNER, 'interop.py')):
+        print('SKIP: the interop runner is not installed (tools/interop/fetch-interop-runner.sh)')
+        return SKIP
+    if subprocess.run(['docker', 'info'], capture_output=True, check=False).returncode != 0:
+        print('SKIP: docker is not usable here')
+        return SKIP
+    images = pinned_images()
+    if images is not None:
+        print(('SKIP: image ' if images.startswith('absent') else 'FAIL image ') + images)
+        return SKIP if images.startswith('absent') else 1
+    image = build_image(quic_hq)
+    impls = {'vtr': {'image': image, 'url': 'vtr'},
+             peer: {'image': IMAGES[peer].split('@')[0] + ':latest', 'url': peer}}
+    env = dict(os.environ,
+               COMPOSE_FILE='docker-compose.yml:' + os.path.join(QNS, 'vtr-seccomp.yml'),
+               VTR_SECCOMP_PROFILE=os.path.join(RUNNER, 'vtr-seccomp.json'))
+    with tempfile.TemporaryDirectory() as work:
+        output = os.path.join(work, 'result.json')
+        logs = os.path.join(work, 'logs')
+        began = time.monotonic()
+        try:
+            run = subprocess.run([os.path.join(RUNNER, 'venv', 'bin', 'python'), '-c', DRIVE,
+                                  json.dumps(impls), case, peer, output, logs],
+                                 cwd=RUNNER, env=env, capture_output=True, text=True,
+                                 timeout=CASE_SECONDS, check=False)
+        except subprocess.TimeoutExpired:
+            # The runner's containers outlive it: remove them, or the next case's network
+            # overlaps theirs.
+            subprocess.run(['docker', 'compose', 'down', '--timeout', '1'], cwd=RUNNER,
+                           env=env, capture_output=True, check=False)
+            print('FAIL %s against %s took over %d s (a case over a minute is dropped by '
+                  'name: decision 0221)' % (case, peer, CASE_SECONDS))
+            return 1
+        took = time.monotonic() - began
+        keep = os.environ.get('VTR_INTEROP_LOGS')
+        if keep and os.path.isdir(logs):
+            shutil.copytree(logs, os.path.join(keep, '%s-%s' % (case, peer)),
+                            dirs_exist_ok=True)
+        try:
+            with open(output) as f:
+                verdict = verdict_of(f.read(), case)
+        except (OSError, ValueError) as e:
+            print('FAIL the runner gave no verdict (%s); exit %d:\n%s' % (e, run.returncode,
+                                                                          run.stderr[-3000:]))
+            return 1
+        print('interop runner: %s, %s client against vtr: %s in %.1f s' % (case, peer, verdict,
+                                                                         took))
+        problem = judge(case, peer, verdict)
+        if problem:
+            print('FAIL ' + problem)
+            print(run.stderr[-4000:])
+            return 1
+        if (case, peer) in FINDINGS:
+            print('finding: ' + FINDINGS[(case, peer)][1])
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

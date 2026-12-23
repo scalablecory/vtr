@@ -332,6 +332,17 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
     --https --h3 --error-page --event-log --ipv6 ${hello_sanitized})
   set_tests_properties(hello_web_linux PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
+  # h3spec (decision 0220) against the process's HTTP/3 port in a network namespace, its QUIC
+  # and its HTTP/3 groups each a test; exit 77, a skip, without the pinned binary
+  # (tools/interop/fetch-h3spec.sh). The findings it expects are tools/interop/h3spec.py's.
+  if(NOT CMAKE_CROSSCOMPILING)
+    foreach(group quic http3)
+      add_test(NAME hello_web_h3spec_${group} COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/interop/h3spec.py ${group} hello-web $<TARGET_FILE:hello_web>)
+      set_tests_properties(hello_web_h3spec_${group} PROPERTIES
+        LABELS "netns;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
+    endforeach()
+  endif()
   # /now when the NTP names get no answer, a failure or a late one: --dns-timeout-ms refusing
   # values out of range, then five processes at once with short resolver timeouts, each with
   # its own resolv.conf naming a name server that answers NXDOMAIN, SERVFAIL, REFUSED, never,
