@@ -38,10 +38,9 @@ inline constinit panic_hook_function panic_hook = nullptr;
 namespace detail {
 // Ends the process with the message in this frame, where a dump of the stacks has it.
 [[noreturn, gnu::noinline, gnu::cold]] inline void abort_unprinted(const char* message) noexcept {
-  char kept[256] = "vtr panic: ";
+  volatile char kept[256] = "vtr panic: "; // volatile, or the compiler drops the unread copy
   for (unsigned at = 11; at < sizeof kept - 1 && *message != '\0'; ++at)
     kept[at] = *message++;
-  __asm__ volatile("" : : "r"(&kept[0]) : "memory"); // or the compiler drops the unread copy
   std::abort();
 }
 } // namespace detail
