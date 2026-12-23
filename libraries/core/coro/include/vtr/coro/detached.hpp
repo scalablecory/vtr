@@ -35,11 +35,9 @@ namespace detail {
 
 // The type of a kept exception, or null when it cannot be named: libstdc++ answers it;
 // with another library it is thrown again to a handler, which names only what derives
-// from std::exception (every vtr kind). Never inlined: Clang before 22 moves the handler's
-// object to the frame of a coroutine it is inlined into, where Windows cannot find it
-// (llvm/llvm-project#186728).
-[[gnu::cold, gnu::noinline]] inline const std::type_info*
-exception_type(const std::exception_ptr& failure) noexcept {
+// from std::exception (every vtr kind). For escaped_detached only, which is never inlined:
+// a handler inlined into a coroutine fails on Windows (decision 0210 item 9).
+inline const std::type_info* exception_type(const std::exception_ptr& failure) noexcept {
 #if defined(__GLIBCXX__)
   return failure.__cxa_exception_type();
 #else
