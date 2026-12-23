@@ -363,6 +363,16 @@ TEST_CASE("spi_nor model: a command cut short does nothing and keeps the latch")
   CHECK(b.chip.latch() && !b.chip.busy());
 }
 
+TEST_CASE("spi_nor model: a part with no array, or with pages it has no room for, is not valid") {
+  model_config config{.chip = small_part};
+  CHECK(config.valid());
+  config.chip.page = 2 * model_config::largest_page;
+  CHECK(!config.valid());
+  config.chip.page = 100;
+  CHECK(!config.valid());
+  CHECK(!model_config{}.valid());
+}
+
 TEST_CASE("spi_nor model: each mistake is counted") {
   bare b;
   b.send({0x77});

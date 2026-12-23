@@ -67,6 +67,12 @@ struct model_config {
   // an erase, a program runs on into the next page, an erase starts at its very address.
   bool like_qemu = false;
   std::uint64_t seed = 1; // of the damage
+
+  static constexpr std::uint32_t largest_page = 512;
+  // An array, and pages that the model has room for.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return chip.bytes != 0 && std::has_single_bit(chip.page) && chip.page <= largest_page;
+  }
 };
 
 // What a driver did wrong. A part shows none of it.
@@ -86,7 +92,8 @@ struct model_mistakes {
 // See the header comment.
 class model final : public spi::sim::target {
 public:
-  // `media` is the array: chip.bytes bytes, which hold what the part held before.
+  // `media` is the array: chip.bytes bytes, which hold what the part held before. A
+  // configuration that is not valid() panics.
   model(time::clock_ref clock, std::span<std::byte> media, const model_config& config) noexcept;
 
   // --- spi::sim::target ---
@@ -177,8 +184,7 @@ private:
   std::uint32_t address_bytes_ = 0, header_ = 0; // header_: with the opcode and dummies
   std::uint64_t address_ = 0;
   const erase_type* erase_ = nullptr;
-  static constexpr std::uint32_t largest_page = 512;
-  std::array<std::byte, largest_page> page_{};
+  std::array<std::byte, model_config::largest_page> page_{};
 };
 
 } // namespace vtr::spi_nor::testing

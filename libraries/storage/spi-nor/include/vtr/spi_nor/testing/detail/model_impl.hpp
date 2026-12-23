@@ -16,7 +16,7 @@ inline constexpr time::duration reset_time = time::microseconds(30); // tRST [8.
 inline model::model(time::clock_ref clock, std::span<std::byte> media,
                     const model_config& config) noexcept
     : clock_(clock), media_(media), config_(config), noise_(config.seed) {
-  VTR_ASSERT(media.size() == config.chip.bytes && config.chip.page <= largest_page);
+  VTR_ASSERT(config.valid() && media.size() == config.chip.bytes);
 }
 
 // --- the state -------------------------------------------------------------------------------

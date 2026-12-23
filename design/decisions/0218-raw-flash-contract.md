@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-22
 - Phase: 13f
-- Governs: `libraries/storage/`
+- Governs: `libraries/storage/flash`, `libraries/storage/spi-nor`, `hal/sifive`
 
 ## Context
 Phase 13f asks for SPI NOR flash, and then for a filesystem that survives power loss on
