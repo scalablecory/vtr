@@ -13,12 +13,13 @@ its contract suite, are in `async-io` (`vtr/io/block.hpp`); the device drivers a
 | [`exfat`](exfat/README.md) | exFAT, read and write |
 | [`sd`](sd/README.md) | SD memory cards as block devices, over a host-controller concept |
 | [`flash`](flash/README.md) | Raw flash, erased before it is programmed: the device concept, its contract suite, and a device in memory with power cuts |
+| [`spi-nor`](spi-nor/README.md) | Serial NOR flash parts as raw flash, over any SPI device; what the part is comes from its own SFDP table |
 
 ## How they depend on each other
 
 None of the block libraries depends on another: each is written over `io::block_device`
 (`async-io`), with `core`, `buffer` and `coro`. `flash` is a contract of its own, since a
-flash cannot be overwritten in place. A composition stacks them: a device from `hal/`, a
+flash cannot be overwritten in place, and `spi-nor` is written to it. A composition stacks them: a device from `hal/`, a
 window from `block` over a `partition` entry, then `fat` or `exfat` on the window
 (`examples/storage-demo` does this on an image).
 
