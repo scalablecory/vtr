@@ -13,6 +13,7 @@
 #include <vtr/x509/certificate.hpp>
 
 #include "../../web-app/test_credentials.hpp"
+#include "h2_frames.hpp"
 #include "tls_client.hpp"
 
 using namespace vtr;
@@ -107,4 +108,17 @@ TEST_CASE("hello-web events h2 twin: the HTTPS port announces nothing") {
   CHECK(secure.handshake);
   CHECK_EQ(secure.code, 200);
   CHECK(secure.head.find("Alt-Svc") == std::string::npos);
+}
+
+TEST_CASE("hello-web events h2 twin: an HTTP/2 connection on the HTTPS port gets no ALTSVC "
+          "frame") {
+  twin t;
+  REQUIRE(t.started == 0);
+  hello_tls::h2_seen seen;
+  REQUIRE(t.sim.run(hello_tls::h2_frames(t.sim.hosts[3]->net, *t.tls_side,
+                                         io::ipv4_endpoint{addr(2), 443}, {{}}, {}, 1, &seen),
+                    seconds(120)));
+  REQUIRE(seen.h2);
+  CHECK_EQ(seen.payloads(http2::frame_type::headers, 1).size(), 1u);
+  CHECK(seen.payloads(http2::frame_type::altsvc, 0).empty());
 }

@@ -66,8 +66,9 @@ def trust(host, port, wanted, directory):
     return pem, ctx
 
 
-# The curl runs over HTTP/2 so far, each of which must be one connection to the server: a
-# host's count of HTTP/2 connections served equals it (hello_linux_test's exit line).
+# The curl runs over HTTP/2 so far, and h2_altsvc.py's connections, each of which must be one
+# connection to the server: a host's count of HTTP/2 connections served equals it
+# (hello_linux_test's exit line).
 h2_runs = 0
 
 

@@ -23,12 +23,14 @@
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/web/h2.hpp>
 #include <vtr/web/h3.hpp>
 #include <vtr/web/ntp.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 #include <vtr/web_host/self_signed.hpp>
 #include <vtr/x509/certificate.hpp>
 
+#include "h2_frames.hpp"
 #include "ipv6_link.hpp"
 #include "read_all.hpp"
 #include "tls_client.hpp"
@@ -273,6 +275,31 @@ TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h
   CHECK(secure.head.find("h2=") == std::string::npos);
 }
 
+TEST_CASE("hello-web h3 twin: an HTTP/2 connection on TCP 443 is told of HTTP/3 by one ALTSVC "
+          "frame on stream 0, for its first request's origin") {
+  h3_twin host;
+  using tls_side_type = hello_tls::client_tls<pinned, web_host::uptime_clock<exec::executor>>;
+  tls_side_type tls_side(host.sim.ex, pinned{});
+  tls_side.auth.pin = std::string(host.env.identity->pin());
+  hello_tls::h2_seen seen;
+  REQUIRE(host.sim.run(
+      hello_tls::h2_frames(host.sim.hosts[2]->net, tls_side, io::ipv4_endpoint{addr(2), 443},
+                           {{"VTR.local:443"}, {"vtr.local", "/items/2"}}, {}, 2, &seen),
+      seconds(120)));
+  REQUIRE(seen.h2);
+  const auto frames = seen.payloads(http2::frame_type::altsvc, 0);
+  REQUIRE(frames.size() == 1u);
+  CHECK_EQ(hello_tls::altsvc_text(frames[0]), R"(https://vtr.local|h3=":443"; ma=86400)"sv);
+  CHECK(seen.first(http2::frame_type::altsvc, 0) < seen.first(http2::frame_type::headers, 1));
+  // Only on stream 0, and both requests answered.
+  std::size_t altsvc = 0;
+  for (const auto& f : seen.frames)
+    altsvc += f.type == http2::frame_type::altsvc ? 1 : 0;
+  CHECK_EQ(altsvc, 1u);
+  CHECK_EQ(seen.payloads(http2::frame_type::headers, 3).size(), 1u);
+  CHECK_EQ(host.env.h2->responses, 2u);
+}
+
 TEST_CASE("hello-web h3 twin: with web::ipv6 one dual-stack socket answers HTTP/3 at the SLAAC "
           "address") {
   h3_twin host;
@@ -403,6 +430,13 @@ TEST_CASE("hello-web h3 twin: with HTTP/3's slots refused at start, no port anno
                        seconds(120)));
   CHECK_EQ(secure.code, 200);
   CHECK(secure.head.find("Alt-Svc") == std::string::npos);
+  hello_tls::h2_seen over_h2;
+  REQUIRE(host.sim.run(hello_tls::h2_frames(host.sim.hosts[2]->net, tls_side,
+                                            io::ipv4_endpoint{addr(2), 443}, {{}}, {}, 1, &over_h2),
+                       seconds(120)));
+  REQUIRE(over_h2.h2);
+  CHECK_EQ(over_h2.payloads(http2::frame_type::headers, 1).size(), 1u);
+  CHECK(over_h2.payloads(http2::frame_type::altsvc, 0).empty());
   const auto none = host.fetch_all({get("/")}, seconds(120));
   CHECK(!none[0].done);
   CHECK_EQ(host.env.h3->connections, 0u);

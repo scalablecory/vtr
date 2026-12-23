@@ -275,11 +275,13 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 10 cases): hello.cpp over HTTP/3 on the
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 11 cases): hello.cpp over HTTP/3 on the
   simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
   404 and `/metrics`, no Alt-Svc over HTTP/3 and the service's counts; `/metrics`' `http3`
   row (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on
-  port 80 (every TLS alternative) and on TCP 443 (h3 alone); with a router's
+  port 80 (every TLS alternative) and on TCP 443 (h3 alone); an HTTP/2 connection on TCP
+  443 read frame by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3
+  for its first request's origin before the response's HEADERS; with a router's
   advertisement, HTTP/3 at the SLAAC address and then at the IPv4 one on the same
   dual-stack socket, and Alt-Svc on IPv6 TCP connections to both ports, then HTTP/3 there;
   a POST past the QUIC stream's window pulled as it arrives (201), one past `max_body`
@@ -287,7 +289,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `/log` streaming until the client cancels; three seeds of link loss, jitter and
   duplication; a connection whose state the heap refuses closed at once
   (`refused_connections`), the next one served; HTTP/3's slots refused at start, so
-  neither TCP port announces it and no QUIC connection is served. Mutations in
+  neither TCP port announces it, HTTP/2 sends no ALTSVC frame, and no QUIC connection is
+  served. Mutations in
   `tests/mutations.json`.
 - `hello_web_twin` (`sim/twin_ntp4.cpp`, 1 case): an IPv4-only NTP composition waits
   for its lease without polling, synchronizes through its DNS server, and follows
@@ -428,9 +431,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
   `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
   `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.
-  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 2 cases), the program built
+  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 3 cases), the program built
   with `HELLO_EVENTS_H2`: port 80 announces `h2=":443"; ma=86400` by Alt-Svc, an error
-  answer too, and the HTTPS port nothing (decision 0108 item 17).
+  answer too, and the HTTPS port nothing, no ALTSVC frame over HTTP/2 either (decision
+  0108 item 17).
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose
@@ -462,7 +466,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   JSON over each version (201, read back), a bad item (400 and its problem) and a text
   body (415), then over Python's TLS; with `--h3`, aioquic (`tests/h3_client.py`,
   `tests/h3_fetch.py`) GETs `/`, `/items/1`, `/items/9`, `/metrics` and the dashboard
-  over HTTP/3 on one connection pinning the key, both Alt-Svc values checked and a client
+  over HTTP/3 on one connection pinning the key, both Alt-Svc values checked, HTTP/2's
+  ALTSVC frame read raw at each address (`tests/h2_altsvc.py`) and a client
   following Alt-Svc from curl's HTTP/2 answer to HTTP/3 (kvm-x86_64 20.3 s, qemu-aarch64
   24.8 s for the whole test); each handshake's log line with its ALPN; it prints
   the ready time since power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it

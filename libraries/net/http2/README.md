@@ -71,15 +71,17 @@ serves only HTTP/2 links no HTTP/1.1 parser (the footprint gates below).
   connection's other streams go on. A throw from any kind is answered 500, or by the
   handler's `failure_response`, and the connection goes on (decision 0096 item 19). A
   handler's `always_fields()` (`http::fielded_handler`) adds the host's fields (Alt-Svc)
-  to every response (decision 0108 item 17). The handler's response is an
-  `http2::response`, which also takes an HPACK prepared set. Each request's head (method,
-  path, authority, fields) and trailers are copied into its stream's `alloc::arena` over
-  the composition's `alloc::arena_memory` (as `http`'s server: one of the connection's
-  own, pages from the heap, when none is given), which the handler allocates from and may
-  take. Requests are answered 413 (body over `limits.max_body`), 431 (fields over
-  `max_header_list_size`), 500 (an invalid status, or response fields over 4096 octets) or
-  503 (no response buffer, or the arena's memory refused the head or the trailers) without
-  ending the connection.
+  to every response (decision 0108 item 17); one with `alt_svc()`
+  (`http2::alt_svc_handler`) has its value sent once per connection in an ALTSVC frame on
+  stream 0 (RFC 7838 4), for the origin `https://` and the first request's `:authority`
+  (lower case, port 443 dropped). The handler's response is an `http2::response`, which
+  also takes an HPACK prepared set. Each request's head (method, path, authority, fields)
+  and trailers are copied into its stream's `alloc::arena` over the composition's
+  `alloc::arena_memory` (as `http`'s server: one of the connection's own, pages from the
+  heap, when none is given), which the handler allocates from and may take. Requests are
+  answered 413 (body over `limits.max_body`), 431 (fields over `max_header_list_size`),
+  500 (an invalid status, or response fields over 4096 octets) or 503 (no response buffer,
+  or the arena's memory refused the head or the trailers) without ending the connection.
 - `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
   requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
   allows) and collecting the responses into caller storage: each body into its storage,
@@ -313,6 +315,12 @@ Every limit is a template argument or a config value; the defaults:
   free: a bare 500; not after the head or an `abort()`), and a handler that took the arena
   into a local and freed it (a HEAD's writes dropped; a throw, after a take at once or at
   the body's end, giving `on_failure` an empty head).
+- `http2_altsvc_test` (7 cases): the ALTSVC frame of a handler naming alternative
+  services (RFC 7838 4): one per connection on stream 0 before the response's HEADERS,
+  the origin lower case without port 443 (another port and an IPv6 literal kept), an
+  authority it cannot name skipped for the next request's, the authority length at its
+  limit and one past, an empty value or no `alt_svc()` sending none, the peer's frame size
+  at its limit and one past, an output buffer one octet short.
 - `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
   taken in pieces with a whole frame's checks.
 - `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy

@@ -250,7 +250,8 @@ struct h3_side {
 
   // The HTTPS server `tcp` (https_server) on `plain` and `secure` and HTTP/3 on `socket`,
   // until `stop`: the plain port's responses carry the plain set's Alt-Svc, TCP's at the
-  // HTTPS port the TLS set's, HTTP/3's none; when the service's slots are refused, HTTP/3
+  // HTTPS port the TLS set's (and an HTTP/2 connection there its ALTSVC frame,
+  // h3_announced_handler), HTTP/3's none; when the service's slots are refused, HTTP/3
   // is not served and neither TCP port announces anything (decision 0108 item 17). The
   // other arguments are https_server::serve's.
   template <class Server, class Plain, class Secure, class Spawner, class Handler, class Frames>
@@ -260,8 +261,9 @@ struct h3_side {
                         io::cancel_token stop, Frames& frames, alloc::arena_memory& memory) {
     static constexpr http::prepared_view nothing{};
     const bool served = service.reserve(memory);
-    announced_handler<Handler> on_plain(handler, served ? alt.plain() : nothing),
-        on_tls(handler, served ? alt.tls() : nothing);
+    announced_handler<Handler> on_plain(handler, served ? alt.plain() : nothing);
+    h3_announced_handler<Handler> on_tls(handler, served ? alt.tls() : nothing,
+                                         served ? alt.h3_value() : std::string_view{});
     co_await when_all(tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop,
                                 frames, memory),
                       service.serve(*socket, timers, datagrams, rp, handler, memory, cfg, stop));

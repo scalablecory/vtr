@@ -618,8 +618,26 @@ line), each part's absence still proven by a footprint gate.
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.
-    - [ ] A3: HTTP/2 ALTSVC frames (RFC 7838 section 4): the server sends one on
-      stream 0 with `web::h3{}`.
+    - [x] A3: HTTP/2 ALTSVC frames (RFC 7838 section 4): the server sends one on
+      stream 0 with `web::h3{}`. Done: a handler with `alt_svc()`
+      (`http2::alt_svc_handler`) has its value sent once per connection in an ALTSVC
+      frame on stream 0 before the response's HEADERS, for the origin `https://` and the
+      first request's `:authority` (lower case, port 443 dropped; an empty, over-long or
+      userinfo-bearing authority skipped for the next request's; none over the peer's
+      frame size or without room for a response head after it). The web host's TCP side
+      at the HTTPS port gives it (`h3_announced_handler`) only when HTTP/3 is served, so
+      the plain port (no h2c there) and a host with `web::h2` and no `web::h3` send none;
+      the Alt-Svc field stays. Tests: `http2_altsvc_test` (7 cases); twins
+      `hello_web_h3_twin` (the frame, and none when HTTP/3's slots are refused) and
+      `hello_web_events_h2_twin` (none); `hello_web_linux` and `hello_web_qemu` read the
+      frame raw at each address (`tests/h2_altsvc.py`). curl 8.5.0 (nghttp2 1.59.0) does
+      not read it: libcurl does not enable nghttp2's ALTSVC extension
+      (`nghttp2_option_set_builtin_recv_extension_type` is not among its imports), so it
+      drops the frame and follows the Alt-Svc field; nghttp is not installed here.
+      Firefox and Chromium read ALTSVC frames (from their sources; not run here). Code
+      size (kvm-x86_64, against the commit before it): hello_web symbols +786 (.text
+      +784; `announce` +405, `write_altsvc` inlined), hello_minimal +0. 18 mutations
+      killed (http2 and hello-web specs).
     - [x] Verify before relying on it: 0108 item 18 says reissuing the certificate on
       an address change is safe because a handshake reads the chain only inside one
       synchronous write; read `tls::server` to confirm (its author did not), or keep
