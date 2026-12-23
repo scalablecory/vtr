@@ -8,10 +8,13 @@
 // and try_transmit are caught (catching.hpp): a failure is printed and the demo fails.
 // Before the ARP a frame over the segment size and a receive into an empty lease show the
 // catches hold (each invalid_argument).
-// With VTR_USB_DEMO_KBD the device is a boot keyboard, on the root port or on port 1 of a hub
+// With VTR_USB_DEMO_KBD the device is a boot keyboard, on the root port or on any port of a hub
 // there, and keys the test types arrive as characters. That build's driver has split
 // transactions, as a Pi 3B needs for a keyboard; QEMU's hub is full speed and needs none, so
-// the run shows only that the driver works with the option.
+// the run shows only that the driver works with the option. It is also the image to try a
+// keyboard with on a Pi 3B, so it has the firmware power the USB block first.
+// With VTR_USB_DEMO_HOTPLUG as well (kernel_usb_hotplug_demo) nothing is typed: the hub's ports
+// are watched, and the demo ends when a device was plugged in and one pulled out.
 #include "catching.hpp"
 
 #include <cstring>
@@ -30,7 +33,11 @@
 #ifdef VTR_USB_DEMO_KBD
 #include "typing.hpp"
 
+#include <vtr/bcm2835/firmware.hpp>
 #include <vtr/dwc2/splits.hpp>
+#endif
+#ifdef VTR_USB_DEMO_HOTPLUG
+#include <vtr/usb/hub_watch.hpp>
 #endif
 
 namespace {
@@ -74,36 +81,138 @@ void describe(const usb::device& dev) {
 }
 
 #ifdef VTR_USB_DEMO_KBD
+using hub_t = usb::hub_device<host_t, exec::executor, paged_buffer_pool<>>;
+
+void say_splits() {
+  const auto& seen = hc.split_counts();
+  using ull = unsigned long long;
+  platform::print(
+      "usb: %llu packets by split transactions (%llu retries, %llu late, %llu abandoned, "
+      "%llu uncleared)\n",
+      static_cast<ull>(seen.packets), static_cast<ull>(seen.retries), static_cast<ull>(seen.late),
+      static_cast<ull>(seen.abandoned), static_cast<ull>(seen.uncleared));
+}
+
+#ifdef VTR_USB_DEMO_HOTPLUG
+// Says what comes to the hub's ports and goes. A device is enumerated at the address after
+// its port's number, and left alone.
+struct announcer {
+  hub_t* hub;
+  unsigned came = 0, gone = 0;
+
+  task<bool> connected(std::uint8_t port, io::cancel_token stop) {
+    usb::device d;
+    lease scratch = pool.try_acquire();
+    const auto address = static_cast<std::uint8_t>(port + 1);
+    if (auto r = co_await hub->enumerate_port(port, address, scratch, d, stop); !r) {
+      platform::print("usb: hub port %u: enumeration failed (%d)\n", port,
+                      static_cast<int>(r.error()));
+      co_return false;
+    }
+    ++came;
+    platform::print("usb: hub port %u: connected\n", port);
+    describe(d);
+    co_return true;
+  }
+  task<void> disconnected(std::uint8_t port) {
+    ++gone;
+    platform::print("usb: hub port %u: disconnected\n", port);
+    co_return;
+  }
+};
+using hub_watch_t = usb::hub_watcher<hub_t, announcer>;
+
+task<void> watch(hub_watch_t& w, io::cancel_token stop) {
+  if (const io::error end = co_await w.run(stop); end != io::error::canceled)
+    platform::print("usb: the hub is lost (%d)\n", static_cast<int>(end));
+}
+
+// Watches the hub for a minute, until a device was plugged in and one was pulled out.
+task<bool> one_in_one_out(exec::executor& ex, hub_t& hub) {
+  announcer sink{&hub};
+  hub_watch_t w(hub, sink);
+  io::cancel_source stop;
+  exec::task_scope s(ex);
+  s.spawn(watch(w, stop.token()));
+  co_await ex.sleep_for(time::seconds(3)); // the devices that were there
+  const unsigned before = sink.came;
+  platform::print("usb: hub watched, %u devices; plug one in, then pull one out\n", before);
+  const auto end = ex.now() + time::seconds(60);
+  while ((sink.came == before || sink.gone == 0) && ex.now() < end)
+    co_await ex.sleep_for(time::milliseconds(20));
+  stop.request_cancel();
+  co_await s.join();
+  const auto& seen = w.stats();
+  platform::print("usb: hot-plug: %u came, %u went, %llu read errors, %s\n", sink.came - before,
+                  sink.gone, static_cast<unsigned long long>(seen.read_errors),
+                  w.polling() ? "polling" : "from the status-change endpoint");
+  const bool both = sink.came > before && sink.gone > 0;
+  co_return both;
+}
+
+task<bool> exercise(exec::executor& ex, usb::device& root, lease scratch) {
+  scratch.reset();
+  hub_t hub(hc, ex, pool);
+  if (const auto started = co_await hub.start(root, {}); !started) {
+    platform::print("usb: no hub (%d)\n", static_cast<int>(started.error()));
+    co_return false;
+  }
+  co_return co_await one_in_one_out(ex, hub);
+}
+#else
 // The class driver lends the controller its own members, so it is not in a task's frame.
 std::optional<usb::hid::keyboard<host_t, exec::executor>> keys;
+
+// Looks at the hub's ports in turn, each device at the address after its port's number, up to
+// the first boot keyboard. On a Pi 3B port 1 is the board's own Ethernet.
+task<bool> find_behind(exec::executor& ex, hub_t& hub, usb::device& behind, lease& scratch) {
+  for (std::uint8_t port = 1; port <= hub.ports(); ++port) {
+    const auto address = static_cast<std::uint8_t>(port + 1);
+    if (!co_await hub.enumerate_port(port, address, scratch, behind, {}))
+      continue; // nothing there, or nothing that answers
+    describe(behind);
+    const auto read = co_await usb::read_configuration(hc, ex, behind, 0, scratch, {});
+    if (read && usb::hid::find_keyboard(scratch.bytes()))
+      co_return true;
+  }
+  platform::print("usb: no boot keyboard on the hub's %u ports\n", hub.ports());
+  co_return false;
+}
+
+task<bool> exercise(exec::executor& ex, usb::device& root, lease scratch) {
+  usb::device behind;
+  hub_t hub(hc, ex, pool);
+  usb::device* found = &root;
+  if (root.descriptor.device_class == usb::class_hub) {
+    found = &behind;
+    if (const auto started = co_await hub.start(root, {}); !started) {
+      platform::print("usb: hub start failed (%d)\n", static_cast<int>(started.error()));
+      co_return false;
+    }
+    if (!co_await find_behind(ex, hub, behind, scratch))
+      co_return false;
+  }
+  co_return co_await demo::typed_vtr("usb", hc, ex, keys.emplace(hc, ex), *found,
+                                     std::move(scratch));
+}
+#endif
 
 task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
-  usb::device root, behind;
-  usb::hub_device<host_t, exec::executor, paged_buffer_pool<>> hub(hc, ex, pool);
+  usb::device root;
   lease scratch = pool.try_acquire();
-  usb::device* found = &root;
   auto speed = co_await usb::reset_root_port(hc, ex, {});
-  io::result<void> r = speed ? co_await usb::enumerate(hc, ex, *speed, 1, scratch, root, {})
-                             : io::result<void>(std::unexpected(speed.error()));
-  if (r && root.descriptor.device_class == usb::class_hub) {
+  io::result<void> up = speed ? co_await usb::enumerate(hc, ex, *speed, 1, scratch, root, {})
+                              : io::result<void>(std::unexpected(speed.error()));
+  if (up) {
     describe(root);
-    r = co_await hub.start(root, {});
-    if (r)
-      r = co_await hub.enumerate_port(1, 2, scratch, behind, {});
-    found = &behind;
-  }
-  if (!r) {
-    platform::print("usb: enumeration failed (%d)\n", static_cast<int>(r.error()));
+    arp_ok = co_await exercise(ex, root, std::move(scratch));
   } else {
-    describe(*found);
-    arp_ok =
-        co_await demo::typed_vtr("usb", hc, ex, keys.emplace(hc, ex), *found, std::move(scratch));
+    platform::print("usb: enumeration failed (%d)\n", static_cast<int>(up.error()));
   }
-  platform::print("usb: %llu packets by split transactions\n",
-                  static_cast<unsigned long long>(hc.split_counts().packets));
+  say_splits();
   stop.request_cancel();
   co_await s.join();
 }
@@ -240,6 +349,26 @@ std::optional<devicetree::node> node_of(const char* compatible) {
   });
   return found;
 }
+
+#ifdef VTR_USB_DEMO_KBD
+// The USB block's power, through the firmware's property mailbox (as the web application's
+// rpi.cpp). A failure is printed, and the demo goes on: the block may have power anyway.
+void power_usb() {
+  alignas(16) static std::uint32_t words[16];
+  const auto& board = platform::info().board;
+  if (!board.mailbox || !platform::map_mmio(phys_addr{board.mailbox}, 0x40)) {
+    platform::print("usb: no firmware mailbox; the USB power domain is left as it is\n");
+    return;
+  }
+  bcm2835::firmware<bus, aarch64::noncoherent_memory> fw(bus(board.mailbox), words,
+                                                         board.mailbox_dma_offset);
+  if (const auto r = fw.set_power_domain(bcm2835::power_device::usb_hcd, true); !r)
+    platform::print("usb: the firmware did not power the USB domain (%d)\n",
+                    static_cast<int>(r.error().what));
+  else
+    platform::print("usb: power domain on\n");
+}
+#endif
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -252,6 +381,9 @@ int vtr::platform::app_main() noexcept {
     platform::print("usb: no DWC2 controller in the tree\n");
     return 1;
   }
+#ifdef VTR_USB_DEMO_KBD
+  power_usb();
+#endif
   // The VideoCore bus sees the ARM's first GiB at dma-ranges' address (0xc0000000).
   dma_t dma(dma_t::window{phys_addr{0}, dma_addr{*bus_zero}, std::uint64_t{1} << 30});
   if (auto r = hc.init(bus(reg->address), dma); !r) {

@@ -127,6 +127,10 @@ task<void> eeprom(bsc_t& controller) {
   const auto wrote = co_await rom->transfer(bytes({0x20, 0xc0, 0xff, 0xee, 5, 6, 7, 8, 9}),
                                             i2c::message::write(9));
   check(wrote.status.has_value(), "page write");
+  // A real EEPROM answers nothing while it stores a page, for 5 ms or less.
+  platform::clock clock;
+  for (const time::instant end = clock.now() + time::milliseconds(10); clock.now() < end;)
+    ;
   const auto read = co_await rom->transfer(bytes({0x20}, 8), i2c::message::write_read(1, 8));
   bool same = read.status.has_value();
   const std::uint8_t want[] = {0xc0, 0xff, 0xee, 5, 6, 7, 8, 9};

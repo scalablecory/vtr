@@ -90,11 +90,17 @@ under the delegation; each item's history is in the 13b file):
             full-speed network adapter behind the LAN9514's hub; which halt reasons the
             core gives for each step; that it takes a status IN of a whole packet; the
             `late` and `abandoned` counts under load; a low-speed device behind a
-            full-speed hub on the root port (PRE).
-      - [ ] Clear_TT_Buffer is not sent, so a packet given up may keep the hub's buffer
-            until its reset (`abandoned`).
-      - [ ] No budget of a hub's periodic traffic: two interrupt endpoints behind one hub
-            may ask for the same microframe. The second then counts a failed try.
+            full-speed hub on the root port (PRE). The steps are 13k's check sheet.
+      - [x] A packet given up is dropped from the hub's buffer by Clear_TT_Buffer, which the
+            driver sends after the transfer completed (decision 0231, item 6a).
+      - [ ] After a dropped packet the endpoint's data toggle may be out of step: the
+            device may have taken it. The class driver above has to clear the endpoint.
+      - [x] Interrupt packets behind one hub do not collide: a start split waits until the
+            hub can end the packet in time (item 4).
+      - [ ] No schedule from frame to frame (USB 2.0 11.18). With more interrupt endpoints
+            than fit a frame (six low-speed keyboards fit), the ones on the higher
+            channels may wait for good; and a bulk or control packet in the hub can still
+            make an interrupt packet late. A hub is taken to have one TT for all its ports.
       - [ ] The Pi 3B's web image does not select the option: it has a driver for one
             network function, and the board's own (LAN9514) is high speed. It would
             select it with a keyboard's driver, or for a full-speed CDC-ECM adapter.
@@ -114,8 +120,9 @@ under the delegation; each item's history is in the 13b file):
       host-only. Being doable on a model, it stays in M5 (condition 3).
 - [x] The USB hub's status-change endpoint read, for hot-plug on any port:
       `usb::hub_watcher` (decision 0070 item 6), with polling as its fall-back; run on the
-      model and, over xHCI, on QEMU (`kernel_xhci_hotplug_virt_qemu`).
-      - [ ] No composition uses it. The one that should is the Pi 3B's web image
+      model and on QEMU, over xHCI (`kernel_xhci_hotplug_virt_qemu`) and over the DWC2
+      (`kernel_usb_hotplug_raspi3b_qemu`).
+      - [ ] Only demos use it, no application. The one that should is the Pi 3B's web image
             (`web_app_rpi_3b`, `web_app_rpi_3b_lan`), the only one with a hub. It keeps
             `hub_path`, which watches its function's port only, and the image stops when
             the bring-up finds no function. Claude's reading: not a small change.
@@ -142,6 +149,15 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
 - [ ] The Pi 3B web image uses its SD card after boot: re-detection of a card changed
       in the slot and reads served (the image reads the card's first 8 blocks at boot
       only).
+      - [ ] Not started, because phases 12i and 12d are about to change the same files.
+            Serving a read needs a route in `examples/web-app/app.hpp`, whose handlers are
+            plain functions, so one that awaits the card changes the router's shape. 12i
+            renames `vtr::web_host` there and in `sim/`, and 12d moves the Pi compositions
+            to host options. Detecting a changed card could be done alone in
+            `examples/web-app/rpi_sd.hpp`, `rpi.cpp` and `sim/board_rpi.*`, but nothing
+            would read the card then. What it needs: the card's controller in the serve
+            loop with its interrupt, and a look at the card at intervals, since the
+            BCM2835 has no card detect. Do it once 12i has landed.
 - [ ] QEMU 11 in CI: the GitHub workflows (`ci.yml`, `scheduled.yml`) run once the
       owner pushes them; verify their QEMU build and cache. The I²C controller check on
       QEMU 11 comes with the BSC I²C driver below.

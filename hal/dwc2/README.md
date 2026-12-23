@@ -68,9 +68,9 @@ buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside t
 - With splits: packets of at most 64 bytes; an endpoint whose packet size is no multiple of
   4 moves one packet a transfer (a longer OUT fails with `invalid_argument`); three
   failures of one packet in a row end the transfer; a canceled packet that the hub has is
-  waited for at most `split_drain_microframes` (10 ms). They cost an AArch64 image about
-  4.9 KB of code and 896 bytes in the `host` object (`kernel_usb_kbd_demo` against
-  `kernel_usb_demo`).
+  waited for at most `split_drain_microframes` (10 ms), and the hub's answer to
+  Clear_TT_Buffer at most `split_clear_microframes` (50 ms). They cost an AArch64 image
+  about 5.9 KB of code and 1216 bytes in the `host` object.
 - No coroutine frames: the driver is callback-driven; `usb::submit` is an awaiter.
 
 ## Known hazards
@@ -124,8 +124,9 @@ mode, device mode, OTG role switching (HNP, SRP), suspend and resume, the core's
 - `dwc2_channel_fuzz`: hostile halt status (HCINT, HCTSIZ) for running channels, with
   splits and without; no transfer reports more than it asked for.
 - QEMU raspi3b: `kernel_usb_raspi3b_qemu`, `kernel_usb_kbd_raspi3b_qemu`,
-  `kernel_usb_kbd_hub_raspi3b_qemu` and the Pi compositions (`platforms/rpi-3b`,
-  `platforms/rpi-zero-2w`), none of which makes a split transaction.
+  `kernel_usb_kbd_hub_raspi3b_qemu`, `kernel_usb_hotplug_raspi3b_qemu` and the Pi
+  compositions (`platforms/rpi-3b`, `platforms/rpi-zero-2w`), none of which makes a split
+  transaction.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json` and `tests/split_mutations.json`.

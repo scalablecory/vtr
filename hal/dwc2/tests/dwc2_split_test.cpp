@@ -419,10 +419,13 @@ TEST_CASE("dwc2 splits: a packet's lost transactions are tried three times") {
     bulk_fixture f;
     auto& lost = complete ? f.dev.tt.lose_completes : f.dev.tt.lose_starts;
     lost = 2;
+    const auto starts = f.dev.tt.starts;
     waiter good(f.out, f.filled(100));
     REQUIRE(f.finish(good));
     REQUIRE(good.status.has_value());
     CHECK_EQ(f.drv.split_counts().retries, 2u);
+    if (complete) // two packets: the TT keeps an answer that was lost, and is asked for it again
+      CHECK_EQ(f.dev.tt.starts - starts, 2u);
     REQUIRE(f.fn.from_host.size() == 1u);
     CHECK_EQ(f.fn.from_host[0].size(), 100u);
 
@@ -712,13 +715,14 @@ struct many_keys : fixture {
   static task<void> start_hub(hub_driver& h, usb::device& d, io::result<void>& out) {
     out = co_await h.start(d, {});
   }
-  // Submits a read of each in microframe `at` of a frame, with a report there for it.
-  // With `packets` over 1, each read has room for as many, and there are as many reports.
-  void read_all(unsigned at, std::uint8_t key, unsigned packets = 1) {
+  // Submits a read of each, or of the first `some`, in microframe `at` of a frame, with a
+  // report there for it. With `packets` over 1, each read has room for as many, and there are
+  // as many reports.
+  void read_all(unsigned at, std::uint8_t key, unsigned packets = 1, unsigned some = count) {
     reads.clear();
     while ((dev.microframe & 7) != at)
       turn();
-    for (unsigned k = 0; k < count; ++k) {
+    for (unsigned k = 0; k < some; ++k) {
       for (unsigned i = 0; i < packets; ++i)
         boards[k]->press(0, {static_cast<std::uint8_t>(key + k)});
       const std::span<std::byte> room(bytes[k], std::size_t{8} * packets);
@@ -774,10 +778,20 @@ TEST_CASE("dwc2 splits: six low-speed reports fit one frame, and the seventh is 
 
 TEST_CASE("dwc2 splits: a frame's packets take no time from the next frame's") {
   many_keys f(usb::speed::low);
+  const auto packets = f.drv.split_counts().packets;
   f.read_all(6, 4, 2); // 14 packets, six a frame
-  f.turns(1 + 3 * 8);
+  f.turns(1 + 2 * 8);
+  CHECK_EQ(f.drv.split_counts().packets - packets, 12u);
+  f.turns(8);
   CHECK_EQ(f.done(), many_keys::count);
   CHECK_EQ(f.drv.split_counts().late, 0u);
+
+  // Two endpoints fit a frame's first microframe together, in each frame.
+  const auto deferred = f.drv.split_counts().deferred;
+  f.read_all(6, 4, 4, 2);
+  f.turns(1 + 4 * 8);
+  CHECK_EQ(f.done(), 2u);
+  CHECK_EQ(f.drv.split_counts().deferred, deferred);
 }
 
 TEST_CASE("dwc2 splits: full-speed interrupt endpoints that fit a TT together all go at once") {

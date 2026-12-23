@@ -9,7 +9,8 @@ register model.
 
 `tests/usb_test.cpp`, `tests/recovery_test.cpp` and `tests/usb_hub_watch_test.cpp`, on
 linux-gcc, linux-clang and linux-asan: descriptors and their parsers, the simulated host's
-transfers, root port and hub enumeration, CDC-ECM (the shared packet contract, zero-length
+transfers, a controller's queue that passes over a transfer that has to wait, root port and
+hub enumeration, the Clear_TT_Buffer request, CDC-ECM (the shared packet contract, zero-length
 packets, over-long and endless frames, halted endpoints, send deadlines, link
 notifications), and recovery.
 
@@ -50,6 +51,7 @@ The keyboard: keys typed through QEMU's monitor over DWC2, on the root port and 
 hub, and over xHCI (`kernel_usb_kbd_raspi3b_qemu`, `kernel_usb_kbd_hub_raspi3b_qemu`,
 `kernel_xhci_kbd_virt_qemu`).
 
-`kernel_xhci_hotplug_virt_qemu` (`platforms/aarch64-kernel`): a keyboard plugged into and
-pulled from a usb-hub through the monitor, seen by the hub watcher over xHCI. QEMU's hub
+`kernel_xhci_hotplug_virt_qemu` and `kernel_usb_hotplug_raspi3b_qemu`
+(`platforms/aarch64-kernel`): a keyboard plugged into and pulled from a usb-hub through the
+monitor, seen by the hub watcher over xHCI and over DWC2. QEMU's hub
 never sets bit 0 of its report and has no over-current, so those run on the model only.

@@ -56,6 +56,9 @@ were not recorded.
   the root port and behind a hub (`kernel_usb_kbd_raspi3b_qemu`,
   `kernel_usb_kbd_hub_raspi3b_qemu`), over xHCI (`kernel_xhci_kbd_virt_qemu`). The DWC2
   image's driver has split transactions and makes none, since QEMU's hub is full speed.
+  Behind the hub a tablet is on port 1 and the keyboard on port 3, so the ports are walked.
+- `kernel_usb_hotplug_raspi3b_qemu`: the hub watcher over the DWC2 sees one keyboard plugged
+  in and another pulled out, from the hub's status-change endpoint.
 
 ## Footprint gates
 

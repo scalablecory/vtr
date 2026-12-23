@@ -65,7 +65,8 @@ Footprint gate: `usb_footprint`
 - `include/vtr/usb/enumerate.hpp`: `control`, `reset_root_port`, `enumerate`,
   `read_configuration`, `read_string`, and their timing constants.
 - `include/vtr/usb/hub.hpp`: the hub class: `parse_hub_descriptor`,
-  `parse_port_status`, port requests and `hub_device` (power, port status, port reset,
+  `parse_port_status`, port requests, `clear_tt_buffer` (for a controller that makes split
+  transactions) and `hub_device` (power, port status, port reset,
   port disable, `enumerate_port`, the hub's own status).
 - `include/vtr/usb/hub_watch.hpp`: `find_change_endpoint`, `parse_hub_changes`,
   `interrupt_period`, the `hub_sink` concept and `hub_watcher`.

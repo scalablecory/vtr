@@ -172,8 +172,9 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "usb: ARP reply from 10.0.2.2 at [0-9a-f]{2}(:[0-9a-f]{2}){5}" "usb demo ok")
   # A boot keyboard on the root port and behind a hub, typed on through the monitor, with a
   # driver that has split transactions (decision 0231). QEMU's hub is full speed: none is made.
+  # Behind the hub another device comes first, as the board's own Ethernet does on a Pi 3B.
   vtr_kernel_image(NAME kernel_usb_kbd_demo SOURCES demo/usb_demo.cpp
-    DEPS aarch64-kernel dwc2 usb pools)
+    DEPS aarch64-kernel bcm2835 dwc2 usb pools)
   target_compile_definitions(kernel_usb_kbd_demo PRIVATE VTR_USB_DEMO_KBD)
   set(usb_typing --monitor --input "\\x01csendkey v\\nsendkey t\\nsendkey r\\n\\x01c"
     --input-after "usb: keyboard ready for keys")
@@ -181,10 +182,22 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${raspi3b} --device usb-kbd,port=1 ${usb_typing}
     EXPECT "usb: device 0627:0001 at address 1" "usb: typed 'vtr'" "usb demo ok")
   vtr_qemu_test(NAME kernel_usb_kbd_hub_raspi3b_qemu IMAGE kernel_usb_kbd_demo TIMEOUT 120
-    ARGS ${raspi3b} --device usb-hub,port=1 --device usb-kbd,port=1.1 ${usb_typing}
-    EXPECT "usb: device 0409:55aa at address 1, full speed"
-    "usb: device 0627:0001 at address 2, full speed" "usb: typed 'vtr'"
+    ARGS ${raspi3b} --device usb-hub,port=1 --device usb-tablet,port=1.1
+    --device usb-kbd,port=1.3 ${usb_typing}
+    EXPECT "usb: power domain on" "usb: device 0409:55aa at address 1, full speed"
+    "usb: device 0627:0001 at address 2, full speed"
+    "usb: device 0627:0001 at address 4, full speed" "usb: typed 'vtr'"
     "usb: 0 packets by split transactions" "usb demo ok")
+  # Hot-plug on a hub's ports: a second keyboard added on port 3, the first taken away.
+  vtr_kernel_image(NAME kernel_usb_hotplug_demo SOURCES demo/usb_demo.cpp
+    DEPS aarch64-kernel bcm2835 dwc2 usb pools)
+  target_compile_definitions(kernel_usb_hotplug_demo PRIVATE VTR_USB_DEMO_KBD VTR_USB_DEMO_HOTPLUG)
+  vtr_qemu_test(NAME kernel_usb_hotplug_raspi3b_qemu IMAGE kernel_usb_hotplug_demo TIMEOUT 120
+    ARGS ${raspi3b} --device usb-hub,port=1 --device usb-kbd,id=first,port=1.1 --monitor
+    --input "\\x01cdevice_add usb-kbd,id=second,port=1.3\\ndevice_del first\\n\\x01c"
+    --input-after "usb: hub watched, 1 devices"
+    EXPECT "usb: hub port 1: connected" "usb: hub port 3: connected" "usb: hub port 1: disconnected"
+    "usb: hot-plug: 1 came, 1 went, 0 read errors, from the status-change endpoint" "usb demo ok")
   # The console UART's interrupt through bind_irq: a GIC SPI on raspi4b, virt and
   # xlnx-zcu102, a BCM2835 line on raspi3b. The PL011 as an interrupt-driven byte stream
   # (hal/arm pl011_stream.hpp) in loopback; then a line typed on the host read through the

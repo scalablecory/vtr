@@ -86,6 +86,13 @@ lease bytes(std::initializer_list<std::uint8_t> v) {
 }
 
 // --- BSC1 and the EEPROM ---------------------------------------------------------------
+// A real EEPROM answers nothing while it stores a page, for 5 ms or less; QEMU's needs no time.
+void write_cycle() {
+  platform::clock clock;
+  for (const time::instant end = clock.now() + time::milliseconds(10); clock.now() < end;)
+    ;
+}
+
 task<void> eeprom(bsc_t& ctl) {
   auto absent = ctl.attach({i2c::address::seven(0x60), 100'000});
   auto rom = ctl.attach({i2c::address::seven(0x50), 100'000});
@@ -101,6 +108,7 @@ task<void> eeprom(bsc_t& ctl) {
   auto w = co_await rom->transfer(bytes({0x10, 0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4}),
                                   i2c::message::write(9));
   check(w.status.has_value() && w.transferred == 9, "page write");
+  write_cycle();
   lease rl = bytes({0x10, 0, 0, 0, 0, 0, 0, 0, 0});
   auto r = co_await rom->transfer(std::move(rl), i2c::message::write_read(1, 8));
   check(r.status.has_value() && r.transferred == 9, "write_read");
