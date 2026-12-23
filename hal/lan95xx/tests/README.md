@@ -23,7 +23,12 @@ the function model (`tests/sim_lan95xx.hpp`):
   `no_buffer_space`;
 - the transmit deadline: sends a device never takes (`nak_out`) time out at `tx_limit`
   and free their slots and leases, in bounded loop turns; one taken before its deadline
-  is not canceled; one `stop()` cancels is not counted as a timeout;
+  is not canceled; one `stop()` cancels is not counted as a timeout; a host that ignores
+  the cancel keeps the slot and the lease until it lets go;
+- sends cut inside their frame, by the deadline, a stall or a bus error, or between the
+  frame and its zero-length packet: the device stops, what waited behind is not sent, and
+  after `detach()` and `start()` the next frame arrives whole (the model keeps a cut frame
+  open until a reset); a frame refused at its start takes its zero-length packet with it;
 - link down and up through PHY interrupts; a failing interrupt endpoint is not a spin;
 - halted bulk IN, bulk OUT and interrupt endpoints;
 - `stop()`, `idle()` and a second `start()`; a device gone from the bus;

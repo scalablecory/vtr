@@ -208,17 +208,18 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
               control blocks before the start, the channel's status before its bytes.
         - [ ] `hal/lan95xx` was left alone (its worker).
   - [x] The missing ECM transmit deadline in `lan95xx`. (done: plan/done/phase-13h-workability.md)
-        - [ ] A send canceled at its deadline after some packets moved leaves the device
-              inside a frame; whether it resynchronizes at the next short packet or
-              misframes until a restart is undocumented and unmodelled (README, Known
-              hazards). Decided (the lead, 2026-12-13): assume it misframes. A timeout
-              after any bytes of the transfer moved stops the device, so the supervisor
-              runs detach and start (Lite Reset). One with nothing moved only frees the
-              slot. Phase 15 may relax this once a board shows the device resynchronizes.
-              Implement it with a model case and a mutation.
-        - [ ] The slot kept until a controller that ignores the cancel lets go is tested
-              for `ecm_device` over the DWC2 model (`dwc2_test`), not for `lan95xx`: the
-              code path is the same, and D9 shares it.
+        - [x] A send canceled at its deadline after some packets moved stops the device, so
+              the supervisor runs detach and start (Lite Reset); one with nothing moved
+              only frees the slot (decided by the lead, 2026-12-13: assume the device
+              misframes). The same holds for a stall or a bus error inside a frame, and
+              for a frame whose zero-length packet did not follow. The controllers say
+              which it was (`usb::transfer::untouched`), and a failed transfer keeps its
+              pipe until its completion ran. Phase 15 may relax this once a board shows
+              that the device resynchronizes at a short packet.
+        - [ ] On xHCI a packet that the device took, whose ACK was lost just before the
+              stop, is reported as not taken (`hal/xhci`, README).
+        - [x] The slot kept until a controller that ignores the cancel lets go is tested
+              for `lan95xx` too, over the simulated host.
 
 ## BCM2837 on QEMU `raspi3b`
 

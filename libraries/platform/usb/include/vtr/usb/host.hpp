@@ -48,6 +48,12 @@
 // busy pipe, and any when every channel is busy, wait in submission order. Cancellation
 // is a request: the controller stops the transfer (halting its channel) and completes it
 // with canceled once the hardware let go of the buffer.
+//
+// A transfer that fails keeps its pipe until its on_complete has run: a class driver can
+// cancel what waits behind it, or set the toggle back, before the next one starts. Whether
+// the device took a part of an OUT transfer that failed is in `untouched`: true only when
+// the controller knows that no packet of it reached the device, so false (it may have) is
+// also the answer of a controller that cannot tell.
 #pragma once
 
 #include <concepts>
@@ -99,6 +105,9 @@ struct transfer : list_hook {
   } cancel_reg;
   bool cancel_requested = false;
   std::uint8_t stage = 0;
+  bool holds_pipe = false; // transfer_queue's: next() gave it the pipe
+  // Bulk and interrupt OUT, valid with a `status` that is an error (the header comment).
+  bool untouched = false;
   std::uint32_t requested = 0;
 };
 

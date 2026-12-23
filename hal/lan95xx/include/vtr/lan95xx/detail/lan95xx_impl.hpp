@@ -3,6 +3,7 @@
 // included first, it includes lan95xx.hpp, which then finishes this file's definitions.
 #pragma once
 
+#include <utility>
 #include <vtr/lan95xx/lan95xx.hpp> // IWYU pragma: keep
 
 namespace vtr::lan95xx {
@@ -390,6 +391,9 @@ io::outcome<void> device<H, T, Slots>::try_transmit(vtr::lease l) {
   }
   tx_slot& frame = reserve();
   tx_slot* zero = zlp ? &reserve() : nullptr;
+  frame.end = zero;
+  if (zero != nullptr)
+    zero->frame = &frame;
   launch(frame, std::move(l));
   if (zero != nullptr) {
     ++stats_.tx_zero_length;
@@ -406,7 +410,7 @@ auto device<H, T, Slots>::reserve() noexcept -> tx_slot& {
       continue;
     s.in_use = true;
     ++busy_slots_;
-    s.torn = false;
+    s.torn = s.due = false;
     s.cancel.reset();
     s.deadline.emplace(*timers_, s.cancel, timers_->now() + tx_limit);
     return s;
@@ -426,37 +430,58 @@ void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
 void device<H, T, Slots>::sent(usb::transfer& t) noexcept {
-  auto& s = static_cast<tx_slot&>(t);
-  device& d = *s.owner;
-  s.deadline.reset();
+  auto& slot = static_cast<tx_slot&>(t);
+  device& nic = *slot.owner;
+  slot.deadline.reset();
+  tx_slot* const end = std::exchange(slot.end, nullptr);
+  if (end != nullptr)
+    end->frame = nullptr;
+  if (tx_slot* const frame = std::exchange(slot.frame, nullptr); frame != nullptr)
+    frame->end = nullptr; // a zero-length packet that ended before its frame
   if (!t.status) {
-    const io::error e = t.status.error();
-    if (e == io::error::canceled) {
-      // Its deadline (the device did not take it in tx_limit), or stop().
-      if (!s.torn)
-        ++d.stats_.tx_timeouts;
-    } else {
-      ++d.stats_.tx_errors;
-    }
-    if (e == io::error::not_connected) {
-      d.lose();
-    } else if (e == io::error::unsupported && !d.out_clearing_ && d.ready_) {
-      // The bulk OUT endpoint is halted: no packet of this send moved, so DATA0 is next
-      // for every send from here on; and CLEAR_FEATURE(ENDPOINT_HALT).
-      d.out_clearing_ = true;
-      d.out_.toggle = false;
-      d.clear_out_.owner = &d;
-      d.clear_out_.p = &d.dev_->ep0;
-      d.clear_out_.setup = usb::clear_halt(d.f_.bulk_out.address);
-      d.clear_out_.buffer = vtr::lease{};
-      d.clear_out_.token = d.stop_src_.token();
-      d.clear_out_.on_complete = &out_cleared;
-      d.h_->submit(d.clear_out_);
-    }
+    nic.send_failed(slot, end);
+  } else if (*t.status != 0 && *t.status % nic.out_.max_packet == 0) {
+    if (end != nullptr)
+      end->due = true;
+    else if (nic.ready_)
+      nic.cut(); // nothing is left to end this frame
   }
   t.buffer.reset(); // the terminal completion: the lease goes back, the slot is free
-  s.in_use = false;
-  --d.busy_slots_;
+  slot.in_use = false;
+  --nic.busy_slots_;
+}
+
+template <usb::host_controller H, io::timer_service T, std::size_t Slots>
+void device<H, T, Slots>::send_failed(const tx_slot& failed, tx_slot* end) noexcept {
+  const io::error e = failed.status.error();
+  if (end != nullptr) { // no frame for it to end
+    end->torn = true;
+    end->cancel.request_cancel();
+  }
+  if (e == io::error::canceled) {
+    // Its deadline (the device did not take it in tx_limit), or stop().
+    if (!failed.torn)
+      ++stats_.tx_timeouts;
+  } else {
+    ++stats_.tx_errors;
+  }
+  if (e == io::error::not_connected) {
+    lose();
+  } else if (ready_ && (failed.due || !failed.untouched)) {
+    cut();
+  } else if (e == io::error::unsupported && !out_clearing_ && ready_) {
+    // The bulk OUT endpoint is halted, between two frames: DATA0 is next for every send
+    // from here on; and CLEAR_FEATURE(ENDPOINT_HALT).
+    out_clearing_ = true;
+    out_.toggle = false;
+    clear_out_.owner = this;
+    clear_out_.p = &dev_->ep0;
+    clear_out_.setup = usb::clear_halt(f_.bulk_out.address);
+    clear_out_.buffer = vtr::lease{};
+    clear_out_.token = stop_src_.token();
+    clear_out_.on_complete = &out_cleared;
+    h_->submit(clear_out_);
+  }
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
@@ -475,6 +500,13 @@ void device<H, T, Slots>::lose() noexcept {
     return;
   disconnected_ = true;
   ++stats_.disconnects;
+  stop();
+}
+
+template <usb::host_controller H, io::timer_service T, std::size_t Slots>
+void device<H, T, Slots>::cut() noexcept {
+  disconnected_ = true;
+  ++stats_.tx_cut;
   stop();
 }
 

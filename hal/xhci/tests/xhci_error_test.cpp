@@ -108,6 +108,111 @@ TEST_CASE("xhci: other completion codes stop the endpoint and move past the TD")
   f.still_works();
 }
 
+// --- what a failed OUT left behind ---------------------------------------------------------------
+
+// A bulk OUT driven by hand.
+struct out_transfer : usb::transfer {
+  out_transfer(pipes& f, std::size_t bytes) {
+    p = &f.out;
+    buffer = f.data(bytes);
+    token = stop.token();
+    on_complete = [](usb::transfer& t) noexcept { static_cast<out_transfer&>(t).done = true; };
+  }
+  io::cancel_source stop;
+  bool done = false;
+};
+
+TEST_CASE("xhci: a canceled OUT says whether the device took none of it") {
+  struct outcome {
+    std::size_t bytes;
+    bool some; // a packet taken before the device NAKs
+    bool untouched;
+  };
+  for (const outcome& x :
+       {outcome{1200, false, true}, outcome{1200, true, false}, outcome{0, false, false}}) {
+    pipes f; // 512-byte packets
+    f.still_works();
+    out_transfer t(f, x.bytes);
+    f.fn.nak_bulk_out = !x.some;
+    f.drv.submit(t);
+    f.drv.poll();
+    f.drv.poll(); // the TD is on the ring
+    if (x.some)
+      f.dev.step();
+    f.fn.nak_bulk_out = true;
+    f.spin(10);
+    CHECK(!t.done);
+    t.stop.request_cancel();
+    f.spin(20);
+    REQUIRE(t.done);
+    REQUIRE(!t.status);
+    CHECK(t.status.error() == io::error::canceled);
+    CHECK_EQ(t.untouched, x.untouched);
+    f.fn.nak_bulk_out = false;
+  }
+}
+
+TEST_CASE("xhci: an OUT that never reached its ring took nothing") {
+  pipes f;
+  f.fn.nak_bulk_out = true;
+  out_transfer running(f, 100), waiting(f, 100);
+  usb::pipe same = f.out; // a second pipe on the endpoint: it waits in the driver, not the queue
+  waiting.p = &same;
+  f.drv.submit(running);
+  f.drv.submit(waiting);
+  f.spin(10);
+  waiting.stop.request_cancel();
+  f.spin(10);
+  REQUIRE(waiting.done && !waiting.status);
+  CHECK(waiting.untouched);
+  running.stop.request_cancel();
+  f.spin(20);
+  REQUIRE(running.done);
+  f.fn.nak_bulk_out = false;
+  f.dma.capacity = 0;
+  out_transfer unmapped(f, 100);
+  f.drv.submit(unmapped);
+  f.spin(20);
+  f.dma.capacity = -1;
+  REQUIRE(unmapped.done && !unmapped.status);
+  CHECK(unmapped.status.error() == io::error::no_buffer_space);
+  CHECK(unmapped.untouched);
+  f.still_works();
+}
+
+TEST_CASE("xhci: an OUT refused at its start took nothing") {
+  pipes f;
+  f.fn.halted_out = true;
+  out_transfer refused(f, 1200);
+  f.drv.submit(refused);
+  f.spin(20);
+  REQUIRE(refused.done && !refused.status);
+  CHECK(refused.status.error() == io::error::unsupported);
+  CHECK(refused.untouched);
+  REQUIRE(request(f, f.d.ep0, usb::clear_halt(0x02), f.pool.try_acquire()).status);
+  f.still_works();
+}
+
+TEST_CASE("xhci: an OUT that stalls after a packet, or fails on the bus, may have been taken") {
+  for (const bool stall : {true, false}) {
+    pipes f;
+    f.fn.nak_bulk_out = true;
+    out_transfer t(f, 1200);
+    f.drv.submit(t);
+    f.spin(5);
+    f.fn.nak_bulk_out = false;
+    if (stall)
+      f.dev.step(); // one packet of three
+    f.fn.halted_out = stall;
+    f.fn.error_bulk_out = !stall;
+    f.spin(20);
+    REQUIRE(t.done && !t.status);
+    CHECK(t.status.error() == (stall ? io::error::unsupported : io::error::io_failure));
+    CHECK(!t.untouched);
+    f.fn.error_bulk_out = false;
+  }
+}
+
 // --- cancellation ------------------------------------------------------------------------------
 
 TEST_CASE("xhci: a canceled read completes after Stop Endpoint, with its buffer") {

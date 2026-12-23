@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A failed OUT says whether the device may have taken a packet of it
+  (`usb::transfer::untouched`), from the residue of its last event.
 - Fixed: an IN into a lease that holds bytes already is mapped both ways. A domain with
   bounce buffers lost those bytes.
 - Fixed: a hub that left between its port's reset and the first transfer to the device

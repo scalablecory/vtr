@@ -9,9 +9,10 @@ register model.
 
 `tests/usb_test.cpp`, `tests/recovery_test.cpp` and `tests/usb_hub_watch_test.cpp`, on
 linux-gcc, linux-clang and linux-asan: descriptors and their parsers, the simulated host's
-transfers, a controller's queue that passes over a transfer that has to wait, root port and
-hub enumeration, the Clear_TT_Buffer request, CDC-ECM (the shared packet contract, zero-length
-packets, over-long and endless frames, halted endpoints, send deadlines, link
+transfers, a controller's queue that passes over a transfer that has to wait and keeps a
+failed one's pipe until its completion ran, a failed OUT taken in part or not, root port
+and hub enumeration, the Clear_TT_Buffer request, CDC-ECM (the shared packet contract,
+zero-length packets, over-long and endless frames, halted endpoints, send deadlines, link
 notifications), and recovery.
 
 The recovery cases run a composition's view (the supervisor, the notification reader, a
