@@ -53,11 +53,11 @@ app_host::app_host(network& n, std::uint64_t seed)
   dhcp.emplace(*dhcp_sock, own_ex, *adapter, nic.mac(), dhcp_pool, dc);
   net::report_address_loss(*st, *dhcp);
   e.h = this;
-  a.emplace(e);
-  route_arenas(a->arena_pages, heap);
-  adapter->on_change([](void* p) noexcept { static_cast<app_host*>(p)->a->address_changed(); },
-                     this);
-  watch.emplace(own_ex, *phy_dev, nic, *dhcp, *a, &print);
+  service.emplace(e);
+  route_arenas(service->arena_pages, heap);
+  adapter->on_change(
+      [](void* p) noexcept { static_cast<app_host*>(p)->service->address_changed(); }, this);
+  watch.emplace(own_ex, *phy_dev, nic, *dhcp, *service, &print);
 }
 
 bool app_host::step() {
@@ -124,6 +124,6 @@ task<void> bridge_in(app_host& h, io::cancel_token stop) {
 task<void> run_app(app_host& h, io::cancel_token stop) {
   h.own_ex.spawn(net::receive_loop(*h.st, h.nic, h.rx_pool, stop));
   h.own_ex.spawn(bridge_in(h, stop));
-  co_await h.a->run(stop);
+  co_await h.service->run(stop);
 }
 } // namespace m1_sim

@@ -408,6 +408,26 @@ TEST_CASE("a table of requests refuses the transaction ids the host makes up") {
   table.release(*first);
 }
 
+// --- the simulated host's time ----------------------------------------------------------
+
+TEST_CASE("virtual time follows a simulation's clock, and says when it next has an event") {
+  model::virtual_loop loop{time::instant{5'000'000}};
+  CHECK((loop.now() == time::instant{5'000'000}));
+  CHECK((loop.next_event() == time::instant::max()));
+  int ran = 0;
+  loop.after(time::milliseconds(2), [&] { ++ran; });
+  CHECK((loop.next_event() == time::instant{7'000'000}));
+  loop.follow(time::instant{6'999'999});
+  loop.poll();
+  CHECK_EQ(ran, 0);
+  loop.follow(time::instant{7'000'000});
+  loop.follow(time::instant{6'000'000}); // never back
+  CHECK((loop.now() == time::instant{7'000'000}));
+  loop.poll();
+  CHECK_EQ(ran, 1);
+  CHECK((loop.next_event() == time::instant::max()));
+}
+
 // --- the end of a channel ---------------------------------------------------------------
 
 TEST_CASE("a channel that is not open refuses its users") {

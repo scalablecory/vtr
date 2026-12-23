@@ -18,19 +18,29 @@ struct hypervisor_signature {
   std::uint32_t ebx = 0, ecx = 0, edx = 0;
 };
 inline constexpr hypervisor_signature kvm_signature{0x4b4d564b, 0x564b4d56, 0x4d}; // KVMKVMKVM
+inline constexpr hypervisor_signature microsoft_signature{0x7263694d, 0x666f736f,
+                                                          0x76482074}; // Microsoft Hv
 
 inline constexpr std::uint32_t hypervisor_leaves_begin = 0x40000000;
 inline constexpr std::uint32_t hypervisor_leaves_end = 0x40010000;
 
 // The first leaf of the interface with this signature, or 0 if no hypervisor presents it or
 // it has no leaf but its first. `cpuid(leaf)` returns the four registers (cpu::cpuid).
+//
+// Each leaf read is a VM exit, and a search that finds nothing reads all 256 bases. Behind
+// Hyper-V's own leaves only the next base is read: QEMU puts KVM's there and nowhere else
+// (KVM_CPUID_SIGNATURE_NEXT), and a real Hyper-V presents no second interface.
 template <class Cpuid>
 [[nodiscard]] constexpr std::uint32_t find_hypervisor_leaves(Cpuid cpuid,
                                                              hypervisor_signature wanted) noexcept {
-  for (std::uint32_t base = hypervisor_leaves_begin; base < hypervisor_leaves_end; base += 0x100) {
+  std::uint32_t end = hypervisor_leaves_end;
+  for (std::uint32_t base = hypervisor_leaves_begin; base < end; base += 0x100) {
     const auto first = cpuid(base);
     if (first.ebx == wanted.ebx && first.ecx == wanted.ecx && first.edx == wanted.edx)
       return first.eax > base ? base : 0;
+    if (base == hypervisor_leaves_begin && first.ebx == microsoft_signature.ebx &&
+        first.ecx == microsoft_signature.ecx && first.edx == microsoft_signature.edx)
+      end = hypervisor_leaves_begin + 0x200;
   }
   return 0;
 }

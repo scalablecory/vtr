@@ -16,6 +16,7 @@ machines come last and never block earlier work.
 | [`aarch64-kernel`](aarch64-kernel/README.md): AArch64 arm64 Image (the Pi's `kernel8.img`), QEMU `raspi3b`, `raspi4b`, `virt`, `xlnx-zcu102` (decision 0050) | QEMU 11 |
 | [`rpi-3b`](rpi-3b/README.md): the Pi 3B board composition on QEMU `raspi3b`, the M1 app over DWC2, a USB hub and CDC-ECM (decision 0070) | QEMU 11 |
 | [`rpi-zero-2w`](rpi-zero-2w/README.md): the Zero 2 W board composition on QEMU `raspi3b`, the M1 app over DWC2 and CDC-ECM, no hub (decision 0070) | QEMU 11 |
+| [`hyperv-x86_64`](hyperv-x86_64/README.md): the M1 app for a Generation 2 VM on Hyper-V, over NetVSC, or virtio-net on QEMU (decision 0207) | Hyper-V; QEMU `q35` with `hv-*` |
 | `uefi-common`: the runtime the UEFI and kernel-image platforms link (not a component) | |
 | [`web-host`](web-host/README.md): `web::run` for an application file: the Linux, UEFI and simulated hosts `vtr_app` builds on (not a component) | Linux; QEMU `q35`, `virt` |
 | [`mps2-an505`](mps2-an505/README.md): the constrained profile, Cortex-M33 on QEMU `mps2-an505`, no heap or network (decision 0038) | QEMU |

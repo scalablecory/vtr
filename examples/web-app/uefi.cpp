@@ -84,6 +84,7 @@ void report_nic(Emit& emit, const nic::device& device) {
 #else
 using nic = host::virtio_nic;
 constexpr const char* image_name = "uefi-virtio";
+// Mirrored in hyperv.cpp (report_virtio): change both.
 template <class Emit>
 void report_nic(Emit& emit, const nic::device& device) {
   const auto& n = device.stats();

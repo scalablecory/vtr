@@ -63,7 +63,7 @@ constexpr std::uint64_t ticks_per_second = 10'000'000;
 
 void tsc_frequency() noexcept {
   const std::uint64_t reported = x86_64::reported_tsc_hz();
-  // Every CPUID leaves the guest, and the search reads 256 of them where KVM has no leaves.
+  // Every CPUID leaves the guest: the search is two of them behind Hyper-V's leaves.
   const std::uint64_t searching = hyperv::msr_access::read(hyperv::reg::reference_count);
   const bool kvm = x86_64::kvm_features() != 0;
   const std::uint64_t searched = hyperv::msr_access::read(hyperv::reg::reference_count);

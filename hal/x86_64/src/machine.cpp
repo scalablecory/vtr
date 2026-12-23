@@ -323,6 +323,7 @@ void setup_local_apic(core_block& b) noexcept {
   static const char* const names[32] = {"#DE", "#DB", "NMI", "#BP", "#OF", "#BR", "#UD", "#NM",
                                         "#DF", "?",   "#TS", "#NP", "#SS", "#GP", "#PF", "?",
                                         "#MF", "#AC", "#MC", "#XM", "#VE", "#CP"};
+  console_try_again();
   const char* n = names[f.vector & 31] ? names[f.vector & 31] : "?";
   // An overflow faults on the guard (#PF), and pushing that fault's frame faults again:
   // #DF, on its own stack. Either way CR2 or the interrupted rsp is in the guard.
@@ -441,7 +442,8 @@ std::uint64_t reported_tsc_hz() noexcept {
   return detail::hyperv_tsc_hz();
 }
 
-std::uint32_t kvm_features() noexcept {
+// Out of line: a boot calls it twice, and the search is most of it.
+[[gnu::noinline]] std::uint32_t kvm_features() noexcept {
   const auto leaves =
       find_hypervisor_leaves([](std::uint32_t leaf) { return cpu::cpuid(leaf); }, kvm_signature);
   return leaves ? cpu::cpuid(leaves + 1).eax : 0;

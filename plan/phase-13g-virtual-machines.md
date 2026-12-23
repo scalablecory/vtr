@@ -52,14 +52,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         feature hidden alone). Any other image panics as before (`no_x2apic_qemu`,
         `no_tsc_deadline_qemu`). Whether Hyper-V exposes either is for the real host.
   - [x] `hyperv_bench`'s first numbers, from a quiet machine (`hal/hyperv/README.md`).
-  - [ ] Where no hypervisor presents KVM's leaves, as on a real Hyper-V,
-        `find_hypervisor_leaves` executes 256 CPUIDs, each a VM exit, per call: 0.88 to
-        1.05 ms over ten boots of `hyperv_demo` with `kvm=off`, against 0.02 ms with the
-        leaves at 0x40000100 (2026-12-22, the Ryzen 9 5950X PC, KVM nested under Windows'
-        hypervisor). A boot searches twice on the first core (the TSC frequency, unless
-        CPUID leaf 0x15 gives it, and the x2APIC's MSI check) and once on each other core.
-        On the real host, whose exits are not nested, one search took 130 to 134 us
-        (`hyperv_demo`, three boots on the same PC). If it matters, search once a boot.
+  - [x] On a Hyper-V without KVM's leaves `find_hypervisor_leaves` executes 2 CPUIDs, each
+        a VM exit, not 256 (`x86_64_hypervisor_test`): behind Hyper-V's leaves, KVM's can
+        only be the next. The 256 took 130 to 134 us a search on the real host and about
+        1 ms nested under KVM (2026-12-22, the Ryzen 9 5950X PC), twice a boot and once
+        for each further core. Under a hypervisor that presents neither, all 256 are still
+        asked.
   - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
         as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
 - [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs,
@@ -109,8 +107,15 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         passes the three checks that [MS-RNDIS] asks for and no other guest makes: the
         channel of a message (3.1.5), and the reserved words of a PACKET (2.2.14) and of
         the INITIALIZE reply (2.2.9).
-  - [ ] Those runs received one or two frames each. Received traffic in quantity, tags, a
-        larger MTU and NVSP versions below 6.1 have not been seen on a real host.
+  - [x] Traffic in quantity there, by the composition's image (2026-12-22): 984,000 frames
+        received in one run, none dropped or malformed. The bytes sent were compared with
+        what they should be, those received only counted
+        (`platforms/hyperv-x86_64/tests/README.md`).
+  - [ ] The content of what is received there, end to end: the test image's discard counts
+        bytes and nothing in it echoes them. The stack verified each segment's TCP
+        checksum, which is all that speaks for the content.
+  - [ ] Tagged frames, a larger MTU and NVSP versions below 6.1 have not been seen on a real
+        host. Its port can be made a trunk (`tools/hyperv`), but nothing here sends a tag.
   - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
         are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
         against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
@@ -137,7 +142,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         without a cache, as every flush would fail there (both disks seen report a
         cache); whether a command that the host itself reports as timed out (adapter status
         0x09, 0x0b) is over, as the driver assumes; and what a disk says that was swapped,
-        as only 28/00 and 3F/03 are taken for another disk.
+        as only 28/00 and 3F/03 are taken for another disk. That host refuses to swap an
+        attached disk's file, and to attach a read-only one (2026-12-22).
+  - [ ] A disk that grows while it is attached is not noticed: the real host said nothing
+        until another device was added, and the driver has the size of the last `open()`.
   - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with
@@ -155,11 +163,30 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         Microsoft's, a yearly audit. The PC's lead's decision, delegated by the owner on
         2026-12-22.
 - [ ] A `hyperv-x86_64` composition of the M1 application:
-  - on QEMU/KVM with the enlightenments and VMBus, as far as QEMU models them (its
-    network on virtio-net until a real host exists);
-  - its simulated twin, with NetVSC over the simulated host, in ctest with fixed seeds
-    and link faults;
-  - its footprint gate.
+  - [x] on QEMU/KVM with the enlightenments and VMBus, as far as QEMU models them, its
+        network virtio-net's (`m1_hyperv`, `m1_hyperv_shipped` from a VHDX,
+        `m1_hyperv_no_bus`, and four boots refused by name);
+  - [x] its simulated twin, with NetVSC over the simulated host, in ctest with fixed seeds
+        and link faults (`m1_sim_hyperv`, and `m1_sim_hyperv_host` for what a host does to
+        the devices);
+  - [x] its footprint gate (`hyperv_x86_64_footprint`).
+  - [x] On a real Hyper-V (Windows build 26300, 2026-12-22) it serves over NetVSC, keeps its
+        connections through a disconnected switch and a suspended VM, and resets itself
+        after an adapter is replaced (decision 0207).
+  - [x] Also there: an adapter that comes back with its own address costs no connection, the
+        boot after the image's own reset serves, and with two cores it serves on one
+        (`platforms/hyperv-x86_64/tests/README.md`).
+  - [ ] Not seen on a real host: a channel that the host keeps, and a host that falls
+        silent. Neither can be provoked there; the twin has them.
+  - [ ] An adapter replaced by another costs a minute and a boot, because the stack keeps
+        the address it was built with (decision 0207, alternative h). On Hyper-V that is
+        what removing and adding an adapter always does.
+  - [x] The twin runs what the image does from an end of the adapter to the reset (the
+        cause, the minute, one reset: `serve_to_end` and `reset_after`,
+        `m1_sim_hyperv_host`). `hyperv.cpp` hands it `platform::reset`, which only the
+        real host has seen called there.
+  - [ ] The first numbers of `hyperv_guest_bench`, on QEMU and on Hyper-V, in a quiet
+        window.
 
 ## Windows I/O backends (from phase 11c)
 
@@ -187,6 +214,16 @@ features; what the machine shows is fixed with a test that fails without the fix
         on a Generation 2 VM, verifying the enlightenments, VMBus, NetVSC, StorVSC and the
         out-of-band channel. Correct the simulated host where it was wrong. The KVM
         counterpart already runs in CI.
+    - [x] The enlightenments, VMBus, NetVSC and StorVSC, one core, Windows build 26300,
+          2026-12-22: decisions 0200 to 0203 and 0207 ("On a real host") say what was seen
+          and what was not.
+    - [ ] The out-of-band channel is the serial console, COM1 on a named pipe, one-way.
+          Each run there was read through it, and `m1_hyperv` reads it on QEMU. A pipe
+          that nobody empties costs the image one wait of at most 300 ms, then a look at
+          the port for each text (`x86_64_serial_line_test`, `console_stall_qemu`). On
+          Hyper-V the image without that stopped answering while its reader stalled, and
+          with it did not; a pipe that nobody connects holds nothing. A channel that takes
+          commands does not exist here: phase 14's virtio-console is not on Hyper-V.
 - From phase 15, The owner's items:
   - [ ] Windows (phase 11c): the IOCP, Registered I/O and I/O-ring backends, developed and
         tested under Wine in 11c, run their contract suites in the owner's Windows VM, the

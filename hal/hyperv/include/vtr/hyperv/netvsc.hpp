@@ -178,9 +178,15 @@ public:
   bool poll() noexcept;
 
   // --- the rest ------------------------------------------------------------------------
-  // Whether the virtual switch is connected, as the host last said. Frames sent while it is
-  // not are the host's to drop.
+  // Whether the virtual switch is connected, as the host last said; false once the device
+  // ended. Frames sent while it is not are the host's to drop.
   [[nodiscard]] bool link_up() const noexcept { return link_up_; }
+  // Whether frames are taken: start() succeeded, and nothing has ended the device since, as far
+  // as the last poll() saw.
+  [[nodiscard]] bool running() const noexcept { return stage_ == stage::running && !failed_; }
+  // Says what ended the device, until stop(). Returns if nothing did.
+  // Throws: `io_failure`, as receive() does.
+  void check() const;
   [[nodiscard]] nvsp_version version() const noexcept { return version_; }
   [[nodiscard]] const netvsc_stats& stats() const noexcept { return stats_; }
   // Frames the host has not completed.

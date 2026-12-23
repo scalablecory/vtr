@@ -4,7 +4,7 @@
   owner told to decide; "what is followed", below, says how)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `hal/hyperv/`
+- Governs: `examples/web-app/`, `hal/hyperv/`
 
 ## Context
 
@@ -172,6 +172,20 @@ closing the channel is the reset, and no peer sends RESET.
   guest we read asks it, but a real host answered each one (below). One that did not would
   lose every idle adapter after 10 to 12.5 s.
 
+### What ends each promise
+
+Each end is one that the simulated host brings about, in a case of `hal/hyperv`'s NetVSC
+tests. Nothing survives the end of the device: the next `start` asks for all of it again.
+
+| Promise | Ended by | The case |
+|---|---|---|
+| The device runs: its receive filter, its buffer at the host, its keepalives | `stop()` | "stopping takes leave in order, returns everything, and the device starts again" |
+| | a rescind | "a rescind fails the device; frames being sent come back only after the margin" |
+| | a silent host | "a keepalive that is not answered ends the device, after another idle time" |
+| | a host that refuses the keepalive | "a keepalive answered with a failure ends the device" |
+| `link_up()` | an indication from the host, or the device's end | "the link's state follows what the host says, wherever it puts the buffer" |
+| A frame being sent stays with the device | the host's completion, or the end of the channel | "a send completed twice releases one lease, and its slot's next user is safe" |
+
 ### On a real host
 
 Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core on the Default
@@ -182,14 +196,21 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
 - An idle link for 65 s: 9 keepalives, each answered. The adapter also outlived 20 s of the
   VM's suspension.
 - Nothing malformed, unexpected or falsely called invalid: the three checks that no other
-  guest makes refused nothing. One or two frames were received in a run, so for received
-  frames this says little.
+  guest makes refused nothing. The composition's image (decision 0207) received 984,000
+  frames in one run and 1.9 million in another, and the same holds there. None was dropped.
+  The bytes sent were compared with what they should be. Those received were counted, with
+  each segment's TCP checksum verified by the stack, and not compared.
+- No keepalive while frames come and go; one each 5 to 10 s once they stop.
 - The host repeats our transaction id in its completions of NVSP's set-up, of RNDIS
   control messages and of frames, and our request id in the replies to INITIALIZE, QUERY
   and KEEPALIVE. The driver relies on both. Dynamic Memory does not (decision 0201).
 - The switch disconnected and connected again: the link down, then up. The adapter removed:
   the device ends with `closed`, and `stop` returns the receive buffer. One added again
-  starts, with another MAC address, and its link goes down and up once at the start.
+  starts, with another MAC address unless it is given the old one, and its link goes down
+  and up once at the start.
+- An adapter whose port is put into a VLAN hears nothing from outside it, and is not told:
+  the link stays up. A port that is a trunk carries untagged frames as before. No tagged
+  frame has been sent or received there.
 
 ## Consequences
 
@@ -205,10 +226,10 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
   frame that can be waiting.
 - The driver and the simulated host come from one reading of the sources, so a shared
   mistake would pass every test. Only a real host can show it. One has cleared the
-  keepalive and the missing send buffer. The checks no guest makes have met few received
-  frames there: `stats().receive_malformed` counts what they refuse.
-- Revisit when the driver has carried an application's traffic on a real host (the send
-  buffer, offloads), or on several cores (subchannels).
+  keepalive, the missing send buffer and the checks that no other guest makes.
+- Revisit when someone needs more than one core sends without offloads (the send buffer,
+  offloads: the driver has carried an application's traffic on a real host, and nothing
+  there asked for either), or on several cores (subchannels).
 
 ## Evidence
 

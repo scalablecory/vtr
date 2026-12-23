@@ -349,8 +349,8 @@ What each test covers is in `tests/README.md`; in short:
 - On the scripted hypervisor: `hyperv_test` (22 cases), `hyperv_synic_test` (14 cases).
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
   `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (53 cases),
-  `hyperv_vmbus_channel_test` (21 cases).
-- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (20 cases,
+  `hyperv_vmbus_channel_test` (22 cases).
+- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (21 cases,
   the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases),
   `hyperv_netvsc_keepalive_test` (23 cases).
 - StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30
