@@ -53,17 +53,20 @@ image does at boot).
 - `include/vtr/x86_64/local_apic.hpp`: booting without the x2APIC or the TSC-deadline
   timer, for an image with another timer (`hal/hyperv`): `vtr_local_apic_fallback`, a weak
   function that panics by default, and `setup_local_apic_without_timer`.
-- `include/vtr/x86_64/tsc_math.hpp`: tick and nanosecond conversions, and the tick a
-  timer deadline is armed for. The idle source checks, with interrupts off, whether the
-  one-shot timer already fired by comparing the TSC with the value it programmed. A soak
-  run found the earlier version idling 100 s past a 20 ms timer: the tick multiplier was
-  1e-6 short, so deadlines fired early by an amount growing with uptime, and an early fire
-  just before `cli` was mistaken for "not yet".
+- `include/vtr/x86_64/tsc_math.hpp`: tick and nanosecond conversions, and the tick a timer
+  deadline is armed for. The idle source checks, with interrupts off, whether the one-shot
+  timer already fired by comparing the TSC with the tick its register holds (0 once the
+  interrupt was taken). A soak run found the earlier version idling 100 s past a 20 ms
+  timer: the tick multiplier was 1e-6 short, so deadlines fired early by an amount growing
+  with uptime, and an early fire just before `cli` was mistaken for "not yet".
 - `include/vtr/x86_64/crypto_features.hpp`: `crypto_features()`, the CPUID bits the
   crypto library's providers use.
 - `src/machine.cpp`: `setup_cpu` and the machine services after ExitBootServices: GDT,
   IDT, paging and MMIO mappings, the x2APIC and its timer, the TSC clock and calibration,
   the idle source, PCI configuration.
+- `src/deadline.hpp`: when the idle source writes the timer's register, a VM exit in a
+  guest: only for a deadline earlier than the tick still armed. A deadline that moved later
+  therefore wakes the core once too early, and never late.
 - `src/core_setup.hpp`: internal; the per-core GDT, TSS and IDT setup shared by
   `machine.cpp` (the boot core) and `smp.cpp` (the others).
 - `src/isr.cpp`: the interrupt and exception entry stubs, compiled with
@@ -176,19 +179,22 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
 ## Verification
 
 - Host tests: `tsc_math_test` (tick and nanosecond conversions and deadline ticks over a
-  day of uptime at several frequencies), `x86_64_hypervisor_test` (the leaf search on a
-  scripted CPUID, the bounds on a published frequency), `x86_64_entropy_test` (this CPU's
-  RDSEED/RDRAND through the shared entropy contract),
-  `x86_64_crypto_features_test` (the CPUID bit mapping; this host's probe against
-  `__builtin_cpu_supports`, selecting AES-NI).
+  day of uptime at several frequencies), `x86_64_deadline_test` (8 cases: when the timer's
+  register is written, over one that records it, with shots taken before and after each
+  write and early), `x86_64_hypervisor_test` (the leaf search on a scripted CPUID, the
+  bounds on a published frequency), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
+  through the shared entropy contract), `x86_64_crypto_features_test` (the CPUID bit
+  mapping; this host's probe against `__builtin_cpu_supports`, selecting AES-NI).
 - Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
-  self-IPI handoff), `entropy_contract_qemu`, `fault_demo_qemu`, `stack_overflow_qemu`,
-  `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and
-  the M1 acceptance test `m1_uefi`; several cores: `smp_qemu` (four cores, each 20 timer
-  sleeps and 20 interrupt handoffs on its own executor), `smp_overflow_qemu` (core 1's
-  guard page), `mq_echo_uefi` (one virtio-net queue pair per core), and a device's MSI on
-  each of four cores with APIC ids 0 to 3 (`msi_cores_qemu`), with ids up to 771
-  (`msi_far_cores_qemu`, `msi_far_cores_hv_qemu`), and where no MSI can name such a core
+  self-IPI handoff, a deadline that moves later, then nearer, a wake with no timer due, a
+  shot delivered early, deadlines already past), `entropy_contract_qemu`,
+  `fault_demo_qemu`, `stack_overflow_qemu`, `null_deref_qemu`, `write_text_qemu`,
+  `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and the M1 acceptance test `m1_uefi`;
+  several cores: `smp_qemu` (four cores, each 20 timer sleeps and 20 interrupt handoffs on
+  its own executor), `smp_overflow_qemu` (core 1's guard page), `mq_echo_uefi` (one
+  virtio-net queue pair per core), and a device's MSI on each of four cores with APIC ids
+  0 to 3 (`msi_cores_qemu`), with ids up to 771 (`msi_far_cores_qemu`,
+  `msi_far_cores_hv_qemu`), and where no MSI can name such a core
   (`msi_far_cores_refused_qemu`). The interrupt hook: `interrupt_hook_qemu` and
   `interrupt_hook_throw_qemu` (`tests/freestanding/interrupt_hook.cpp`, the same on every
   no-OS HAL). `write_some` under a serial reader that stops: `hello_web_serial_stall_qemu`
@@ -210,3 +216,17 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
 |---|---|
 | TSC ticks to nanoseconds | 0.73 |
 | deadline to TSC tick | 3.72 |
+
+What one request costs the web app's image in VM exits, with the timer's register written
+at every idle and as it is now (2026-12-23, AMD Ryzen 9 5950X, KVM nested under Hyper-V,
+`wrk` for 5 s, KVM's counters from QEMU's `info stats vcpu`; counts, so the machine's load
+does not matter):
+
+| Connections | Exits a request, before | now | Halts a request |
+|---|---|---|---|
+| 1 | 4.02 | 3.02 | 1.00 |
+| 24 | 0.31 | 0.25 | 0.05 |
+
+The write takes 2.9 us in that guest (`runtime_bench`, `platforms/x86_64-uefi`; three
+boots, 2.87 to 2.96), a CPUID 3.1 to 3.2. A KVM that is not nested leaves the guest in
+much less; it was not measured.

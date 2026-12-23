@@ -59,6 +59,73 @@ void transmit(std::uint64_t n, std::size_t size, bool event_idx, bool chains = t
     f.drv.poll(); // reclaims the completed descriptor
   }
 }
+
+// Bursts: `burst` frames sent (or delivered) before the driver polls (or the first is taken),
+// 1514 bytes each; an operation is one frame. The model's device is one of two extremes:
+// at_once handles a notification before it returns, so with the event index it asks for one at
+// every frame; busy handles the first after the burst, as a device does that is still at it when
+// the next frames come. Returns the notifications the device had.
+enum class device { at_once, busy };
+constexpr std::size_t burst_frame = 1514;
+
+unsigned transmit_bursts(std::uint64_t n, std::size_t burst, device kind) {
+  fixture f(true);
+  bench::hide(burst);
+  std::size_t size = burst_frame;
+  bench::hide(size);
+  const unsigned before = f.dev.notifications;
+  for (std::uint64_t sent = 0; sent < n; sent += burst) {
+    f.dev.hold_tx = kind == device::busy;
+    for (std::size_t i = 0; i < burst; ++i) {
+      lease frame = f.pool.try_acquire();
+      frame.append(static_cast<std::uint32_t>(size));
+      if (!f.drv.try_transmit(std::move(frame)))
+        __builtin_trap();
+    }
+    if (kind == device::busy)
+      f.dev.release_tx();
+    f.drv.poll();
+  }
+  return f.dev.notifications - before;
+}
+
+unsigned receive_bursts(std::uint64_t n, std::size_t burst) {
+  fixture f(true);
+  bench::hide(burst);
+  const std::vector<std::byte> frame(burst_frame, std::byte{0x5a});
+  const unsigned before = f.dev.notifications;
+  for (std::uint64_t taken = 0; taken < n; taken += burst) {
+    for (std::size_t i = 0; i < burst; ++i)
+      f.dev.deliver(frame);
+    for (std::size_t i = 0; i < burst; ++i) {
+      auto a = f.drv.receive(f.pool.try_acquire());
+      if (!a.await_ready())
+        __builtin_trap();
+      auto c = a.await_resume();
+      bench::do_not_optimize(c.buffer.size());
+    }
+  }
+  return f.dev.notifications - before;
+}
+
+// Notifications for each burst, which no load changes: printed once, before the times.
+void print_notifications() {
+  constexpr unsigned bursts = 256; // more frames than the queue holds, at every size
+  std::printf("# notifications for a burst of   1     8    64 frames\n");
+  const auto line = [](const char* what, auto&& run) {
+    std::printf("# %-26s", what);
+    for (const unsigned burst : {1u, 8u, 64u})
+      std::printf(" %5.2f",
+                  static_cast<double>(run(std::uint64_t{bursts} * burst, burst)) / bursts);
+    std::printf("\n");
+  };
+  line("sent, device at once", [](std::uint64_t n, std::size_t burst) {
+    return transmit_bursts(n, burst, device::at_once);
+  });
+  line("sent, device busy",
+       [](std::uint64_t n, std::size_t burst) { return transmit_bursts(n, burst, device::busy); });
+  line("received", [](std::uint64_t n, std::size_t burst) { return receive_bursts(n, burst); });
+}
 } // namespace
 
 BENCHMARK("virtio: receive a 64-byte frame", n) { receive(n, 64); }
@@ -75,4 +142,17 @@ BENCHMARK("virtio: transmit a 64-byte frame and reclaim, two-descriptor chains",
   transmit(n, 64, true, false);
 }
 
-VTR_BENCH_MAIN
+BENCHMARK("virtio: transmit in bursts of 1, a frame", n) { transmit_bursts(n, 1, device::busy); }
+BENCHMARK("virtio: transmit in bursts of 8, a frame", n) { transmit_bursts(n, 8, device::busy); }
+BENCHMARK("virtio: transmit in bursts of 64, a frame", n) { transmit_bursts(n, 64, device::busy); }
+BENCHMARK("virtio: transmit in bursts of 64, a notification each", n) {
+  transmit_bursts(n, 64, device::at_once);
+}
+BENCHMARK("virtio: receive in bursts of 1, a frame", n) { receive_bursts(n, 1); }
+BENCHMARK("virtio: receive in bursts of 8, a frame", n) { receive_bursts(n, 8); }
+BENCHMARK("virtio: receive in bursts of 64, a frame", n) { receive_bursts(n, 64); }
+
+int main(int argc, char** argv) {
+  print_notifications();
+  return bench::main(argc, argv);
+}

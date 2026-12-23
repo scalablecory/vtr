@@ -73,9 +73,10 @@ instead, and 12k runs one worker.
 
 - [ ] 1. The missing measurements (WR-T1). Benchmarks and their README tables only, no
       product code.
-  - **Defect:** the paths that the findings concern are not all timed. `virtio_bench` sends
-    and receives one frame at a time (`hal/virtio/benchmarks/virtio_bench.cpp:64-78`);
-    nothing counts what a request costs an image in device writes and timer writes.
+  - **Defect:** the paths that the findings concern are not all timed. `virtio_bench`
+    sends and receives one frame at a time
+    (`hal/virtio/benchmarks/virtio_bench.cpp:64-78`); nothing counts what a request costs
+    an image in device writes and timer writes.
   - [x] `tls_bench`: each AES suite with the CPU's instructions, a full handshake for each
         side, and a resumed one. `crypto_bench`: AES-GCM of 16 KiB, 1,200 and 64 octets,
         and of 16 KiB of additional data with no text, which times GHASH alone. The
@@ -83,15 +84,36 @@ instead, and 12k runs one worker.
         server 532 us, of which an ECDSA signature is 222 to 227 (item 6).
   - [ ] `quic_bench` with the CPU's AES: its `quic` directory is off the PC's limits, so
         the Linux lead takes this case.
-  - [ ] `virtio_bench`: bursts of 1, 8 and 64 frames each way, with the notifications
-        counted.
-  - [ ] An image under KVM with one connection and with a large answer: timer writes,
-        device notifications and calls of `memcpy`, `memset` and `memcmp` of up to 16
-        octets, each per request. The counters are in the measuring build only.
-  - [ ] `do_not_optimize` in `tools/bench/include/vtr/bench/bench.hpp:25` only reads its
-        argument, so the compiler may still treat a benchmark's input as a known constant.
-        Add a form that may change its argument, and use it in the new cases. Old cases
-        are changed only where the number then moves (WR-T5).
+  - [x] `virtio_bench`: bursts of 1, 8 and 64 frames each way, with the notifications
+        counted (2026-12-23, `hal/virtio/README.md`). A device that handles each
+        notification at once is notified for every frame sent, one still busy once for a
+        burst of any size, and none is needed for frames received.
+  - [x] An image under KVM with one connection and with a large answer: timer writes and
+        device notifications, each per request (2026-12-23, the PC, whose KVM runs under
+        Hyper-V; the images unmodified, KVM's own counters from QEMU's `info stats vcpu`
+        and the web-app image's `/stats`). Before item 5's change:
+
+        | | Timer writes | Notifications | Exits |
+        |---|---|---|---|
+        | web app, a request, 1 connection | 1.004 | 1.001 | 4.02 |
+        | web app, a request, 24 connections | 0.054 | 0.053 | 0.31 |
+        | web app, 4 KiB of chargen, with segmentation | 0.27 | 0.25 | 1.26 |
+        | the same without: 2.8 frames | 0.33 | 0.30 | 1.49 |
+        | hello-web, `/`, 1 connection | not counted | 1.001 | 5.33 |
+        | hello-web, `/dashboard.js` (3 frames), 1 connection | not counted | 1.002 | 6.30 |
+        | hello-web, `/dashboard.js`, 24 connections | not counted | 0.049 | 0.55 |
+        | web app on Hyper-V's synthetic timer, 1 connection | 1.004 | not counted | 4.02 |
+  - [ ] Calls of `memcpy`, `memset` and `memcmp` of up to 16 octets, each per request: not
+        counted. They need counters in a measuring build of the runtime; item 3 is what
+        the number is for.
+  - [x] `bench::hide` (`tools/bench/include/vtr/bench/bench.hpp`) hides an input from the
+        compiler, which `do_not_optimize` does not: past it `40 + 2` is still 42 at
+        compile time, on both compilers (2026-12-23). `virtio_bench`'s bursts use it, and
+        `tsc_math_bench`, whose numbers moved: reading the clock takes 12 instructions,
+        not 6, and arming a deadline 61, not 127.
+  - [ ] The other old cases with a constant input were not tried (WR-T5 names
+        `hal/riscv/benchmarks/mtimer_bench.cpp` and
+        `hal/cortex_m/benchmarks/time_base_bench.cpp`).
   - A data segment through the stack is missing too: 12h has that item ("`netstack_bench`
     has no benchmark of a data segment"). It is done and ticked there, before item 8.
   - **Regression guard:** each benchmark's own smoke test. **Budget:** nothing in an
@@ -192,7 +214,11 @@ instead, and 12k runs one worker.
         (`event_loop.hpp:50-65`). So a transmit can leave its notification to the next
         `poll()`, and the packet-device contract does not change. **Ends if** item 1
         counts under 1.2 notifications for a burst of three frames. **Budget:** 200 bytes
-        (WR-H1).
+        (WR-H1). **Counted** (2026-12-23, the PC): 1.002 for hello-web's `/dashboard.js`,
+        whose answer is three frames, with one connection, and 0.049 with 24; chargen
+        without segmentation has one for 9.5 frames. The event index already spares the
+        rest. Not built; the PC's worker recommends dropping it, which is the owner's to
+        say.
   - **Measured by** `ab.py run` and item 1's bursts, with latency at one connection: (b)
     may delay a lone frame by the rest of a pass, and is refused if the median grows by
     over 2%.
@@ -204,9 +230,10 @@ instead, and 12k runs one worker.
     (`hal/e1000/include/vtr/e1000/nic.hpp:386`,
     `hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp:374`); they follow only if (b) gains.
 
-- [ ] 5. The timer write at every idle (WR-H2).
-  - **Defect:** `idle_source::wait` (`hal/x86_64/src/machine.cpp:488-495`) writes the
-    TSC-deadline register each time the core goes idle, although the next deadline is
+- [x] 5. The x86-64 idle source writes its timer's register only for a deadline earlier
+      than the tick still armed (WR-H2).
+  - **Defect:** `idle_source::wait` (`hal/x86_64/src/machine.cpp`) wrote the
+    TSC-deadline register each time the core went idle, although the next deadline is
     usually a timeout many seconds away. In a guest that write can be an exit to the host.
   - **Basis:** at one connection the image takes 38 us a request and the same stack on TAP
     26 (26,285 and 38,693 requests a second, `examples/web-app/README.md`). The 12 us
@@ -222,6 +249,21 @@ instead, and 12k runs one worker.
     s sleep (the comment above the function) is the hazard here: a deadline that has fired
     must not count as armed. `tick_demo` on KVM, and both x86-64 presets.
   - **Given up:** at most one early wake for each timer that moved later.
+  - **Landed** (2026-12-23, the PC; `hal/x86_64/src/deadline.hpp`, `x86_64_deadline_test`,
+    `tick_demo_qemu`). A request with one connection leaves the guest 3.02 times, 4.02
+    before; with 24 connections 0.25, 0.31 before. Of 170,000 writes 634 would have
+    remained, 99.6% fewer. The write takes 2.9 us in the guest on the PC, whose KVM runs
+    under Hyper-V, so its time says nothing about a KVM on the machine itself. +27 bytes
+    of code in `hello_minimal`, 8 for each core. The timer's interrupt handler also clears
+    the tick, so a shot that a hypervisor delivers early does not count as armed.
+  - [ ] Not measured: the write's time, and requests a second, on a KVM that is not nested
+        (the i7 of the Basis). `runtime_bench`'s first rows time the write.
+  - [ ] `hal/hyperv`'s idle source (`hal/hyperv/src/timer.cpp`) arms its synthetic timer
+        at every idle too: 1.004 writes and 4.02 exits a request with one connection (the
+        web app under QEMU's `hv-stimer`). The same rule would fit it. AArch64's
+        (`hal/aarch64/src/machine.cpp`) writes the compare and control registers at every
+        idle as well, but its timer is level-triggered and stays pending past the deadline;
+        whether the write leaves the guest there was not counted.
 
 - [x] 6. A P-256 signature multiplies the generator by a table the compiler makes, and
       SHA-2 wipes its schedule once a call, by words (WR-S5, WR-S4).

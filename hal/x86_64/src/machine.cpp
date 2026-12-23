@@ -1,6 +1,7 @@
 // CPU and machine setup after ExitBootServices: GDT, IDT, identity paging, x2APIC with the
 // TSC-deadline timer, the TSC clock and the idle source.
 #include "core_setup.hpp"
+#include "deadline.hpp"
 #include <algorithm>
 #include <atomic>
 #include <vtr/x86_64/hypervisor.hpp>
@@ -480,27 +481,28 @@ msi_message msi_for_line(unsigned line) noexcept {
   cpu::wrmsr(0x830, (std::uint64_t{apic_id} << 32) | (msi_vector_base + line));
 }
 
-// The TSC-deadline timer is one-shot. If it fires between the wrmsr and the cli, the
-// check after the cli must see that, or the hlt below sleeps until some other interrupt
-// (a soak run once idled 100 s past a 20 ms timer this way). So the check compares the
-// TSC with the value programmed, and the value is the first tick whose time in ns is at
-// or past the deadline (tsc_scale::deadline_tick).
+// The TSC-deadline timer is one-shot. If it fires before the cli, the check after the cli
+// must see that, or the hlt below sleeps until some other interrupt (a soak run once idled
+// 100 s past a 20 ms timer this way). So the check compares the TSC with the tick the
+// register holds, which the timer's handler replaces with 0, and the tick asked for is the
+// first whose time in ns is at or past the deadline (tsc_scale::deadline_tick). The
+// register may hold an earlier one (deadline.hpp): the wait then ends early, never late.
 void idle_source::wait(time::instant deadline) noexcept {
-  std::uint64_t armed = ~std::uint64_t{0};
-  if (deadline != time::instant::max()) {
+  auto* const core = detail::this_core_block();
+  const bool timed = deadline != time::instant::max();
+  if (timed) {
     const auto ns = deadline.ns <= 0 ? 0 : static_cast<std::uint64_t>(deadline.ns);
     const std::uint64_t target = detail::scale.deadline_tick(ns);
     const std::uint64_t now = cpu::rdtsc();
-    armed = target > now ? target : now + 1;
-    cpu::wrmsr(detail::ia32_tsc_deadline, armed);
+    detail::arm_by(core->timer_armed, target > now ? target : now + 1, now,
+                   [](std::uint64_t tick) { cpu::wrmsr(detail::ia32_tsc_deadline, tick); });
   }
   cpu::cli();
-  if (cpu::rdtsc() >= armed) {
+  if (timed && detail::shot_spent(core->timer_armed, cpu::rdtsc())) {
     cpu::sti();
     return;
   }
-  if (auto* sink = static_cast<exec::interrupt_source*>(detail::this_core_block()->sink);
-      sink && sink->pending()) {
+  if (auto* sink = static_cast<exec::interrupt_source*>(core->sink); sink && sink->pending()) {
     cpu::sti();
     return;
   }
