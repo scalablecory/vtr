@@ -70,8 +70,8 @@ log (about 400 bytes), RACK's delivered-transmission state and two timers. When 
 is full, the two neighbours sent closest together merge at the later time, which only
 delays a verdict. RACK marks a byte lost when a transmission sent after it was
 delivered, its RTT plus a reordering window ago. That window is a quarter of the least
-RTT, and none in recovery until reordering has been seen; there is no adaptive
-multiplier. Losses go through `next_hole`, beside IsLost, so a lost retransmission and a
+RTT, and none in recovery until reordering has been seen; decision 0219
+makes it adapt. Losses go through `next_hole`, beside IsLost, so a lost retransmission and a
 hole above the highest SACK are resent without a timeout. A tail loss probe goes two
 SRTTs after the last send or ACK (plus 200 ms for one segment out), at most at the RTO.
 It sends new data past cwnd if the peer's window allows, else the last segment again. A

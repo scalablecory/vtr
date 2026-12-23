@@ -9,6 +9,7 @@
 //                             segments; zero-copy receive and send
 //   tcp_test_options.cpp      window scaling and timestamps; timestamps and PAWS
 //   tcp_test_sack_rack.cpp    selective acknowledgment; RACK-TLP
+//   tcp_test_reordering.cpp   late segments: RACK's reordering window and D-SACKs
 //   tcp_test_congestion.cpp   explicit congestion notification; congestion control and
 //                             recovery
 //   tcp_test_acks_timers.cpp  Nagle, delayed and out-of-order ACKs; urgent data, keep-alive
@@ -321,6 +322,30 @@ inline tcp::seq send_half_the_space(harness& h) {
   return una;
 }
 
+#if VTR_TCP_SACK
+// The SACK helpers (tcp_test_sack_rack.cpp, tcp_test_reordering.cpp).
+// An ACK from side 1 (ISS 5000, nothing sent) acknowledging `ack` with SACK `blocks`.
+inline tcp::segment
+sack_ack(const harness& h, std::uint32_t ack,
+         std::initializer_list<std::pair<std::uint32_t, std::uint32_t>> blocks) {
+  tcp::segment s;
+  s.source_port = 80;
+  s.destination_port = 1000;
+  s.sequence = {5001};
+  s.acknowledgment = {ack};
+  s.flags = tcp::flag::ack;
+  s.window = h.last[1].window;
+  for (const auto& [b, e] : blocks)
+    s.sack[s.sack_count++] = {{b}, {e}};
+  return s;
+}
+// Side 0 has `n` more bytes in flight, all of them lost.
+inline void in_flight(harness& h, std::size_t n) {
+  h.c[0].write(pattern(n, 9));
+  h.flush(0);
+  h.w.q.clear();
+}
+#endif
 } // namespace vtr::tcp_testing
 
 using namespace vtr::tcp_testing;

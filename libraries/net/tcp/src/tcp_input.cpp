@@ -279,8 +279,10 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   [[maybe_unused]] const std::uint32_t flight_before = flight();
   [[maybe_unused]] const seq una_before = snd_una_;
 #if VTR_TCP_RACK
-  if (rack_on()) // before the scoreboard takes this ACK's blocks: what is newly delivered
+  if (rack_on()) { // before the scoreboard takes this ACK's blocks: what is newly delivered
     rack_on_ack(s, snd_una_, now);
+    rack_adapt(s, snd_una_);
+  }
 #endif
 #if VTR_TCP_SACK
   if (sack_on_)
@@ -394,8 +396,6 @@ void connection::ack_new_data(const segment& s, bool grow, time::instant now) no
   } else if (acked > 0 && grow) {
     cc_.on_ack(acked, mss_, max_snd_wnd_, now, srtt_);
   }
-  dup_acks_ = 0;
-}
   // The marks of the last loss and the last ECN cut, once passed, go along with SND.UNA:
   // left 2 GiB behind, they would compare as ahead of it, and nothing would start recovery.
   if (recover_ < a)
@@ -404,6 +404,8 @@ void connection::ack_new_data(const segment& s, bool grow, time::instant now) no
   if (ecn_recover_ < a)
     ecn_recover_ = a;
 #endif
+  dup_acks_ = 0;
+}
 
 // A duplicate ACK of `a`, SND.UNA (process_ack): fast retransmit on the third (or on
 // IsLost with SACK), and in recovery each one clocks out a segment.
@@ -423,6 +425,10 @@ void connection::ack_duplicate(seq a, [[maybe_unused]] time::instant now) noexce
     lost = lost || sack_lost(snd_una_);
     clocked = true;
   }
+#endif
+#if VTR_TCP_RACK
+  if (rack_only(snd_una_))
+    lost = false; // rack_process_ack, for this same ACK, decides
 #endif
   if (lost && !in_recovery_ && a >= recover_) {
     enter_recovery();

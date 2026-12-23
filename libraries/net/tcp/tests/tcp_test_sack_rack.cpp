@@ -6,29 +6,6 @@
 // --- selective acknowledgment (RFC 2018, RFC 6675) ----------------------------------------
 
 #if VTR_TCP_SACK
-namespace {
-// An ACK from side 1 (ISS 5000, nothing sent) acknowledging `ack` with SACK `blocks`.
-tcp::segment sack_ack(const harness& h, std::uint32_t ack,
-                      std::initializer_list<std::pair<std::uint32_t, std::uint32_t>> blocks) {
-  tcp::segment s;
-  s.source_port = 80;
-  s.destination_port = 1000;
-  s.sequence = {5001};
-  s.acknowledgment = {ack};
-  s.flags = tcp::flag::ack;
-  s.window = h.last[1].window;
-  for (const auto& [b, e] : blocks)
-    s.sack[s.sack_count++] = {{b}, {e}};
-  return s;
-}
-// Side 0 has `n` bytes from 1001 in flight, all of them lost.
-void in_flight(harness& h, std::size_t n) {
-  h.c[0].write(pattern(n, 9));
-  h.flush(0);
-  h.w.q.clear();
-}
-} // namespace
-
 TEST_CASE("tcp: SACK options round-trip; malformed ones are ignored (RFC 2018 2, 3)") {
   tcp::segment s;
   s.source_port = 1;
@@ -445,31 +422,28 @@ TEST_CASE("tcp: RACK: in recovery a hole is lost at once, unless reordering was 
       h.c[0].on_segment(sack_ack(h, 1001 + o, {{2001 + o, 3001 + o}}), h.now);
     h.c[0].on_segment(sack_ack(h, 3001 + o, {}), h.now);
     // D, E and G SACKed: C is lost by IsLost; F, with one segment SACKed above it, is not.
+    // With reordering seen, C too waits for RACK, and F is lost at the same time.
     const auto dup = sack_ack(h, 3001 + o, {{4001 + o, 6001 + o}, {7001 + o, 8001 + o}});
     h.c[0].on_segment(dup, h.now);
+    if (reorder) {
+      CHECK_EQ(h.c[0].stats().fast_retransmits, 0u);
+      REQUIRE(h.c[0].next_deadline() == t0 + microseconds(12500));
+      h.now = h.c[0].next_deadline();
+      h.c[0].on_timer(h.now);
+    }
     CHECK_EQ(h.c[0].stats().fast_retransmits, 1u);
     auto c = h.c[0].next_output(h.now);
     REQUIRE(c.has_value());
     CHECK_EQ(c->seg.sequence, tcp::seq{3001 + o});
-    // Another ACK, with data (not a duplicate): F goes now, unless reordering was seen.
+    // Another ACK, with data (not a duplicate): F goes now.
     auto more = dup;
     const std::byte one[1]{};
     more.payload = one;
     h.c[0].on_segment(more, h.now);
     auto f = h.c[0].next_output(h.now);
-    if (!reorder) {
-      REQUIRE(f.has_value());
-      CHECK_EQ(f->seg.sequence, tcp::seq{6001 + o});
-      CHECK_EQ(f->payload_length, 1000u);
-      continue;
-    }
-    CHECK(!f.has_value() || f->payload_length == 0);
-    REQUIRE(h.c[0].next_deadline() == t0 + microseconds(12500));
-    h.now = h.c[0].next_deadline();
-    h.c[0].on_timer(h.now);
-    auto g = h.c[0].next_output(h.now);
-    REQUIRE(g.has_value());
-    CHECK_EQ(g->seg.sequence, tcp::seq{6001 + o});
+    REQUIRE(f.has_value());
+    CHECK_EQ(f->seg.sequence, tcp::seq{6001 + o});
+    CHECK_EQ(f->payload_length, 1000u);
   }
 }
 

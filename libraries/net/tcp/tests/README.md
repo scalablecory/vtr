@@ -26,6 +26,10 @@ starts (active and passive open, data, its FIN first or second, keep-alive) a pe
 accepts, refuses, answers late, twice or never; the table above them names the case for
 each. SYN flood eviction is tested at the stack level (`netstack_ipv4_test`).
 
+`tcp_test_reordering.cpp` holds the cases of late segments (decision 0219): what a D-SACK
+proves and what it does not, the reordering window's growth, bound and end, what is sent
+while RACK waits, a peer that reports D-SACKs for ever, and a path that holds segments back.
+
 ## tcp_differential_netns
 
 `tests/interoperability/tcp_differential.cpp` (at the repository root) sends the same segments to Linux's TCP

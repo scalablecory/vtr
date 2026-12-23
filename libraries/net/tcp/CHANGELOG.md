@@ -8,6 +8,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   opened) started no fast retransmit, no RACK recovery and no tail loss probe, and one
   that had sent as much since its last ECN cut ignored ECN echoes, until a retransmission
   timeout: the marks of the last recovery and cut compared as ahead of SND.UNA.
+- RACK's reordering window adapts (RFC 8985 6.2 step 4, decision 0219): a D-SACK for a
+  segment that fast recovery resent counts as reordering seen and widens the window by a
+  quarter of the least RTT, once a round trip, to SRTT at most; after 16 recoveries
+  without one it is a quarter again. With reordering seen, duplicate ACKs start no
+  recovery before the window is over, and until then each SACKed segment lets a new one
+  out. `connection` is no larger.
 - `challenge_limiter` is in a header of its own, `challenge_limiter.hpp`, which `tcp.hpp`
   includes.
 - Fixed: orphaned connections report lost application data with a reset for pending

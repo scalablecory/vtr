@@ -133,10 +133,16 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [ ] The native compositions' send buffer of 16 KiB (`native_tcp_tx`, and `tcp_tx` of
         the web host) halves what a connection sends to Windows: 167 to 175 MB/s, and 334
         to 359 with 64 KiB. All boards share the first, so the Linux lead decides.
-  - [ ] RACK takes what the host reorders for lost, as `tcp` has no adaptive reordering
-        window (RFC 8985 6.2 step 4, a SHOULD; `rfc8985.md` #6). In a model where a segment
-        in a hundred comes 3 ms late and none is lost, 8 MiB take 11.3 s; with a window that
-        grows with D-SACKs, 1.9 s. The change is in `libraries/net/tcp`.
+  - [x] RACK's reordering window adapts to what the host reorders (2026-12-23; decision
+        0219; `rfc8985.md` #6; `tcp_test_reordering.cpp`). In a model with a segment in a
+        hundred late and none lost, 2 MiB take 710 ms in the mean, and took 2,881; with 1%
+        and 5% lost it is 4% and 10% faster too. `hello_web` on kvm-x86_64: +1,024 of
+        `.text`.
+    - [ ] Its effect on the real host has not been measured: the host reorders seldom, and
+          runs with and without a larger window could not be told apart.
+  - [x] TCP recovers from a loss after more than 2 GiB without one (2026-12-23; found with
+        the item above): the mark of the last recovery compared as ahead of SND.UNA, so that
+        only the retransmission timeout was left, and an ECN echo went unanswered.
   - [x] NVSP versions 6.0 to 1 on that host (2026-12-23), each proposed as the newest by a
         probe that is not kept (decision 0202, "On a real host").
   - [ ] Tagged frames and a larger MTU have not been seen on a real host. This PC cannot

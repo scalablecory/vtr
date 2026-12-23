@@ -864,6 +864,18 @@ private:
                         time::instant now) noexcept;
   // next_output's tail loss probe that no new data carried: the last segment again.
   std::optional<outgoing> output_tail_probe(seq end, time::instant now) noexcept;
+  // Step 4 for an ACK that came when SND.UNA was `old_una`: what a D-SACK on it says of the
+  // path, and the multiplier of the reordering window.
+  void rack_adapt(const segment& s, seq old_una) noexcept;
+  // The logged transmission that holds `x`, or null.
+  struct xmit_record;
+  [[nodiscard]] const xmit_record* rack_record(seq x) const noexcept;
+  // Whether only RACK may call `x` lost: once reordering has been seen, counting SACKed
+  // segments or duplicate ACKs says nothing (step 4). A byte the log has forgotten is left
+  // to them.
+  [[nodiscard]] bool rack_only(seq x) const noexcept {
+    return rack_on() && rack_reordering_ && rack_record(x) != nullptr;
+  }
   // Whether `x`'s latest transmission is lost by RACK (6.2 step 5), and the reordering
   // window (step 4).
   [[nodiscard]] bool rack_lost(seq x, time::instant now) const noexcept;
@@ -932,14 +944,21 @@ private:
   };
   static constexpr unsigned max_xmit = 16;
   xmit_record xmit_[max_xmit]{};
-  unsigned xmit_count_ = 0;
   // At or above every record's end (exact after an insert, possibly above after removals):
   // a transmission from here on overlaps none, so xmit_note need not scan.
   seq xmit_high_{};
+  // Where the latest fast recovery began: it resent within [rxt_begin_, rxt_next_). A
+  // timeout, which resends everything, ends that range at SND.UNA.
+  seq rxt_begin_{};
   time::instant rack_xmit_ts_ = time::instant::min();
   seq rack_end_seq_{}, rack_fack_{};
   time::duration rack_rtt_{}, rack_min_rtt_ = time::duration::max();
   bool rack_reordering_ = false;
+  std::uint8_t xmit_count_ = 0; // the log's records
+  // The reordering window's multiplier; the recoveries it is kept for, 0 while it is 1; and
+  // the end of the round trip in which it last grew, or SND.UNA once that is past.
+  std::uint8_t reo_mult_ = 1, reo_persist_ = 0;
+  seq reo_round_end_{};
   time::instant rack_deadline_ = time::instant::max();
   time::instant tlp_deadline_ = time::instant::max();
   seq tlp_end_{};

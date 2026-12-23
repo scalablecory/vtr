@@ -54,9 +54,9 @@ counters in TCP, which are not kept, show two causes (2026-12-23):
   the ring. The probes help: without them the echo takes 28.0 s, and 8.6 s with none before
   10 ms. The same image on KVM, with a Linux peer, sent 5 probes in an echo.
 - **The host reorders**, seldom: a segment sent 304 us after a batch was reported before
-  it. RACK takes the batch for lost, sends it again and cuts the window. One echo with 140
-  such segments took 5.9 s. RFC 8985's adaptive reordering window is for this, and `tcp`
-  does not have it (its README, "Not supported").
+  it. RACK took the batch for lost, sent it again and cut the window. One echo with 140
+  such segments took 5.9 s. These runs were before RACK's reordering window adapted
+  (decision 0219).
 
 With a larger send buffer in the same image:
 
