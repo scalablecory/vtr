@@ -165,5 +165,7 @@ using interrupt_lines = gic_lines;
 using mmio = device_mmio;
 using config_access = pci::ecam_access;
 inline void disable_interrupts() noexcept { cpu::irq_disable(); }
+// The panic handler's (uefi-common): this console has no stalled state to try again.
+inline void console_try_again() noexcept {}
 
 } // namespace vtr::platform

@@ -108,6 +108,23 @@ driver gets to work with. No specification covers any of it.
 
 The sources read, with their revisions, are in decision 0200's list.
 
+### What ends each promise
+
+Each end is one that the simulated host brings about, in a case of `hal/hyperv`'s VMBus
+tests.
+
+| Promise | Ended by | The case |
+|---|---|---|
+| Shared memory is not used again before the host lets go | the answer to its teardown | "memory given up is torn down by nobody waiting, and released when the host lets go" |
+| | a rescind, after the margin | "a rescinded channel's memory comes back after the margin, with no teardown posted" |
+| | the unload's answer | "memory the host never lets go of is withheld until the bus is disconnected" |
+| A channel is open | `close()` | "an open tells the host where the rings are, and a close gives the memory back" |
+| | a rescind | "a rescind wakes who waits on the channel, and what they do next throws" |
+| | a disconnect | "a disconnect ends every channel, and a new connection knows nothing of them" |
+| | a ring that cannot be true | "a write index that cannot be corrupts the ring for good" |
+| An offer can be opened | its rescind | "an offer nobody uses is released when it is rescinded, and its slot used again" |
+| The bus is connected | a disconnect; a contact never answered | "a contact never answered ends at its bound, and the bus is not used again" |
+
 ## Consequences
 
 - An image pays for VMBus only if it names it: `hello_web` on kvm-x86_64 is the same to the

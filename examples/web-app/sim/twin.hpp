@@ -25,8 +25,10 @@
 // virtio-net, without segmentation offload (the driver offers none) or checksum vouching;
 // with VTR_WEB_APP_SIM_GEM (m1_sim_gem) the zcu102 kernel image's GEM and PHY drivers and
 // link path; with VTR_WEB_APP_BOARD_RPI_3B or _ZERO_2W (m1_sim_rpi_3b, m1_sim_rpi_zero_2w)
-// the Pi images' composition over the DWC2 model. The boards' twins run the scenarios
-// whose behaviour depends on the device path (CMakeLists.txt's m1_sim_board).
+// the Pi images' composition over the DWC2 model; with VTR_WEB_APP_SIM_HYPERV
+// (m1_sim_hyperv) the Hyper-V image's over the simulated VMBus host. The boards' twins run
+// the scenarios whose behaviour depends on the device path (cmake/common.cmake's
+// m1_sim_board).
 //
 // Built with VTR_WEB_APP_SIM_HTTPS (m1_sim_https), the twin is the TLS build's (M4,
 // https.hpp): the app serves plain HTTP on port 80 and HTTPS on 443 under one connection
@@ -39,7 +41,8 @@
 // segment (peers.cpp: the DHCP server, the mDNS resolver, HTTP and HTTPS clients,
 // attackers) and the world; scenarios.cpp, the fault matrix, /stats and resource
 // exhaustion; long_runs.cpp, the long runs, the idle app and the bulk services' idle
-// timeouts; https.cpp, the TLS build's scenarios; rpi.cpp, the Pi boards' USB bring-up.
+// timeouts; https.cpp, the TLS build's scenarios; rpi.cpp, the Pi boards' USB bring-up;
+// hyperv.cpp, what the Hyper-V host does to its devices.
 #pragma once
 
 #include "host.hpp"
@@ -269,11 +272,11 @@ struct sim_world {
     auto& ex = n->ex;
     [&](auto& h) { // generic: the branch not taken is not compiled
       if constexpr (std::remove_cvref_t<decltype(h)>::brings_up) {
-        // The image's first phase (rpi.cpp): the USB bring-up, then the stack with the
-        // MAC address it found.
+        // The image's first phase (rpi.cpp, hyperv.cpp): the bus and the adapter behind it,
+        // then the stack with the MAC address found there.
         h.own_ex.spawn(h.bring_up());
         run_for(seconds(10));
-        VTR_ASSERT(h.usb_up);
+        VTR_ASSERT(h.brought_up);
         h.build_stack(*n);
       }
     }(*app);
@@ -475,8 +478,8 @@ struct sim_world {
         clients_served(), sh.resolved, sh.resolve_failures, sh.wrong_answers, sh.browsed,
         sh.browse_failures, server_stats.renewals, server_stats.reboots, server_stats.discovers,
         static_cast<unsigned long long>(d.acks), app->link_changes(),
-        static_cast<unsigned long long>(app->a->http_stats.requests),
-        static_cast<unsigned long long>(app->a->http_stats.rejected_connections));
+        static_cast<unsigned long long>(app->service->http_stats.requests),
+        static_cast<unsigned long long>(app->service->http_stats.rejected_connections));
   }
 
   // Connections by TCP state and the HTTP server's view (diagnostics for failed runs).
@@ -498,7 +501,7 @@ struct sim_world {
     };
     dump("app", *app->st);
     dump("client host 0", n->hosts[2]->net);
-    const auto& hs = app->a->http_stats;
+    const auto& hs = app->service->http_stats;
     std::fprintf(stderr, "    http: active %llu timeouts %llu bad_requests %llu connections %llu\n",
                  static_cast<unsigned long long>(hs.active),
                  static_cast<unsigned long long>(hs.timeouts),
@@ -528,7 +531,7 @@ struct sim_world {
     sim_world* w;
     void operator()() const {
       ++w->dumps;
-      w->app->a->counters(web_app::report::to_sink{&count_line, &w->dump_lines});
+      w->app->service->counters(web_app::report::to_sink{&count_line, &w->dump_lines});
     }
     static void count_line(void* n, std::string_view) noexcept {
       ++*static_cast<std::uint64_t*>(n);

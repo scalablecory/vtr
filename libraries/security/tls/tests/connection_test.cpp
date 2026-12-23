@@ -4,7 +4,7 @@
 // misbehaviour must meet, with the alert RFC 8446 names for it. Built twice: as
 // tls_connection_option_test (VTR_TLS_QUIC_OPTION) every server's provider is wrapped in
 // with_quic_option, and none is given set_quic(), so the suite shows a server that can do
-// both transports is the stream server on a stream (decision 0207).
+// both transports is the stream server on a stream (decision 0217).
 #include "harness.hpp"
 #include "rogue.hpp"
 #include <algorithm>

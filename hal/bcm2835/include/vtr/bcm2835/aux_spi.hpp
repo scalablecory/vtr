@@ -19,12 +19,20 @@
 // the speed, the chip select's pattern, the mode, VAR_WIDTH, MSBF_OUT and ENABLE; every
 // word but the last through TXHOLD and the last through IO, so the chip select stays
 // asserted from the first bit to the last; at most four entries unanswered (the manual
-// does not say the block waits when its receive FIFO is full, so the transmit side never
-// gets ahead of what the receive FIFO can hold; defensive: in the model, where register
-// accesses take no time, the transmit FIFO's own depth already bounds it); done when
-// every word came back and BUSY is clear. A word left in the receive FIFO then is fault;
-// no progress by the bound (twice the bus time plus a slack) is timeout (the FIFOs
-// cleared, the block disabled).
+// does not say the block waits when its receive FIFO is full, and four queued behind one
+// shifting would overrun it if poll() ran late); done when every word came back and BUSY
+// is clear. A word left in the receive FIFO then is fault; no progress by the bound (twice
+// the bus time plus a slack) is timeout (the FIFOs cleared, the block disabled).
+//
+// Interrupts (the last template argument, off by default): while poll() waits for the bus,
+// CNTL1 has the TXEMPTY interrupt on with words still to send, or the IDLE one once all
+// are queued: one at a time, since both are levels and an empty transmit FIFO stays empty
+// when nothing is left for it. Ending the transaction turns both off. The two masters and
+// the mini UART share one line: poll every driver on it when it fires, re-arm it
+// afterwards, and disable it before destroying the last of them. The bound stays: with
+// its interrupts lost, a transfer that the FIFO holds completes there, and a longer one is
+// timeout.
+//
 // The block shifts MSB first only; it has modes 0 and 2 (CPOL, data out on one edge and in
 // on the other; no CPHA), active-low chip selects 0 to 2, full duplex, words of 1 to 24
 // bits. Its chip select leads and trails the clock by about half a clock (assumed from the
@@ -54,7 +62,8 @@ inline constexpr std::uint32_t cntl0_var_cs = 1u << 15, cntl0_var_width = 1u << 
                                cntl0_enable = 1u << 11, cntl0_in_rising = 1u << 10,
                                cntl0_clearfifo = 1u << 9, cntl0_out_rising = 1u << 8,
                                cntl0_cpol = 1u << 7, cntl0_msbf_out = 1u << 6;
-inline constexpr std::uint32_t cntl1_msbf_in = 1u << 1, cntl1_keep_in = 1u;
+inline constexpr std::uint32_t cntl1_txempty_irq = 1u << 7, cntl1_idle_irq = 1u << 6,
+                               cntl1_msbf_in = 1u << 1, cntl1_keep_in = 1u;
 inline constexpr std::uint32_t stat_tx_full = 1u << 10, stat_tx_empty = 1u << 9,
                                stat_rx_full = 1u << 8, stat_rx_empty = 1u << 7, stat_busy = 1u << 6;
 inline constexpr unsigned width_shift = 24;
@@ -94,7 +103,8 @@ struct aux_spi_payload {
 };
 } // namespace detail
 
-template <regs::bus Aux, regs::bus B, time::clock Clock, std::size_t Depth = 8>
+template <regs::bus Aux, regs::bus B, time::clock Clock, std::size_t Depth = 8,
+          bool Interrupts = false>
 class aux_spi {
   using queue_type = io::op_queue<detail::aux_spi_payload, Depth>;
   using slot = typename queue_type::slot;
@@ -333,14 +343,20 @@ private:
         return complete(words_ * wb_, extra ? spi::error::fault : spi::error{});
       }
     }
-    if (clock_->now() < deadline_)
+    if (clock_->now() < deadline_) {
+      if constexpr (Interrupts)
+        wr(r::cntl1,
+           r::cntl1_msbf_in | (sent_ < words_ ? r::cntl1_txempty_irq : r::cntl1_idle_irq));
       return false;
+    }
     ++timeouts_;
     release();
     return complete(got_ * wb_, spi::error::timeout);
   }
 
   void release() noexcept {
+    if constexpr (Interrupts)
+      wr(aux_spi_regs::cntl1, aux_spi_regs::cntl1_msbf_in);
     idle();
     released_[active_->payload.p.config.chip_select] = clock_->now();
   }

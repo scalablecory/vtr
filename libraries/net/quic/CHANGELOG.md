@@ -5,7 +5,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - `tls_server_session<P, Signer>` runs over `P` itself when it is
-  `tls::with_quic_option<...>` (decision 0207), so a composition that serves TLS over TCP
+  `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
   with the same provider shares the session's `tls::server` type.
 - Decision 0124 (exhaustion answered at once): `driver` no longer waits on an empty
   datagram pool. A send stays with its connection, an arriving datagram is received into

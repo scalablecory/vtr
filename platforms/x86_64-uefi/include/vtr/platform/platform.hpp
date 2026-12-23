@@ -22,6 +22,7 @@ namespace vtr::platform {
 // --- the machine (hal/x86_64) ---------------------------------------------------------------
 namespace cpu = x86_64::cpu;
 // Serial console (COM1).
+using x86_64::console_try_again;
 using x86_64::format;
 using x86_64::print;
 using x86_64::serial_console;
@@ -165,6 +166,10 @@ void print_boot_timing() noexcept;
 // Signals the result to a QEMU test harness (isa-debug-exit on port 0xf4, a no-op elsewhere)
 // and powers off through UEFI runtime services.
 [[noreturn]] void finish(int status) noexcept;
+// Restarts the machine: a cold reset through UEFI runtime services, which boots the image
+// again. Halts if the firmware left no runtime services. For an image that cannot recover by
+// itself; nothing survives to the next boot, so its caller bounds how often that happens.
+[[noreturn]] void reset() noexcept;
 
 // Implemented by the application. Interrupts are enabled when it is called. Its return value
 // is passed to finish().

@@ -1,6 +1,20 @@
 [
   {
     "file": "tools/hyperv/hv_run.py",
+    "from": "            request['console_closed'] = True",
+    "to": "            pass",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "the option that leaves the console alone reaches the runner"
+  },
+  {
+    "file": "tools/hyperv/runner.ps1",
+    "from": "    'open-console' { $script:console_open = $true }",
+    "to": "",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "an action that is accepted is also done"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
     "from": "drive[1].lower()",
     "to": "drive[1]",
     "cmd": "python3 tools/tests/test_hv_run.py",

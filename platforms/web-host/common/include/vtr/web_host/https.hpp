@@ -170,7 +170,7 @@ using tls_provider = tls::default_provider;
 using tls_signer = crypto::ecdsa_p256_sha256::signer;
 // With web::h3: the provider of both the TLS server over TCP and QUIC's TLS session
 // (<vtr/web_host/https_h3.hpp>), so the two share one tls::server type and the image links
-// its handshake once (decision 0207). Without it, tls_provider: no QUIC state at all.
+// its handshake once (decision 0217). Without it, tls_provider: no QUIC state at all.
 using tls_quic_provider = tls::with_quic_option<tls_provider>;
 template <bool H3>
 using tls_provider_for = std::conditional_t<H3, tls_quic_provider, tls_provider>;

@@ -8,7 +8,7 @@ ones run through `cmd` on the `qemu-aarch64-kernel` preset.
 
 `tests/arm_test.cpp` against register models: the GIC distributor and CPU interface
 (SGIR, IAR with the SGI source, EOIR, per-CPU banked registers) and
-`tests/pl011_model.hpp`, a PL011 written from DDI 0183 (FIFOs and their levels,
+`vtr/arm/testing/pl011_model.hpp`, a PL011 written from DDI 0183 (FIFOs and their levels,
 RIS/MIS/ICR, the flags, BREAK and error flags in DR, overrun latching, loopback, a peer
 model joined by a line with flow control) that counts misuse (a write to a full FIFO, a
 read of an empty one, the line reprogrammed while enabled).

@@ -7,7 +7,9 @@
 // a write without the password is ignored and counted; DIV written, or SRC or MASH
 // changed, while BUSY is set, or ENAB set in the same write that changes SRC or MASH, is a
 // violation. BUSY follows ENAB: it clears `stop_reads` CTL reads after ENAB is cleared
-// (never, with `stuck_busy`) and sets at once when ENAB is set.
+// (never, with `stuck_busy`) and sets `start_reads` CTL reads after ENAB is set (never, with
+// `never_runs`; at once by default). With `pin_carries` set, `exposed` counts writes to a
+// generator while the pin it answers for carries the clock.
 //
 // thermal_model: CTL and STAT as the binding and QEMU have them. Out of reset (RSTB set,
 // not powered down) STAT is VALID after `conversion_reads` STAT reads, with DATA the count
@@ -29,10 +31,14 @@ struct cprman_model {
     std::uint32_t ctl_off = 0, ctl = 0, div = 0;
     unsigned stopping = 0; // CTL reads left before BUSY clears
     bool busy = false;
+    unsigned starting = 0; // CTL reads left before BUSY sets
   };
   std::array<generator, 10> gens{};
-  unsigned bad_passwords = 0, violations = 0, stop_reads = 3;
-  bool stuck_busy = false;
+  unsigned bad_passwords = 0, violations = 0, stop_reads = 3, start_reads = 0;
+  bool stuck_busy = false, never_runs = false;
+  bool (*pin_carries)(void*) = nullptr; // whether a pin has its clock function now
+  void* pin_context = nullptr;
+  unsigned exposed = 0;
 
   cprman_model() {
     namespace c = clocks;
@@ -99,6 +105,10 @@ private:
         },
         this);
   }
+  void note_exposed() {
+    if (pin_carries != nullptr && pin_carries(pin_context))
+      ++exposed;
+  }
   static cprman_model& self(void* c) { return *static_cast<cprman_model*>(c); }
   static std::uint64_t read_ctl(void* c, space::slot& sl) noexcept {
     auto& g = self(c).gen(sl.offset);
@@ -107,6 +117,12 @@ private:
         g.busy = false;
       else
         --g.stopping;
+    }
+    if (!g.busy && (g.ctl & cprman_regs::enab) && !self(c).never_runs) {
+      if (g.starting == 0)
+        g.busy = true;
+      else
+        --g.starting;
     }
     return g.ctl | (g.busy ? cprman_regs::busy : 0);
   }
@@ -119,6 +135,7 @@ private:
       ++m.bad_passwords;
       return;
     }
+    m.note_exposed();
     auto& g = m.gen(sl.offset);
     const auto v = static_cast<std::uint32_t>(w & 0x00ffffffu) & ~cprman_regs::busy;
     const std::uint32_t shape = cprman_regs::src_mask | cprman_regs::mash_mask;
@@ -130,7 +147,8 @@ private:
     const bool was_on = g.ctl & cprman_regs::enab;
     g.ctl = v;
     if (v & cprman_regs::enab) {
-      g.busy = true;
+      g.busy = g.busy || (m.start_reads == 0 && !m.never_runs);
+      g.starting = m.start_reads;
     } else if (was_on) {
       g.stopping = m.stop_reads;
     }
@@ -141,6 +159,7 @@ private:
       ++m.bad_passwords;
       return;
     }
+    m.note_exposed();
     auto& g = m.gen(sl.offset);
     if (g.busy)
       ++m.violations;

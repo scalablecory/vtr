@@ -3,13 +3,13 @@
 // shutdowns and with the line's steps. The port must never misuse the UART (read an
 // empty FIFO, write a full one, reprogram it running), and a read must deliver exactly
 // the good characters that arrived before the first BREAK, in order, then end of file.
-#include "../tests/pl011_model.hpp"
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
 #include <vtr/arm/pl011_stream.hpp>
+#include <vtr/arm/testing/pl011_model.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/pools/buffer_pool.hpp>

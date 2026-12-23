@@ -565,7 +565,7 @@
   "from": "using server_provider = std::conditional_t<tls::quic_capable<P>, P, tls::with_quic<P>>;",
   "to": "using server_provider = tls::with_quic<P>;",
   "test": "quic_tls_test",
-  "why": "decision 0207: over with_quic_option the session's machine is the TCP server's type",
+  "why": "decision 0217: over with_quic_option the session's machine is the TCP server's type",
   "filter": "over with_quic_option the session's machine"
  }
 ]

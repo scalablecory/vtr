@@ -30,6 +30,19 @@
 //     must be the last (the block cannot queue a START behind a read: unsupported).
 //   - DONE ends the transaction: every byte moved and none left in a FIFO is success,
 //     anything less is fault.
+// Interrupts (the last template argument, off by default). C is written once a segment (a
+// second write of it could start a transfer), with INTD (DONE) and, for a write, INTT
+// (TXW: the FIFO under a quarter full with bytes of the segment still to come) or, for a
+// read, INTR (RXR: three quarters full). All are levels poll() clears: by filling, by
+// draining, by writing DONE, or by C = CLEAR at the transaction's end. Nothing interrupts
+// when a write segment's last byte leaves the FIFO, which is when the next segment's START
+// must be queued, so next_due() is then the middle of that byte's time on the wire,
+// worked out from DLEN: about four and a half SCL clocks (11 us at 400 kHz) either way. A
+// composition that polls later than that gets STOP and START (missed_restarts()), as a
+// late polled one does. It polls the driver when the line fires, re-arms the line
+// afterwards, and disables it before it destroys the driver. The bound stays: with its
+// interrupts lost, a transfer that the FIFO holds completes there, and a longer one is
+// timeout.
 // Failures:
 //   ERR (a NACK) and CLKT (a stretch past TOUT) end it, then C = CLEAR and the status
 //   cleared. DLEN tells which byte: the model reads it as decremented when a byte leaves
@@ -51,6 +64,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vtr/i2c/i2c.hpp>
 #include <vtr/io/op_queue.hpp>
@@ -104,9 +118,16 @@ struct bsc_payload {
   bool cancel = false;
   std::uint32_t transferred = 0;
 };
+// When an interrupt-driven controller must look for a write segment's end; a polled one
+// holds nothing.
+struct bsc_wake {
+  time::instant at = time::instant::max();
+};
+struct bsc_no_wake {};
 } // namespace detail
 
-template <regs::bus B, time::clock Clock, std::size_t Depth = 8, std::size_t Devices = 8>
+template <regs::bus B, time::clock Clock, std::size_t Depth = 8, std::size_t Devices = 8,
+          bool Interrupts = false>
 class bsc {
   using queue_type = io::op_queue<detail::bsc_payload, Depth>;
   using slot = typename queue_type::slot;
@@ -229,8 +250,12 @@ public:
     }
     return any;
   }
-  // When poll() must run again at the latest: the active transaction's bound.
+  // When poll() must run again at the latest: the active transaction's bound, or with
+  // interrupts the time to queue a repeated START.
   [[nodiscard]] time::instant next_due() const noexcept {
+    if constexpr (Interrupts)
+      if (active_ != nullptr && wake_.at < deadline_)
+        return wake_.at;
     if (active_ != nullptr)
       return deadline_;
     return q_.empty() ? time::instant::max() : time::instant::min();
@@ -292,9 +317,24 @@ private:
 
   // Writes DLEN and C for segment seg_ (a START, or a repeated START while one is on).
   void start_segment() noexcept {
+    std::uint32_t start = bsc_regs::c_i2cen | bsc_regs::c_st | (reading() ? bsc_regs::c_read : 0u);
+    if constexpr (Interrupts)
+      start |= bsc_regs::c_intd | (reading() ? bsc_regs::c_intr : bsc_regs::c_intt);
     wr(bsc_regs::dlen, seg_len());
-    wr(bsc_regs::c, bsc_regs::c_i2cen | bsc_regs::c_st | (reading() ? bsc_regs::c_read : 0u));
+    wr(bsc_regs::c, start);
     pos_ = 0;
+  }
+
+  // Interrupts: the segment's bytes are all queued and `left` of them (at least one) have
+  // not left the FIFO. The byte on the wire has at most 9 clocks to go, so the last one
+  // begins in the 9 clocks before now + 9 * left. Half a byte before that it is on the
+  // wire, or the look comes early and the next one, half a byte on, finds it there: either
+  // way half a byte or more is left to queue the START in.
+  void wake_for_restart(std::uint32_t left) noexcept {
+    const std::uint32_t hz = cfg_.core_hz / active_->payload.p.cdiv;
+    const std::uint64_t half_clocks = 18ull * left - 9;
+    wake_.at = clock_->now() +
+               time::nanoseconds(static_cast<std::int64_t>(half_clocks * 500'000'000ull / hz + 1));
   }
 
   bool start_next() noexcept {
@@ -327,6 +367,8 @@ private:
     seg_ = 0;
     at_ = 0;
     chained_ = false;
+    if constexpr (Interrupts)
+      wake_ = {};
     start_segment();
     return true;
   }
@@ -363,8 +405,14 @@ private:
         // controller is still on the last.
         if ((st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 && rd(bsc_regs::dlen) == 0)
           st = rd(bsc_regs::s); // all on the wire: look again just before queuing
-        else if ((st & bsc_regs::s_done) == 0)
+        else if ((st & bsc_regs::s_done) == 0) {
+          if constexpr (Interrupts) {
+            // DLEN 0 here: the segment before is still on the wire, all of this one to go.
+            const std::uint32_t left = rd(bsc_regs::dlen);
+            wake_for_restart(left != 0 ? left : seg_len());
+          }
           return check_deadline();
+        }
         if ((st & (bsc_regs::s_err | bsc_regs::s_clkt)) != 0)
           return fail(st);
         if ((st & bsc_regs::s_done) != 0) {
@@ -433,6 +481,8 @@ private:
     at_ += seg_len();
     ++seg_;
     chained_ = chained;
+    if constexpr (Interrupts)
+      wake_ = {};
     start_segment();
   }
 
@@ -476,6 +526,7 @@ private:
   slot* active_ = nullptr;
   io::op_id active_id_{};
   time::instant deadline_{};
+  [[no_unique_address]] std::conditional_t<Interrupts, detail::bsc_wake, detail::bsc_no_wake> wake_;
   std::uint8_t seg_ = 0;
   std::uint32_t at_ = 0, pos_ = 0; // the segment's offset in the buffer; its bytes moved
   bool chained_ = false;           // seg_ began as a repeated START queued behind seg_ - 1

@@ -4,7 +4,7 @@
 // middlebox compatibility mode, KeyUpdate refused, handshake bytes at the wrong level,
 // HelloRetryRequest and resumption; and a TCP server refusing the QUIC extension. Built
 // twice: as tls_quic_option_test (VTR_TLS_QUIC_OPTION) every server is over
-// with_quic_option<P> (decision 0207), QUIC's by set_quic(), and the last cases check what
+// with_quic_option<P> (decision 0217), QUIC's by set_quic(), and the last cases check what
 // that one type does on each transport.
 #include "harness.hpp"
 #include <algorithm>
@@ -27,7 +27,7 @@ using p256_signer = crypto::ecdsa_p256_sha256::signer;
 
 // The servers of this build: QUIC mode by with_quic<P>, or (tls_quic_option_test,
 // VTR_TLS_QUIC_OPTION) by with_quic_option<P> and set_quic(), and over TCP P itself or
-// with_quic_option<P> without set_quic() (decision 0207).
+// with_quic_option<P> without set_quic() (decision 0217).
 #if VTR_TLS_QUIC_OPTION
 template <class P>
 using quic_server = with_quic_option<P>;

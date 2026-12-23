@@ -6,7 +6,8 @@ This half copies the image to the runner's inbox, writes the request, starts the
 task and waits for its result. The inbox is the one the runner was installed with.
 
 usage: hv_run.py IMAGE.vhdx [--seconds N] [--until TEXT]... [--expect TEXT]... [--network]
-                 [--memory MB] [--cores N] [--event SECONDS:ACTION]... [--runner FOLDER]
+                 [--memory MB] [--cores N] [--event SECONDS:ACTION]... [--console-closed]
+                 [--runner FOLDER]
 Exit status: 0 if the run ended as it should and every --expect was said, else 1.
 """
 import argparse
@@ -51,6 +52,8 @@ def parse(argv):
     ap.add_argument('--cores', type=int, default=1)
     ap.add_argument('--event', action='append', type=event, default=[],
                     metavar='SECONDS:ACTION')
+    ap.add_argument('--console-closed', action='store_true',
+                    help='connect nothing to the console until the event open-console')
     ap.add_argument('--runner', type=pathlib.Path, default=RUNNER)
     return ap.parse_args(argv)
 
@@ -69,10 +72,13 @@ def run(args, inbox, start):
     before = refused.stat().st_mtime_ns if refused.exists() else None
     try:
         shutil.copyfile(args.image, image)
-        (inbox / 'request.json').write_text(json.dumps({
+        request = {
             'id': name, 'image': image.name, 'seconds': args.seconds, 'until': args.until,
             'network': args.network, 'memory_mb': args.memory, 'cores': args.cores,
-            'events': args.event}))
+            'events': args.event}
+        if args.console_closed:  # a runner that does not know the field refuses it
+            request['console_closed'] = True
+        (inbox / 'request.json').write_text(json.dumps(request))
         start()
         deadline = time.monotonic() + args.seconds + RUN_MARGIN_S
         result = out / name / 'result.json'

@@ -67,12 +67,20 @@ struct port_counters {
   std::uint64_t drain_waits = 0; // shutdowns that found the transmitter still busy
 };
 
-template <regs::bus B, time::clock Clock, std::size_t RxBytes = 512, std::size_t TxBytes = 512>
+// `Uart` moves the bytes: uart<B> (the CPU, from the FIFOs), or a device with the same
+// functions that uses DMA (`vtr/bcm2835/pl011_dma.hpp`).
+template <regs::bus B, time::clock Clock, std::size_t RxBytes = 512, std::size_t TxBytes = 512,
+          class Uart = uart<B>>
 class port {
 public:
   class stream;
 
   port(B bus, Clock clock) noexcept : uart_(bus), clock_(clock) {}
+  // The device built in place from `args`, for one that is not made from a bus alone.
+  // Throws what its constructor does.
+  template <class... Args>
+  port(std::in_place_t, Clock clock, Args&&... args)
+      : uart_(std::forward<Args>(args)...), clock_(clock) {}
   port(const port&) = delete;
   port& operator=(const port&) = delete;
 
@@ -151,7 +159,10 @@ public:
       kick(); // the next step of the BREAK, or the characters service left, next poll
   }
   [[nodiscard]] const port_counters& counters() const noexcept { return counts_; }
-  [[nodiscard]] uart<B>& device() noexcept { return uart_; }
+  [[nodiscard]] Uart& device() noexcept { return uart_; }
+  // When poll() must run though no interrupt came: for a device that has such times (uart<B>
+  // has none, and no next_due()).
+  [[nodiscard]] time::instant next_due() const noexcept { return uart_.next_due(); }
 
   class read_op {
   public:
@@ -432,7 +443,7 @@ private:
     breaking_ = false;
   }
 
-  uart<B> uart_;
+  Uart uart_;
   Clock clock_;
   byte_ring<RxBytes> rx_;
   byte_ring<TxBytes> tx_;

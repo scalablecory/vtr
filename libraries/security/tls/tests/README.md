@@ -40,7 +40,7 @@ wrappers that do not combine (`with_quic_option` among them).
 ## tls_connection_option_test, tls_quic_option_test
 
 The same two files built with `VTR_TLS_QUIC_OPTION`: every server is over
-`with_quic_option<P>` (decision 0207). tls_connection_option_test's 39 cases run it as a
+`with_quic_option<P>` (decision 0217). tls_connection_option_test's 39 cases run it as a
 stream server (never given `set_quic()`); tls_quic_option_test's 26 run it as QUIC's (the
 23 above, the TCP case on the same type), and three more: `over_quic()` only after
 `set_quic()`; a stream connection refusing `provide()` without failing, and ignoring a

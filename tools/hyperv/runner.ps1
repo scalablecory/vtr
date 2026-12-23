@@ -19,8 +19,15 @@ $work = Join-Path $root 'work'
 $out_root = Join-Path $root 'out'
 $image_bytes_max = 1GB
 $console_bytes_max = 16MB
-$actions = 'remove-adapter', 'add-adapter', 'disconnect-adapter', 'connect-adapter',
-           'add-disk', 'remove-disk', 'suspend', 'resume', 'reset'
+$disk_bytes_max = 512MB # of a disk that grow-disk grows
+$actions = 'remove-adapter', 'add-adapter', 'restore-adapter', 'disconnect-adapter',
+           'connect-adapter', 'tag-adapter', 'trunk-adapter', 'untag-adapter',
+           'add-disk', 'add-read-only-disk', 'swap-disk', 'grow-disk', 'remove-disk',
+           'add-dvd', 'remove-dvd', 'suspend', 'resume', 'reset',
+           'stop-reading', 'read-again', 'close-console', 'open-console'
+$reading = $true # the console's pipe; false between stop-reading and read-again
+$console_open = $true # false between close-console and open-console: no one is connected
+$removed_address = $null # of the adapter removed last, for restore-adapter
 
 function whole_number($value, $name, $least, $most) {
   if ($value -isnot [int] -and $value -isnot [long]) { throw "$name is not a whole number" }
@@ -34,7 +41,7 @@ function read_request($path) {
   if ($file.Length -gt 64KB) { throw 'the request is too long' }
   $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
   $request = @{ id = ''; image = ''; seconds = 30; memory_mb = 512; cores = 1; network = $false
-                until = @(); events = @() }
+                console_closed = $false; until = @(); events = @() }
   foreach ($property in $raw.PSObject.Properties) {
     $value = $property.Value
     switch -CaseSensitive ($property.Name) {
@@ -56,6 +63,10 @@ function read_request($path) {
         if ($value -isnot [bool]) { throw 'network is not true or false' }
         $request.network = $value
       }
+      'console_closed' {
+        if ($value -isnot [bool]) { throw 'console_closed is not true or false' }
+        $request.console_closed = $value
+      }
       'until' {
         $request.until = @($value | ForEach-Object {
           if ($_ -isnot [string] -or $_.Length -lt 1 -or $_.Length -gt 200) { throw 'bad until' }
@@ -64,10 +75,11 @@ function read_request($path) {
       }
       'events' {
         if (@($value).Count -gt 50) { throw 'too many events' }
+        $order = 0 # of events with one time: Sort-Object alone does not keep it
         $request.events = @($value | ForEach-Object {
           if ($actions -cnotcontains $_.do) { throw 'unknown event' }
-          @{ at = (whole_number $_.at 'at' 0 3600); do = [string]$_.do }
-        } | Sort-Object { $_.at })
+          @{ at = (whole_number $_.at 'at' 0 3600); order = ($order++); do = [string]$_.do }
+        } | Sort-Object { $_.at }, { $_.order })
       }
       default { throw 'unknown field in the request' }
     }
@@ -102,18 +114,74 @@ function remove_ours {
   Get-ChildItem -LiteralPath $work -Force | Remove-Item -Recurse -Force
 }
 
+# The VM's console, not connected yet. Whoever serves the pipe may learn who this is, and not
+# act as it: this process is elevated, and the pipe's name is anyone's to take.
+function new_console {
+  New-Object IO.Pipes.NamedPipeClientStream('.', $vm_name, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification)
+}
+
+# A blank disk in the work folder, which goes with the VM.
+function blank_disk($name, $bytes) {
+  $path = Join-Path $work $name
+  if (-not (Test-Path -LiteralPath $path)) { [void](Hyper-V\New-VHD -Path $path -SizeBytes $bytes -Fixed) }
+  return $path
+}
+
+function attach_disk($vm, $path) {
+  Hyper-V\Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 5 -Path $path
+}
+
+# The disk that an event added; never the boot disk, which is at location 0.
+function added_disk($vm) {
+  $drive = Hyper-V\Get-VMHardDiskDrive -VM $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 5
+  if (-not $drive) { throw 'no disk was added' }
+  return $drive
+}
+
 function do_event($vm, $what) {
-  $extra = Join-Path $work 'extra.vhdx'
   switch ($what) {
-    'remove-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Remove-VMNetworkAdapter }
+    'remove-adapter' {
+      $adapter = Hyper-V\Get-VMNetworkAdapter -VM $vm
+      $script:removed_address = $adapter.MacAddress
+      $adapter | Hyper-V\Remove-VMNetworkAdapter
+    }
     'add-adapter' { Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' }
+    'stop-reading' { $script:reading = $false }
+    'read-again' { $script:reading = $true }
+    'restore-adapter' {
+      if (-not $script:removed_address) { throw 'no adapter was removed' }
+      Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' -StaticMacAddress $script:removed_address
+    }
     'disconnect-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Disconnect-VMNetworkAdapter }
     'connect-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Connect-VMNetworkAdapter -SwitchName 'Default Switch' }
-    'add-disk' {
-      if (-not (Test-Path -LiteralPath $extra)) { [void](Hyper-V\New-VHD -Path $extra -SizeBytes 64MB -Fixed) }
-      Hyper-V\Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 5 -Path $extra
+    'close-console' { $script:console_open = $false }
+    'open-console' { $script:console_open = $true }
+    # The switch's port of this adapter: frames of VLAN 2 only, without their tag; or VLANs 1
+    # to 100 with their tags beside untagged frames; or untagged frames only, as at first.
+    'tag-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Set-VMNetworkAdapterVlan -Access -VlanId 2 }
+    'trunk-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Set-VMNetworkAdapterVlan -Trunk -AllowedVlanIdList '1-100' -NativeVlanId 0 }
+    'untag-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Set-VMNetworkAdapterVlan -Untagged }
+    'add-disk' { attach_disk $vm (blank_disk 'extra.vhdx' 64MB) }
+    'add-read-only-disk' {
+      $path = blank_disk 'read-only.vhdx' 64MB
+      Set-ItemProperty -LiteralPath $path -Name IsReadOnly -Value $true
+      attach_disk $vm $path
+    }
+    'swap-disk' {
+      $drive = added_disk $vm
+      $other = blank_disk 'other.vhdx' 96MB
+      if ($drive.Path -eq $other) { $other = blank_disk 'extra.vhdx' 64MB }
+      Hyper-V\Set-VMHardDiskDrive -VMHardDiskDrive $drive -Path $other
+    }
+    'grow-disk' {
+      $drive = added_disk $vm
+      $bytes = (Hyper-V\Get-VHD -Path $drive.Path).Size + 64MB
+      if ($bytes -gt $disk_bytes_max) { throw 'the disk is as large as it may be' }
+      Hyper-V\Resize-VHD -Path $drive.Path -SizeBytes $bytes
     }
     'remove-disk' { Hyper-V\Remove-VMHardDiskDrive -VMName $vm_name -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 5 }
+    'add-dvd' { Hyper-V\Add-VMDvdDrive -VM $vm -ControllerNumber 0 -ControllerLocation 6 } # empty
+    'remove-dvd' { Hyper-V\Remove-VMDvdDrive -VMName $vm_name -ControllerNumber 0 -ControllerLocation 6 }
     'suspend' { Hyper-V\Suspend-VM -VM $vm }
     'resume' { Hyper-V\Resume-VM -VM $vm }
     'reset' { Hyper-V\Restart-VM -VM $vm -Force }
@@ -153,20 +221,31 @@ try {
   $log = [IO.File]::Open((Join-Path $out 'console.txt'), 'CreateNew', 'Write', 'Read')
   Hyper-V\Start-VM -VM $vm
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', $vm_name, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
-  $pipe.Connect(10000)
-
   $buffer = New-Object byte[] 4096
   $text = New-Object Text.StringBuilder
-  $read = $pipe.ReadAsync($buffer, 0, $buffer.Length)
+  $read = $null
+  $console_open = -not $request.console_closed
+  if ($console_open) {
+    $pipe = new_console
+    $pipe.Connect(10000)
+    $read = $pipe.ReadAsync($buffer, 0, $buffer.Length)
+  }
   $next = 0
   $written = 0
   $state_due = 0
   while (-not $result.ended) {
     $came = $false
-    # The pipe breaks when the VM turns off, which is an end and no failure.
-    if ($read) { try { $came = $read.Wait(50) } catch { $read = $null } }
-    if ($came) {
+    # The pipe breaks when the VM turns off, which is an end and no failure, or resets: then
+    # the next boot's console is on a new connection.
+    if ($console_open -and $reading -and $read) { try { $came = $read.Wait(50) } catch { $read = $null } }
+    if (-not $console_open) {
+      if ($pipe) { $pipe.Dispose() }
+      $pipe = $null
+      $read = $null
+      Start-Sleep -Milliseconds 50
+    } elseif (-not $reading -and $pipe) {
+      Start-Sleep -Milliseconds 50 # the pipe stays connected, and fills
+    } elseif ($came) {
       $count = $read.Result
       if ($count -eq 0) { $read = $null } else {
         if ($written -lt $console_bytes_max) { $log.Write($buffer, 0, $count); $log.Flush(); $written += $count }
@@ -176,7 +255,15 @@ try {
         if ($text.Length -gt 8192) { [void]$text.Remove(0, $text.Length - 4096) }
         try { $read = $pipe.ReadAsync($buffer, 0, $buffer.Length) } catch { $read = $null }
       }
-    } elseif (-not $read) { Start-Sleep -Milliseconds 50 }
+    } elseif (-not $read) {
+      Start-Sleep -Milliseconds 50
+      if ($pipe) { $pipe.Dispose() }
+      $pipe = new_console
+      try {
+        $pipe.Connect(50)
+        $read = $pipe.ReadAsync($buffer, 0, $buffer.Length)
+      } catch { $read = $null }
+    }
     while ($next -lt $request.events.Count -and $clock.Elapsed.TotalSeconds -ge $request.events[$next].at) {
       $what = $request.events[$next].do
       $said = 'done'
@@ -186,7 +273,8 @@ try {
     }
     if ($clock.ElapsedMilliseconds -ge $state_due) {
       $state_due = $clock.ElapsedMilliseconds + 500
-      if ((Hyper-V\Get-VM -Id $vm.Id).State -eq 'Off') { $result.ended = 'the VM turned off' }
+      # Not while its last words still come.
+      if (-not $came -and (Hyper-V\Get-VM -Id $vm.Id).State -eq 'Off') { $result.ended = 'the VM turned off' }
     }
     if ($clock.Elapsed.TotalSeconds -ge $request.seconds) { $result.ended = 'time was up' }
   }

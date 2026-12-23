@@ -38,7 +38,7 @@
 // Over TCP, quic_transport_parameters is unsupported_extension (RFC 9001 8.2); in QUIC
 // mode (quic.hpp) a legacy_session_id is PROTOCOL_VIOLATION, no ALPN protocol (or none
 // offered) no_application_protocol, and no quic_transport_parameters missing_extension.
-// With with_quic_option<P> (provider.hpp, decision 0207) one server type does both: a
+// With with_quic_option<P> (provider.hpp, decision 0217) one server type does both: a
 // connection given set_quic() is QUIC's, any other a stream's, each with its own checks.
 // 0-RTT is rejected (decision 0045): early data a client sends anyway is skipped by the
 // record layer, up to `early_data_skip` bytes (4.2.10). A client Certificate or

@@ -38,11 +38,12 @@ under `platforms/`), and the twins `m1_sim_*` (namespace `m1_sim`).
 | `web_app_rpi_3b` | `rpi.cpp` | `platforms/rpi-3b` | `qemu-aarch64-kernel` | `BOARD_RPI_3B` | CDC-ECM behind a hub on DWC2 (`hal/dwc2`, `usb`) | `m1_sim_rpi_3b` | `m1_rpi_3b(_shipped)`, `rpi_3b_*_qemu` |
 | `web_app_rpi_3b_lan` | `rpi.cpp` | `platforms/rpi-3b` | `qemu-aarch64-kernel` | `BOARD_RPI_3B`, `NIC_LAN95XX` | LAN9514 (`hal/lan95xx`) on DWC2; not booted, QEMU has none | `m1_sim_rpi_3b_lan` | footprint gate only |
 | `web_app_rpi_zero_2w` | `rpi.cpp` | `platforms/rpi-zero-2w` | `qemu-aarch64-kernel` | `BOARD_RPI_ZERO_2W` | CDC-ECM on the DWC2 root port, no hub | `m1_sim_rpi_zero_2w` | `m1_rpi_zero_2w(_shipped)`, `rpi_zero_2w_*_qemu` |
+| `web_app_hyperv` | `hyperv.cpp` | `platforms/hyperv-x86_64` | `kvm-x86_64` | | NetVSC on the VMBus (`hal/hyperv`); virtio-net where Hyper-V offers no adapter, as on QEMU | `m1_sim_hyperv` | `m1_hyperv(_shipped, _no_bus)`, `web_app_hyperv_*_qemu` |
 
 Every shipped build has a footprint gate (`tools/check.py list footprint` lists them).
 What differs below the table is in the entry file: the pools' buffer sizes are its
 `paged_buffer_pool` definitions, which take pages as they are used (decision 0113;
-`rpi_app.hpp` for the Pi; on UEFI the machine's are
+`rpi_app.hpp` for the Pi, `hyperv_app.hpp` for Hyper-V; on UEFI the machine's are
 `platforms/web-host/uefi/src/host.cpp`'s), and its comments say where entropy and link
 changes come from. In short: entropy from `getrandom` on Linux, RDSEED/RDRAND or RNDR in
 the UEFI image, the platform's `entropy` in the kernel images (FEAT_RNG, the BCM2835 RNG
@@ -57,7 +58,7 @@ in the file of its "Defined in" column) unless the row says otherwise.
 
 | Macro | Set by | Selects |
 |---|---|---|
-| `TEST_SERVICES` | the `_test` images and the Pi twins | discard, chargen and `/stats` (`<vtr/web_host/bulk.hpp>`; on UEFI, `web::test_services`) |
+| `TEST_SERVICES` | the `_test` images, the Pi twins and `m1_sim_hyperv` | discard, chargen and `/stats` (`<vtr/web_host/bulk.hpp>`; on UEFI, `web::test_services`) |
 | `TLS` | the `_tls` builds, `m1_sim_https` | HTTPS on 443 beside HTTP (`https.hpp`). It also changes constants in shared headers: 48 connections, not 32 (`native.hpp`), and 4 accept loops, not 3 (`app.hpp`), so every file of one build must agree on it |
 | `TLS_TEST` | the `_tls_test` builds, `m1_sim_https` | the public test credentials are allowed (`credentials_check.hpp`), and `/stats` |
 | `TLS_CREDENTIALS="file"` | `web_app_uefi_tls(_test)`; for the shipped image, the CMake cache variable of the same name | the header that holds the certificate chain and key |
@@ -67,7 +68,7 @@ in the file of its "Defined in" column) unless the row says otherwise.
 | `NIC_LAN95XX` | `web_app_rpi_3b_lan`, `m1_sim_rpi_3b_lan` | the board's LAN9514 instead of CDC-ECM |
 | `BOARD_RPI_3B`, `BOARD_RPI_ZERO_2W` | the Pi images and their twins | the board: a hub or not, the SD card |
 | `SIM_HTTPS` | `m1_sim_https` | the TLS scenarios and peers of the twin |
-| `SIM_E1000E`, `SIM_IGB`, `SIM_GEM` | the Intel and GEM twins | the twin's board; `sim/board_nic.hpp` derives `SIM_INTEL` |
+| `SIM_E1000E`, `SIM_IGB`, `SIM_GEM`, `SIM_HYPERV` | the Intel, GEM and Hyper-V twins | the twin's board; `sim/board_nic.hpp` derives `SIM_INTEL` |
 | `SIM_SMALL` | `sim/host.hpp`, under AddressSanitizer | the twin's long scenarios at a smaller size |
 
 ## Entry files
@@ -96,8 +97,8 @@ in the file of its "Defined in" column) unless the row says otherwise.
 - `cmake/`: the builds, one file per service or board (`common.cmake`: the app's
   components, the footprint symbol lists and the twins' helpers; `uefi.cmake`,
   `intel.cmake` with the Intel twins, `tls.cmake`, `kernel.cmake` with the GEM twin,
-  `linux.cmake`, and `twins.cmake`: `m1_sim`, `m1_sim_https` and the Pi twins), included
-  by `CMakeLists.txt`.
+  `linux.cmake`, `twins.cmake`: `m1_sim`, `m1_sim_https` and the Pi twins, and
+  `hyperv.cmake`: `m1_sim_hyperv`), included by `CMakeLists.txt`.
 - `kernel.cpp` (`web_app_kernel`, `qemu-aarch64-kernel` preset; decision 0066): the arm64
   kernel image on QEMU xlnx-zcu102, the Cadence GEM (`hal/cadence`) and its PHY (`phy`):
   the first GEM the tree enables, its GIC SPI bound, its MDIO clock from its pclk, the PHY
@@ -125,19 +126,28 @@ in the file of its "Defined in" column) unless the row says otherwise.
   SDHCI from the tree in `rpi.cpp`). `web_app_rpi_3b_lan` is the 3B built for the
   board's LAN9514 (`VTR_WEB_APP_NIC_LAN95XX`, `hal/lan95xx`; not booted, QEMU has none;
   twin `m1_sim_rpi_3b_lan`).
-- `sim/` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
-  DHCP client and mDNS responder on the virtio-net driver over the simulated device model
-  (event indexes, checksum offload and segmentation offload negotiated; the stack gets
-  the image's pool of large frames, review P9R-5), bridged onto a simulated Ethernet
-  segment with a DHCP server, an mDNS resolver and 1,000 HTTP clients on ten hosts, all in
-  virtual time with fixed seeds. `sim/host.hpp` is what the application hosts share and
-  the board a build selects: `board_nic.hpp`/`.cpp` (virtio-net, e1000e, igb, with
+- `hyperv.cpp` (`web_app_hyperv`, `kvm-x86_64` preset; decision 0207): the image for a
+  Generation 2 virtual machine on Hyper-V, built by `platforms/hyperv-x86_64`, on the
+  hypervisor's clock, timer and interrupts. It takes its network device at boot: NetVSC, or
+  virtio-net where no adapter is offered. The machine above the device is
+  `hyperv_app.hpp`, the adapter kept running `hyperv_net.hpp`, the boot disk's first blocks
+  read `hyperv_disk.hpp`; the twin `m1_sim_hyperv` compiles all three.
+- `sim/` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack, DHCP
+  client and mDNS responder on the virtio-net driver over the simulated device model
+  (event indexes, checksum offload and segmentation offload negotiated; the stack gets the
+  image's pool of large frames, review P9R-5), bridged onto a simulated Ethernet segment
+  with a DHCP server, an mDNS resolver and 1,000 HTTP clients on ten hosts, all in virtual
+  time with fixed seeds. `sim/host.hpp` is what the application hosts share and the board
+  a build selects: `board_nic.hpp`/`.cpp` (virtio-net, e1000e, igb, with
   `env.hpp`/`.cpp`), `board_gem.hpp`/`.cpp` (the GEM kernel image), `board_rpi.hpp`/`.cpp`
-  (the Pi images' `rpi_app.hpp` over the DWC2 model); `sim/twin.hpp` the world and the
-  declarations of its peers, defined in `peers.cpp` (DHCP server, mDNS resolver, HTTP and
-  HTTPS clients, attackers); `scenarios.cpp` the fault matrix, /stats and resource
-  exhaustion; `long_runs.cpp` the long runs, the idle app and the bulk services' idle
-  timeouts; `https.cpp` the TLS build's scenarios; `rpi.cpp` the Pi boards' USB bring-up.
+  (the Pi images' `rpi_app.hpp` over the DWC2 model), `board_hyperv.hpp`/`.cpp` (the
+  Hyper-V image's `hyperv_app.hpp` over the simulated VMBus host); `sim/twin.hpp` the
+  world and the declarations of its peers, defined in `peers.cpp` (DHCP server, mDNS
+  resolver, HTTP and HTTPS clients, attackers); `scenarios.cpp` the fault matrix, /stats
+  and resource exhaustion; `long_runs.cpp` the long runs, the idle app and the bulk
+  services' idle timeouts; `https.cpp` the TLS build's scenarios; `rpi.cpp` the Pi boards'
+  USB bring-up; `hyperv.cpp` the ways the Hyper-V host ends the adapter and changes the
+  disk.
 - `native.hpp`: what the native-stack compositions share (Linux TAP, UEFI, the GEM kernel
   image, the Pi images through `rpi_app.hpp`, and the twins): the stack's table sizes
   (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the TCP buffers
@@ -466,14 +476,15 @@ devices, firmware or KVM.
   and nothing else: none on virtio-net and the Intel NICs (link changes interrupt), 60 a
   minute on the GEM (the PHY), 720 on the Pi boards (the ECM device reads the function's
   interrupt endpoint every 100 ms and the supervisor checks it every 250 ms; they fall
-  together twice a second).
+  together twice a second), 48 on Hyper-V (NetVSC looks for a host that fell silent).
 - `m1_sim_port` and the boards' `_port`: a segment port that fails
   (`sim::packet_port::fail()`) under the board's bridge and under the flood's drain; each
   failed receive is counted and waited out (`port_retry`, so about 100 a second, not a
   spin, which a forked child's alarm would catch), and each frame sent to it is dropped
   and counted (`sim/host.hpp`'s `port_failures`).
 - The boards' twins (`m1_sim_e1000e`, `m1_sim_igb`, `m1_sim_gem`, `m1_sim_rpi_3b`,
-  `m1_sim_rpi_zero_2w`, `m1_sim_rpi_3b_lan` for the 3B's LAN9514 build; CMake's
+  `m1_sim_rpi_zero_2w`, `m1_sim_rpi_3b_lan` for the 3B's LAN9514 build, `m1_sim_hyperv`,
+  with its host's scenarios in `m1_sim_hyperv_host`; CMake's
   `m1_sim_board`) run what depends on the device path: the
   fault matrix (with the link flap through the board's link path: an interrupt, the
   PHY poll, ECM's notification; no vouched row where the device vouches for no

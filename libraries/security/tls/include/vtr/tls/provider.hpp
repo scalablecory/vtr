@@ -340,7 +340,7 @@ concept tls_provider = requires {
 //   static constexpr bool quic_transport = true;
 //       the handshake for QUIC (RFC 9001, quic.hpp): no records; handshake bytes and
 //       secrets per encryption level go to a quic_handler
-//   static constexpr bool quic_optional = true;   (a server only; decision 0207)
+//   static constexpr bool quic_optional = true;   (a server only; decision 0217)
 //       either transport, chosen per connection: records over a stream, or QUIC once
 //       set_quic() is called. One server type then serves both, so a program with TLS
 //       over TCP and over QUIC links one copy of the state machine; each connection

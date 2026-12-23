@@ -12,7 +12,7 @@
 //
 // P is an ordinary TLS provider (provider.hpp); its suites must be among QUIC's (all three TLS 1.3
 // suites are). A composition that also serves TLS over TCP gives both sides
-// tls::with_quic_option<P> (decision 0207): its tls::server<P, Signer> is then this session's, and
+// tls::with_quic_option<P> (decision 0217): its tls::server<P, Signer> is then this session's, and
 // the handshake's state machine is linked once. The session owns its handshake storage, each a
 // template parameter with a default:
 //   Reassembly  the largest message received, split across CRYPTO frames (the server's
@@ -54,7 +54,7 @@ namespace vtr::quic {
 namespace detail {
 
 // A client's: P in QUIC mode. A server's: the same, but P itself when it already has
-// with_quic_option (decision 0207), so a server over TCP and this session share one
+// with_quic_option (decision 0217), so a server over TCP and this session share one
 // tls::server type.
 template <class P>
 using quic_provider = std::conditional_t<tls::is_quic<P>, P, tls::with_quic<P>>;

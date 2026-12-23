@@ -64,7 +64,7 @@ inline constexpr std::uint64_t h3_unidirectional_streams = 4;
 // stream, 4 KiB of crypto data per level each way, 64 packets in flight.
 using h3_storage = quic::connection_storage<16, 8192, 4096, 64>;
 // Over the HTTPS part's provider (tls_provider_for<true>): its tls::server type is this
-// session's, linked once (decision 0207).
+// session's, linked once (decision 0217).
 using h3_tls = quic::tls_server_session<tls_quic_provider, tls_signer>;
 
 // One endpoint slot: a QUIC connection over its storage and the TLS session its handshake

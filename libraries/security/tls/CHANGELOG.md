@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `with_quic_option<P>` (decision 0207): one server type for both transports, a
+- `with_quic_option<P>` (decision 0217): one server type for both transports, a
   connection QUIC's once `set_quic()` gives it a handler (`over_quic()`), a stream's
   otherwise; `has_quic_option` and `quic_capable` name it. A program serving TLS over TCP
   and QUIC links the server's state machine once. Providers without it compile as before.

@@ -87,6 +87,91 @@ TEST_CASE("aux spi: SPI1 and SPI2 pass the SPI contract over the register model"
     }
 }
 
+namespace {
+using irq_aux_t = bcm2835::aux_spi<model_bus, model_bus, bcm2835::model::vclock, 8, true>;
+
+// The fixture with an interrupt-driven controller, polled only when its line is high or a
+// bound has come.
+struct irq_fixture : fixture {
+  using controller_type = irq_aux_t;
+  irq_aux_t irq_ctl{m.aux.bus(), m.s.bus(), m.clock, cfg(1)};
+  bcm2835::model::line_run last;
+  bool dead = false; // the line never reaches the CPU
+  irq_aux_t& controller() { return irq_ctl; }
+  bool run(task<void> t) {
+    last = bcm2835::model::drive_on_line(
+        irq_ctl, m, [this] { return !dead && m.irq(); }, std::move(t));
+    return last.done;
+  }
+};
+} // namespace
+
+TEST_CASE("aux spi: interrupt-driven, it passes the SPI contract and releases its line") {
+  for (const char* name : spi::testing::case_names) {
+    irq_fixture f;
+    const auto r = spi::testing::run_case(f, name);
+    if (!r.ok())
+      std::fprintf(stderr, "  spi contract case %s failed at line %d: %s\n", r.suite_case, r.line,
+                   r.expr);
+    CHECK(r.ok());
+    CHECK_EQ(f.m.violations, 0u);
+    CHECK_EQ(f.last.stuck_high, 0u);
+    CHECK(!f.m.irq());
+  }
+}
+
+TEST_CASE("aux spi: interrupts refill every three words, and the end is one more") {
+  irq_fixture f;
+  auto d = f.irq_ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 16), message::write(16), c)));
+  CHECK(c.status.has_value());
+  // The start with four words, a wake for each three after, and the idle interrupt.
+  CHECK_EQ(f.last.polls, 1u + 4u + 1u);
+  CHECK_EQ(f.m.words, 16u);
+}
+
+TEST_CASE("aux spi: its interrupts lost, a transfer the FIFO holds ends at the bound") {
+  irq_fixture f;
+  f.dead = true;
+  auto d = f.irq_ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 4), message::write(4), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(c.transferred, 4u);
+  CHECK_EQ(f.last.polls, 2u);
+  CHECK(f.m.clock.t.ns > 2 * 4 * 8 * 1'000);
+  // Longer than the FIFO, nobody refills it: timeout at the bound, the buffer back.
+  CHECK(f.run(send(*d, filled(f, 16), message::write(16), c)));
+  REQUIRE(!c.status.has_value());
+  CHECK_EQ(c.status.error(), error::timeout);
+  CHECK_EQ(c.buffer.size(), 16u);
+  CHECK(c.transferred < 16u);
+  CHECK_EQ(f.irq_ctl.timeouts(), 1u);
+  // With the line back, the next transfer is whole.
+  f.dead = false;
+  CHECK(f.run(send(*d, filled(f, 16), message::write(16), c)));
+  CHECK(c.status.has_value());
+}
+
+TEST_CASE("aux spi: a poll that comes late finds no word lost") {
+  fixture f;
+  auto d = f.ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  spi::completion c;
+  bcm2835::model::done_hook hook;
+  start_detached(send(*d, filled(f, 16), message::exchange(16), c), &hook);
+  for (int i = 0; i < 20 && !hook.done; ++i) {
+    f.ctl.poll();
+    f.m.advance_to(f.m.clock.t + time::microseconds(50)); // six words' time
+  }
+  REQUIRE(hook.done);
+  CHECK(c.status.has_value());
+  CHECK_EQ(f.m.violations, 0u); // a word into a full receive FIFO would be one
+}
+
 TEST_CASE("aux spi: the speed field and AUX_ENABLES") {
   static_assert(bcm2835::aux_spi_speed(250'000'000, 1'000'000) == 124);
   static_assert(bcm2835::aux_spi_speed(250'000'000, 125'000'000) == 0);

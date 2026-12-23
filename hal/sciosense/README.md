@@ -21,7 +21,7 @@ Footprint gate: `sciosense_footprint`
 `hal/cadence` are: it names a device and its registers (decision 0025: `hal/`, kind
 `driver`) but no OS or MCU, taking its bus through the `serial-bus` concepts (decision
 0036). The HAT's other parts are in `hal/ti` and `hal/skyworks`. The register model is
-`tests/as6500_model.hpp`, as `hal/arm/tests/pl011_model.hpp` is.
+`tests/as6500_model.hpp`.
 
 ## API
 `vtr/sciosense/as6500.hpp` (`vtr::sciosense::as6500`): `config` and `config_image`,

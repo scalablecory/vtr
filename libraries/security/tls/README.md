@@ -44,7 +44,7 @@ is unexpected_message, bytes at a level TLS has left are PROTOCOL_VIOLATION (RFC
 mode. Over TCP, a ClientHello carrying quic_transport_parameters is unsupported_extension
 (8.2). QUIC's adapter is `vtr/quic/tls_adapter.hpp` in `quic`.
 
-Both transports in one server type (decision 0207): over `with_quic_option<P>` a server
+Both transports in one server type (decision 0217): over `with_quic_option<P>` a server
 connection is QUIC's once `set_quic()` gives it a handler before its first input
 (`over_quic()`), a stream's otherwise, so a program that serves TLS over TCP and QUIC
 links one copy of the state machine. Each QUIC difference above is then a branch on the

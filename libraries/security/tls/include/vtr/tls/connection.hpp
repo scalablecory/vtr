@@ -264,7 +264,7 @@ public:
   // --- QUIC (with_quic<P> or with_quic_option<P>, quic.hpp) ----------------------------
 
   // The handshake runs over QUIC: always with with_quic<P>; with with_quic_option<P> once
-  // set_quic() has given it a handler (decision 0207); never otherwise.
+  // set_quic() has given it a handler (decision 0217); never otherwise.
   [[nodiscard]] bool over_quic() const noexcept {
     if constexpr (is_quic<P>)
       return true;
