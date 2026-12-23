@@ -4,7 +4,7 @@
   2026-12-15; the number may change when the branch merges)
 - Date: 2026-12-15
 - Phase: 12g
-- Governs: `examples/hello-web/docs/`, `tools/screenshots/`
+- Governs: `tools/screenshots/`, `examples/hello-web/docs/`
 
 ## Context
 Phase 12g's item (g) puts screenshots of hello-web in the root README and the example's

@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-15
 - Phase: 12g
-- Governs: `examples/hello-web/`, `libraries/formats/json/`, `libraries/net/web-json/`,
+- Governs: `libraries/formats/json/`, `libraries/net/web-json/`, `examples/hello-web/`,
   `tests/hello-minimal/`
 
 ## Context

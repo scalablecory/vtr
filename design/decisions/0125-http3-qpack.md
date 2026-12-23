@@ -3,10 +3,10 @@
 - Status: proposed
 - Date: 2026-12-22
 - Phase: 11
-- Governs: `design/decisions/0125-http3-qpack.md`, `examples/hello-web/`,
-  `libraries/net/field-coding/`, `libraries/net/http2/`, `libraries/net/http3/`,
-  `libraries/net/qpack/`, `libraries/net/quic/`, `platforms/web-host/`,
-  `tests/hello-minimal/`, `tools/interop/fetch-qifs.sh`
+- Governs: `design/decisions/0125-http3-qpack.md`, `libraries/net/field-coding/`,
+  `libraries/net/http2/`, `libraries/net/quic/`, `libraries/net/qpack/`,
+  `libraries/net/http3/`, `tools/interop/fetch-qifs.sh`, `platforms/web-host/`,
+  `examples/hello-web/`, `tests/hello-minimal/`
 
 ## Context
 

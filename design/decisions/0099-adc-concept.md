@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
-- Governs: `hal/rp1/`, `libraries/platform/adc/`
+- Governs: `libraries/platform/adc/`, `hal/rp1/`
 
 ## Context
 Phase 13f's RP1 item includes the ADC and its temperature sensor. Decision 0088 gave the

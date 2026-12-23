@@ -3,9 +3,9 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-16
 - Phase: 12c
-- Governs: `cmake/vtr-app.cmake`, `examples/hello-web/`, `libraries/net/dhcp/`,
-  `libraries/net/linklocal/`, `libraries/net/netstack/`, `platforms/web-host/`,
-  `tests/hello-minimal/`
+- Governs: `libraries/net/linklocal/`, `libraries/net/netstack/`, `libraries/net/dhcp/`,
+  `platforms/web-host/`, `examples/hello-web/`, `tests/hello-minimal/`,
+  `cmake/vtr-app.cmake`
 
 ## Context
 M1's premise is a device that appears on a network with no configuration (phase 12c,

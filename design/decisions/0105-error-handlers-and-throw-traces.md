@@ -10,10 +10,9 @@
   its head too; they had kept the bare 500.
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `cmake/vtr-app.cmake`, `examples/hello-web/`, `libraries/core/core/`,
-  `libraries/core/throw-trace/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `libraries/net/http3/`, `libraries/net/web/`, `platforms/web-host/`,
-  `tests/hello-minimal/`
+- Governs: `libraries/core/throw-trace/`, `libraries/core/core/`, `libraries/net/http/`,
+  `libraries/net/http2/`, `libraries/net/web/`, `platforms/web-host/`, `examples/hello-web/`, `cmake/vtr-app.cmake`,
+  `tests/hello-minimal/`, `libraries/net/http3/`
 
 ## Context
 Decision 0096 item 19 made the HTTP server's handler boundary answer a handler's throw

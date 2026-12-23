@@ -3,8 +3,8 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `libraries/core/allocators/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `libraries/net/uri/`, `libraries/net/web/`
+- Governs: `libraries/net/uri/`, `libraries/core/allocators/`, `libraries/net/http/`,
+  `libraries/net/http2/`, `libraries/net/web/`
 
 ## Context
 Phase 12d's `web` routes on the request's path and query and binds decoded captures and

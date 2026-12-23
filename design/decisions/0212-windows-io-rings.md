@@ -3,8 +3,7 @@
 - Status: proposed (decided by Claude under the owner's delegation of 2026-12-13)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `hal/windows/iocp/`, `hal/windows/iocp/include/vtr/iocp/port.hpp`,
-  `hal/windows/ioring/`
+- Governs: `hal/windows/iocp/`, `hal/windows/ioring/`
 
 ## Context
 

@@ -4,7 +4,7 @@
   the PC's lead, delegated by the owner on 2026-12-22)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `platforms/x86_64-uefi/`, `tools/image-builder/`, `tools/test-runner/`
+- Governs: `tools/image-builder/`, `tools/test-runner/`, `platforms/x86_64-uefi/`
 
 ## Context
 
