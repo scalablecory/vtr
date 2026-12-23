@@ -5,9 +5,9 @@ Status: experimental (0.1.0). Windows only.
 Names: target `vtr::ioring`, include `<vtr/ioring/...>`, namespace `vtr::ioring`.
 
 Files on a Windows I/O ring, as the async-io block device (decision 0212). The ring is
-attached to an `iocp::port`, so one thread waits for its files and its sockets together. It
-is a block device over an existing file: it creates no file, does not grow one and has no
-directory operations.
+attached to an `iocp::port`, so one thread waits for its files and its sockets together.
+It is a block device over an existing file: it creates no file, does not grow one and has
+no directory operations.
 
 - `ring`: the queues, their submission in one call per pass of the port, and cancellation.
 - `block_file` (`io::block_device`): reads, writes, flush and durable writes, through the
@@ -16,10 +16,10 @@ directory operations.
 API: `vtr/ioring/ring.hpp` (`ring`, `ring_options`), `vtr/ioring/block.hpp` (`block_file`,
 `block_options`). Example: `examples/ioring_copy.cpp`.
 
-It needs a Windows whose I/O rings write files: interface version 3, which the SDK's headers
-tie to Windows 11 22H2. That limit was read there and not run: the test machine is newer. On
-an older Windows a program that links this library starts, and making the ring throws
-`invalid_argument` (`unsupported`).
+It needs a Windows whose I/O rings write files: interface version 3, which the SDK's
+headers tie to Windows 11 22H2. That limit was read there and not run: the test machine is
+newer. On an older Windows a program that links this library starts, and making the ring
+throws `invalid_argument` (`unsupported`).
 
 Untrusted input: none (Windows reads the disk; a block's content is not interpreted)
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
@@ -52,32 +52,33 @@ its files. A ring is not destroyed from a coroutine that the port is resuming.
 
 A ring belongs to its port's thread. Its slots come from `alloc::pages`. Its queues have a
 fixed size: at most `ring::entries()` transfers are under way, for all its files together,
-and each keeps a place for its own cancel. One more fails at once with `no_buffer_space`. The
-operations are awaiters with no frame.
+and each keeps a place for its own cancel. One more fails at once with `no_buffer_space`.
+The operations are awaiters with no frame.
 
 ### Errors
 
-- `ring`'s constructor throws `invalid_argument` (`invalid_argument` for a queue size out of
-  range, `unsupported` for a Windows without rings that write) and `io_failure`.
-- `block_file::open` throws `invalid_argument` (`invalid_argument` for options it refuses or
-  a file smaller than a block, `unsupported` for what is not a file on a disk) and
+- `ring`'s constructor throws `invalid_argument` (`invalid_argument` for a queue size out
+  of range, `unsupported` for a Windows without rings that write) and `io_failure`.
+- `block_file::open` throws `invalid_argument` (`invalid_argument` for options it refuses
+  or a file smaller than a block, `unsupported` for what is not a file on a disk) and
   `io_failure`, the file closed first.
 - Reads, writes and flushes throw `invalid_argument` (a request outside the geometry),
   `state_conflict` (`read_only`; `closed`: a file closed before or during the operation),
-  `out_of_space` (`no_space`) and `io_failure`, a short transfer included. Values: the bytes
-  moved, `canceled`, and `no_buffer_space` for full queues or a Windows short of memory.
+  `out_of_space` (`no_space`) and `io_failure`, a short transfer included. Values: the
+  bytes moved, `canceled`, and `no_buffer_space` for full queues or a Windows short of
+  memory.
 
 A lease goes back to its pool before the throw. After a write that threw or was canceled,
 its blocks hold the old bytes, the new ones or some of each. The file stays usable.
 
 ## Known hazards
 
-- **A cached write is not durable** until a flush. `block_write::fua` on a cached file costs a
-  flush of the whole file; on an unbuffered one it is written through.
-- **Unbuffered reads and writes of a file wait while that file is flushed**, about 2.5 ms on
-  the test machine. Cached reads go on.
-- **Cached transfers copy on the port's thread**, and a cached read that misses the cache may
-  hold it longer.
+- **A cached write is not durable** until a flush. `block_write::fua` on a cached file
+  costs a flush of the whole file; on an unbuffered one it is written through.
+- **Unbuffered reads and writes of a file wait while that file is flushed**, about 2.5 ms
+  on the test machine. Cached reads go on.
+- **Cached transfers copy on the port's thread**, and a cached read that misses the cache
+  may hold it longer.
 - **Writing a part of a file that was never written holds the thread**: Windows writes the
   zeros before it first. Fill the file before.
 
@@ -89,20 +90,34 @@ its blocks hold the old bytes, the new ones or some of each. The file stays usab
 
 ## Verification
 
-All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on files of their
-own in the user's temporary folder. Mutations: `tests/mutations.json`; those of the port's
-side are in iocp's.
+All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on files of
+their own in the user's temporary folder. Mutations: `tests/mutations.json`; those of the
+port's side are in iocp's.
 
 - `ioring_block_test` (11 cases): the block contract of `vtr/io/testing/`, cached and
   unbuffered; offsets, durable writes, short reads, refusals, and flushes beside the loop.
-- `ioring_ring_test` (19 cases): the promises of decision 0212, full queues, and a wait shared
-  with sockets. They read a pipe, whose reads stay under way for as long as the test wants.
-- **By injection only**: a Windows without I/O rings, one short of memory for a submission,
-  and one with no thread for a flush. Versions 1 and 2 are real rings, asked for by number.
-- **Not tested**: a full disk, a write-protected volume, a network file, and a disk's cancel
-  (the disk of the test machine never granted one).
+- `ioring_ring_test` (19 cases): the promises of decision 0212, full queues, and a wait
+  shared with sockets. They read a pipe, whose reads stay under way for as long as the
+  test wants.
+- **By injection only**: a Windows without I/O rings, one short of memory for a
+  submission, and one with no thread for a flush. Versions 1 and 2 are real rings, asked
+  for by number.
+- **Not tested**: a full disk, a write-protected volume, a network file, and a disk's
+  cancel (the disk of the test machine never granted one).
 
 ## Benchmarks
 
-`ioring_bench` compares `block_file` with the same transfers as plain overlapped calls on a
-completion port. No numbers yet: they need a quiet machine.
+`ioring_bench` compares `block_file` with the same transfers as plain overlapped calls on
+a completion port, without awaiters. 2026-12-22 on a Ryzen 9 5950X (32 threads) with
+Windows 11 build 26300 and the "High performance" power plan; WSL shares the CPU with
+Windows, its load was at most 0.26, and Windows' CPU use before each run at most 5.9%.
+Nanoseconds for a transfer of 4 KiB, median of 5 runs, range in brackets:
+
+| | completion port | `ioring` |
+|---|---|---|
+| unbuffered read, 1 under way | 81,165 (80,203-83,420) | 83,262 (82,645-84,340) |
+| unbuffered read, 32 under way | 7,607 (7,543-7,824) | 7,450 (7,403-7,580) |
+| unbuffered write, 32 under way | 9,879 (9,814-9,896) | 9,246 (9,174-9,259) |
+| cached read, 32 under way | 4,143 (4,075-4,541) | 3,806 (3,775-3,860) |
+
+The ring saves 2 to 8% with many transfers under way, and costs 3% with one.

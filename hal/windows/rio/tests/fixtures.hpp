@@ -95,9 +95,20 @@ connected_pair(engine& on, stream_options options = {}) {
   co_return std::pair{std::move(client), std::move(server)};
 }
 
-// Limits that no test but one about a limit reaches.
-constexpr engine_limits roomy() noexcept {
-  return {.requests = 1024, .buffers = 64, .buffer_size = 4096, .close_wait = time::seconds(10)};
+// An engine without limits.
+constexpr engine_options roomy(std::uint32_t buffer_size = 4096) noexcept {
+  return {.buffer_size = buffer_size, .close_wait = time::seconds(10)};
+}
+// One that may register `buffers` buffers and no more.
+constexpr engine_options only(std::uint32_t buffers, std::uint32_t buffer_size) noexcept {
+  engine_options options = roomy(buffer_size);
+  options.locked_bytes =
+      engine::unread_bytes + std::size_t{buffers} * ((buffer_size + 63) / 64 * 64);
+  return options;
+}
+// The engine's buffers in use.
+inline std::size_t leased(engine& on) noexcept {
+  return on.buffers().stats().live_bytes / on.buffers().buffer_size();
 }
 
 template <class E>
@@ -107,7 +118,7 @@ struct stream_fixture {
   engine on{events, roomy()};
   task<std::pair<stream_type, stream_type>> connect() { return connected_pair<E>(on); }
   bool run(task<void> t) { return drive(events, std::move(t)); }
-  std::size_t buffers_free() noexcept { return on.buffers().available(); }
+  std::size_t buffers_free() noexcept { return ~std::size_t{0} - leased(on); } // no limit
 };
 
 template <class E>

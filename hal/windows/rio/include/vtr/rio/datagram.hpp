@@ -156,8 +156,8 @@ public:
   basic_udp_socket() noexcept = default;
   // Binds as iocp::basic_udp_socket::bind does, and posts the receives.
   // Throws: what that throws; invalid_argument for a limit of 0; out_of_space
-  // (no_buffer_space) when the engine has no share of requests left, or Windows no memory;
-  // std::bad_alloc.
+  // (no_buffer_space) at the engine's limit of registered memory, or when Windows refuses
+  // the memory or the queues; std::bad_alloc.
   static basic_udp_socket bind(engine& on, const E& at, const datagram_limits& limits,
                                options_type options = {}) {
     basic_udp_socket udp;

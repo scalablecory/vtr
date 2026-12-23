@@ -28,10 +28,7 @@ void require(bool ok) {
     __builtin_trap();
 }
 
-rio::engine_limits limits() {
-  return {
-      .requests = 1024, .buffers = 256, .buffer_size = bulk_bytes, .close_wait = time::seconds(1)};
-}
+constexpr rio::engine_options setup{.buffer_size = bulk_bytes, .close_wait = time::seconds(1)};
 
 // The two backends under one face. A read gives the bytes that it brought.
 struct ordinary {
@@ -85,7 +82,7 @@ struct connections {
     typename Backend::stream client, server;
   };
   iocp::port port;
-  rio::engine on{port, limits()};
+  rio::engine on{port, setup};
   std::vector<std::unique_ptr<pair>> pairs;
   unsigned running = 0;
 
@@ -156,19 +153,26 @@ void exchanges(std::uint64_t n, unsigned count) {
   }
   all.run();
 }
-template <class Backend>
+// With `warm`, after a first transfer that was read to its end: Windows then serves a
+// registered connection faster than one that starts with all of them (README, "Benchmarks").
+template <class Backend, bool warm = false>
 void bulk(std::uint64_t n) {
   connections<Backend> one(1);
-  one.running = 2;
-  start_detached(one.read_bulk(*one.pairs[0], n));
-  start_detached(one.send_bulk(*one.pairs[0], n));
-  one.run();
+  const auto move = [&](std::uint64_t count) {
+    one.running = 2;
+    start_detached(one.read_bulk(*one.pairs[0], count));
+    start_detached(one.send_bulk(*one.pairs[0], count));
+    one.run();
+  };
+  if constexpr (warm)
+    move(1);
+  move(n);
 }
 
 template <class Backend>
 struct datagrams {
   iocp::port port;
-  rio::engine on{port, limits()};
+  rio::engine on{port, setup};
   typename Backend::socket from = Backend::bind(on);
   typename Backend::socket to = Backend::bind(on);
   unsigned running = 0;
@@ -228,6 +232,8 @@ BENCHMARK("iocp: TCP 64-byte exchange, 64 connections", n) { exchanges<ordinary>
 BENCHMARK("rio:  TCP 64-byte exchange, 64 connections", n) { exchanges<over_rio>(n, many); }
 BENCHMARK("iocp: TCP bulk, per 64 KiB", n) { bulk<ordinary>(n); }
 BENCHMARK("rio:  TCP bulk, per 64 KiB", n) { bulk<over_rio>(n); }
+BENCHMARK("iocp: TCP bulk after a first transfer, per 64 KiB", n) { bulk<ordinary, true>(n); }
+BENCHMARK("rio:  TCP bulk after a first transfer, per 64 KiB", n) { bulk<over_rio, true>(n); }
 BENCHMARK("iocp: UDP 1200-byte datagram in bursts of 32", n) { bursts<ordinary>(n); }
 BENCHMARK("rio:  UDP 1200-byte datagram in bursts of 32", n) { bursts<over_rio>(n); }
 BENCHMARK("rio:  the same, each burst one segmented send", n) { bursts<over_rio, true>(n); }

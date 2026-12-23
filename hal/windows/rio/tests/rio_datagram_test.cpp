@@ -230,8 +230,7 @@ TEST_CASE("rio: a segmented send arrives as datagrams of its size, the last one 
 
 TEST_CASE("rio: a socket closed with receives posted and waiting ends them; its share is free") {
   iocp::port p;
-  rio::engine on(p,
-                 {.requests = 40, .buffers = 0, .buffer_size = 0, .close_wait = time::seconds(1)});
+  rio::engine on(p, roomy(0));
   pool_type pool;
   for (int i = 0; i < 5; ++i) { // the memory and the queue's places are used again
     auto s = bound(on, depth(32, 8));
@@ -384,10 +383,11 @@ TEST_CASE("rio: a socket that did not ask for refusals receives past them") {
   CHECK_EQ(in.size.value_or(0), 10u);
 }
 
-TEST_CASE("rio: a UDP socket refuses limits of 0 and more than the engine has") {
+TEST_CASE("rio: a UDP socket refuses limits of 0 and more memory than the engine may lock") {
   iocp::port p;
-  rio::engine on(p,
-                 {.requests = 20, .buffers = 0, .buffer_size = 0, .close_wait = time::seconds(1)});
+  rio::engine_options tight = roomy(0);
+  tight.locked_bytes = 33'000; // 20 slots of depth(16, 4) fit, a 21st does not
+  rio::engine on(p, tight);
   const auto binding = [&](rio::datagram_limits l) {
     return caught_from([&] { (void)bound(on, l); });
   };
@@ -398,9 +398,13 @@ TEST_CASE("rio: a UDP socket refuses limits of 0 and more than the engine has") 
   CHECK(binding({.receives = 1, .receive_size = 1, .sends = 0, .send_size = 1}) == invalid);
   CHECK(binding({.receives = 1, .receive_size = 1, .sends = 1, .send_size = 0}) == invalid);
   CHECK(binding(depth(16, 5)) == full);
+  CHECK(on.last_refusal().what == rio::resource::locked_bytes);
   auto fits = bound(on, depth(16, 4));
   CHECK(binding(depth(1, 1)) == full);
   // 16 receives of 1500 bytes and 4 sends, each rounded up and with its addresses.
   CHECK(fits.locked_bytes() >= 20u * 1500);
   CHECK(fits.locked_bytes() < 20u * 1700);
+  CHECK_EQ(on.locked_bytes(), fits.locked_bytes());
+  fits.close();
+  CHECK(turn_until(p, [&] { return on.locked_bytes() == 0; }));
 }

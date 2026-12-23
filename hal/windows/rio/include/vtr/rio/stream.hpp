@@ -22,7 +22,7 @@
 // in its turn if some of it is under way.
 //
 // close() (the engine's header says why): with every write complete it sends the end of the
-// stream and keeps the Windows socket until the peer's end arrives, for engine_limits::
+// stream and keeps the Windows socket until the peer's end arrives, for engine_options::
 // close_wait at most. With writes pending it resets the connection, the only way to end them;
 // so does abort(). With received bytes unread it closes the socket at once, which resets the
 // connection, as TCP does for every socket.
@@ -46,8 +46,8 @@ inline constexpr std::uint32_t max_sends = 4;
 
 // How a stream uses its engine.
 struct stream_options {
-  // Pieces of writes under way at once, 1 to max_sends. The stream's share of
-  // engine_limits::requests is one more, for its receive.
+  // Pieces of writes under way at once, 1 to max_sends. The stream takes as many
+  // places in the engine's completion queue, and one more for its receive.
   std::uint32_t sends = 2;
 };
 
@@ -89,8 +89,8 @@ public:
 
   basic_tcp_stream() noexcept = default;
   // Takes the connection of `from`, which must have no operation in flight, and leaves
-  // `from` closed; unless it fails, when `from` keeps it. Value: no_buffer_space when the
-  // engine has no share of requests left.
+  // `from` closed; unless it fails, when `from` keeps it. Value: no_buffer_space at the
+  // engine's limit of connections, or when Windows has no memory for the queues.
   // Throws: state_conflict (closed) for a closed stream; invalid_argument for a socket not
   // opened for Registered I/O, or for options out of range; std::bad_alloc; what Windows
   // reports for a connection that is gone (connection_failure, state_conflict).

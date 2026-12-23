@@ -52,10 +52,12 @@ struct datagram_state final : socket_state {
       : socket_state(of), limits(bounds),
         receive_stride(lines(limits.receive_size) + receive_extra),
         send_stride(lines(limits.send_size) + send_extra),
-        memory(receive_stride * limits.receives + send_stride * limits.sends),
+        memory(of.lock(receive_stride * limits.receives + send_stride * limits.sends)),
         arrivals(std::make_unique<arrival[]>(limits.receives)),
         senders(std::make_unique<datagram_op*[]>(limits.sends)),
         free_sends(std::make_unique<std::uint32_t[]>(limits.sends)), free_count(limits.sends) {
+    if (memory.empty())
+      raise_refusal(of.last_refusal());
     for (std::uint32_t i = 0; i < limits.sends; ++i)
       free_sends[i] = i;
   }
@@ -94,6 +96,12 @@ struct datagram_state final : socket_state {
   // Nothing waits, and no receive is left that could bring anything.
   bool deaf() const noexcept {
     return receive_failure != io::error{} && waiting + posted + queued_receives == 0;
+  }
+  // The memory of a closed socket goes back with its last request, however long its handle
+  // stays.
+  void free_if_ended() noexcept {
+    if (!open && outstanding == 0)
+      memory = registered_memory{};
   }
   void post(std::uint32_t slot) noexcept;
   void take(datagram_op& op) noexcept;
@@ -213,6 +221,7 @@ bool datagram_state::run() noexcept {
     resumed |= end_receivers(io::error::canceled, false);
     resumed |= end_canceled_sends();
   }
+  free_if_ended();
   if (!open)
     resumed |= end_receivers(io::error::closed, true);
   else if (deaf())
@@ -222,6 +231,7 @@ bool datagram_state::run() noexcept {
 
 void datagram_state::completed(std::uint64_t id, std::int32_t status,
                                std::uint32_t bytes) noexcept {
+  free_if_ended();
   if (id < limits.receives) {
     if (!open)
       return;
@@ -360,17 +370,9 @@ datagram_state* open_datagram(engine& on, iocp::native_socket socket,
   if (limits.receives == 0 || limits.receive_size == 0 || limits.sends == 0 ||
       limits.send_size == 0 || limits.receives > most || limits.sends > most)
     io::raise_failure(io::error::invalid_argument);
-  const std::uint32_t share = limits.receives + limits.sends;
-  if (share > on.limits().requests) // before memory is taken for it
-    io::raise_failure(io::error::no_buffer_space);
   auto state = std::make_unique<datagram_state>(on, limits);
-  if (!on.reserve(share))
-    io::raise_failure(io::error::no_buffer_space);
-  if (!on.open_queue(*state, socket, limits.receives, limits.sends)) {
-    const io::error code = last_error();
-    on.unreserve(share);
-    io::raise_failure(code);
-  }
+  if (!on.open_queue(*state, socket, limits.receives, limits.sends))
+    raise_refusal(on.last_refusal());
   on.handle_made();
   datagram_state& made = *state.release();
   for (std::uint32_t i = 0; i < limits.receives; ++i)

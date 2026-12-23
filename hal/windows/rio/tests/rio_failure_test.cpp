@@ -88,7 +88,10 @@ TEST_CASE("rio: a socket whose queue Windows refuses takes no share, and stays i
     ::WSASetLastError(WSAENOBUFS);
     return RIO_INVALID_RQ;
   };
-  CHECK(caught_from([&] { (void)rio::tcp_stream::adopt(on, std::move(made.first)); }) == no_room);
+  const auto refused = rio::tcp_stream::adopt(on, std::move(made.first));
+  CHECK(!refused && refused.error() == io::error::no_buffer_space);
+  CHECK(on.last_refusal().what == rio::resource::request_queue);
+  CHECK_EQ(on.last_refusal().windows_error, std::uint32_t{WSAENOBUFS});
   CHECK(made.first.socket() != iocp::no_socket);
   CHECK(caught_from([&] {
           (void)rio::udp_socket::bind(
@@ -103,7 +106,6 @@ TEST_CASE("rio: a receive that cannot be started fails the reads; close still en
   rio::engine on(p, roomy());
   rio::tcp_stream client, server;
   REQUIRE(drive(p, connect_one(on, &client, &server)));
-  const std::size_t free = on.buffers().available();
   const replaced calls;
   rio::functions().RIOReceive = [](RIO_RQ, PRIO_BUF, ULONG, DWORD, PVOID) -> BOOL {
     ::WSASetLastError(WSAECONNRESET);
@@ -115,7 +117,7 @@ TEST_CASE("rio: a receive that cannot be started fails the reads; close still en
   REQUIRE(drive(p, record(reading, &second)));
   constexpr caught reset{thrown::connection_failure, vtr::errc::connection_reset};
   CHECK(first.threw == reset && second.threw == reset);
-  CHECK_EQ(on.buffers().available(), free);
+  CHECK_EQ(leased(on), 0u);
   server.close();
   client.close(); // it cannot wait for its peer either
   CHECK_EQ(on.closing(), 0u);
@@ -127,7 +129,6 @@ TEST_CASE("rio: a send that cannot be started fails that write and the later one
   rio::engine on(p, roomy());
   rio::tcp_stream client, server;
   REQUIRE(drive(p, connect_one(on, &client, &server)));
-  const std::size_t free = on.buffers().available();
   const std::byte bytes[10]{};
   const auto writing = [&] { return server.write(bytes); };
   outcome_of refused, later;
@@ -142,7 +143,7 @@ TEST_CASE("rio: a send that cannot be started fails that write and the later one
   }
   REQUIRE(drive(p, record(writing, &later)));
   CHECK(!later.ok);
-  CHECK_EQ(on.buffers().available(), free);
+  CHECK_EQ(leased(on), 0u);
 }
 
 namespace {

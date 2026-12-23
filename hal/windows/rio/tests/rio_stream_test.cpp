@@ -156,11 +156,6 @@ bool was_reset(iocp::port& p, ordinary& peer) {
 }
 constexpr caught closed{thrown::state_conflict, vtr::errc::closed};
 constexpr caught aborted{thrown::connection_failure, vtr::errc::connection_aborted};
-
-rio::engine_limits limits(std::uint32_t requests, std::uint32_t buffers, std::uint32_t size,
-                          time::duration wait = time::seconds(10)) {
-  return {.requests = requests, .buffers = buffers, .buffer_size = size, .close_wait = wait};
-}
 } // namespace
 
 #include <Windows.h>
@@ -234,7 +229,7 @@ TEST_CASE("rio: a stream closed after its peer ended needs no wait, and resets n
 
 TEST_CASE("rio: a peer that never closes is reset after close_wait, from a sleeping port") {
   iocp::port p;
-  rio::engine on(p, limits(16, 4, 4096, time::milliseconds(80)));
+  rio::engine on(p, {.buffer_size = 4096, .close_wait = time::milliseconds(80)});
   auto [peer, own] = open_sockets(p);
   auto stream = adopted(on, std::move(own));
   const iocp::monotonic_clock clock;
@@ -270,8 +265,7 @@ std::vector<sockets> many_sockets(iocp::port& p, int count) {
 
 TEST_CASE("rio: a new connection takes the place of the oldest one that is closing") {
   iocp::port p;
-  constexpr std::uint32_t share = 3; // a receive and two sends
-  rio::engine on(p, limits(3 * share, 4, 4096));
+  rio::engine on(p, {.buffer_size = 4096, .close_wait = time::seconds(10), .connections = 3});
   std::vector<sockets> made = many_sockets(p, 5);
   std::vector<rio::tcp_stream> streams;
   for (int i = 0; i < 3; ++i)
@@ -281,6 +275,8 @@ TEST_CASE("rio: a new connection takes the place of the oldest one that is closi
   auto refused = rio::tcp_stream::adopt(on, std::move(made[3].own));
   REQUIRE(!refused.has_value());
   CHECK(refused.error() == io::error::no_buffer_space);
+  CHECK(on.last_refusal().what == rio::resource::connections);
+  CHECK_EQ(on.connections(), 3u);
   CHECK(made[3].own.socket() != iocp::no_socket);
   // Closed, in an order of their own, with peers that say nothing.
   for (const std::size_t i : {1u, 0u, 2u})
@@ -320,7 +316,7 @@ TEST_CASE("rio: an engine destroyed with connections closing ends them and frees
       CHECK(is_value(in, io::error::canceled));
     }
     CHECK_EQ(on.closing(), 4u);
-    CHECK_EQ(on.buffers().available(), 60u);
+    CHECK_EQ(leased(on), 4u);
     start = iocp::monotonic_clock{}.now();
   } // the pool checks that every buffer came back
   // Not by Windows' own timeout, which ends such a connection after two minutes.
@@ -375,10 +371,10 @@ TEST_CASE("rio: a stream closed with received bytes unread waits for nothing") {
   const auto bytes = pattern(100);
   REQUIRE(drive(p, write(client, bytes, &sent)));
   CHECK(turn_until(p, [&] { return in.done; }));
-  const std::size_t free = on.buffers().available();
+  CHECK_EQ(leased(on), 1u);
   server.close();
   CHECK_EQ(on.closing(), 0u);
-  CHECK_EQ(on.buffers().available(), free + 1);
+  CHECK_EQ(leased(on), 0u);
   CHECK_EQ(on.reserved(), 3u); // the client's
 }
 
@@ -432,7 +428,7 @@ TEST_CASE("rio: a write canceled in part ends canceled; the writes after it fail
 
 TEST_CASE("rio: a canceled write whose bytes were all copied goes out whole and succeeds") {
   iocp::port p;
-  rio::engine on(p, limits(64, 4, 1 << 20));
+  rio::engine on(p, roomy(1 << 20));
   auto [client, server] = registered_pair(on);
   const auto bytes = pattern(500'000); // one piece, more than the connection takes unread
   io::cancel_source cancel;
@@ -452,7 +448,7 @@ TEST_CASE("rio: a canceled write whose bytes were all copied goes out whole and 
 
 TEST_CASE("rio: a stream closed after its peer's end still sends what is under way") {
   iocp::port p;
-  rio::engine on(p, limits(64, 4, 1 << 20));
+  rio::engine on(p, roomy(1 << 20));
   auto [client, server] = registered_pair(on);
   ended asked, end;
   REQUIRE(drive(p, write(client, {}, &asked, {}, io::write_option::flush_and_shutdown_write)));
@@ -475,7 +471,7 @@ TEST_CASE("rio: a stream closed after its peer's end still sends what is under w
 
 TEST_CASE("rio: canceling a write sent from the engine's buffers gives them back by a reset") {
   iocp::port p;
-  rio::engine on(p, limits(64, 4, 1 << 20));
+  rio::engine on(p, roomy(1 << 20));
   auto [client, server] = registered_pair(on);
   lease own = server.buffers().try_acquire();
   own.append(1 << 20);
@@ -484,7 +480,7 @@ TEST_CASE("rio: canceling a write sent from the engine's buffers gives them back
   start_detached(write(server, own.bytes(), &sent, cancel.token()));
   start_detached(read(server, &in));
   CHECK(!turn_until(p, [&] { return sent.done; }, 5));
-  CHECK_EQ(on.buffers().available(), 2u); // this lease and the read's: nothing was copied
+  CHECK_EQ(leased(on), 2u); // this lease and the read's: nothing was copied
   cancel.request_cancel();
   CHECK(turn_until(p, [&] { return sent.done && in.done; }));
   CHECK(is_value(sent, io::error::canceled));
@@ -501,7 +497,6 @@ TEST_CASE("rio: a canceled read's receive serves the next read, with one buffer 
   iocp::port p;
   rio::engine on(p, roomy());
   auto [client, server] = registered_pair(on);
-  const std::size_t free = on.buffers().available();
   for (int i = 0; i < 3; ++i) {
     io::cancel_source cancel;
     ended in;
@@ -510,7 +505,7 @@ TEST_CASE("rio: a canceled read's receive serves the next read, with one buffer 
     CHECK(!in.done);
     CHECK(turn_until(p, [&] { return in.done; }));
     CHECK(is_value(in, io::error::canceled));
-    CHECK_EQ(on.buffers().available(), free - 1);
+    CHECK_EQ(leased(on), 1u);
   }
   const auto bytes = pattern(100);
   ended sent, in;
@@ -525,7 +520,7 @@ TEST_CASE("rio: a canceled read's receive serves the next read, with one buffer 
 
 TEST_CASE("rio: with every buffer in use, reads and writes end no_buffer_space at once") {
   iocp::port p;
-  rio::engine on(p, limits(64, 2, 4096));
+  rio::engine on(p, only(2, 4096));
   auto [client, server] = registered_pair(on);
   lease one = on.buffers().try_acquire();
   lease two = on.buffers().try_acquire();
@@ -536,6 +531,7 @@ TEST_CASE("rio: with every buffer in use, reads and writes end no_buffer_space a
   CHECK(is_value(in, io::error::no_buffer_space)); // inside the call
   CHECK(is_value(out, io::error::no_buffer_space));
   CHECK_EQ(on.stats().no_buffer, 2u);
+  CHECK(on.last_refusal().what == rio::resource::locked_bytes);
   // Bytes in one of the buffers need no other.
   one.append(100);
   ended own;
@@ -550,7 +546,7 @@ TEST_CASE("rio: with every buffer in use, reads and writes end no_buffer_space a
 
 TEST_CASE("rio: a write larger than every buffer together goes out in pieces") {
   iocp::port p;
-  rio::engine on(p, limits(64, 2, 1000)); // one of them is the reader's
+  rio::engine on(p, only(2, 1000)); // one of them is the reader's
   auto [client, server] = registered_pair(on, {.sends = 2});
   const auto bytes = pattern(50'500);
   ended sent, end;
@@ -581,24 +577,26 @@ TEST_CASE("rio: streams refuse a socket not opened for them, a closed one, and b
   CHECK_EQ(on.reserved(), 0u);
 }
 
-TEST_CASE("rio: an engine refuses limits that are 0 or more than Windows takes") {
+TEST_CASE("rio: an engine refuses a close_wait of 0 and buffers larger than Windows registers") {
   iocp::port p;
-  const auto making = [&](rio::engine_limits l) {
-    return caught_from([&] { const rio::engine on(p, l); }).kind;
+  const auto making = [&](const rio::engine_options& options) {
+    return caught_from([&] { const rio::engine on(p, options); }).kind;
   };
-  CHECK(making(limits(0, 4, 4096)) == thrown::invalid_argument);
-  CHECK(making(limits(16, 4, 0)) == thrown::invalid_argument);
-  CHECK(making(limits(16, 4, 4096, time::duration{0})) == thrown::invalid_argument);
-  CHECK(making(limits(1u << 31, 4, 4096)) == thrown::invalid_argument);
-  CHECK(making(limits(16, 1u << 20, 8192)) == thrown::invalid_argument); // 8 GiB
-  CHECK(making(limits(16, 0, 0)) == thrown::none);                       // for UDP sockets alone
+  CHECK(making({.buffer_size = 4096, .close_wait = {}}) == thrown::invalid_argument);
+  CHECK(making(roomy(0xffff'ffff)) == thrown::invalid_argument);
+  rio::engine_options tight = roomy();
+  tight.locked_bytes = rio::engine::unread_bytes - 1;
+  CHECK(making(tight) == thrown::out_of_space);
+  CHECK(making(roomy(0)) == thrown::none); // for UDP sockets alone
 }
 
-TEST_CASE("rio: the memory an engine locks is what its limits say") {
+TEST_CASE("rio: an engine without buffers refuses streams") {
   iocp::port p;
-  const rio::engine on(p, limits(16, 32, 4096));
-  CHECK(on.locked_bytes() >= 32u * 4096);
-  CHECK(on.locked_bytes() < 33u * 4096);
+  rio::engine on(p, roomy(0));
+  auto made = open_sockets(p);
+  constexpr caught invalid{thrown::invalid_argument, vtr::errc::invalid_argument};
+  CHECK(caught_from([&] { (void)rio::tcp_stream::adopt(on, std::move(made.own)); }) == invalid);
+  CHECK(made.own.socket() != iocp::no_socket);
 }
 
 TEST_CASE("rio: misuse panics: a second read, an abandoned write, an engine before its stream") {

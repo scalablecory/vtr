@@ -29,6 +29,10 @@ inline io::error last_error() noexcept {
   return iocp::from_win32(static_cast<std::uint32_t>(::WSAGetLastError()));
 }
 
+// The engine's last refusal as a failure: out_of_space for a limit, std::bad_alloc for the
+// system's memory, else what Windows said.
+[[noreturn]] void raise_refusal(const refusal& why);
+
 // `size` registered bytes at `at`, as the RIO functions take them.
 inline RIO_BUF part(const registered_memory& memory, const std::byte* at,
                     std::size_t size) noexcept {
@@ -58,7 +62,8 @@ struct socket_state {
 
   engine* on;
   void* queue = nullptr;         // the RIO_RQ, gone with the socket
-  std::uint32_t share = 0;       // of engine_limits::requests, while the socket is open
+  std::uint32_t share = 0;       // of the completion queue, while the socket is open
+  bool is_connection = false;    // a stream: engine_options::connections counts it
   std::uint32_t outstanding = 0; // requests Windows has not ended
   unsigned in_event = 0;         // calls into the state under way (nested)
   bool handle_gone = false;      // no stream or socket object refers to it

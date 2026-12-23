@@ -9,13 +9,14 @@ the counterpart of `hal/linux/uring`. A program drives the port alone or hands i
 executor. It does no name resolution, and files are `hal/windows/ioring`'s, which the same
 port serves.
 
-- The port (`io::blocking_event_source`): completions, and deadlines from a high-resolution
-  timer. Its operations in flight grow with the memory it can get (decision 0124).
+- The port (`io::blocking_event_source`): completions, and deadlines from a
+  high-resolution timer. Its operations in flight grow with the memory it can get
+  (decision 0124).
 - TCP streams (`io::byte_stream`, owned and gather writes, abort) and listeners.
 - UDP sockets with each datagram's destination, multicast options and TTL, and the socket
   sources a DNS resolver takes.
-- Everything over IPv4 and over IPv6, where sockets are dual-stack: an IPv4 peer appears as
-  a mapped address.
+- Everything over IPv4 and over IPv6, where sockets are dual-stack: an IPv4 peer appears
+  as a mapped address.
 - A hook for another completion queue served by the same loop (`packet_source`), and the
   option `registered_io`, which opens a socket for `hal/windows/rio`.
 
@@ -45,8 +46,8 @@ slot until the terminal completion, even when the coroutine that waited is gone.
 A cancel (a token, or destroying the awaiter) asks Windows, and the operation still
 completes, from a later `poll()`: with `canceled`, or with its result if that came first.
 Closing a socket cancels all its operations, which complete as `closed`, and closes it at
-once. A socket may be moved with operations in flight. A port outlives its sockets, and its
-destructor waits for the last completions.
+once. A socket may be moved with operations in flight. A port outlives its sockets, and
+its destructor waits for the last completions.
 
 A port belongs to one thread. Its slots come from `alloc::pages` in 16 KiB chunks, or from
 the `io::op_page_source` it is given. An operation that cannot get one fails at once with
@@ -59,9 +60,9 @@ Windows' codes become `io::error` in `from_win32`, whether a call or a completio
 them.
 
 - Reads and writes throw `connection_failure` (reset, aborted, timed out),
-  `state_conflict` (`closed`: a stream closed before or during the operation, a write after
-  the shutdown or after a canceled one), `invalid_argument` for a read into a full lease,
-  and `io_failure`. Values: the bytes moved, 0 at end of stream, `canceled`,
+  `state_conflict` (`closed`: a stream closed before or during the operation, a write
+  after the shutdown or after a canceled one), `invalid_argument` for a read into a full
+  lease, and `io_failure`. Values: the bytes moved, 0 at end of stream, `canceled`,
   `no_buffer_space`.
 - `shutdown_write()` throws `state_conflict` (`closed`, or `not_connected` after a reset).
 - `connect` throws `connection_failure` (`connection_refused`, `timed_out`, no route,
@@ -82,8 +83,9 @@ A lease goes back to its pool before the throw. A write that threw may have sent
 
 ## Limits and frames
 
-- A deadline is met about 0.5 ms late with the high-resolution timer. A Windows without one
-  (before 10 version 1803) ends waits with its 15.6 ms tick; `port::timer()` says which.
+- A deadline is met about 0.5 ms late with the high-resolution timer. A Windows without
+  one (before 10 version 1803) ends waits with its 15.6 ms tick; `port::timer()` says
+  which.
 - A gather write sends at most 1 GiB in one operation and reports the part it sent.
 - One poll takes at most 64 completions from Windows.
 
@@ -96,16 +98,17 @@ A lease goes back to its pool before the throw. A write that threw may have sent
 - **With `report_unreachable`, one peer's port unreachable ends another peer's receive.**
   On a UDP socket that serves many peers, a message about a datagram sent to one of them
   ends the next receive, whoever that receive was for. No datagram is lost. A loop that
-  waits after each failure (the NTP and QUIC servers, up to a second) then answers everyone
-  late, so the option is off by default.
+  waits after each failure (the NTP and QUIC servers, up to a second) then answers
+  everyone late, so the option is off by default.
 - **A wait without a deadline and without an operation never ends**: no signal or other
   thread can end it.
 
 ## Not supported
 
 - Waking the port from another thread.
-- Windows' zero-copy paths: `TransmitFile`, and Registered I/O, which is `hal/windows/rio`'s.
-  A socket opened with `registered_io` connects and accepts here; its data goes through rio.
+- Windows' zero-copy paths: `TransmitFile`, and Registered I/O, which is
+  `hal/windows/rio`'s. A socket opened with `registered_io` connects and accepts here; its
+  data goes through rio.
 - Sockets under a layered provider without real handles.
 - The error queue of a UDP socket beyond what a receive reports.
 
@@ -130,4 +133,25 @@ anywhere else. Mutations: `tests/mutations.json`.
 ## Benchmarks
 
 `iocp_bench` compares the awaiters with plain blocking calls; `iocp_wait_bench` prints how
-late waits end. No numbers yet: they need a quiet machine.
+late waits end. 2026-12-22 on a Ryzen 9 5950X (32 threads) with Windows 11 build 26300 and
+the "High performance" power plan. **Loopback only**, both ends in one program. WSL shares
+the CPU with Windows; its load was at most 0.26, and Windows' CPU use before each run at
+most 5.9%.
+
+`iocp_bench`, nanoseconds, median of 5 runs, range in brackets:
+
+| | |
+|---|---|
+| UDP datagram of 64 bytes, send and receive | 5,536 (5,494-5,543) |
+| the same with blocking calls and no port | 5,369 (5,317-5,370) |
+| TCP request and answer of 64 bytes, one connection | 15,632 (15,503-15,815) |
+| TCP bulk, per 64 KiB | 17,440 (17,208-17,452) |
+
+`iocp_wait_bench`, how many microseconds late 1,000 waits of each length ended:
+
+| | High-resolution timer: median, 90%, 99%, most | System tick: median, 90%, 99%, most |
+|---|---|---|
+| 50 us | 460, 471, 492, 955 | 15,479, 15,970, 16,216, 16,745 |
+| 1 ms | 517, 533, 564, 930 | 14,526, 15,022, 15,181, 15,625 |
+| 5 ms | 50, 510, 608, 911 | 10,517, 11,021, 11,258, 11,538 |
+| 20 ms | 105, 485, 554, 686 | 11,130, 11,967, 12,167, 12,601 |

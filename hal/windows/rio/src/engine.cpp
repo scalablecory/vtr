@@ -1,11 +1,11 @@
 #include "native.hpp"
 
+#include <algorithm>
 #include <array>
-#include <limits>
+#include <initializer_list>
 #include <memory>
 #include <new>
 #include <utility>
-#include <vtr/allocators/pages.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 
@@ -32,19 +32,17 @@ void find_functions() {
   found = table;
 }
 
-// The limits, if they can be served.
-const engine_limits& checked(const engine_limits& limits) {
-  // Windows itself refuses a queue for no request.
-  if (limits.requests > RIO_MAX_CQ_SIZE / 2 || limits.close_wait.ns <= 0 ||
-      (limits.buffers != 0 && limits.buffer_size == 0))
+// The options, if they can be served.
+const engine_options& checked(const engine_options& options) {
+  // A buffer lies in one registration, its size rounded up to the pool's alignment.
+  if (options.close_wait.ns <= 0 ||
+      options.buffer_size > largest_registration - buffer_pool::alignment)
     vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
   find_functions();
-  return limits;
+  return options;
 }
-// What a pool without buffers is made with.
-constexpr std::uint32_t size_of(const engine_limits& limits) noexcept {
-  return limits.buffers == 0 ? 1 : limits.buffer_size;
-}
+// The completion queue's room at first; it doubles as sockets are made.
+constexpr std::uint32_t first_queue_size = 64;
 } // namespace
 
 RIO_EXTENSION_FUNCTION_TABLE& functions() noexcept {
@@ -52,31 +50,11 @@ RIO_EXTENSION_FUNCTION_TABLE& functions() noexcept {
   return table;
 }
 
-// --- registered memory --------------------------------------------------------------------
-
-registered_memory::registered_memory(std::size_t bytes) {
-  if (bytes > std::numeric_limits<DWORD>::max())
-    vtr::raise<vtr::invalid_argument>(io::error::out_of_range);
-  void* pages = alloc::pages::allocate(bytes);
-  if (pages == nullptr)
+void raise_refusal(const refusal& why) {
+  if (why.what == resource::memory)
     throw std::bad_alloc();
-  RIO_BUFFERID id =
-      functions().RIORegisterBuffer(static_cast<char*>(pages), static_cast<DWORD>(bytes));
-  if (id == RIO_INVALID_BUFFERID) {
-    const io::error code = last_error();
-    alloc::pages::deallocate(pages, bytes);
-    io::raise_failure(code);
-  }
-  base_ = static_cast<std::byte*>(pages);
-  size_ = bytes;
-  id_ = id;
-}
-
-registered_memory::~registered_memory() {
-  if (base_ == nullptr)
-    return;
-  functions().RIODeregisterBuffer(static_cast<RIO_BUFFERID>(id_));
-  alloc::pages::deallocate(base_, size_);
+  io::raise_failure(why.windows_error != 0 ? iocp::from_win32(why.windows_error)
+                                           : io::error::no_buffer_space);
 }
 
 // --- the engine ---------------------------------------------------------------------------
@@ -86,10 +64,15 @@ struct engine::notice : iocp::packet_source {
   ::OVERLAPPED unused{};  // Windows wants one for the packet, and does not write it
 };
 
-engine::engine(iocp::port& port, const engine_limits& limits)
-    : port_(port), limits_(checked(limits)),
-      memory_(unread_bytes + buffer_pool::memory_required(size_of(limits), limits.buffers)),
-      pool_(memory_.bytes().subspan(unread_bytes), size_of(limits), limits.buffers) {
+engine::engine(iocp::port& port, const engine_options& options)
+    : port_(port), options_(checked(options)), account_{.limit = options.locked_bytes},
+      // A pool that no stream takes from never registers anything.
+      pool_(std::max(options.buffer_size, 1u), account_, refused_) {
+  if (options.buffer_size != 0) {
+    unread_ = lock(unread_bytes);
+    if (unread_.empty())
+      raise_refusal(refused_);
+  }
   auto made = std::make_unique<notice>();
   made->self = this;
   made->pass = [](iocp::packet_source& s, bool blocking) noexcept {
@@ -109,11 +92,11 @@ engine::engine(iocp::port& port, const engine_limits& limits)
   how.Iocp.IocpHandle = port.handle();
   how.Iocp.CompletionKey = static_cast<iocp::packet_source*>(made.get());
   how.Iocp.Overlapped = &made->unused;
-  // Twice the requests that open sockets may have: those of closed ones may still arrive.
-  RIO_CQ queue = functions().RIOCreateCompletionQueue(limits.requests * 2, &how);
+  RIO_CQ queue = functions().RIOCreateCompletionQueue(first_queue_size, &how);
   if (queue == RIO_INVALID_CQ)
     io::raise_failure(last_error());
   queue_ = queue;
+  queue_size_ = first_queue_size;
   notice_ = made.release();
 }
 
@@ -137,31 +120,72 @@ engine::~engine() {
   notice_->self = nullptr;
 }
 
-bool engine::reserve(std::uint32_t requests) noexcept {
-  if (requests > limits_.requests)
+// Resets the closing connection that has waited longest. False when there is none.
+bool engine::evict() noexcept {
+  if (oldest_ == nullptr)
     return false;
-  while (reserved_ + requests > limits_.requests) {
-    if (oldest_ == nullptr)
-      return false;
-    cut_off(*oldest_, stats_.closed_evicted);
-  }
-  // What closed sockets have not finished still needs its room in the queue.
-  if (reserved_ + requests + draining_ > limits_.requests * 2)
-    return false;
-  reserved_ += requests;
+  cut_off(*oldest_, stats_.closed_evicted);
   return true;
+}
+
+// Has the completion queue hold `requests` more. Those of closed sockets that have not
+// ended need their places too.
+bool engine::make_room(std::uint32_t requests) noexcept {
+  const std::uint64_t needed = std::uint64_t{reserved_} + draining_ + requests;
+  if (needed <= queue_size_)
+    return true;
+  refused_ = {resource::completion_queue, WSAENOBUFS};
+  if (needed > RIO_MAX_CQ_SIZE)
+    return false;
+  const std::uint64_t doubled = std::min<std::uint64_t>(queue_size_ * 2ull, RIO_MAX_CQ_SIZE);
+  // Windows takes over what is in the queue, and the packet that was asked for.
+  for (const std::uint64_t size : {std::max(doubled, needed), needed}) {
+    if (functions().RIOResizeCompletionQueue(static_cast<RIO_CQ>(queue_),
+                                             static_cast<DWORD>(size)) != FALSE) {
+      queue_size_ = static_cast<std::uint32_t>(size);
+      return true;
+    }
+    refused_.windows_error = static_cast<std::uint32_t>(::WSAGetLastError());
+  }
+  return false;
 }
 
 bool engine::open_queue(detail::socket_state& state, iocp::native_socket socket,
                         std::uint32_t receives, std::uint32_t sends) noexcept {
-  RIO_CQ queue = static_cast<RIO_CQ>(queue_);
-  RIO_RQ made =
-      functions().RIOCreateRequestQueue(socket, receives, 1, sends, 1, queue, queue, &state);
-  if (made == RIO_INVALID_RQ)
+  const std::uint32_t requests = receives + sends;
+  if (requests > RIO_MAX_CQ_SIZE) { // no other socket's place would do
+    refused_ = {resource::completion_queue, WSAENOBUFS};
     return false;
-  state.queue = made;
+  }
+  if (state.is_connection && options_.connections != 0) {
+    while (connections_ >= options_.connections)
+      if (!evict()) {
+        refused_ = {resource::connections, 0};
+        return false;
+      }
+  }
+  RIO_CQ queue = static_cast<RIO_CQ>(queue_);
+  const refusal before = refused_;
+  for (;;) {
+    if (make_room(requests)) {
+      RIO_RQ made =
+          functions().RIOCreateRequestQueue(socket, receives, 1, sends, 1, queue, queue, &state);
+      if (made != RIO_INVALID_RQ) {
+        state.queue = made;
+        break;
+      }
+      refused_ = {resource::request_queue, static_cast<std::uint32_t>(::WSAGetLastError())};
+      if (refused_.windows_error != WSAENOBUFS)
+        return false; // the socket's own fault: no other has to go for it
+    }
+    if (!evict())
+      return false;
+  }
+  refused_ = before;
   state.open = true;
-  state.share = receives + sends;
+  state.share = requests;
+  reserved_ += requests;
+  connections_ += state.is_connection;
   return true;
 }
 
@@ -183,12 +207,13 @@ void engine::started(detail::socket_state& state) noexcept {
 void engine::socket_closed(detail::socket_state& state) noexcept {
   state.open = false;
   reserved_ -= std::exchange(state.share, 0);
+  connections_ -= state.is_connection;
   draining_ += state.outstanding;
 }
 
 void engine::begin_closing(detail::socket_state& state) noexcept {
   state.is_closing = true;
-  state.closing_until = iocp::monotonic_clock{}.now() + limits_.close_wait;
+  state.closing_until = iocp::monotonic_clock{}.now() + options_.close_wait;
   state.older = newest_;
   state.newer = nullptr;
   (newest_ != nullptr ? newest_->newer : oldest_) = &state;
@@ -235,7 +260,8 @@ bool engine::collect() noexcept {
   std::array<RIORESULT, 64> results;
   bool any = false;
   // At most one queue's worth: what the resumed coroutines start waits for the next pass.
-  for (std::uint32_t taken = 0; outstanding_ != 0 && taken < limits_.requests * 2;) {
+  const std::uint32_t most = queue_size_;
+  for (std::uint32_t taken = 0; outstanding_ != 0 && taken < most;) {
     const ULONG count = functions().RIODequeueCompletion(static_cast<RIO_CQ>(queue_),
                                                          results.data(), results.size());
     if (count == RIO_CORRUPT_CQ)

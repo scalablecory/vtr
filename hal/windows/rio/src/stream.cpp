@@ -114,7 +114,7 @@ void stream_state::close(bool reset) noexcept {
   }
   if (!ended_by_peer && !receive_posted) {
     // Nobody reads these bytes: only whether some arrive, or the end, matters.
-    RIO_BUF into = part(on->memory(), on->memory().bytes().data(), engine::unread_bytes);
+    RIO_BUF into = part(on->unread(), on->unread().bytes().data(), engine::unread_bytes);
     if (functions().RIOReceive(requests(), &into, 1, 0, reinterpret_cast<void*>(receive_id)) ==
         FALSE) {
       close_socket();
@@ -144,7 +144,7 @@ bool stream_state::post_receive() noexcept {
   if (buffer.empty())
     return false;
   const auto spare = buffer.spare();
-  RIO_BUF into = part(on->memory(), spare.data(), spare.size());
+  RIO_BUF into = part(*on->regions().region_of(spare), spare.data(), spare.size());
   if (functions().RIOReceive(requests(), &into, 1, 0, reinterpret_cast<void*>(receive_id)) ==
       FALSE) {
     read_failure = last_error();
@@ -211,7 +211,7 @@ piece* stream_state::next_piece(io::lent_write& op) noexcept {
   const auto rest = op.bytes().subspan(op.taken);
   // Well below what a request's 32-bit length and Windows' own accounting take.
   constexpr std::size_t most = std::size_t{1} << 30;
-  if (on->memory().contains(rest)) {
+  if (on->regions().region_of(rest) != nullptr) {
     free.size = static_cast<std::uint32_t>(std::min(rest.size(), most));
     return &free;
   }
@@ -230,7 +230,7 @@ bool stream_state::send_piece(io::lent_write& op) noexcept {
     return false;
   const std::byte* from =
       next->copy.empty() ? op.bytes().data() + op.taken : next->copy.bytes().data();
-  RIO_BUF out = part(on->memory(), from, next->size);
+  RIO_BUF out = part(*on->regions().region_of({from, next->size}), from, next->size);
   const std::uint64_t id = first_send_id + static_cast<std::uint64_t>(next - pieces.data());
   if (functions().RIOSend(requests(), &out, 1, 0, reinterpret_cast<void*>(id)) == FALSE) {
     write_failure = last_error();
@@ -380,14 +380,15 @@ bool stream_state::run() noexcept {
 
 io::outcome<stream_state*> open_stream(engine& on, iocp::native_socket socket,
                                        const stream_options& options) {
-  if (options.sends == 0 || options.sends > max_sends || on.limits().buffers == 0)
+  if (options.sends == 0 || options.sends > max_sends || on.options().buffer_size == 0)
     io::raise_failure(io::error::invalid_argument);
   auto state = std::make_unique<stream_state>(on);
-  if (!on.reserve(1 + options.sends))
-    return std::unexpected(io::error::no_buffer_space);
+  state->is_connection = true;
   if (!on.open_queue(*state, socket, 1, options.sends)) {
-    const io::error code = last_error();
-    on.unreserve(1 + options.sends);
+    const std::uint32_t why = on.last_refusal().windows_error;
+    const io::error code = why != 0 ? iocp::from_win32(why) : io::error::no_buffer_space;
+    if (code == io::error::no_buffer_space)
+      return std::unexpected(code);
     // Windows' answer for a socket that was not opened for it; a closed one's is `closed`.
     io::raise_failure(code == io::error::unsupported ? io::error::invalid_argument : code);
   }

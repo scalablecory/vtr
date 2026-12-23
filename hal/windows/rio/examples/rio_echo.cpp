@@ -70,8 +70,7 @@ vtr::task<void> ask(vtr::rio::engine& on, vtr::io::ipv4_endpoint server, bool* e
 int main() {
   vtr::iocp::port port;
   vtr::rio::engine on(
-      port,
-      {.requests = 48, .buffers = 32, .buffer_size = 4096, .close_wait = vtr::time::seconds(5)});
+      port, {.buffer_size = 4096, .close_wait = vtr::time::seconds(5), .connections = 16});
   auto listener = vtr::iocp::tcp_listener::listen(
       port, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), 0}, 16, registered);
   vtr::start_detached(serve(on, listener));

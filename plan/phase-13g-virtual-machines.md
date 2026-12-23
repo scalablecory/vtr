@@ -213,7 +213,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         `hal/windows/iocp`, TCP streams and listeners, UDP sockets, deadlines and the clock
         over a completion port. Each passes the shared contracts over IPv4 and IPv6, on
         Windows.
-    - [ ] `iocp_bench` and `iocp_wait_bench` have no numbers: they need a quiet window.
+    - [x] `iocp_bench` and `iocp_wait_bench` have their first numbers (2026-12-22, quiet
+          machine; `hal/windows/iocp/README.md`).
     - [ ] The exchange stream contract does not run over it: iocp has no native exchange
           stream (uring has one). It could run through `byte_stream_as_stream`.
     - [ ] Another thread cannot wake the port: a doorbell over
@@ -243,7 +244,15 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
   - [x] Windows I/O rings (GAP-34; 2026-12-22, decision 0212): `hal/windows/ioring`, files as
         block devices on a ring that the completion port's loop serves. It passes the shared
         block contract on Windows, cached and unbuffered.
-    - [ ] `ioring_bench` has no numbers: it needs a quiet window.
+    - [x] `ioring_bench` has its first numbers (2026-12-22, quiet machine;
+          `hal/windows/ioring/README.md`): 2 to 8% saved with 32 transfers under way.
+    - [ ] A ring's size is fixed when it is made, 256 transfers unless the program says
+          otherwise, and one more is refused with `no_buffer_space`. `INTENT.md` ("Limits")
+          wants no limit that nobody set. Windows cannot enlarge a ring, so transfers past
+          its size would wait in the ring's own list, or in a further ring.
+    - [ ] A ring takes no registered buffers, where `INTENT.md` ("One concept over many ways
+          of doing I/O") has registered memory behind the I/O buffer pool. Measured only in a
+          rehearsal: 8% saved on unbuffered reads, 16% on writes (decision 0212 item 9).
     - [ ] Not tested, because this machine cannot produce it: a Windows before 11 22H2 (its
           refusal is tested by asking for interface versions 1 and 2), a full disk, a disk
           that grants a cancel, a power cut after a durable write.
@@ -252,8 +261,13 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         contracts over IPv4 and IPv6, on Windows, over loopback only. The probe in the gap
         review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a file", ran:
         one region registers with Registered I/O and with an I/O ring.
-    - [ ] `rio_bench` has no numbers: it needs a quiet window. If TCP saves less than about
-          10% there, the item is open again.
+    - [x] `rio_bench` has its first numbers (2026-12-22, quiet machine;
+          `hal/windows/rio/README.md`): TCP exchanges save 11 to 22%, bulk TCP 2%, UDP bursts
+          40%, so it is an option for busy servers with many small exchanges.
+    - [x] Its memory and its completion queue grow with use, and its limits are optional
+          (2026-12-23; `INTENT.md`, "Memory" and "Limits").
+    - [ ] What growth costs is not measured: the first read or write past the buffers there
+          are registers a region, at most 64 MiB, on the loop's thread.
     - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
           before its peer's end, and that the close avoids it, is measured on loopback.
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
