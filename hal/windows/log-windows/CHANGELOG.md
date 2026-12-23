@@ -8,4 +8,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   its own, and a panic that waits for it and never hangs on it (decision 0214).
 - Known hazards (README): A crash that is not a panic loses the lines in the ring;
   A console slower than 4 KiB/s counts as stuck;
+  A console whose terminal has stopped reading holds more than writes;
   A panic that comes while the output is stuck but the log goes elsewhere prints blind.

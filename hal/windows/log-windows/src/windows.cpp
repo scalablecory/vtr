@@ -108,7 +108,7 @@ struct console_out::state {
   write_function write_some;
   bool error_stream;         // the panic's own output
   bool colors = false;       // a console that takes escape sequences
-  bool mode_changed = false; // it did not until the constructor asked; close() undoes that
+  bool mode_changed = false; // it did not until the constructor asked; run() undoes that
   DWORD mode = 0;            // a console's, as it was
   time::duration end_wait;
   std::size_t capacity;
@@ -208,6 +208,9 @@ void console_out::state::write(std::string_view piece) noexcept {
 DWORD WINAPI console_out::state::run(void* self) noexcept {
   auto& on = *static_cast<state*>(self);
   on.write_lines();
+  // Here and not in close(): a console that is stuck may hold this call too.
+  if (on.mode_changed)
+    ::SetConsoleMode(on.handle, on.mode);
   on.release();
   return 0;
 }
@@ -420,8 +423,6 @@ void console_out::close() noexcept {
         break;
     }
   }
-  if (on->mode_changed)
-    ::SetConsoleMode(on->handle, on->mode);
   ::CloseHandle(on->thread);
   on->release();
 }

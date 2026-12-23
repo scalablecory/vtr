@@ -39,6 +39,12 @@ The destructor gives the thread `end_wait` to empty the ring, then cancels its w
 waits up to 200 ms more. A thread that Windows cannot free from its write is left behind
 with the ring, and frees both if the write ever ends.
 
+**An end without the destructor**, by `std::exit`, `ExitProcess`, or Windows' own handling
+of Ctrl+C and of a closed window, does not hang on a stuck console. But it loses the lines
+in the ring and leaves the console in the mode the output set. A program that wants both
+keeps the output in `main`'s scope and handles Ctrl+C itself: a handler that rings the
+loop's `iocp::doorbell` and lets `main` return.
+
 **A panic**, on any thread:
 
 - It waits while the console takes lines, up to 2 s, then prints its message after them.
@@ -71,6 +77,12 @@ else throws. A write that fails is not tried again: it loses what it was given, 
   process without destroying the output.
 - **A console slower than 4 KiB/s counts as stuck**, since the thread writes up to 1 KiB at
   a time. A panic's message then does not reach the screen.
+- **A console whose terminal has stopped reading holds more than writes.** Such is a remote
+  session whose network stalls; selecting text in a console's window is not. Windows then
+  does not deliver Ctrl+C or the window's close to any program on it. A thread that starts
+  meanwhile hangs before its first line, and with it a later `exit` or `_Exit` of the
+  process, and `console_out`'s constructor. A panic still ends it. Start threads before the
+  log gets busy, or end with `TerminateProcess`.
 - **A panic that comes while the output is stuck but the log goes elsewhere prints blind.**
   When the log writes to another output than standard error, nothing says whether standard
   error takes a print. The panic prints and may need the 5 s.
@@ -88,11 +100,14 @@ All run on Windows (decision 0210 item 5), in the `windows-clang` preset. Mutati
 - `log_windows_test` (13 cases): order across the ring's end, a pipe nobody reads, the
   notice's place, failed and partial writes, UTF-8, the end with a stuck output and with a
   thread that cannot be ended.
-- `log_windows_panic_test` (14 cases): each panic above in a child process, one with another
-  thread holding the heap's lock; and on a pseudoconsole, with no window: colours and
-  UTF-8, one that nobody reads, a panic on it.
-- **Not tested**: a console window in which a user selects text, and `OutputDebugStringA`
-  under a debugger in this code (a probe did, decision 0214).
+- `log_windows_panic_test` (11 cases): each panic above in a child process, one with another
+  thread holding the heap's lock.
+- `log_windows_console_test` (5 cases): on a pseudoconsole, colours, UTF-8 and the mode
+  given back, and, with nobody reading it, the log, the destructor, a panic and four ways to
+  exit. In a console's own window, hidden, with its text selected by the window's menu
+  command: Ctrl+C, closing the window, `std::exit` and a panic.
+- **Not tested**: a user's own selection by mouse, and `OutputDebugStringA` under a debugger
+  in this code (a probe did, decision 0214).
 - **Not verified**: that the abort leaves a dump. The tests turn error reporting off.
 
 ## Benchmarks

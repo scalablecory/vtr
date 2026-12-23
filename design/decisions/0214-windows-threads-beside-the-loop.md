@@ -71,7 +71,8 @@ For the log:
   in before the next line that fits, so it stands where the lines are missing. After the
   last line it waits for the next one, as on Linux, or for the end.
 - **11. The end is bounded.** The destructor gives the thread a set time to empty the ring,
-  then cancels its write, then leaves the thread, which owns the memory it uses.
+  then cancels its write, then leaves the thread, which owns the memory it uses. The thread
+  also gives the console its mode back, since that call hangs like a write.
 - **12. A panic waits for the ring as long as the console moves,** up to 2 s. The message
   comes after the last lines. When the 2 s run out it comes in their place, since a console
   that moves can take it.
@@ -118,9 +119,11 @@ Probes on the owner's PC (Windows 11 build 26300), 2026-12-23, machine not quiet
 - **5. A stuck console,** a pseudoconsole whose output nobody read. After 3 writes of 1,000
   bytes, `WriteFile` and `WriteConsoleW` wait. `CancelSynchronousIo` ends either with 995.
   The next write waits again.
-- **6. Ending the process.** With one write stuck, a return from `main`, `_Exit`, `abort`
-  and `TerminateProcess` end it. With a second one stuck, a return from `main` and `_Exit`
-  hang; `abort` and `TerminateProcess` end it.
+- **6. Ending the process there.** With writes stuck, on one thread or two, a return from
+  `main`, `std::exit`, `_Exit`, `ExitProcess`, `abort` and `TerminateProcess` end it. But a
+  thread started meanwhile hangs in the console before its first line. With one, a return
+  from `main` and `_Exit` hang: the thread's stack and `_Exit`'s, which waits in
+  `LdrLoadDll`, suggest the loader's lock. `abort` and `TerminateProcess` end it.
 - **7. A panic,** two runs alike. The print as `vtr::panic` makes it: still there after 6 s.
   The same with `abort()` from another thread after 1 s: ended. No print and `abort()` at
   once: ended, with the other thread's write canceled or still stuck. `abort()` on the
@@ -129,6 +132,13 @@ Probes on the owner's PC (Windows 11 build 26300), 2026-12-23, machine not quiet
   which received the text.
 - **9. The heap.** With another thread holding the process heap's lock, a process's first
   print to `stderr` did not return; one that had printed before did.
+- **10. Ctrl+C.** On a pseudoconsole nobody reads, Ctrl+C typed and the console closed did
+  not end the process: no thread for the event had started in it after 4 s. The console's
+  host is stuck itself, so nothing in the program can answer.
+- **11. Text selected in a console's window** (hidden, select all sent to it) stops the
+  writes and nothing else: threads start, and Ctrl+C, closing the window, `std::exit`,
+  `_Exit` and a panic end the process.
+- **12. `SetConsoleMode` on a pseudoconsole nobody reads** does not return.
 
 **Not verified: that `abort()` leaves a dump here,** which is the reason to prefer it to
 `TerminateProcess`. The exit code was 0xC0000409, the one that Windows' error reporting

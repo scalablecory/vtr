@@ -349,13 +349,25 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         they need, in the registry's Windows list; `vtr/dns/connect.hpp` compiling there.
   - [x] A console log sink that never blocks the loop: `hal/windows/log-windows`, a writer
         thread behind a ring, and a panic that never hangs on its console (decision 0214).
-        `log_windows_test` and `log_windows_panic_test`, 2026-12-23.
+        `log_windows_test`, `log_windows_panic_test` and `log_windows_console_test`,
+        2026-12-23.
+    - [ ] Not tried by hand: a user's own selection with the mouse in a console's window. The
+          tests select all of a hidden window's text by its menu command, which stops the
+          writes; Ctrl+C, closing the window, `std::exit` and a panic then end the program.
+    - [ ] On a pseudoconsole whose terminal has stopped reading, a thread started meanwhile
+          hangs, and a later `exit` with it, and Ctrl+C never arrives (decision 0214,
+          evidence 6 and 10). Nothing in the program cures it but `TerminateProcess` or
+          `abort()`; the web host is to start its threads first.
     - [ ] `log_windows_bench` has no numbers from a quiet machine yet.
     - [ ] Not verified: that a panic's `abort()` leaves a dump. It is the reason for
           `abort()` over `TerminateProcess`, but it needs Windows' error reporting on.
     - [ ] A Windows program without this output hangs when it panics on a stuck console:
           `vtr::panic`'s print never returns, so the process neither ends nor leaves a dump
           (still there after 6 s on a pseudoconsole nobody reads, 2026-12-23).
+  - [ ] A `ci.sh deps` run of this batch failed once in `tools/tests/test_tcp_control.py`
+        ("successful collector reaps and reports packet cap and kernel drops", 1 != 0;
+        2026-12-23 about 03:28, 1-minute load average 12.6 just after). It passed alone three
+        times and in the next full run. `plan/tools.md` has the item for its cause.
   - [ ] Name servers, interface addresses and their changes, from Windows.
   - [ ] The composition over `iocp`, on the hosts' shared set class (12i's A1).
   - [ ] The same over `rio`, chosen at build time, with numbers for both. Claude's

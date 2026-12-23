@@ -16,7 +16,8 @@
 //
 // A panic waits for the ring before it prints, so the last lines are seen first, and does not
 // print to a console that is stuck, where it would never end (panic_hook,
-// vtr/core/panic.hpp). A crash of another kind loses the lines still in the ring.
+// vtr/core/panic.hpp). A crash of another kind loses the lines still in the ring, and so does
+// an end that skips the destructor: std::exit, or Ctrl+C where the program has no handler.
 #pragma once
 
 #include <cstddef>
