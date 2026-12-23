@@ -90,14 +90,16 @@
   "file": "hal/aarch64/src/machine.cpp",
   "from": "    gicp->route(id, b.gic_mask);\n  gicp->enable(id);",
   "to": "    gicp->route(id, b.gic_mask);",
-  "cmd": "tools/check.py test -p qemu-aarch64-kernel kernel_uart_raspi4b_qemu",
-  "why": "a bound SPI is enabled at the distributor"
+  "cmd": "tools/check.py test -p qemu-aarch64-kernel kernel_uart_input_zcu102_qemu",
+  "timeout": 180,
+  "why": "a bound SPI is enabled at the distributor (the Cadence path never kicks, so nothing re-arms the line first)"
  },
  {
   "file": "hal/aarch64/src/machine.cpp",
   "from": "wired[i].line == line && wired[i].level)\n      gicp->enable(id);",
   "to": "wired[i].line == line && wired[i].level)\n      (void)id;",
-  "cmd": "tools/check.py test -p qemu-aarch64-kernel kernel_uart_input_zcu102_qemu",
+  "cmd": "tools/check.py test -p qemu-aarch64-kernel kernel_uart_raspi4b_qemu",
+  "timeout": 180,
   "why": "a level SPI is unmasked again after its driver serviced it"
  },
  {

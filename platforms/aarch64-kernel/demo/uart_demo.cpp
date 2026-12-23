@@ -61,6 +61,24 @@ std::size_t line_len = 0;
 
 void kick(void*) noexcept { platform::self_interrupt(uart_line); }
 
+// Panics once `quiet_limit` has passed with no device interrupt and the test not done, so an
+// interrupt that is lost fails the test instead of hanging it. (The bulk test has bounds of
+// its own, and quiet times.)
+constexpr time::duration quiet_limit = time::seconds(10);
+task<void> guard(exec::executor& ex) {
+  std::uint64_t seen = platform::interrupts_taken().device;
+  time::instant since = ex.now();
+  while (!done) {
+    (void)co_await ex.sleep_for(time::milliseconds(10));
+    if (const std::uint64_t taken = platform::interrupts_taken().device; taken != seen) {
+      seen = taken;
+      since = ex.now();
+    }
+    if (!done && ex.now() - since > quiet_limit)
+      panic("uart demo: no interrupt came");
+  }
+}
+
 // The Cadence UART's receive interrupt: acknowledge and drain (receive), rearm the line.
 task<void> cadence_line(exec::interrupt_source& irq, cadence::uart<bus>& u) {
   bool end = false;
@@ -76,6 +94,13 @@ task<void> cadence_line(exec::interrupt_source& irq, cadence::uart<bus>& u) {
     platform::rearm_irq(uart_line);
   }
   line_in[line_len] = 0;
+  done = true;
+}
+task<void> cadence_app(exec::executor& ex, exec::interrupt_source& irq, cadence::uart<bus>& u) {
+  exec::task_scope scope(ex);
+  scope.spawn(guard(ex));
+  scope.spawn(cadence_line(irq, u));
+  co_await scope.join();
 }
 
 int cadence_input(const devicetree::blob& t, const devicetree::node& n) {
@@ -96,7 +121,7 @@ int cadence_input(const devicetree::blob& t, const devicetree::node& n) {
   u.enable_receive_interrupt();
   platform::print("uart: ready for a line\n");
   platform::idle_source idle;
-  exec::run(ex, cadence_line(irq, u), idle, irq);
+  exec::run(ex, cadence_app(ex, irq, u), idle, irq);
   u.disable_interrupts();
   const auto irqs = platform::interrupts_taken();
   platform::print("uart: %zu bytes received, %llu device interrupts\n", received,
@@ -249,6 +274,8 @@ task<void> bulk_test(exec::executor& ex, port_t& p, port_t::stream& s) {
 task<void> app(exec::executor& ex, exec::interrupt_source& irq, port_t& p, port_t::stream& s) {
   exec::task_scope scope(ex);
   scope.spawn(poller(irq, p));
+  if (!bulk_mode)
+    scope.spawn(guard(ex));
   if (input_mode)
     scope.spawn(read_line(s));
   else if (bulk_mode)
