@@ -141,7 +141,11 @@ Hyper-V, not 108 to 115.
   timer. Every round carried 8.0 KiB, and a longer delay made it slower in proportion: 2.0
   MB/s with 3 ms, 0.9 with 8. With a send ring of 32 KiB, KVM gave 13.9 MB/s and the client
   was on the CPU for all of the time (`plan/briefs/windows-pc-patches/`,
-  `h3-send-ring.patch`). HTTP/3 was not measured on Hyper-V.
+  `h3-send-ring.patch`).
+- **HTTP/3 on Hyper-V** is the same, 8.0 KiB a round and no more (2026-12-23, with the
+  CPU's AES, one run each, load average 1.1): 3.5 MB/s with an ACK delay of 1 ms, 1.8 with
+  3, 0.9 with 8. The rounds took 2.3, 4.4 and 9.4 ms; the client's datagrams went through
+  the program that leads them to the VM (`tools/hyperv/relay.py`), whose part is in them.
 - Windows' `curl.exe` has no HTTP/2, so that is not measured on Hyper-V.
 
 With a transfer each way going on:
@@ -160,7 +164,7 @@ should be, 2,146,435,181 sent and counted; 200 requests answered afterwards.
 
 | What the host did | What happened |
 |---|---|
-| another adapter 5 s after the first was removed | "cannot go on: the network adapter has another address; a reset in 60 s"; the next boot took a lease with the new address and served 8.7 s after its start, 73 s after the removal |
+| another adapter 5 s after the first was removed (the image of then; hello-web below has today's) | "cannot go on: the network adapter has another address; a reset in 60 s"; the next boot took a lease with the new address and served 8.7 s after its start, 73 s after the removal |
 | two cores | it says "2 cpu(s)", serves on one and leaves the other alone |
 | the port put into VLAN 2 for 15 s | no answer meanwhile, and no word of it: the link stays up. The same request was answered once the port was back |
 | the port made a trunk | nothing changes for untagged frames; no tag was sent or seen |
@@ -212,7 +216,8 @@ in the first run one connection to `/log`:
 |---|---|
 | the adapter removed, and added 5 s later with its address | nothing failed but what was asked meanwhile; the longest time without an answer 7.5 s. The connection to `/log` went on: 474 events in 95 s |
 | the switch disconnected for 8 s, the VM suspended for 8 s | the same, 10.3 s at most |
-| another adapter 3 s after the first was removed | a reset after the minute; the next boot served on its new address, 73 to 80 s after the last answer in three runs |
+| another adapter 3 s after the first was removed (the image of then) | a reset after the minute; the next boot served on its new address, 73 to 80 s after the last answer in three runs |
+| another adapter 5 s after the first was removed (2026-12-23) | no reset: the image gave up its address, took a lease with another one 4.8 s after the adapter came, and served 12.1 s after the last answer. 83 of 84 requests answered over each of the three |
 | the console connected and not read for 65 s, then disconnected for 15 s | 480 of 480 answered, none later than 1.4 s after the one before; "244 console lines cut short" |
 
 With the bus taking its memory back on the host's answer (decision 0201, item 4), the first

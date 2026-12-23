@@ -251,16 +251,21 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         the devices);
   - [x] its footprint gate (`hyperv_x86_64_footprint`).
   - [x] On a real Hyper-V (Windows build 26300, 2026-12-22) it serves over NetVSC, keeps its
-        connections through a disconnected switch and a suspended VM, and resets itself
-        after an adapter is replaced (decision 0207).
+        connections through a disconnected switch and a suspended VM, and reset itself
+        after an adapter was replaced (decision 0207; it no longer has to).
   - [x] Also there: an adapter that comes back with its own address costs no connection, the
         boot after the image's own reset serves, and with two cores it serves on one
         (`platforms/hyperv-x86_64/tests/README.md`).
   - [ ] Not seen on a real host: a channel that the host keeps, and a host that falls
         silent. Neither can be provoked there; the twin has them.
-  - [ ] An adapter replaced by another costs a minute and a boot, because the stack keeps
-        the address it was built with (decision 0207, alternative h). On Hyper-V that is
-        what removing and adding an adapter always does.
+  - [x] An adapter replaced by another is served on with a lease of its own, no reset
+        (2026-12-23; decision 0207, item 8; `stack::set_mac`, `dhcp::client::set_mac`). On
+        the real host: 12.1 s without an answer, where it was a minute and a boot.
+        `hello_web_hyperv` +800 bytes of `.text`, `hello_web` +0.
+  - [ ] A lease that ends by a NAK or by its time leaves the stack's IPv4 connections open:
+        they may go on from an address that is no longer the machine's once there is
+        another lease. Found by reading `dhcp_impl.hpp` (`lose_lease`), not shown by a test;
+        it is every composition's, not Hyper-V's alone.
   - [x] The twin runs what the image does from an end of the adapter to the reset (the
         cause, the minute, one reset: `serve_to_end` and `reset_after`,
         `m1_sim_hyperv_host`). `hyperv.cpp` hands it `platform::reset`, which only the

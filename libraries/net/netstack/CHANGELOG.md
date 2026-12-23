@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `stack::set_mac` and `stack::announce_ipv6`, for a device replaced by one with
+  another hardware address. Addresses, connections and groups stay, and the neighbors are
+  told; IPv4 connections end when the address was given up before the call. A program that
+  calls neither is unchanged.
+
 - Changed: a TCP read completed by direct delivery also takes the bytes that reached the
   receive ring before it resumed, up to its lease's room, instead of leaving them to
   another read and window update. The read's completion is 113 bytes smaller in

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `client::set_mac`, for a device that was replaced: the lease, which is the old
+  hardware address's, is given up at once and discovery starts again.
+
 - `dhcp::broadcast_host`: a host with `bool broadcast_replies()` has the BROADCAST flag
   (RFC 2131 4.1) set in the client's messages while it returns true, so a server's
   replies reach a host holding an IPv4 link-local address (decision 0112). Other hosts

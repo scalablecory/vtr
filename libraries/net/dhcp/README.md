@@ -56,6 +56,11 @@ and `rfc5227.md`.
 - **Link state:** `link_changed(up)` from the composition. Link loss keeps the lease; link
   return confirms it with INIT-REBOOT (NAK: back to INIT; no answer: the running lease is
   kept, RFC 2131 3.2) or, without a lease, restarts discovery at once.
+- **Another hardware address:** `set_mac(mac)`, for a device that was replaced. A server
+  knows a client by it, so the lease belongs to the old one: it is given up inside the
+  call, and discovery starts at once. It neither asks with INIT-REBOOT, which a server
+  without a record of the client leaves unanswered (RFC 2131 4.3.2), nor wishes for the
+  old address, which stays allocated to the old identity (4.3.1).
 - **Stop:** `run(token)` returns when the token is canceled. Holding a lease, it sends
   DHCPRELEASE (unless `release_on_stop` is false), keeps the address for
   `release_linger` (100 ms) so the unicast can resolve, then unbinds.
@@ -101,13 +106,15 @@ value. No allocation.
 `tests/dhcp_test.cpp`: a scripted server on a simulated segment, covering bind and
 renewal, silence with backoff, NAK, address conflict and DECLINE, lease expiry after
 server loss, RELEASE on stop, INIT-REBOOT from storage (ACK and NAK), link return (ACK,
-NAK, silence), and option overload. `fuzz/message_fuzz.cpp` (`dhcp_message_fuzz`) fuzzes
-the parser and a build/parse round trip, seeded from `fuzz/corpus/`. The TAP integration
-test in `examples/web-app` takes a lease from dnsmasq.
-Buffer bounds: "the longest message build writes is max_request_size", "build into a
-buffer shorter than max_request_size writes nothing" and "a pool of buffers too short
-for a message sends nothing, paced". Mutations: `tests/mutations.json`
-(`tools/mutate.py --spec`), each killed.
+NAK, silence), and option overload. `tests/dhcp_readdress_test.cpp`: another hardware
+address, before a run and while bound, with a server that keeps records and is silent to a
+client it does not know, or sends it a NAK. `fuzz/message_fuzz.cpp` (`dhcp_message_fuzz`)
+fuzzes the parser and a build/parse round trip, seeded from `fuzz/corpus/`. The TAP
+integration test in `examples/web-app` takes a lease from dnsmasq. Buffer bounds: "the
+longest message build writes is max_request_size", "build into a buffer shorter than
+max_request_size writes nothing" and "a pool of buffers too short for a message sends
+nothing, paced". Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each
+killed.
 
 ## Benchmarks
 

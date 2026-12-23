@@ -572,8 +572,9 @@ an image on this host for a file that calls `run_services` itself.
   stack and started again whenever the host ends it (the M1 application's Hyper-V image uses
   this directory's headers too).
 - `hyperv/include/vtr/web_host/hyperv_boot.hpp`: `bring_up` (the bus, then the adapter),
-  `link_watch`, `keep_or_reset` (the adapter kept feeding the stack), and `reset_after` for
-  an image that cannot go on (decision 0207).
+  `link_watch`, `take_address` (another adapter's address given to the stack and the DHCP
+  client), `keep_or_reset` (the adapter kept feeding the stack), and `reset_after` for an
+  image that cannot go on (decision 0207).
 - `hyperv/include/vtr/web_host/hyperv_pages.hpp`: `shared_pages`, the memory an image shares
   with the host, and `vmbus_line`.
 - `hyperv/include/vtr/web_host/hyperv_time.hpp`: `read_time`, the host's time at boot, in
