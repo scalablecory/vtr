@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `challenge_limiter` is in a header of its own, `challenge_limiter.hpp`, which `tcp.hpp`
+  includes.
 - Fixed: orphaned connections report lost application data with a reset for pending
   in-order/out-of-order bytes and newly accepted payload after CLOSE. Ordinary
   shutdown_write remains a half-close; duplicate/out-of-window payload is not new loss.

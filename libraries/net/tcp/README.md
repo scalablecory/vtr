@@ -37,9 +37,11 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
 ## Files
 
 - `include/vtr/tcp/tcp.hpp`: the whole interface: `seq`, `segment` and its header codec,
-  `byte_ring` and `send_buffer`, the `reno` and `cubic` congestion controllers,
-  `challenge_limiter`, `config`, `state`, `connection_stats` and `connection`, with the
-  feature switches (`has_timestamps`, `has_sack`, ...).
+  `byte_ring` and `send_buffer`, the `reno` and `cubic` congestion controllers, `config`,
+  `state`, `connection_stats` and `connection`, with the feature switches
+  (`has_timestamps`, `has_sack`, ...).
+- `include/vtr/tcp/challenge_limiter.hpp`: `challenge_limiter`, the budget of challenge
+  ACKs that a stack's connections share (`tcp.hpp` includes it).
 - `src/tcp.cpp`: the segment codec, the send buffer and ring, and the connection's setup
   (reset, opens, SYN cookies), MSS and path MTU, state changes and the application's
   read, write and close.
