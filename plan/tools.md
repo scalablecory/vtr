@@ -28,7 +28,7 @@ spaces). Ticked items stay as the record.
     deps runs), with a test each.
 
 - [ ] From the test-suites research self-review (2026-12-22):
-  - [ ] `tools/research/repo_facts.py`: one line per repository (canonical name, licence
+  - [ ] A new script, repo_facts.py: one line per repository (canonical name, licence
     with the LICENSE file as fallback, last release, last commit) on GitHub, GitLab and
     Codeberg.
   - [ ] Backticked ctest names in `research/` checked to exist (`docs_check.py` or
