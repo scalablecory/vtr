@@ -236,9 +236,55 @@ disappoint them:
 > through a monkey's paw. at the same time, i am afraid that the parts i haven't leaned into
 > might be off even further in ways i will never know.
 
+Then: "ask me questions about intent. i don't want to read it. part of my 'how to work with
+agents' experiment." Asked about async code, protocols, performance, reaching a limit,
+arenas, pools and heaps (an arena for what dies together, a pool for one size reused
+constantly, a heap for the rest), the libraries outside networking, and the parts they have
+not leaned into:
+
+> For me, when I look at async code I look at these things:
+>
+> - Where is it allocating?
+> - How large is its coroutine object?
+> - Is error handling simple?
+>
+> The protocols should have an I/O-less layer, largely to allow for very trivial and
+> thorough testing, and to allow the project to experiment more freely with I/O API
+> concepts. then a layer composed on top of the IO-less layer, that actually integrates it
+> with I/O.
+>
+> Performance:
+>
+> - I'd expect profiling to be used to shave instructions in a targeted way.
+> - I'm interested in both latency and throughput. I want to have good numbers at low load,
+>   mid load, high load, overload. I want to know P50, P75, P99, etc.
+> - I want performance comparable or exceeding modern high-perf frameworks (tokio etc.), not
+>   just old established web servers.
+>
+> Limits:
+>
+> - I think we need a hard limit and a soft limit for some things. if we're at 1000 max
+>   requests and 1001 arrives, maybe it can return an error response but when it gets to
+>   1200 it can stop accepting connections entirely etc.
+> - If nobody configures a limit, the expectation is the app will crash from OOMing.
+>
+> Arenas, pools, heaps: You've got it.
+>
+> The project isn't just about hello-web. there are a number of showcases planned that use
+> audio processing, color processing, and a GPSDO.
+>
+> The parts I haven't learned into: I likely simply won't lean into them. Instead, I need a
+> way to ensure that the same attention to detail I'm able to provive in some areas can be
+> provided for by agents, somehow. I would only look deep at them if a specific concern
+> needed me to.
+
 ## Open questions
 
-- `INTENT.md`: does its wording hold?
+- `INTENT.md`: the wording not yet confirmed in conversation.
+- How agents bring the owner's attention to detail to the areas they will not look at. A
+  list for the owner to skim is not it.
+- For the lead: the web hosts' default of 32 connections (`web_host::max_connections`)
+  against "If nobody configures a limit, the expectation is the app will crash".
 - For the lead: `plan/rules.md` ("An idle image holds what it uses, not its peak") and
   decision 0113 (one spare slab, the rest given back) are stricter than the owner's answer
   above, which lets a pool keep its peak, with a free-list limit and shrinking under memory

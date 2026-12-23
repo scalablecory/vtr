@@ -3,7 +3,9 @@
 The owner's intent for the project, refined from what they have said; sources are at the
 end. Rules and scope are elsewhere (`plan/rules.md`, `PLAN.md`).
 
-*Rewritten 2026-12-22 from the owner's answers; they have not confirmed this wording yet.*
+*Refined 2026-12-22 from the owner's answers. Confirmed in conversation so far: which of
+arenas, pools and heaps to use where. The rest of the wording is unconfirmed; the owner's own
+words are under Sources.*
 
 ## What it is
 
@@ -19,7 +21,8 @@ is still production grade (`plan/rules.md`).
 
 **Showcases** show the project doing something real. hello-web is the first and the
 current face: the culmination of a highly complex integration, meant to impress someone
-seeing it for the first time. It will be one of several.
+seeing it for the first time. It will be one of several: others are planned around audio
+processing, color processing and a GPSDO, which is what those libraries are for.
 
 ## Memory
 
@@ -30,7 +33,9 @@ seeing it for the first time. It will be one of several.
 - **A pool may keep that memory.** A peak that was needed once may be needed again. A limit
   on its free list can stop a burst from leaving it at a ridiculous size, and it can shrink
   when the system is short of memory.
-- **Arenas, pools and heaps are balanced,** each used where it is the right one.
+- **Arenas, pools and heaps are balanced,** each used where it is the right one: an arena for
+  what dies together, such as one request's data; a pool for things of one size that are
+  reused constantly, such as coroutines and I/O buffers; a heap for the rest.
 - **A failed allocation means the system is already in a bad place.** The system is
   configured so that it does not happen, by limiting the work that is let in. Little effort
   goes into surviving it: even a 503 may need memory and fail to send. What matters is that
@@ -50,6 +55,11 @@ These bound the work, and so the memory. They are set at run time and can go as 
 the machine allows. The minutiae of buffer pools are not where to think about limits.
 Content is processed as a stream, not buffered without bound.
 
+Some limits need two levels, soft and hard. With 1,000 concurrent requests configured,
+number 1,001 might get an error response, and at 1,200 the server might stop accepting
+connections. If nobody configures a limit, there is none, and an overloaded application is
+expected to run out of memory and crash.
+
 ## One concept over many ways of doing I/O
 
 Packets with no OS, TAP, Linux sockets, io_uring's registered buffers, IOCP and Registered
@@ -64,6 +74,25 @@ traded against each other.
 
 New APIs aim to be best in class. They learn from existing ones, the project's own
 included, without having to look like them.
+
+## Protocols in two layers
+
+A protocol library has a layer with no I/O in it, and a layer composed on top that joins it
+to I/O. The first makes thorough testing trivial, and leaves the project free to experiment
+with I/O APIs without touching the protocol.
+
+## Async code
+
+What the owner looks at first: where it allocates, how large the coroutine object is, and
+whether error handling is simple.
+
+## Performance
+
+- Comparable to or better than modern high-performance frameworks (tokio, for example), not
+  only old established web servers.
+- Latency and throughput both, at low, middle and high load and in overload, with
+  percentiles (P50, P75, P99 and so on).
+- Instructions are shaved where a profile points, not everywhere.
 
 ## Paying only for what is used
 
@@ -96,7 +125,9 @@ What a person sees is designed for that person, and in hello-web it should shine
   disappointed to see them wrong. The risk is an instruction followed in a way they did not
   mean.
 - **Where they have not leaned in:** those parts may be further off, in ways they would
-  never find out. The risk is a choice made for them that nobody mentions.
+  never find out. They will probably not lean in, and would look closely only at a specific
+  concern. Agents have to bring the attention to detail there that the owner brings
+  elsewhere.
 
 ## Sources
 

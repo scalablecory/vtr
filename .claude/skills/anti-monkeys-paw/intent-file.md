@@ -24,8 +24,11 @@ run (the working rules or memory), and anything true of one task only.
 
 - Write refined statements, not a list of quotes: a remark made in passing is often a worse
   record than what the user meant by it. Quote only where the exact words matter.
-- A refined statement counts once the user has read and confirmed it. Until then the file
-  says that it is unconfirmed, at the top or beside the statement.
+- A refined statement counts once the user has confirmed it. Until then the file says that it
+  is unconfirmed, at the top or beside the statement.
+- Confirm in conversation; don't send them to read the file. Say what you understood and
+  what an agent would do because of it, in a case where a wrong understanding would show,
+  and let them correct that.
 - Refine without adding. A consequence, a boundary case or a generalization that the user
   did not state is a guess, however obvious.
 - Keep the user's words in full somewhere the sources name. Revise from those, never from
