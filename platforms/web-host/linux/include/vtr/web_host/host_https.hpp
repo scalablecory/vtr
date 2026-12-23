@@ -52,7 +52,7 @@ class secure_server {
 public:
   static constexpr bool self_signed = Https::self_signed;
   using server_type =
-      web_host::https_server<listener_type<V6>, alloc::default_pool, Reports, Versions>;
+      web_host::https_server<served_listener_type<V6>, alloc::default_pool, Reports, Versions>;
   using h3_type = typename h3_side_of<V6, H3>::type;
 
   // The https option (its credentials) and the mdns one, if any, must outlive the server;
@@ -78,7 +78,7 @@ public:
       if (label_ != nullptr)
         web_host::require_leaf_covers(secure_->credentials, label_);
     const std::uint16_t port = settings.https_port != 0 ? settings.https_port : secure_->port;
-    auto listener = listen_on<V6>(ring, port);
+    auto listener = listen_on<V6>(ring, port, connections_);
     if (!listener) {
       std::fprintf(stderr, "cannot listen on port %u\n", unsigned{port});
       return false;
@@ -142,7 +142,7 @@ public:
     return listener_->local_endpoint().port();
   }
   template <class Router>
-  vtr::task<void> serve(uring::ring& ring, exec::executor& ex, listener_type<V6>& listener,
+  vtr::task<void> serve(uring::ring& ring, exec::executor& ex, served_listener_type<V6>& listener,
                         Router& router, alloc::arena_memory& memory, io::cancel_source& stop) {
     const http::server_config cfg = web_host::server_config();
     ex.spawn(watch_signals(ring, stop));
@@ -230,7 +230,7 @@ private:
   const Https* secure_;
   const char* label_;    // web::mdns's label, which the certificate covers; nullptr: none
   unsigned connections_; // served at once over both ports (web::connection_limit)
-  std::optional<listener_type<V6>> listener_; // the HTTPS port's, from open
+  std::optional<served_listener_type<V6>> listener_; // the HTTPS port's, from open
   // Without credentials, the self-signed identity, from open; nothing otherwise.
   [[no_unique_address]] std::conditional_t<self_signed, web_host::self_signed*, no_identity>
       identity_{};
