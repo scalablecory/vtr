@@ -22,7 +22,7 @@ namespace {
 
 // Blocks ciphered side by side: an AES round takes 4 to 7 cycles and one or two start in
 // each, so their rounds overlap in the pipeline.
-constexpr int cipher_width = 8;
+constexpr int cipher_width = 4;
 // Blocks from which x86_ghash makes the powers of H: below, they cost more than they save.
 constexpr std::size_t powers_from = 8;
 // The powers made: H to H^4.

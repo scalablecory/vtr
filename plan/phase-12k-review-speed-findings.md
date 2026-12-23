@@ -69,14 +69,14 @@ instead, and 12k runs one worker.
 
 - [ ] 1. The missing measurements (WR-T1). Benchmarks and their README tables only, no
       product code.
-  - **Defect:** the paths that the findings concern are not timed. `tls_bench` seals with
-    portable AES only and has no handshake (`libraries/security/tls/README.md`, last line
-    of its Benchmarks); `virtio_bench` sends and receives one frame at a time
-    (`hal/virtio/benchmarks/virtio_bench.cpp:64-78`); nothing counts what a request costs
-    an image in device writes and timer writes.
-  - [ ] `tls_bench`: each AES suite with the CPU's instructions, a full handshake for each
+  - **Defect:** the paths that the findings concern are not all timed. `virtio_bench` sends
+    and receives one frame at a time (`hal/virtio/benchmarks/virtio_bench.cpp:64-78`);
+    nothing counts what a request costs an image in device writes and timer writes.
+  - [x] `tls_bench`: each AES suite with the CPU's instructions, a full handshake for each
         side, and a resumed one. `crypto_bench`: AES-GCM of 16 KiB, 1,200 and 64 octets,
-        and of 16 KiB of additional data with no text, which times GHASH alone.
+        and of 16 KiB of additional data with no text, which times GHASH alone. The
+        numbers (2026-12-23, the PC) are in both READMEs. A full handshake costs the
+        server 532 us, of which an ECDSA signature is 222 to 227 (item 6).
   - [ ] `quic_bench` with the CPU's AES: its `quic` directory is off the PC's limits, so
         the Linux lead takes this case.
   - [ ] `virtio_bench`: bursts of 1, 8 and 64 frames each way, with the notifications
@@ -93,12 +93,24 @@ instead, and 12k runs one worker.
   - **Regression guard:** each benchmark's own smoke test. **Budget:** nothing in an
     image. **Given up:** nothing.
 
-- [ ] 2. AES-GCM on the CPU's instructions, several blocks at a time (WR-S1).
-  - **Defect:** `x86_ghash` (`libraries/security/crypto/src/aes_x86.cpp:80-104`)
-    multiplies one 16-byte block, stores the product to three arrays on the stack, reduces
-    it in general registers and rebuilds the vector before the next block can start. The
-    Arm kernel also reduces after each block (`aes_arm.cpp:91`). The cipher part already
-    does four blocks at once.
+- [x] 2. AES-GCM on the CPU's instructions hashes four blocks for each reduction, on
+      x86-64 and AArch64 (WR-S1).
+  - **Landed** (2026-12-23, the PC, `crypto`'s README): GHASH was 72% of a 16 KiB seal, so
+    the item went on. A seal of 16 KiB takes 3,427 ns (8,273 before), of 1,200 octets 324
+    (658), of 64 octets 86.3 (90.6). hello_web on kvm-x86_64: `x86_ghash` +475 bytes, the
+    whole of `aes_x86.cpp` -364; on qemu-aarch64 `aes_arm.cpp` +256. The mutations are in
+    `libraries/security/crypto/tests/mutations.json`.
+  - The round keys were also copied to the stack and not wiped; they are now read from the
+    key. A test searches the stack for them, the key stream and the powers.
+  - A cipher eight blocks wide was measured and left out: 3,147 ns for 16 KiB and 301 for
+    1,200 octets, but 88.4 for 64, and 462 more bytes.
+  - [ ] HTTPS and HTTP/2 large answers on KVM, before and after: no image selects the
+        CPU's AES until `web-host-crypto.patch` lands.
+  - [ ] The AArch64 path has no number: it has run only under qemu-user. Take one with the
+        first Arm board (its cipher still builds each counter block through memory).
+  - **Defect (before):** `x86_ghash` multiplied one 16-byte block, stored the product to
+    three arrays on the stack, reduced it in general registers and rebuilt the vector
+    before the next block could start. The Arm kernel also reduced after each block.
   - **Basis:** with the CPU's AES, KVM gives 157 MB/s of HTTPS and about 221 of HTTP (13g,
     2026-12-23). So all of TLS costs about 1.8 ns an octet there, and 221 is what no
     change to TLS can pass. How much of it is GHASH is not known.
@@ -277,9 +289,12 @@ instead, and 12k runs one worker.
     each ACK (`tcp_recovery.cpp:186`), and no path is kept for the next expected segment.
     Neither was timed.
 
-- [ ] 9. Huffman decoding by table (WR-N11).
-  - **Defect:** `huffman_decode` (`libraries/net/field-coding/src/huffman.cpp:77`) tries
-    each code length in turn for every symbol.
+- [x] 9. Huffman decoding finds codes of up to 8 bits in a table (WR-N11).
+  - **Landed** (2026-12-23, the PC, `field-coding`'s README): 72 octets take 144.8 ns
+    (202.5 before), `http2_bench`'s browser blocks 815.7 (1,003.8; the 72 octets alone were
+    20% of it, so the item went on). hello_web: 512 bytes of constants, and code +63 on
+    kvm-x86_64 and +40 on qemu-aarch64.
+  - **Defect (before):** `huffman_decode` tried each code length in turn for every symbol.
   - **Basis:** 72 octets take 391 ns (`field-coding`'s README); HPACK decodes a browser's
     whole block in 2,710 ns (`http2`'s). HTTP/3 uses it too. After a connection's first
     request most fields come from the dynamic table, so the gain is mostly on the first.

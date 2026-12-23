@@ -107,3 +107,13 @@ optimized, not pinned, under the machine lock with the 1-minute load average 0.0
 | Huffman decode a 72-octet user agent | 391.2 |
 | Huffman encode a 52-octet cookie | 110.6 |
 | decode a 3-octet and a 9-octet integer | 6.6 |
+
+The table for short codes, before and after, on another machine: AMD Ryzen 9 5950X (32
+hardware threads, not pinned) under WSL2, 2026-12-23, Clang 20.1.2, optimized, under the
+machine lock with the 1-minute load average 0.92 to 0.98 (the benchmark's own), `--runs 5
+--ab`:
+
+| Benchmark | Before (ns/op) | After (ns/op) |
+|---|---|---|
+| Huffman decode a 72-octet user agent | 202.5 | 144.8 |
+| `http2_bench`: HPACK decode a browser request block (table primed) | 1,003.8 | 815.7 |

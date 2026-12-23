@@ -180,8 +180,8 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   there), nor are variable-time instructions, which memcheck cannot see.
 - The accelerated AES-GCM paths wipe their key stream and the powers of H they make, and
   read the round keys from the key object (`crypto_aes_gcm_test` searches the stack after
-  a seal and an open). The compiler may still spill a register: the search covers the
-  builds that run the test.
+  a seal and an open). The compiler may still spill a register: the search is evidence for
+  GCC 14 at -Og and Clang 20 at -O2, the builds that run it, and no guarantee.
 - Only the long-lived secrets are wiped (private keys, nonces, shared secrets, the DRBG
   state, the intermediate scalars of signing). Field temporaries left on the stack by the
   arithmetic are not; a stack that outlives its secrets should be cleared by the caller.
@@ -244,5 +244,23 @@ of five:
 | Ed25519 verify of 64 bytes | 493.6 |
 | RSA-2048 PKCS#1 v1.5 SHA-256 verify (a forged signature, full work) | 282.1 |
 
-The AEADs have no case here; they are timed through `tls_bench` (a 16 KiB record sealed
-and opened with each suite), whose numbers are in the `tls` README.
+AES-GCM with the CPU's instructions, before and after GHASH took four blocks for each
+reduction. 2026-12-23, AMD Ryzen 9 5950X (32 hardware threads, not pinned) under WSL2, a
+different machine from the table above; linux-clang (clang 20, optimized), under the
+measurement lock on a quiet machine (1-minute load 0.35 to 1.12, the benchmark's own),
+`tools/bench/collect.py --runs 5 --ab`, fastest median of five:
+
+| Benchmark | Before (ns/op) | After (ns/op) |
+|---|---|---|
+| AES-128-GCM seal of 16 KiB | 8,273 | 3,427 |
+| AES-128-GCM open of 16 KiB | 8,095 | 3,427 |
+| AES-128-GCM seal of 1,200 bytes | 658 | 324 |
+| AES-128-GCM seal of 64 bytes | 90.6 | 86.3 |
+| GHASH of 16 KiB (additional data, no text) | 5,938 | 1,852 |
+| AES-256-GCM seal of 16 KiB | 9,009 | 3,984 |
+
+GHASH was 72% of a 16 KiB seal and is 54%. A 64-byte seal keeps the single-block loop.
+Ciphering eight blocks side by side instead of four was measured and left out: 3,147 ns
+for 16 KiB, but 88.4 for 64 bytes, and 462 more bytes. The AArch64 path has no number: it
+has run only under qemu-user. The portable AES-GCM and ChaCha20-Poly1305 are timed through
+`tls_bench` (a 16 KiB record sealed and opened with each suite), in the `tls` README.

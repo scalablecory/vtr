@@ -5,9 +5,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - AES-GCM with the CPU's instructions: from 128 octets on, GHASH adds the products of four
-  blocks with H^4 to H and reduces once, in vector registers, on x86-64 and AArch64; on
-  x86-64 the cipher runs eight blocks side by side (four before). The accelerated paths no
-  longer copy the round keys to the stack, where the copies were not wiped.
+  blocks with H^4 to H and reduces once, in vector registers, on x86-64 and AArch64. The
+  accelerated paths no longer copy the round keys to the stack, where the copies were not
+  wiped.
 
 - Review fixes (`plan/reviews/2026-12-11-p10-crypto-x509.md`): a moved-from
   `hmac_drbg` refuses to generate and to reseed (it emitted HMAC_DRBG from K = V = 0,

@@ -384,8 +384,8 @@ std::vector<std::byte> pattern(std::size_t n, unsigned start) {
 
 } // namespace
 
-// Text and additional data of every length from 0 to 300 cross each edge of the accelerated
-// paths: a part of a block, single blocks, groups of 4 and of 8, and their remainders.
+// Text and additional data of every length from 0 to 300 cross each edge of the accelerated paths:
+// a part of a block, single blocks, groups of 4, the switch to them at 8, and the remainders.
 TEST_CASE("crypto: aes-gcm at every length to 300, apart and in place, matches the reference") {
   const auto vs = variants();
   for (std::size_t bits : {128u, 256u}) {
@@ -460,6 +460,10 @@ private:
 
 } // namespace
 
+// Evidence, not a guarantee: whether a register is spilled is the compiler's choice, so the
+// search speaks for the builds that run it. Those are GCC 14 at -Og (linux-gcc) and Clang 20
+// at -O2 (linux-clang; linux-aarch64 for the Arm path), and only for a 300-octet message with
+// a 128-bit key. No other level, compiler or sanitizer build is covered.
 TEST_CASE("crypto: aes-gcm's instructions leave no key stream, round key or power of H behind") {
   if (!host().aes || !host().clmul)
     SKIP("this host has no accelerated AES-GCM");
