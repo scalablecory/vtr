@@ -261,8 +261,9 @@ void port::close() noexcept {
 
 port::~port() {
   // Windows never writes into a buffer after the port and its slots are gone. Every
-  // operation is on its way to an end: its socket is closed.
-  while (in_flight_ != 0 || ready_head_ != nullptr)
+  // operation is on its way to an end: its socket is closed. So is every packet that a
+  // source which is gone could not take back.
+  while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0)
     wait(time::instant::max());
   close();
 }
@@ -438,9 +439,13 @@ void port::wait(time::instant deadline) noexcept {
     poll();
     return;
   }
-  if (sources_ != nullptr && pass_sources(true)) {
-    take_ready(); // a source that always has something does not starve the sockets
-    return;
+  if (sources_ != nullptr) {
+    source_deadline_ = time::instant::max();
+    if (pass_sources(true)) {
+      take_ready(); // a source that always has something does not starve the sockets
+      return;
+    }
+    deadline = std::min(deadline, source_deadline_);
   }
   if (deadline == time::instant::max()) {
     take(INFINITE);

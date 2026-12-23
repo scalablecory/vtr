@@ -1,7 +1,7 @@
 [
  {
   "file": "hal/windows/iocp/src/port.cpp",
-  "from": "  while (in_flight_ != 0 || ready_head_ != nullptr)",
+  "from": "  while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0)",
   "to": "  while (false)",
   "test": "iocp_ownership_test",
   "filter": "iocp: a port destroyed with operations in flight waits for Windows to end them",
@@ -350,5 +350,23 @@
   "filter": "iocp: a packet source withdrawn during a pass is not asked again",
   "preset": "windows-clang",
   "why": "a source destroyed by another one's completion is still called"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    deadline = std::min(deadline, source_deadline_);",
+  "to": "    deadline = std::min(deadline, time::instant::max());",
+  "test": "iocp_port_test",
+  "filter": "iocp: a wait ends by a packet source's deadline, and the next wait forgets it",
+  "preset": "windows-clang",
+  "why": "a source's deadline passes while the port sleeps"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "    source_deadline_ = time::instant::max();",
+  "to": "    (void)source_deadline_;",
+  "test": "iocp_port_test",
+  "filter": "iocp: a wait ends by a packet source's deadline, and the next wait forgets it",
+  "preset": "windows-clang",
+  "why": "a deadline that has passed ends every later wait at once: a spin"
  }
 ]

@@ -31,9 +31,10 @@ void raise_unless(const io::result<void>& done) {
 
 // An overlapped socket on `p`, dual-stack when it is IPv6; no_socket with
 // WSAGetLastError() saying why.
-native_socket open_socket(port& p, bool v6, int type) noexcept {
+native_socket open_socket(port& p, bool v6, int type, bool registered) noexcept {
+  const DWORD flags = WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT;
   const SOCKET socket = ::WSASocketW(v6 ? AF_INET6 : AF_INET, type, 0, nullptr, 0,
-                                     WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+                                     registered ? flags | WSA_FLAG_REGISTERED_IO : flags);
   if (socket == INVALID_SOCKET)
     return no_socket;
   if ((!v6 || set_option(socket, IPPROTO_IPV6, IPV6_V6ONLY, off)) && p.attach(socket))
@@ -44,8 +45,8 @@ native_socket open_socket(port& p, bool v6, int type) noexcept {
   return no_socket;
 }
 // Throws: what the error of socket or its options maps to.
-socket_handle new_socket(port& p, bool v6, int type) {
-  const native_socket socket = open_socket(p, v6, type);
+socket_handle new_socket(port& p, bool v6, int type, bool registered = false) {
+  const native_socket socket = open_socket(p, v6, type, registered);
   if (socket == no_socket)
     raise_last();
   return {p, socket};
@@ -280,7 +281,7 @@ struct connect_ops : ops_base {
 template <io::endpoint E>
 vtr::task<io::outcome<basic_tcp_stream<E>>> open_stream(port& p, E to, io::cancel_token t,
                                                         tcp_options o) {
-  socket_handle socket = new_socket(p, is_v6<E>, SOCK_STREAM);
+  socket_handle socket = new_socket(p, is_v6<E>, SOCK_STREAM, o.registered_io);
   if (o.nodelay)
     raise_unless(set_option(socket.socket(), IPPROTO_TCP, TCP_NODELAY, on));
   // ConnectEx takes only a bound socket.
@@ -331,13 +332,13 @@ std::int64_t end_accept(op_slot& s, std::int64_t result) noexcept {
 io::result<bool> accept_base::submit(port& p, op_slot& s, const accept_params& params) noexcept {
   if (!params.listener->valid())
     return std::unexpected(io::error::closed);
-  const native_socket socket = open_socket(p, params.v6, SOCK_STREAM);
+  const native_socket socket = open_socket(p, params.v6, SOCK_STREAM, params.options.registered_io);
   if (socket == no_socket)
     return std::unexpected(from_win32(static_cast<std::uint32_t>(::WSAGetLastError())));
   auto& native = start_native(p, s);
   native.accepted = {};
   s.payload.accepted = socket;
-  s.payload.nodelay = params.nodelay;
+  s.payload.nodelay = params.options.nodelay;
   s.payload.on_terminal = &end_accept;
   params.listener->track(s);
   DWORD received = 0;
@@ -351,8 +352,8 @@ template <io::endpoint E>
 basic_tcp_listener<E> basic_tcp_listener<E>::listen(port& p, const E& ep, int backlog,
                                                     const tcp_options& o) {
   basic_tcp_listener listener;
-  listener.socket_ = new_socket(p, is_v6<E>, SOCK_STREAM);
-  listener.nodelay_ = o.nodelay;
+  listener.socket_ = new_socket(p, is_v6<E>, SOCK_STREAM, o.registered_io);
+  listener.options_ = o;
   const native_socket socket = listener.socket_.socket();
   raise_unless(set_option(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, on));
   bind_or_raise(socket, to_native(ep));
@@ -501,7 +502,7 @@ io::result<bool> send_message_ops::submit(port& p, op_slot& s, const params_type
 template <io::endpoint E>
 basic_udp_socket<E> basic_udp_socket<E>::bind(port& p, const E& ep, const options_type& o) {
   basic_udp_socket udp;
-  udp.socket_ = new_socket(p, is_v6<E>, SOCK_DGRAM);
+  udp.socket_ = new_socket(p, is_v6<E>, SOCK_DGRAM, o.registered_io);
   const native_socket socket = udp.socket_.socket();
   raise_unless(
       set_option(socket, SOL_SOCKET, o.reuse_address ? SO_REUSEADDR : SO_EXCLUSIVEADDRUSE, on));

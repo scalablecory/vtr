@@ -1,0 +1,472 @@
+#include "native.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/rio/stream.hpp>
+
+namespace vtr::rio::detail {
+
+namespace {
+// A request's id: the receive, or a piece's index above it.
+constexpr std::uint64_t receive_id = 0;
+constexpr std::uint64_t first_send_id = 1;
+
+// lent_write::stream_word: whether the write's cancel was asked for, and above that bit the
+// number of its pieces that Windows holds.
+constexpr std::uint64_t cancel_bit = 1;
+constexpr std::uint64_t one_piece = 2;
+bool canceled(const io::lent_write& op) noexcept { return (op.stream_word & cancel_bit) != 0; }
+bool under_way(const io::lent_write& op) noexcept { return op.stream_word >= one_piece; }
+
+// A piece of a write that Windows holds.
+struct piece {
+  vtr::lease copy;                 // the buffer it was copied into; empty for one sent in place
+  io::lent_write* write = nullptr; // null when the write ended before it
+  std::uint32_t size = 0;
+  bool busy = false;
+};
+} // namespace
+
+struct stream_state final : socket_state {
+  using socket_state::socket_state;
+
+  iocp::socket_handle socket;
+  io::lease_read* reader = nullptr; // the outstanding read while it waits
+  vtr::lease receiving;             // the buffer Windows fills; empty when nobody will read
+  vtr::lease queued;                // received bytes that no read has taken yet
+  io::write_list writes;            // pending writes in issue order
+  std::array<piece, max_sends> pieces;
+  std::uint32_t sends = 0;     // how many of them may be busy
+  std::uint32_t busy = 0;      // how many are
+  io::error read_failure{};    // the reads after what is queued end with it
+  io::error write_failure{};   // a send failed: the pending and later writes end with it
+  bool receive_posted = false; // Windows holds a receive
+  bool read_canceled = false;  // the outstanding read's cancel was asked for
+  bool ended_by_peer = false;  // the peer's end arrived, after what is queued
+  bool shut = false;           // the end of the stream was sent
+  bool shut_asked = false;     // a shutdown write was issued: later writes end closed
+  bool output_broken = false;  // a write was canceled in part: later writes are aborted
+  bool closed = false;         // the handle was closed: every operation ends closed
+
+  void completed(std::uint64_t id, std::int32_t status, std::uint32_t bytes) noexcept override;
+  bool run() noexcept override;
+  void cut() noexcept override;
+
+  void close_socket() noexcept;
+  bool post_receive() noexcept;
+  std::coroutine_handle<> serve_reader() noexcept;
+  void received(std::int32_t status, std::uint32_t bytes) noexcept;
+  void close(bool reset) noexcept;
+  void close_when_answered() noexcept;
+
+  piece* next_piece(io::lent_write& op) noexcept;
+  bool send_piece(io::lent_write& op) noexcept;
+  void send_more() noexcept;
+  bool in_place(const io::lent_write& op) const noexcept;
+  void let_go(const io::lent_write& op) noexcept;
+  std::optional<io::error> end_of(io::lent_write& front) noexcept;
+  bool end_canceled() noexcept;
+  bool move_writes() noexcept;
+};
+
+// --- the socket ---------------------------------------------------------------------------
+
+void stream_state::close_socket() noexcept {
+  on->end_closing(*this);
+  socket.close();
+  on->socket_closed(*this);
+}
+
+void stream_state::cut() noexcept {
+  if (!open)
+    return;
+  // Lingering for no time resets the connection, and ends the sends that the peer has not
+  // taken.
+  const ::linger now{1, 0};
+  (void)::setsockopt(socket.socket(), SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&now),
+                     sizeof now);
+  close_socket();
+}
+
+void stream_state::close(bool reset) noexcept {
+  if (std::exchange(closed, true))
+    return;
+  const bool unread = !queued.empty();
+  queued.reset();
+  if (reader != nullptr || !writes.empty())
+    on->due(*this);
+  if (!open)
+    return; // reset by a write's cancel
+  if (reset || !writes.empty() || (unread && busy != 0)) {
+    cut();
+    return;
+  }
+  if (unread || read_failure != io::error{} ||
+      (!std::exchange(shut, true) && ::shutdown(socket.socket(), SD_SEND) != 0)) {
+    close_socket();
+    return;
+  }
+  if (!ended_by_peer && !receive_posted) {
+    // Nobody reads these bytes: only whether some arrive, or the end, matters.
+    RIO_BUF into = part(on->memory(), on->memory().bytes().data(), engine::unread_bytes);
+    if (functions().RIOReceive(requests(), &into, 1, 0, reinterpret_cast<void*>(receive_id)) ==
+        FALSE) {
+      close_socket();
+      return;
+    }
+    receive_posted = true;
+    on->started(*this);
+  }
+  on->begin_closing(*this);
+  close_when_answered();
+}
+
+// Closes the socket of a closed stream once the peer cannot lose anything by it.
+void stream_state::close_when_answered() noexcept {
+  if (!is_closing || receive_posted || busy != 0)
+    return;
+  ++(ended_by_peer ? on->counts().closed_clean : on->counts().closed_by_peer);
+  close_socket();
+}
+
+// --- reading ------------------------------------------------------------------------------
+
+// Hands Windows a buffer to fill. False when there is none, or the connection is gone
+// (read_failure says so then).
+bool stream_state::post_receive() noexcept {
+  vtr::lease buffer = on->buffers().try_acquire();
+  if (buffer.empty())
+    return false;
+  const auto spare = buffer.spare();
+  RIO_BUF into = part(on->memory(), spare.data(), spare.size());
+  if (functions().RIOReceive(requests(), &into, 1, 0, reinterpret_cast<void*>(receive_id)) ==
+      FALSE) {
+    read_failure = last_error();
+    return false;
+  }
+  receiving = std::move(buffer);
+  receive_posted = true;
+  on->started(*this);
+  return true;
+}
+
+// Ends the outstanding read if it can end now, else makes sure that a receive serves it.
+// Returns the coroutine to resume (null when none).
+std::coroutine_handle<> stream_state::serve_reader() noexcept {
+  io::lease_read* op = reader;
+  if (op == nullptr)
+    return {};
+  std::coroutine_handle<> waiter;
+  if (closed) {
+    waiter = op->end(io::error::closed);
+  } else if (read_canceled) {
+    waiter = op->end(io::error::canceled); // what came stays queued
+  } else if (!queued.empty()) {
+    waiter = op->deliver(std::move(queued));
+  } else if (ended_by_peer) {
+    waiter = op->deliver({});
+  } else if (read_failure != io::error{}) {
+    waiter = op->end(read_failure);
+  } else if (receive_posted || post_receive()) {
+    return {};
+  } else if (read_failure != io::error{}) {
+    waiter = op->end(read_failure);
+  } else {
+    ++on->counts().no_buffer;
+    waiter = op->end(io::error::no_buffer_space);
+  }
+  reader = nullptr;
+  read_canceled = false;
+  return waiter;
+}
+
+void stream_state::received(std::int32_t status, std::uint32_t bytes) noexcept {
+  receive_posted = false;
+  vtr::lease buffer = std::move(receiving);
+  if (status == 0 && bytes == 0) {
+    ended_by_peer = true;
+  } else if (status != 0) {
+    if (read_failure == io::error{})
+      read_failure = iocp::from_win32(static_cast<std::uint32_t>(status));
+  } else if (!closed) {
+    buffer.commit(bytes);
+    queued = std::move(buffer);
+  }
+}
+
+// --- writing ------------------------------------------------------------------------------
+
+// A piece for the next bytes of `op`, with what is copied in its buffer; null when all are
+// busy or there is no buffer.
+piece* stream_state::next_piece(io::lent_write& op) noexcept {
+  if (busy == sends)
+    return nullptr;
+  auto& free = *std::ranges::find_if(pieces, [](const piece& p) { return !p.busy; });
+  const auto rest = op.bytes().subspan(op.taken);
+  // Well below what a request's 32-bit length and Windows' own accounting take.
+  constexpr std::size_t most = std::size_t{1} << 30;
+  if (on->memory().contains(rest)) {
+    free.size = static_cast<std::uint32_t>(std::min(rest.size(), most));
+    return &free;
+  }
+  free.copy = on->buffers().try_acquire();
+  if (free.copy.empty())
+    return nullptr;
+  free.size = static_cast<std::uint32_t>(std::min<std::size_t>(rest.size(), free.copy.capacity()));
+  std::memcpy(free.copy.append(free.size).data(), rest.data(), free.size);
+  return &free;
+}
+
+// Hands Windows the next piece of `op`. False when it could not.
+bool stream_state::send_piece(io::lent_write& op) noexcept {
+  piece* next = next_piece(op);
+  if (next == nullptr)
+    return false;
+  const std::byte* from =
+      next->copy.empty() ? op.bytes().data() + op.taken : next->copy.bytes().data();
+  RIO_BUF out = part(on->memory(), from, next->size);
+  const std::uint64_t id = first_send_id + static_cast<std::uint64_t>(next - pieces.data());
+  if (functions().RIOSend(requests(), &out, 1, 0, reinterpret_cast<void*>(id)) == FALSE) {
+    write_failure = last_error();
+    next->copy.reset();
+    return false;
+  }
+  next->busy = true;
+  next->write = &op;
+  ++busy;
+  op.taken += next->size;
+  op.stream_word += one_piece;
+  on->started(*this);
+  return true;
+}
+
+// Hands Windows as much of the pending writes as it may hold, in their order.
+void stream_state::send_more() noexcept {
+  if (closed || !open || output_broken || write_failure != io::error{})
+    return;
+  bool more = true;
+  writes.for_each([&](io::lent_write& op) {
+    if (canceled(op) && op.taken == 0)
+      return; // nothing of it is sent
+    while (more && op.taken < op.bytes().size())
+      more = !canceled(op) && send_piece(op);
+  });
+}
+
+bool stream_state::in_place(const io::lent_write& op) const noexcept {
+  return std::ranges::any_of(
+      pieces, [&](const piece& p) { return p.busy && p.write == &op && p.copy.empty(); });
+}
+// The pieces of `op`, all copies, go on without it.
+void stream_state::let_go(const io::lent_write& op) noexcept {
+  for (piece& p : pieces)
+    if (p.busy && p.write == &op)
+      p.write = nullptr;
+}
+
+// What the first pending write ends with now, or nothing while it waits.
+std::optional<io::error> stream_state::end_of(io::lent_write& front) noexcept {
+  const bool all_taken = front.taken == front.bytes().size();
+  const bool shuts = front.option() == io::write_option::flush_and_shutdown_write;
+  if (under_way(front)) {
+    if (!canceled(front) || !open)
+      return {};
+    if (in_place(front)) {
+      output_broken = true;
+      read_failure = io::error::connection_aborted;
+      cut();
+      return {}; // its pieces are ending
+    }
+    let_go(front);
+    if (all_taken && !shuts)
+      return io::error{};
+    output_broken = true;
+    return io::error::canceled;
+  }
+  if (closed)
+    return io::error::closed;
+  if (canceled(front) && (!all_taken || !open)) {
+    output_broken |= front.taken != 0;
+    return io::error::canceled;
+  }
+  if (write_failure != io::error{})
+    return write_failure;
+  if (output_broken)
+    return io::error::connection_aborted;
+  if (!all_taken) {
+    if (busy != 0) // one of those let go brings a buffer back
+      return {};
+    output_broken = front.taken != 0;
+    ++on->counts().no_buffer;
+    return io::error::no_buffer_space;
+  }
+  if (!shuts)
+    return io::error{};
+  shut = true;
+  return ::shutdown(socket.socket(), SD_SEND) == 0 ? io::error{} : last_error();
+}
+
+// Ends the canceled writes that have sent nothing, wherever they are. True when a coroutine
+// was resumed.
+bool stream_state::end_canceled() noexcept {
+  bool resumed = false;
+  for (;;) {
+    io::lent_write* found = nullptr;
+    writes.for_each([&](io::lent_write& op) {
+      if (found == nullptr && canceled(op) && op.taken == 0)
+        found = &op;
+    });
+    if (found == nullptr)
+      return resumed;
+    io::write_list::erase(*found);
+    // A resumed coroutine may change the list: search it again after each.
+    resumed |= resume(found->end(closed ? io::error::closed : io::error::canceled));
+  }
+}
+
+// Moves the writes on, from the loop. True when a coroutine was resumed.
+bool stream_state::move_writes() noexcept {
+  bool resumed = end_canceled();
+  for (;;) {
+    send_more();
+    if (writes.empty())
+      return resumed;
+    io::lent_write& front = writes.front();
+    const auto code = end_of(front);
+    if (!code)
+      return resumed;
+    io::write_list::erase(front);
+    resumed |= resume(front.end(*code));
+  }
+}
+
+// --- events -------------------------------------------------------------------------------
+
+void stream_state::completed(std::uint64_t id, std::int32_t status, std::uint32_t bytes) noexcept {
+  if (id == receive_id) {
+    received(status, bytes);
+    close_when_answered();
+    resume(serve_reader());
+    return;
+  }
+  piece& ended = pieces[id - first_send_id];
+  ended.busy = false;
+  ended.copy.reset(); // before more is sent: a write that goes on finds this buffer free
+  --busy;
+  if (ended.write != nullptr)
+    std::exchange(ended.write, nullptr)->stream_word -= one_piece;
+  if (status != 0 || bytes != ended.size) {
+    if (write_failure == io::error{})
+      write_failure = status != 0 ? iocp::from_win32(static_cast<std::uint32_t>(status))
+                                  : io::error::io_failure;
+  }
+  close_when_answered();
+  move_writes();
+}
+
+bool stream_state::run() noexcept {
+  const bool read = resume(serve_reader());
+  const bool wrote = move_writes();
+  return read || wrote;
+}
+
+// --- what the stream calls ----------------------------------------------------------------
+
+io::outcome<stream_state*> open_stream(engine& on, iocp::native_socket socket,
+                                       const stream_options& options) {
+  if (socket == iocp::no_socket)
+    io::raise_failure(io::error::closed);
+  if (options.sends == 0 || options.sends > max_sends || on.limits().buffers == 0)
+    io::raise_failure(io::error::invalid_argument);
+  auto state = std::make_unique<stream_state>(on);
+  if (!on.reserve(1 + options.sends))
+    return std::unexpected(io::error::no_buffer_space);
+  if (!on.open_queue(*state, socket, 1, options.sends)) {
+    const io::error code = last_error();
+    on.unreserve(1 + options.sends);
+    // Windows' answer for a socket that was not opened for it.
+    io::raise_failure(code == io::error::unsupported ? io::error::invalid_argument : code);
+  }
+  state->sends = options.sends;
+  on.handle_made();
+  return state.release();
+}
+
+void own_socket(stream_state& state, iocp::socket_handle socket) noexcept {
+  state.socket = std::move(socket);
+}
+
+void close_stream(stream_state* state, bool reset) noexcept {
+  if (state != nullptr)
+    in_event(*state, [&] { state->close(reset); });
+}
+
+void release_stream(stream_state* state) noexcept {
+  if (state == nullptr)
+    return;
+  state->on->handle_gone();
+  state->handle_gone = true;
+  close_stream(state, false);
+}
+
+vtr::buffer_pool& stream_buffers(stream_state& state) noexcept { return state.on->buffers(); }
+
+iocp::native_socket stream_socket(const stream_state* state) noexcept {
+  return state != nullptr && !state->closed ? state->socket.socket() : iocp::no_socket;
+}
+
+void stream_read_ops::issue(stream_state& state, io::lease_read& op) noexcept {
+  if (state.reader != nullptr)
+    vtr::panic("rio: a read was issued on a stream while another is outstanding");
+  state.reader = &op;
+  state.read_canceled = op.token().requested(); // canceled before the call: no receive
+  // Ended now (await_ready then): no coroutine is resumed from inside the call.
+  (void)state.serve_reader();
+}
+
+void stream_read_ops::cancel(stream_state& state, io::lease_read& op) noexcept {
+  if (state.reader != &op)
+    return;
+  state.read_canceled = true;
+  state.on->due(state);
+}
+
+void stream_write_ops::issue(stream_state& state, io::lent_write& op) noexcept {
+  io::error refused{};
+  if (state.closed || state.shut_asked)
+    refused = io::error::closed;
+  else if (state.write_failure != io::error{})
+    refused = state.write_failure;
+  else if (state.output_broken)
+    refused = io::error::connection_aborted;
+  else if (op.token().requested())
+    refused = io::error::canceled; // before the call: nothing is sent
+  if (refused != io::error{}) {
+    (void)op.end(refused);
+    return;
+  }
+  state.shut_asked = op.option() == io::write_option::flush_and_shutdown_write;
+  state.writes.push_back(op);
+  state.send_more();
+  if (&state.writes.front() != &op)
+    return; // ended in its turn
+  if (const auto code = state.end_of(op)) {
+    io::write_list::erase(op);
+    (void)op.end(*code);
+  }
+}
+
+void stream_write_ops::cancel(stream_state& state, io::lent_write& op) noexcept {
+  if (!op.linked())
+    return;
+  op.stream_word |= cancel_bit;
+  state.on->due(state);
+}
+
+} // namespace vtr::rio::detail

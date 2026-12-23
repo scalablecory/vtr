@@ -185,6 +185,12 @@ public:
   void withdraw(packet_source& source) noexcept;
   void packet_due() noexcept { ++packets_due_; }
   void packet_withdrawn() noexcept { --packets_due_; }
+  // Called from a blocking pass(): the wait under way ends by `at`, for a source with a
+  // deadline of its own. One that is listed again is passed after it.
+  void wake_by(time::instant at) noexcept {
+    if (at < source_deadline_)
+      source_deadline_ = at;
+  }
   [[nodiscard]] void* handle() const noexcept { return port_; }
 
 private:
@@ -217,6 +223,7 @@ private:
   packet_source* sources_ = nullptr; // whose pass() is due
   packet_source* passing_ = nullptr; // whose pass() is due in the pass under way
   std::size_t packets_due_ = 0;      // sources' packets still to come
+  time::instant source_deadline_ = time::instant::max(); // wake_by's earliest, in a wait
   table_type table_;
   port_stats stats_{};
   io::cancel_source freed_; // descriptor_freed()'s; fired and reset by closed()

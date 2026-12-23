@@ -118,6 +118,8 @@ public:
   // holds. A no-op once closed.
   void abort() noexcept;
   [[nodiscard]] native_socket socket() const noexcept { return socket_.socket(); }
+  // Gives the connection up to another owner (vtr::rio); no operation may be in flight.
+  [[nodiscard]] socket_handle release() noexcept { return std::move(socket_); }
   // The peer's address, unspecified once the connection is gone.
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
   [[nodiscard]] endpoint_type local_endpoint() const noexcept;
@@ -131,13 +133,16 @@ using tcp6_stream = basic_tcp_stream<io::ipv6_endpoint>;
 // Options for TCP sockets. Nagle's algorithm is on by default, as elsewhere in the tree.
 struct tcp_options {
   bool nodelay = false; // TCP_NODELAY, on a listener's accepted streams too
+  // Sockets made for Registered I/O (WSA_FLAG_REGISTERED_IO), a listener's accepted ones
+  // too: vtr::rio takes such a stream over. This stream's own transfers fail on it.
+  bool registered_io = false;
 };
 
-// What the accept policy takes; `nodelay` is the listener's option.
+// What the accept policy takes; the options are the listener's.
 struct accept_params {
   socket_handle* listener;
   bool v6;
-  bool nodelay;
+  tcp_options options;
 };
 // AcceptEx: the socket of the next stream is opened first, attached to the port, and
 // becomes a stream when a connection arrives.
@@ -178,7 +183,7 @@ public:
   io::slot_awaiter<accept_ops> accept(io::cancel_token token = {}) noexcept {
     return {socket_.owner(),
             vtr::lease{},
-            {&socket_, std::is_same_v<E, io::ipv6_endpoint>, nodelay_},
+            {&socket_, std::is_same_v<E, io::ipv6_endpoint>, options_},
             token};
   }
   [[nodiscard]] endpoint_type local_endpoint() const noexcept;
@@ -191,7 +196,7 @@ public:
 
 private:
   socket_handle socket_;
-  bool nodelay_ = false; // tcp_options::nodelay, for the accepted streams
+  tcp_options options_; // for the accepted streams
 };
 using tcp_listener = basic_tcp_listener<io::ipv4_endpoint>;
 using tcp6_listener = basic_tcp_listener<io::ipv6_endpoint>;
@@ -247,10 +252,12 @@ struct udp_options {
   io::ipv4_address multicast_interface{};
   std::uint8_t multicast_ttl = 1;
   bool multicast_loop = true;
+  bool registered_io = false; // as tcp_options': for vtr::rio's datagram socket
 };
 // The same for udp6_socket::bind.
 struct udp6_options {
   bool reuse_address = false; // as udp_options'
+  bool registered_io = false; // as udp_options'
 };
 
 // A bound UDP socket: io::datagram_socket. Received datagrams carry their destination

@@ -499,6 +499,50 @@ TEST_CASE("iocp: a packet source is asked once per pass, and only when it asked 
   CHECK_EQ(source.passes, 2);
 }
 
+namespace {
+// A source that delivers nothing and has a deadline while `at` is set.
+struct timed_source : iocp::packet_source {
+  explicit timed_source(port& on) : owner(on) {
+    pass = [](iocp::packet_source& s, bool blocking) noexcept {
+      auto& self = static_cast<timed_source&>(s);
+      if (blocking && self.at)
+        self.owner.wake_by(*self.at);
+      return false;
+    };
+    packet = [](iocp::packet_source&) noexcept { return false; };
+  }
+  timed_source(const timed_source&) = delete;
+  timed_source& operator=(const timed_source&) = delete;
+  ~timed_source() { owner.withdraw(*this); }
+  port& owner;
+  std::optional<time::instant> at;
+};
+} // namespace
+
+TEST_CASE("iocp: a wait ends by a packet source's deadline, and the next wait forgets it") {
+  port p;
+  timed_source source(p);
+  const auto start = now();
+  source.at = start + time::milliseconds(30);
+  p.serve(source);
+  p.wait(start + time::seconds(5));
+  const auto took = now() - start;
+  CHECK(took >= time::milliseconds(30));
+  CHECK(took < time::seconds(1));
+  // Asked again without a deadline: the wait's own holds.
+  source.at.reset();
+  p.serve(source);
+  const auto again = now();
+  p.wait(again + time::milliseconds(60));
+  CHECK(now() - again >= time::milliseconds(60));
+  // The earlier of the two ends a wait.
+  const auto last = now();
+  source.at = last + time::seconds(5);
+  p.serve(source);
+  p.wait(last + time::milliseconds(20));
+  CHECK(now() - last < time::seconds(1));
+}
+
 TEST_CASE("iocp: a packet source withdrawn during a pass is not asked again") {
   port p;
   scripted_source first(p);
