@@ -1,17 +1,15 @@
 """tools/mutate/reasons.py, units.py and includes.py: which reasons a change gives an old
-entry, in a small tree of the test's own; and, when these rules changed since main, the
-entries whose verdict really changed in this repository's history (tools/mutate/replay.py)."""
+entry, in a small tree of the test's own (on this repository's history:
+test_mutation_history.py)."""
 import importlib
 import importlib.util
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
-ROOT = TOOLS.parent
 
 
 def load(name):
@@ -348,24 +346,6 @@ class Split(unittest.TestCase):
     def test_a_kind_of_file_with_no_functions(self):
         self.assertIsNone(units.split('a.txt', 'x\n'))
         self.assertIsNone(units.delta('a.py', 'x = 1\n', 'x = (\n'))
-
-
-class History(unittest.TestCase):
-    RULES = ['tools/mutate/' + f for f in ('reasons.py', 'units.py', 'includes.py', 'since.py',
-                                           'replay.py', 'history.json')] + [
-        'tools/cmake_tests.py', 'tools/size/size_check.py']
-
-    def test_every_verdict_that_changed_would_have_been_run_again(self):
-        def git(*args):
-            return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
-        base = git('merge-base', 'main', 'HEAD')
-        if base.returncode or git('diff', '--quiet', base.stdout.strip(), '--',
-                                  *self.RULES).returncode == 0:
-            self.skipTest('the selection rules are main\'s (tools/mutate/replay.py runs it)')
-        p = subprocess.run([sys.executable, str(TOOLS / 'mutate' / 'replay.py')], cwd=ROOT,
-                           capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn('replay: 20 entries in 14 ranges, 0 problem(s)', p.stdout)
 
 
 if __name__ == '__main__':

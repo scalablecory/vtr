@@ -13,7 +13,7 @@ itself (another test, usually) counts too; one with "all_inputs": true, whose ca
 another part of the program, by the rule of `--all-inputs`. --counts also prints how many
 old entries of the range's specs each selection takes. Exit 1 when an entry is not selected
 as it says. It needs the repository's history and builds nothing (25 s);
-tools/tests/test_mutate_reasons.py runs it when the rules changed since main.
+tools/tests/test_mutation_history.py runs it when the rules changed since main.
 """
 import argparse
 import collections

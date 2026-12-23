@@ -13,6 +13,7 @@ from . import apply
 from . import compile as compile_
 from . import estimate
 from . import oracle
+from . import proven
 from . import reasons
 from . import rename
 from . import since
@@ -74,6 +75,9 @@ def parse_args(doc, argv=None):
     ap.add_argument('--all-inputs', action='store_true',
                     help='with --since: also entries whose test is built from a changed file '
                     'outside its tests and the mutated file (another component\'s)')
+    ap.add_argument('--skip-proven', action='store_true',
+                    help='leave out the selected entries that an earlier run here proved at '
+                    'the same code (the summary counts them)')
     ap.add_argument('--ignore-added', action='store_true',
                     help='with --since: a file added since REV changes no old entry\'s '
                     'oracle (a new source of its test); entries added since still run')
@@ -395,6 +399,19 @@ def run_main(doc, argv, root, held):
     if a.by_test and not any(sel for _, sel in groups):
         print('mutate: no selected entry\'s oracle is %s' % a.by_test)
         return 1
+    proofs = proven.Proofs(tree, a.preset, a.timeout)
+    skipped = 0
+    if a.skip_proven and not a.check:
+        done = proofs.proven([m for _, sel in groups for _, m in sel])
+        skipped = len(done)
+        if done and not a.indices:
+            for name, sel in groups:
+                n = sum(id(m) in done for _, m in sel)
+                if n:
+                    print('mutate: %s: %d of %d selected entries are proven at this code'
+                          % (name or 'the mutation', n, len(sel)))
+        groups = [(name, [(i, m) for i, m in sel if id(m) not in done])
+                  for name, sel in groups]
     if a.indices:
         for name, sel in groups:
             print('%s: %s' % (name, specs.ranges(index_of(i) for i, _ in sel)))
@@ -449,8 +466,12 @@ def run_main(doc, argv, root, held):
     log = times.Recorder(tree, a.preset, lambda m: estimate.kind(m, a.preset, tables))
     held.callback(log.save)
     try:
-        return run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left)
+        status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
+                            skipped, proofs)
+        proofs.save()
+        return status
     except Stopped as e:
+        proofs.save(stopped=True)
         print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
               'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
                                results.count('killed')))
@@ -468,10 +489,11 @@ def stop(signum, _):
     raise Stopped(signal.Signals(signum).name)
 
 
-def run_groups(a, groups, tree, whole, checked, results, log=None, left=0):
+def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, proofs):
     """Runs the selected entries of `groups`; the exit status. Each entry's verdict is
-    appended to `results` as it is known, `log` (a times.Recorder) gets the times, and the
-    summary says that --since left out `left` entries."""
+    appended to `results` as it is known, `log` (a times.Recorder) gets the times, `proofs`
+    (a proven.Proofs) the verdicts, and the summary says that --since left out `left`
+    entries and --skip-proven `skipped`."""
     many = len(groups) > 1
     # Every spec's mutants are compiled first (seconds each), so one that does not build
     # shows before any oracle's build and run (--check returned above unless --compile).
@@ -504,8 +526,12 @@ def run_groups(a, groups, tree, whole, checked, results, log=None, left=0):
             continue
         first = len(results)
         results += ['invalid'] * early
+        if not a.no_baseline:
+            proofs.baseline([m for _, m in sel])
         for i, m in sel:
+            proofs.start(m)
             results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, took, log))
+            proofs.verdict(m, results[-1])
             sys.stdout.flush()
         if many:
             oracle.summarize(results[first:], name)
@@ -524,7 +550,7 @@ def run_groups(a, groups, tree, whole, checked, results, log=None, left=0):
         print('mutate: not appended to %s: the mutation was not killed' % a.append_to)
     if refused:
         print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
-    return oracle.summarize(results, left=left) or (1 if whole or refused else 0)
+    return oracle.summarize(results, None, left, skipped) or (1 if whole or refused else 0)
 
 
 def selection_groups(ap, a, spec_list, root, since_state):
