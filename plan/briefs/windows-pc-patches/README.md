@@ -4,39 +4,32 @@ Changes that the Windows PC's work (phase 13g) needs in components it was asked 
 edit. They are the Linux lead's to apply, from the repository's root with
 `git apply plan/briefs/windows-pc-patches/NAME.patch`; delete each once it has landed.
 
-From "Windows I/O backends"; all three passed `git apply --check` on main at 14dfb5a9f
-(2026-12-23):
+Apply them in this order. All eight applied so, one after the other, to the `windows` branch
+with `hyperv` merged (2026-12-23). Each applies alone too, but for the last, which needs
+`quic-ring-copy.patch`, and for `upper-layers.patch`, whose `holds_in_child` with a time
+limit comes with the `windows` branch.
 
 - `web-includes.patch`: main's `web_version_refused_0` to `_2` fail on every preset since
   `hpack.hpp` includes `field-coding`, which `web`'s hand-written include list lacks. With
-  it, all three cases do as they should (compiled by hand with GCC 14; not run in ctest).
-- `pools.patch`: `pools_test.cpp` without `fork`. Then `pools` can join the `windows` list
-  in `cmake/registry.json`: its three test programs, 45 cases, passed on Windows.
-- `upper-layers.patch`: `vtr/dns/detail/race.hpp`, `libraries/net/quic/examples/hq.cpp`
-  and three test files without `fork` or `dirent.h`. In a scratch tree on Windows, dhcp's
-  53 cases passed, http's 55 and 14, and dns's 14 and 23. These entries of
-  `windows_unported_tests` in `cmake/registry.json` go with it: `dhcp_test`, `http_test`,
-  `http_request_parser_test`, `dns_connect_test` and `dns_connect_dual_test`.
-  `dns_connect_trace_test` stays: it also reads libstdc++'s `exception_ptr`.
-
-From the search for what limits hello-web's large answers, each described below. They were
-applied in this order, after the three above, to a tree with main at 397aa2bd4 (2026-12-23).
-Each applies alone too, but for the last, which needs `quic-ring-copy.patch`. `ci.sh deps`
-passed with these four applied:
-
+  it all three pass.
+- `pools.patch`: `pools_test.cpp` without `fork`. Its entry: `pools_test`.
+- `upper-layers.patch`: `http_test.cpp` without `fork`, `http_request_parser_test.cpp`
+  without `dirent.h`, and one line of `libraries/net/quic/examples/hq.cpp`, which took an
+  iterator for a pointer. Their entries: `http_test`, `http_request_parser_test`.
+- `web-arena.patch`: `web_arena_test.cpp` without `std::aligned_alloc`, which Microsoft's
+  library lacks. Its entry: `web_arena_test`.
 - `web-host-crypto.patch`: every web host's TLS and QUIC use the CPU's AES instructions.
 - `linux-nodelay.patch`: the Linux process's HTTP and HTTPS listeners without Nagle's
   algorithm.
 - `quic-ring-copy.patch`: QUIC's rings copied in at most two pieces, not byte by byte.
 - `h3-send-ring.patch`: HTTP/3 answers three times as fast, for more memory.
 
-## upper-layers.patch
-
-What to look at before it lands: none of it ran on Linux. The
-children had `alarm(20)`, and `holds_in_child` has no time limit, so a client that spins
-now fails at ctest's timeout; the comments that name the alarm need the same change. In
-`race.hpp` the `static_assert` now checks the offset inside the new base `linked`, and no
-longer that this base is first in the promise.
+An "entry" is one of `windows_unported_tests` in `cmake/registry.json`, which goes in the
+same commit as the patch that makes it needless. With the first four applied, the tests
+they name passed on `windows-clang`, `linux-gcc` and `linux-clang`, `web_arena_test` on
+`linux-asan` too; `hq.cpp` was not built that time. The last four come from the search for
+what limits hello-web's large answers and are described below; `ci.sh deps` passed with
+them applied.
 
 ## web-host-crypto.patch
 
