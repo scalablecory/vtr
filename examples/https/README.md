@@ -27,7 +27,8 @@ over the stream.
 
 `sim.cpp` (ctest `https_sim`, label `sim`) is the simulated twin: the same exchange
 between two native-stack hosts in the simulator, on a clean link and over four seeds of
-5% loss, 5% duplication and 300 us of jitter, with a 12,000-byte body.
+5% loss, 5% duplication and 300 us of jitter, with a 12,000-byte body; and with every
+server slot taken, a connection closed at once and counted in `refused`.
 
 `interop_test.py` (ctest `https_interop`; a skip without curl or OpenSSL 3): curl GETs
 twice on one TLS 1.3 connection and POSTs 30,000 bytes to `https serve`, and `https get`

@@ -38,68 +38,70 @@ https_server<Listener, Frames, Reports, Versions>::https_server(
 }
 
 template <io::stream_listener Listener, class Frames, class Reports, class Versions>
-template <io::stream_listener Plain, class Timers, class Spawner, class Handler>
-vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_plain(
-    Plain& listener, Timers& t, Spawner& sp, buffer_pool& cp, buffer_pool& rp, Handler& h,
-    const http::server_config& cfg, http::server_stats& st, io::cancel_token stop, Frames& frames) {
-  using stream = typename Plain::stream_type;
-  while (!stop.requested()) {
-    auto accepted = co_await listener.accept(stop);
-    if (!accepted) {
-      if (!co_await st.accept_gate.after(accepted.error(), t, cfg.accept_backoff, st.active,
-                                         st.accept_errors, stop))
-        co_return;
-      continue;
-    }
+template <class Stream, class Timers, class Spawner, class Handler>
+struct https_server<Listener, Frames, Reports, Versions>::plain_policy {
+  https_server& self;
+  Timers& timers;
+  Spawner& spawner;
+  buffer_pool& conn_pool;
+  buffer_pool& resp_pool;
+  Handler& handler;
+  const http::server_config& cfg;
+  http::server_stats& stats;
+  Frames& frames;
+
+  io::accept_gate& gate() noexcept { return stats.accept_gate; }
+  std::uint64_t& accept_errors() noexcept { return stats.accept_errors; }
+  std::uint64_t active() const noexcept { return stats.active; }
+  time::duration backoff() const noexcept { return cfg.accept_backoff; }
+  time::duration reply_timeout() const noexcept { return cfg.reject_timeout; }
+
+  [[gnu::always_inline]] io::admission admit(Stream& accepted, io::cancel_token stop) {
     // Admitted but here past the spawn: its frame was refused (as http::serve's).
-    const bool admitted = budget_.admit(connection_budget::plain);
+    const bool admitted = self.budget_.admit(connection_budget::plain);
     if (admitted) {
-      if constexpr (requires { accepted->set_nodelay(true); })
-        accepted->set_nodelay(true);
-      ++st.active;
+      io::no_delay(accepted);
+      ++stats.active;
       bool started = false;
       try {
-        started = http::spawn_started(sp, run_plain<stream>(std::allocator_arg, frames,
-                                                            std::move(*accepted), t, cp, rp, h, cfg,
-                                                            st, budget_, *memory_, stop));
+        started = http::spawn_started(
+            spawner,
+            run_plain<Stream>(std::allocator_arg, frames, std::move(accepted), timers, conn_pool,
+                              resp_pool, handler, cfg, stats, self.budget_, *self.memory_, stop));
       } catch (const vtr::out_of_space&) {
       }
       if (started)
-        continue;
-      --st.active;
-      budget_.release(connection_budget::plain);
-      ++st.frame_refusals;
+        return {.taken = true, .reply = {}};
+      --stats.active;
+      self.budget_.release(connection_budget::plain);
+      ++stats.frame_refusals;
     } else {
-      ++st.rejected_connections;
+      ++stats.rejected_connections;
     }
     // As http::serve: a 503. Up to cfg.lingering_rejections close gracefully at once, each
     // in a task of its own (the 503, FIN, the request drained), so a request already
     // received does not turn the close into a reset the client may see instead of the 503
     // (RFC 9293 3.10.4). Past them, or with its frame refused, the accept loop writes the
     // 503 under a short deadline and closes at once.
-    vtr::lease reply = http::busy_reply(rp);
-    if (!reply.empty()) {
-      if (!admitted && st.rejecting < cfg.lingering_rejections) {
-        ++st.rejecting;
-        bool started = false;
-        try {
-          started = http::spawn_started(sp, reject_plain<stream>(std::allocator_arg, frames,
-                                                                 std::move(*accepted), t,
-                                                                 std::move(reply), cfg, st, stop));
-        } catch (const vtr::out_of_space&) {
-        }
-        if (started)
-          continue;
-        --st.rejecting;
-        ++st.frame_refusals;
+    vtr::lease reply = http::busy_reply(resp_pool);
+    if (!reply.empty() && !admitted && stats.rejecting < cfg.lingering_rejections) {
+      ++stats.rejecting;
+      bool started = false;
+      try {
+        started = http::spawn_started(
+            spawner, reject_plain<Stream>(std::allocator_arg, frames, std::move(accepted), timers,
+                                          std::move(reply), cfg, stats, stop));
+      } catch (const vtr::out_of_space&) {
       }
-      io::cancel_source src;
-      typename Timers::deadline dl(t, src, t.now() + cfg.reject_timeout);
-      (void)co_await accepted->write(std::move(reply), src.token());
+      if (started)
+        return {.taken = true, .reply = {}};
+      --stats.rejecting;
+      ++stats.frame_refusals;
     }
-    accepted->close();
+    // A refused lingering spawn threw before its frame existed: `reply` is still ours.
+    return {.taken = false, .reply = std::move(reply)}; // NOLINT(bugprone-use-after-move)
   }
-}
+};
 
 // A rejected plain connection's graceful close, as http::serve's: the 503, FIN, then input
 // discarded into the reply's own buffer until the client's FIN, an error or the deadline
@@ -157,49 +159,53 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions>::run_plain(
 
 template <io::stream_listener Listener, class Frames, class Reports, class Versions>
 template <class Timers, class Spawner, class Handler>
-vtr::task<void> https_server<Listener, Frames, Reports, Versions>::accept_tls(
-    Listener& listener, Timers& t, Spawner& sp, buffer_pool& cp, buffer_pool& rp, Handler& h,
-    const http::server_config& cfg, http::server_stats& st, io::cancel_token stop, Frames& frames) {
-  while (!stop.requested()) {
-    auto accepted = co_await listener.accept(stop);
-    if (!accepted) {
-      if (!co_await st.accept_gate.after(accepted.error(), t, cfg.accept_backoff, st.active,
-                                         st.accept_errors, stop))
-        co_return;
-      continue;
+struct https_server<Listener, Frames, Reports, Versions>::tls_policy {
+  https_server& self;
+  Timers& timers;
+  Spawner& spawner;
+  buffer_pool& conn_pool;
+  buffer_pool& resp_pool;
+  Handler& handler;
+  const http::server_config& cfg;
+  http::server_stats& stats;
+  Frames& frames;
+
+  io::accept_gate& gate() noexcept { return stats.accept_gate; }
+  std::uint64_t& accept_errors() noexcept { return stats.accept_errors; }
+  std::uint64_t active() const noexcept { return stats.active; }
+  time::duration backoff() const noexcept { return cfg.accept_backoff; }
+
+  [[gnu::always_inline]] bool admit(stream_type& accepted, io::cancel_token stop) {
+    if (!self.budget_.admit(connection_budget::secure)) {
+      ++stats.rejected_connections;
+      return false;
     }
-    if (!budget_.admit(connection_budget::secure)) {
-      ++st.rejected_connections;
-      accepted->close();
-      continue;
-    }
-    slot_type* sl = take_slot();
+    slot_type* sl = self.take_slot();
     if (sl == nullptr) { // the heap refused: exhaustion, so the connection is closed
-      budget_.release(connection_budget::secure);
-      ++st.rejected_connections;
-      accepted->close();
-      continue;
+      self.budget_.release(connection_budget::secure);
+      ++stats.rejected_connections;
+      return false;
     }
-    if constexpr (requires { accepted->set_nodelay(true); })
-      accepted->set_nodelay(true);
-    ++st.active;
+    io::no_delay(accepted);
+    ++stats.active;
     // A refused frame leaves the stream here: closed at once (no handshake, so no 503),
     // counted.
     bool started = false;
     try {
-      started = http::spawn_started(sp, run_tls(std::allocator_arg, frames, std::move(*accepted),
-                                                *sl, *this, t, cp, rp, h, cfg, st, stop));
+      started = http::spawn_started(
+          spawner, run_tls(std::allocator_arg, frames, std::move(accepted), *sl, self, timers,
+                           conn_pool, resp_pool, handler, cfg, stats, stop));
     } catch (const vtr::out_of_space&) {
     }
     if (started)
-      continue;
-    give_slot(sl);
-    --st.active;
-    budget_.release(connection_budget::secure);
-    ++st.frame_refusals;
-    accepted->close();
+      return true;
+    self.give_slot(sl);
+    --stats.active;
+    self.budget_.release(connection_budget::secure);
+    ++stats.frame_refusals;
+    return false;
   }
-}
+};
 
 template <io::stream_listener Listener, class Frames, class Reports, class Versions>
 template <class Timers, class Handler>

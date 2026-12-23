@@ -26,6 +26,14 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the accept-loop batch self-review (2026-12-22):
+  - [ ] `check.py gate` rebuilds a component's standalone tree only when its own or a
+    dependency's CMake files changed (http and http2 rebuilt standalone, 327 s, when only
+    netstack's and uring's changed), reuses a `ci.sh deps` result for the same HEAD, and
+    prints its five slowest steps.
+  - [ ] `footprint.py diff --witnesses FILE` (one sections line per witness) and `--grep
+    REGEX` over saved binaries (`--top N` hid the multishot symbols).
+
 - [ ] From the Windows PC's StorVSC, heap round 2 and over-aligned frames notes
   (2026-12-22):
   - [ ] A lint: an `alignas` above 64, or a type that has one, as a coroutine's local or

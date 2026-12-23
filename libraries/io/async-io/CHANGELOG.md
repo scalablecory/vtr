@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `op_table_base::more(id)`, a multishot operation's completion before its last:
+  the slot stays pending and the waiter registered then is resumed (and taken).
+- Changed: `accept_gate::after` takes its wake token as a parameter (a listener's
+  `descriptor_freed()`), with an overload that waits for `connection_ended()`
+  (`connection_ends()`); `io::accept_loop` passes `descriptor_wake(listener, gate)`.
+
 - Added (decision 0124): `growing_op_table<Payload>` and `op_page_source`
   (`growing_op_table.hpp`), an op table whose slots come in chunks from a page source
   and go back when a chunk is wholly free. `op_table`'s transitions move to

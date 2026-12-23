@@ -368,7 +368,7 @@ void ring::close_fd(int fd) noexcept {
     return;
   table_type::slot* s = static_cast<std::uint32_t>(fd) < fds_size_ ? fds_[fd].head : nullptr;
   if (s == nullptr) {
-    ::close(fd);
+    close_now(fd);
     return;
   }
   fds_[fd].close_pending = true;
@@ -385,8 +385,14 @@ void ring::end_on_fd(table_type::slot& s) noexcept {
   fd_ops& f = fds_[fd];
   if (f.head == nullptr && f.close_pending) {
     f.close_pending = false;
-    ::close(fd);
+    close_now(fd);
   }
+}
+
+void ring::close_now(int fd) noexcept {
+  ::close(fd);
+  freed_.request_cancel(); // wakes each wait registered for a free descriptor, once
+  freed_.reset();
 }
 
 bool ring::reap() noexcept {
@@ -404,34 +410,42 @@ bool ring::reap() noexcept {
       continue;
     }
     io::op_id id = io::op_id::unpack(c.user_data);
-    auto* s = table_.lookup(id);
-    if (s && s->payload.link_cqes > 0) { // the head of a linked pair: not terminal yet
-      --s->payload.link_cqes;
-      s->payload.link_res = c.res;
+    auto* op = table_.lookup(id);
+    if (op && op->payload.link_cqes > 0) { // the head of a linked pair: not terminal yet
+      --op->payload.link_cqes;
+      op->payload.link_res = c.res;
       continue;
     }
-    if (s && s->payload.zero_copy) {
+    if (op && op->payload.zero_copy) {
       if (c.flags & IORING_CQE_F_MORE) {
         // The send's result: the caller resumes with it now (a send canceled while the
         // peer does not read must not wait for an acknowledgement that never comes), and
         // the slot keeps the buffer until the notification says the kernel is done.
-        s->payload.link_res = c.res;
+        op->payload.link_res = c.res;
         if (auto h = table_.complete_retained(id, c.res, c.flags))
           h.resume();
         continue;
       }
       if (c.flags & IORING_CQE_F_NOTIF) // released: terminal, with the send's result
-        c.res = static_cast<std::int32_t>(s->payload.link_res);
+        c.res = static_cast<std::int32_t>(op->payload.link_res);
       // (a first CQE without F_MORE: no notification follows; terminal as it is)
     }
-    if (s && s->payload.on_terminal) {
-      s->flags = c.flags;
-      s->payload.on_terminal(s->payload.ctx, c.res);
+    // A multishot request's completion but its last: the slot stays pending and on its
+    // descriptor's list, the owner's hook taking each result (multishot.hpp).
+    const bool more = op && op->payload.multishot && (c.flags & IORING_CQE_F_MORE);
+    if (op && op->payload.on_terminal) {
+      op->flags = c.flags;
+      op->payload.on_terminal(op->payload.ctx, c.res);
+    }
+    if (more) {
+      if (auto h = table_.more(id))
+        h.resume();
+      continue;
     }
     // After on_terminal, which may resume a coroutine that closes this descriptor: the
     // slot is still on the descriptor's list then, so close_fd waits for it.
-    if (s && s->payload.on_fd)
-      end_on_fd(*s);
+    if (op && op->payload.on_fd)
+      end_on_fd(*op);
     if (auto h = table_.complete(id, c.res, c.flags))
       h.resume();
   }
