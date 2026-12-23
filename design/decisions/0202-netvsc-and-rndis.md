@@ -203,10 +203,13 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
   guest makes refused nothing. The composition's image (decision 0207) received 984,000
   frames in one run and 1.9 million in another, and the same holds there. None was dropped.
   The bytes sent were compared with what they should be. Those received were counted, with
-  each segment's TCP checksum verified by the stack, and not compared.
+  each segment's TCP checksum verified by the stack, and not compared; 256 MiB that an echo
+  gave back were (2026-12-23), and nothing differed.
 - Of 60 send slots all were in use at times under two bulk transfers, and 282 frames of
   2.7 million were refused; of 128 slots for received frames about 92 were. With `most`
   (item 5) none was refused by the same load.
+- NVSP 6.0, 5, 4, 2 (0x30002) and 1 (2), each proposed as the newest by a probe that is not
+  kept (2026-12-23): agreed, the link up, a frame sent, and all memory back at `stop`.
 - No keepalive while frames come and go; one each 5 to 10 s once they stop.
 - The host repeats our transaction id in its completions of NVSP's set-up, of RNDIS
   control messages and of frames, and our request id in the replies to INITIALIZE, QUERY

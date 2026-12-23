@@ -105,11 +105,12 @@ version of `runner.ps1` is installed by removing the old one first.
 
 - `hv_run.py`: the half in WSL. Tests: `tools/tests/test_hv_run.py`.
 - `hv_traffic.py`: boots `web_app_hyperv_test` with it and sends it traffic with Windows'
-  `curl.exe`, unelevated, to the address of that run only. Tests:
-  `tools/tests/test_hv_traffic.py`.
+  `curl.exe`, and with `relay.cpp`'s program for the echo, unelevated, to the address of
+  that run only. Tests: `tools/tests/test_hv_traffic.py`.
 - `hv_hello.py`: boots `hello_web_hyperv` with it and checks what hello_web's QEMU test
-  checks, HTTP/2 and HTTP/3 included, once (`serve`) or beside the events (`events`).
-  Tests: `tools/tests/test_hv_relay.py`.
+  checks, HTTP/2 and HTTP/3 included, once (`serve`) or beside the events (`events`), where
+  too many failures or too long a silence fail the run. Tests:
+  `tools/tests/test_hv_relay.py`.
 - `relay.py`: the VM's address in a network namespace of WSL, for Linux clients; it builds
   `relay.cpp` with Clang 20 and the headers of Visual Studio's Build Tools.
 - `relay.cpp`: the Windows program that `relay.py` starts, unelevated, for each

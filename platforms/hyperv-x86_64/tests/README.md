@@ -35,6 +35,13 @@ the load average of the WSL about 2 to 4 before the change and falling from 10 a
 No frame received was dropped in either. So the send slots had been too few, and that was
 not why TCP sent segments again.
 
+Random bytes to the image's echo service (`hv_traffic.py echo`, the same day): 268,435,456
+sent and as many back in 4.0 s, each as it was sent; 217,314 frames received, none dropped,
+290,446 sent, none refused. TCP sent 1,545 segments again, and why is not known. A peer that
+sent without waiting saw the exchange stand still after 5 MB. The twin over NetVSC and the
+image on QEMU take such a peer, so it is taken to be the two pipes between WSL and the
+Windows program, both full; with at most 128 KiB on its way it did not happen.
+
 With a transfer each way going on:
 
 | What the host did | What happened |

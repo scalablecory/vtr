@@ -8,11 +8,14 @@ this run's console printed, checked as hv_traffic.py does, and nothing is asked 
 is over.
 
 usage: hv_hello.py IMAGE.vhdx serve|events [--seconds N] [--event SECONDS:ACTION]...
-                   [--screens FOLDER]
+                   [--screens FOLDER] [--silent-max SECONDS] [--failed-max N]
   serve:  each check once, over HTTP/1.1, HTTP/2 and HTTP/3
   events: requests over each of the three and the live log on one connection, beside the
-          --event options: how many failed, and the longest time without an answer
-Exit status: 0 if all of it was right (serve), or if the image answered at the end (events).
+          --event options: how many failed, and the longest time without an answer. For each
+          of the three at most --failed-max (5) and --silent-max (15 s), which covers an
+          outage of 10 s; a reset of the image takes about 80 s
+Exit status: 0 if all of it was right (serve), or if the image answered at the end and
+within those limits (events).
 """
 import argparse
 import json
@@ -189,9 +192,42 @@ def serve(machine, address):
     return not failed
 
 
+class Answers:
+    """How often each of `kinds` was answered, and its longest time without an answer, from
+    `began` on."""
+
+    def __init__(self, kinds, began):
+        self.last = dict.fromkeys(kinds, began)
+        self.seen = {name: {'good': 0, 'failed': 0, 'silent_s': 0.0} for name in kinds}
+
+    def silence(self, name, now):
+        self.seen[name]['silent_s'] = max(self.seen[name]['silent_s'],
+                                          round(now - self.last[name], 1))
+
+    def add(self, name, right, now):
+        self.seen[name]['good' if right else 'failed'] += 1
+        self.silence(name, now)
+        if right:
+            self.last[name] = now
+
+    def problems(self, now, silent_max, failed_max):
+        """What was over a limit by `now`, in words: the silence that goes on counts too."""
+        found = []
+        for name, seen in self.seen.items():
+            self.silence(name, now)
+            if seen['good'] == 0:
+                found.append('%s: never answered' % name)
+            if seen['silent_s'] > silent_max:
+                found.append('%s: no answer for %.1f s, over %g' % (name, seen['silent_s'],
+                                                                    silent_max))
+            if seen['failed'] > failed_max:
+                found.append('%s: %d failed, over %d' % (name, seen['failed'], failed_max))
+        return found
+
+
 def events(machine, address):
-    """Requests in turn over HTTP/1.1, HTTP/2 and HTTP/3 until 5 s before the end, and the
-    longest silence of each. Whether the last of each was answered."""
+    """Requests in turn over HTTP/1.1, HTTP/2 and HTTP/3 until 25 s before the end. Whether
+    the last of each was answered, and none was over a limit."""
     pin = self_signed_check.identity(plain(machine.run.console()))[1]
     python = h3_fetch.python()
 
@@ -209,17 +245,12 @@ def events(machine, address):
     log = subprocess.Popen(['curl', '-sS', '-N', '--max-time', str(machine.args.seconds),
                             'http://%s/log' % address], stdout=subprocess.PIPE, text=True)
     began = time.monotonic()
-    last = dict.fromkeys(kinds, began)
-    seen = {name: {'good': 0, 'failed': 0, 'silent_s': 0.0} for name in kinds}
+    answers = Answers(kinds, began)
     right = {}
     while machine.run.alive() and time.monotonic() - began < machine.args.seconds - 25:
         for name, ask in kinds.items():
             right[name] = ask()
-            now = time.monotonic()
-            seen[name]['good' if right[name] else 'failed'] += 1
-            if right[name]:
-                seen[name]['silent_s'] = max(seen[name]['silent_s'], round(now - last[name], 1))
-                last[name] = now
+            answers.add(name, right[name], time.monotonic())
         again = hv_traffic.address_of(machine.run.console())
         if again != machine.run.address:  # another adapter: the image reset itself
             print('hv_hello: the address is now %s' % again)
@@ -229,13 +260,16 @@ def events(machine, address):
         found = self_signed_check.identity(plain(machine.run.console()))
         pin = found[1] if found else pin
         time.sleep(0.3)
-    print('hv_hello: ' + json.dumps(seen))
+    over = answers.problems(time.monotonic(), machine.args.silent_max, machine.args.failed_max)
+    print('hv_hello: ' + json.dumps(answers.seen))
+    for problem in over:
+        print('[FAIL] ' + problem)
     log_open = log.poll() is None
     log.kill()
     text = log.communicate()[0]
     print('hv_hello: the live log, one connection: %d events, %s; its last:\n%s' % (
         text.count('event:'), 'still open' if log_open else 'ended', plain(text)[-300:]))
-    return all(right.values())
+    return all(right.values()) and not over
 
 
 def main(argv=None):
@@ -245,6 +279,8 @@ def main(argv=None):
     ap.add_argument('--seconds', type=int, default=150)
     ap.add_argument('--event', action='append', default=[], metavar='SECONDS:ACTION')
     ap.add_argument('--screens', type=pathlib.Path)
+    ap.add_argument('--silent-max', type=float, default=15, metavar='SECONDS')
+    ap.add_argument('--failed-max', type=int, default=5, metavar='N')
     args = ap.parse_args(argv)
     netns.reexec_in_netns()
     machine = Machine(args)

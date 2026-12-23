@@ -108,7 +108,60 @@ task<void> start_and_stop(hv::vmbus& bus, sized_adapter& adapter, bool& out_ran)
   out_ran = end == adapter_end::started && adapter.nic.running();
   (void)co_await adapter.nic.stop();
 }
+
+// A peer of the echo service: what it sends and what comes back.
+struct echo_peer {
+  std::vector<std::byte> sent, got;
+  bool closed = false; // by the service, once this has sent all it had
+};
+template <class Stream>
+task<void> send_all(Stream& stream, echo_peer& peer, io::cancel_token stop) {
+  lease data = lease::borrow(peer.sent);
+  (void)data.append(data.capacity());
+  (void)co_await io::write_all(stream, std::move(data), stop);
+}
+template <class Stream>
+task<void> receive_all(Stream& stream, echo_peer& peer, io::cancel_token stop) {
+  std::vector<std::byte> storage(4096);
+  while (peer.got.size() < peer.sent.size()) {
+    auto part = co_await stream.read(lease::borrow(storage), stop);
+    if (!part.status || *part.status == 0)
+      co_return;
+    peer.got.insert(peer.got.end(), part.buffer.bytes().begin(), part.buffer.bytes().end());
+  }
+}
+task<void> ask_echo(net::stack& stack, io::ipv4_address server, echo_peer& peer,
+                    io::cancel_token stop) {
+  auto stream =
+      co_await net::legacy::tcp_connect(stack, {server, web_app::hyperv::echo_port}, stop);
+  if (!stream)
+    co_return;
+  co_await when_all(send_all(*stream, peer, stop), receive_all(*stream, peer, stop));
+  stream->close();
+  peer.closed = true;
+}
 } // namespace
+
+TEST_CASE("m1-sim hyperv: the echo service gives back what it is sent, one peer after another") {
+  std::array<echo_peer, 2> peers; // outlive the world, whose tasks use them
+  random::seeded_source bytes(7);
+  for (echo_peer& peer : peers) {
+    peer.sent.resize(300'000); // more than every buffer on the way
+    (void)bytes.fill(peer.sent);
+  }
+  sim_world w(alone(46));
+  w.start();
+  w.run_for(seconds(30));
+  for (std::size_t i = 0; i < peers.size(); ++i)
+    w.n->ex.spawn(
+        ask_echo(w.n->hosts[2 + i]->net, w.app->st->interface().address, peers[i], w.stop.token()));
+  w.run_for(seconds(20));
+  for (const echo_peer& peer : peers) {
+    CHECK(peer.closed);
+    CHECK_EQ(peer.got.size(), peer.sent.size());
+    CHECK(peer.got == peer.sent);
+  }
+}
 
 TEST_CASE("m1-sim hyperv: an adapter takes the memory its settings say, and records to match") {
   using web_host::hyperv_guest::adapter_config;

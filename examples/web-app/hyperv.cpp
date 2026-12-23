@@ -182,7 +182,7 @@ task<void> serve_virtio(guest& on, uefi_host::started_nic<virtio_device> nic) {
   on.ex.spawn(on.disk.keep(on.stop.token()));
   if (nic.link_irq)
     on.ex.spawn(watch_virtio_link(on, *nic.device));
-  on.ex.spawn(on.machine.service->run(on.stop.token()));
+  on.machine.start_services(on.stop.token());
   co_await net::receive_loop(*on.machine.st, *nic.device, on.machine.rx_pool, on.stop.token());
 }
 

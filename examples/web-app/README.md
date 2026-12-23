@@ -58,7 +58,7 @@ in the file of its "Defined in" column) unless the row says otherwise.
 
 | Macro | Set by | Selects |
 |---|---|---|
-| `TEST_SERVICES` | the `_test` images, the Pi twins and `m1_sim_hyperv` | discard, chargen and `/stats` (`<vtr/web_host/bulk.hpp>`; on UEFI, `web::test_services`) |
+| `TEST_SERVICES` | the `_test` images, the Pi twins and `m1_sim_hyperv` | discard, chargen and `/stats` (`<vtr/web_host/bulk.hpp>`; on UEFI, `web::test_services`); for Hyper-V also TCP echo (`hyperv_echo.hpp`) |
 | `TLS` | the `_tls` builds, `m1_sim_https` | HTTPS on 443 beside HTTP (`https.hpp`). It also changes constants in shared headers: 48 connections, not 32 (`native.hpp`), and 4 accept loops, not 3 (`app.hpp`), so every file of one build must agree on it |
 | `TLS_TEST` | the `_tls_test` builds, `m1_sim_https` | the public test credentials are allowed (`credentials_check.hpp`), and `/stats` |
 | `TLS_CREDENTIALS="file"` | `web_app_uefi_tls(_test)`; for the shipped image, the CMake cache variable of the same name | the header that holds the certificate chain and key |

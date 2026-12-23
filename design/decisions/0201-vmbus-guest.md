@@ -147,8 +147,7 @@ tests.
 - Every signal is a hypercall: the monitor pages, by which a guest batches them on old hosts,
   are not used.
 - The simulated host and the driver come from one reading of the sources, as decision 0200
-  says. QEMU has contradicted neither for version 4.0, nor a real host for 6.0; 4.1 and 5.x
-  have run on neither.
+  says. QEMU has contradicted neither for version 4.0, nor a real host for any version.
 - Revisit item 1 when a device needs address space from the VMBus's ACPI node.
 
 ## Evidence
@@ -165,6 +164,9 @@ tests.
   0.5 ms for 12 s from the moment the guest saw the end, neither the rings nor the receive
   buffer changed, with 60 frames in flight. A write between the rescind and that moment
   would not have been seen.
+- There too, 2026-12-23, by a probe that is not kept: each older version, 5.3 to 4.0,
+  proposed alone, was agreed at the first try. On each, offers came, a network adapter was
+  opened, sent a frame and was closed, and an unload gave everything back.
 - `hyperv_vmbus_qemu` and `hyperv_vmbus_smp_qemu` go through every message QEMU's bus
   implements, against its balloon device, on one core and with the channel on another.
 - In `hyperv_vmbus_test` an open and a close are canceled, and the channel rescinded, at each

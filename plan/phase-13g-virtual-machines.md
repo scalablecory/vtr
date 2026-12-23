@@ -74,8 +74,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         reconnect (`hyperv_vmbus_demo`), a rescind with a channel in use and another offer
         after it (`hyperv_devices_demo`), a VM suspended for 20 s, and a reset. It refused a
         message whose input crossed a page, which is fixed (`hyperv_test`).
-  - [ ] Versions 5.0 to 5.3 and 4.1, and hosts that are late or silent, have run against
-        the simulated host only, which was written from the same notes as the driver.
+  - [x] Versions 5.3 to 4.0 on that host (2026-12-23), each proposed alone by a probe that
+        is not kept: agreed, an adapter opened, used and closed, and an unload (decision
+        0201, "Evidence").
+  - [ ] Hosts that are late or silent have run against the simulated host only, which was
+        written from the same notes as the driver. This PC cannot show it: its host answers
+        within milliseconds, and nothing in the runner makes it stop.
   - [x] A device removed while its channel was busy, on the same host, by a probe that is
         not kept, three times (decision 0201, item 4). The host answered each GPADL_TEARDOWN
         posted after the rescind within 2 ms or so, and wrote nothing to the rings or the
@@ -119,11 +123,16 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         the start (`netvsc_slots::most`), and the sizes of both are the adapter's settings
         (`adapter_config`; `hyperv_netvsc_test`, `m1_sim_hyperv_host`). On the real host 60
         send slots had been too few: 282 frames refused under load, now none.
-  - [ ] The content of what is received there, end to end: the test image's discard counts
-        bytes and nothing in it echoes them. The stack verified each segment's TCP
-        checksum, which is all that speaks for the content.
-  - [ ] Tagged frames, a larger MTU and NVSP versions below 6.1 have not been seen on a real
-        host. Its port can be made a trunk (`tools/hyperv`), but nothing here sends a tag.
+  - [x] The content of what is received there, end to end (2026-12-23): 256 MiB of random
+        bytes came back from the test image's echo service as they were sent
+        (`hv_traffic.py echo`; `m1_sim_hyperv_host` has the service in the twin).
+  - [ ] During that echo TCP sent 1,545 segments again, and about 120 under two bulk
+        transfers with no frame refused or dropped by the driver. Why is not known.
+  - [x] NVSP versions 6.0 to 1 on that host (2026-12-23), each proposed as the newest by a
+        probe that is not kept (decision 0202, "On a real host").
+  - [ ] Tagged frames and a larger MTU have not been seen on a real host. This PC cannot
+        show it: the port can be made a trunk (`tools/hyperv`), but nothing on the Default
+        Switch sends a tag, and its adapter says an MTU of 1500.
   - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
         are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
         against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
@@ -151,7 +160,9 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         cache); whether a command that the host itself reports as timed out (adapter status
         0x09, 0x0b) is over, as the driver assumes; and what a disk says that was swapped,
         as only 28/00 and 3F/03 are taken for another disk. That host refuses to swap an
-        attached disk's file, and to attach a read-only one (2026-12-22).
+        attached disk's file, and to attach a read-only one (2026-12-22). This PC cannot
+        show the rest: it has no second host to migrate to, and its disks have a cache and
+        do not time out.
   - [ ] A disk that grows while it is attached is not noticed: the real host said nothing
         until another device was added, and the driver has the size of the last `open()`.
   - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
@@ -165,7 +176,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         on a SCSI disk (`hyperv_vhdx_qemu`), and the steps on Hyper-V
         (`platforms/x86_64-uefi/README.md`).
   - [ ] A Hyper-V host has booted the file (Windows build 26300, 2026-12-22), in a VM that a
-        script made. The README's steps by hand have not been followed there.
+        script made. The README's steps by hand have not been followed there: they need a
+        person at Hyper-V's own tools, and here only the runner's script may use them.
   - [x] The image stays unsigned until it has to run where Secure Boot cannot be turned
         off (decision 0204, item 5): a signature needs an account, a key and, for
         Microsoft's, a yearly audit. The PC's lead's decision, delegated by the owner on
