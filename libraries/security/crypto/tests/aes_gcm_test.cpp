@@ -2,26 +2,15 @@
 // with forged tags), the Wycheproof AES-GCM set and SP 800-38D's reference GHASH, run on
 // every implementation the host has: the portable one always, AES-NI with PCLMULQDQ on
 // x86-64, the ARMv8 AES and PMULL instructions on AArch64 (qemu-user's -cpu max has them).
+#include "../fuzz/host_features.hpp"
 #include "vectors.hpp"
 #include <cstring>
 #include <random>
 #include <vector>
 #include <vtr/crypto/aes_gcm.hpp>
 #include <vtr/crypto/sha2.hpp>
+#include <vtr/testing/own_stack.hpp>
 #include <vtr/testing/testing.hpp>
-#if defined(__aarch64__)
-#include <sys/auxv.h>
-#endif
-#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-#include <ucontext.h>
-#define VTR_TEST_OWN_STACK 1
-#endif
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) ||                         \
-    __has_feature(memory_sanitizer)
-#undef VTR_TEST_OWN_STACK // the sanitizers keep locals elsewhere
-#endif
-#endif
 
 using namespace vtr;
 using namespace vtr::crypto::testing;
@@ -29,18 +18,7 @@ using crypto::detail::gcm_impl;
 
 namespace {
 
-// The accelerated features this host has (the test may probe; the library may not).
-crypto::cpu_features host() {
-#if defined(__x86_64__)
-  return {.aes = __builtin_cpu_supports("aes") && __builtin_cpu_supports("pclmul"),
-          .clmul = __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3")};
-#elif defined(__aarch64__)
-  const unsigned long hw = getauxval(AT_HWCAP);
-  return {.aes = (hw & (1ul << 3)) != 0, .clmul = (hw & (1ul << 4)) != 0}; // HWCAP_AES, PMULL
-#else
-  return {};
-#endif
-}
+crypto::cpu_features host() { return host_features(); }
 
 // The feature sets to run: portable, and the host's acceleration when it has one. A
 // build whose target guarantees the instructions has no portable path: one set.
@@ -428,38 +406,7 @@ TEST_CASE("crypto: aes-gcm at every length to 300, apart and in place, matches t
   }
 }
 
-#if defined(VTR_TEST_OWN_STACK)
-namespace {
-
-// Runs `work` on a stack of its own, which outlives it to be searched.
-class own_stack {
-public:
-  template <class F>
-  void run(F& work) {
-    ucontext_t inside;
-    getcontext(&inside);
-    inside.uc_stack.ss_sp = memory_.data();
-    inside.uc_stack.ss_size = memory_.size();
-    inside.uc_link = &outside_;
-    current = [](void* w) { (*static_cast<F*>(w))(); };
-    argument = &work;
-    makecontext(&inside, [] { current(argument); }, 0);
-    swapcontext(&outside_, &inside);
-  }
-  [[nodiscard]] bool holds(std::span<const std::byte> secret) const {
-    return std::search(memory_.begin(), memory_.end(), secret.begin(), secret.end()) !=
-           memory_.end();
-  }
-
-private:
-  static inline void (*current)(void*) = nullptr;
-  static inline void* argument = nullptr;
-  ucontext_t outside_{};
-  std::vector<std::byte> memory_ = std::vector<std::byte>(256 * 1024);
-};
-
-} // namespace
-
+#if defined(VTR_TESTING_OWN_STACK)
 // Evidence, not a guarantee: whether a register is spilled is the compiler's choice, so the
 // search speaks for the builds that run it. Those are GCC 14 at -Og (linux-gcc) and Clang 20
 // at -O2 (linux-clang; linux-aarch64 for the Arm path), and only for a 300-octet message with
@@ -474,7 +421,7 @@ TEST_CASE("crypto: aes-gcm's instructions leave no key stream, round key or powe
   auto seal = [&] { ok_seal = a.seal(fixed<12>(iv), {}, text, sealed); };
   auto open = [&] { ok_open = a.open(fixed<12>(iv), {}, sealed, opened); };
   // A stack for each: the one's work would cover what the other leaves.
-  own_stack sealing, opening;
+  vtr::testing::own_stack sealing, opening;
   sealing.run(seal);
   opening.run(open);
   REQUIRE(ok_seal);
