@@ -28,6 +28,9 @@
 #include <vtr/web_host/ipv6_option.hpp>
 
 #include "ntp_servers.hpp"
+#ifdef HELLO_TWIN_HYPERV
+#include "hyperv_link.hpp"
+#endif
 
 namespace hello_twin {
 
@@ -41,7 +44,15 @@ inline constexpr net::stack_limits twin_limits = [] {
   limits.ipv6_addresses = web::ipv6::addresses;
   return limits;
 }();
+#ifdef HELLO_TWIN_HYPERV // hello_web_twin_hyperv: the application's host is on NetVSC
+using twin_network =
+    hyperv_network<net::testing::limited_sim_network<net::testing::with_ipv6, twin_limits>>;
+// NetVSC looks for a silent host every quarter of its keepalive_idle, 1.25 s.
+inline constexpr unsigned adapter_timers_in_30_s = 24;
+#else
 using twin_network = net::testing::limited_sim_network<net::testing::with_ipv6, twin_limits>;
+inline constexpr unsigned adapter_timers_in_30_s = 0;
+#endif
 
 // The router's port: MAC 02:00:00:00:00:fe, link-local fe80::fe.
 inline constexpr io::mac_address router_mac{{0x02, 0, 0, 0, 0, 0xfe}};

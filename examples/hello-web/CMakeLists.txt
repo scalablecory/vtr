@@ -107,6 +107,27 @@ if(TARGET hello_web_sim)
   if(TARGET hello_web_h3_twin)
     target_link_libraries(hello_web_h3_twin PRIVATE hello_web_sim)
   endif()
+  # The twin of platforms/hyperv-x86_64's hello_web_hyperv (decision 0208): the cases above with
+  # the application's host on a NetVSC adapter of the simulated VMBus host (hyperv_link.hpp),
+  # and what that host does to the adapter (twin_hyperv.cpp). twin_ntp4.cpp's host has a network
+  # of its own. x86-64 hosts only, as hal/hyperv is.
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    vtr_test(NAME hello_web_twin_hyperv
+      SOURCES sim/twin_hyperv.cpp sim/twin_test.cpp sim/twin_ipv6.cpp sim/twin_https.cpp
+        sim/twin_mdns.cpp sim/twin_json.cpp sim/twin_link_local.cpp sim/twin_limits.cpp
+        sim/twin_metrics.cpp sim/twin_h3.cpp
+      LABELS "sim"
+      DEPS web dns netstack simulation executor pools dhcp6 mdns tls tls-stream crypto x509
+        random http2 http3 quic web-json hyperv)
+    if(TARGET hello_web_twin_hyperv)
+      target_link_libraries(hello_web_twin_hyperv PRIVATE hello_web_sim)
+      target_compile_definitions(hello_web_twin_hyperv PRIVATE HELLO_TWIN_HYPERV)
+      target_include_directories(hello_web_twin_hyperv PRIVATE
+        ${VTR_ROOT}/platforms/web-host/hyperv/include)
+      set_target_properties(hello_web_twin_hyperv PROPERTIES ENABLE_EXPORTS ON)
+      vtr_trace_names(TARGET hello_web_twin_hyperv APP_SOURCES hello.cpp)
+    endif()
+  endif()
   # The twin under a refusing page source (decision 0113 item 11): SYNs dropped or answered
   # with cookies, no receive buffer posted, a refused arena answered 503, then recovery.
   vtr_test(NAME hello_web_pages_twin SOURCES sim/twin_pages.cpp LABELS "sim"
