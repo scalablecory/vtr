@@ -74,6 +74,7 @@ taken up as plan work; recording them does not implement or accept them.
 
 | Branch | Started | Status | Summary |
 |---|---|---|---|
+| [anti-monkeys-paw](anti-monkeys-paw.md) | 2026-12-22 | active | A skill and its reviewer agent that judge whether a plan or change is what the owner wants, and `INTENT.md`, the record of it |
 | [vtune-profile](vtune-profile.md) | 2026-12-20 | active | Repeatable VTune profiling with compact agent output and durable artifacts |
 | [ntp-math](ntp-math.md) | 2026-12-08 | merged (82268a9) | Multi-precision integers and exact time-stability estimators; next, clock estimation and control for a GPSDO, NTP and PTP |
 | [review-s4-s6](review-s4-s6.md) | 2026-12-09 | merged (72b0ef8) | Code review and review of sessions S4 to S6: findings, tool and rule fixes, plan cleanup |
