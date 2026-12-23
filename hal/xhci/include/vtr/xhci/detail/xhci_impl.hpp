@@ -668,9 +668,15 @@ bool host<B, Dma, A>::ready_to_queue(slot& s, unsigned dci) noexcept {
   if (dci == 1) {
     if (s.st != slot_state::default_ && s.st != slot_state::addressed)
       return false;
-    return s.st != slot_state::addressed || p.max_packet == s.ep0_mps;
+    return (s.st != slot_state::addressed || p.max_packet == s.ep0_mps) &&
+           set_aside(s, resets_toggles(s, e.current->setup));
   }
-  return s.st == slot_state::addressed && e.configured && !e.stale && matches(s, e, p);
+  if (s.st != slot_state::addressed || !e.configured || e.stale || e.need_dequeue ||
+      !matches(s, e, p))
+    return false;
+  const endpoint& ep0 = s.ep[1];
+  return ep0.current == nullptr || ep0.done ||
+         (resets_toggles(s, ep0.current->setup) & (1u << dci)) == 0;
 }
 
 template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
@@ -925,6 +931,7 @@ void host<B, Dma, A>::queue_td(slot& s, unsigned d) noexcept {
   barrier::dma_wmb(); // the TD's other TRBs before its first cycle bit
   e.ring[first_at_].control ^= ctl::cycle;
   e.queued = true;
+  e.set_aside = false;
   barrier::dma_wmb(); // the cycle bit before the doorbell
   wr(db_ + 4 * s.id, d);
 }

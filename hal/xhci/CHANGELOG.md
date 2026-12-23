@@ -13,9 +13,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   one whose reconfiguration the controller refused; the controller still had both. A
   transfer for an endpoint that was being dropped could wait for good on the old ring.
 - Fixed: a driver that an event left `wedged()` sent one more command.
-- Hazard named (not new): a transfer that waits through a SET_CONFIGURATION,
-  SET_INTERFACE or cleared halt of its endpoint and then moves data costs the endpoint's
-  next packet.
+- Fixed: a transfer that waited through a SET_CONFIGURATION, SET_INTERFACE or cleared halt
+  of its endpoint and then moved data cost the endpoint's next packet. Such a request now
+  waits until the endpoints it resets have stopped, and their transfers go on after it;
+  one that had part of its data ends with `io_failure`. New: `host_stats::set_aside`.
+  Hazard: the request can take `stop_limit` longer.
 - Breaking: `limits` and `max_ports` are gone. `host<Bus, Dma, Allocator>` takes its
   memory from a page allocator (`alloc::pages` by default) as the controller and the
   devices ask: as many scratchpads as it wants (up to 1023), every root port (255; 32

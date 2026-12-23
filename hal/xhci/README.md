@@ -166,10 +166,10 @@ devices go on, and a later attempt may succeed.
   every device on it. The section numbers are those of xHCI 1.2; the codes were checked
   against QEMU's model (Slot Not Enabled for a Disable Slot of a disabled slot), and a
   comparison with the sections' text and with hardware is open (phase 15).
-- A transfer that waits through a SET_CONFIGURATION, SET_INTERFACE or cleared halt of its
-  endpoint and then moves data costs the endpoint's next packet: the device's toggle has
-  moved on when the endpoint is configured again at DATA0. Cancel an endpoint's transfers
-  before such a request.
+- A SET_CONFIGURATION, SET_INTERFACE or cleared halt waits until the endpoints it resets
+  have stopped, on a controller that starts late up to `stop_limit`. A transfer that had
+  moved part of its data then ends with `io_failure`; the others go on after the request
+  (counted in `set_aside`).
 - That a Configure Endpoint command that failed changed nothing is the driver's reading,
   not a quotation: the endpoint then keeps its ring and is dropped before it is added.
 - The driver parses the control traffic it carries (configuration and hub descriptors,
@@ -183,19 +183,19 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 106 cases, 97 of them over the register model `tests/sim_xhci.hpp`, which
+- `xhci_test`: 113 cases, 104 of them over the register model `tests/sim_xhci.hpp`, which
   records every violation of xHCI 1.2 by the driver's rings, contexts, commands and
   toggles: bring-up and its refusals, enumeration at every speed, the CDC-ECM packet
   contract, ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard,
   and (in `xhci_error_test.cpp`) every error, cancellation race and forged event;
   `xhci_pages_test.cpp` has the pages taken, refused and given back, 127 devices, 255 root
   ports and 1023 scratchpads; `xhci_hub_loss_test.cpp` has a hub that leaves while a
-  device behind it is enumerated; `xhci_configure_test.cpp` has endpoints dropped, kept
-  or refused under transfers; `xhci_quarantine_test.cpp` has a controller that does
-  not halt and writes late, and Disable Slot and Stop Endpoint failing;
-  `xhci_restart_test.cpp` has an endpoint that starts late, or never, under Stop Endpoint;
-  `xhci_caps_test.cpp` puts each register set and extended capability at and past the end
-  of the register window.
+  device behind it is enumerated; `xhci_configure_test.cpp` has endpoints dropped, kept or
+  refused under transfers, and reads under requests that reset their toggle;
+  `xhci_quarantine_test.cpp` has a controller that does not halt and writes late, and
+  Disable Slot and Stop Endpoint failing; `xhci_restart_test.cpp` has an endpoint that
+  starts late, or never, under Stop Endpoint; `xhci_caps_test.cpp` puts each register set
+  and extended capability at and past the end of the register window.
 - `xhci_event_fuzz`: hostile transfer, command and port events with transfers in flight.
 - `xhci_caps_fuzz`: hostile capability registers and extended capabilities, through
   init, the port calls, a poll and shutdown: no access leaves the register window.

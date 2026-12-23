@@ -5,10 +5,10 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-106 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
+113 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
 `tests/xhci_pages_test.cpp`, `tests/xhci_hub_loss_test.cpp`,
 `tests/xhci_configure_test.cpp`, `tests/xhci_quarantine_test.cpp` and
-`tests/xhci_restart_test.cpp`: 97 over the register model `tests/sim_xhci.hpp`, which
+`tests/xhci_restart_test.cpp`: 104 over the register model `tests/sim_xhci.hpp`, which
 checks the driver's rings, contexts, commands and data toggles against its own reading of
 xHCI 1.2 and records every violation. A fixture, `tests/fixture.hpp`, fails on any, and on
 a page still held once the driver is gone.
@@ -34,7 +34,9 @@ a page still held once the driver is gone.
   released.
 - In `xhci_configure_test.cpp`: a transfer that ends, or starts, while SET_CONFIGURATION's
   drop is under way; a drop and a reconfiguration that fail; after each, every endpoint
-  with a ring of its own. And one Disable Slot, not two, once the driver is wedged.
+  with a ring of its own. A read that waits, is submitted, is canceled or has part of its
+  data when a request resets its toggle; such a request refused or canceled. And one
+  Disable Slot, not two, once the driver is wedged.
 - In `xhci_quarantine_test.cpp`: a controller that does not halt (after `shutdown()`, a
   host error, the command limit, a failed command, the destructor) and writes late into
   memory that is still its own; the look that finds it halted, `init()` before and after,

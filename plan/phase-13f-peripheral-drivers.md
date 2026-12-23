@@ -315,9 +315,9 @@ QEMU models the blocks of the first six items; the last has register models.
           (`xhci_configure_test.cpp`). That a failed command changes nothing is a reading,
           not compared with 4.6.6's text.
     - [x] SXP-09: a wedged driver sends no more commands (`xhci_configure_test.cpp`).
-    - [ ] A read that waits through SET_CONFIGURATION, SET_INTERFACE or a cleared halt and
-          then ends with data loses the endpoint's next packet: the driver could stop it,
-          configure the endpoint again and put it back. Until then a hazard in the README.
+    - [x] A read that waits through SET_CONFIGURATION, SET_INTERFACE or a cleared halt
+          loses no packet: it is stopped before the request and queued again after it
+          (`xhci_configure_test.cpp`).
 - [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
       simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.

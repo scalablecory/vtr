@@ -420,15 +420,16 @@ TEST_CASE("xhci: SET_CONFIGURATION under a waiting read configures its endpoint 
   start_detached(transfer_task(f.drv, notify, f.pool.try_acquire(), src.token(), waiting), &hook);
   f.spin(10); // the TD is on the ring; the device NAKs
   REQUIRE(!hook.done);
-  // The endpoint is busy, so it is not dropped with the idle ones.
+  // The endpoint is not dropped with the idle ones: its read is stopped and queued again.
+  const auto before = f.drv.stats().reconfigurations;
   f.configure(2);
+  CHECK_EQ(f.drv.stats().reconfigurations, before + 1);
+  REQUIRE(!hook.done);
   CHECK(f.dev.endpoint_enabled(f.drv.slot_of(f.d.address), 2 * 1 + 1)); // endpoint 1 IN
   src.request_cancel();
   f.spin(20);
   REQUIRE(hook.done);
   CHECK(!waiting.status && waiting.status.error() == io::error::canceled);
-  // The device is at DATA0: the next read starts from there too.
-  const auto before = f.drv.stats().reconfigurations;
   f.fn.notify_connection(false);
   f.fn.notify_connection(true); // one to spare, so that a lost packet fails a check, not a wait
   REQUIRE(f.transfer(notify, f.pool.try_acquire()).status.has_value());

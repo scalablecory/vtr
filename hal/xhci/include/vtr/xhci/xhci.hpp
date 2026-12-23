@@ -19,7 +19,12 @@
 //    endpoint's data toggle: a successful SET_CONFIGURATION, SET_INTERFACE (the endpoints
 //    of that interface, from the configuration descriptors the device returned) or
 //    CLEAR_FEATURE(ENDPOINT_HALT) marks the endpoints it reset stale, and a stale one is
-//    dropped and added (the controller's sequence state back to DATA0) before its next use;
+//    dropped and added (the controller's sequence state back to DATA0) before its next use.
+//    A transfer that such an endpoint runs is stopped before the request is sent and goes
+//    back on the ring after it, on the endpoint as it then is: data that came in between
+//    would leave the two toggles apart, and the next packet would be lost. One that had
+//    moved part of its data ends with io_failure instead. A transfer submitted meanwhile
+//    waits;
 //  - a control endpoint's maximum packet size changed after addressing is Evaluate Context;
 //  - a successful GET_DESCRIPTOR(hub) marks the slot a hub (Configure Endpoint: Hub,
 //    Number of Ports, TT Think Time, MTT from the device descriptor's protocol) before the
@@ -185,6 +190,7 @@ struct host_stats {
   std::uint64_t transfers = 0, tds = 0, commands = 0;
   std::uint64_t short_packets = 0, stalls = 0, babble = 0, transaction_errors = 0, other_errors = 0;
   std::uint64_t cancels = 0;          // Stop Endpoint for a cancellation
+  std::uint64_t set_aside = 0;        // TDs stopped for a request that resets their toggle
   std::uint64_t stop_retries = 0;     // Stop Endpoint answered as if the endpoint may yet run
   std::uint64_t stop_timeouts = 0;    // ... until stop_limit: the controller was halted
   std::uint64_t resets = 0;           // Reset Endpoint after a halt
@@ -350,8 +356,11 @@ private:
     // `stop_due_` it is not sent again (`stop_waits`). Only with need_stop.
     bool stop_again = false, stop_waits = false;
     std::uint32_t stop_since = 0; // low half of the clock's microseconds
+    // The stop is for a request on EP0 that resets the device's toggle: the transfer goes
+    // back on the ring after the request. Only with need_stop; a cancellation wins.
+    bool set_aside = false;
     std::uint16_t td_first = 0, td_count = 0;
-    std::uint32_t moved = 0;
+    std::uint32_t moved = 0; // bytes, as far as an event has said
     io::result<std::size_t> result{std::size_t{0}};
     intrusive_list<usb::transfer> waiting; // for the endpoint, behind `current`
     // While wedged_, the lease of the transfer that was on the ring: the controller may
@@ -539,8 +548,13 @@ private:
   // --- the work of a poll ----------------------------------------------------------------------
   bool service() noexcept;
 
-  // Whether the endpoint can take a TD now (no command needed first).
+  // Whether the endpoint can take a TD now (no command needed first, and no request on EP0
+  // that resets its toggle).
   bool ready_to_queue(slot& s, unsigned dci) noexcept;
+  // The endpoints, by DCI, whose data toggles the device resets when `r` succeeds.
+  static std::uint32_t resets_toggles(const slot& s, const usb::setup_packet& r) noexcept;
+  // Stops the TDs of those endpoints, to be queued again later; true once none runs.
+  bool set_aside(slot& s, std::uint32_t endpoints) noexcept;
   bool matches(const slot& s, const endpoint& e, const usb::pipe& p) const noexcept {
     return e.type == ep_ctx::type_of(p.type, p.dir) && e.mps == p.max_packet &&
            e.interval == ep_ctx::interval(p.type, s.speed, p.interval);
@@ -579,8 +593,7 @@ private:
   void snoop(slot& s, endpoint& e, const usb::transfer& t, std::size_t moved) noexcept;
   // The next device at address 0 is behind port `port` of hub `s`.
   void expect_behind(const slot& s, int me, std::uint8_t port) noexcept;
-  template <class F>
-  void mark_stale(slot& s, F which) noexcept;
+  void mark_stale(slot& s, std::uint32_t endpoints) noexcept;
   // The endpoints of a configuration descriptor, by DCI, with their interface (kept for
   // the last two configurations read, matched by value at SET_CONFIGURATION).
   void read_config_map(slot& s, std::span<const std::byte> data) noexcept;

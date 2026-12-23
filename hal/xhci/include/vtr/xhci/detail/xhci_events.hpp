@@ -124,9 +124,14 @@ void host<B, Dma, A>::on_transfer(const event& ev) noexcept {
     return;
   }
   case cc::stopped:
-  case cc::stopped_length_invalid:
-  case cc::stopped_short_packet:
+    e.moved = bytes_before(e, pos) + (len - std::min(ev.residue, len));
     return; // the Stop Endpoint's own completion ends the TD
+  case cc::stopped_length_invalid:
+    e.moved = bytes_before(e, pos);
+    return;
+  case cc::stopped_short_packet:
+    e.moved = std::max<std::uint32_t>(ev.residue, 1); // a packet came, be it an empty one
+    return;
   case cc::stall:
     ++stats_.stalls;
     halted(e, io::error::unsupported, false);
@@ -216,23 +221,10 @@ void host<B, Dma, A>::snoop(slot& s, endpoint& e, const usb::transfer& t,
     for (const auto& m : s.maps)
       if (m.value != 0 && m.value == (r.value & 0xff))
         s.config = &m;
-    mark_stale(s, [](unsigned) { return true; });
     e.need_deconfigure = true;
-    return;
   }
-  if (r.request_type == usb::request_type::to_interface &&
-      r.request == usb::request::set_interface) {
-    const auto iface = static_cast<std::uint8_t>(r.index);
-    const config_map* m = s.config;
-    mark_stale(s, [&](unsigned d) { return m == nullptr || m->iface[d] == iface; });
-    return;
-  }
-  if (r.request_type == usb::request_type::to_endpoint &&
-      r.request == usb::request::clear_feature && r.value == usb::feature_endpoint_halt) {
-    const std::uint8_t a = static_cast<std::uint8_t>(r.index);
-    const unsigned d = dci_of(a & 0x0f, (a & 0x80) ? usb::direction::in : usb::direction::out,
-                              usb::transfer_type::bulk);
-    mark_stale(s, [&](unsigned x) { return x == d; });
+  if (const std::uint32_t reset = resets_toggles(s, r)) {
+    mark_stale(s, reset);
     return;
   }
   const std::uint8_t to_port = usb::request_type::class_ | usb::request_type::to_other;
@@ -275,10 +267,49 @@ void host<B, Dma, A>::expect_behind(const slot& s, int me, std::uint8_t port) no
 }
 
 template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
-template <class F>
-void host<B, Dma, A>::mark_stale(slot& s, F which) noexcept {
+std::uint32_t host<B, Dma, A>::resets_toggles(const slot& s, const usb::setup_packet& r) noexcept {
+  constexpr std::uint32_t all = ~std::uint32_t{3}; // DCI 2 to 31
+  if (r.request_type == usb::request_type::to_device &&
+      r.request == usb::request::set_configuration)
+    return all;
+  if (r.request_type == usb::request_type::to_interface &&
+      r.request == usb::request::set_interface) {
+    if (s.config == nullptr)
+      return all;
+    std::uint32_t found = 0;
+    for (unsigned d = 2; d < 32; ++d)
+      if (s.config->iface[d] == static_cast<std::uint8_t>(r.index))
+        found |= 1u << d;
+    return found;
+  }
+  if (r.request_type == usb::request_type::to_endpoint &&
+      r.request == usb::request::clear_feature && r.value == usb::feature_endpoint_halt) {
+    const auto address = static_cast<std::uint8_t>(r.index);
+    return all & 1u << dci_of(address & 0x0f,
+                              (address & 0x80) ? usb::direction::in : usb::direction::out,
+                              usb::transfer_type::bulk);
+  }
+  return 0;
+}
+
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+bool host<B, Dma, A>::set_aside(slot& s, std::uint32_t endpoints) noexcept {
+  bool quiet = true;
+  for (unsigned d = 2; d < 32; ++d) {
+    endpoint& e = s.ep[d];
+    if (!(endpoints & (1u << d)) || !e.queued || (e.done && !e.need_stop))
+      continue;
+    quiet = false;
+    if (!e.need_stop && !e.cmd_busy)
+      e.need_stop = e.set_aside = true;
+  }
+  return quiet;
+}
+
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::mark_stale(slot& s, std::uint32_t endpoints) noexcept {
   for (unsigned d = 2; d < 32; ++d)
-    if (s.ep[d].configured && !s.ep[d].stale && which(d)) {
+    if (s.ep[d].configured && !s.ep[d].stale && (endpoints & (1u << d))) {
       s.ep[d].stale = true;
       ++stats_.stale_marks;
     }
@@ -438,11 +469,21 @@ void host<B, Dma, A>::on_stopped(endpoint& e, std::uint8_t code, unsigned state)
     return;
   }
   e.need_stop = false;
-  if (!e.done) { // the TD did not finish first: it ends here
-    e.done = true;
-    e.result = std::unexpected(io::error::canceled);
-  }
   e.need_dequeue = true;
+  if (e.done)
+    return;
+  // The TD did not finish first: it ends here, or waits to be queued again.
+  const bool again = e.set_aside && !e.current->cancel_requested;
+  if (again && e.moved == 0 && !e.need_reset) {
+    ++stats_.set_aside;
+    if (e.mapped)
+      dma_->unmap(e.current->buffer,
+                  e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
+    e.mapped = e.queued = false;
+    return;
+  }
+  e.done = true;
+  e.result = std::unexpected(again ? io::error::io_failure : io::error::canceled);
 }
 
 template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>

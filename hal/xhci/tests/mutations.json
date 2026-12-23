@@ -22,22 +22,22 @@
  },
  {
   "file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp",
-  "from": "mark_stale(s, [&](unsigned d) { return m == nullptr || m->iface[d] == iface; });",
-  "to": "(void)m;\n    (void)iface;",
+  "from": "        found |= 1u << d;",
+  "to": "        found |= 0u;",
   "test": "xhci_test",
   "why": "SET_INTERFACE reconfigures the interface's endpoints"
  },
  {
   "file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp",
-  "from": "mark_stale(s, [](unsigned) { return true; });\n    e.need_deconfigure = true;",
-  "to": "e.need_deconfigure = true;",
+  "from": "    mark_stale(s, reset);",
+  "to": "    (void)reset;",
   "test": "xhci_test",
-  "why": "SET_CONFIGURATION reconfigures the endpoints"
+  "why": "a request that resets toggles has their endpoints reconfigured"
  },
  {
   "file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp",
-  "from": "mark_stale(s, [&](unsigned x) { return x == d; });",
-  "to": "(void)d;",
+  "from": "    return all & 1u << dci_of(",
+  "to": "    return all & 0u << dci_of(",
   "test": "xhci_test",
   "why": "CLEAR_FEATURE(ENDPOINT_HALT) reconfigures the endpoint (its toggle reset)"
  },
@@ -183,8 +183,8 @@
  },
  {
   "file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp",
-  "from": "  barrier::dma_wmb(); // the TD's other TRBs before its first cycle bit\n  e.ring[first_at_].control ^= ctl::cycle;\n  e.queued = true;\n  barrier::dma_wmb(); // the cycle bit before the doorbell\n",
-  "to": "  e.ring[first_at_].control ^= ctl::cycle;\n  e.queued = true;\n",
+  "from": "  barrier::dma_wmb(); // the TD's other TRBs before its first cycle bit\n  e.ring[first_at_].control ^= ctl::cycle;\n  e.queued = true;\n  e.set_aside = false;\n  barrier::dma_wmb(); // the cycle bit before the doorbell\n",
+  "to": "  e.ring[first_at_].control ^= ctl::cycle;\n  e.queued = true;\n  e.set_aside = false;\n",
   "test": "xhci_test",
   "why": "the TD ordered before its first TRB and the doorbell"
  },
@@ -258,5 +258,12 @@
  {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "        o.configured = o.stale = true;", "to": "        free_ring(s, o);", "test": "xhci_test", "filter": "endpoints that SET_CONFIGURATION could not drop", "why": "a drop that failed changes nothing"},
  {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "        o.configured = o.stale = true;", "to": "        o.stale = true;", "test": "xhci_test", "filter": "endpoints that SET_CONFIGURATION could not drop", "why": "and the endpoint is dropped before it is added"},
  {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "  if (e.configured)\n    e.stale = true; // a command", "to": "  if (e.configured && false)\n    e.stale = true; // a command", "test": "xhci_test", "filter": "an endpoint whose reconfiguration is refused keeps its ring", "why": "a refused reconfiguration changes nothing"},
- {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "  if (!ready_) { // an event stopped", "to": "  if (!ready_ && false) { // an event stopped", "test": "xhci_test", "filter": "a driver that is wedged sends no more commands", "why": "a controller given up gets no command"}
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "  if (!ready_) { // an event stopped", "to": "  if (!ready_ && false) { // an event stopped", "test": "xhci_test", "filter": "a driver that is wedged sends no more commands", "why": "a controller given up gets no command"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "           set_aside(s, resets_toggles(s, e.current->setup));", "to": "           (set_aside(s, resets_toggles(s, e.current->setup)) || true);", "test": "xhci_test", "filter": "a read canceled while it is stopped for a request", "why": "a request that resets toggles waits until the endpoints have stopped"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "           set_aside(s, resets_toggles(s, e.current->setup));", "to": "           set_aside(s, 0);", "test": "xhci_test", "filter": "a read that waits through a request that resets its toggle", "why": "a read under such a request is stopped, or its packets are lost"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "      e.need_stop = e.set_aside = true;", "to": "      e.need_stop = true;", "test": "xhci_test", "filter": "a read that waits through a request that resets its toggle", "why": "and goes back on the ring"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "         (resets_toggles(s, ep0.current->setup) & (1u << dci)) == 0;", "to": "         (resets_toggles(s, ep0.current->setup) & (1u << dci)) != 1;", "test": "xhci_test", "filter": "a read submitted while a request resets its toggle", "why": "no TD is queued while such a request runs"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "e.stale || e.need_dequeue ||", "to": "e.stale ||", "test": "xhci_test", "filter": "a read goes on when the request it was stopped for is canceled", "why": "nor before the ring has moved past the stopped one"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "  if (again && e.moved == 0 && !e.need_reset) {", "to": "  if (again && !e.need_reset) {", "test": "xhci_test", "filter": "a read that has part of its data", "why": "a read that lost what it had fails"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "e.set_aside && !e.current->cancel_requested;", "to": "e.set_aside;", "test": "xhci_test", "filter": "a read that has part of its data", "why": "a cancellation wins"}
 ]
