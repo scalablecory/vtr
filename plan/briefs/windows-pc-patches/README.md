@@ -19,13 +19,16 @@ From "Windows I/O backends"; all three passed `git apply --check` on main at 14d
   `http_request_parser_test`, `dns_connect_test` and `dns_connect_dual_test`.
   `dns_connect_trace_test` stays: it also reads libstdc++'s `exception_ptr`.
 
-From the search for what limits hello-web's large answers; both passed `git apply --check`
-on the files of main at 397aa2bd4 (2026-12-23), alone and with the other applied:
+From the search for what limits hello-web's large answers, each described below. They were
+applied in this order, after the three above, to a tree with main at 397aa2bd4 (2026-12-23).
+Each applies alone too, but for the last, which needs `quic-ring-copy.patch`. `ci.sh deps`
+passed with these four applied:
 
-- `web-host-crypto.patch`: every web host's TLS and QUIC use the CPU's AES instructions
-  (below).
+- `web-host-crypto.patch`: every web host's TLS and QUIC use the CPU's AES instructions.
 - `linux-nodelay.patch`: the Linux process's HTTP and HTTPS listeners without Nagle's
-  algorithm (below).
+  algorithm.
+- `quic-ring-copy.patch`: QUIC's rings copied in at most two pieces, not byte by byte.
+- `h3-send-ring.patch`: HTTP/3 answers three times as fast, for more memory.
 
 ## upper-layers.patch
 
@@ -63,7 +66,7 @@ Large answers (4 MiB each), MB/s, one boot or process each, three runs, load ave
 | Linux process, HTTP/2 | 18, 18, 18 | 86, 87, 89 |
 | Linux process, HTTP/3 | 4.0 | 4.2 |
 
-HTTP/3 has another limit, which was not looked for. After the change the Linux process
+HTTP/3 has another limit (`h3-send-ring.patch`). After the change the Linux process
 waits for most of the time; `linux-nodelay.patch` is about that.
 
 `hello_web` on kvm-x86_64: +256 of `.text` (1,294,682 to 1,294,938), nothing in the other
@@ -73,8 +76,14 @@ It passed: `ci.sh deps`; on linux-clang and linux-gcc the hello-web twins,
 `hello_web_linux`, two footprint gates, `m1_sim_https`, the web app's HTTPS over sockets
 and TAP, and the `https` example with its twin and interop test; `hello_web_qemu` and
 `m1_uefi_https` on kvm-x86_64; `m1_uefi_https` on qemu-aarch64. Not run: the 32-bit
-presets, `linux-asan`, and an AArch64 Linux process. No test fails when the features are
-left out: only the change below would make that an error.
+presets, `linux-asan`, and an AArch64 Linux process.
+
+A new gauge, `https.aes_instructions` in `/stats`, says whether TLS runs on the CPU's
+instructions. `m1_linux_sockets_https` compares it with `/proc/cpuinfo`, and its new mutation
+entry (the features left out) is killed. The gauge was added after the runs above: since
+then only that test ran, on linux-clang and linux-gcc. **Asked of the Linux lead:** nothing
+tests that `h3_service` gives QUIC the features, nor that an image does; the first change
+below would make leaving them out an error everywhere.
 
 Two more changes, not built:
 
@@ -115,6 +124,57 @@ end an answer with `flush`.
 
 It passed `hello_web_linux`, `m1_linux_sockets` and `m1_linux_sockets_https` on
 linux-clang and linux-gcc; the mutation entry whose line it moves is changed with it and
-is killed. No test fails without it. Other users of `io::no_delay` on `uring` have the
-same stall: `examples/https`, `examples/reverse-proxy` and `examples/multicore-http`. A
+is killed. The tests read `TCP_NODELAY` of the process's listening sockets
+(a new helper beside `tools/netns/netns.py`, through `pidfd_getfd`), and an entry for each of the two
+listeners is killed.
+
+**Asked of the Linux lead:** `io::no_delay` still does nothing, without a word, on a stream
+that has no `set_nodelay`, and no test says so. Other users of it on `uring` have the same
+stall: `examples/https`, `examples/reverse-proxy` and `examples/multicore-http`. A
 `set_nodelay` on `uring`'s streams would cover them all, for a system call per connection.
+
+## quic-ring-copy.patch
+
+`send_buffer` and `recv_buffer` copied a byte at a time, with a division for each to find its
+place in the ring: with the CPU's AES in use, 60% of the instructions of the Linux process
+during large HTTP/3 answers (callgrind). They now copy in one piece, or two where the ring
+wraps. The process's CPU time for the same answers, of 8 KiB rings: 210 to 310 ms before,
+160 to 230 after.
+
+It passed, with the next patch and the two above applied: QUIC's test programs, its interop
+with aioquic and its footprint test, HTTP/3's test programs, `hello_web_h3_twin` and
+`hello_web_linux` on linux-clang and linux-gcc; three of QUIC's on `linux-asan`;
+`hello_web_qemu` on kvm-x86_64; lint and release of `quic`. Its two mutation entries are
+killed. Not run: `quic`'s whole gate, the 32-bit presets, and fuzzing beyond the replay.
+
+## h3-send-ring.patch
+
+Why HTTP/3 gives 4 MB/s on every host: a stream has at most its send ring on its way, 8 KiB
+in `h3_storage`, and the next 8 KiB wait for the client's ACK, which clients delay (aioquic
+by 1 ms, 2 with its timer; RFC 9000's default maximum is 25). Every round carried 8.0 KiB,
+whatever the delay. Neither the congestion window, the cipher, datagrams sent singly nor the
+client's flow control sets this rate.
+
+The patch gives `connection_storage` a send ring of its own size, and `h3_storage` one of 32
+KiB; the receive ring stays 8 KiB. 4 MiB answers to aioquic, MB/s, one run each, load average
+1.8 to 2.6, `web-host-crypto.patch` in all:
+
+| Client's ACK delay | 1 ms | 3 ms | 8 ms |
+|---|---|---|---|
+| Linux process, 8 KiB | 4.2 | 2.0 | 0.9 |
+| Linux process, 32 KiB | 13.6 | 9.1 | 3.8 |
+| Linux process, 64 KiB | 13.9 | 14.5 | 7.4 |
+| KVM, 8 KiB | 4.0 | 2.0 | |
+| KVM, 32 KiB | 13.9 | 8.6 | |
+
+At 13.6 to 14.5 the client, which is Python, is on the CPU for all of the time, so the
+server's own limit is not known. HTTP/3 was not measured on Hyper-V.
+
+**It costs memory, for the Linux lead to weigh:** each of a connection's 16 streams has a
+ring, so `hello_web`'s four connections take 2,970 KiB, not 1,434 (its `limits:` line). They
+are taken in one block while HTTP/3 is served, idle or not. Rings lent to the streams that
+have something to send would cost less, and are a larger change.
+
+It passed what `quic-ring-copy.patch` lists. The new case of `quic_connection_test` checks
+that the send ring alone bounds what is on its way, and its mutation entry is killed. No test
+fails when `h3_storage` goes back to 8 KiB.

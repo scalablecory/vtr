@@ -154,6 +154,20 @@ index 93c42ea66..919e51a93 100644
    const auto port = static_cast<std::uint16_t>(std::atoi(argv[2]));
    int result = 1;
    exec::run(ex,
+diff --git a/examples/web-app/README.md b/examples/web-app/README.md
+index b09f56d67..ce1bb5238 100644
+--- a/examples/web-app/README.md
++++ b/examples/web-app/README.md
+@@ -228,7 +228,8 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
+   request drained, so a client whose request had arrived reads the 503 rather than a reset
+   (`m1_sim_https_reject`); past them, the 503 and an immediate close. Counters: `https.plain_active`,
+   `tls_active`, `plain_peak`, `tls_peak`, `plain_refused`, `tls_refused`, `handshakes`,
+-  `handshake_failures`. The native stack's table has 48 connections in the TLS builds (32
++  `handshake_failures`; `https.aes_instructions` is 1 where AES-GCM runs on the CPU's
++  instructions and 0 where it runs portable. The native stack's table has 48 connections in the TLS builds (32
+   for the budget, 16 for the accept backlogs and the connections a flood opens past the
+   budget while they are refused and closing). When the table is full, a connection the
+   app has closed is reset for a new one if its peer stopped acknowledging (a peer that
 diff --git a/examples/web-app/cmake/common.cmake b/examples/web-app/cmake/common.cmake
 index 46a6b8fb0..63590b45e 100644
 --- a/examples/web-app/cmake/common.cmake
@@ -207,6 +221,60 @@ index 23530ebb5..67205ccc6 100644
  if(TARGET m1_sim_https)
    # The HTTPS server is the web host's (<vtr/web_host/https.hpp>; decision 0103).
    target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/hal/virtio/tests
+diff --git a/examples/web-app/tests/m1_test.py b/examples/web-app/tests/m1_test.py
+index 76aaf3fdf..71435fdc5 100644
+--- a/examples/web-app/tests/m1_test.py
++++ b/examples/web-app/tests/m1_test.py
+@@ -153,7 +153,15 @@ def check_https_clients(addr, ca):
+                 p.communicate()
+ 
+ 
+-def check_https(addr, ca, shipped=False):
++def cpu_has_aes():
++    """Whether this machine's CPU has the instructions AES-GCM uses (crypto::cpu_features)."""
++    with open('/proc/cpuinfo') as f:
++        flags = set(re.search(r'^(?:flags|Features)\s*:(.*)$', f.read(), re.M).group(1).split())
++    return 'aes' in flags and ('pclmulqdq' in flags or 'pmull' in flags)
++
++
++def check_https(addr, ca, shipped=False, aes=None):
++    """`aes`: whether the server's CPU has AES instructions, where the test can tell."""
+     # Two GETs over TLS 1.3, the chain verified for vtr.local; the uptime advances.
+     up1, _ = get_https(addr, ca)
+     time.sleep(1.0)
+@@ -193,6 +201,9 @@ def check_https(addr, ca, shipped=False):
+                 or int(stats.get('https.plain_refused', 0)) == 0
+                 or int(stats.get('https.handshakes', 0)) < 11):
+             raise RuntimeError('https counters after the floods: %r' % stats)
++        if aes is not None and stats.get('https.aes_instructions') != str(int(aes)):
++            raise RuntimeError('TLS uses the CPU\'s AES instructions: %r, and the CPU has them: %r'
++                               % (stats.get('https.aes_instructions'), aes))
+         print('https: uptime %d -> %d ms; %s' % (up1, up2, ', '.join(
+             '%s %s' % kv for kv in sorted(stats.items()))))
+     check_https_advertised(addr)
+@@ -546,7 +557,7 @@ def main():
+                 raise RuntimeError('shipped build accepts TCP port %d' % port)
+         c.close()
+         if https:
+-            check_https(addr, ca, shipped)
++            check_https(addr, ca, shipped, cpu_has_aes() if kind.startswith('linux-') else None)
+         if not shipped:
+             check_frames(native, addr)
+         # ICMP echo and a 404 through the same path.
+diff --git a/examples/web-app/tests/mutations.json b/examples/web-app/tests/mutations.json
+index 5bb0881f4..3c738b7ed 100644
+--- a/examples/web-app/tests/mutations.json
++++ b/examples/web-app/tests/mutations.json
+@@ -1,4 +1,9 @@
+ [
++ {"file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
++  "from": "               .cpu = cpu_crypto_features()},",
++  "to": "               .cpu = {}},",
++  "test": "m1_linux_sockets_https",
++  "why": "the web host does not tell TLS what the CPU can do: AES-GCM runs portable, some thirty times slower"},
+  {"file": "examples/web-app/app.hpp",
+   "from": "    requires requires(const Router& r) { r.unix_time(); }",
+   "to": "    requires(false && requires(const Router& r) { r.unix_time(); })",
 diff --git a/platforms/web-host/README.md b/platforms/web-host/README.md
 index 308a3c5e0..24e219e1b 100644
 --- a/platforms/web-host/README.md
@@ -271,7 +339,7 @@ index 386684c09..97cb3ec6e 100644
    if constexpr (!std::is_same_v<Versions, h1_only>)
      tls_cfg_.alpn = Versions::alpn;
 diff --git a/platforms/web-host/common/include/vtr/web_host/https.hpp b/platforms/web-host/common/include/vtr/web_host/https.hpp
-index 33a35b14d..05ac8d5c1 100644
+index 33a35b14d..29cb862e4 100644
 --- a/platforms/web-host/common/include/vtr/web_host/https.hpp
 +++ b/platforms/web-host/common/include/vtr/web_host/https.hpp
 @@ -54,6 +54,7 @@
@@ -282,6 +350,36 @@ index 33a35b14d..05ac8d5c1 100644
  #include <vtr/web_host/limits.hpp>
  #include <vtr/web_host/options.hpp>
  #include <vtr/web_host/reports.hpp>
+@@ -397,16 +398,19 @@ public:
+   // The counters, as `https.*` (examples/web-app/report.hpp's emit).
+   template <class Emit>
+   void report(Emit&& emit) const {
+-    const telemetry::counter c[] = {{"handshakes", stats_.handshakes},
+-                                    {"handshake_failures", stats_.handshake_failures},
+-                                    telemetry::gauge("plain_active", budget_.active[0]),
+-                                    telemetry::gauge("tls_active", budget_.active[1]),
+-                                    telemetry::peak("plain_peak", budget_.peak[0]),
+-                                    telemetry::peak("tls_peak", budget_.peak[1]),
+-                                    {"plain_refused", budget_.refused[0]},
+-                                    {"tls_refused", budget_.refused[1]},
+-                                    {"slot_refusals", stats_.slot_refusals},
+-                                    telemetry::gauge("slots_in_use", slots_in_use())};
++    const telemetry::counter c[] = {
++        {"handshakes", stats_.handshakes},
++        {"handshake_failures", stats_.handshake_failures},
++        telemetry::gauge("plain_active", budget_.active[0]),
++        telemetry::gauge("tls_active", budget_.active[1]),
++        telemetry::peak("plain_peak", budget_.peak[0]),
++        telemetry::peak("tls_peak", budget_.peak[1]),
++        {"plain_refused", budget_.refused[0]},
++        {"tls_refused", budget_.refused[1]},
++        {"slot_refusals", stats_.slot_refusals},
++        telemetry::gauge("slots_in_use", slots_in_use()),
++        // Whether AES-GCM runs on the CPU's instructions.
++        telemetry::gauge("aes_instructions", tls_cfg_.cpu.aes && tls_cfg_.cpu.clmul)};
+     emit("https", std::span<const telemetry::counter>(c));
+     if constexpr (!std::is_same_v<Versions, h1_only>)
+       versions_.report(emit);
 diff --git a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp b/platforms/web-host/common/include/vtr/web_host/https_h3.hpp
 index 01805a73f..e1cf68ebf 100644
 --- a/platforms/web-host/common/include/vtr/web_host/https_h3.hpp

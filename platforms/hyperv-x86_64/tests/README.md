@@ -71,6 +71,35 @@ ranges were single echoes of 5.2 s at 16 KiB, and of 2.2 s and 5.9 s at 64 KiB. 
 runs at 64 KiB had TCP as it is, ten a RACK with a larger window, and nothing told them
 apart. On KVM an echo took 1.9 s with 16 KiB and 1.4 s with 64 KiB.
 
+One echo each with TCP from before RACK's window adapted and with TCP as it is, one boot
+each: 2,253 sent again in 4.2 s before, 2,026 in 3.9 s after (load average 3 and 6). The
+second is just under what the table gives for 16 KiB, all of it from before the change. One
+run each cannot tell that from chance.
+
+#### What segmentation offload would save
+
+`web_app_hyperv_test` with counters of the TSC in the driver and around `hlt`, which are not
+kept: chargen to Windows for 3 s, three times a boot (2026-12-23; load average 0.4 to 6). The
+core's time is what it was not halted for.
+
+| Send buffer, largest segment | MB/s | Core busy | A frame | of that, the driver's send | the driver's receive |
+|---|---|---|---|---|---|
+| 16 KiB, 1,460 bytes | 163 to 167 | 40 to 41% | 3.27 to 3.41 us | 0.25 to 0.28 us | 0.10 to 0.12 us |
+| 64 KiB, 1,460 bytes, two boots | 287 to 296 | 65 to 66% | 3.23 to 3.32 us | 0.18 to 0.20 us | 0.13 to 0.15 us |
+| the same, a third boot | 333 to 343 | 67 to 68% | 2.90 to 2.99 us | 0.10 to 0.11 us | 0.07 to 0.08 us |
+| 64 KiB, 730 bytes | 186 to 193 | 43 to 45% | 1.68 to 1.70 us | 0.08 to 0.09 us | 0.07 us |
+
+- **The cost is in the bytes.** A frame of half the size costs half, so what a frame costs
+  whatever its size is 0.04 to 0.5 us, by which boot of 1,460 bytes it is set against. The
+  bytes' part holds chargen's making of the text, which was not told apart.
+- **A larger frame saves at most that**, and the checksum, which the host would then make:
+  0.03 to 0.05 us for 1,460 bytes (`ip_bench` on this PC). Together 2 to 19% of the core's
+  time.
+- **The core is not the limit**: at the highest speed it is idle for a third of the time.
+
+So segmentation offload is not worth building for this. It would be for a sender that keeps
+the core busy with bytes it does not make or copy.
+
 #### hello-web and the send buffer
 
 `hello_web_hyperv` with a route that answers 4 MiB, which is not kept, asked by Windows'
@@ -107,8 +136,12 @@ Hyper-V, not 108 to 115.
 - **HTTP on Hyper-V** does not wait: the body leaves in writes of 4 KiB, the size of a
   response buffer, each three frames and a signal to the host. If a write costs the same
   whatever its size, these rates make that about 11 us, and 3 us for each frame.
-- **HTTP/3** is not held back by the cipher (ChaCha20-Poly1305 is as slow) nor by the client,
-  which was on the CPU for 42% of the time. The cause was not looked for.
+- **HTTP/3** waits for the client's acknowledgements: a stream has at most its send ring on
+  its way, 8 KiB, and the client (aioquic) delays its ACK by 1 ms, which took 2 ms with its
+  timer. Every round carried 8.0 KiB, and a longer delay made it slower in proportion: 2.0
+  MB/s with 3 ms, 0.9 with 8. With a send ring of 32 KiB, KVM gave 13.9 MB/s and the client
+  was on the CPU for all of the time (`plan/briefs/windows-pc-patches/`,
+  `h3-send-ring.patch`). HTTP/3 was not measured on Hyper-V.
 - Windows' `curl.exe` has no HTTP/2, so that is not measured on Hyper-V.
 
 With a transfer each way going on:

@@ -1,8 +1,46 @@
+diff --git a/examples/hello-web/tests/hello_linux_test.py b/examples/hello-web/tests/hello_linux_test.py
+index 5766f005c..97fed44e0 100644
+--- a/examples/hello-web/tests/hello_linux_test.py
++++ b/examples/hello-web/tests/hello_linux_test.py
+@@ -81,6 +81,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+ SANITIZED = '--sanitized' in sys.argv  # no page heap gauge (the docstring)
+ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+ sys.path.insert(0, HERE)
++import listener_options  # noqa: E402
+ import netns  # noqa: E402
+ import tcp_control  # noqa: E402
+ import ntp_peer  # noqa: E402
+@@ -674,6 +675,10 @@ def main():
+         if missing():
+             raise RuntimeError('output %r, wanted the lines %r and, with --https, the '
+                                'certificate\'s' % (seen, wanted))
++        # Nagle's algorithm would hold an answer's end until the client's delayed ACK.
++        at_once = listener_options.nodelay(proc.pid)
++        if at_once != {port: True for port in ((8080, 8443) if secure else (8080,))}:
++            raise RuntimeError('TCP_NODELAY by listening port: %r' % at_once)
+         time_problem = check_time()
+         if time_problem:
+             raise RuntimeError(time_problem)
 diff --git a/examples/hello-web/tests/mutations.json b/examples/hello-web/tests/mutations.json
-index b758c630e..3072cd8ae 100644
+index b758c630e..beb524f34 100644
 --- a/examples/hello-web/tests/mutations.json
 +++ b/examples/hello-web/tests/mutations.json
-@@ -588,8 +588,8 @@
+@@ -1,4 +1,14 @@
+ [
++ {"file": "platforms/web-host/linux/include/vtr/web/app.hpp",
++  "from": "  const uring::tcp_options options{.nodelay = true};",
++  "to": "  const uring::tcp_options options{.nodelay = false};",
++  "test": "hello_web_linux",
++  "why": "the Linux host's listeners keep Nagle's algorithm: an answer's end waits for the client's delayed ACK"},
++ {"file": "examples/web-app/linux_sockets.cpp",
++  "from": "  const uring::tcp_options at_once{.nodelay = true};",
++  "to": "  const uring::tcp_options at_once{.nodelay = false};",
++  "test": "m1_linux_sockets_https",
++  "why": "the web app's sockets build keeps Nagle's algorithm: an answer's end waits for the client's delayed ACK"},
+  {"file": "platforms/web-host/common/include/vtr/web_host/application.hpp",
+   "from": "std::conditional_t<web::binds_state<Api, Fetcher>, Fetcher, no_fetcher>",
+   "to": "std::conditional_t<true, Fetcher, no_fetcher>",
+@@ -588,8 +598,8 @@
    "test": "hello_web_linux",
    "why": "with web::ipv6 the Linux host serves IPv6: the routes answer over ::1"},
   {"file": "platforms/web-host/linux/include/vtr/web/app.hpp",
@@ -40,6 +78,30 @@ index 7f0a6851e..7493d27e8 100644
    if (!secure) {
      std::fprintf(stderr, "cannot open the HTTPS socket\n");
      return 1;
+diff --git a/examples/web-app/tests/m1_test.py b/examples/web-app/tests/m1_test.py
+index 71435fdc5..a26abc742 100644
+--- a/examples/web-app/tests/m1_test.py
++++ b/examples/web-app/tests/m1_test.py
+@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
+ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+ sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
++import listener_options  # noqa: E402
+ import netns  # noqa: E402
+ import qemu_run  # noqa: E402
+ import tcp_control  # noqa: E402
+@@ -502,6 +503,11 @@ def main():
+             return
+         if kind == 'linux-sockets' and addr != HOST_ADDR:
+             raise RuntimeError('resolved to %s, expected %s' % (addr, HOST_ADDR))
++        if kind == 'linux-sockets':
++            # Nagle's algorithm would hold an answer's end until the client's delayed ACK.
++            at_once = listener_options.nodelay(app.pid)
++            if not all(at_once.get(port) for port in ((80, 443) if https else (80,))):
++                raise RuntimeError('TCP_NODELAY by listening port: %r' % at_once)
+         up1, body1 = get('http://%s/' % addr)
+         time.sleep(1.0)
+         up2, body2 = get('http://%s/' % addr)
 diff --git a/platforms/web-host/linux/include/vtr/web/app.hpp b/platforms/web-host/linux/include/vtr/web/app.hpp
 index 8c8d90439..b5e0949a5 100644
 --- a/platforms/web-host/linux/include/vtr/web/app.hpp
@@ -72,3 +134,60 @@ index 8c8d90439..b5e0949a5 100644
            limit);
    });
  }
+diff --git a/tools/README.md b/tools/README.md
+index 91b0a1836..fad63fcf6 100644
+--- a/tools/README.md
++++ b/tools/README.md
+@@ -167,7 +167,8 @@ Components:
+   `nosetgroups` shim, `run_in_netns.py` and the lab. `tcp_control.py` uses tcpdump for
+   bounded TCP control metadata without application payload in Linux HTTPS scenarios;
+   `tests/test_tcp_control.py` covers its readiness, retention and process ownership;
+-  mutations are in `tests/tcp_control_mutations.json`.
++  mutations are in `tests/tcp_control_mutations.json`. `listener_options.py` reads the
++  options of the sockets a host under test listens on (`TCP_NODELAY`).
+ - `screenshots/`: the README's screenshots of hello-web (`screenshots.py`, its usage says
+   how to retake them): takes the measurement lock (`perf/lock.py`; refuses a machine that
+   is not quiet, `--unlocked` takes a draft, captioned as one), boots the image in the lab,
+diff --git a/tools/netns/listener_options.py b/tools/netns/listener_options.py
+new file mode 100644
+index 000000000..6a88f4978
+--- /dev/null
++++ b/tools/netns/listener_options.py
+@@ -0,0 +1,37 @@
++"""The options of the sockets another process listens on, which its accepted connections
++inherit. For a Linux host started by the test: the descriptors are copied with
++pidfd_getfd(2), so the process must be one the caller may trace (its child)."""
++import ctypes
++import os
++import socket
++
++SYS_PIDFD_GETFD = 438  # the same number on every architecture
++
++
++def nodelay(pid):
++    """{port: whether TCP_NODELAY is set} over `pid`'s listening TCP sockets; False if any
++    of a port's sockets is without it."""
++    libc = ctypes.CDLL(None, use_errno=True)
++    found = {}
++    process = os.pidfd_open(pid)
++    try:
++        for name in os.listdir('/proc/%d/fd' % pid):
++            try:
++                if not os.readlink('/proc/%d/fd/%s' % (pid, name)).startswith('socket:'):
++                    continue
++            except FileNotFoundError:
++                continue  # closed since
++            copy = libc.syscall(SYS_PIDFD_GETFD, process, int(name), 0)
++            if copy < 0:
++                raise OSError(ctypes.get_errno(), 'pidfd_getfd of descriptor %s' % name)
++            with socket.socket(fileno=copy) as s:
++                if (s.family not in (socket.AF_INET, socket.AF_INET6)
++                        or s.type != socket.SOCK_STREAM
++                        or not s.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)):
++                    continue
++                port = s.getsockname()[1]
++                on = s.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) != 0
++                found[port] = found.get(port, True) and on
++    finally:
++        os.close(process)
++    return found

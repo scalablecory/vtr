@@ -64,7 +64,9 @@ is repaired only by a timeout.
 - `connection` keeps its size: one counter became a byte, and the new state is in padding.
 - Without RACK, or without SACK on a connection, nothing changes.
 - RFC 6675's pipe estimate would replace items 4 and 5.
-- The effect on the real host has not been measured. The numbers are a model's.
+- The numbers are a model's. On a real Hyper-V, which reorders seldom, one echo before and
+  one after differ by no more than earlier runs did
+  (`platforms/hyperv-x86_64/tests/README.md`).
 
 ## Evidence
 

@@ -158,7 +158,14 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
           Nagle's algorithm. `linux-nodelay.patch`.
     - [ ] A response buffer and a TLS record of 4 KiB: with 16 KiB, HTTP on Hyper-V goes
           from 168 to 207 MB/s to 252 to 314. The memory that it costs was not measured.
-    - [ ] HTTP/3 gives 4 MB/s on every host, whatever the cipher. The cause is not known.
+    - [ ] HTTP/3 gives 4 MB/s, whatever the cipher: a stream has at most its send ring of 8
+          KiB on its way for each delayed ACK of the client. With 32 KiB, 13.9 MB/s on KVM,
+          where the Python client is the limit. `h3-send-ring.patch`; it costs 1,536 KiB more
+          with HTTP/3's four connections, which is the Linux lead's to weigh. An upload has
+          the same limit in the receive ring, which the patch leaves at 8 KiB.
+    - [ ] QUIC copies its rings byte by byte, with a division for each: some 60% of the
+          instructions of the Linux process during large HTTP/3 answers.
+          `quic-ring-copy.patch`.
   - [ ] An object from ccache names the source files of the worktree that compiled it: the
         presets set `hash_dir=false` and nothing maps the source root. A test that matches a
         path in a trace then fails in another worktree (`coro_exceptions_detached_qemu`,
@@ -170,9 +177,14 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         hundred late and none lost, 2 MiB take 710 ms in the mean, and took 2,881; with 1%
         and 5% lost it is 4% and 10% faster too. `hello_web` on kvm-x86_64: +1,024 of
         `.text`.
-    - [ ] Its effect on the real host has not been measured: one echo with `tcp` from before
-          and one from after, the segments resent and the time of each, at a boot made for
-          something else. The host reorders seldom, so the two may not differ.
+    - [x] Measured on the real host (2026-12-23): one echo of 256 MiB each, 2,253 segments
+          resent in 4.2 s before and 2,026 in 3.9 s after. Earlier runs spread as widely, so
+          that is no proof of a gain. Most resent segments there are tail loss probes, which
+          the change does not touch.
+  - [x] What segmentation offload would save NetVSC, measured and not built (2026-12-23;
+        `platforms/hyperv-x86_64/tests/README.md`, "What segmentation offload would save"):
+        at most 2 to 19% of the core's time in a one-way stream, during which the core is
+        idle for a third of the time or more. Recommended: leave it out.
   - [x] TCP recovers from a loss after more than 2 GiB without one (2026-12-23; found with
         the item above): the mark of the last recovery compared as ahead of SND.UNA, so that
         only the retransmission timeout was left, and an ECN echo went unanswered.
