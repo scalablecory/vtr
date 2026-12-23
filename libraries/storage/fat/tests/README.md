@@ -72,6 +72,10 @@ bitmap. It fails without ASan when the range check before `marked()` is removed.
 cluster whose FAT entry is in another sector than that of its last one: two sectors on
 FAT16, four on FAT12 (clusters 341 and 1365, each entry across two), with 16 slots and
 with 4. It ends within the reads of one scan of the FAT, and the volume checks clean.
+
+And a miss with 4 slots that all hold dirty FAT sectors of a file just removed (FAT32): the
+sync it needs loads FSInfo into the slot already chosen. FSInfo's new free count is on the
+disk before the slot is taken, and after a remount it agrees with the FAT.
 ## fat_run_test
 
 `tests/fat_run_test.cpp`: file data that goes between the device and the caller's buffer
@@ -123,7 +127,7 @@ names, 166 changed by repair; 27 cuts on FAT32, 16 clean, 2 with FSInfo stale.
 Random volumes on disks sized for FAT12, FAT16 and FAT32 (the first input byte picks),
 mounted, checked, walked, every file read, then a file created, written, read, truncated
 and removed and a directory made; every call must end, and no request may reach past the
-volume's last sector (`tests/fenced_device.hpp`). The checker's bitmap is a heap vector
+volume's last sector (`vtr/block/testing/fenced_device.hpp`). The checker's bitmap is a heap vector
 of exactly the words the volume needs, so ASan reports an index past it. Seeds:
 `mkfs.fat` images of each type with a directory and long names,
 `fuzz/corpus/fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the

@@ -16,46 +16,45 @@ task<io::result<void>> high_speed_card<H, T>::init(io::cancel_token stop) {
   }
   card_.ready_ = false;
   card_.busy_ = true;
-  auto r = co_await bring_up(io::error::unsupported, stop);
-  card_.busy_ = false;
-  card_.ready_ = r.has_value();
+  auto r = co_await bring_up(stop);
+  card_.hand_out(r.has_value());
   co_return r;
 }
 
 template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
 task<io::completion<std::size_t>>
-high_speed_card<H, T>::read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
-                                   io::cancel_token stop) {
+high_speed_card<H, T>::read(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                            io::cancel_token stop) {
   if (unsettled(stop)) {
     if (auto r = co_await settle(stop); !r)
       co_return io::block_failed(r.error(), std::move(buffer));
   }
   const watch counted(*this);
-  co_return co_await card_.read_blocks(lba, count, std::move(buffer), stop);
+  co_return co_await card_.read(lba, count, std::move(buffer), stop);
 }
 
 template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
-task<io::completion<std::size_t>>
-high_speed_card<H, T>::write_blocks(std::uint64_t lba, vtr::lease data, io::cancel_token stop,
-                                    io::block_write how) {
+task<io::completion<std::size_t>> high_speed_card<H, T>::write(std::uint64_t lba, vtr::lease data,
+                                                               io::cancel_token stop,
+                                                               io::block_write how) {
   if (unsettled(stop)) {
     if (auto r = co_await settle(stop); !r)
       co_return io::block_failed(r.error(), std::move(data));
   }
   const watch counted(*this);
-  co_return co_await card_.write_blocks(lba, std::move(data), stop, how);
+  co_return co_await card_.write(lba, std::move(data), stop, how);
 }
 
 template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
-task<io::result<void>> high_speed_card<H, T>::flush(io::cancel_token stop) {
+task<io::outcome<void>> high_speed_card<H, T>::check_idle(io::cancel_token stop) {
   if (unsettled(stop)) {
     if (auto r = co_await settle(stop); !r)
       co_return io::block_failed(r.error());
   }
-  co_return co_await card_.flush(stop);
+  co_return co_await card_.check_idle(stop);
 }
 
 template <host_controller H, io::timer_service T>
@@ -89,7 +88,7 @@ task<io::result<void>> high_speed_card<H, T>::settle(io::cancel_token stop) {
   } else if (stop.requested()) {
     r = std::unexpected(io::error::canceled);
   } else {
-    r = co_await bring_up(io::error::timed_out, stop);
+    r = co_await bring_up(stop);
     if (r)
       ++card_.stats_.reidentified;
   }
@@ -99,7 +98,7 @@ task<io::result<void>> high_speed_card<H, T>::settle(io::cancel_token stop) {
 
 template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
-task<io::result<void>> high_speed_card<H, T>::bring_up(io::error silent, io::cancel_token stop) {
+task<io::result<void>> high_speed_card<H, T>::bring_up(io::cancel_token stop) {
   bool may_raise = card_.h_->has_high_speed();
   std::array<std::uint32_t, 4> failed{}; // the CID of a card whose switch failed
   for (;;) {
@@ -108,7 +107,7 @@ task<io::result<void>> high_speed_card<H, T>::bring_up(io::error silent, io::can
     // The card starts at default speed: identify() starts the clock again.
     if (auto r = card_.h_->set_high_speed(false); !r)
       co_return r;
-    if (auto r = co_await card_.identify(silent, stop); !r)
+    if (auto r = co_await card_.identify(stop); !r)
       co_return r;
     if (card_.info_.cid == failed) // and not one that was pulled meanwhile
       distrusted_ = failed;

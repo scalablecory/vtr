@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `task_awaiter.hpp`, a task as an awaiter, which the I/O concepts ask a device's
+  operations to be (used by `sd` and by `usb`'s mass storage).
+
 - Builds and passes its tests on Windows (decision 0210). There the panic for an exception
   that escapes a detached task names the exception's type only when it derives from
   `std::exception`, as every vtr kind does. `walk_awaiters` ends at any source file's no-op

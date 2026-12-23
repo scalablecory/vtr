@@ -32,9 +32,10 @@
 // read_blocks, write_blocks and flush throw (decision 0096; the README's Errors has each
 // case), after the card is back in the transfer state and the lease released:
 // io_failure for a failure of the card or the controller, the code kept (io_failure,
-// timed_out, not_connected); state_conflict (closed) before init() succeeded;
-// invalid_argument for a request the checks refuse. Values: the bytes moved, canceled,
-// and no_buffer_space while another request runs. init() returns its code.
+// timed_out, not_connected; not_found, which means another card or none, not a missing
+// file); state_conflict (closed) before init() succeeded; invalid_argument for a request the
+// checks refuse. Values: the bytes moved, canceled, and no_buffer_space while another
+// request runs. init() returns its code.
 //
 // CMD55's response: only APP_CMD is required (the card took the next command as an
 // application command); ILLEGAL_COMMAND and COM_CRC_ERROR there report the command before
@@ -44,10 +45,20 @@
 // A lost card: a request that finds no card (not_connected) or a card that does not
 // answer (a command timeout; how a removal looks where the slot has no card detect) marks
 // the card lost. The next request first asks for the card's status; a card that does not
-// answer in the transfer state (removed and inserted again, or another card) is
-// identified again (counted in `reidentified`; its geometry may differ), and the request
-// then runs. A card that cannot be identified fails that request; the next one tries
-// again.
+// answer in the transfer state (removed and inserted again, reset, or another card) is
+// identified again. The same card, by its whole CID (5.2), goes on (counted in
+// `reidentified`), and the request runs. A failure after the CID was read fails the
+// request, and the next one tries again.
+//
+// An exchanged card: another CID, one that cannot be read, or no card where it is looked
+// for, ends the use of the card. That request and every later one, reads, writes and
+// flushes, fails with io_failure (not_found) and sends nothing (exchanged() is true), until
+// init() opens whatever card is there. So a file system never writes one card's sectors to
+// another. The first request after a card was pulled fails with its own error
+// (not_connected, or timed_out), and only the next one looks: a card put back between the
+// two goes on. A card put in has been reset, so it answers no data command, and the
+// exchange is found with or without a card detect. What is not found: the same card
+// changed elsewhere meanwhile, and two cards of one CID (its makers must not do that).
 //
 // Every command runs under a time limit (`command_limit`, 1 s; the controllers have
 // shorter hardware timeouts): the limit cancels the request, and the controller completes
@@ -64,11 +75,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/task_awaiter.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
+#include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/sd/sd.hpp>
 #include <vtr/time/time.hpp>
@@ -108,6 +122,7 @@ struct card_stats {
   std::uint64_t recoveries = 0;       // CMD12/CMD13 after a failed or canceled transfer
   std::uint64_t refused_busy = 0;     // requests while another ran
   std::uint64_t reidentified = 0;     // lost cards identified again by a request
+  std::uint64_t exchanged = 0;        // lost cards in whose place another, or none, was found
 };
 
 template <host_controller H, io::timer_service T>
@@ -117,33 +132,49 @@ class high_speed_card;
 template <host_controller H, io::timer_service T>
 class card {
 public:
-  card(H& h, T& timers) noexcept : h_(&h), timers_(&timers) {}
+  card(H& h, T& timers) noexcept : h_(&h), timers_(&timers) {
+    static_assert(io::block_device<card>); // here, where the class is complete
+  }
   card(const card&) = delete;
   card& operator=(const card&) = delete;
 
-  [[nodiscard]] bool ready() const noexcept { return ready_; }
+  [[nodiscard]] bool ready() const noexcept { return ready_ && !exchanged_; }
+  // The card init() identified is no longer the one in the slot: only init() helps (above).
+  [[nodiscard]] bool exchanged() const noexcept { return exchanged_; }
+  // Of the card last identified; incomplete after an identification that failed.
   [[nodiscard]] const card_info& info() const noexcept { return info_; }
   [[nodiscard]] const card_stats& stats() const noexcept { return stats_; }
 
   io::block_geometry geometry() const noexcept;
 
-  // Identifies the card and puts it in the transfer state (above).
+  // Identifies the card, whichever it is, and puts it in the transfer state (above).
   task<io::result<void>> init(io::cancel_token stop);
 
-  task<io::completion<std::size_t>> read_blocks(std::uint64_t lba, std::uint32_t count,
-                                                vtr::lease l, io::cancel_token t = {});
-
-  task<io::completion<std::size_t>> write_blocks(std::uint64_t lba, vtr::lease l,
-                                                 io::cancel_token t = {},
-                                                 io::block_write = io::block_write::none);
-
+  using transfer = task_awaiter<io::completion<std::size_t>>;
+  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                       io::cancel_token stop = {}) {
+    return transfer(read(lba, count, std::move(buffer), stop));
+  }
+  transfer write_blocks(std::uint64_t lba, vtr::lease data, io::cancel_token stop = {},
+                        io::block_write how = io::block_write::none) {
+    return transfer(write(lba, std::move(data), stop, how));
+  }
   // Nothing is cached: the card is asked for its status (it is there and idle).
-  task<io::result<void>> flush(io::cancel_token t = {});
+  task_awaiter<io::outcome<void>> flush(io::cancel_token stop = {}) {
+    return task_awaiter<io::outcome<void>>(check_idle(stop));
+  }
 
 private:
   template <host_controller H2, io::timer_service T2>
     requires high_speed_host<H2>
   friend class high_speed_card; // the same card at high speed (high_speed.hpp)
+
+  // The bodies of the three above.
+  task<io::completion<std::size_t>> read(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                                         io::cancel_token stop);
+  task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data, io::cancel_token stop,
+                                          io::block_write);
+  task<io::outcome<void>> check_idle(io::cancel_token stop);
 
   io::result<void> enter() noexcept;
   std::uint32_t address(std::uint64_t lba) const noexcept {
@@ -178,17 +209,28 @@ private:
   task<io::result<void>> finish_transfer(io::result<void> r, bool multi, bool write,
                                          io::cancel_token stop);
 
-  // `silent` is the error for a slot that answers neither CMD8 nor ACMD41: unsupported at
-  // init() (an MMC card does that), timed_out where a card had answered before.
-  task<io::result<void>> identify(io::error silent, io::cancel_token stop);
+  // Unsupported for a slot that answers neither CMD8 nor ACMD41 (an MMC card does that).
+  // Once init() has handed a card out (`ready_`), a card found that is not that one, or
+  // none, sets `exchanged_`: not_found.
+  task<io::result<void>> identify(io::cancel_token stop);
+  // Its first part: from CMD0 to the card's CID in `info_`, with the card in `ident`.
+  task<io::result<void>> read_cid(io::cancel_token stop);
+  // The end of an init(): the card it identified, if it did, is handed out.
+  void hand_out(bool identified) noexcept {
+    busy_ = lost_ = exchanged_ = false;
+    ready_ = identified;
+    cid_ = info_.cid;
+  }
 
   H* h_;
   T* timers_;
   request req_{};
   card_info info_{};
   card_stats stats_{};
+  std::array<std::uint32_t, 4> cid_{}; // the card init() handed out, while ready_
   bool ready_ = false, busy_ = false;
-  bool lost_ = false; // a request found no card or no answer: check it before the next
+  bool lost_ = false;      // a request found no card or no answer: check it before the next
+  bool exchanged_ = false; // it was looked for and not found; until init()
 };
 
 } // namespace vtr::sd

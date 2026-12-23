@@ -296,7 +296,7 @@ void cut_a_growing_write(std::size_t old_size, std::size_t more) {
   const auto old = pattern(1, old_size), grown = pattern(2, more);
   std::vector<std::byte> base;
   {
-    disk d(fat16_blocks, false);
+    disk d(fat12_blocks, false); // small: each cut copies it, and the order is one for every FAT
     std::fill(d.media.begin(), d.media.end(), std::byte{0xee});
     REQUIRE(format(d, {.sectors_per_cluster = 4}));
     fs f(d);

@@ -148,8 +148,8 @@ one request to the next, and what ends it:
 - A reset recovery that is owed, after a command that broke off, ran over its limit or was
   canceled: ended by a recovery that succeeds (the next request does it first), `start()`
   or `detach()`.
-- The use of a medium: ended by sense data that says it is gone or another; begun by
-  `find_medium()`.
+- The use of a medium: ended by sense data that says it is gone or another, and by a
+  failed command whose sense data cannot be read; begun by `find_medium()`.
 - Writes in the stick's cache: ended by `flush()`.
 
 ### Errors
@@ -295,6 +295,11 @@ not reported to the sender. The callers' conversion boundary is netstack's
   `flush()` promises what the stick does not keep (`sync_refused` counts it).
 - A stick pulled out loses the writes since the last `flush()`, and nothing tells the disk
   before the next request: the composition watches the port.
+- **A changed medium can be missed.** A reader reports a change once. If the bus fails
+  while it answers the command that would say so, the disk recovers and goes on over the
+  new medium, and a mounted file system writes to it. A medium has no identity to compare.
+- `start()` takes any stick. After a stick was replaced, destroy the volume of the first
+  before `start()` on the second, or its unwritten sectors go there.
 
 ### To verify on hardware
 
@@ -327,7 +332,7 @@ register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` thro
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (41 cases, the
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (42 cases, the
 block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
 models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it. The cases
 each test covers are in `tests/README.md`; the mutation specs, each killed, are in

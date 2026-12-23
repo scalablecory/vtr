@@ -26,8 +26,10 @@
 // A command the unit failed is explained by REQUEST SENSE, kept in last_sense(). A unit
 // attention repeats the command, at most `attention_tries` times, except for one that says the
 // medium or its capacity changed: that, like a medium that is not there, ends the use of the
-// medium. Requests then fail with not_connected until find_medium() succeeds, so that a file
-// system never goes on over another medium.
+// medium, and so does a failed command whose sense cannot be read, since the unit reports a
+// change once. Requests then fail with not_connected until find_medium() succeeds, so that a
+// file system does not go on over another medium. Not found: a change whose report was lost
+// with the failed command's own status (a bus error, or a time limit).
 //
 // read_blocks, write_blocks and flush throw as every block device's (concepts.hpp):
 // io_failure, its code kept, for a failure of the bus, the device or the medium (io_failure,
@@ -54,7 +56,6 @@
 #pragma once
 
 #include <array>
-#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -62,6 +63,7 @@
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/task_awaiter.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
@@ -134,28 +136,6 @@ struct storage_stats {
   std::uint64_t refused_busy = 0;      // requests while another ran
 };
 
-// A request of the disk: its task as the awaiter that io::block_device asks for. Awaited once,
-// where it was made.
-template <class R>
-class [[nodiscard]] operation {
-public:
-  explicit operation(task<R> body) noexcept
-      : body_(std::move(body)), awaiter_(std::move(body_).operator co_await()) {}
-  operation(const operation&) = delete;
-  operation& operator=(const operation&) = delete;
-
-  bool await_ready() noexcept { return awaiter_.await_ready(); }
-  template <class P>
-  std::coroutine_handle<> await_suspend(std::coroutine_handle<P> caller) noexcept {
-    return awaiter_.await_suspend(caller);
-  }
-  R await_resume() { return awaiter_.await_resume(); }
-
-private:
-  task<R> body_; // owns the frame that awaiter_ refers to
-  typename task<R>::awaiter awaiter_;
-};
-
 // The stick as a block device (above). `host` and `timers` outlive it.
 template <host_controller H, io::timer_service T>
 class disk {
@@ -187,7 +167,7 @@ public:
   // Why the last command failed, if the unit said so.
   [[nodiscard]] const std::optional<scsi::sense>& last_sense() const noexcept { return sense_; }
 
-  using transfer = operation<io::completion<std::size_t>>;
+  using transfer = task_awaiter<io::completion<std::size_t>>;
   io::block_geometry geometry() const noexcept;
   transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
                        io::cancel_token stop = {}) {
@@ -197,8 +177,8 @@ public:
                         io::block_write how = io::block_write::none) {
     return transfer(write(lba, std::move(data), stop, how));
   }
-  operation<io::outcome<void>> flush(io::cancel_token stop = {}) {
-    return operation<io::outcome<void>>(empty_cache(stop));
+  task_awaiter<io::outcome<void>> flush(io::cancel_token stop = {}) {
+    return task_awaiter<io::outcome<void>>(empty_cache(stop));
   }
 
 private:
@@ -237,6 +217,11 @@ private:
   task<io::result<command_status>> status(io::cancel_token stop);
   task<io::result<void>> clear(pipe& p, io::cancel_token stop);
   task<io::result<void>> recover(io::cancel_token stop);
+  // The medium is gone, another one, or not known to be the same: find_medium() comes first.
+  void lose_medium() noexcept {
+    stats_.media_lost += ready_;
+    ready_ = false;
+  }
   // The code of a failed command whose sense is `sense_`; nothing if it goes again.
   std::optional<io::error> judge() noexcept;
   task<io::result<void>> become_ready(io::cancel_token stop);

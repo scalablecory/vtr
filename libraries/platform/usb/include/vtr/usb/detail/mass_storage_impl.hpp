@@ -280,8 +280,7 @@ template <host_controller H, io::timer_service T>
 std::optional<io::error> disk<H, T>::judge() noexcept {
   using scsi::sense_key;
   const auto gone = [this] {
-    stats_.media_lost += ready_;
-    ready_ = false;
+    lose_medium();
     return io::error::not_connected;
   };
   switch (sense_->key) {
@@ -315,13 +314,13 @@ task<io::result<std::uint32_t>> disk<H, T>::run(request q, io::cancel_token stop
     ++stats_.failed;
     const auto why =
         co_await exchange({.command = scsi::request_sense(), .bytes = scsi::sense_bytes}, stop);
-    if (!why)
-      co_return std::unexpected(why.error());
-    if (why->passed)
+    if (why && why->passed)
       sense_ = scsi::parse_sense(std::span<const std::byte>(answer_).first(
           std::min<std::size_t>(why->moved, answer_.size())));
-    if (!sense_)
-      co_return std::unexpected(io::error::io_failure);
+    if (!sense_) { // it may have said that the medium changed, and says so once
+      lose_medium();
+      co_return std::unexpected(why ? io::error::io_failure : why.error());
+    }
     // The command was carried out all the same: a recovered error, or nothing to report.
     if (sense_->key == scsi::sense_key::recovered_error ||
         (sense_->key == scsi::sense_key::no_sense && sense_->code == 0))
