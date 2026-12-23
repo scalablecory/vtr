@@ -19,6 +19,10 @@ in `hal/riscv/README.md`.
     CLINT at 0x02000000 (`mtime`, hart 0's `mtimecmp` and `msip`, 10 MHz), with eight
     software interrupt lines and the stack guard. It then runs the static constructors,
     calls `app_main`, then `finish`.
+- `src/board_virt.hpp`, `src/board_sifive_u.hpp`: the addresses, the clock and the hart
+  that runs, for `startup.cpp`. `VTR_RV_BOARD_SIFIVE_U` selects the second (see "The
+  `sifive_u` image" below).
+- `src/semihosting_console.cpp`: a console through semihosting, for that board.
 - `src/runtime.cpp`: the C memory functions, panic, `std::terminate`, and the system
   pages the default pool takes coroutine frames from (decisions 0040 and 0113 item 6):
   one region, every byte from the end of .bss to the stack's guard, from `link.ld`'s
@@ -32,10 +36,19 @@ in `hal/riscv/README.md`.
   `interrupt_lines`, `idle_source`, `print`, `finish`, `default_frames`). It has no
   `entropy`, `memory()`, `mmio` or PCI.
 
-Only the `qemu-riscv32` preset builds this directory (`tools/check.py test -p
-qemu-riscv32 ...`). It needs a `riscv-none-elf` GCC with libstdc++ headers: the xPack
-build (GCC 15.2) under `~/.local/opt/xpack` by default, or the one at
-`VTR_RISCV_NONE_ELF` (decision 0041).
+**The `sifive_u` image.** `rv_spi_nor_demo` runs on QEMU's `sifive_u` instead, whose first
+SPI controller has a serial NOR flash part. It is the only image for that board, and
+compiles this directory's sources itself in place of linking the library. The board has
+what that test needs and no more: hart 1 runs (hart 0 is a management core with an ISA of
+its own, and parks), the timer is hart 1's, and output goes through semihosting, because
+the board's UART has no driver here. `qemu_run.py`'s `--machine sifive_u` and
+`--flash-check 32` run it (`tools/test-runner/README.md`).
+
+Only the `qemu-riscv32` preset builds the images
+(`tools/check.py test -p qemu-riscv32 ...`); a hosted preset builds the twin
+`rv_spi_nor_sim`. The images need a `riscv-none-elf` GCC with libstdc++ headers: the xPack
+build (GCC 15.2) under `~/.local/opt/xpack` by default, or the one at `VTR_RISCV_NONE_ELF`
+(decision 0041).
 
 Example: `demo/constrained_demo.cpp` (`rv_constrained_qemu`).
 
@@ -96,6 +109,13 @@ and booting on the RP2350 itself (phase 15).
   overflow) and `rv_frames_qemu` (an await for every 64 bytes of the system pages
   exhausts them): exit status 35. The mutations of the region's bounds:
   `tests/mutations.json`.
+- `rv_spi_nor_sifive_u_qemu`: `hal/sifive` and `spi-nor` open the 32 MiB part of QEMU's
+  `sifive_u`, and in two sectors, one past 16 MiB, find old data, erase, program 600 bytes
+  and read back (`demo/flash_check.hpp`). The runner then compares the flash's whole file
+  with what the demo was to leave. QEMU's part is never busy and keeps its write enable
+  latch, so the driver's check of the latch is off in this image.
+- `rv_spi_nor_sim`: 2 cases, its twin. The same checks over the register model and the
+  model of a part, once a part that behaves as a real one, with the check on.
 - `rv_constrained_footprint`: the image holds `vtr::riscv`, the platform, the executor
   and the allocators. It holds no other machine, no firmware, no heap allocator and no
   static constructors.

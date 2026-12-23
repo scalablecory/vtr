@@ -35,6 +35,9 @@ generic over a `regs` bus, so the host tests run them against simulated register
 - `include/vtr/riscv/riscv.hpp`: the machine's API (`board`, `setup`, the clock, idle,
   software lines, console, semihosting exit, the trap entry) and the inline CSR and
   interrupt-enable wrappers.
+- `include/vtr/riscv/console_hook.hpp`: `VTR_RISCV_CONSOLE(fn)`, an image's own console in
+  place of the NS16550. The HAL's output calls `vtr_rv_console_put`, a weak alias of its
+  own function that the macro replaces, so an image without one is unchanged.
 - `include/vtr/riscv/interrupt_hook.hpp`: `VTR_RISCV_INTERRUPT_HOOK(cause, fn)`, an
   image's own `noexcept` code run on one interrupt cause before the HAL's handling, for
   device tests and latency measurement. The trap entry calls `vtr_rv_route`, a weak
@@ -150,7 +153,8 @@ on the chip in phase 15:
   under half used, and a throw from it into std::terminate: `interrupt_hook_qemu`,
   `interrupt_hook_throw_qemu` (`tests/freestanding/interrupt_hook.cpp`); without a
   hook, `vtr_rv_route` stays an alias and the stack switch is not linked
-  (`interrupt_hook_unused_footprint`).
+  (`interrupt_hook_unused_footprint`, which also checks `vtr_rv_console_put`). An image's
+  own console: `rv_spi_nor_sifive_u_qemu`.
 - Per-test evidence is in `tests/README.md`; the mutation specs, most of them QEMU runs,
   are in `tests/mutations.json`. The stack switch's `mscratch` handoff survives its
   mutation: it matters only to a fault inside a hook, which no image takes.

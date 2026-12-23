@@ -283,13 +283,29 @@ QEMU models the blocks of the first six items; the last has register models.
         and the demo prints them (no QEMU controller has that many).
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
-- [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below
-      starts here.
+- [x] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below
+      starts here. `libraries/storage/spi-nor` over any `spi::device`, `hal/sifive` for
+      the controller of QEMU's `sifive_u`, and `rv_spi_nor_sifive_u_qemu`, which checks
+      the flash's file after the run.
+  - [ ] Every page is copied through a buffer of the driver's, because `spi::message` takes
+        a command and its data in one lease. `spi::message` to carry a few command bytes
+        inline, before a write or a read of the caller's lease; then the driver and its
+        README's "What the copy costs" follow. `spi` is not this phase's to change alone:
+        its other controllers take the same message.
+  - [ ] JESD216 read against `sfdp.hpp`: the fields' meanings are Linux's reading of it.
+  - [ ] On hardware (phase 15): the lists under "To verify on hardware" in the READMEs of
+        `spi-nor` and `hal/sifive`.
 - [ ] Raw flash and a power-loss-safe filesystem for it, compatible with littlefs. These
       are the storage for M3's constrained targets, which have flash and no block
       device. The flash contract has three implementations: memory with power cuts, 13f's
       SPI NOR on QEMU, and RP2350 QSPI against its model. A decision record comes first
       (gap review GAP-7).
+  - [x] The contract and its suite (`libraries/storage/flash`, decision 0218), and two
+        implementations that pass it: memory with power cuts, and `spi-nor`.
+  - [ ] RP2350 QSPI as a `flash::device`, against its model. Decision 0218 stays a proposal
+        until it passes the suite.
+  - [ ] The filesystem. Its tests take the wide damage of a power cut (`flash`'s
+        `cut_damage`), not only the operation's own range.
 
 ## Measurement
 

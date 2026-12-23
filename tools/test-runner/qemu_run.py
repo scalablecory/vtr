@@ -23,6 +23,8 @@ import tempfile
 import threading
 import time
 
+import nor_flash
+
 OVMF_CODE = '/usr/share/OVMF/OVMF_CODE_4M.fd'
 OVMF_VARS = '/usr/share/OVMF/OVMF_VARS_4M.fd'
 AAVMF_CODE = '/usr/share/AAVMF/AAVMF_CODE.fd'
@@ -122,16 +124,23 @@ HAZARD3_CPU = ('rv32,i=true,m=true,a=true,c=true,f=false,d=false,zfa=false,zicsr
                'zcmp=true,pmp=true')
 
 
-def qemu_command_riscv32(image, smp=1, semihosting=True):
-    # The RV32 constrained profile (decision 0041): QEMU's virt board under TCG, one hart
-    # with the Hazard3 ISA, no firmware (-bios none: every hart starts at the ELF in DRAM
+# The riscv32 boards, and the fewest harts of each: sifive_u's hart 0 is a management core
+# with an ISA of its own, and its images run on hart 1.
+RISCV32_MACHINES = {'virt': 1, 'sifive_u': 2}
+
+
+def qemu_command_riscv32(image, smp=1, semihosting=True, machine='virt', flash=None):
+    # The RV32 constrained profile (decision 0041): a QEMU board under TCG, its harts with
+    # the Hazard3 ISA, no firmware (-bios none: every hart starts at the ELF in DRAM
     # in machine mode). No network. Semihosting carries the exit status, as on Cortex-M;
     # without it (as on a chip with no debugger) the image must halt instead.
-    cmd = [qemu_binary('qemu-system-riscv32'), '-machine', 'virt', '-cpu', HAZARD3_CPU,
-           '-smp', str(smp), '-m', '128', '-bios', 'none', '-display', 'none',
-           '-serial', 'stdio', '-no-reboot']
+    cmd = [qemu_binary('qemu-system-riscv32'), '-machine', machine, '-cpu', HAZARD3_CPU,
+           '-smp', str(max(smp, RISCV32_MACHINES[machine])), '-m', '128', '-bios', 'none',
+           '-display', 'none', '-serial', 'stdio', '-no-reboot']
     if semihosting:
         cmd += ['-semihosting-config', 'enable=on,target=native']
+    if flash:  # sifive_u: the NOR part on its first SPI controller
+        cmd += ['-drive', 'if=mtd,format=raw,file=' + flash]
     return cmd + ['-kernel', image]
 
 
@@ -206,7 +215,7 @@ MCU_ARCHES = ('cortex-m', 'riscv32', 'aarch64-kernel')
 
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
-                 serial=0, drives=(), nvme_drives=(), sd_card=None):
+                 serial=0, drives=(), nvme_drives=(), sd_card=None, flash=None):
     if arch == 'aarch64-kernel':
         # The boards have no virtio NIC. With no --device, the netdev goes to the board's
         # on-board NIC (xlnx-zcu102: GEM0); with one, --netdev is only the backend and the
@@ -224,7 +233,8 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)
     if arch == 'riscv32':
-        return qemu_command_riscv32(image, smp, semihosting)
+        board = machine if machine in RISCV32_MACHINES else 'virt'
+        return qemu_command_riscv32(image, smp, semihosting, board, flash)
     if arch == 'aarch64':
         cmd = qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues)
         for d in devices:
@@ -329,7 +339,7 @@ class Guest:
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
                  sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
-                 vhdx=False, pause_after=None, pause_seconds=0.0):
+                 vhdx=False, pause_after=None, pause_seconds=0.0, flash_mib=0):
         self.pause_after = re.compile(pause_after) if pause_after else None
         self.pause_seconds = pause_seconds
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
@@ -337,6 +347,10 @@ class Guest:
         if sd_mib:
             sd_card = os.path.join(self.tmp, 'sd.img')
             sd_pattern_image(sd_card, sd_mib)
+        self.flash = None
+        if flash_mib:
+            self.flash = os.path.join(self.tmp, 'flash.img')
+            nor_flash.write_before(self.flash, flash_mib)
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         if arch not in MCU_ARCHES:
             shutil.copy(vars_template(arch), vars_copy)
@@ -349,7 +363,7 @@ class Guest:
         cmd = qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu, arch=arch, smp=smp,
                            queues=queues, semihosting=semihosting, machine=machine,
                            devices=devices, dtb=dtb, serial=serial, drives=drives,
-                           nvme_drives=nvme_drives, sd_card=sd_card)
+                           nvme_drives=nvme_drives, sd_card=sd_card, flash=self.flash)
         for b in blockdevs:
             cmd += ['-blockdev', b]
         if no_vga:
@@ -573,9 +587,9 @@ def arg_parser():
                          'guest must print every --expect and then go quiet without exiting '
                          '(a halted hart)')
     ap.add_argument('--machine', default=None,
-                    choices=['q35', 'pc'] + sorted(KERNEL_MACHINES),
+                    choices=sorted({'q35', 'pc', *KERNEL_MACHINES, *RISCV32_MACHINES}),
                     help="x86-64: q35 (PCIe, MCFG, the default) or pc (i440FX, no MCFG); "
-                         "aarch64-kernel: the board (raspi3b by default)")
+                         "aarch64-kernel and riscv32: the board (raspi3b and virt by default)")
     ap.add_argument('--dtb', help='aarch64-kernel: the device tree to pass (-dtb)')
     ap.add_argument('--serial', type=int, default=0,
                     help='aarch64-kernel: the serial port that is the console (raspi: 1 is '
@@ -600,6 +614,10 @@ def arg_parser():
     ap.add_argument('--sd-pattern', type=int, default=0, metavar='MIB',
                     help='aarch64-kernel: an SD card of MIB MiB (a power of two) with a '
                          'pattern per block (sd_pattern_image) in the board\'s slot')
+    ap.add_argument('--flash-check', type=int, default=0, metavar='MIB',
+                    help='riscv32 sifive_u: a NOR flash of MIB MiB (32: the size of its part) '
+                         'full of old data, which after the run must hold what nor_flash.py '
+                         'says the guest writes')
     ap.add_argument('--screendump-after', metavar='REGEX',
                     help='once the output matches REGEX, save the display through the monitor '
                          '(implies --monitor), then type one byte (g) into the console; the '
@@ -651,16 +669,21 @@ def main(argv=None):
         args.monitor = True
         args.input_after = args.screendump_after
         input_text = '\x01cscreendump {tmp}/screen.ppm\n\x01cg'
-    machine = args.machine or ('raspi3b' if args.arch == 'aarch64-kernel' else 'q35')
-    if (args.arch == 'aarch64-kernel') != (machine in KERNEL_MACHINES):
+    default, boards = {'aarch64-kernel': ('raspi3b', KERNEL_MACHINES),
+                       'riscv32': ('virt', RISCV32_MACHINES)}.get(args.arch,
+                                                                  ('q35', ('q35', 'pc')))
+    machine = args.machine or default
+    if machine not in boards:
         ap.error('machine %s does not go with --arch %s' % (machine, args.arch))
+    if args.flash_check and machine != 'sifive_u':
+        ap.error('--flash-check is for --machine sifive_u')
     g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
               queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
               monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve,
               no_vga=args.no_vga, vhdx=args.vhdx, pause_after=args.pause_after,
-              pause_seconds=args.pause_seconds)
+              pause_seconds=args.pause_seconds, flash_mib=args.flash_check)
     try:
         if args.serve:
             return serve(g, args.forward)
@@ -683,6 +706,11 @@ def main(argv=None):
             m = re.search(f, g.output, re.MULTILINE)
             if m:
                 print('qemu_run: forbidden output: %r matched %r' % (f, m.group(0)[:200]))
+                ok = False
+        if args.flash_check and status is not None:
+            problem = nor_flash.problem_after(g.flash, args.flash_check)
+            if problem:
+                print('qemu_run: ' + problem)
                 ok = False
         if args.screendump_after:
             ppm = os.path.join(g.tmp, 'screen.ppm')

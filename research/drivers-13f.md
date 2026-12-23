@@ -1253,7 +1253,7 @@ model's: see the deviations above). Late: WIP past the erase bound is a timeout
 twice harmless. Never: all 0xFF or 0x00 answers refused at RDID. Exhaustion: the
 controller's queue full. Fuzz: `sfdp_fuzz` (header, parameter headers, BFPT of every
 revision), seeds read from QEMU's parts over the wire and from datasheet tables. QEMU:
-`kernel_spi_nor_sifive_u_qemu` reads SFDP, erases, programs and reads back a sector of an
+`rv_spi_nor_sifive_u_qemu` reads SFDP, erases, programs and reads back a sector of an
 `-drive if=mtd` image and checks the file.
 
 **Size.** L: the library with parser and fuzz (M), the SiFive SPI driver (S-M), the

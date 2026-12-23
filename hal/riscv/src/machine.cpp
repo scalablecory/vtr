@@ -119,15 +119,22 @@ std::atomic<std::uint32_t> soft_pending{0};
 exec::interrupt_source* sink = nullptr;
 external_handler external = nullptr;
 interrupt_counts counts{};
+} // namespace
 
+extern "C" [[gnu::used]] void vtr_rv_uart_put(char c) noexcept {
+  if (!uart)
+    return;
+  if (c == '\n')
+    uart->put('\r');
+  uart->put(c);
+}
+// Where every character of output goes: the board's NS16550 above, unless the image defines
+// its own (console_hook.hpp). A weak alias, so an image without one has the same code.
+extern "C" [[gnu::weak, gnu::alias("vtr_rv_uart_put")]] void vtr_rv_console_put(char c) noexcept;
+
+namespace {
 struct serial_sink {
-  void operator()(char c) noexcept {
-    if (!uart)
-      return;
-    if (c == '\n')
-      uart->put('\r');
-    uart->put(c);
-  }
+  void operator()(char c) noexcept { vtr_rv_console_put(c); }
 };
 
 std::uint64_t mtime_now() noexcept { return mtimer::read_time(mtime_regs); }

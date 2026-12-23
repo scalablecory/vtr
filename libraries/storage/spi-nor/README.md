@@ -173,6 +173,8 @@ To verify on hardware:
   transaction, a destroyed task. Two cases state what the driver cannot see.
 - `spi_nor_open_test`: 24 cases. A deaf bus, a busy part, a sleeping part, a part with no
   table, the modes; and the model's own behaviour.
+- `rv_spi_nor_sifive_u_qemu` (`platforms/riscv32-virt`) runs it over `hal/sifive` on the
+  32 MiB part of QEMU's `sifive_u`, and compares the whole array afterwards.
 - `sfdp_fuzz` checks that the reader ends, stays inside the area and gives only a `part`
   that is `valid()`.
 - Mutation specs: `tests/mutations.json`. Its first five entries remove what QEMU's part

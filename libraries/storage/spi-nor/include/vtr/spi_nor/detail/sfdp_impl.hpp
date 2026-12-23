@@ -271,7 +271,8 @@ inline void sfdp_reader::choose_addressing() noexcept {
 
 inline void sfdp_reader::finish() noexcept {
   for (unsigned i = 0; i < part_.erases.size(); ++i)
-    if ((everywhere_ >> i & 1) == 0 || part_.bytes % std::max(part_.erases[i].bytes, 1u) != 0)
+    if (const std::uint32_t unit = part_.erases[i].bytes;
+        (everywhere_ >> i & 1) == 0 || (unit != 0 && part_.bytes % unit != 0))
       part_.erases[i] = {};
   choose_addressing();
   // By size, the empty ones last, and one of each size.
