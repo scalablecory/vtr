@@ -9,8 +9,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `wipe` writes words and is never inlined, which makes an image with TLS smaller and HMAC
   faster; SHA-2 wipes its message schedule once a call. Wiped now and not before: the
   temporaries that HMAC results were assigned from (the nonce of a signature and the
-  DRBG's output among them), the working space of an inversion (a nonce's inverse), 1/z,
-  and the general multiplication's result. New: `assign_secret`.
+  DRBG's output among them), the working space of an inversion (a nonce's inverse), an
+  Ed25519 nonce's reduced halves and the key times the challenge, and the projective result
+  of every secret multiplication with its z and 1/z (P-256, P-384, X25519, Ed25519). New:
+  `assign_secret`.
 - AES-GCM with the CPU's instructions: from 128 octets on, GHASH adds the products of four
   blocks with H^4 to H and reduces once, in vector registers, on x86-64 and AArch64. The
   accelerated paths no longer copy the round keys to the stack, where the copies were not

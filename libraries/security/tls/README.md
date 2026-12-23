@@ -236,3 +236,16 @@ differences under about 3% are not shown.
 | full, client | 1,106 |
 | resumed, server | 320 |
 | resumed, client | 298 |
+
+The handshakes before and after P-256 signing got a table of the generator and SHA-2 and
+the wipes got cheaper (crypto's README). The same day, machine, compiler and caveat, with
+`--ab`; 1-minute load 0.92 to 1.21:
+
+| Handshake, one side's work | Before (µs) | After (µs) |
+|---|---|---|
+| full, server (signs with ECDSA P-256) | 550 | 410 |
+| full, client | 1,143 | 1,139 |
+| resumed, server | 330 | 325 |
+| resumed, client | 308 | 303 |
+
+Only the first row shows a difference.

@@ -223,12 +223,28 @@ instead, and 12k runs one worker.
     must not count as armed. `tick_demo` on KVM, and both x86-64 presets.
   - **Given up:** at most one early wake for each timer that moved later.
 
-- [ ] 6. Signing with the generator (WR-S5, WR-S4).
-  - **Defect:** a P-256 signature multiplies the fixed generator as if it were any point
-    (`libraries/security/crypto/include/vtr/crypto/detail/weierstrass.hpp:132`, called
-    from `ec.hpp:54,155`): a new table and 256 doublings each time. SHA-256 also wipes its
-    schedule octet by octet through a volatile pointer after every block (`sha2.cpp:139`,
-    `bytes.hpp:49`).
+- [x] 6. A P-256 signature multiplies the generator by a table the compiler makes, and
+      SHA-2 wipes its schedule once a call, by words (WR-S5, WR-S4).
+  - **Landed** (2026-12-23, the PC, `crypto`'s and `tls`'s READMEs, decision 0045's
+    amendment): a signature takes 100.0 us (230.4 before), the server's side of a full
+    handshake 410 (550), SHA-256 of 16 KiB 49.3 (56.2). The table is 1,024 bytes, not the
+    1,920 planned, and its code 1,977 on kvm-x86_64. hello_web's `.text` shrank by 45,312
+    bytes (30,720 on qemu-aarch64), since `wipe` is no longer inlined; hello_minimal is
+    unchanged, and a program that only verifies links no table. The mutations are in
+    `libraries/security/crypto/tests/signing_mutations.json`.
+  - WR-S4 alone was about 1% of a signature or handshake, too little to show there; it is
+    11 to 14% of plain SHA-256.
+  - A search of the stack (`vtr/testing/own_stack.hpp`) found the nonce, what it is made
+    from, its inverse, the DRBG's output, and z and 1/z of k G left after a signature, all
+    older than this item. They are wiped now, also in ECDH, X25519 and Ed25519. The wipe
+    of z came after the measurement: 1.2% more instructions for a signature, not timed.
+  - [ ] RSA-2048 verification takes 147.1 us (139.8 before, 5%). Its product is the same
+        instructions, run as often, at another address, so where the linker put it is the
+        likely cause; no build with the old alignment was timed.
+  - **Defect (before):** a P-256 signature multiplied the fixed generator as if it were any
+    point (`weierstrass<C, L>::scalar_mul`): a new table and 256 doublings each time.
+    SHA-256 also wiped its schedule octet by octet through a volatile pointer after every
+    block.
   - **Basis:** a signature takes 422 us and an X25519 operation 214 (the i7, crypto's
     README). A full handshake needs one and two of them on the server, about 850 us, which
     the first page load of each visitor waits for. By count, 334 point operations become
