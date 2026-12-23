@@ -175,6 +175,24 @@ Settled while implementing the public-key half; the owner has not reviewed them.
 - **HMAC_DRBG** takes its nonce from the entropy source (48 bytes at instantiation),
   reseeds after 2^32 requests by default, and offers prediction resistance as a flag.
 
+## Amendment: a table of P-256's generator (2026-12-23, decided by Claude under the delegation)
+
+Only the multiplication of P-256's generator by a secret scalar changes (key generation,
+ECDSA signing; phase 12k item 6); the owner has not reviewed it. The generic Montgomery
+core with complete formulas, slower than code for one curve, stays.
+- **A signed comb:** two rows of four teeth over 16 affine points, 1,024 bytes that the
+  compiler computes. From operation costs measured on the PC's Ryzen 9 5950X: 1,024 bytes
+  about 58 us a multiplication, 2,048 about 48, 4,096 about 40, no table 199.
+- **Constant time as before:** a lookup reads its row's whole table under masks, the sign
+  is a masked choice, and no digit is zero, so no case is exceptional.
+- **Apart from public data:** verification keeps the general multiplication, and a program
+  that only verifies links no table. P-384 has none.
+- **Wiped as well now:** the MACs a nonce comes from, a nonce's inverse, the copies of the
+  DRBG's output, and the projective result of every secret multiplication with its z and
+  1/z (P-256, P-384, X25519, Ed25519): z of k G tells bits of k (Naccache, Smart and
+  Stern, "Projective coordinates leak", 2004), and a few bits of many nonces give the key.
+  What the last addition leaves in its working space is covered by one of public points.
+
 ## Evidence
 - RFC 8446 section 9.1 (mandatory-to-implement), read 2026-12-11.
 - Host (2026-12-11): AES-NI, PCLMULQDQ, AVX2, BMI2; no SHA-NI. OpenSSL 3.0.13, curl 8.5.0,

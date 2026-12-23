@@ -45,8 +45,8 @@ Public headers (`include/vtr/crypto/`):
 - `include/vtr/crypto/cpu_features.hpp`: `cpu_features`, the instructions the platform
   reports; the default selects the portable code.
 - `include/vtr/crypto/error.hpp`: `error`, why a public-key operation or the DRBG failed.
-- `include/vtr/crypto/bytes.hpp`: big- and little-endian loads and stores, `wipe`,
-  constant-time `equal` and selection.
+- `include/vtr/crypto/bytes.hpp`: big- and little-endian loads and stores, `wipe` and
+  `assign_secret` (which wipes what it assigned from), constant-time `equal`.
 - `include/vtr/crypto/secret.hpp`: `secret<N>`, a copyable fixed-size secret wiped on
   destruction.
 - `include/vtr/crypto/sha2.hpp`: `sha256`, `sha384`, `sha512` (incremental, state wiped).
@@ -73,6 +73,8 @@ Internals (`include/vtr/crypto/detail/`):
   limb arrays and Montgomery arithmetic, under every public-key algorithm.
 - `include/vtr/crypto/detail/weierstrass.hpp`: P-256 and P-384 parameters and
   `weierstrass<C, L>`, projective points with complete addition formulas.
+- `include/vtr/crypto/detail/generator_comb.hpp`: P-256's generator times a secret scalar,
+  for key generation and signing: a table of 1,024 bytes made by the compiler.
 - `include/vtr/crypto/detail/curve25519.hpp`: the 2^255 - 19 field, the X25519 ladder, the
   edwards25519 group, point encoding and the scalar field modulo L.
 - `include/vtr/crypto/detail/ec.hpp`: key generation, ECDH, ECDSA with hedged RFC 6979
@@ -182,9 +184,18 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   read the round keys from the key object (`crypto_aes_gcm_test` searches the stack after
   a seal and an open). The compiler may still spill a register: the search is evidence for
   GCC 14 at -Og and Clang 20 at -O2, the builds that run it, and no guarantee.
-- Only the long-lived secrets are wiped (private keys, nonces, shared secrets, the DRBG
-  state, the intermediate scalars of signing). Field temporaries left on the stack by the
-  arithmetic are not; a stack that outlives its secrets should be cleared by the caller.
+- What is wiped: private keys, nonces and what they are made from, a nonce's inverse,
+  shared secrets, the DRBG's state and output, SHA-2's message schedules, and the
+  projective result of every secret multiplication with its z and 1/z: z tells bits of the
+  scalar (Naccache, Smart and Stern, 2004), and a few bits of many nonces give the key. The
+  table entry a multiplication's last digit chose is wiped too, and its negative.
+- `crypto_signing_test` searches the stack for these after a P-256 signature and agreement,
+  an X25519 agreement, an Ed25519 signature and their parts, with 64-bit limbs and one key
+  each, on linux-gcc, linux-clang and linux-aarch64: evidence for those builds, no
+  guarantee. It does not search for P-384's secrets (the same templates), for the points and
+  field elements inside a multiplication before the last step, for single words such as the
+  last digit, or for registers. A stack that outlives its secrets should still be cleared
+  by the caller.
 - Ed25519 verification is cofactorless and accepts small- and mixed-order public keys
   (RFC 8032 allows both): a signer who chooses such a key can make signatures that
   cofactored verifiers judge differently. Protocols that need strong unforgeability
@@ -213,12 +224,15 @@ debug build); the 1,000-iteration one is.
   `crypto_rsa_test` in shards, `crypto_ed25519_test`).
 - Edge cases against OpenSSL, pyca/cryptography and Python's integers; every flipped
   bit, wrong size and non-canonical encoding refused.
+- `crypto_signing_test`: every entry of the generator's table and edge, patterned and
+  random scalars against the general multiplication; the stack searched for secrets.
 - `crypto_ct_test`: decision 0045's constant-time check under valgrind, with the
   `crypto_ct_planted` control.
 - `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`.
 
 Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths
-are in `tests/mutations.json`; the older ones are listed in `tests/README.md` as prose,
+are in `tests/mutations.json`, those of signing, SHA-2's schedule and the wipes in
+`tests/signing_mutations.json`; the older ones are listed in `tests/README.md` as prose,
 with the equivalent mutants.
 
 ## Benchmarks
@@ -263,6 +277,29 @@ Idle-looking browser processes were alive on the Windows side of the machine, ou
 WSL's load average and not measured, so a difference under about 3% is not shown by these
 numbers. The 64-byte seal keeps the single-block loop: read its row as no slower, not as a
 gain.
+
+Before and after the generator's comb, the wipe by words and the SHA-2 schedule wiped once a
+call. The same day, machine, compiler, command and caveat; 1-minute load 0.93 to 1.00:
+
+| Benchmark | Before (µs) | After (µs) |
+|---|---|---|
+| ECDSA P-256 SHA-256 sign of 64 bytes | 230.4 | 100.0 |
+| SHA-256 of 16 KiB | 56.2 | 49.3 |
+| SHA-512 of 16 KiB | 40.4 | 32.0 |
+| HMAC-SHA-256 of 64 bytes, key set up once | 0.761 | 0.629 |
+| HKDF-SHA-256 expand of 32 bytes | 1.040 | 0.855 |
+| ECDSA P-256 SHA-256 verify of 64 bytes | 412.7 | 425.2 |
+| X25519 agreement (one side) | 119.5 | 123.2 |
+| Ed25519 sign of 64 bytes | 127.2 | 130.5 |
+| RSA-2048 PKCS#1 v1.5 SHA-256 verify | 139.8 | 147.1 |
+
+The changes of 3% in the middle rows are at the limit of what these numbers can show. RSA's
+5% is seen in every run. Its product, `mont_mul` of 64 limbs, is the same 207 instructions
+in both programs and runs as many of them; only its address differs (its loops start 16
+bytes earlier within a cache line), so the likely cause is where the linker put it. The
+times are from before z and 1/z were wiped (Known hazards). By callgrind's count that adds
+1.2% to the instructions of a P-256 signature, 0.8% to X25519's and 0.7% to those of an
+Ed25519 signature; it was not timed.
 
 GHASH was 72% of a 16 KiB seal and is 54%. Ciphering eight blocks side by side instead of
 four was measured and left out: 3,147 ns for 16 KiB, but 88.4 and 88.3 in two runs for 64

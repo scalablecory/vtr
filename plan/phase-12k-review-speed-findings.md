@@ -7,8 +7,12 @@ of the entire repository as a high quality enthusiast high perf design. the revi
 be conducted systematically, every file." The lead session then offered a phase document
 for its speed findings, and reports that the owner said yes. Shown a summary of this one
 and asked about it, the owner said "push the speed-plan branch". Claude's reading: that is
-the document alone. Everything else here is Claude's proposal, which the owner then
-accepted as recommended: the choice, order, limits and budgets.
+the document alone. The owner then accepted the phase, its milestone and the split of what
+may start before M5. The order inside it, the limits, the stop conditions and the byte
+budgets are Claude's estimates, which the lead may change with a reason. The owner, the
+same day: "i don't know what size budget you think i accepted. i'm not tracking any size
+budget. i'm not personally reviewing these plans." The budgets are check points: work that
+goes over one asks the lead.
 
 The review read code and measured nothing. So a finding here is a suspicion with a place
 in the code, and each item starts with the measurement that can end it. Lines are those
@@ -69,9 +73,10 @@ instead, and 12k runs one worker.
 
 - [ ] 1. The missing measurements (WR-T1). Benchmarks and their README tables only, no
       product code.
-  - **Defect:** the paths that the findings concern are not all timed. `virtio_bench` sends
-    and receives one frame at a time (`hal/virtio/benchmarks/virtio_bench.cpp:64-78`);
-    nothing counts what a request costs an image in device writes and timer writes.
+  - **Defect:** the paths that the findings concern are not all timed. `virtio_bench`
+    sends and receives one frame at a time
+    (`hal/virtio/benchmarks/virtio_bench.cpp:64-78`); nothing counts what a request costs
+    an image in device writes and timer writes.
   - [x] `tls_bench`: each AES suite with the CPU's instructions, a full handshake for each
         side, and a resumed one. `crypto_bench`: AES-GCM of 16 KiB, 1,200 and 64 octets,
         and of 16 KiB of additional data with no text, which times GHASH alone. The
@@ -79,15 +84,36 @@ instead, and 12k runs one worker.
         server 532 us, of which an ECDSA signature is 222 to 227 (item 6).
   - [ ] `quic_bench` with the CPU's AES: its `quic` directory is off the PC's limits, so
         the Linux lead takes this case.
-  - [ ] `virtio_bench`: bursts of 1, 8 and 64 frames each way, with the notifications
-        counted.
-  - [ ] An image under KVM with one connection and with a large answer: timer writes,
-        device notifications and calls of `memcpy`, `memset` and `memcmp` of up to 16
-        octets, each per request. The counters are in the measuring build only.
-  - [ ] `do_not_optimize` in `tools/bench/include/vtr/bench/bench.hpp:25` only reads its
-        argument, so the compiler may still treat a benchmark's input as a known constant.
-        Add a form that may change its argument, and use it in the new cases. Old cases
-        are changed only where the number then moves (WR-T5).
+  - [x] `virtio_bench`: bursts of 1, 8 and 64 frames each way, with the notifications
+        counted (2026-12-23, `hal/virtio/README.md`). A device that handles each
+        notification at once is notified for every frame sent, one still busy once for a
+        burst of any size, and none is needed for frames received.
+  - [x] An image under KVM with one connection and with a large answer: timer writes and
+        device notifications, each per request (2026-12-23, the PC, whose KVM runs under
+        Hyper-V; the images unmodified, KVM's own counters from QEMU's `info stats vcpu`
+        and the web-app image's `/stats`). Before item 5's change:
+
+        | | Timer writes | Notifications | Exits |
+        |---|---|---|---|
+        | web app, a request, 1 connection | 1.004 | 1.001 | 4.02 |
+        | web app, a request, 24 connections | 0.054 | 0.053 | 0.31 |
+        | web app, 4 KiB of chargen, with segmentation | 0.27 | 0.25 | 1.26 |
+        | the same without: 2.8 frames | 0.33 | 0.30 | 1.49 |
+        | hello-web, `/`, 1 connection | not counted | 1.001 | 5.33 |
+        | hello-web, `/dashboard.js` (3 frames), 1 connection | not counted | 1.002 | 6.30 |
+        | hello-web, `/dashboard.js`, 24 connections | not counted | 0.049 | 0.55 |
+        | web app on Hyper-V's synthetic timer, 1 connection | 1.004 | not counted | 4.02 |
+  - [ ] Calls of `memcpy`, `memset` and `memcmp` of up to 16 octets, each per request: not
+        counted. They need counters in a measuring build of the runtime; item 3 is what
+        the number is for.
+  - [x] `bench::hide` (`tools/bench/include/vtr/bench/bench.hpp`) hides an input from the
+        compiler, which `do_not_optimize` does not: past it `40 + 2` is still 42 at
+        compile time, on both compilers (2026-12-23). `virtio_bench`'s bursts use it, and
+        `tsc_math_bench`, whose numbers moved: reading the clock takes 12 instructions,
+        not 6, and arming a deadline 61, not 127.
+  - [ ] The other old cases with a constant input were not tried (WR-T5 names
+        `hal/riscv/benchmarks/mtimer_bench.cpp` and
+        `hal/cortex_m/benchmarks/time_base_bench.cpp`).
   - A data segment through the stack is missing too: 12h has that item ("`netstack_bench`
     has no benchmark of a data segment"). It is done and ticked there, before item 8.
   - **Regression guard:** each benchmark's own smoke test. **Budget:** nothing in an
@@ -188,7 +214,11 @@ instead, and 12k runs one worker.
         (`event_loop.hpp:50-65`). So a transmit can leave its notification to the next
         `poll()`, and the packet-device contract does not change. **Ends if** item 1
         counts under 1.2 notifications for a burst of three frames. **Budget:** 200 bytes
-        (WR-H1).
+        (WR-H1). **Counted** (2026-12-23, the PC): 1.002 for hello-web's `/dashboard.js`,
+        whose answer is three frames, with one connection, and 0.049 with 24; chargen
+        without segmentation has one for 9.5 frames. The event index already spares the
+        rest. Not built; the PC's worker recommends dropping it, which is the owner's to
+        say.
   - **Measured by** `ab.py run` and item 1's bursts, with latency at one connection: (b)
     may delay a lone frame by the rest of a pass, and is refused if the median grows by
     over 2%.
@@ -200,9 +230,10 @@ instead, and 12k runs one worker.
     (`hal/e1000/include/vtr/e1000/nic.hpp:386`,
     `hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp:374`); they follow only if (b) gains.
 
-- [ ] 5. The timer write at every idle (WR-H2).
-  - **Defect:** `idle_source::wait` (`hal/x86_64/src/machine.cpp:488-495`) writes the
-    TSC-deadline register each time the core goes idle, although the next deadline is
+- [x] 5. The x86-64 idle source writes its timer's register only for a deadline earlier
+      than the tick still armed (WR-H2).
+  - **Defect:** `idle_source::wait` (`hal/x86_64/src/machine.cpp`) wrote the
+    TSC-deadline register each time the core went idle, although the next deadline is
     usually a timeout many seconds away. In a guest that write can be an exit to the host.
   - **Basis:** at one connection the image takes 38 us a request and the same stack on TAP
     26 (26,285 and 38,693 requests a second, `examples/web-app/README.md`). The 12 us
@@ -218,13 +249,54 @@ instead, and 12k runs one worker.
     s sleep (the comment above the function) is the hazard here: a deadline that has fired
     must not count as armed. `tick_demo` on KVM, and both x86-64 presets.
   - **Given up:** at most one early wake for each timer that moved later.
+  - **Landed** (2026-12-23, the PC; `hal/x86_64/include/vtr/x86_64/deadline.hpp`,
+    `x86_64_deadline_test`, `tick_demo_qemu`). A request with one connection leaves the
+    guest 3.02 times, 4.02 before; with 24 connections 0.26, 0.30 before. Of 170,000
+    writes 634 would have remained, 99.6% fewer. The write takes 3.0 to 3.2 us in the
+    guest on the PC, whose KVM runs under Hyper-V, so its time says nothing about a KVM on
+    the machine itself. +27 bytes of code in `hello_minimal`, 8 for each core. The timer's
+    interrupt handler also clears the tick, so a shot that a hypervisor delivers early
+    does not count as armed.
+  - **The item's own measure was not met:** no gain in requests a second or latency at one
+    connection (12,351 a second before, 12,345 after, p50 76 us both), nor at 24 (+1%,
+    within the noise): the write comes after the answer has left. Kept by the PC's lead
+    for the core time (2026-12-23), at part load 27.8 us a request before and 24.3 after
+    with one connection, 2.66 and 2.42 with 24, in ranges that do not overlap (load
+    average 2 to 3, nested KVM; the vCPU thread's CPU time less KVM's polling while the
+    guest was halted). A core at its limit does not go idle and hardly writes the timer:
+    nothing is expected there, and it was not measured. The tables are in
+    `hal/x86_64/README.md`.
+  - [ ] Not measured: the write's time, and requests a second, on a KVM that is not nested
+        (the i7 of the Basis). `runtime_bench`'s first rows time the write.
+  - [ ] `hal/hyperv`'s idle source (`hal/hyperv/src/timer.cpp`) arms its synthetic timer
+        at every idle too: 1.004 writes and 4.02 exits a request with one connection (the
+        web app under QEMU's `hv-stimer`). The same rule would fit it. AArch64's
+        (`hal/aarch64/src/machine.cpp`) writes the compare and control registers at every
+        idle as well, but its timer is level-triggered and stays pending past the
+        deadline; whether the write leaves the guest there was not counted.
 
-- [ ] 6. Signing with the generator (WR-S5, WR-S4).
-  - **Defect:** a P-256 signature multiplies the fixed generator as if it were any point
-    (`libraries/security/crypto/include/vtr/crypto/detail/weierstrass.hpp:132`, called
-    from `ec.hpp:54,155`): a new table and 256 doublings each time. SHA-256 also wipes its
-    schedule octet by octet through a volatile pointer after every block (`sha2.cpp:139`,
-    `bytes.hpp:49`).
+- [x] 6. A P-256 signature multiplies the generator by a table the compiler makes, and
+      SHA-2 wipes its schedule once a call, by words (WR-S5, WR-S4).
+  - **Landed** (2026-12-23, the PC, `crypto`'s and `tls`'s READMEs, decision 0045's
+    amendment): a signature takes 100.0 us (230.4 before), the server's side of a full
+    handshake 410 (550), SHA-256 of 16 KiB 49.3 (56.2). The table is 1,024 bytes, not the
+    1,920 planned, and its code 2,043 on kvm-x86_64. hello_web's `.text` shrank by 45,248
+    bytes (30,720 on qemu-aarch64), since `wipe` is no longer inlined; hello_minimal is
+    unchanged, and a program that only verifies links no table. The mutations are in
+    `libraries/security/crypto/tests/signing_mutations.json`.
+  - WR-S4 alone was about 1% of a signature or handshake, too little to show there; it is
+    11 to 14% of plain SHA-256.
+  - A search of the stack (`vtr/testing/own_stack.hpp`) found the nonce, what it is made
+    from, its inverse, the DRBG's output, and z and 1/z of k G left after a signature, all
+    older than this item. They are wiped now, also in ECDH, X25519 and Ed25519. The wipe
+    of z came after the measurement: 1.2% more instructions for a signature, not timed.
+  - [ ] RSA-2048 verification takes 147.1 us (139.8 before, 5%). Its product is the same
+        instructions, run as often, at another address, so where the linker put it is the
+        likely cause; no build with the old alignment was timed.
+  - **Defect (before):** a P-256 signature multiplied the fixed generator as if it were any
+    point (`weierstrass<C, L>::scalar_mul`): a new table and 256 doublings each time.
+    SHA-256 also wiped its schedule octet by octet through a volatile pointer after every
+    block.
   - **Basis:** a signature takes 422 us and an X25519 operation 214 (the i7, crypto's
     README). A full handshake needs one and two of them on the server, about 850 us, which
     the first page load of each visitor waits for. By count, 334 point operations become

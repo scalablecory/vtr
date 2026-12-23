@@ -379,3 +379,25 @@ each) put the receive difference at 7 ns of 47 for 1514-byte frames and 14 of 34
 working set of 256 buffers cycling through the cache, which a real device's DMA does
 not pay the same way. Transmit through an indirect table costs about 20 ns here (a
 32-byte table copy and the model's table walk).
+
+Bursts of 1514-byte frames, then one `poll()` (2026-12-23, AMD Ryzen 9 5950X under WSL2,
+clang 20 optimized, pinned to CPU 8, median of 5 runs, three times and the median of
+those, load average 0.3 to 0.5). The model's device either handles each notification
+before it returns, or is busy until the burst is out:
+
+| ns for each frame, burst of | 1 | 8 | 64 |
+|---|---|---|---|
+| sent, device busy | 142.4 | 129.8 | 124.7 |
+| sent, device at once | | | 134.0 |
+| received | 230.2 | 227.3 | 218.7 |
+
+| Notifications for each burst of | 1 | 8 | 64 |
+|---|---|---|---|
+| sent, device busy | 1 | 1 | 1 |
+| sent, device at once | 1 | 8 | 64 |
+| received | 0 | 0 | 0 |
+
+A notification is a function call here and a VM exit in an image. QEMU is near the busy
+device (the same day, KVM nested under Hyper-V, exits from QEMU's `info stats vcpu`): an
+answer of three frames had 1.00 notifications with one connection and 0.05 with 24, and a
+long stream without segmentation one for every 9.5 frames.

@@ -21,6 +21,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vtr/crypto/bytes.hpp>
 
 namespace vtr::crypto::detail::mp {
 
@@ -259,6 +260,16 @@ constexpr void mont_mul(L* r, const L* a, const L* b, const modulus<L, N>& md) n
   select(r, t, u, mask_of(keep), n);
 }
 
+// The working space of a product still holds its result when it has returned. After a secret
+// one, a product of public values, called from the same function, covers that; the read
+// through a volatile keeps the compiler from leaving it out.
+template <class L, std::size_t N>
+[[gnu::always_inline]] inline void cover_product(const modulus<L, N>& md) noexcept {
+  L spare[N];
+  mont_mul(spare, md.one.data(), md.one.data(), md);
+  [[maybe_unused]] volatile L used = spare[0];
+}
+
 // r = a + b mod m (a, b < m).
 template <class L, std::size_t N>
 constexpr void mod_add(L* r, const L* a, const L* b, const modulus<L, N>& md) noexcept {
@@ -277,7 +288,8 @@ constexpr void mod_sub(L* r, const L* a, const L* b, const modulus<L, N>& md) no
 }
 
 // r = a^e (Montgomery form in and out) for a public exponent e of e_bits bits.
-template <class L, std::size_t N, std::size_t E>
+// SecretBase leaves nothing of the result on the stack, for one more product.
+template <bool SecretBase = false, class L, std::size_t N, std::size_t E>
 constexpr void mont_pow(L* r, const L* a, const std::array<L, E>& e, std::size_t e_bits,
                         const modulus<L, N>& md) noexcept {
   L acc[N] = {};
@@ -290,6 +302,12 @@ constexpr void mont_pow(L* r, const L* a, const std::array<L, E>& e, std::size_t
   }
   for (std::size_t i = 0; i < md.n; ++i)
     r[i] = acc[i];
+  if constexpr (SecretBase) {
+    if !consteval {
+      cover_product(md);
+      wipe_object(acc);
+    }
+  }
 }
 
 // The modulus m[0..n) (odd, above 1) with its constants. Public data: variable time.
@@ -348,7 +366,7 @@ constexpr void mont_inv_prime(L* r, const L* a, const modulus<L, N>& md) noexcep
   std::array<L, N> e = md.m;
   const L two[N] = {2};
   sub(e.data(), e.data(), two, md.n);
-  mont_pow(r, a, e, md.n * limb_bits<L>, md);
+  mont_pow<true>(r, a, e, md.n * limb_bits<L>, md);
 }
 
 // Constant-time selection of table[index] (count entries of n limbs each) into r: every
