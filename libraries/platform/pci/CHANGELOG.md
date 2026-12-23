@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `topology.hpp` keeps the declarations and their contracts; the bodies moved to
+  `detail/topology_impl.hpp`, which it includes. No change in behaviour or API.
 - The read-only `enumerate` passes over a function whose vendor ID reads zero or 0001 (a
   retry), as `assign` does. `mask_msi` on a capability above 0xef no longer wraps into
   the header (it could write the command register). `max_capabilities`: the bound for a

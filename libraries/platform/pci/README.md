@@ -40,6 +40,7 @@ An image that never enumerates links none of it: `kernel_pci_footprint`
 - `include/vtr/pci/pci.hpp`: addresses, `config_access`, `device` (registers, BARs,
   capability walks, MSI, MSI-X), `host_bridge`, `ecam_access`, the read-only `enumerate`.
 - `include/vtr/pci/topology.hpp`: `resources`, `node`, `topology<N>`, `assign`.
+- `include/vtr/pci/detail/topology_impl.hpp`: their member functions.
 - `include/vtr/pci/pcie.hpp`: the PCI Express capability, link state, error reporting,
   secondary bus reset.
 - `include/vtr/pci/testing/sim_config.hpp`: the simulated configuration space.
