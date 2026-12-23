@@ -58,7 +58,7 @@ Last updated: 2026-12-23. What changed is in [plan/history.md](plan/history.md).
 | [12h](plan/phase-12h-showcase-performance.md) | hello-web performance and security diagnostics: pools and arenas, buffer rings and multishot, routing and head costs, benchmarks, the showcase's numbers, deferred HTTPS investigation (**M6**) | Host, QEMU | Started: decision 0113's items (a) to (h) and routing-speed work landed; remaining costs open; owner moved security-related diagnostics here for another agent (2026-12-19) |
 | [12i](plan/phase-12i-application-framework.md) | The application framework: one composition class with application services and settings, the framework's defects, filters, errors, streamed responses, an outgoing client, the clock in `ntp`, `vtr::app` below `web`, proved by a second example, the collector (**M5b**) | Host, QEMU | Not started (added 2026-12-23 from `plan/adhoc/app-host-proposal.md`, the owner placing it after M5) |
 | [12j](plan/phase-12j-number-formatting.md) | Compile-time formats in `charconv`: every length first, then independent writes, two numbers at once, on faster integer and fixed-double writers; from the review of the owner's simd-charconv (**M6**) | Host, QEMU | In progress (2026-12-23): only the uProf tool is built; the formats wait for item 1's experiment |
-| [12k](plan/phase-12k-review-speed-findings.md) | Speed, from the whole-repository review: the missing measurements first, then AES-GCM, the images' memory functions, large answers, idling, signing and smaller costs, each ended by its own number if the gain is not there (milestone: the owner's choice) | Host, QEMU | Proposed (2026-12-23), not accepted; nothing started |
+| [12k](plan/phase-12k-review-speed-findings.md) | Speed, from the whole-repository review: the missing measurements first, then AES-GCM, the images' memory functions, large answers, idling, signing and smaller costs, each ended by its own number if the gain is not there (**M6**) | Host, QEMU | Not started: accepted in M6 (the owner, 2026-12-23); items 1, 2, 6 and 9 may start before M5 is declared, 3 and 11 after M5's last line; item 12 moved to 13f |
 | [13](plan/phase-13-precision-time.md) | Precision time, the network protocols: a multi-source NTP client that converges like chrony or better, NTP interleaved mode, NTPv5, NTS, PTP (M18) | Host, QEMU | In progress: the full NTP client and oscillator statistics landed; PPS, GNSS and the disciplining twin moved to 13e (2026-12-17) |
 | [13b](plan/done/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done (closed 2026-12-14, the owner: its last-line and review conditions are M5's own) |
 | [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (M18; its driver correctness questions moved to 13f) | Host | In progress (added 2026-12-13, the owner): waves A to C, the header splits (storage, drivers, network protocols), five tool batches and `tools/plan.py` landed; its standing tool requests and splits moved to `plan/tools.md` and `plan/upkeep.md` (2026-12-14) |
@@ -143,7 +143,7 @@ row over ticked items is marked here.
   - 1. The full experiment, go or no-go, on a quiet machine under the measure... (5 open sub-items)
   - 2. The integer writer:
   - 3. The formatter for integers and strings, its decision record, and...
-- [12k](plan/phase-12k-review-speed-findings.md): 13 open, 15 open sub-items, 0 ticked (the first 3 of 13 below)
+- [12k](plan/phase-12k-review-speed-findings.md): 12 open, 15 open sub-items, 0 ticked (the first 3 of 12 below)
   - 1. The missing measurements. (5 open sub-items)
   - 2. AES-GCM on the CPU's instructions, several blocks at a time.
   - 3. Memory functions in images.
@@ -155,7 +155,7 @@ row over ticked items is marked here.
   - Approvals (from 13h's "Approvals"): (3 open sub-items)
   - (ticked) D21: re-point the sixteen rfc9293.md rows that cite next_output. (1 open sub-item)
   - (ticked) C14: the decision template's "Governs:" line, backfilled by script; numbered... (3 open sub-items)
-- [13f](plan/phase-13f-peripheral-drivers.md): 24 open, 76 open sub-items, 60 ticked (the first 3 of 39 below)
+- [13f](plan/phase-13f-peripheral-drivers.md): 25 open, 76 open sub-items, 60 ticked (the first 3 of 40 below)
   - (ticked) A console whose peer stops reading does not stop the image, on the PL011... (1 open sub-item)
   - (ticked) SDHOST, the BCM2835's other SD controller, by programmed I/O (hal/bcm2835's... (2 open sub-items)
   - SDMA and ADMA2 in hal/sdhci. (3 open sub-items)
@@ -353,7 +353,7 @@ How the finished phases were ordered (phase 3 beside 4 and 5, 6b and 6c before 7
 | **M4: HTTPS** (declared 2026-12-13) | The M1 application serves HTTPS (TLS 1.3, the project's own stack) and plain HTTP at the same time, and a plaintext-only build contains no TLS code. See [M4 definition](plan/milestones.md#m4-definition). | 10 |
 | M5: The hello-web showcase | hello-web complete, closed by its live dashboard page; with what it needs from 11 (HTTP/3), 11b, 12d and 13j (the last two's items in 12g). Declared after the last-line run, which also stands for M4's. See [the milestones after M4](plan/milestones.md#the-milestones-after-m4-the-owner-2026-12-17) (the owner, 2026-12-17). | 12g, 11, 11b |
 | M5b: The application framework | A second application, the collector, builds from one source on every host with authentication, a background job and settings, and a guide takes a newcomer to a running service; the framework's defects fixed (the owner, 2026-12-23, placing it after M5 and before M6). | 12i |
-| M6: hello-web performance and security diagnostics | hello-web and every library on its path as fast and small as the design allows, measured on each host; deferred security-related diagnostics, including the HTTPS investigation. | 12h, 12j |
+| M6: hello-web performance and security diagnostics | hello-web and every library on its path as fast and small as the design allows, measured on each host; deferred security-related diagnostics, including the HTTPS investigation. | 12h, 12j, 12k |
 | M7: Encrypted DNS in hello-web | EDNS(0), DNS over TLS, HTTPS and QUIC, used and shown by hello-web. | 11d |
 | M8: Raspberry Pi drivers on QEMU and models | 13f and 13k's board preparation, after 13j's rest and 13i. | 13j, 13i, 13f, 13k |
 | M9: Hyper-V and Windows | 13g's Hyper-V, the Windows backends, then the owner's Windows machine. | 13g |

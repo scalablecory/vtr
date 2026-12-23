@@ -1,18 +1,20 @@
-# Phase 12k: Speed, from the whole-repository review (proposed)
+# Phase 12k: Speed, from the whole-repository review (M6)
 
-**Proposed on 2026-12-23; not accepted, and no milestone chosen.** The owner's words that
+**Accepted in M6 on 2026-12-23** (the owner; "The owner's answers" at the end). Proposed
+the same day. The owner's words that
 day: "in a background thread, have an agent do a read-only, static analysis only, review
 of the entire repository as a high quality enthusiast high perf design. the review should
 be conducted systematically, every file." The lead session then offered a phase document
 for its speed findings, and reports that the owner said yes. Shown a summary of this one
 and asked about it, the owner said "push the speed-plan branch". Claude's reading: that is
-the document alone; both questions at its end are still open. Everything else here is
-Claude's proposal: the choice, order, limits and budgets.
+the document alone. Everything else here is Claude's proposal, which the owner then
+accepted as recommended: the choice, order, limits and budgets.
 
 The review read code and measured nothing. So a finding here is a suspicion with a place
 in the code, and each item starts with the measurement that can end it. Lines are those
 of main at 9ccb666fb, checked again on the branches `hyperv`, `windows` and `pi` as they
-were on 2026-12-23. The review's findings are kept outside the tree, on the Windows PC.
+were on 2026-12-23. The review's findings go into `plan/reviews/` (the owner's answers,
+item 3).
 
 **Reached when** every item below is done or ended by its own measurement, the result is
 in the README of the component it concerns, a gain that did not appear is recorded like
@@ -43,7 +45,7 @@ session, "Linux" the lead's; the PC may not edit what `plan/briefs/windows-pc.md
 |---|---|---|---|---|
 | 1. Measurements | Decides the rest | S | PC | Now |
 | 2. AES-GCM kernels | Measured limit: HTTPS on KVM at most 157 to 221 MB/s | M | PC | Now |
-| 3. Memory functions in images | Measured 3.5 ns a call; calls a request not counted | S | PC | Now |
+| 3. Memory functions in images | Measured 3.5 ns a call; calls a request not counted | S | PC | After M5's last line |
 | 4. Large answers from an image | Measured +16% on chargen from segmentation | S, M | PC (driver), Linux (host) | Driver now |
 | 5. The idle timer write | Measured gap of 12 us a request; this part unknown | S | PC | Now |
 | 6. Signing | Measured 422 us a signature; the change by counting | M | PC | Now |
@@ -51,14 +53,16 @@ session, "Linux" the lead's; the PC may not edit what `plan/briefs/windows-pc.md
 | 8. TCP output | Counted instructions, a few percent of an ACK | S | PC | Now |
 | 9. Huffman decoding | Measured 391 ns for 72 octets | S | PC | Now |
 | 10. Small costs in HTTP and io_uring | Unknown | S | Linux | After 12h's baseline |
-| 11. A link-time optimized build | Guess | S to try | PC | After 3 |
-| 12. File systems | Measured times; not on hello-web's path | M | PC | Now |
+| 11. A link-time optimized build | Guess | S to try | PC | After 3 and M5's last line |
+| 12. File systems | Moved to 13f (M8), 2026-12-23 | | | |
 | 13. Close | | S | Either | Last |
 
 S is under a day of a worker's time, M some days. **Two workers on the PC can start at
 once:** one with item 1's crypto cases, then 2 and 6; the other with item 1's image cases,
-then 3, 5 and 4's driver part. The two share no component. Measurements wait for a quiet
-machine, so the other one pauses for them.
+then 5 and 4's driver part, and 3 once M5's last line has passed. The two share no
+component. Measurements wait for a quiet machine, so the other one pauses for them. While
+M5 lasts, the PC's second worker takes the tool requests (`plan/briefs/windows-pc-tools.md`)
+instead, and 12k runs one worker.
 
 ## Items
 
@@ -372,10 +376,22 @@ bytes out of order.
   where Claude expects exits to cost more. So the verdicts of items 4 and 5 are taken on
   the Linux machine, and the PC's numbers only show the direction.
 
-## Questions for the owner
+## The owner's answers (2026-12-23)
 
-1. **Is this phase wanted, and in which milestone?** Recommended: yes, in M6 beside 12h,
-   which measures the same showcase. Item 12 could move to M8, with the drivers.
-2. **May the PC's two free workers start items 1, 2, 3, 5 and 6 before M5 is declared?**
-   Recommended: yes. They touch `crypto`, `hal/`, the runtime and the toolchain files,
-   none of which M5 is changing, and they stay on a branch until the lead merges it.
+The lead put two questions with its recommendations; the owner said "i'll go with your
+recommendations for phase 12k. merge and edit as you see fit."
+
+1. **Is this phase wanted, and in which milestone?** Yes, in M6 beside 12h, which
+   measures the same showcase. Item 12 (FAT and exFAT in runs of sectors) moved to 13f,
+   M8, with the drivers.
+2. **May the PC start before M5 is declared?** Items 1 (benchmarks only), 2 (AES-GCM), 6
+   (signing) and 9 (Huffman decoding) may start now, on a branch the lead merges: they
+   touch nothing M5 is changing. Items 3 (memory functions in images) and 11 (a link-time
+   optimized build) wait until M5's last-line run has passed: item 3 changes every
+   image's code through the toolchain files and item 11 moves every footprint gate, so
+   either would change the build that run validates. Item 3 lands with a decision record,
+   since it changes the toolchain files. Items 4, 5, 7, 8 and 10 keep the "Can start"
+   column's conditions; nothing in the lead's directories starts before the lead says so.
+3. **The review's findings go into the tree:** the PC commits the review to
+   `plan/reviews/` (plan files stand alone, the owner's rule), and this phase cites it
+   there.
