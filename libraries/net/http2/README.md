@@ -267,8 +267,8 @@ Every limit is a template argument or a config value; the defaults:
 - Server push (the client sends SETTINGS_ENABLE_PUSH = 0; the server never pushes).
 - Extended CONNECT (RFC 8441), and CONNECT tunnels: a CONNECT request reaches the handler
   as any request.
-- Trailers in responses (request trailers reach the handler; a streaming response's
-  `add_trailer` refuses each).
+- Trailers in a buffered handler's response (`http::response` offers none on any version);
+  a streaming response's `add_trailer` sends them, after its body.
 - A dynamic table in the server's encoder by default (`connection_storage`'s
   `EncoderTable` enables one).
 
@@ -312,12 +312,15 @@ Every limit is a template argument or a config value; the defaults:
   connection complete (their completion order pinned), 413 mid-body, a reset and a close
   mid-body, 408, DATA parked before our SETTINGS were acknowledged (stored once the reader
   takes room, or its stream reset; another stream's response written during the park
-  flushed then), a response longer than a response buffer, a throw before and after the
-  head, `failure_response` answering a throw before the head (its HPACK set, a HEAD's
-  length, after a failed body, the buffer of the unsent piece, none free: a bare 500; not
-  after the head or an `abort()`), and a handler that took the arena into a local and
-  freed it (a HEAD's writes dropped; a throw, after a take at once or at the body's end,
-  giving `on_failure` an empty head).
+  flushed then), a response longer than a response buffer, a streamed response's trailers
+  (six, after a 40,000-byte body finished at once or flushed in pieces, or after no body;
+  dropped for HEAD; a section over `response_room` resetting the stream; a CR LF and a
+  `content-length` refused), a throw before and after the head, `failure_response`
+  answering a throw before the head (its HPACK set, a HEAD's length, after a failed body,
+  the buffer of the unsent piece, none free: a bare 500; not after the head or an
+  `abort()`), and a handler that took the arena into a local and freed it (a HEAD's writes
+  dropped; a throw, after a take at once or at the body's end, giving `on_failure` an
+  empty head).
 - `http2_altsvc_test` (7 cases): the ALTSVC frame of a handler naming alternative
   services (RFC 7838 4): one per connection on stream 0 before the response's HEADERS,
   the origin lower case without port 443 (another port and an IPv6 literal kept), an

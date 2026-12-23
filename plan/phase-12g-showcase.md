@@ -535,6 +535,12 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The input buffer is held for the connection's life, not returned between
           frames: a lease per read (taken when bytes are ready, returned once the frames
           in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.
+          - [ ] Not built: a read owns its lease until it completes, and
+            `source_bound_stream` went with decision 0124. What it needs is a
+            readiness wait as an optional refinement of `io::byte_stream` on uring, the
+            netstack's TCP socket and the simulated stream, with a contract suite, then
+            http2 opting in; an idle connection would then hold no pool buffer (it holds
+            one now).
         - [x] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`,
           and a body is no longer bounded by a buffer's size: since 11b's L4 a buffered
           or awaited body that outgrows the stream's buffer is gathered into the stream's
@@ -575,8 +581,20 @@ line), each part's absence still proven by a footprint gate.
           web's trait is renamed `web::body_parameter` (http's `body_reader` kept). A
           60,000-octet JSON item POSTed over HTTP/1.1 and HTTP/2 in the twin, and by curl
           on Linux and QEMU.
-          - [ ] A response trailer from a streaming handler is refused on HTTP/2
-            (`add_trailer` returns false); HTTP/1.1 sends them.
+          - [x] A streaming handler's response trailers are sent on HTTP/2 as on HTTP/1.1:
+            after the body, one HEADERS frame with END_STREAM (RFC 9113 8.1), copied
+            into the response's memory with no count limit; a section over
+            `response_room` resets the stream (`oversized_heads`); dropped for HEAD.
+            `http2_streaming_test`'s four trailer cases, eight mutations killed. Sent for
+            every handler, as HTTP/1.1 sends them (decided without the owner, the lead's
+            choice of sending always over an opt-in trait).
+            - [ ] hello_web (kvm-x86_64, against the merge base b24fee319) grows .text
+              +512 with no handler adding a trailer: the hot paths `take_posts` +53,
+              `fill_output` +32 and `take_head` +9, the cold out-of-line `end_with_more`
+              393 and `keep_trailers` 21. hello_minimal +0.
+            - [ ] A streaming response on HTTP/2 refuses `add_field` past
+              `inline_fields` (its `response_more` has no memory until a trailer is
+              added); seen while testing trailers, not changed.
           - [x] Buffered and awaited handlers get a body past the connection buffer
             gathered into the stream's arena, bounded by `limits.max_body` alone (11b's
             L4: `gather`; `http2_bodies_test`'s 60 KiB body through 16 KiB buffers to a

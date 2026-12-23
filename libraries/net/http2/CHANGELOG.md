@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a streaming handler's response trailers (`response_stream::add_trailer`, which
+  refused each) are sent after its body as a HEADERS frame with END_STREAM (RFC 9113
+  8.1), copied into the response's memory, any number of them; a section over
+  `response_room` or one HTTP/2 cannot carry resets the stream (`oversized_heads`).
+  Dropped for a response without content.
 - Added: a streaming handler that asks for the peer (`http::peer_streaming_handler`) gets
   it, as a buffered one does.
 - Added: ALTSVC frames (RFC 7838 4). A handler with `alt_svc()` (`alt_svc_handler`) has

@@ -70,21 +70,21 @@
 // per buffered request with a body (the body, up to limits.max_body: one longer than the buffer
 // moves into the slot's arena, below, and grows there); one from `resp_pool` per response until it
 // is sent, and further ones for a body past it (http::response_more, the response's own memory,
-// with the fields past inline_fields); and an arena per stream slot (alloc::arena) over the
-// composition's alloc::arena_memory (as http::connection's; decision 0114): the head (method, path,
-// authority and fields, copied out of the decoded list when the HEADERS arrive), a gathered body
-// and the trailers live there, with what the handler allocates, until the stream ends unless the
-// handler takes it. The connection reads what it needs of the head (whether it is a HEAD request)
-// when the HEADERS arrive, and nothing of it after a take, which may be into a local the handler's
-// return or unwinding releases: on_failure and failure_response then get an empty head, and a
-// pulling handler that takes before its body's end gets no trailers. A refusal of that memory is
-// answered 503 (arena_refusals). A conn_pool buffer needs connection::min_full_input octets for
-// input and response_room + 64 for output, not a whole frame: a frame longer than the input buffer
-// is taken in pieces (connection.hpp, "Input"), and frames are written to fit the output buffer. A
-// pool that runs dry is out of memory, answered at once (decision 0124): with no buffer for its
-// input or output the connection closes (no_buffer); a request with no buffer for its body is
-// refused (refused_no_buffer, REFUSED_STREAM: retryable), and a pulled body that finds none fails
-// (503 before the response's head, else RST_STREAM).
+// with the fields past inline_fields and a streamed response's trailers); and an arena per stream
+// slot (alloc::arena) over the composition's alloc::arena_memory (as http::connection's; decision
+// 0114): the head (method, path, authority and fields, copied out of the decoded list when the
+// HEADERS arrive), a gathered body and the trailers live there, with what the handler allocates,
+// until the stream ends unless the handler takes it. The connection reads what it needs of the head
+// (whether it is a HEAD request) when the HEADERS arrive, and nothing of it after a take, which may
+// be into a local the handler's return or unwinding releases: on_failure and failure_response then
+// get an empty head, and a pulling handler that takes before its body's end gets no trailers. A
+// refusal of that memory is answered 503 (arena_refusals). A conn_pool buffer needs
+// connection::min_full_input octets for input and response_room + 64 for output, not a whole frame:
+// a frame longer than the input buffer is taken in pieces (connection.hpp, "Input"), and frames are
+// written to fit the output buffer. A pool that runs dry is out of memory, answered at once
+// (decision 0124): with no buffer for its input or output the connection closes (no_buffer); a
+// request with no buffer for its body is refused (refused_no_buffer, REFUSED_STREAM: retryable),
+// and a pulled body that finds none fails (503 before the response's head, else RST_STREAM).
 #pragma once
 
 #include <algorithm>
@@ -155,7 +155,7 @@ struct server_stats {
       arena_refusals = 0,      // answered 503: the request arena's memory refused
       body_too_large = 0,      // answered 413
       no_response_buffer = 0,  // answered 503 without a body
-      oversized_heads = 0,     // responses whose fields did not fit or HTTP/2 cannot carry: 500
+      oversized_heads = 0,     // fields too large or HTTP/2 cannot carry: 500 (trailers: reset)
       invalid_status = 0,      // handler statuses outside 200-599: answered 500
       timeouts = 0, accept_errors = 0, rejected_connections = 0;
   std::uint64_t invalid_config = 0; // streams closed at once: server_config::valid() is false
@@ -555,6 +555,12 @@ private:
               response* rs = nullptr, vtr::lease* body = nullptr) noexcept;
   void response_done(stream_ctx& c) noexcept;
   void fill_output() noexcept;
+  // The last DATA, or the trailers, of a response holding more than its buffer
+  // (server_answer.hpp).
+  [[gnu::cold, gnu::noinline]] data_written end_with_more(stream_ctx& c,
+                                                          std::span<const std::byte> rest) noexcept;
+  // A streamed response's last post: its trailers move to the stream (server_stream.hpp).
+  [[gnu::cold, gnu::noinline]] static void keep_trailers(stream_ctx& c) noexcept;
   static bool needs_room(const event& ev) noexcept;
   // Counts the conn_pool buffers held now into stats.buffers_peak (after each acquire).
   void note_buffers() noexcept;
