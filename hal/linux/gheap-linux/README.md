@@ -80,15 +80,15 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 out and back in rounds of 64. One thread, so no free is another heap's.
 2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), kernel
 6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized (linux-clang), under the
-measurement lock at a 1-minute load average of 0.94 to 0.97, fastest of 5 runs. Reproduce
+measurement lock at a 1-minute load average of 0.96 to 0.99, fastest of 5 runs. Reproduce
 with `tools/bench/collect.py --preset linux-clang --runs 5 gheap_linux_bench`.
 
 | Benchmark | ns/op |
 |---|---|
-| 64 bytes, freed without the size | 7.2 |
-| 64 bytes, freed with the size | 7.2 |
-| 4 KiB, freed without the size | 18.7 |
-| 100 KiB, freed without the size | 78.0 |
+| 64 bytes, freed without the size | 4.7 |
+| 64 bytes, freed with the size | 5.5 |
+| 4 KiB, freed without the size | 17.4 |
+| 100 KiB, freed without the size | 79.6 |
 
 ### Beside other allocators
 
@@ -98,7 +98,7 @@ and not. `benchmarks/compare.py` runs it and prints a table a workload; the comm
 `benchmarks/gheap_compare.cpp` say what each does.
 
 2026-12-22, the same machine and build, under the measurement lock at a 1-minute load
-average of 0.04 to 4.28, this program included; mimalloc 2.1.2, gperftools' tcmalloc 2.15.
+average of 0.74 to 4.76, this program included; mimalloc 2.1.2, gperftools' tcmalloc 2.15.
 Median of 3 rounds; ~ marks rounds that differ by more than a quarter. Reproduce with
 `hal/linux/gheap-linux/benchmarks/compare.py --rounds 3`. Three conditions to read them by:
 
@@ -111,71 +111,73 @@ Median of 3 rounds; ~ marks rounds that differ by more than a quarter. Reproduce
 
 Where the heap loses, hardened as it ships:
 
-- Coroutine frames take 13.1 ns, against 9.8 from `default_pool`, 10.0 from glibc, 9.1 from
-  mimalloc and 5.1 from tcmalloc. Unhardened they take 6.7.
-- 100 KiB takes 80.3 ns, against tcmalloc's 6.5 and mimalloc's 46.5.
-- Blocks to 256 bytes on one thread, and `mixed`, take one and a half times to nearly
-  twice mimalloc's and tcmalloc's time. glibc is slower than the heap in all of these.
+- 100 KiB takes 80.0 ns, against tcmalloc's 6.6 and mimalloc's 44.1.
+- Blocks to 256 bytes on one thread, and `mixed`, take about a third to a half longer than
+  with mimalloc and tcmalloc. glibc is slower than the heap in all of these.
+- Coroutine frames take 9.3 ns, against 5.2 from tcmalloc. `default_pool` takes 10.4,
+  glibc 10.1 and mimalloc 9.4.
 - `exchange`, where threads free each other's blocks, takes three times tcmalloc's time or
-  more from 2 threads up (decision 0205, item 3 and Consequences).
+  more from 2 threads up (decision 0205, item 3 and Consequences), and `handoff` to 4 and 8
+  threads takes longer than with tcmalloc too. The row for 8 is noisy: in 9 more rounds of
+  this heap minutes before, the median was 70.0 ns and the slowest 94.0.
 - In `burst` it holds the most at the peak, and after an explicit return with a tenth of the
-  blocks left it holds 930 MiB, against tcmalloc's 720 and glibc's 838. A block left keeps
+  blocks left it holds 930 MiB, against tcmalloc's 718 and glibc's 838. A block left keeps
   its 64 KiB page. No allocator here gave anything back within 1.5 s by itself while a
   tenth was left; with nothing left, this heap was down to 9 MiB in that time.
 
 | local | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
 |---|---|---|---|---|---|
-| local 16 B, ns | 7.7 | 4.8 | 8.3 | 4.2 | 4.4 |
-| local 64 B, ns | 7.2 | 4.8 | 8.3 | 4.3 | 4.4 |
-| local 256 B, ns | 8.0 | 5.7 | 17.6 | 4.3 | 4.4 |
-| local 4096 B, ns | 17.4 | 12.2 | 761.2 | 19.0 | 5.8 |
-| local 102400 B, ns | 80.3 | 61.5~ | 1910.2 | 46.5 | 6.5 |
+| local 16 B, ns | 6.3 | 4.3 | 8.7 | 4.1 | 4.3~ |
+| local 64 B, ns | 5.6 | 4.3 | 8.8 | 4.3 | 4.3 |
+| local 256 B, ns | 5.7~ | 4.3 | 17.9 | 4.2 | 4.3 |
+| local 4096 B, ns | 17.3 | 12.7 | 778.9 | 18.8 | 6.1 |
+| local 102400 B, ns | 80.0 | 64.5 | 1948.9 | 44.1 | 6.6 |
 
 | mixed | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
 |---|---|---|---|---|---|
-| mixed, ns | 10.3 | 7.0 | 19.0 | 6.6 | 6.6 |
+| mixed, ns | 9.1 | 6.9 | 19.5 | 6.7 | 6.7 |
 
 | latency | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
 |---|---|---|---|---|---|
-| allocate p99, ns | 30.0 | 30.0 | 120.0 | 30.0 | 20.0~ |
-| allocate p99.9, ns | 50.0 | 40.0 | 320.0 | 50.0 | 30.0 |
-| allocate p99.99, ns | 180.0 | 180.0~ | 730.0~ | 250.0 | 140.0~ |
+| allocate p99, ns | 30.0 | 30.0 | 130.0 | 30.0 | 30.0 |
+| allocate p99.9, ns | 50.0 | 50.0 | 330.0 | 50.0 | 30.0~ |
+| allocate p99.99, ns | 180.0 | 210.0~ | 720.0 | 240.0 | 150.0~ |
 | free p99, ns | 30.0 | 30.0 | 50.0 | 30.0 | 30.0 |
-| free p99.9, ns | 40.0 | 30.0 | 110.0~ | 40.0 | 30.0 |
-| free p99.99, ns | 220.0 | 130.0~ | 510.0 | 190.0 | 140.0~ |
+| free p99.9, ns | 40.0 | 30.0~ | 90.0~ | 40.0 | 40.0 |
+| free p99.99, ns | 210.0 | 180.0~ | 490.0 | 180.0 | 160.0~ |
 | the clock alone p99, ns | 20.0 | 20.0 | 20.0 | 20.0 | 20.0 |
 | the clock alone p99.9, ns | 20.0 | 20.0 | 20.0 | 20.0 | 20.0 |
-| the clock alone p99.99, ns | 20.0~ | 150.0~ | 30.0~ | 160.0~ | 190.0~ |
+| the clock alone p99.99, ns | 20.0 | 100.0~ | 20.0~ | 170.0 | 190.0~ |
 
 | handoff | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
 |---|---|---|---|---|---|
-| handoff to 1, ns | 44.6 | 44.0 | 211.6 | 49.9 | 55.3 |
-| handoff to 4, ns | 50.3 | 45.9 | 142.1 | 57.1 | 32.7 |
-| handoff to 8, ns | 69.5 | 63.2 | 370.6 | 73.6 | 48.2 |
+| handoff to 1, ns | 44.0 | 44.0 | 213.4 | 50.5 | 56.0 |
+| handoff to 4, ns | 51.5 | 47.3 | 147.1 | 56.6 | 32.5 |
+| handoff to 8, ns | 86.5~ | 63.8 | 365.3 | 73.3~ | 50.0 |
 
 | exchange | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
 |---|---|---|---|---|---|
-| exchange, threads: 1, ns | 16.7 | 12.2 | 21.4 | 10.2 | 10.4 |
-| exchange, threads: 2, ns | 47.6 | 37.7 | 48.2 | 42.4 | 15.7 |
-| exchange, threads: 4, ns | 67.4 | 49.6 | 64.3 | 62.7 | 17.9 |
-| exchange, threads: 8, ns | 76.9 | 56.9 | 79.5 | 75.0 | 19.8~ |
-| exchange, threads: 16, ns | 179.9 | 128.1 | 212.2 | 174.7 | 58.5 |
+| exchange, threads: 1, ns | 13.7 | 10.4 | 21.9 | 10.1 | 10.4 |
+| exchange, threads: 2, ns | 46.7 | 35.1 | 49.1 | 42.7 | 15.8 |
+| exchange, threads: 4, ns | 66.4 | 49.3 | 66.0 | 62.1 | 17.9 |
+| exchange, threads: 8, ns | 76.8 | 56.6 | 82.3 | 74.6 | 19.7 |
+| exchange, threads: 16, ns | 181.2 | 133.6 | 220.8 | 175.6 | 58.3 |
 
 | burst | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
 |---|---|---|---|---|---|
 | asked for, MiB | 1024 | 1024 | 1024 | 1024 | 1024 |
-| at the peak, MiB | 1200 | 1200 | 1136 | 1147 | 1144 |
+| at the peak, MiB | 1200 | 1200 | 1136 | 1147 | 1142 |
 | huge pages at the peak, MiB | 1200 | 1200 | 0 | 0 | 0 |
-| a tenth left, MiB | 1200 | 1200 | 1136 | 1147 | 1144 |
-| a tenth left, 1.5 s later, MiB | 1200 | 1200 | 1136 | 1147 | 1144 |
-| a tenth left, given back, MiB | 930 | 929 | 838 | 1147 | 720 |
-| nothing left, 1.5 s later, MiB | 9 | 9 | 838 | 904 | 720 |
-| nothing left, given back, MiB | 0 | 0 | 1 | 0 | 46 |
+| a tenth left, MiB | 1200 | 1200 | 1136 | 1147 | 1142 |
+| a tenth left, 1.5 s later, MiB | 1200 | 1200 | 1136 | 1147 | 1142 |
+| a tenth left, given back, MiB | 930 | 929 | 838 | 1147 | 718 |
+| nothing left, 1.5 s later, MiB | 9 | 9 | 838 | 904 | 718 |
+| nothing left, given back, MiB | 0 | 0 | 1 | 0 | 44 |
 
 | walk | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
 |---|---|---|---|---|---|
-| walk, ns | 67.4 | 66.8 | 89.7 | 88.1 | 86.8 |
-| dTLB misses a step | 0.763 | 0.763 | 0.958 | 0.955 | 0.951 |
+| walk, ns | 71.0 | 71.0 | 90.4 | 87.4 | 86.6 |
+| dTLB misses a step | 0.764 | 0.764 | 0.945 | 0.929 | 0.930 |
 | huge pages, MiB | 68 | 68 | 0 | 0 | 0 |
 
 The misses stay high with every block on a huge page: random reads over plain huge pages
@@ -185,4 +187,4 @@ with small ones. That is an inference; the host's side cannot be seen from here.
 
 | frames | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc | default_pool |
 |---|---|---|---|---|---|---|
-| frames, ns | 13.1 | 6.7 | 10.0 | 9.1 | 5.1 | 9.8 |
+| frames, ns | 9.3 | 5.7 | 10.1 | 9.4 | 5.2 | 10.4 |

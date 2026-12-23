@@ -7,7 +7,6 @@ using namespace vtr;
 
 int main() {
   using page = gheap::block_page<alloc::concurrent, gheap::hardened>;
-  constexpr page::id owner{1}, other{2};
   alignas(16) static std::byte blocks[4 * 64];
   // A fixed key, for the example alone: a heap draws it from entropy.
   page descriptor(64, 4, gheap::hardened::page_key(0x5eed));
@@ -17,8 +16,8 @@ int main() {
     block = descriptor.allocate(blocks);
   const bool full = descriptor.allocate(blocks) == nullptr;
 
-  descriptor.deallocate(taken[0], owner, owner);
-  descriptor.deallocate(taken[1], owner, other); // waits on the page's remote list
+  descriptor.deallocate(taken[0]);
+  descriptor.deallocate_remote(taken[1]); // another heap's free: waits on the page's remote list
   const bool own_first = descriptor.allocate(blocks) == taken[0];
   const bool then_remote = descriptor.allocate(blocks) == taken[1];
   std::printf("%zu-byte descriptor: full after four: %s; its own free first: %s; then the "

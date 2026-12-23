@@ -98,9 +98,11 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME gheap_qemu IMAGE gheap_demo TIMEOUT 60 EXPECT "gheap demo ok")
   if(VTR_BUILD_TESTS AND VTR_MAX_CORES EQUAL 1)
     # On one core the heap has no atomic instruction, inlined into its caller included.
+    # The image's first function, app_main as a rule, is listed as __text_start (uefi.ld).
     add_test(NAME gheap_single_core_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:gheap_demo>
-      --require "vtr::gheap::" --atomics-only-in "^(?!.*(vtr::gheap::|app_main))")
+      --require "vtr::gheap::"
+      --atomics-only-in "^(?!.*(vtr::gheap::|app_main|__text_start))")
     set_tests_properties(gheap_single_core_footprint PROPERTIES
       LABELS "footprint;build-target:gheap_demo")
   endif()

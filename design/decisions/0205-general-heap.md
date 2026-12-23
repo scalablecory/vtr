@@ -101,9 +101,20 @@ Three records written after or beside that research bind the design:
   segment of its own, a whole number of huge pages when it is at least one.
 - **8. The local path has no atomic instruction.** An allocation pops the page's free
   list. When that is empty it takes the list local frees went to, then the remote list,
-  then carves a block never used. A page descriptor's fields for the unselected remote
-  list and the unselected link key do not exist; neither does the owner check in a
-  single-core build (`alloc::local`), where every free is local.
+  then carves a block never used. So a freed block waits until the list before it is used
+  up, which also gives the hardened heap longer to find a second free of it or a write to
+  it; handing the last one freed out first would shorten that. A page descriptor's fields
+  for the unselected remote list and the unselected link key do not exist; neither does the
+  owner check in a single-core build (`alloc::local`), where every free is local.
+  - A descriptor split over two cache lines with more cores than one, what the owner writes
+    at every call and what another heap's free reads, was tried and is not in. On a quiet
+    machine, three builds in turn for 9 rounds (2026-12-22, a Ryzen 9 5950X), it made
+    blocks freed by another thread 10 to 17% faster: `handoff` to 1, 4 and 8 threads 44.0
+    to 39.7, 51.5 to 46.5 and 70.0 to 61.5 ns; `exchange` on 2, 4, 8 and 16 threads 46.3 to
+    40.9, 66.4 to 55.9, 77.3 to 64.1 and 176 to 154 ns. But blocks freed where they were
+    allocated paid for the second line: 5.67 to 6.09 ns at 64 bytes and 5.70 to 6.24 at
+    256. The most that was to cost, set before the run, was 0.4 ns. Look at it again, with
+    item 3, if a program of ours frees across threads in a hot path.
 - **9. The remote protocol.** The block's segment names its owner. A push publishes with
   release; the owner takes the whole list with one acquire exchange, so there is no ABA.
   A hosted thread's heap is abandoned at its exit and adopted, remote lists included, by
@@ -118,6 +129,13 @@ Three records written after or beside that research bind the design:
   cache whatever its delay, and the free pages inside segments in use. That call alone is
   not bounded, and it reaches the caller's heap and those without a thread, not the heaps
   other threads are using.
+  - A page run whose last block comes back goes to its segment at once, unless no other of
+    its class has a block to give. Keeping up to eight empty pages a heap was tried: a 4 KiB
+    pair takes a third fewer instructions, 195. But the pages kept hold their segments, 33 MiB
+    after `gheap_compare`'s `burst` where 9 stay now, and refusing to keep a segment's last
+    page did not change that; another class cannot use them, so the heap grows sooner; and
+    the heap on one core got 72 bytes of code over its bound. A form that keeps pages in one
+    segment only would bound the first of these; it is not tried.
 - **11. The provider contract gains page sizes, a huge request and `decommit`**, as the
   concept `alloc::paging_provider`, which refines `memory_provider`:
   - `page_sizes()` says which sizes the provider can back memory with now. It is a hint
@@ -200,8 +218,9 @@ Three records written after or beside that research bind the design:
     | `usable_size`, both forms | yes | yes | no | no | - |
     | any, of a large block | yes | yes | yes | yes | that it is large |
 
-    Another heap's block is not checked for "never handed out": that count is its owner's
-    and may move meanwhile. `usable_size` looks at the address alone and answers for a free
+    What is left over behind a run's last block counts as inside a block. Another heap's
+    block is not checked for "never handed out": that count is its owner's and may move
+    meanwhile. `usable_size` looks at the address alone and answers for a free
     block. Whoever gives a block up has it to itself, but a size may be asked by one thread
     while another writes to the block, and reading its mark then would be a data race.
 - **18. Large blocks have no header.** Only a large block starts a segment, so a free tells
@@ -209,20 +228,27 @@ Three records written after or beside that research bind the design:
   not to a heap: any thread frees one directly. The map is open addressing, read without
   a lock and written under the store's. It doubles at half full and keeps its old tables
   until the store goes, since a reader may be in one: together they are no larger than
-  the current one.
+  the current one. A search for an address that is not there, one for each `free` of
+  another allocator's block behind `malloc`, looks no farther than any entry was ever put:
+  removals use up the unused places it would otherwise stop at.
 - **19. The bounds of work.** A chain is at most 32 blocks or a page's worth of bytes. A
   slow path looks at 8 full pages for blocks others freed, in turn, before it takes a new
   page: with every full page looked at in vain moving to the end, all are looked at before
   their number has grown by about an eighth. The cache holds 16 runs and 64 MiB, for one
   second where the policy has a clock.
-- **20. What heaps share is under one spin lock**, held across the provider's calls, since a
-  provider has none (item 13). A sync policy may have a `relax()`, called while waiting:
-  a hosted one yields the CPU, because the holder may be a thread that is not running.
-  With `alloc::local` there is no lock.
+- **20. What heaps share is under a spin lock, the provider under another**, since a
+  provider has none (item 13). Neither is held for the other's work, but that the map asks
+  for a larger table while its own is held. So a call that the cache can serve does not
+  wait while the system takes back another thread's memory, which for a block of 2 GiB is 6
+  ms; one that needs the provider then does. A provider that said several threads may call
+  it at once would not end that wait: on Linux 6.18 one thread's `mmap` and `munmap` of 2
+  MiB, with no heap about, take the same 6 ms while another unmaps 2 GiB. A sync policy
+  may have a `relax()`, called while waiting: a hosted one yields the CPU, because the
+  holder may be a thread that is not running. With `alloc::local` there is no lock.
 - **21. Behind `malloc`, the heap is called back and forked.** A thread's first call
   registers its exit hook, for which glibc allocates; that inner call finds the thread
   barred from a heap of its own and borrows one, as an exiting thread does. `fork()` runs
-  handlers (`pthread_atfork`, registered at the heap's first use) that hold the store's lock
+  handlers (`pthread_atfork`, registered at the heap's first use) that hold the store's locks
   and the list's, so no lock is taken in the child by a thread it does not have. The heaps
   of those threads stay as they were: what a thread was doing to its heap when the fork
   came is not known to be whole, so the child never adopts one.
@@ -235,9 +261,11 @@ Three records written after or beside that research bind the design:
   mimalloc and snmalloc report under 5% for theirs; ours is measured by the phase's
   benchmark.
 - A program using frames and the heap has two size-class caches a core until item 1's
-  benchmark says otherwise. Its first numbers do not: `gheap_compare`'s `frames` takes 13.1
-  ns with this heap hardened, 6.7 unhardened and 9.8 with `default_pool`. And the tree has three remote-free protocols to keep correct
-  (`default_pool`'s inbox, `core-cache`'s rings, this one).
+  benchmark says otherwise. It does now: `gheap_compare`'s `frames` takes 9.3 ns with this
+  heap hardened, 5.7 unhardened and 10.4 with `default_pool` (hosted, one thread;
+  2026-12-22). Re-basing the pool is work of its own, not begun. Until then the tree has
+  three remote-free protocols to keep correct (`default_pool`'s inbox, `core-cache`'s
+  rings, this one).
 - Before item 5's page-frame allocator, a multi-chunk run returned on a no-OS host goes
   back as single chunks (0113 item 2), so a large block's memory serves segments again
   but not another large block of its size.

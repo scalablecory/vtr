@@ -17,6 +17,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   address is the heap's own. `before_fork()` and `after_fork()`, for a program with threads.
 - A thread whose first call is called back by the C library, as behind `malloc`, keeps one
   heap.
+- A pointer behind a page's last block panics whichever heap frees it, and `owns()` stays
+  fast for foreign addresses however many segments came and went.
+- A request of up to 2 KiB finds its class in a table, and a free calls nothing unless the
+  segment map has to search: a pair of calls takes a third fewer instructions.
+- A thread whose request the cache serves does not wait while the provider takes back another
+  thread's memory: the store holds its lock across no call of the provider's but the map's.
 - `gheap_fuzz`: any order of calls, against a model of the blocks that are out.
 - Known hazards (README): Not every misuse is found; A free block's bytes give its page's
   key away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory
