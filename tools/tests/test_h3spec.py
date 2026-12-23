@@ -104,7 +104,9 @@ class Judge(unittest.TestCase):
         self.assertEqual(h3spec.judge({}, {}, {}), ['no case passed'])
 
     def test_the_lists_are_the_real_case_names(self):
-        self.assertIn(KEY_UPDATE, h3spec.FINDINGS)
+        self.assertIn('treats a repeated setting identifier as an error whatever its value '
+                      '[HTTP/3 7.2.4]', h3spec.FINDINGS)
+        self.assertNotIn(KEY_UPDATE, h3spec.FINDINGS)  # RFC 9001 6: 0x010a, now passes
         self.assertIn(ZERO_RTT, h3spec.SKIPS)
 
 

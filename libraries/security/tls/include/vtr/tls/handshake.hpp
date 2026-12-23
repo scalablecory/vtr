@@ -458,6 +458,16 @@ public:
       return std::unexpected(alert::unexpected_message);
     return {};
   }
+  // The type byte of the first message not yet returned (whole or not), nullopt when
+  // empty(): what check_boundary() refuses, so a caller can name it (RFC 9001 6 makes a
+  // KeyUpdate unexpected_message wherever it is).
+  [[nodiscard]] std::optional<handshake_type> unread_type() const noexcept {
+    if (buffered_ != 0 && !delivered_from_storage_)
+      return static_cast<handshake_type>(storage_[0]);
+    if (!pending_.empty())
+      return static_cast<handshake_type>(pending_[0]);
+    return std::nullopt;
+  }
 
 private:
   std::span<std::byte> storage_;

@@ -39,7 +39,8 @@ secret with its level and direction, the peer's quic_transport_parameters (0x39)
 arrives, and a client's tickets. No middlebox compatibility mode (a server refuses a
 ClientHello with a legacy_session_id: `protocol_violation()`), ALPN required
 (no_application_protocol), transport parameters required (missing_extension), a KeyUpdate
-is unexpected_message, bytes at a level TLS has left are PROTOCOL_VIOLATION (RFC 9001
+is unexpected_message at every level, other bytes at a level TLS has left are
+PROTOCOL_VIOLATION (RFC 9001
 4.1.3, 6, 8.1 to 8.4). `write`, `update_key`, `close` and `receive` do not exist in the
 mode. Over TCP, a ClientHello carrying quic_transport_parameters is unsupported_extension
 (8.2). QUIC's adapter is `vtr/quic/tls_adapter.hpp` in `quic`.

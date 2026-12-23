@@ -253,15 +253,15 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           9114 4.3.1; `http3_connection_test`); the Linux host takes `--h3-connections N`.
           The QUIC group: 42 passed, 1 finding, 1 pending; the HTTP/3 group: 40 passed, 2
           findings.
-      - [ ] Finding, "MUST send unexpected_message TLS alert if KeyUpdate in Handshake is
-            received [TLS 6]": vtr closes with PROTOCOL_VIOLATION, as RFC 9001 4.1.3 asks
-            of Handshake data TLS has not consumed when the 1-RTT keys arrive (RFC 9000
-            11: a generic code can always be used); a KeyUpdate at 1-RTT gets 0x010a.
-            Fix: RFC 9001 6 says "Endpoints MUST treat the receipt of a TLS KeyUpdate
-            message as a connection error of type 0x010a", in every epoch; close with
-            0x010a here too, with a test of our own, and drop the entry from
-            `tools/interop/h3spec.py`'s list (the owner's "no RFC deviations" direction;
-            the lead, 2026-12-23).
+      - [x] Fixed, "MUST send unexpected_message TLS alert if KeyUpdate in Handshake is
+            received [TLS 6]": a KeyUpdate is a connection error 0x010a (RFC 9001 6) at
+            every level: Initial and Handshake as the next message, after the message that
+            moves TLS to the next level (where other unread bytes stay 4.1.3's
+            PROTOCOL_VIOLATION), at a level TLS has left, and at 1-RTT as before
+            (`tls_quic_test`, "a KeyUpdate at Initial and Handshake is unexpected_message,
+            never PROTOCOL_VIOLATION"; 2 mutations killed, `quic_mutations.json`). The
+            entry is gone from `tools/interop/h3spec.py`'s list; `quic_h3spec`: 43 passed,
+            0 failed, 1 pending.
       - [ ] Finding, "treats a repeated setting identifier as an error whatever its value
             [HTTP/3 7.2.4]": vtr refuses a repeated known identifier and ignores an
             unknown one repeated; RFC 9114 7.2.4 makes the receiver's check a MAY.
