@@ -142,8 +142,11 @@ hello-web example, and phases 11, 11b and 12g.
   pushes main.
 - Commit each coherent unit with its plan tick. Every commit message ends with the
   attribution lines the session's instructions give.
-- When a batch is ready to merge, tell the owner, who tells the Linux lead. Before that,
-  on the branch with main merged in: `tools/check.py gate NAME` for each new component,
+- When a batch is ready to merge, push it. What the Linux lead must know or do goes into
+  [windows-pc-notes.md](windows-pc-notes.md) with that push, never through the owner: "i'm
+  not passing messages to the lead. this needs to be done as part of your pushes" (the
+  owner, 2026-12-23). The Linux lead reads that file at each merge. Before the push, on the
+  branch with main merged in: `tools/check.py gate NAME` for each new component,
   the QEMU tests the batch added (task A on `kvm-x86_64`, task C on its `raspi3b`,
   `virt` or other preset), task B's Windows tests on Windows, `tools/check-deps/
   docs_check.py`, and `nice tools/ci.sh deps`, all passing.
