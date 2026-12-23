@@ -7,7 +7,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 set(hyperv_deps core buffer time coro executor async-io x86_64)
 set(hyperv_vmbus src/vmbus.cpp src/vmbus_channel.cpp src/vmbus_message.cpp src/vmbus_poll.cpp
   src/vmbus_ring.cpp src/netvsc.cpp src/netvsc_data.cpp src/netvsc_message.cpp
-  src/storvsc.cpp src/storvsc_data.cpp src/storvsc_message.cpp)
+  src/storvsc.cpp src/storvsc_data.cpp src/storvsc_message.cpp src/time_sync.cpp)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_library(NAME hyperv KIND machine DEPS ${hyperv_deps}
     SOURCES src/synic.cpp src/timer.cpp ${hyperv_vmbus})
@@ -36,6 +36,10 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_storvsc_test SOURCES tests/hyperv_storvsc_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_storvsc_data_test SOURCES tests/hyperv_storvsc_data_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_storvsc_loss_test SOURCES tests/hyperv_storvsc_loss_test.cpp DEPS hyperv)
+  # The host's time, from the simulated service (testing/time_sync_model.hpp).
+  vtr_test(NAME hyperv_time_sync_test SOURCES tests/hyperv_time_sync_test.cpp DEPS hyperv)
+  vtr_fuzz(NAME hyperv_time_sync_fuzz SOURCES fuzz/time_sync_fuzz.cpp DEPS hyperv
+           CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/time_sync_corpus)
   vtr_fuzz(NAME hyperv_host_fuzz SOURCES fuzz/host_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
   vtr_fuzz(NAME hyperv_vmbus_fuzz SOURCES fuzz/vmbus_fuzz.cpp DEPS hyperv

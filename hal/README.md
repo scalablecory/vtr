@@ -60,6 +60,7 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | Hyper-V's VMBus (QEMU's `vmbus-bridge`) | `hal/hyperv` | `vmbus.hpp`, `vmbus_channel.hpp` |
 | Hyper-V's synthetic network adapter (NetVSC) | `hal/hyperv` | `netvsc.hpp` |
 | Hyper-V's synthetic SCSI controller and its disks (StorVSC) | `hal/hyperv` | `storvsc.hpp` |
+| Hyper-V's time synchronization service | `hal/hyperv` | `time_sync.hpp` |
 | UEFI boot services, memory map, ConOut | `hal/uefi` | |
 | GICv2 (GIC-400) and v2m MSI frame | `hal/arm` (its use on a core: `hal/aarch64`) | `gicv2.hpp` |
 | PL011 UART, including the RP2350's | `hal/arm` (the boot console over it: `hal/aarch64`) | `pl011.hpp`, `pl011_stream.hpp` |
