@@ -6,17 +6,23 @@ prototype that applies the rules below to past commits; it is not in the tree.
 ## What history shows
 
 I looked for entries that existed before a branch and whose `"expect"` changed in it: the
-recorded cases of a verdict that really changed. There are 16, in 12 branches.
+recorded cases of a verdict that changed. There are 20, in 14 branches. (e2ad0f152 has 8
+more, not counted: their `why` said "survives" already and only the field was added.) A
+verdict that changed and was not recorded is not in this evidence.
 
-- **Today's `--since` finds 14 of the 16.** The other two changed because of code that
-  `--since` never looks at: another component that the test links.
-  - `http` `server_accept.hpp` (336b78568): uring's listeners began to wake on
-    `descriptor_freed`, so http's own wake had no oracle left.
-  - `netstack` `stack_tables.cpp` (7bcd9f459): only `tcp` and other netstack files changed
-    (or the entry never had an oracle; I cannot tell which).
-- **A1's narrow rule (the quoted line or its function) finds 9 of the 16.** The other five
-  that today's `--since` finds changed because of the program under test (`hello.cpp`, a
-  twin's host file) or another function of the mutated file.
+- **Today's `--since` selects 19 of the 20, one of them by luck.** Two changed, as far as I
+  can tell, because of code that `--since` never looks at: files the test links, outside
+  the mutated file.
+  - `http` `server_accept.hpp` (336b78568): not selected. uring's listeners began to wake
+    on `descriptor_freed`, so http's own wake had no oracle left.
+  - `netstack` `stack_tables.cpp` (7bcd9f459): selected only because the README or spec
+    beside its tests changed. In code, only `tcp` and other netstack sources changed (or
+    the entry never had an oracle; I cannot tell which).
+- **The proposed `--since` selects 18 of the 20: it loses the lucky one.** `--all-inputs`
+  below is meant to select both of these; I have not run a prototype of it.
+- **A1's narrow rule (the quoted line or its function) selects 11 of the 20.** The other
+  seven of the 18 changed because of the program under test (`hello.cpp`, a twin's host
+  file) or another function of the mutated file.
 - **Much of what `--since` selects is no input at all.** It counts every file beside the
   tests, so a change to `tests/README.md` or to the spec itself selects the whole spec. So
   does an executable bit (this branch: 762 entries, about 2.3 h by the estimate).
@@ -41,12 +47,13 @@ Every old entry gets the reasons that apply to it:
 | no input | a README, a mutation spec, a comment, an executable bit | not counted | not counted |
 
 - `--since REV` keeps its name and meaning (the entries whose verdict may differ) and
-  loses only the last row and new cases. It found the same 14.
-- `--by-line` is a new option of `--since`, for use while developing. It missed 5 of the
-  14, so it is not what a batch closes with, and its output says so.
-- `--all-inputs` is a new option of `--since` that also takes `elsewhere`. It would have
-  found all 16. It reads the build's own dependency lists; a test that is not built is
-  `unknown`.
+  loses the `no input` row and the second `new cases` row. `elsewhere` is not selected
+  today either; now it is reported. It selected 18 of the 20.
+- `--by-line` is a new option of `--since`, for use while developing. It selected 11 of
+  the 20, so it is not what a batch closes with, and its output says so.
+- `--all-inputs` is a new option of `--since` that also takes `elsewhere`. It reads the
+  build's own dependency lists; a test that is not built is `unknown`. Before it is
+  called done it must select the two entries above.
 - Every selection prints what it left out, per reason, and the option that takes it:
 
       mutate: mutations.json: 14 of 95 entries selected since main (5 entry, 4 file scope, ...)
@@ -127,5 +134,5 @@ being built now, since nothing here depends on it.
 
 ## Questions for the lead
 
-1. Is `--by-line` wanted, given that it missed 5 of 14? The alternative is `--since` alone.
+1. Is `--by-line` wanted, given that it selected 11 of 20? The alternative is `--since` alone.
 2. Is 10 minutes the right limit for `--yes`? It is your own limit for asking.
