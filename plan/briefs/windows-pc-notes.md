@@ -47,17 +47,31 @@ owner unless it says so.
   - The Linux lead (2026-12-23): rewritten with the screenshot retakes before M5 is
     declared.
 
+## To merge
+
+- `tools` (f862c2b42, 2026-12-23), batch 4: C0, C1, C2, C3, D1, D2, D20 and D21. It merges
+  cleanly with main at f640305ea. E19's item is in it, for the worker who has it, and the
+  PC's tools worker stays off `run.py` until that is merged. What it changes for others:
+  - A gate's standalone step runs whenever the component's own code or tests changed, not
+    only its CMake, and builds only the component's own targets (http3, cold: 172 s
+    before, 19 s now).
+  - In a gate the interop runner's cases run on linux-gcc only, and only when the QUIC
+    path changed. The PC has no Docker, so the time this saves is not measured, and no
+    quic gate has passed with it yet.
+  - `footprint.py diff --symbols TARGET -p PRESET` and `insn.py BIN --base-rev` compare
+    with the merge base unless told otherwise, and keep the base they built.
+  - New: `check.py precheck NAME` (the checks without a test, 16 s for two libraries), and
+    `check.py gate --changed`, for a batch still open; a finished item needs `gate NAME`.
+    The second has not run on a real batch yet.
+
 ## Fixes in files the PC does not edit
 
-- The dashboard's screenshot tests need one run with a Linux Chromium, which the PC lacks.
-  - The Linux lead (2026-12-23): they ran in the full tool discovery here after the
-    `tools` merge (Playwright's Linux shell); one case failed once under load and passed
-    alone, which became E18.
-
-Done on main (2026-12-23): both interop scripts are executable; the `.claude/` lines
-calling `check.py build` without a target and the `--since` sentences in `tests.md` and
-`vtr-worker.md`; `bug-reports/` in `CLAUDE.md`'s map; the uProf record is decision 0223
-(proposed).
+- `.claude/`, with `tools`: `vtr-worker.md` 137 to 139 and 360, `rules/headers.md` 50,
+  `.claude/README.md` 208, and `new-library`'s `SKILL.md` 106 and 112 say what is no
+  longer so, and nothing tells a worker of `precheck` or `gate --changed`. The new text is
+  in section 7 of the self-review 2026-12-23-tools-gate-and-diff-time.
+- Are `tools/interop/` and `examples/hello-web/tests/` free now? The tools brief holds
+  them, and J1 to J7 of `plan/tools.md` wait for them.
 
 ## Patches
 
