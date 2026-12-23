@@ -27,11 +27,14 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 | `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
 | `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
 | `rules/tools.md` | `tools/**/*.py`, `tools/**/*.sh` | lint and rewrap, tests on fixture trees, imports by path, in-memory tree sweeps, tool mutation specs |
-| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `debug-network`, `measure`, `profile-vtune`, `merge-worker`, `session-review`, `upkeep` |
+| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `anti-monkeys-paw`, `debug-network`, `measure`, `profile-vtune`, `merge-worker`, `session-review`, `upkeep` |
 | `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | reading, designing a change, the shared machine, quality, plan records, gates, the report, the self-review |
+| `agents/intent-reviewer.md` | the prompt of the judge that `anti-monkeys-paw` starts | what counts as the owner's intent, the two steps, what a finding needs, the verdict |
+| `skills/anti-monkeys-paw/intent-file.md` | read before `INTENT.md` is written | what goes in `INTENT.md` and how a quote is kept apart from a reading |
 
-`plan/rules.md` is outside this directory and loads with neither: it holds the plan's
+`INTENT.md`, at the root, is the owner's intent in their own words; no session loads it by
+itself. `plan/rules.md` is outside this directory and loads with neither: it holds the plan's
 policy (scope and who decides it, what a claim needs, the quality bar, library
 obligations, the owner's standing directions), and `CLAUDE.md` and the worker file send
 agents to it. This directory holds how the work is done; a policy repeated here is a

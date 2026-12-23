@@ -33,9 +33,11 @@ instead of only at reviews.
   is still running; wait. A task that shows finished with no report: check its branch
   (`git log main..<branch>`, `git -C <worktree> status`) and ask it for the report; never
   merge on the notification alone.
-- **The owner's words go in the same turn.** An answer or direction goes to memory, and
-  to `plan/rules.md` when it binds every session; a scope change goes to the phase file;
-  an accepted decision's status changes in its record.
+- **The owner's words go in the same turn,** as quotes, with anything you add marked
+  "Claude's reading" (`.claude/rules/plan.md`, "Recording what the owner said"). An answer
+  or direction goes to memory, to `plan/rules.md` when it binds every session, and to
+  `INTENT.md` when it outlives the task; a scope change goes to the phase file; an
+  accepted decision's status changes in its record.
 - **Report to the owner in plain terms** after each merge: what landed, measured; what is
   left; what is running. Every decision that is the owner's is a question, with a
   recommendation.
@@ -49,6 +51,11 @@ related items in one area or feature slice, ordered by feature value, with one g
 repeat-count, mutation and footprint pass and one self-review for the whole batch; never
 brief a single small item alone. A brief's scope is fixed when the worker starts: findings
 that land under a running worker's plan section go to a new worker, under another anchor.
+
+Before a brief that builds a new mechanism or changes a design is sent, and before a
+worker's design proposal is accepted, run the `anti-monkeys-paw` skill on it (the owner,
+2026-12-22, chose "Plans and batch merges"). A brief of fixes, tests or moves with no
+design choice in it skips this.
 
 **The task.**
 - The plan item (phase file and id), the goal, what was ruled out, and the owner's
@@ -277,6 +284,12 @@ The report enumerates every changed phase file and whether the lead-owned genera
 PLAN update is pending or complete. Verify those files against the diff; regenerate
 and check PLAN at the existing no-jobs handoff when needed, without adding an approval
 step or inferring that an omitted phase file was unchanged.
+
+Before step 1, run the `anti-monkeys-paw` skill on the batch, unless all of it is
+mechanical (moves, renames, regenerated files, measurements). Fix or rebut each finding;
+the owner is asked only when their own words don't settle it (the owner, 2026-12-22, chose
+"Lead resolves, you break ties"). The merge commit's message says the verdict and how each
+finding was resolved.
 
 1. On main: `git merge --no-ff <branch>`. Resolve conflicts by keeping both sides' rows
    and lines; the usual places are plan lists, index tables and the registry. PLAN.md's
