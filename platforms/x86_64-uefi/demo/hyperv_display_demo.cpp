@@ -102,8 +102,7 @@ public:
         longest = took;
     }
     print("display: %u scrolls, %lld us each, longest %lld us\n", lines,
-          static_cast<long long>(sum.ns / lines / 1000),
-          static_cast<long long>(longest.ns / 1000));
+          static_cast<long long>(sum.ns / lines / 1000), static_cast<long long>(longest.ns / 1000));
   }
   void status(std::string_view text) {
     grid_.status(text, bar);
