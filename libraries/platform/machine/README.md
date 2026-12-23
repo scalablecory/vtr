@@ -85,9 +85,9 @@ unaddressable, not truncated; a coherent domain does no maintenance; a non-coher
 cleans for `to_device`, invalidates in map and unmap for `from_device`, both for `both`,
 and nothing when it refuses. AArch64's maintenance runs on QEMU (`a64_dma_qemu`).
 
-`tests/serial_line_test.cpp`: 8 cases on a modelled UART: a UART at 9,600 baud loses
-nothing, a stalled one costs one wait and then one look a text, one that takes a little
-now and then holds a text for one wait, the count of what was lost, and a panic's second
-wait. On images, under a reader that stops: `console_stall_qemu` (x86-64),
+`tests/machine_serial_line_test.cpp`: 8 cases on a modelled UART: a UART at 9,600 baud
+loses nothing, a stalled one costs one wait and then one look a text, one that takes a
+little now and then holds a text for one wait, the count of what was lost, and a panic's
+second wait. On images, under a reader that stops: `console_stall_qemu` (x86-64),
 `kernel_console_stall_zcu102_qemu`, `cm_console_stall_qemu` and `rv_console_stall_qemu`.
 The mutation specs are in `tests/mutations.json`.

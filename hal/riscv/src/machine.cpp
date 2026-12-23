@@ -138,12 +138,12 @@ struct uart_port {
   }
   static void pause() noexcept {}
 };
-constinit machine::serial_line<uart_port> line;
+constinit machine::serial_line<uart_port> uart_line;
 } // namespace
 
 extern "C" [[gnu::used]] void vtr_rv_uart_put(char c) noexcept {
   if (uart)
-    line.put(c);
+    uart_line.put(c);
 }
 // Where every character of output goes: the board's NS16550 above, unless the image defines
 // its own (console_hook.hpp). A weak alias, so an image without one has the same code.
@@ -157,9 +157,9 @@ struct serial_sink {
 // Before each text. Says what a stall lost, once the UART takes text again: the print finds
 // no stall then, so it is one call deep.
 void begin_text() noexcept {
-  if (const std::uint64_t lost = line.begin()) [[unlikely]] {
+  if (const std::uint64_t lost = uart_line.begin()) [[unlikely]] {
     print("\nvtr: console: %llu characters lost\n", static_cast<unsigned long long>(lost));
-    line.not_told(lost);
+    uart_line.not_told(lost);
   }
 }
 } // namespace
@@ -201,7 +201,7 @@ void setup(const board& b) noexcept {
 }
 
 // --- console --------------------------------------------------------------------------------
-void console_try_again() noexcept { line.try_again(); }
+void console_try_again() noexcept { uart_line.try_again(); }
 
 void write(const char* s, std::size_t n) noexcept {
   begin_text();

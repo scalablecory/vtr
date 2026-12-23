@@ -188,7 +188,7 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
   (`tests/freestanding/interrupt_hook.cpp`, the same on every no-OS HAL). `write_some`
   under a serial reader that stops: `hello_web_serial_stall_qemu` (`examples/hello-web`);
   `write`, `print` and a panic under one: `console_stall_qemu` (the line itself on a
-  modelled UART: `serial_line_test` in `libraries/platform/machine`).
+  modelled UART: `machine_serial_line_test` in `libraries/platform/machine`).
   A missing x2APIC or TSC-deadline timer: `no_x2apic_qemu` and `no_tsc_deadline_qemu` (the
   panics); the memory-mapped APIC, and the leaves behind Hyper-V's: `hal/hyperv`'s booted
   tests.

@@ -58,21 +58,21 @@ struct uart_port {
   }
   static void pause() noexcept {}
 };
-constinit machine::serial_line<uart_port> line;
+constinit machine::serial_line<uart_port> uart_line;
 
 struct serial_sink {
   void operator()(char c) noexcept {
     if (uart)
-      line.put(c);
+      uart_line.put(c);
   }
 };
 
 // Before each text. Says what a stall lost, once the UART takes text again: the print finds
 // no stall then, so it is one call deep.
 void begin_text() noexcept {
-  if (const std::uint64_t lost = line.begin()) [[unlikely]] {
+  if (const std::uint64_t lost = uart_line.begin()) [[unlikely]] {
     print("\nvtr: console: %llu characters lost\n", static_cast<unsigned long long>(lost));
-    line.not_told(lost);
+    uart_line.not_told(lost);
   }
 }
 } // namespace
@@ -105,7 +105,7 @@ void setup(const board& b) noexcept {
 }
 
 // --- console --------------------------------------------------------------------------------
-void console_try_again() noexcept { line.try_again(); }
+void console_try_again() noexcept { uart_line.try_again(); }
 
 void write(const char* s, std::size_t n) noexcept {
   begin_text();
