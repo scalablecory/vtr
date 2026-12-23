@@ -101,4 +101,16 @@ vtr::task<void> reset_after(vtr::exec::executor& ex, print_fn print, adapter_end
     reset();
 }
 
+// Keeps the started adapter feeding `stack` (adapter::keep) until `stop`, and calls `reset()`
+// after an end it cannot recover from, as reset_after does. What serves on the stack runs
+// beside it, and has no link meanwhile.
+template <class Memory, class Reset>
+vtr::task<void> keep_or_reset(vtr::exec::executor& ex, adapter<Memory>& network,
+                              vtr::net::stack& stack, vtr::buffer_pool& rx_pool, print_fn print,
+                              Reset reset, vtr::io::cancel_token stop) {
+  const adapter_end end = co_await network.keep(stack, rx_pool, stop);
+  if (end != adapter_end::canceled)
+    co_await reset_after(ex, print, end, std::move(reset), stop);
+}
+
 } // namespace vtr::web_host::hyperv_guest
