@@ -24,8 +24,27 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   flips; failing ranges (one reaching past 2^64 included) and `fail_next`; a stall with
   cancellation and abandonment; a full queue; the log and the record table full;
   read-only.
+- The overwrite mark (`vtr/block/testing/overwrite_mark.hpp`): only the text with zeros
+  after it to 64 KiB counts, not an empty disk nor one with a byte set at the last place;
+  one that cannot be read whole is none; putting it replaces what was there, survives a
+  power cut and asks for no more blocks than the device takes.
 
 The FUA write-back mutation survived until the FUA test overwrote an unflushed block.
+
+## block_cache_test
+
+`tests/block_cache_test.cpp`, on `vtr/block/sector_cache.hpp`: the slot given up is unused,
+clean, data or metadata, the oldest of each, and never one of the three used last; a model
+of a step run again after each load gets two and four sectors from a cache of 4 or 16
+dirty ones with a load for each, and five from a cache of 4 never.
+## block_run_test
+
+`tests/block_run_test.cpp`, on `vtr/block/sector_run.hpp`: a run's length at the transfer
+limit, one byte short of a sector, below one sector, with 4 KiB sectors, and at an address
+one alignment step off; a dirty sector at the first, the last and the first place past a
+read run, two of them in either order, and none in a write's way; the cached copies after
+a write that succeeded and one that failed, with the sectors just before and after it
+kept; one request in each direction, and a failure of each told.
 
 ## The same contract on the drivers
 

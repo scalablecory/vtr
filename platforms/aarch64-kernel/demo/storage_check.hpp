@@ -1,10 +1,7 @@
 // What the USB demos do with a stick (usb::msc::legacy::disk), the same over either controller. It
 // is also what to run against a real stick, so **it writes only to one that its owner marked**:
-// its first 64 KiB are `stick_mark` and then zeros, all of it read without an error. Any other,
-// an empty one too, is identified and read, no more, and the log says how to mark it. Emptiness
-// says nothing: ext4, LVM, btrfs and some RAID labels leave the first block zero. Nor does the
-// text alone: mdadm's superblock (format 1.2) starts at 4 KiB and ZFS's labels at 8 KiB, so a
-// stick that was put to use after it was marked may have kept the text.
+// vtr/block/testing/overwrite_mark.hpp says how. Any other, an empty one too, is identified and
+// read, no more, and the log says how to mark it.
 //
 // A marked one gets a pattern in its middle and a text in its last block, then in its first
 // 32 MiB a FAT and an exFAT file system, each formatted, used, checked and mounted again; at the
@@ -20,6 +17,7 @@
 #include <span>
 #include <string_view>
 #include <vtr/block/slice.hpp>
+#include <vtr/block/testing/overwrite_mark.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exfat/check.hpp>
 #include <vtr/exfat/format.hpp>
@@ -70,45 +68,6 @@ vtr::task<bool> reads_filled(Disk& disk, std::uint64_t lba, std::uint32_t count,
 }
 
 inline constexpr std::string_view last_block_text = "vtr: the last block";
-
-// Named also in the check sheet of plan/phase-13k-hardware-ready.md and in this platform's
-// CMakeLists.txt (stick_mark): change all three.
-inline constexpr std::string_view stick_mark = "vtr: overwrite this stick";
-
-// The mark and the zeros after it: all of stick_buffer.
-template <class Disk>
-vtr::task<bool> is_marked(Disk& disk) {
-  const std::uint32_t count = sizeof stick_buffer / disk.geometry().block_size;
-  std::memset(stick_buffer, 0xee, sizeof stick_buffer);
-  const auto c = co_await disk.read_blocks(0, count, stick_lease());
-  if (!c.status || *c.status != sizeof stick_buffer || c.buffer.size() != sizeof stick_buffer)
-    co_return false;
-  const auto bytes = c.buffer.bytes();
-  if (std::memcmp(bytes.data(), stick_mark.data(), stick_mark.size()) != 0)
-    co_return false;
-  for (const std::byte b : bytes.subspan(stick_mark.size()))
-    if (b != std::byte{0})
-      co_return false;
-  co_return true;
-}
-
-template <class Disk>
-vtr::task<bool> mark_again(const char* who, Disk& disk) {
-  vtr::lease data = stick_lease();
-  const auto bytes = data.append(sizeof stick_buffer);
-  std::memset(bytes.data(), 0, bytes.size());
-  std::memcpy(bytes.data(), stick_mark.data(), stick_mark.size());
-  const auto c = co_await disk.write_blocks(0, std::move(data));
-  bool ok = c.status.has_value();
-  if (ok) {
-    const auto flushed = co_await disk.flush();
-    ok = flushed.has_value();
-  }
-  if (ok)
-    ok = co_await is_marked(disk);
-  vtr::platform::print("%s: the stick is %s\n", who, ok ? "marked again" : "NOT MARKED AGAIN");
-  co_return ok;
-}
 
 template <class Disk>
 vtr::task<bool> check_blocks(const char* who, Disk& disk) {
@@ -264,7 +223,7 @@ vtr::task<bool> check_medium(const char* who, vtr::exec::executor& ex, Disk& dis
   }
   auto& blocks = disk.converted(); // a failure throws; FAT and exFAT get the old form
   // Before anything is written, and a failure throws past every write.
-  const bool marked = co_await is_marked(blocks);
+  const bool marked = co_await vtr::block::testing::has_overwrite_mark(blocks, stick_lease());
   // The last block can be read. What it holds does not matter.
   (void)co_await reads_filled(blocks, g.block_count - 1, 1, 0);
   if (!co_await time_reads(who, ex, blocks))
@@ -273,7 +232,7 @@ vtr::task<bool> check_medium(const char* who, vtr::exec::executor& ex, Disk& dis
     vtr::platform::print("%s: the stick does not carry the mark: it was only read\n", who);
     vtr::platform::print("%s: to have ALL OF IT OVERWRITTEN, mark it on Linux: "
                          "printf '%s' | sudo dd of=/dev/sdX bs=64K conv=sync,fsync\n",
-                         who, stick_mark.data());
+                         who, vtr::block::testing::overwrite_mark.data());
     co_return true;
   }
   if (g.read_only)
@@ -285,7 +244,8 @@ vtr::task<bool> check_medium(const char* who, vtr::exec::executor& ex, Disk& dis
     sound = co_await check_fat(who, part);
   if (sound)
     sound = co_await check_exfat(who, part);
-  const bool again = co_await mark_again(who, blocks);
+  const bool again = co_await vtr::block::testing::put_overwrite_mark(blocks, stick_lease());
+  vtr::platform::print("%s: the stick is %s\n", who, again ? "marked again" : "NOT MARKED AGAIN");
   co_return sound&& again;
 }
 

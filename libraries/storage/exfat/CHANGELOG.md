@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed, since the first version: a write that filled the cache with dirty sectors failed
+  with `corrupt`, its data written and its size not, when the file's entry set crosses a
+  sector (a long name): the set's sectors pushed each other out. The cache now keeps the
+  sectors used last (`block::slot_to_reuse`; `exfat` depends on `block`).
 - Fixed: `repair()` deleted the sound files that a file with a wrong length ran into. It
   now decides whose each such cluster is before it changes anything, cuts the file that
   does not prove its claim, and changes nothing when it cannot tell

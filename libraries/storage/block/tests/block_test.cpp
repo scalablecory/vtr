@@ -2,10 +2,11 @@
 // aligned, limited, out-of-order), its fault injection (power loss: lost, torn in any
 // arrangement and reordered unflushed writes, those larger than the log too; flushed and
 // FUA writes kept; bit flips; failing ranges; a stalled device; a full queue) and the
-// slice view.
+// slice view. Also the mark that lets a demo overwrite a disk.
 #include <vtr/block/legacy.hpp>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/block/slice.hpp>
+#include <vtr/block/testing/overwrite_mark.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -641,6 +642,85 @@ TEST_CASE("block: a read-only device refuses writes with state_conflict (read_on
   read_sync(f, 0, &rs);
   CHECK(rs.has_value());
   CHECK(f.dev.geometry().read_only);
+}
+
+namespace {
+// has_overwrite_mark (or, with `put`, put_overwrite_mark) on a device; a throw is false and is
+// said in `threw`.
+template <class F>
+bool mark_sync(F& f, bool put, bool* threw = nullptr) {
+  bool out = false, thrown_out = false;
+  struct body {
+    static task<void> run(F& f, bool put, bool& out, bool& threw) {
+      try {
+        out = put ? co_await block::testing::put_overwrite_mark(f.device(), f.buffer())
+                  : co_await block::testing::has_overwrite_mark(f.device(), f.buffer());
+      } catch (const vtr::failure&) {
+        threw = true;
+      }
+    }
+  };
+  REQUIRE(f.run(body::run(f, put, out, thrown_out)));
+  if (threw)
+    *threw = thrown_out;
+  CHECK_EQ(f.buffers_free(), buf_count);
+  return out;
+}
+void put_text(std::vector<std::byte>& media, std::size_t at, std::string_view text) {
+  std::memcpy(media.data() + at, text.data(), text.size());
+}
+memory_options write_through(std::uint32_t block_size, std::uint32_t max_transfer = 256) {
+  memory_options o;
+  o.volatile_cache = false;
+  o.block_size = block_size;
+  o.max_transfer_blocks = max_transfer;
+  return o;
+}
+} // namespace
+
+TEST_CASE("block: only the mark and zeros after it to 64 KiB let a disk be overwritten") {
+  for (const std::uint32_t size : {512u, 4096u}) {
+    mem_fixture<> f(write_through(size), 256 * 512 / size * 2, 0);
+    CHECK(!mark_sync(f, false)); // empty
+    put_text(f.media, 1024, "a superblock");
+    CHECK(!mark_sync(f, false)); // empty in its first block only, for 512 bytes
+    put_text(f.media, 0, block::testing::overwrite_mark);
+    CHECK(!mark_sync(f, false));
+    std::memset(f.media.data() + 1024, 0, 512);
+    CHECK(mark_sync(f, false));
+    f.media[65535] = std::byte{1}; // the last byte that counts
+    CHECK(!mark_sync(f, false));
+    f.media[65535] = std::byte{0};
+    f.media[65536] = std::byte{1};
+    CHECK(mark_sync(f, false));
+    f.media[block::testing::overwrite_mark.size() - 1] = std::byte{'c'};
+    CHECK(!mark_sync(f, false));
+  }
+}
+
+TEST_CASE("block: a mark that cannot be read whole is no mark") {
+  mem_fixture<> f(write_through(512), 256, 0);
+  REQUIRE(mark_sync(f, true));
+  f.dev.fail_reads(127, 1);
+  bool threw = false;
+  CHECK(!mark_sync(f, false, &threw));
+  CHECK(threw);
+  mem_fixture<> small(write_through(512), 127, 0); // no room for it
+  put_text(small.media, 0, block::testing::overwrite_mark);
+  CHECK(!mark_sync(small, false));
+  CHECK(!mark_sync(small, true));
+}
+
+TEST_CASE("block: the mark is put over what was there, durably, in requests the device takes") {
+  mem_fixture<> f(write_through(512, 3), 256, 0); // 3 blocks a request: 43 of them
+  std::memset(f.media.data(), 0xee, f.media.size());
+  CHECK(mark_sync(f, true));
+  CHECK(mark_sync(f, false));
+  CHECK(f.media[65536] == std::byte{0xee}); // and no more
+  mem_fixture<> cached;
+  CHECK(mark_sync(cached, true));
+  cached.lose_unflushed();
+  CHECK(mark_sync(cached, false));
 }
 
 TEST_CASE("block: the legacy memory device returns a failure as its code, its faults reached as "
