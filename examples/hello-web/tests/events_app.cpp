@@ -43,9 +43,17 @@ namespace web = vtr::web;
 
 std::string_view hello() { return "Hello from vtr!\n"; }
 
+// The fetcher a handler names: with web::ipv6 web::fetcher6 (AAAA and A, either family),
+// without it web::fetcher (the web-host README, "Fetching").
+#ifdef HELLO_EVENTS_IPV6
+using fetcher = web::fetcher6;
+#else
+using fetcher = web::fetcher;
+#endif
+
 // The upstream's Date: 502 when the fetch fails or the answer has none.
 web::handler_task<web::result<std::string_view, web::status_of<502>>>
-fetch(web::fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
+fetch(fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
   const auto got = co_await net.get("upstream.test", 80, "/", arena, stop);
   if (got.status == web::fetch_status::ok && !got.date.empty())
     co_return got.date;
@@ -53,7 +61,7 @@ fetch(web::fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
 }
 
 // Throws once its fetch ends, whatever the fetch gave.
-web::handler_task<std::string_view> fetch_fail(web::fetcher& net, web::arena& arena,
+web::handler_task<std::string_view> fetch_fail(fetcher& net, web::arena& arena,
                                                vtr::io::cancel_token stop) {
   (void)co_await net.get("upstream.test", 80, "/", arena, stop);
   vtr::raise<vtr::state_conflict>(vtr::errc::closed);

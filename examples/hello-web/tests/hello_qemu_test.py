@@ -98,6 +98,9 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           [--no-rtc WHY]   (the machine takes the time from its host, not the
                           RTC, and has none for that reason: the log says so, /now never
                           gives a time before NTP's, whose first step is years)
+                          [--now-before-lease DATE]   (QEMU's RTC at DATE, which the clock
+                          refuses, and no DHCP server until /now has answered 503 at the
+                          link-local address; then the lease and NTP's time: nothing else)
 """
 import http.client
 import json
@@ -205,57 +208,50 @@ LOG_LINES = [
     r' I http ' + PEER + r' GET /ntp HTTP/1\.1 200 ',
 ]
 # With --mdns, the responder's states, and the set it advertises with the lease's address
-# added (A first, so it leads both lists) as the cause of a probing; with --ipv6, the
-# addresses and DHCPv6's DNS server, and the set with the ULA SLAAC address added (named,
-# or counted when it came with another address: ula_advertised).
-MDNS_LOG_LINES = [r' I mdns vtr\.local advertises 192\.168\.100\.\d+[^\n]* '
-                  r'\(192\.168\.100\.\d+[^\n]* added\)\n'
-                  r'(?:[^\n]* I mdns vtr\.local advertises [^\n]*\n)*'
+# added (A first, so it is the set's first line) as the cause of a probing; with --ipv6,
+# the addresses and DHCPv6's DNS server, and the sets in full with the ULA SLAAC address
+# added (address_sets).
+MDNS_LOG_LINES = [r' I mdns vtr\.local advertises 192\.168\.100\.\d+ \(1 of \d+, added\)\n'
+                  r'(?:[^\n]* [IW] mdns vtr\.local (?:no longer )?advertises [^\n]*\n)*'
                   r'[^\n]* I mdns vtr\.local probing$',
                   r' I mdns vtr\.local announcing$', r' I mdns vtr\.local serving$']
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
                   r' I dhcp DHCPv6 DNS server fd00:76:74::1$',
-                  lambda plain: ula_advertised(plain)]  # noqa: F821 (defined below)
+                  lambda plain: address_sets(plain)]  # noqa: F821 (defined below)
 ULA = re.compile(r'^fd00:76:74:0:[0-9a-f:]+$')
-# An mDNS address line's change: "X added", "Y lost" or "X added, Y lost", each list as
-# address_line.hpp fits it: "A, B", "A and N more" or "N addresses".
-ADDRESS_LINE = re.compile(r' [IW] mdns vtr\.local advertises .* \((?:(.+?) added)?(?:, )?'
-                          r'(?:(.+) lost)?\)$', re.MULTILINE)
+# A line of the set the responder advertises after a change (event_log.hpp's
+# address_lines): the address, its place in the set, and whether the change gained it.
+SET_LINE = re.compile(r' [IW] mdns vtr\.local advertises (\S+) \((\d+) of (\d+)(, added)?\)$',
+                      re.MULTILINE)
 
 
-def fitted_list(text):
-    """A fitted address list's text (address_line.hpp): the addresses it names, and how many
-    more it counts without naming."""
-    if text is None:
-        return [], 0
-    whole = re.fullmatch(r'(\d+) address(?:es)?', text)
-    if whole:
-        return [], int(whole.group(1))
-    more = re.fullmatch(r'(.+) and (\d+) more', text)
-    if more:
-        return more.group(1).split(', '), int(more.group(2))
-    return text.split(', '), 0
-
-
-def ula_advertised(plain):
-    """The responder's address lines report the ULA SLAAC address added: named, or counted in
-    a change too long to name it (the RA's address added in the same look at the interface
-    as another, the line fitted to the console) when the lines' changes add up to every
-    address the console says the image has. Why not, or None."""
-    named, unnamed, held = False, 0, 0
-    for added, lost in ADDRESS_LINE.findall(plain):
-        names, more = fitted_list(added or None)
-        named = named or any(ULA.match(n) for n in names)
-        unnamed += more
-        held += len(names) + more
-        names, more = fitted_list(lost or None)
-        held -= len(names) + more
-    has = 1 + len(re.findall(r' I net  IPv6 address [0-9a-f:]+$', plain, re.MULTILINE))
-    if named or (unnamed > 0 and held == has):
-        return None
-    return ('no mDNS address line reports the ULA SLAAC address added (%d added in all, '
-            '%d unnamed; the image has %d)' % (held, unnamed, has))
+def address_sets(plain):
+    """The responder's address lines: each set numbered 1 to its size with no line missing,
+    the ULA SLAAC address marked added in one, and the last set holding every address the
+    console says the image has (the lease's and each IPv6 one). Why not, or None."""
+    sets, current = [], None
+    for address, place, size, added in SET_LINE.findall(plain):
+        place, size = int(place), int(size)
+        if place == 1:
+            current = []
+            sets.append((size, current))
+        elif current is None or place != len(current) + 1:
+            return 'an mDNS address set is missing a line before %s (%d of %d)' % (
+                address, place, size)
+        current.append((address, bool(added)))
+    for size, lines in sets:
+        if len(lines) != size:
+            return 'an mDNS address set of %d has %d lines: %r' % (size, len(lines), lines)
+    if not any(added and ULA.match(a) for _, lines in sets for a, added in lines):
+        return 'no mDNS address set marks the ULA SLAAC address added'
+    lease = re.findall(r' I dhcp address (192\.168\.100\.\d+),', plain)
+    has = set(lease[-1:] + re.findall(r' I net  IPv6 address ([0-9a-f:]+)$', plain,
+                                      re.MULTILINE))
+    last = set(a for a, _ in sets[-1][1])
+    if last != has:
+        return 'the last mDNS address set is %s, the image has %s' % (sorted(last), sorted(has))
+    return None
 # With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
 # requests named as such.
 HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$',
@@ -636,6 +632,96 @@ class Finished(Exception):
         self.problem = problem
 
 
+# How long after the console's SLAAC line the responder's set must name the address
+# (check_announced_late): its wake is at once, its first probe within 250 ms (RFC 6762 8.1).
+LATE_ANNOUNCE_S = 5.0
+
+
+def check_announced_late(out):
+    """--dns6-late's RAs start after vtr.local is served, when the responder waits with
+    nothing due: only the host's IPv6 hook (uefi_services' ipv6_changed) wakes it for the
+    SLAAC address. Sending it no mDNS packet meanwhile (any would wake it to read the
+    addresses again), waits for the console's SLAAC line, then up to LATE_ANNOUNCE_S for the
+    responder's set marking that address added and its probing after: why not, or None."""
+    address = slaac_line(out).group(1)
+    late = re.compile(r' I mdns vtr\.local advertises %s \(\d+ of \d+, added\)\n'
+                      r'(?:[^\n]* mdns vtr\.local (?:no longer )?advertises [^\n]*\n)*'
+                      r'[^\n]* I mdns vtr\.local probing$' % re.escape(address), re.MULTILINE)
+    deadline = time.monotonic() + LATE_ANNOUNCE_S
+    while time.monotonic() < deadline:
+        if late.search(re.sub(r'\x1b\[[0-9;]*m', '', output(out))):
+            print('hello_qemu: the responder probes for %s, which came after vtr.local was '
+                  'served' % address)
+            return None
+        time.sleep(0.2)
+    return ('the responder was not told of %s, which came after vtr.local was served (no '
+            'address set marking it added, then probing, within %.0f s)' % (
+                address, LATE_ANNOUNCE_S))
+
+
+# --now-before-lease DATE: the RTC's line for an implausible DATE (ntp_seeded's), the guest's
+# link-local address (host_ipv6.hpp's console line), and the lease's line.
+IMPLAUSIBLE_LINE = r' W ntp  the RTC\'s %sT[0-9:]+Z is implausible: no time until NTP\'s$'
+LINK_LOCAL_LINE = re.compile(r'IPv6 address (fe80::[0-9a-f:]+) at \d+ ms since power-on')
+LEASE_LINE = re.compile(r' I dhcp address (192\.168\.100\.\d+), DNS server ')
+
+
+def wait_console(out, pattern, wait_s):
+    """The first match of PATTERN (a compiled regex) in the console with SGR codes removed,
+    waiting up to WAIT_S for it, or None."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        found = pattern.search(re.sub(r'\x1b\[[0-9;]*m', '', output(out)))
+        if found or time.monotonic() > deadline:
+            return found
+        time.sleep(0.2)
+
+
+def check_before_lease(out, date, start_dhcp):
+    """--now-before-lease's checks, from the ready line on: the image took no time from an
+    RTC reading DATE (implausible) and has no lease (no DHCP server yet), so nothing can give
+    it a time and /now over its link-local address answers 503 with Retry-After, logged as
+    a warning; then `start_dhcp()` starts the lease's server, and /now gives NTP's time at
+    the leased address (check_time): why not, or None."""
+    if not wait_console(out, re.compile(IMPLAUSIBLE_LINE % re.escape(date), re.M), 5):
+        return 'no line saying the RTC\'s %s is implausible' % date
+    link_local = wait_console(out, LINK_LOCAL_LINE, 10)
+    if not link_local:
+        return 'no link-local address on the console'
+    if LEASE_LINE.search(output(out)):
+        return 'a lease with no DHCP server on the link'
+    status, body, fields = get(link_local.group(1) + '%tap0', '/now', None,
+                               ('Retry-After', 'Date'))
+    retry = fields['Retry-After']
+    if status != 503 or retry is None or int(retry) < 1 or fields['Date'] is not None:
+        return 'GET /now before any time: %r %r, wanted 503 with Retry-After, no Date' % (
+            (status, body), fields)
+    if not wait_console(out, re.compile(NOW_503_LINE, re.M), 5):
+        return 'no log line for /now\'s 503 on the console'
+    print('hello_qemu: GET /now 503 before the lease, with the RTC\'s %s refused' % date)
+    start_dhcp()
+    # The client's DISCOVERs back off while no server answers (RFC 2131 4.1): the next may
+    # be half a minute away.
+    lease = wait_console(out, LEASE_LINE, 35)
+    if not lease:
+        return 'no lease once the DHCP server started'
+    synced = time.monotonic()
+    problem = check_time(lease.group(1), None, HOST_ADDR)
+    if problem is None:
+        print('hello_qemu: the clock set %.1f s after the lease' % (time.monotonic() - synced))
+    return problem
+
+
+class NoServer:
+    """In dnsmasq's place until --now-before-lease starts it: nothing to stop, no log."""
+
+    def stop(self):
+        pass
+
+    def read_log(self):
+        return ''
+
+
 def check_dns6_only(addr, dnsmasq_log):
     """--dns6-only's checks: the lease named no DNS server (dnsmasq's DHCP log sent no
     option 6), and /now's time is NTP's from HOST_ADDR6, its pool found through DHCPv6's DNS
@@ -978,6 +1064,8 @@ def main():
     dns4_only = not ipv6 and '--dns4-only' in sys.argv
     error_page = '--error-page' in sys.argv
     memory = '--memory' in sys.argv
+    early = (sys.argv[sys.argv.index('--now-before-lease') + 1]
+             if '--now-before-lease' in sys.argv else None)
     conflict = mdns is not None and secure and '--mdns-conflict' in sys.argv
     # The name the image ends up answering for: NAME-2 when the rival holds NAME (RFC 6762 9).
     # A ready line comes at the first serving state, by NAME while the image has only its
@@ -1016,13 +1104,17 @@ def main():
           '--dhcp-option=option:dns-server' + ('' if dns6_only else ',' + HOST_ADDR),
           '--log-queries']
     # With --dns6-late, no RA or DHCPv6 until the image serves its routes (dns6_late below).
-    dns = netns.Dnsmasq('tap0', dns_port=53, extra=v4 + ([] if dns6_late else six))
+    # With --now-before-lease, none until /now has answered 503 (check_before_lease).
+    dns = NoServer() if early else netns.Dnsmasq('tap0', dns_port=53,
+                                                 extra=v4 + ([] if dns6_late else six))
     tmp = tempfile.mkdtemp(prefix='vtr-hello-')
     # Holding the name's A record before the image is up (mdns_rival.py says why that alone).
     rival = mdns_rival.Rival('tap0', mdns, HOST_ADDR) if conflict else None
     out = qemu_run.output_file()
-    guest = subprocess.Popen(boot_command(image, arch, tmp, display), stdout=out,
-                             stderr=subprocess.STDOUT)
+    command = boot_command(image, arch, tmp, display)
+    if early:
+        command += ['-rtc', 'base=%s' % early]  # an RTC the clock refuses as implausible
+    guest = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
     started = time.monotonic()
     problem = None
     try:
@@ -1038,6 +1130,13 @@ def main():
         absent = missing_texts(output(out))
         if absent:
             raise RuntimeError('not on the console: %r' % absent)
+        if early:
+            def start_dhcp():
+                nonlocal dns
+                # --no-ping: the offer at once, not after dnsmasq's 3 s address check, so
+                # the client's next DISCOVER, already backed off, is answered at once.
+                dns = netns.Dnsmasq('tap0', dns_port=53, extra=v4 + ['--no-ping'])
+            raise Finished(check_before_lease(out, early, start_dhcp))
         if mdns:
             # Found by name: a multicast query, confirmed by dig sent to the responder.
             boot_ms = int(ready.group(1))
@@ -1069,7 +1168,19 @@ def main():
             if h3:
                 announced = (get(addr, '/', None, ('Alt-Svc',))[2]['Alt-Svc'],
                              get(addr, '/', tls, ('Alt-Svc',))[2]['Alt-Svc'])
-                h3_problem = h3_fetch.check_host([addr], 443, checks, pem, pin, announced,
+                # With --ipv6, HTTP/3 at the SLAAC address too, on the one dual-stack socket
+                # (decision 0108 items 14 and 29), and the same Alt-Svc on IPv6 TCP.
+                hosts = [addr]
+                if ipv6:
+                    slaac = slaac_line(out).group(1)
+                    announced6 = (get(slaac, '/', None, ('Alt-Svc',))[2]['Alt-Svc'],
+                                  get(slaac, '/', tls, ('Alt-Svc',))[2]['Alt-Svc'])
+                    if announced6 != announced:
+                        raise RuntimeError('Alt-Svc over IPv6 TCP %r, over IPv4 %r' % (
+                            announced6, announced))
+                    print('hello_qemu: Alt-Svc over IPv6 TCP as over IPv4')
+                    hosts.append(slaac)
+                h3_problem = h3_fetch.check_host(hosts, 443, checks, pem, pin, announced,
                                                  lambda s: print('hello_qemu: ' + s))
                 if h3_problem:
                     raise RuntimeError(h3_problem)
@@ -1091,6 +1202,9 @@ def main():
             if re.search(r'DHCP(REPLY|ADVERTISE)|RTR-ADVERT', log):
                 raise RuntimeError('dnsmasq sent an RA or answered DHCPv6 before the routes')
             print('hello_qemu: RAs and DHCPv6 start after the routes')
+            late_problem = check_announced_late(out)
+            if late_problem:
+                raise RuntimeError(late_problem)
         if dns6_only:
             raise Finished(check_dns6_only(addr, log + dns.read_log() if dns6_late else
                                            dns.read_log()))

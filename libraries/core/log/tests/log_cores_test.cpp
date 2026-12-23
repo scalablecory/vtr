@@ -112,6 +112,28 @@ TEST_CASE("log cores: a core's drops are reported at its gap when a record follo
   CHECK_EQ(message(s[5]), std::string("c1 t50"));
 }
 
+TEST_CASE("log cores: a group's room and refusal are the calling core's ring's") {
+  set_clock clock;
+  L3 lg(time::clock_ref(clock), log::sinks<rec_sink>(rec_sink{}));
+  for (int i = 0; i < 3; ++i) // core 1: one slot left
+    log_at(lg, clock, 1, 10 + i);
+  CHECK_EQ(lg.room(), 4u); // core 0's ring
+  this_core = 1;
+  CHECK_EQ(lg.room(), 1u);
+  lg.refuse(2);
+  this_core = 2;
+  CHECK_EQ(lg.room(), 4u);
+  this_core = 0;
+  CHECK_EQ(lg.stats().dropped, 2u);
+  log_at(lg, clock, 1, 50); // its last slot, carrying the refused group as drops
+  lg.drain_some(10);
+  const rec_sink& s = lg.sinks().get<0>();
+  REQUIRE(s.size() == 5);
+  CHECK_EQ(message(s[3]), std::string("dropped 2 records on core 1"));
+  CHECK_EQ(s[3].core, 1u);
+  CHECK_EQ(message(s[4]), std::string("c1 t50"));
+}
+
 namespace {
 
 struct threaded_cores : log::config {
