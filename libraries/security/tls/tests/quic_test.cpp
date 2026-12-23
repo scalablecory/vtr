@@ -7,6 +7,7 @@
 // with_quic_option<P> (decision 0207), QUIC's by set_quic(), and the last cases check what
 // that one type does on each transport.
 #include "harness.hpp"
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -355,6 +356,22 @@ TEST_CASE("quic: ALPN is required (8.1): no protocol in common is no_application
     CHECK(d.cf.failed);
     CHECK(d.cf.error == alert::no_application_protocol);
   }
+}
+
+TEST_CASE("quic: a refused ClientHello writes no alert record into the scratch (RFC 9001 4.8)") {
+  quic_duo<> d;
+  d.server_alpn = {"h2"};
+  d.make();
+  REQUIRE(d.c->start(d.scratch));
+  REQUIRE(!d.cr.out.empty());
+  const bytes hello = d.cr.out[0].data;
+  bytes scratch(4096, std::byte{0xaa});
+  auto r = d.s->provide(quic_level::initial, hello, scratch);
+  REQUIRE(!r);
+  CHECK(r.error() == alert::no_application_protocol);
+  // The alert goes to QUIC as the error (CRYPTO_ERROR); nothing is framed as a record.
+  CHECK(std::all_of(scratch.begin(), scratch.end(),
+                    [](std::byte b) { return b == std::byte{0xaa}; }));
 }
 
 TEST_CASE("quic: no quic_transport_parameters is missing_extension (8.2), either way") {

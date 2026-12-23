@@ -28,21 +28,21 @@ storage too small, failing generators and signers.
 
 ## tls_quic_test
 
-22 cases, QUIC mode, client against server through a recording `quic_handler`: each
+23 cases, QUIC mode, client against server through a recording `quic_handler`: each
 message at its level (no records, no compatibility mode), the same secrets on both sides
 per level and suite, the transport parameters both ways, bytes delivered one at a time,
-ALPN required both ways, transport parameters missing either way, a legacy_session_id
-(PROTOCOL_VIOLATION), a KeyUpdate, bytes at a later level, at a level left behind and
-left unread at a key change, a refusing handler, a HelloRetryRequest at Initial,
-resumption, a TCP server refusing the extension, and the wrappers that do not combine
-(`with_quic_option` among them).
+ALPN required both ways, no alert record written on a refusal, transport parameters
+missing either way, a legacy_session_id (PROTOCOL_VIOLATION), a KeyUpdate, bytes at a
+later level, at a level left behind and left unread at a key change, a refusing handler, a
+HelloRetryRequest at Initial, resumption, a TCP server refusing the extension, and the
+wrappers that do not combine (`with_quic_option` among them).
 
 ## tls_connection_option_test, tls_quic_option_test
 
 The same two files built with `VTR_TLS_QUIC_OPTION`: every server is over
 `with_quic_option<P>` (decision 0207). tls_connection_option_test's 39 cases run it as a
-stream server (never given `set_quic()`); tls_quic_option_test's 25 run it as QUIC's (the
-22 above, the TCP case on the same type), and three more: `over_quic()` only after
+stream server (never given `set_quic()`); tls_quic_option_test's 26 run it as QUIC's (the
+23 above, the TCP case on the same type), and three more: `over_quic()` only after
 `set_quic()`; a stream connection refusing `provide()` without failing, and ignoring a
 `set_quic()` after its first record; a QUIC connection refusing `receive`, `write`,
 `update_key` and `close`.
