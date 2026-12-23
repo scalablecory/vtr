@@ -16,22 +16,38 @@ in it is a decision of the owner unless it says so.
   the target is `vtr_crypto:`. So every library counts as header-only and the stage ends
   after the configure. It has done so since 9165c5bd0 (2026-12-12): the tools worker found
   it with `ninja -t targets all`, and the PC's lead read the code and agrees. The tools
-  brief keeps the PC off `run.py`'s stages, so it is not fixed. The repair looks like one
-  line, but the stage then compiles every library, and nobody has measured what that costs
-  the last line: the next push of `tools` brings an estimate, as E19 in `plan/tools.md`.
+  brief keeps the PC off `run.py`'s stages, so it is not fixed.
+  - The repair: `vtr_` and the name with `-` as `_`, in the search and in the `ninja`
+    command after it. The ledger's fingerprint must change with it, or the components
+    recorded as passed stay "unchanged" and unbuilt.
+  - The cost: 30 of the 128 components have something to compile, 469 steps by
+    `ninja -n`. About 75 s one after the other from a cold cache, estimated from http3,
+    crypto and charconv at `-j2` (about 0.16 s a step, on the PC at load 4 to 6), and a
+    few seconds from ccache. The 128 configures, which the stage pays today, took 47 s.
+  - To notice it next time: the stage fails when components with sources were pending and
+    none was compiled. By reading only, `stage_fuzz`, `stage_format`, `stage_tidy` and
+    `packages` can also pass with nothing to do. All of it comes with `tools`, as E19.
 
 ## To merge
 
 As of 2026-12-23, against main at f40c75bf9:
 
+- `pi` (8cb805840), first: **it mends FAT for 32-bit targets, which main at f40c75bf9 does
+  not compile** (`fat_impl.hpp:400`, a 64-bit length given to a span). With it: exFAT in
+  runs of sectors, FAT and exFAT on an SD card, and no write to an SD card or USB medium
+  exchanged in use, but for one USB case (below). It merges cleanly.
 - `tools` (db64b3b7d): one conflict, in `examples/storage-demo/CMakeLists.txt`. Keep
   main's side, which already has the label that `tools` adds. `check.py build` without a
   target is refused now; `--all` builds the tree.
 
-`speed` and `pi` are in. Left from them:
+After `pi`, and left from `speed`:
 
-- `tools/check.py gate exfat`: on the PC it fails only because two cases skip, as
-  `exfatprogs` is not installed there.
+- `tools/check.py gate exfat`: on the PC it fails because two cases skip, as `exfatprogs`
+  is not installed there, and on the two file modes below. Those two cases have never run
+  over exFAT's runs.
+- An SD card found exchanged fails every request with `io_failure` (`not_found`) until
+  `init()`; `ready()` is false then. A volume whose `unmount()` failed stays mounted:
+  destroy it, call `init()`, and mount a new one.
 - `tools/readme_image.py measure` for `showcases/hello-web.md`, which the PC does not
   edit: it says 1,730,560 bytes for the x86-64 image, and the root README 1,686,016.
 
@@ -58,6 +74,10 @@ passed on linux-gcc; nothing else was run again. `web-no-traces.patch` can be dr
 
 ## Known gaps
 
+- `usb::msc::disk` can still write to an exchanged medium in a card reader, when a bus
+  error loses the status that reported the change (13f, "can miss a changed medium").
+  Closing it may need a medium's identity in `io::block_device`, which is a design in
+  `libraries/io/async-io` and so the Linux lead's.
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
 - `io::no_delay` does nothing, silently, on a stream that has no such option.
