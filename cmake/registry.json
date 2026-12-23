@@ -37,7 +37,7 @@
     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64"],
-    "windows": ["allocators", "allocators-windows", "async-io", "buffer", "coro", "core", "dhcp", "dns", "executor", "http", "http2", "iocp", "ioring", "ntp", "quic", "rio", "time", "tls", "tls-stream"]
+    "windows": ["allocators", "allocators-windows", "async-io", "buffer", "coro", "core", "dhcp", "dns", "executor", "http", "http2", "iocp", "ioring", "log-windows", "ntp", "quic", "rio", "time", "tls", "tls-stream"]
   },
   "windows_unported_tests": {
     "dhcp_test": "forks a child with an alarm for two of its cases",
@@ -55,7 +55,7 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "gheap-linux": "gheap", "log-linux": "log", "random-linux": "random",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "gheap-linux": "gheap", "log-linux": "log", "log-windows": "log", "random-linux": "random",
                "throw-trace-linux": "throw-trace", "topology-linux": "topology",
                "tls-stream": "tls", "web-json": "web"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]

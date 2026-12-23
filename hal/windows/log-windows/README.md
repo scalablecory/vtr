@@ -1,0 +1,100 @@
+# log-windows
+
+Status: experimental (0.1.0). Windows only. Decision 0214.
+
+Names: target `vtr::log-windows`, include `<vtr/log/windows.hpp>`, namespace
+`vtr::log::windows_console`: the Windows side of `log`'s console sink.
+
+An output for `log::console_sink` that never makes the logging loop wait for the console:
+`hal/linux/log-linux`'s `never_blocking` for Windows, where a console's writes always wait.
+A thread writes; the loop copies each line into a ring and goes on. It is not a logger of
+its own; `log` is.
+
+- A full ring drops the line whole and counts it. The next line that fits follows a notice
+  of how many were lost: `log: 12 lines dropped: the output was not ready`.
+- UTF-8 on a console whatever its code page, and colours unless `NO_COLOR` is set and not
+  empty. The console gets its mode back at the end.
+- A panic waits for the log's last lines before it prints, and does not print to a console
+  that is stuck, so the process always ends.
+
+API: `vtr/log/windows.hpp` (`console_out`, `output_options`).
+Example: `examples/stderr_log.cpp` (four records, coloured on a console).
+
+Untrusted input: none (the field texts are escaped by `log`)
+Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
+
+## Files
+
+- `include/vtr/log/windows.hpp`: `console_out` and its options.
+- `src/windows.cpp`: the ring, the writer thread, and what a panic does with them.
+
+## Ownership, cancellation, allocation
+
+A `console_out` owns its ring and its thread, and borrows the handle it writes to. The
+constructor allocates the ring, an event and the thread; nothing allocates after that. One
+thread writes every line, the one that wrote the first (asserted). The object may be moved
+between lines.
+
+The destructor gives the thread `end_wait` to empty the ring, then cancels its write and
+waits up to 200 ms more. A thread that Windows cannot free from its write is left behind
+with the ring, and frees both if the write ever ends.
+
+**A panic**, on any thread:
+
+- It waits while the console takes lines, up to 2 s, then prints its message after them.
+- A console that takes nothing for 250 ms is stuck. The panic then aborts without
+  printing. Its message is on the panicking thread's stack, for a dump, and goes to the
+  debugger if one is attached.
+- A console that sticks later, in the panic's own print, is given 5 s: then the writer
+  thread aborts.
+- Two panics at once do the same side by side, and the first to abort ends the process.
+- A panic on the writer thread itself aborts at once, without printing.
+- It takes no lock and nothing from the heap, whatever another thread holds.
+
+### Errors
+
+The constructor throws `invalid_argument` for a ring under 1 KiB, `out_of_space` or
+`io_failure` when Windows refuses the event or the thread, and `std::bad_alloc`. Nothing
+else throws. A write that fails is not tried again: it loses what it was given, at most
+1 KiB, and counts in `failures()`; each line it cut counts in `dropped_lines()`.
+
+## Limits and frames
+
+- The ring holds 64 KiB unless `ring_bytes` says otherwise. A longer line is always dropped.
+- The thread reserves 256 KiB of address space for its stack.
+- One output per process is known to a panic: the first made, until it ends.
+- No coroutines, no frames.
+
+## Known hazards
+
+- **A crash that is not a panic loses the lines in the ring**, and so does ending the
+  process without destroying the output.
+- **A console slower than 4 KiB/s counts as stuck**, since the thread writes up to 1 KiB at
+  a time. A panic's message then does not reach the screen.
+- **A panic that comes while the output is stuck but the log goes elsewhere prints blind.**
+  When the log writes to another output than standard error, nothing says whether standard
+  error takes a print. The panic prints and may need the 5 s.
+
+## Not supported
+
+- Several producers. A second thread's line panics.
+- Text in the console's own code page, and consoles before Windows 10 for colours.
+
+## Verification
+
+All run on Windows (decision 0210 item 5), in the `windows-clang` preset. Mutations:
+`tests/mutations.json`.
+
+- `log_windows_test` (13 cases): order across the ring's end, a pipe nobody reads, the
+  notice's place, failed and partial writes, UTF-8, the end with a stuck output and with a
+  thread that cannot be ended.
+- `log_windows_panic_test` (14 cases): each panic above in a child process, one with another
+  thread holding the heap's lock; and on a pseudoconsole, with no window: colours and
+  UTF-8, one that nobody reads, a panic on it.
+- **Not tested**: a console window in which a user selects text, and `OutputDebugStringA`
+  under a debugger in this code (a probe did, decision 0214).
+- **Not verified**: that the abort leaves a dump. The tests turn error reporting off.
+
+## Benchmarks
+
+`log_windows_bench`: no numbers from a quiet machine yet.

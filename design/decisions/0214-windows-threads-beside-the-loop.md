@@ -3,17 +3,18 @@
 - Status: proposed (decided by Claude under the owner's delegation of 2026-12-13)
 - Date: 2026-12-23
 - Phase: 13g
-- Governs: `hal/windows/iocp/`, `libraries/core/core/`
+- Governs: `hal/windows/iocp/`, `hal/windows/log-windows/`, `libraries/core/core/`
 
 ## Context
 
-A Windows web host needs help from outside its loop's thread. Another thread must be able
-to wake a loop asleep on its completion port (decision 0029's targeted wakeup; on Linux an
-eventfd read through the ring).
+A Windows web host needs two things from outside its loop's thread. Another thread must be
+able to wake a loop asleep on its completion port (decision 0029's targeted wakeup; on
+Linux an eventfd read through the ring). And its log goes to a console.
 
 A console's writes wait for the console. A user who selects text in its window, or a parent
-that does not read, stops them. `vtr::panic` prints before it aborts, so on a stuck console
-it never aborts.
+that does not read, stops them. Linux writes such an output with O_NONBLOCK; a Windows
+console has no such mode. `vtr::panic` prints before it aborts, so on a stuck console it
+never aborts.
 
 ## Alternatives
 
@@ -24,6 +25,11 @@ For the doorbell:
    has nobody to tell.
 2. An event tied to the port by a wait completion packet, all of it made at open. Rings
    before one wake make one packet, and a ring allocates nothing. Chosen.
+
+For the log:
+
+1. Write from the loop. A stuck console stops the server.
+2. A thread that writes, fed through a ring of bytes. Chosen.
 
 ## Decision
 
@@ -51,16 +57,51 @@ For the doorbell:
 ### A panic on a stuck console
 
 - **7. `vtr/core/panic.hpp` has a hook, on Windows only:** one pointer, tested before the
-  message is printed. It answers whether to print. Without one a panic is as before. If the
-  answer is no, the panic goes straight to `abort()`, with its message copied to the
+  message is printed. Without one a panic is as before. The hook answers whether the panic
+  is to print. If not, the panic goes straight to `abort()`, with its message copied to the
   panicking thread's stack, where a dump would show it.
+
+### The console log
+
+- **8. The loop copies whole lines into a ring of bytes; a thread writes them.** 64 KiB by
+  default, set at run time. No lock: two indexes, and an event set only when the thread
+  sleeps.
+- **9. One producer:** the thread that writes the first line, asserted at every line.
+- **10. A line that does not fit is dropped whole and counted.** The notice of how many goes
+  in before the next line that fits, so it stands where the lines are missing. After the
+  last line it waits for the next one, as on Linux, or for the end.
+- **11. The end is bounded.** The destructor gives the thread a set time to empty the ring,
+  then cancels its write, then leaves the thread, which owns the memory it uses.
+- **12. A panic waits for the ring as long as the console moves,** up to 2 s. The message
+  comes after the last lines. When the 2 s run out it comes in their place, since a console
+  that moves can take it.
+- **13. Nothing written for 250 ms means stuck, and then the panic does not print:** that
+  print would hang. Its message goes to `OutputDebugStringA` only when a debugger is
+  attached; otherwise that call may wait for a monitor program that listens to every
+  process, which no test here can rule out without disturbing other programs.
+- **14. A console may still stick in the panic's own print.** The writer thread leaves its
+  write before that print, and calls `abort()` 5 s later. It calls that and not
+  `TerminateProcess` so that a dump can be left.
+- **15. The hook takes no lock, allocates nothing and prints the message itself.** The C
+  runtime's first print takes memory from the heap, and any print takes the lock of its
+  `stderr`; another thread may hold either for good.
+- **16. Two panics at once** both run the hook, which reads the indexes and sets flags that
+  may be set twice. The first `abort()` ends the process. Their messages may interleave.
+- **17. A panic on the writer thread is not printed.** Nobody would be left to end a stuck
+  print. It aborts at once.
+- **18. A log to another output than standard error does not decide about the print,** since
+  a stuck one says nothing about standard error. Item 14 still holds.
 
 ## Consequences
 
 - A doorbell that nobody waits on does not wake the port. Its rings are counted for the
   next wait.
-- **A Windows program that sets no hook still hangs when it panics on a stuck console.** It
-  neither ends nor leaves a dump.
+- **A Windows program without the console log still hangs when it panics on a stuck
+  console.** It neither ends nor leaves a dump.
+- A crash that is not a panic loses the lines still in the ring.
+- The thread writes up to 1 KiB at a time, so a console slower than 4 KiB/s counts as stuck.
+- `abort()` prints nothing itself with the release runtime, which vtr's toolchain selects.
+  Microsoft's debug runtime prints a line to standard error first, and would hang there.
 
 ## Evidence
 
@@ -84,6 +125,10 @@ Probes on the owner's PC (Windows 11 build 26300), 2026-12-23, machine not quiet
   The same with `abort()` from another thread after 1 s: ended. No print and `abort()` at
   once: ended, with the other thread's write canceled or still stuck. `abort()` on the
   writing thread, and on both at the same moment: ended.
+- **8. `OutputDebugStringA`.** 65 and 99 microseconds with no debugger; 49 to 85 with one,
+  which received the text.
+- **9. The heap.** With another thread holding the process heap's lock, a process's first
+  print to `stderr` did not return; one that had printed before did.
 
 **Not verified: that `abort()` leaves a dump here,** which is the reason to prefer it to
 `TerminateProcess`. The exit code was 0xC0000409, the one that Windows' error reporting

@@ -27,10 +27,10 @@ extern "C" [[noreturn]] void vtr_panic_handler(const char* message, const char* 
 namespace vtr {
 
 #ifdef _WIN32
-// Asked before a panic prints: false when printing would never end, because standard error
-// is a console that takes nothing. A panic then aborts without its message on the screen
-// (decision 0214). Null prints always. Called on the panicking thread, which may hold any
-// lock, and by several threads at once if several panic; it takes no lock and allocates
+// Asked before a panic prints: false when the panic is to abort without printing, because the hook
+// has printed the message, or because printing would never end: standard error is a console that
+// takes nothing (decision 0214). Null prints always. Called on the panicking thread, which may hold
+// any lock, and by several threads at once if several panic; it takes no lock and allocates
 // nothing. Set and read atomically.
 using panic_hook_function = bool (*)(const char* message, const char* file, unsigned line) noexcept;
 inline constinit panic_hook_function panic_hook = nullptr;
