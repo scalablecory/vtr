@@ -3,6 +3,7 @@
 // dma.hpp, which then finishes this file's definitions.
 #pragma once
 
+#include <vtr/barrier/dma.hpp>
 #include <vtr/bcm2835/dma.hpp> // IWYU pragma: keep
 
 namespace vtr::bcm2835 {
@@ -320,6 +321,7 @@ bool dma_channel<B, Domain, Clock, Depth, Interrupts>::refuse() noexcept {
 template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_t Depth,
           bool Interrupts>
 void dma_channel<B, Domain, Clock, Depth, Interrupts>::unmap_all() noexcept {
+  barrier::dma_rmb(); // the channel's status before what it wrote (decision 0095)
   if (cb_lease_) {
     domain_->unmap(cb_lease_, dir::to_device);
     cb_lease_.reset();

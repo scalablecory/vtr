@@ -15,7 +15,7 @@ enum class error : std::uint8_t {
   bad_pin,        // invalid_argument: the pin does not carry the signal
   bad_rate,       // invalid_argument: no divisor of the source comes to the rate
   too_fast,       // invalid_argument: a rate past what the manual allows the block
-  in_use,         // state_conflict: a pin or generator somebody else has
+  in_use,         // state_conflict: a pin, generator or DMA channel somebody else has
   no_source,      // state_conflict: the clock's source is not running
   stuck,          // io_failure: the hardware did not do what it was told within its bound
 };
@@ -31,7 +31,7 @@ constexpr const char* describe(error code) noexcept {
   case error::too_fast:
     return "bcm2835: a clock rate past the block's limit";
   case error::in_use:
-    return "bcm2835: the pin or clock generator is in use";
+    return "bcm2835: the pin, clock generator or DMA channel is in use";
   case error::no_source:
     return "bcm2835: the clock source is not running";
   case error::stuck:

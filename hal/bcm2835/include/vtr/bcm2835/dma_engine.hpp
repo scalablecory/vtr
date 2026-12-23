@@ -1,8 +1,8 @@
-// One legacy channel of the BCM2835 DMA engine at register level (`brcm,bcm2835-dma`,
-// 0x7e007000: channels 0 to 14 at 0x100 each; INT_STATUS 0xfe0, ENABLE 0xff0): the
-// registers, the control block, and how a channel is claimed, started, stopped and, when
-// it cannot be stopped, left alone. dma.hpp's dma_channel (leases as awaiters) is built on
-// it. Written from the BCM2835 ARM Peripherals manual, chapter 4:
+// One legacy channel of the BCM2835 DMA engine at register level (`brcm,bcm2835-dma`, 0x7e007000:
+// channels 0 to 14 at 0x100 each; INT_STATUS 0xfe0, ENABLE 0xff0): the registers, the control
+// block, and how a channel is claimed, started, stopped and, when it cannot be stopped, left alone.
+// dma.hpp's dma_channel (leases as awaiters) and pl011_dma.hpp's pl011_dma are built on it. Written
+// from the BCM2835 ARM Peripherals manual, chapter 4:
 //   CS          0x00  ACTIVE 0, END 1 (W1C), INT 2 (W1C), DREQ 3, PAUSED 4, ERROR 8,
 //                     PRIORITY 19:16, PANIC_PRIORITY 23:20, WAITING_FOR_OUTSTANDING_WRITES 6,
 //                     WAIT_FOR_OUTSTANDING_WRITES 28, ABORT 30, RESET 31

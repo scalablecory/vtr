@@ -155,11 +155,14 @@ TEST_CASE("dma: a coherent domain does no maintenance and the copy arrives") {
   fixture<coherent_memory> f(4, 4, true);
   REQUIRE(f.chan.init().has_value());
   g_coherent_calls = 0;
+  const std::uint64_t loads_ordered = barrier::trace.rmb;
   bcm2835::dma_completion c;
   CHECK(f.run(copy_into(f.chan, region(buffers_at, 128, 3), region(buffers_at + 512, 128, 0), c)));
   REQUIRE(c.status.has_value());
   CHECK(holds(c.destination, 3));
   CHECK_EQ(g_coherent_calls, 0u);
+  // Nothing else orders the status that says END before the CPU's reads of the bytes.
+  CHECK(barrier::trace.rmb > loads_ordered);
 }
 
 TEST_CASE("dma: init refuses the firmware's channels and enables the ARM's") {

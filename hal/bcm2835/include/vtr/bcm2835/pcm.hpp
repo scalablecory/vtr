@@ -35,10 +35,12 @@
 //           are dropped, and the next read has `discontinuity`.
 //   Gaps    The block plays zeros while the FIFO is empty, and drops what arrives when it is
 //           full, a sample at a time: with two words a frame the channels could change places
-//           (8.5). TXSYNC and RXSYNC say so. Before a stream goes on after a gap the driver
-//           puts a silent frame first and corrects with one word if TXSYNC asks for it, or
-//           empties the receive FIFO and drops one word if RXSYNC does. A gap inside an
-//           operation is reported in that operation's completion.
+//           (8.5). TXSYNC and RXSYNC say so. The driver looks for a gap at every word it puts
+//           in, and then pads or skips one word if TXSYNC asks for it; on the other side it
+//           empties the receive FIFO and drops one word if RXSYNC asks. At most three frames
+//           around a gap are broken. A gap inside an operation is reported in that
+//           operation's completion; a write after the FIFO had run dry begins with a silent
+//           frame.
 //
 // What is owned, and until when:
 //   the generator  the constructor refuses one that runs. It runs from the first operation to

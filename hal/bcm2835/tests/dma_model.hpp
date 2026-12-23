@@ -113,6 +113,15 @@ struct fifo_peripheral {
   std::uint32_t next = 0x1000;
 };
 
+// Register models behind the peripheral addresses, in fifo_peripheral's place while
+// `context` is set: a paced word waits until `requested` says that DREQ `line` is up.
+struct wired_peripherals {
+  void* context = nullptr;
+  bool (*requested)(void* context, std::uint32_t line) noexcept = nullptr;
+  std::uint32_t (*read)(void* context, std::uint32_t address) noexcept = nullptr;
+  void (*write)(void* context, std::uint32_t address, std::uint32_t value) noexcept = nullptr;
+};
+
 template <std::size_t Size>
 struct dma_model {
   using space = regs::sim_space<15 * 9 + 2>;
@@ -121,6 +130,7 @@ struct dma_model {
   coherence_model<Size>& mem;
   bool coherent = false;
   fifo_peripheral peripheral;
+  wired_peripherals wired;
   std::int64_t word_ns = 10, dreq_word_ns = 1000;
   bool stall = false, read_error_next = false, writes_stuck = false, lose_interrupts = false,
        middle_inten = true;
@@ -188,8 +198,7 @@ struct dma_model {
       channel& k = ch[c];
       if (!std::exchange(k.late, false))
         continue;
-      if (std::byte* p = at(k.late_at); p != nullptr)
-        std::memcpy(p, &k.late_value, 4);
+      land(k.late_at, k.late_value);
       if ((k.cs & dma_regs::cs_active) != 0)
         after_word(c);
     }
@@ -208,7 +217,10 @@ private:
   static bool is_peripheral(std::uint32_t bus) noexcept { return (bus >> 24) == 0x7eu; }
   bool read_word(std::uint32_t bus, std::uint32_t& v) noexcept {
     if (is_peripheral(bus)) {
-      v = bus == peripheral.address ? peripheral.next++ : 0;
+      if (wired.context != nullptr)
+        v = wired.read(wired.context, bus);
+      else
+        v = bus == peripheral.address ? peripheral.next++ : 0;
       return true;
     }
     std::byte* p = at(bus);
@@ -218,13 +230,13 @@ private:
     return true;
   }
   bool write_word(std::uint32_t c, std::uint32_t bus, std::uint32_t v) noexcept {
-    if (is_peripheral(bus)) {
+    std::byte* p = at(bus);
+    if (is_peripheral(bus) && wired.context == nullptr) {
       if (bus == peripheral.address && peripheral.got_count < peripheral.got.size())
         peripheral.got[peripheral.got_count++] = v;
       return true;
     }
-    std::byte* p = at(bus);
-    if (p == nullptr)
+    if (p == nullptr && !is_peripheral(bus))
       return false;
     if (writes_stuck) {
       ch[c].late = true;
@@ -232,8 +244,14 @@ private:
       ch[c].late_value = v;
       return true;
     }
-    std::memcpy(p, &v, 4);
+    land(bus, v);
     return true;
+  }
+  void land(std::uint32_t bus, std::uint32_t v) noexcept {
+    if (std::byte* p = at(bus); p != nullptr)
+      std::memcpy(p, &v, 4);
+    else if (wired.context != nullptr)
+      wired.write(wired.context, bus, v);
   }
 
   void interrupt(std::uint32_t c) noexcept {
@@ -292,6 +310,11 @@ private:
   }
   void move_word(std::uint32_t c) noexcept {
     channel& k = ch[c];
+    if (wired.context != nullptr && pace(c) == dreq_word_ns &&
+        !wired.requested(wired.context, (k.ti >> dma_regs::ti_permap_shift) & 31u)) {
+      k.due = clock.t + time::nanoseconds(dreq_word_ns); // DREQ is looked at this often
+      return;
+    }
     if (k.len >= 4) {
       std::uint32_t v = 0;
       const bool ok = (k.ti & dma_regs::ti_src_ignore) != 0 || read_word(k.src, v);

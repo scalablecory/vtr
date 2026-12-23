@@ -91,8 +91,34 @@ and checks the model's `violations` and `faults()` at zero.
   to and from a FIFO address; an engine error (fault, reset, usable after); the bound
   (timeout, stuck writes counted); a cancel in flight; a queued cancel and an abandoned
   copy whose leases come back when it ends.
-- No fuzz target: the bus and DMA drivers parse no input (status bits and counters, each
-  bounded where it indexes: `moved()` checks CONBLK_AD against the chain).
+- By interrupt (decision 0215): the bus tests run their contract suite again with the
+  driver polled only when the model's line is high or at `next_due()`, and check that the
+  line ends low; the BSC queues every repeated START in time. `bcm2835_dma_test`: one line
+  rise per chain, the line shared by channels 11 to 14, a lost interrupt (the bound finds
+  the end), and writes that do not land: the leases kept, given back when they land,
+  leaked when the driver is destroyed first, a new driver refused until then, the control
+  blocks overwritten and never read again, and a `paged_buffer_pool` that never lends a
+  leaked buffer.
+- `bcm2835_pl011_dma_test`: two `arm::pl011::port`s over two PL011 models
+  (`vtr/arm/testing/pl011_model.hpp`) and one engine model with the non-coherent memory.
+  The byte stream contract by interrupt, with the engine's interrupts lost, and without
+  them; a quiet line polled no times in 1000 characters' time; errors and a BREAK in
+  place; `poll()` late by `service_slack()`; rings of 256, 300 and 700 characters behind;
+  flow control; an engine error each way; `stop()` in mid stream; writes that do not land
+  each way; the constructor's refusals.
+
+## The clock outputs, PWM and PCM (decision 0216)
+
+- `bcm2835_gpclk_test` against `tests/clock_models.hpp` and `tests/gpio_model.hpp`.
+- `bcm2835_pwm_test` against `tests/pwm_model.hpp` (RNG and DAT in effect at the period's
+  end or at once, the synchroniser's BERR): the PWM contract suite under both readings.
+- `bcm2835_pcm_test` against `tests/pcm_model.hpp` (a bit clock at a time: the wire
+  decoded by the frame's rules, FIFOs of 63 and 64 words, SYNC, TXSYNC and RXSYNC): the
+  I²S contract suite; every format's wire; gaps at every phase of a frame in both
+  directions.
+- No fuzz target for the buses, DMA, PWM and PCM: the drivers parse no input (status bits
+  and counters, each bounded where it indexes: `moved()` checks CONBLK_AD against the
+  chain).
 
 ## Boots on QEMU raspi3b (platforms/aarch64-kernel)
 
@@ -116,6 +142,13 @@ and checks the model's `violations` and `faults()` at zero.
   through write_read (QEMU's one missed restart counted); DMA channel 4 of the tree's
   mask 0x7f35 copies 256 bytes, then 3072 bytes in a chain of three 1 KiB blocks,
   through the non-coherent domain of dma-ranges (bus 0xc0000000).
+- `kernel_bus_irq_raspi3b_qemu` (`demo/bus_irq_demo.cpp`), with the drivers' interrupts
+  on: an EEPROM page through BSC1 and a chain of three blocks through DMA channel 4, whose
+  lines each reach the driver through the BCM2835 controller and are low once it was
+  polled (re-armed, neither fires again in 2 ms); the identity of a `w25q80` and 147 bytes
+  more through SPI0. QEMU ends each operation inside the register access that starts it,
+  so the first `poll()` finds it done, and SPI0's driver, which turns its interrupts on
+  when it first has to wait, never does.
 
 ## Mutations not in mutations.json
 

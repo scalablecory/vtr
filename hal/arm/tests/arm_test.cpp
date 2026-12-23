@@ -2,8 +2,8 @@
 // PL011 UART against simulated register spaces written from IHI 0048B and DDI 0183. A
 // write the hardware would refuse (a read-only register, an undeclared offset, the wrong
 // width) is a recorded fault. The PL011 port and its byte stream run against
-// tests/pl011_model.hpp, two models wired to each other, with the shared stream contract.
-#include "pl011_model.hpp"
+// vtr/arm/testing/pl011_model.hpp, two models wired to each other, with the shared stream
+// contract.
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -12,6 +12,7 @@
 #include <vtr/arm/gicv2.hpp>
 #include <vtr/arm/pl011.hpp>
 #include <vtr/arm/pl011_stream.hpp>
+#include <vtr/arm/testing/pl011_model.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
