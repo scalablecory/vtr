@@ -5,7 +5,10 @@ The worktree is `tree` in a directory of this tool's own under the system's temp
 directory (`vtr-build-at/<checkout>-<random>`), beside a file `owner` that says so and that
 the run keeps locked. It is removed when the run ends, however it ends short of SIGKILL or a
 power cut. What such a run leaves is removed by the next one: a directory of this name whose
-`owner` names this checkout and which no process holds locked. Nothing else is removed."""
+`owner` names this checkout and which no process holds locked. Nothing else is removed.
+
+`cached` is for tools that compare with a past revision again and again (`footprint.py
+diff`): it keeps the files per revision, preset and target."""
 import fcntl
 import hashlib
 import json
@@ -19,6 +22,8 @@ import tempfile
 BASE = os.path.join(tempfile.gettempdir(), 'vtr-build-at')
 OWNER = 'tools/build_at.py'
 SUFFIXES = ('', '.elf', '.img', '.efi', '.exe', '.map')
+TOOLCHAIN = ('g++-14', 'clang++-20', 'ld.lld-20')
+KEPT = 3  # the revisions `cached` keeps
 
 
 class Failed(Exception):
@@ -87,6 +92,19 @@ def built_files(build_dir, target):
     return found
 
 
+def built_file(build_dir, target):
+    """The file ninja builds for `target` in build_dir: the input of its phony edge
+    (`ninja -t query`), or the target itself when it names a file."""
+    p = subprocess.run(['ninja', '-C', build_dir, '-t', 'query', target], capture_output=True,
+                       text=True)
+    lines = p.stdout.splitlines()
+    for k, line in enumerate(lines):
+        if line.strip() == 'input: phony' and k + 1 < len(lines) and \
+                lines[k + 1].startswith('    '):
+            return os.path.join(build_dir, lines[k + 1].strip())
+    return os.path.join(build_dir, target)
+
+
 def presets(tree):
     with open(os.path.join(tree, 'CMakePresets.json'), encoding='utf-8') as f:
         return [p['name'] for p in json.load(f).get('configurePresets', [])
@@ -97,6 +115,12 @@ def build(check, rev, preset, targets, out, root, base=None):
     """Builds TARGETS of PRESET at REV and copies their files to OUT: their paths there.
     `check` is check.py (its run and compiler_errors). Failed when it cannot. The logs go
     to OUT too."""
+    found = build_each(check, rev, preset, targets, out, root, base)
+    return sorted({f for files in found.values() for f in files})
+
+
+def build_each(check, rev, preset, targets, out, root, base=None):
+    """`build`, returning {target: its files in OUT}."""
     base, out = base or BASE, os.path.abspath(out)
     if os.path.realpath(out).startswith(os.path.join(os.path.realpath(root), 'build', '')):
         raise Failed('--out %s is in this tree\'s build/, which --at does not write to' % out)
@@ -158,9 +182,11 @@ def in_worktree(check, sha, preset, targets, out, root, tree):
             raise Failed('%s at %s failed (its sources may be too old for this machine\'s '
                          'tools, or lack the target)' % (step, sha[:12]), log,
                          check.compiler_errors(text) or text.strip().splitlines()[-3:])
-    copied = {}
+    copied, found = {}, {}
     for t in targets:
         files = built_files(build_dir, t)
+        if not files:  # an object library's object, or a path in the build tree
+            files = [f for f in (built_file(build_dir, t),) if os.path.isfile(f)]
         if not files:
             raise Failed('%s built at %s, but no file of that name was found' % (t, sha[:12]))
         for f in files:
@@ -169,6 +195,52 @@ def in_worktree(check, sha, preset, targets, out, root, tree):
                 raise Failed('two files are named %s: %s and %s' % (os.path.basename(f), f,
                                                                     copied[to]))
             copied[to] = f
+        found[t] = sorted(os.path.join(out, os.path.basename(f)) for f in files)
     for to, f in copied.items():
         shutil.copy2(f, to)
-    return sorted(copied)
+    return found
+
+
+def toolchain():
+    """Eight characters that change when a compiler or the linker is replaced."""
+    text = ''
+    for tool in TOOLCHAIN:
+        path = os.path.realpath(shutil.which(tool) or tool)
+        text += '%s %s\n' % (path, os.stat(path).st_mtime_ns if os.path.exists(path) else 0)
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def cached(check, sha, preset, targets, root, base=None):
+    """({target: the directory with its files built at the commit SHA}, the targets built now)
+    out of build/bases/<sha>-<toolchain>/<preset>/, which keeps those of the KEPT revisions
+    used last. What is missing is built in one worktree. Failed when it cannot be."""
+    kept = os.path.join(root, 'build', 'bases')
+    of_rev = os.path.join(kept, '%s-%s' % (sha[:12], toolchain()))
+    dirs = {t: os.path.join(of_rev, preset, t.replace('/', '+')) for t in targets}
+    missing = [t for t, d in dirs.items() if not os.path.isdir(d)]
+    if missing:
+        with tempfile.TemporaryDirectory(prefix='vtr-bases-') as out:
+            try:
+                found = build_each(check, sha, preset, missing, out, root, base)
+            except Failed as e:
+                if e.log:  # it is in OUT, which goes
+                    logs = os.path.join(root, 'build', 'logs')
+                    os.makedirs(logs, exist_ok=True)
+                    e.log = shutil.copy(e.log, os.path.join(logs, 'base-' +
+                                                            os.path.basename(e.log)))
+                raise
+            for t in missing:
+                os.makedirs(os.path.dirname(dirs[t]), exist_ok=True)
+                part = tempfile.mkdtemp(prefix='.part-', dir=os.path.dirname(dirs[t]))
+                for f in found[t]:
+                    shutil.copy2(f, part)
+                try:
+                    os.rename(part, dirs[t])  # whole, or not there
+                except OSError:  # another run made it meanwhile
+                    shutil.rmtree(part)
+    os.utime(of_rev)
+    revs = sorted((e for e in os.scandir(kept) if e.is_dir()),
+                  key=lambda e: e.stat().st_mtime_ns, reverse=True)
+    for old in revs[KEPT:]:
+        shutil.rmtree(old.path, ignore_errors=True)
+    return dirs, missing

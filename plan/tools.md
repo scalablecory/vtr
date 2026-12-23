@@ -202,6 +202,11 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   15 exFAT entries, never timed, are said to take 9 to 81 s and took the Pi worker about
   2 min (the estimator before A5 said 14 min). (From the Windows PC's tools batches 2 and
   3, 2026-12-23.)
+- [ ] **A37.** `mutate.py --check-spec` says when an entry's `from` now lies in another
+  function than at main: a new function with the same line took over two entries of
+  `check_mutations.json` when `cmd_gate`'s own line was reworded, the check passed, and
+  both mutants survived only in the closing run. It also prints a stale entry's `why`
+  (nine were looked up by index). (From the Windows PC's tools batch 4, 2026-12-23.)
 
 Done:
 
@@ -450,17 +455,21 @@ Done:
 
 ## C. check.py gate and lint
 
-- [ ] **C0.** A gate runs the `interop-runner` label (40 Docker cases, serial, 921 s on
+- [x] **C0.** A gate runs the `interop-runner` label (40 Docker cases, serial, 921 s on
   linux-gcc) on linux-gcc only, and only when the QUIC path changed since the merge base
-  (`libraries/net/quic`, `tools/interop`, the qns program): a gate over quic spent about
-  2200 s on it across gcc, clang and asan, which add no evidence about the peers. Also
-  `check.py gate --slowest N`. (From the M5 dashboard-gaps self-review, 2026-12-23.)
-- [ ] **C1.** A gate's standalone step builds less: a header-only library's packaging and
-  component-consumer checks without unrelated dependency consumers or their test targets,
-  the selected component and dependency targets reported, the test-dependency expansion
-  previewed; and it skips when no CMake file of the component or of one it requires
-  changed (http and http2 rebuilt standalone, 327 s, when only netstack's and uring's had
-  changed: check why the skip of 77c28a4f0 did not apply). (From the accept-loop batch
+  (`libraries/net/quic`, `libraries/net/http3`, `tools/interop`, the qns program): a gate
+  over quic spent about 2200 s on it across gcc, clang and asan, which add no evidence
+  about the peers. Also `check.py gate --slowest N`. (2026-12-23; `tools/gate_reach.py`.)
+  (From the M5 dashboard-gaps self-review, 2026-12-23.)
+- [x] **C1.** A gate's standalone step builds and tests the component's own targets only,
+  counting the programs of the required components it leaves out (2026-12-23; on the PC
+  at load 3 to 5, cold: http 105 s to 23 s, http3 172 s to 19 s). It runs whenever a file
+  of the component changed (its tests run unoptimized nowhere else: crypto's secret on
+  the stack, 5da495b41, which the old skip let through), a CMake file of a component it
+  requires, `cmake/`, or a tool its build runs. Why the skip of 77c28a4f0 did not apply:
+  http's tests do require netstack and uring, so their CMake files are part of its
+  configure; and a checkout whose `main` was old counted what it had merged from origin
+  (`tools/merge_base.py` now takes the later merge base). (From the accept-loop batch
   self-review, 2026-12-22; also 13j tls_stream, 2026-12-14: 207 s; M5 native TLS
   record-adapter, 2026-12-19: 599 targets cold, 302.3 s plus 37.4 s of tests, warm
   2.1/34.9 s; adjacent receive, 2026-12-20: HTTP 520 cold steps, 360 compiles and 160
@@ -470,17 +479,18 @@ Done:
   selected exchange sources, 2026-12-21: async/uring/simulation standalone
   118.6/124.9/119.7 s plus 10.1/14.7/10.3 s, the combined gate 737.79 s. These are
   observed steps, not cold compile counts.)
-- [ ] **C2.** `check.py precheck COMPONENT`, in about a minute, before a gate: the release
-  checks (README fields, names, counts; `check_release.py --only CHECK`), lint with
-  check_release's test-file naming rule, clang-tidy's compile-command coverage of each
-  changed .cpp, and the 32-bit link probe. (From the HTTP/3 batch self-review,
-  2026-12-22: three gates of the batch failed only at release; also 13j E8 boundary,
-  2026-12-14; 12g every-version, 2026-12-15; 12g names and async frames, 2026-12-15.)
-- [ ] **C3.** `check.py gate --changed` (or `check.py components --changed --since
-  main`): the changed components, library code apart from tests only, and only the steps
-  the branch's changed files reach. (From the 13j E8 sweep self-review, 2026-12-14: 20
-  gates ran for 4 real library changes, about 94 minutes; also hello-web directions,
-  2026-12-15.)
+- [x] **C2.** `check.py precheck COMPONENT`, in about a minute, before a gate: the release
+  checks (README fields, names, counts, test file names), lint without clang-tidy,
+  clang-tidy's compile-command coverage of each changed .cpp, the 32-bit link probe, and
+  the document checks of `ci.sh deps` (2026-12-23; 16 s for coro and charconv, trees
+  built, PC at load 3). (From the HTTP/3 batch self-review, 2026-12-22: three gates of the
+  batch failed only at release; also 13j E8 boundary, 2026-12-14; 12g every-version,
+  2026-12-15; 12g names and async frames, 2026-12-15.)
+- [x] **C3.** `check.py gate --changed`: the components the branch changed, and only the
+  steps its changed files reach, each one left out named with its reason (2026-12-23;
+  `tools/gate_reach.py`). It is for an open batch; a finished item needs `gate NAME`.
+  (From the 13j E8 sweep self-review, 2026-12-14: 20 gates ran for 4 real library changes,
+  about 94 minutes; also hello-web directions, 2026-12-15.)
 - [ ] **C4.** A gate reports as it goes: a line as each step starts, failed tests apart
   from the slowest, a build-time and test-time line per preset, and its five slowest
   steps. (From the accept-loop batch self-review, 2026-12-22; also 12g https shared-pool
@@ -572,28 +582,30 @@ Done:
 
 ## D. footprint.py and image sizes
 
-- [ ] **D1.** `footprint.py diff` builds a base once and reuses it: the base cached per
-  revision, preset and target until main moves (or kept with `--keep-base DIR`, or a
-  saved baseline build `--against DIR`, or `snapshot NAME` then `compare NAME`); several
-  targets, witnesses, images and presets against it in one call (`--witnesses FILE`, one
-  sections line per witness; `--images a,b --presets p,q`; `--all-presets`; every image
-  of a preset); and many images against one base keeping the base binaries for
-  disassembly. (From the one-tls-server self-review, 2026-12-22: six serial diffs, about
-  4 minutes each; also accept-loop batch, 2026-12-22; network-headers split, 2026-12-14;
-  12g event-log, 2026-12-15; web router gaps, 2026-12-15; charconv callers, 2026-12-15;
-  tools batch 5, 2026-12-15: 13j T6 ran four diffs by hand for a brief's "both
-  architectures"; the 12g LOG-3 self-review, 2026-12-16: an AArch64 cost not skipped; 12g
-  /now JSON, 2026-12-16: each diff rebuilt main's base, about 40 min over two rounds of
-  cuts; 12g (d) paged pool, 2026-12-16; 12g (i1) stack tables, 2026-12-16; the host
-  HTTPS handshake's L2, L4 and dashboard self-reviews, 2026-12-21: six runs rebuilt one
-  base; 12g T1 race-child, 2026-12-21: the worker wrote its own scripts; 11b app buffer
-  waits, 2026-12-21.)
-- [ ] **D2.** `footprint.py diff --base` and `insn.py --base` default to the merge base,
-  or warn when the base is not an ancestor or main has moved past the merge base (a diff
-  against a moved main counts main's own changes as the branch's). (From the HTTP/3 batch
-  self-review, 2026-12-22; also 12g names and async frames, 2026-12-15, as `diff-main
-  TARGET`; tools batch 5, 2026-12-15: a diff showed only main's drift; 12g IPv6 coverage
-  and mDNS address-line, 2026-12-16; 12g (h), 2026-12-17.)
+- [x] **D1.** `footprint.py diff` builds a base once and reuses it: its files are kept in
+  `build/bases/` per revision, compilers, preset and target, for the three revisions used
+  last, and several targets and presets go in one call (`TARGET,TARGET -p PRESET,PRESET`),
+  one base build a preset, with a sections line for each at the end (2026-12-23;
+  `build_at.cached`; on the PC at load 2, hello_minimal and hello_web on kvm-x86_64 and
+  qemu-aarch64: 53 s the first time, 9 s the second, with a warm ccache). (From the
+  one-tls-server self-review, 2026-12-22: six serial diffs, about 4 minutes each; also
+  accept-loop batch, 2026-12-22; network-headers split, 2026-12-14; 12g event-log,
+  2026-12-15; web router gaps, 2026-12-15; charconv callers, 2026-12-15; tools batch 5,
+  2026-12-15: 13j T6 ran four diffs by hand for a brief's "both architectures"; the 12g
+  LOG-3 self-review, 2026-12-16: an AArch64 cost not skipped; 12g /now JSON, 2026-12-16:
+  each diff rebuilt main's base, about 40 min over two rounds of cuts; 12g (d) paged pool,
+  2026-12-16; 12g (i1) stack tables, 2026-12-16; the host HTTPS handshake's L2, L4 and
+  dashboard self-reviews, 2026-12-21: six runs rebuilt one base; 12g T1 race-child,
+  2026-12-21: the worker wrote its own scripts; 11b app buffer waits, 2026-12-21.)
+  - [ ] The targets of a diff without naming them: every image of a preset, every preset
+    of an image (`--all-presets`), or a file of witnesses.
+- [x] **D2.** `footprint.py diff` and `insn.py --base-rev` default to the merge base with
+  main, and say when a named base is not an ancestor or is older than the merge base (a
+  diff against a moved main counts main's own changes as the branch's) (2026-12-23;
+  `tools/merge_base.py`). (From the HTTP/3 batch self-review, 2026-12-22; also 12g names
+  and async frames, 2026-12-15, as `diff-main TARGET`; tools batch 5, 2026-12-15: a diff
+  showed only main's drift; 12g IPv6 coverage and mDNS address-line, 2026-12-16; 12g (h),
+  2026-12-17.)
 - [ ] **D3.** A grown function read without hand work: `footprint.py diff --symbols
   --disasm NAME`, one symbol's instructions in both builds, addresses masked, also for an
   explicit unaffected consumer (raw instructions kept; opcodes, operands and target
@@ -689,11 +701,13 @@ Done:
   prototype's cost reads in seconds. (From tools batch 5, 2026-12-15, 12d's analysis.)
 - [ ] **D19.** tools/footprint/symbols.py: an image's symbol-table size, raw and
   front-coded. (From the exception-traces research self-review, 2026-12-14.)
-- [ ] **D20.** `footprint.py diff` removes its temporary base worktree when stopped. (From
-  the JSON loose-ends self-review, 2026-12-16: a PAUSE left `/tmp/footprint-base-*`
-  registered as a worktree.)
-- [ ] **D21.** `footprint.py diff` says whether each side was rebuilt. (From the web-json
-  review fixes self-review, 2026-12-15.)
+- [x] **D20.** `footprint.py diff` removes its temporary base worktree when stopped, and
+  the next run one that was killed (2026-12-23, with D1: `tools/build_at.py`). (From the
+  JSON loose-ends self-review, 2026-12-16: a PAUSE left `/tmp/footprint-base-*` registered
+  as a worktree.)
+- [x] **D21.** `footprint.py diff` says whether each side was rebuilt: a base is `built` or
+  `kept`, and the build here says its steps or `up to date` (2026-12-23, with D1). (From
+  the web-json review fixes self-review, 2026-12-15.)
 - [ ] **D22.** `footprint.py diff --changed`: diff only the images whose sources include a
   header the branch changed. (From the RTC time-quality self-review, 2026-12-16.)
 - [ ] **D23.** tools/size/stack_usage.py: per-function stack frames at a preset's flags,
@@ -736,6 +750,34 @@ Done:
 
 ## E. ci.sh, tiers and the deps stage
 
+- [ ] **E19.** The last line's `standalone` stage compiles nothing and passes, since
+  9165c5bd0 (2026-12-12): `stage_standalone` in `tools/ci/run.py` looks for a ninja target
+  named `crypto:`, but the library's target is `vtr_crypto:`, so it takes each of the 128
+  components for a header-only one and stops after its configure. The next last-line run
+  stands for M4 and M5. (Read and checked with `ninja -t targets all` for crypto, tls,
+  http and uring in tools batch 4, 2026-12-23; held: `run.py`'s stages are the Linux
+  lead's.)
+  - [ ] **The fix:** `vtr_` and the name with `-` as `_`, in the search and in the build.
+    The ledger must also forget what it holds (a new word in the fingerprint), or the
+    components "passed" so far stay clean unbuilt.
+  - [ ] **What it costs,** measured on the PC (load 4 to 6): 98 of the 128
+    components are header-only; the other 30 have 469 steps in all by `ninja -n` (http3
+    61, quic 38, web-json 36). The library alone at the stage's `-j 2`, cold and then
+    from ccache: http3 9.4 s and 0.4 s, crypto (15 steps) 2.4 s and 0.1 s, charconv (5)
+    0.4 s and 0.05 s: about 0.16 s a step, so an estimated 75 s of builds one after the
+    other, less in the stage's pool. The 128 configures, which it pays already, took
+    47 s four at a time.
+  - [ ] **What it still would not see:** a defect that only a component's tests show in
+    an unoptimized build (crypto's secret on the stack, 5da495b41): it builds the library
+    without its tests, by design. `check.py gate`'s step runs them.
+  - [ ] **A stage that built nothing fails:** `stage_standalone` counts the libraries it
+    compiled and fails when that is none of the pending ones that have sources (the
+    manifest could carry `HEADER_ONLY`, so a missing target fails by name). By reading,
+    others can pass empty: `stage_fuzz` says "clean, unchanged" when its build tree holds
+    no `*_fuzz` program at all; `stage_format` and `stage_tidy` when their lists of
+    sources come back empty (`git ls-files` failing is not checked); the `interop-runner`
+    stage passes with all 40 cases skipped (it says so in its note); `packages` with a
+    name that is no library (G21). `stage_preset` does refuse an empty selection.
 - [ ] **E2.** `ci.sh deps` skips its build-manifest stages when the diff has no code or
   CMake, and needs no configure for the dependency check: `cmake_tests.py` reads each
   component's `KIND` and `DEPS` from `vtr_library(...)`, so `check_deps.py` needs no

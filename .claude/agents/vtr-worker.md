@@ -116,7 +116,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   does not establish paged-pool isolation.
   Run existing format-only checks before the first static capture.
   Measure every preset the change compiles into (kvm-x86_64 and qemu-aarch64 for an
-  image), and rerun after every refactor of such code, not only at the end. A plan's
+  image), in one call (`-p kvm-x86_64,qemu-aarch64`; the base is kept, so a second diff
+  takes seconds), and rerun after every refactor of such code, not only at the end. A plan's
   estimate states what it is based on (lines, instantiations, runtime pieces it pulls in)
   and is checked against the first diff. Find the touched types with grep, not a
   whole-tree build. The component's own footprint gates and its standalone build also
@@ -134,9 +135,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Before writing twin cases that inject a failure, read the failure path in every
   library the case crosses: a defect there belongs in the first build, not after the
   cases.
-- Footprint and `insn` diffs compare against the merge base (`git merge-base HEAD main`)
-  when main has moved, not `main`: `footprint.py diff --base REV` takes the revision;
-  `insn.py --base` takes a binary, built at the merge base in a scratch worktree.
+- Footprint and `insn` diffs compare against the merge base:
+  `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]` and `insn.py BIN
+  --base-rev` take it by default.
 - When main has moved, merge it before the first full two-compiler run, not after.
 - A changed header (template or inline code) builds on both compilers at its first build,
   before any mutation run.
@@ -357,8 +358,11 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   rerun only the failed steps (`--only tests,release`), then the whole gate once before
   you report. For an isolated Python lint repair, use `tools/lint/py_lint.py FILE`
   as the intermediate failed-file check instead of repeating component-wide C++ tidy;
-  the final complete gate is still required. The standalone step runs only when a
-  CMake file it reads changed since main (`--standalone` forces it).
+  the final complete gate is still required. The standalone step runs when a file of the
+  component, a CMake file it reads or a tool its build runs changed since main
+  (`--standalone` forces it); when it is skipped although a required library changed,
+  the output names the cheaper check. Before the first gate, `check.py precheck NAME`;
+  while a batch is open, `check.py gate --changed`; a finished item is gated by name.
 
 ## Before you report
 

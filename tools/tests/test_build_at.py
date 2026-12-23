@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -22,6 +23,7 @@ import check  # noqa: E402
 CMAKE = '''cmake_minimum_required(VERSION 3.20)
 project(x C)
 add_executable(hello hello.c)
+add_library(part OBJECT hello.c)
 add_custom_target(slow COMMAND sh ${CMAKE_SOURCE_DIR}/slow.sh)
 add_custom_command(OUTPUT board.dtb COMMAND echo tree > board.dtb)
 add_custom_target(board_dtb DEPENDS board.dtb)
@@ -164,6 +166,67 @@ class BuildAt(unittest.TestCase):
             self.assertTrue(path.exists())
         self.assertEqual(build_at.remove_leftovers(str(self.root), str(self.base)), 1)
         self.assertFalse(path.exists())
+
+    def cached(self, *targets, rev=None):
+        """({target: its files' names}, what was built) of build_at.cached."""
+        dirs, built = build_at.cached(check, rev or self.first, 'host', targets,
+                                      str(self.root), str(self.base))
+        self.assertEqual(os.listdir(self.base), [])
+        self.assertTrue(all(d.startswith(str(self.root / 'build' / 'bases')) for d in
+                            dirs.values()))
+        return {t: sorted(os.listdir(d)) for t, d in dirs.items()}, built
+
+    def test_a_kept_base_is_not_built_again_and_a_missing_target_is_added(self):
+        self.assertEqual(self.cached('hello'), ({'hello': ['hello']}, ['hello']))
+        both = {'hello': ['hello'], 'board_dtb': ['board.dtb']}
+        self.assertEqual(self.cached('hello', 'board_dtb'), (both, ['board_dtb']))
+        with mock.patch.object(build_at, 'build_each', side_effect=AssertionError):
+            self.assertEqual(self.cached('hello', 'board_dtb'), (both, []))
+
+    def test_another_revision_or_toolchain_is_another_base(self):
+        self.cached('hello')
+        self.assertEqual(self.cached('hello', rev=self.git('rev-parse', 'HEAD'))[1], ['hello'])
+        with mock.patch.object(build_at, 'toolchain', return_value='another'):
+            self.assertEqual(self.cached('hello')[1], ['hello'])
+
+    def test_the_toolchain_s_name_changes_with_a_compiler(self):
+        tool = self.tmp / 'g++'
+        tool.write_text('1')
+        with mock.patch.object(build_at, 'TOOLCHAIN', (str(tool),)):
+            before = build_at.toolchain()
+            self.assertEqual(build_at.toolchain(), before)
+            os.utime(tool, (1, 1))
+            self.assertNotEqual(build_at.toolchain(), before)
+
+    def test_the_revisions_used_last_are_kept(self):
+        def each(_, rev, preset, targets, out, *rest):
+            Path(out, 'x').write_text(rev)
+            return {'x': [str(Path(out, 'x'))]}
+        self.base.mkdir()
+        with mock.patch.object(build_at, 'build_each', side_effect=each):
+            for rev in 'abcad':
+                self.cached('x', rev=rev)
+                time.sleep(0.01)  # the times of use order them
+        kept = sorted(p.name[0] for p in (self.root / 'build' / 'bases').iterdir())
+        self.assertEqual(kept, ['a', 'c', 'd'])
+
+    def test_a_base_that_does_not_build_is_not_kept_and_its_log_is(self):
+        with self.assertRaises(build_at.Failed) as e:
+            self.cached('nosuch')
+        self.assertEqual(Path(e.exception.log).parent, self.root / 'build' / 'logs')
+        self.assertIn('nosuch', Path(e.exception.log).read_text())
+        self.assertEqual(self.cached('hello')[1], ['hello'])
+
+    def test_an_object_library_s_object_is_found(self):
+        self.assertEqual(self.cached('part')[0], {'part': ['hello.c.o']})
+
+    def test_the_built_file_is_the_phony_target_s_input(self):
+        for query, target, want in (
+                ('web_app:\n  input: phony\n    platforms/x/web_app\n  outputs:\n', 'web_app',
+                 '/b/platforms/x/web_app'), ('f.o:\n  input: CXX\n', 'f.o', '/b/f.o')):
+            with mock.patch.object(build_at.subprocess, 'run', return_value=(
+                    subprocess.CompletedProcess([], 0, query, ''))):
+                self.assertEqual(build_at.built_file('/b', target), want)
 
 
 if __name__ == '__main__':
