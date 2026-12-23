@@ -257,8 +257,10 @@ private:
 // replaced, so call it at boot before any driver has a function. Below a PCIe root or
 // downstream port only device 0 is scanned (without ARI nothing else is forwarded). What
 // did not fit (functions past the topology's capacity, bus numbers, BAR space) is counted
-// in the result and left without an address and with decoding off; check
-// node::complete() before driving a function.
+// in the result and left without an address and with decoding off, and so is what lies
+// below a bridge whose window, or whose own BAR of that kind (memory or I/O), did not fit:
+// one function that asks for too much can take its siblings behind the same bridge with
+// it. Check node::complete() before driving a function.
 template <config_access C>
 assign_result assign(C& c, const resources& r, topology_view& t) noexcept;
 

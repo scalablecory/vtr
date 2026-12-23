@@ -346,11 +346,19 @@ void assigner<C>::place() noexcept {
   for (unsigned s = 0; s < space_count; ++s)
     pack(node::none, static_cast<space>(s), lo[s], hi[s] > lo[s] ? hi[s] : lo[s], true);
   for (std::size_t i = 0; i < t_.count_; ++i) {
-    const node& x = t_.nodes_[i];
+    node& x = t_.nodes_[i];
     if (!x.bridge())
       continue;
+    // One bit of the command register turns on a bridge's windows and its own BARs, for
+    // I/O and for memory: with a BAR of its own left out, the windows stay closed too.
+    bool io_off = false, memory_off = false;
+    for (const auto& b : x.bar)
+      if (b.present() && !b.assigned)
+        (b.kind == space::io ? io_off : memory_off) = true;
     for (unsigned s = 0; s < space_count; ++s) {
-      const resource& w = x.window[s];
+      resource& w = x.window[s];
+      if (static_cast<space>(s) == space::io ? io_off : memory_off)
+        w.assigned = false;
       const bool open = w.present() && w.assigned;
       pack(static_cast<std::uint16_t>(i), static_cast<space>(s), open ? w.base : 0,
            open ? w.base + w.size : 0, true);

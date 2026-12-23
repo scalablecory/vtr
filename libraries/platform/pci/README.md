@@ -77,6 +77,10 @@ or is cancellable.
   decoding off; a driver that enables a function whose `node::complete()` is false may
   decode at the BAR's reset value. The `pci_function` probes of e1000 and NVMe check the
   bridge translation, which refuses address 0 on `virt`, but do not consult the topology.
+- **One function can leave its siblings without addresses.** A bridge's window holds all
+  that lies below it or nothing: a device that asks for more than the aperture has takes
+  every function behind the same bridge with it, and so does the bridge's own BAR of that
+  kind (memory or I/O). They are counted, and `node::complete()` is false for them.
 - **BAR sizing briefly disables decoding** (`read_bar`): meant for boot.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
   bridge); a cooperative caller at run time drives `secondary_reset` from its timer.

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `assign` turned on memory (or I/O) decoding in a bridge whose own BAR of that
+  kind had no address, which then answered at the BAR's old value. Its windows of that
+  kind now stay closed, and what is below is counted as unassigned. Hazard: the README's
+  "One function can leave its siblings without addresses".
 - `topology.hpp` keeps the declarations and their contracts; the bodies moved to
   `detail/topology_impl.hpp`, which it includes. No change in behaviour or API.
 - The read-only `enumerate` passes over a function whose vendor ID reads zero or 0001 (a

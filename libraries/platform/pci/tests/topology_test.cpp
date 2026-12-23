@@ -21,6 +21,10 @@ constexpr std::size_t none = sim::none;
 constexpr pci::resources virt_resources{
     {0, 0x10000}, {0x1000'0000, 0x2eff'0000}, {0x80'0000'0000, 0x80'0000'0000}, 0, 255};
 
+// The same with 4 KiB of I/O that can be handed out and 256 MiB of 32-bit memory.
+constexpr pci::resources virt_resources_small{
+    {0, 0x2000}, {0x1000'0000, 0x1000'0000}, {0x80'0000'0000, 0x80'0000'0000}, 0, 255};
+
 std::size_t root_port(sim& s, std::size_t parent, std::uint8_t dev) {
   const auto i = s.add(parent, dev, 0, 0x1b36, 0x000c, 0x060400, 1);
   s.bridge_windows(i, 16, 64);
@@ -434,6 +438,36 @@ TEST_CASE("pci topology: a window too large for the aperture takes everything be
   CHECK(mem_window_base(d) > mem_window_limit(d)); // closed
   CHECK_EQ(d.read16(pci::reg::command) & pci::cmd::memory, 0);
   layout_ok(s, t, r);
+}
+
+TEST_CASE(
+    "pci topology: a bridge whose own BAR got no address decodes and forwards none of its kind") {
+  for (const bool in_memory : {true, false}) {
+    static sim s;
+    s.clear();
+    const auto rp = root_port(s, none, 1);
+    if (in_memory)
+      s.bar(rp, 0, 0x4000'0000, bar_kind::mem32); // 1 GiB: more than the aperture
+    else
+      s.bar(rp, 0, 0x2000, bar_kind::io); // 8 KiB: more than there is
+    const auto dev = s.add(rp, 0, 0, 0x1234, 2, 0x020000);
+    s.bar(dev, 0, 0x1000, bar_kind::mem32);
+    s.bar(dev, 1, 0x20, bar_kind::io);
+    s.bar(dev, 2, 0x4000, bar_kind::mem64_prefetch);
+    s.snapshot();
+    static pci::topology<4> t;
+    const auto res = pci::assign(s, virt_resources_small, t);
+    CHECK_EQ(res.unassigned, in_memory ? 3u : 2u); // the bridge's, and what is below
+    const auto& below = t[*t.find({1, 0, 0})];
+    CHECK_EQ(below.bar[0].assigned, !in_memory);
+    CHECK_EQ(below.bar[1].assigned, in_memory);
+    CHECK_EQ(below.bar[2].assigned, !in_memory);
+    pci::device<sim> d(s, {0, 1, 0});
+    const auto command = d.read16(pci::reg::command);
+    CHECK_EQ((command & pci::cmd::memory) != 0, !in_memory);
+    CHECK_EQ((command & pci::cmd::io) != 0, in_memory);
+    layout_ok(s, t, virt_resources_small);
+  }
 }
 
 TEST_CASE("pci topology: a bridge with nothing below it has every window closed") {

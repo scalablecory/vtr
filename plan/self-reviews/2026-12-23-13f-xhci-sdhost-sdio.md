@@ -42,6 +42,14 @@
 - A scratch directory for seeds still held another target's corpus, and 13 of its files
   were committed with SDIO's. I saw it in the commit's file list and amended.
 
+- A later review found that a hub unplugged while a device behind it was being enumerated
+  crashed the driver (SXP-01). My change to the tables let it through: it moved the device
+  records from a fixed array to pages that are given back, and a stored parent index,
+  harmless before, then led to a null pointer. I checked the holders of an index inside
+  the records and not the one outside them (`pending_`). Every hub test unplugged it at
+  rest; none did so in the middle of an enumeration. When records get a shorter life,
+  list every holder of their index, and test the removal in each state of each holder.
+
 ## The work product
 - `sdio_slot`, a marker around the register bus, leaves a memory card's host with the same
   type and symbols. Another controller that takes SDIO needs its own way to be asked.
@@ -63,5 +71,7 @@
 - agent: the closing run is one `gate A,B,C --base origin/main`, not a gate for each.
 - script: `check.py gate` warns when its base is behind `origin/main`.
 - script: `collect.py --max-load` scaled by hardware threads.
+- rule (drivers): a record whose storage is given back has its index's holders listed, and
+  a test removes it in each state a holder can be in.
 - rule (tests): an `[INVALID]` mutant is corrected and run before its test counts.
 - agent: scratch directories whose contents go into the tree are made new each time.
