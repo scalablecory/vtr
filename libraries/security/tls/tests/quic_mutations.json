@@ -72,9 +72,9 @@
   "filter": "over TCP"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "            return std::unexpected(alert::unexpected_message); // RFC 9001 6",
-  "to": "            continue; // RFC 9001 6",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "          return std::unexpected(alert::unexpected_message); // RFC 9001 6",
+  "to": "          continue; // RFC 9001 6",
   "test": "tls_quic_test",
   "why": "a KeyUpdate in QUIC is unexpected_message (RFC 9001 6)",
   "filter": "KeyUpdate"
@@ -88,9 +88,9 @@
   "filter": "wrong level"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "              quic_.violation = quic_.read != before;",
-  "to": "              quic_.violation = false;",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "            quic_.violation = quic_.read != before;",
+  "to": "            quic_.violation = false;",
   "test": "tls_quic_test",
   "why": "bytes left unread at a key change are PROTOCOL_VIOLATION (RFC 9001 4.1.3)",
   "filter": "wrong level"
@@ -104,9 +104,9 @@
   "filter": "wrong level"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "      if (!quic_.handler->handshake_data(quic_.write, msg))",
-  "to": "      if (!quic_.handler->handshake_data(quic_level::initial, msg))",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "    if (!quic_.handler->handshake_data(quic_.write, msg))",
+  "to": "    if (!quic_.handler->handshake_data(quic_level::initial, msg))",
   "test": "tls_quic_test",
   "why": "each message goes out at its encryption level (RFC 9001 4.1)",
   "filter": "messages travel"
@@ -144,9 +144,9 @@
   "filter": "too large for the ClientHello"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "      if (!w.ok())\n        return std::unexpected(alert::internal_error);\n      std::span<std::byte> msg = out_.first(w.size());",
-  "to": "      std::span<std::byte> msg = out_.first(w.size());",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "    if (!w.ok())\n      return std::unexpected(alert::internal_error);\n    std::span<std::byte> msg = out_.first(w.size());",
+  "to": "    std::span<std::byte> msg = out_.first(w.size());",
   "test": "tls_quic_test",
   "why": "P11T-19: a QUIC-mode message that does not fit scratch fails instead of going out truncated",
   "filter": "too large for the ClientHello"

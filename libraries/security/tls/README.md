@@ -90,6 +90,8 @@ signing or RSA.
 - `include/vtr/tls/connection.hpp`: what client and server share: the step interface,
   record input and output, the transcript, secrets, application data, KeyUpdate and
   closure.
+- `include/vtr/tls/detail/connection_impl.hpp`: the bodies of that shared core's larger
+  member functions.
 - `include/vtr/tls/client.hpp`: `client` and `client_config`, the client state machine,
   declared with their contracts.
 - `include/vtr/tls/detail/client_impl.hpp`: the bodies of `client`'s member functions.
