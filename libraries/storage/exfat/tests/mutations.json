@@ -4,6 +4,7 @@
   "from": "for (kind k : {kind::data, kind::alloc, kind::dir}) {",
   "to": "for (kind k : {kind::dir, kind::alloc, kind::data}) {",
   "test": "exfat_test",
+  "filter": "crash consistency: a power cut",
   "why": "sync writes its groups in order: data, then the FAT and bitmap, then directories"
  },
  {
@@ -61,6 +62,7 @@
   "from": "i + 1 < f.clusters ? f.first_cluster + i + 1 : c);",
   "to": "i + 1 < f.clusters ? f.first_cluster + i + 1 : fat_eoc);",
   "test": "exfat_test",
+  "filter": "contiguous files become FAT chains",
   "why": "converting a contiguous file to a chain links its last cluster to the new one"
  },
  {
@@ -68,6 +70,7 @@
   "from": "if (f.clusters > 0 && f.contiguous) {\n      const std::uint64_t next",
   "to": "if (false) {\n      const std::uint64_t next",
   "test": "exfat_test",
+  "filter": "contiguous files become FAT chains",
   "why": "a contiguous file grows in place when the next cluster is free"
  },
  {
@@ -75,6 +78,7 @@
   "from": "const std::uint64_t valid = f.valid < f.size ? f.valid : f.size;\n  while (done < left) {",
   "to": "const std::uint64_t valid = f.size;\n  while (done < left) {",
   "test": "exfat_test",
+  "filter": "files: write, read, overwrite",
   "why": "bytes past the valid data length read as zeros"
  },
  {

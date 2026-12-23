@@ -476,8 +476,8 @@ QEMU models the blocks of the first six items; the last has register models.
       cycle count is not a `time::clock`; research/drivers-13f.md).
 - From phase 12k, Items:
   - [ ] 12. FAT and exFAT in runs of sectors. Not on hello-web's path; last for that reason.
-    - **Defect:** a file read asks the device for one sector at a time and copies it: 64 KiB
-      are 128 requests. FAT did until 2026-12-23; exFAT does.
+    - **Defect**, until 2026-12-23: a file read asked the device for one sector at a time and
+      copied it: 64 KiB were 128 requests.
     - **A USB stick on QEMU** (2026-12-23, three runs, a load of 1 on 32 threads): the
       64 KiB take 0.41 to 0.46 ms by one request and 12.8 to 13.6 ms by 128 over xHCI, 0.47
       to 0.48 and 24.4 to 25.0 ms over DWC2. With 4 KiB blocks, 16 requests take 2.1 to
@@ -492,15 +492,22 @@ QEMU models the blocks of the first six items; the last has register models.
       buffer; the cache keeps the ends and the tables. FAT first, then exFAT.
       **Given up:** one path for all data.
     - **Size:** estimated 600 bytes, measured 2.0 KB (x86-64) and 1.0 KB (aarch64) of
-      `.text` for a FAT volume type, accepted by the PC's lead (2026-12-23). The estimate, in
-      this plan, was wrong. exFAT stops to ask above 2.5 KB. Who pays, `.text` in bytes of
-      one object file; the cache's fix (below) came first and made it smaller:
+      `.text` for a FAT volume type, accepted by the PC's lead (2026-12-23); now 1.5 and 0.7
+      KB, since two helpers are compiled once. exFAT takes 2.0 and 1.3 KB; the PC's lead had
+      asked to be told above 2.5. The estimate, in this plan, was wrong. Who pays, `.text` in
+      bytes of one object file; the cache's fix (below) came first and made FAT smaller:
 
       | A program that | kvm-x86_64: before, fix, runs | qemu-aarch64: before, fix, runs |
       |---|---|---|
       | uses no FAT | 10,643, 10,643, 10,643 | 11,468, 11,468, 11,468 |
-      | reads files | 70,018, 69,473, 71,477 | 65,976, 65,824, 66,844 |
-      | reads and writes | 71,377, 70,832, 72,836 | 67,188, 67,036, 68,044 |
+      | reads files | 70,018, 69,473, 70,975 | 65,976, 65,824, 66,540 |
+      | reads and writes | 71,377, 70,832, 72,334 | 67,188, 67,036, 67,740 |
+
+      | A program that | kvm-x86_64: fix, runs | qemu-aarch64: fix, runs |
+      |---|---|---|
+      | uses no exFAT | 10,643, 10,643 | 11,468, 11,468 |
+      | reads files | 75,006, 76,321 | 69,952, 70,568 |
+      | reads and writes | 78,501, 80,550 | 73,072, 74,388 |
 
       So a FAT volume is 57 to 62 KB in all. `storage_demo_uefi`, with three FAT
       volume types, grows by 6,144 and 4,096 bytes for both changes together.
@@ -515,7 +522,13 @@ QEMU models the blocks of the first six items; the last has register models.
           before its new size. Found by `fat_fuzz` over the runs, reproduced on the old code
           (`fat_cache_test`, `exfat_cache_test`). The cache keeps the sectors used last
           (`vtr/block/sector_cache.hpp`).
-    - [ ] **exFAT in runs of sectors.**
+    - [x] exFAT reads and writes in runs of sectors (`exfat_run_test`): a contiguous file
+          without a FAT look-up, a read run no further than the valid data, and the gap
+          before a write zeroed. From memory (`exfat_bench`), 64 KiB: 20.8 to 1.24 us
+          written, 16.3 to 1.03 us read. Not measured on a device.
+      - [ ] **exFAT's interop cases have not run over the runs:** `exfat_test` and
+            `exfat_check_test` skip them on the PC, which has no exfatprogs. The Linux
+            lead's gate runs them.
     - [ ] **SD on QEMU is slower through SDHCI**, not faster. 64 KiB of a file, three rounds
           in one boot each, before and after, in ms:
 

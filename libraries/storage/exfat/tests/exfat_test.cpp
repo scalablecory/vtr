@@ -666,7 +666,8 @@ TEST_CASE("exfat: a failing device gives io, and a read-only mount refuses write
   CHECK(same(f.get("/x"), pattern(1, 9000)));
 }
 
-TEST_CASE("exfat: a sync writes data, then bitmap and FAT, then directories, each flushed") {
+// Their order is the crash sweep's to check.
+TEST_CASE("exfat: a sync flushes after each of its three groups, and not with nothing dirty") {
   disk d(mid_blocks);
   REQUIRE(format(d));
   fs f(d);
