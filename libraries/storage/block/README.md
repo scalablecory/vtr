@@ -10,35 +10,39 @@ geometry and its argument checks are in `async-io` (`vtr/io/block.hpp`,
 `vtr/io/testing/block_contract.hpp`, so a driver (virtio-blk, the Linux file backend)
 does not depend on this library.
 
-- `vtr/block/memory_device.hpp`: `block::memory_device<QueueDepth = 8, MaxPending = 64>`
-  over caller memory: the media, an optional volatile cache of the same size (reads see
-  it; flush writes it back) and a log of unflushed writes. Options: block size, transfer
-  limit, buffer alignment, write-back or write-through, read-only, shuffled completions,
-  cancellation that aborts. Completions are delivered by `poll()` (an
-  `io::event_source`), never from the call that starts an operation.
-- `vtr/block/slice.hpp`: `block::slice<D>(inner, first, count)`, blocks
-  `[first, first + count)` of a device renumbered from 0. A request that leaves the
-  window fails as the inner device fails one past its end (`invalid_argument`).
-- `vtr/block/sector_cache.hpp`, for a file system's cache of a few sectors: a slot's state
-  (`cached_sector`) and which slot to give up for another sector (`slot_to_reuse`), so that
-  a step which needs up to four sectors at the same time gets them.
-- `vtr/block/sector_run.hpp`, for a file system with a cache of sectors: `run_sectors`
-  (how many sectors one request may move past that cache: the device's limit and
-  alignment, a dirty sector in a read's way), `transfer` (the request), `run_written`
-  (what a write makes of the cached copies).
-- `vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old form
-  (every failure a code) for the file systems' tests until 13j's E9.
-- `vtr/block/testing/overwrite_mark.hpp`, for demos and tests: the text by which the owner
-  of a disk says that a demo or a test may overwrite it (`overwrite_mark`), looked for
-  with `has_overwrite_mark` and put back with `put_overwrite_mark`. An empty disk has no
-  mark, nor has one that was put to use after it was marked. Used by the USB stick demos
-  and `examples/storage-demo`.
-
 Example: `examples/block_example.cpp` (a flushed block survives a power cut; an
 unflushed one is whatever the fault chose).
 
 Untrusted input: none (the device model holds the test's own data)
 Footprint gate: `block_footprint`, `m1_footprint_uefi`
+
+## Files
+
+- `include/vtr/block/memory_device.hpp`:
+  `block::memory_device<QueueDepth = 8, MaxPending = 64>` over caller memory: the media,
+  an optional volatile cache of the same size (reads see it; flush writes it back) and a
+  log of unflushed writes. Options: block size, transfer limit, buffer alignment,
+  write-back or write-through, read-only, shuffled completions, cancellation that aborts.
+  Completions are delivered by `poll()` (an `io::event_source`), never from the call that
+  starts an operation.
+- `include/vtr/block/slice.hpp`: `block::slice<D>(inner, first, count)`, blocks
+  `[first, first + count)` of a device renumbered from 0. A request that leaves the
+  window fails as the inner device fails one past its end (`invalid_argument`).
+- `include/vtr/block/sector_cache.hpp`: for a file system's cache of a few sectors, a
+  slot's state (`cached_sector`) and which slot to give up for another sector
+  (`slot_to_reuse`), so that a step which needs up to four sectors at the same time gets
+  them.
+- `include/vtr/block/sector_run.hpp`: for a file system with such a cache, `run_sectors`
+  (how many sectors one request may move past that cache: the device's limit and
+  alignment, a dirty sector in a read's way), `transfer` (the request), `run_written`
+  (what a write makes of the cached copies).
+- `include/vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old
+  form (every failure a code) for the file systems' tests until 13j's E9.
+- `include/vtr/block/testing/overwrite_mark.hpp`: for demos and tests, the text by which
+  the owner of a disk says that a demo or a test may overwrite it (`overwrite_mark`),
+  looked for with `has_overwrite_mark` and put back with `put_overwrite_mark`. An empty
+  disk has no mark, nor has one that was put to use after it was marked. Used by the USB
+  stick demos and `examples/storage-demo`.
 
 ## Fault injection
 
