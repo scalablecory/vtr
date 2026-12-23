@@ -4,7 +4,7 @@
   suites; implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 11
-- Governs: `libraries/net/quic/`, `tools/interop/`, `tools/ci/run.py`,
+- Governs: `libraries/net/quic/`, `tools/interop/`, `tools/ci/run.py`, `tools/check.py`,
   `tools/tests/test_ci_labels.py`
 
 ## Context

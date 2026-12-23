@@ -1151,7 +1151,8 @@ def standalone_steps(name, cdir, build_dir):
     """The standalone build's steps, (label, command) in order. A Windows component builds
     with the Windows toolchain, and only its own library: the tests of the libraries it
     depends on, which a whole build includes, are written for Linux, and its own run in the
-    windows-clang preset."""
+    windows-clang preset. Its tests leave out those needing a network namespace, QEMU, or
+    the interop runner (the last line's own stage, decision 0221)."""
     configure = ['cmake', '-S', cdir, '-B', build_dir, '-G', 'Ninja', '-DVTR_WERROR=ON']
     if cdir.startswith('hal/windows/'):
         toolchain = os.path.join(ROOT, 'cmake', 'toolchains', 'windows-x86_64.cmake')
@@ -1161,7 +1162,7 @@ def standalone_steps(name, cdir, build_dir):
     return [('configure', configure + ['-DCMAKE_CXX_COMPILER=/usr/bin/g++-14']),
             ('build', ['cmake', '--build', build_dir]),
             ('tests', ['ctest', '--test-dir', build_dir, '--output-on-failure', '-j8', '-LE',
-                       '^(netns|qemu)$'])]
+                       '^(netns|qemu|interop-runner)$'])]
 
 
 def gate_script(label, cmd, timeout=3600):
