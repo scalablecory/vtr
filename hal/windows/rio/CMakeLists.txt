@@ -10,5 +10,7 @@ foreach(name IN ITEMS contract datagram failure growth slot stream)
 endforeach()
 vtr_example(NAME rio_echo SOURCES examples/rio_echo.cpp ../iocp/tests/loopback_only.cpp
   DEPS rio coro RUN)
-vtr_benchmark(NAME rio_bench SOURCES benchmarks/rio_bench.cpp ../iocp/tests/loopback_only.cpp
-  DEPS rio coro)
+foreach(name IN ITEMS rio_bench rio_growth_bench)
+  vtr_benchmark(NAME ${name} SOURCES benchmarks/${name}.cpp ../iocp/tests/loopback_only.cpp
+    DEPS rio coro)
+endforeach()

@@ -568,5 +568,77 @@
   "filter": "iocp: an owner destroyed with an accept in flight ends it, and the port goes",
   "preset": "windows-clang",
   "why": "a server destroyed in the right order panics"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "    return std::unexpected(from_win32(static_cast<std::uint32_t>(::WSAGetLastError())));\n  auto& native = start_native(p, s);\n  native.accepted = {};",
+  "to": "    return std::unexpected(io::error::closed);\n  auto& native = start_native(p, s);\n  native.accepted = {};",
+  "test": "iocp_limits_test",
+  "filter": "iocp: an accept without a free descriptor ends with no_descriptors, and the listener goes on",
+  "preset": "windows-clang",
+  "why": "a server short of descriptors takes its listener for closed and stops"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (any_port && code == WSAEADDRINUSE) //",
+  "to": "  if (any_port) //",
+  "test": "iocp_limits_test",
+  "filter": "iocp: listening on and binding to an address not ours throws address_unavailable",
+  "preset": "windows-clang",
+  "why": "a wrong address is reported as a machine without a free port"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  info.destination = destination_of<E>(message.header);",
+  "to": "  info.destination = name_of<E>(s.payload.owner->socket(), &::getsockname).address();",
+  "test": "iocp_limits_test",
+  "filter": "iocp: a multicast datagram arrives with the group as its destination",
+  "preset": "windows-clang",
+  "why": "the destination is the socket's own address, so nobody can tell multicast from unicast"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "    ok = set_option(socket, IPPROTO_IP, IP_MULTICAST_TTL, DWORD{o.multicast_ttl});",
+  "to": "    ok = set_option(socket, IPPROTO_IP, IP_TTL, DWORD{o.multicast_ttl});",
+  "test": "iocp_limits_test",
+  "filter": "iocp: the multicast options reach the socket, and only the receiver's loop counts",
+  "preset": "windows-clang",
+  "why": "the multicast TTL lands on unicast datagrams, and multicast keeps Windows' own"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "DWORD{o.multicast_loop});",
+  "to": "DWORD{o.multicast_loop || true});",
+  "test": "iocp_limits_test",
+  "filter": "iocp: the multicast options reach the socket, and only the receiver's loop counts",
+  "preset": "windows-clang",
+  "why": "a socket that asked not to hear its own machine hears it"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (ok && !o.multicast_interface.is_any())",
+  "to": "  if (ok && !o.multicast_interface.is_any() && false)",
+  "test": "iocp_limits_test",
+  "filter": "iocp: the multicast options reach the socket, and only the receiver's loop counts",
+  "preset": "windows-clang",
+  "why": "multicast leaves by the interface that Windows prefers, not the one asked for"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "std::min(table.r[i].size, most - size);",
+  "to": "std::min(table.r[i].size, most);",
+  "test": "iocp_limits_test",
+  "filter": "iocp: a gather over 1 GiB goes in parts, and the stream's end follows the last",
+  "preset": "windows-clang",
+  "why": "the limit holds for each range and not for their sum, which may pass 32 bits"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "                     all && params.option == io::write_option::flush_and_shutdown_write);",
+  "to": "                     (all || true) && params.option == io::write_option::flush_and_shutdown_write);",
+  "test": "iocp_limits_test",
+  "filter": "iocp: a gather over 1 GiB goes in parts, and the stream's end follows the last",
+  "preset": "windows-clang",
+  "why": "the stream is shut after the first part, so the rest is lost"
  }
 ]

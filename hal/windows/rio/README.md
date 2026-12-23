@@ -117,8 +117,8 @@ Without them it grows until Windows or the system refuses:
 
 - **Buffers.** A read that brings data takes one, and so does each copied piece of a write.
   The leases that readers keep come from the same pool. When none is free, the engine
-  registers as much memory again as it has, from 64 KiB to 64 MiB at a time, and less
-  where that much is refused. It gives nothing back before its end.
+  registers as much memory again as it has, from 64 KiB to 2 MiB at a time, and less
+  where that much is refused. 2 MiB hold the loop for about 0.07 ms ("Benchmarks"). It gives nothing back before its end.
 - **Slots.** Each stream has `stream_options::slot_bytes` of registered memory (1,024 by
   default) for its life, and waits for data there: an idle connection holds no buffer.
   They grow in the same way, in a pool of their own for each size. 0, or as much as a
@@ -185,19 +185,19 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 - `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
 - `rio_slot_test` (12 cases): when a stream waits in its slot and when with a buffer, a
   message longer than the slot, no buffer when data arrives, and the slots' memory.
-- `rio_growth_test` (9 cases): growth of the buffers and the queue, and what a refusal
+- `rio_growth_test` (10 cases): growth of the buffers and the queue, and what a refusal
   says; Windows' refusals **by injection only**.
-- `rio_datagram_test` (16 cases): bursts up to and past the depth, batches, segments,
-  refusals.
-- `rio_failure_test` (6 cases): **by injection only**, a call that Windows refuses.
-- **Not tested**: a real network, loss on the way, hops that ran out, a multicast
-  datagram's destination address, and a Windows without Registered I/O.
+- `rio_datagram_test` (17 cases): bursts up to and past the depth, batches, segments,
+  refusals, and a datagram's addresses, multicast on the loopback interface included.
+- `rio_failure_test` (8 cases): **by injection only**, a call that Windows refuses, and a
+  Windows without Registered I/O.
+- **Not tested**: a real network, loss on the way, hops that ran out.
 
 ## Benchmarks
 
 On a Ryzen 9 5950X (32 threads) with Windows 11 build 26300 and the "High performance" power
 plan. **Loopback only**, both ends in one program. WSL shares the CPU with Windows. Medians
-of 5 runs, range in brackets. What growth costs is not measured.
+of 5 runs, range in brackets.
 
 `rio_bench` with TCP, nanoseconds each, 2026-12-23: WSL's load at most 0.58, Windows' CPU
 use before each run at most 4.8%. The runs before had left up to 7,345 connections in
@@ -245,3 +245,25 @@ A depth below the burst loses most of it. A depth of 512 covers these bursts in 
 run, and not in every run. **An ordinary socket with a 4 MiB buffer lost nothing at any
 depth**, at this rate or with the sender flat out: where a lost datagram matters more than
 the cycles, use `iocp::udp_socket`.
+
+**What growth costs.** `rio_growth_bench`, microseconds for the one take that registers a
+new region, on the loop's thread, 2026-12-23. WSL's load at most 0.51, Windows' CPU use
+0.7%. Each run takes the median of 100 regions or more; the table has the median of 5
+runs. A take that finds a buffer costs less than the clock shows (0.1).
+
+| New region | Time | Per MiB |
+|---|---|---|
+| 64 KiB | 4.0 (3.9-4.2) | 64 |
+| 256 KiB | 8.9 (8.8-9.4) | 36 |
+| 1 MiB | 30.6 (30.5-31.2) | 31 |
+| 2 MiB, the largest | 71.6 (71.3-71.9) | 36 |
+| 4 MiB, before the limit | 253.9 (253.1-254.9) | 63 |
+| 64 MiB, before the limit | 4,149.5 (4,068.8-4,182.4) | 65 |
+
+The longest take of 2 MiB was 4.6 ms, in one run, and why is not known; in the other four
+it was 0.19 ms at most. A step of 1 MiB would hold the loop for less, but takes a chunk of
+the page heap to itself: 64 MiB in such steps committed 126 MiB, in steps of 2 MiB 64 (a
+probe). More regions cost next to nothing (the same probe, once, not on a quiet machine):
+Windows took 65,536 registrations of 4 KiB at a steady 1.3 us, and finding a buffer's
+region takes 26 ns among 512 (1 GiB of buffers) and 9.5 ns among 22, where an exchange
+takes 15,000.

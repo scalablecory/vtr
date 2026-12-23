@@ -38,8 +38,9 @@ socket's own memory and copy. The second.
 
 - **1. An engine is a pool of registered memory and one completion queue on an
   `iocp::port`, and both grow with use** (`INTENT.md`, "Memory" and "Limits"). The pool
-  registers further regions, each as large as all before it together, up to 64 MiB, and
-  keeps them. The queue is enlarged when a socket is made that does not fit. A limit of
+  registers further regions, each as large as all before it together, up to 2 MiB, and
+  keeps them. More at a time only holds the loop for longer: 64 MiB take 4.1 ms, 2 MiB
+  71 us, and many regions cost next to nothing (rio's README, "Benchmarks"). The queue is enlarged when a socket is made that does not fit. A limit of
   connections and one of registered memory may be set at run time; there is none by
   default. What a limit or Windows refuses is answered at once (decision 0124), and
   `last_refusal()` names the resource. The buffer size, `close_wait` and a UDP socket's

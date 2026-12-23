@@ -44,7 +44,7 @@ test.
 
 A cancel (a token, or destroying the awaiter) asks Windows, and the operation still
 completes, from a later pass of the port. A transfer from a disk usually ends with its
-result all the same: the disk does not give it back. A flush cannot be canceled. Closing a
+result all the same: the disk does not give it back. A network file's does. A flush cannot be canceled. Closing a
 file ends its operations as `closed`, or with the result that came first, and Windows'
 handle is closed after the last. A file may be moved with operations under way.
 
@@ -70,8 +70,9 @@ region; every other buffer works as before. The list of regions comes from the h
 - `ring::register_memory` throws `std::bad_alloc`, with nothing registered. A refusal by
   Windows is no error: the memory is used unregistered.
 - `block_file::open` throws `invalid_argument` (`invalid_argument` for options it refuses
-  or a file smaller than a block, `unsupported` for what is not a file on a disk) and
-  `io_failure`, the file closed first.
+  or a file smaller than a block, `unsupported` for what is not a file on a disk, and for
+  `direct` on a network share), `state_conflict` (`read_only`: a write-protected volume,
+  unless the file is opened `read_only`) and `io_failure`, the file closed first.
 - Reads, writes and flushes throw `invalid_argument` (a request outside the geometry),
   `state_conflict` (`read_only`; `closed`: a file closed before or during the operation),
   `out_of_space` (`no_space`) and `io_failure`, a short transfer included. Values: the
@@ -110,18 +111,21 @@ All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on fil
 their own in the user's temporary folder. Mutations: `tests/mutations.json`; those of the
 port's side are in iocp's.
 
-- `ioring_block_test` (11 cases): the block contract of `vtr/io/testing/`, cached and
-  unbuffered; offsets, durable writes, short reads, refusals, and flushes beside the loop.
+- `ioring_block_test` (15 cases): the block contract of `vtr/io/testing/`, cached,
+  unbuffered and on a network file; offsets, durable writes, short reads, refusals, a full
+  disk, a write-protected volume, a network file's cancel, and flushes beside the loop.
+  The network and write-protected files are WSL's, so those three cases are skipped where
+  the program does not start from WSL's file system.
 - `ioring_ring_test` (19 cases): the promises of decision 0212, full queues, and a wait
   shared with sockets. They read a pipe, whose reads stay under way for as long as the
   test wants.
 - `ioring_registered_test` (8 cases): the block contract with registered buffers, which
   buffers count as registered, regions added beside transfers, and refusals.
 - **By injection only**: a Windows without I/O rings, one short of memory for a
-  submission, one that registers no memory, and one with no thread for a flush. Versions 1 and 2 are real rings, asked
-  for by number.
-- **Not tested**: a full disk, a write-protected volume, a network file, and a disk's
-  cancel (the disk of the test machine never granted one).
+  submission, one that registers no memory, and one with no thread for a flush. Versions 1
+  and 2 are real rings, asked for by number.
+- **Not tested**: a file server other than WSL's, a power cut after a durable write, and a
+  local disk's cancel (the disk of the test machine never granted one).
 
 ## Benchmarks
 

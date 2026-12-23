@@ -134,6 +134,8 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   data goes through rio.
 - Sockets under a layered provider without real handles.
 - The error queue of a UDP socket beyond what a receive reports.
+- Keeping a multicast send from this machine's own receivers: Windows gives
+  `multicast_loop` to the socket that receives, where Linux gives it to the one that sends.
 
 ## Verification
 
@@ -151,11 +153,12 @@ anywhere else. Mutations: `tests/mutations.json`.
   before its socket, addresses, options, packet sources and error codes.
 - `iocp_doorbell_test` (11 cases): rings before, during and after a wait and from other
   threads, cancellation, and a doorbell destroyed with its packet at each stage.
+- `iocp_limits_test` (5 cases): no descriptor for an accept (**by injection only**), an
+  address not ours, multicast on the loopback interface, and a gather over 1 GiB.
 - The upper layers over it: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.
-- **Not tested**: a layered provider, no descriptor for an accept, a gather over 1 GiB,
-  multicast options, an address not ours, a wildcard port held against another program.
+- **Not tested**: a layered provider, a wildcard port held against another program.
 
 ## Benchmarks
 

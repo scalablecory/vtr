@@ -223,5 +223,50 @@
   "filter": "ioring ring: a port goes on after a ring's packet came",
   "preset": "windows-clang",
   "why": "the port expects a packet that has come, and asks Windows on every poll"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  case ERROR_DISK_FULL:\n",
+  "to": "",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a write that finds the disk full throws out_of_space, and the file stays usable",
+  "preset": "windows-clang",
+  "why": "a full disk is reported as a broken one"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  case ERROR_WRITE_PROTECT:\n    return io::error::read_only;\n",
+  "to": "",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a write-protected volume's file opens only for reading",
+  "preset": "windows-clang",
+  "why": "a write-protected volume is reported as a broken one"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "  const DWORD access = options.read_only ? GENERIC_READ : GENERIC_READ | GENERIC_WRITE;",
+  "to": "  const DWORD access = GENERIC_READ | GENERIC_WRITE;",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a write-protected volume's file opens only for reading",
+  "preset": "windows-clang",
+  "why": "a file on a write-protected volume cannot be read at all"
+ },
+ {
+  "file": "hal/windows/ioring/src/block.cpp",
+  "from": "    if (::GetFileInformationByHandleEx(file, FileStorageInfo, &volume, sizeof volume) == 0)",
+  "to": "    if (::GetFileInformationByHandleEx(file, FileStorageInfo, &volume, sizeof volume) == 0 && false)",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a network file passes the block contract, cached only",
+  "preset": "windows-clang",
+  "why": "an unbuffered open over the network blames the caller's block size"
+ },
+ {
+  "file": "hal/windows/ioring/src/ring.cpp",
+  "from": "  if (!slot.payload.cancelable || !make_room())",
+  "to": "  if (!slot.payload.cancelable || !make_room() || true)",
+  "test": "ioring_block_test",
+  "filter": "ioring block_file: a network file grants a cancel, and its next read is served",
+  "preset": "windows-clang",
+  "why": "a canceled read of a slow server holds its buffer until the server answers"
  }
 ]

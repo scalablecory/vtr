@@ -138,6 +138,25 @@ TEST_CASE("rio: one step of growth is at most largest_region") {
   CHECK_EQ(on.buffers().count(), 3u);
 }
 
+TEST_CASE("rio: a large pool grows by 2 MiB at a time, however much it has") {
+  iocp::port p;
+  constexpr std::uint32_t large = 65536;
+  rio::engine on(p, roomy(large));
+  std::vector<lease> taken;
+  std::size_t steps = 0;
+  while (on.buffers().count() < 16 * 1024 * 1024 / large) {
+    const std::size_t before = on.locked_bytes();
+    taken.push_back(on.buffers().try_acquire());
+    REQUIRE(!taken.back().empty());
+    const std::size_t added = on.locked_bytes() - before;
+    CHECK(added <= 2 * 1024 * 1024);
+    steps += added != 0;
+  }
+  // To 2 MiB in six steps, then seven of 2 MiB.
+  CHECK_EQ(steps, 13u);
+  CHECK_EQ(on.regions().regions(), 13u);
+}
+
 TEST_CASE("rio: bytes in any region are sent from where they are, and received into any") {
   iocp::port p;
   rio::engine on(p, roomy(buffer));

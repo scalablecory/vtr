@@ -18,6 +18,8 @@ namespace vtr::iocp::testing {
 // without asking Windows. Returns how many of the last call's were left. In
 // loopback_only.cpp.
 int refuse_binds(int count, int error, int after = 0) noexcept;
+// The next `count` sockets are refused with `error` in the same way; there too.
+void refuse_sockets(int count, int error) noexcept;
 
 inline void print(const io::testing::report& r) {
   if (!r.ok())

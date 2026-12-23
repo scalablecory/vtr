@@ -249,10 +249,13 @@ struct udp_options {
   bool broadcast = false;     // SO_BROADCAST
   // Multicast (when multicast_group is not any): join the group on the interface with the
   // address multicast_interface, which multicast sends also leave by (any: Windows chooses
-  // both), and set the TTL and loopback of multicast sends.
+  // both), and set the TTL of multicast sends.
   io::ipv4_address multicast_group{};
   io::ipv4_address multicast_interface{};
   std::uint8_t multicast_ttl = 1;
+  // Whether this socket receives what this machine sends to the group, by any program. On
+  // Linux the option is the sender's: there, false keeps its sends from the machine's own
+  // receivers; here they get them all the same.
   bool multicast_loop = true;
   bool registered_io = false; // as tcp_options': for vtr::rio's datagram socket
   // Receives end with what ICMP said of earlier datagrams, whichever peer they went to

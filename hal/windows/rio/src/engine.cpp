@@ -12,15 +12,20 @@
 namespace vtr::rio {
 
 namespace {
-// Fills functions(). Throws: invalid_argument (unsupported) without Registered I/O.
+// Fills functions(). Throws: invalid_argument (unsupported) without Registered I/O;
+// out_of_space when there is no socket to ask for it with.
 void find_functions() {
   RIO_EXTENSION_FUNCTION_TABLE& found = functions();
   if (found.cbSize != 0)
     return;
   const SOCKET socket = ::WSASocketW(AF_INET, SOCK_DGRAM, 0, nullptr, 0,
                                      WSA_FLAG_REGISTERED_IO | WSA_FLAG_NO_HANDLE_INHERIT);
-  if (socket == INVALID_SOCKET)
+  if (socket == INVALID_SOCKET) {
+    const io::error code = iocp::from_win32(static_cast<std::uint32_t>(::WSAGetLastError()));
+    if (code == io::error::no_descriptors || code == io::error::no_buffer_space)
+      io::raise_failure(code);
     vtr::raise<vtr::invalid_argument>(io::error::unsupported);
+  }
   RIO_EXTENSION_FUNCTION_TABLE table{};
   GUID id = WSAID_MULTIPLE_RIO;
   DWORD size = 0;

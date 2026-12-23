@@ -331,9 +331,15 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           stream (uring has one). It could run through `byte_stream_as_stream`.
     - [x] Another thread wakes the port through `iocp::doorbell` (decision 0214), an event
           tied to the port, the counterpart of uring's (decision 0029).
-    - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
-          layered socket provider, an accept without a free descriptor, multicast, a gather
-          over 1 GiB, a wildcard port held against another program.
+    - [x] An accept without a free descriptor (injected), an address not ours, multicast on
+          the loopback interface and a gather over 1 GiB are tested (2026-12-23;
+          `iocp_limits_test`). `multicast_loop` is the receiver's on Windows and the sender's
+          on Linux; the header said the sender's.
+    - [ ] Not tested, for each needs a change to the machine: a wildcard port held against
+          another program (an inbound firewall rule for the test program, by an
+          administrator, or Windows' dialog answered once), and a layered socket provider
+          (one installed by an administrator, which every program's sockets then go through:
+          better in a Windows virtual machine).
     - [ ] Random UDP ports are uneven: with seven ports that follow Windows' reserved
           ranges, 6% of 4,000 binds got one of them (2026-12-23). A resolver could choose
           its source port itself, from entropy.
@@ -379,9 +385,16 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
               The benchmark now waits. Why Windows does so is not known.
       - [ ] No pool registers memory with a ring as it grows, as rio's does with its engine.
             The two would share the growth, so it belongs beside `paged_buffer_pool`.
-    - [ ] Not tested, because this machine cannot produce it: a Windows before 11 22H2 (its
-          refusal is tested by asking for interface versions 1 and 2), a full disk, a disk
-          that grants a cancel, a power cut after a durable write.
+    - [x] A full disk, a write-protected volume, a network file and a cancel that is granted
+          are tested (2026-12-23; `ioring_block_test`). The full disk is a block past the
+          disk's end, which Windows refuses before it takes any room; the network and
+          write-protected files are WSL's.
+    - [ ] Not tested, for each needs a Windows virtual machine: a power cut after a durable
+          write (the machine turned off in the test), and a Windows before 11 22H2 (an older
+          image; its refusal is tested by asking for interface versions 1 and 2). Both need
+          an administrator to make the machine, and a Windows licence or evaluation image.
+    - [ ] Not tested, for this PC cannot produce it: a local disk that grants a cancel. A
+          network file does.
   - [x] Registered I/O (GAP-33; 2026-12-22, decision 0213): `hal/windows/rio`, TCP streams and
         UDP sockets over registered memory on the completion port's loop. Both pass the shared
         contracts over IPv4 and IPv6, on Windows, over loopback only. The probe in the gap
@@ -392,8 +405,9 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           40%, so it is an option for busy servers with many small exchanges.
     - [x] Its memory and its completion queue grow with use, and its limits are optional
           (2026-12-23; `INTENT.md`, "Memory" and "Limits").
-    - [ ] What growth costs is not measured: the first read or write past the buffers there
-          are registers a region, at most 64 MiB, on the loop's thread.
+    - [x] What growth costs is measured (2026-12-23, quiet machine; `rio_growth_bench`), and
+          a step is at most 2 MiB: it holds the loop for 71 us, where the step of 64 MiB
+          before took 4.1 ms. Steps of 1 MiB would commit twice what they hold.
     - [x] The run of `rio_datagram_test` that failed and printed nothing (2026-12-23 00:58):
           very likely an exception that nothing caught. Windows had refused a bind to any
           port, `iocp` threw `out_of_space`, and Microsoft's runtime ends such a program
@@ -414,9 +428,15 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
               not to be repeated on the owner's PC. 382 runs with 7 or 8 programs at once,
               before and after the change, all passed.
     - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
-          before its peer's end, and that the close avoids it, is measured on loopback.
-    - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
-          Windows without Registered I/O, loss on the way, a multicast datagram's destination.
+          before its peer's end, and that the close avoids it, is measured on loopback. A
+          peer in WSL would do: it needs leave to use WSL's virtual switch, an inbound
+          firewall rule for the test programs (an administrator), and root in WSL for loss
+          and delay (`tc netem`). The same gives loss on the way and hops that ran out.
+    - [x] A multicast datagram's destination is tested, on the loopback interface
+          (2026-12-23; `rio_datagram_test`).
+    - [x] A Windows without Registered I/O (before 8) is refused as `unsupported`, by injection
+          only: this PC cannot be one. A program out of descriptors got the same answer, and
+          now gets `out_of_space` (2026-12-23; `rio_failure_test`).
     - [ ] A file's blocks into a socket without a copy: one region can serve both, and the
           ring takes it (decision 0212 item 9), but the engine does not hand its regions out.
     - [x] An idle connection with a read waiting holds a slot of 1 KiB, not a buffer
