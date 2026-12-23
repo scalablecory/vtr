@@ -60,7 +60,9 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`
   a Generation 2 VM has it only if `Set-VMComPort` gives it a pipe. When the port takes
   nothing the image waits once, 50 to 300 ms, and then drops text until it takes some again;
   a line says how much was lost. On Hyper-V that is a pipe whose reader is connected and does
-  not read; one that nobody has connected to takes everything, and discards it.
+  not read; one that nobody has connected to takes everything, and discards it. A reader that
+  takes a little within each such wait is waited for every time, so a dump of the counters
+  can hold the single core for many seconds.
 - **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as on
   the other devices (`netvsc.send_full`).
 

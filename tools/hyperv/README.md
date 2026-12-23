@@ -71,6 +71,8 @@ The installed runner is the copy here (2026-12-22, Windows build 26300).
   ended a run at the image's last line: "The operation cannot be performed while the virtual
   machine is in its current state", and the run counts as failed. The next run deleted what
   was left and went on. Without the `--until` the runner waits for the VM to turn off.
+  To do when `runner.ps1` is next replaced, and no reason to replace it: `remove_ours`
+  waits, with a bound, until the VM is off before it removes it.
 - **A disk that changes in place, or is write-protected.** Hyper-V refuses `swap-disk` and
   `add-read-only-disk`.
 - **A larger MTU** is a setting of the host's switch, which the runner does not touch.

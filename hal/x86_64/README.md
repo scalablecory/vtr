@@ -128,7 +128,9 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
 - A console that nobody empties loses text. `print` and `write` wait for a port that takes
   nothing once, 50 to 300 ms (by the CPU's frequency), and then drop text at one look at
   the port each, until it takes some again; a line then says how many characters were lost.
-  A panic waits once more. Nothing is lost on a UART that sends, at any baud rate.
+  A panic waits once more. Nothing is lost on a UART that sends, at any baud rate. A far end
+  that takes as little as one character within each such wait counts as live, and holds the
+  core for as long as the text takes: minutes, at worst, for 4 KB.
 - An interrupt hook's route saves the x87 and SSE state only: a hook built with AVX
   would corrupt the interrupted code's upper vector halves. The images target the
   baseline x86-64 instruction set, which has none.
