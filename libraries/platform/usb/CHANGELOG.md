@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `hub.hpp`: `clear_tt_buffer` and `tt_buffer`, the request that has a high-speed hub drop a
+  split packet. `transfer_queue::next` takes an optional condition on what may run. The hub
+  model of `testing/sim_host.hpp` answers the request when it is high speed.
 - `testing/sim_keyboard.hpp`: the boot keyboard model that `usb_hid_test` and `xhci_test`
   each had, now one. No change in the class drivers.
 - `hub_watch.hpp`: `hub_watcher`, hot-plug on every port of a hub from its status-change

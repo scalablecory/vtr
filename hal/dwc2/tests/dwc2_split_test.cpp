@@ -895,13 +895,15 @@ TEST_CASE("dwc2 splits: a control endpoint's packet is dropped in both direction
 TEST_CASE("dwc2 splits: a hub that refuses to drop a packet is not asked again") {
   bulk_fixture f;
   f.hub.stall_tt_clears = true;
-  f.dev.tt.lose_starts = 3;
-  waiter t(f.out, f.filled(30));
-  REQUIRE(f.finish(t, 12));
-  f.turns(20);
-  CHECK_EQ(f.drv.split_counts().uncleared, 1u);
+  for (unsigned i = 1; i <= dwc2::max_channels + 2; ++i) { // and takes no place for good
+    f.dev.tt.lose_starts = 3;
+    waiter t(f.out, f.filled(30));
+    REQUIRE(f.finish(t, 12));
+    f.turns(20);
+    CHECK_EQ(f.drv.split_counts().uncleared, i);
+    CHECK_EQ(f.drv.running(), 0u);
+  }
   CHECK_EQ(f.drv.split_counts().cleared, 0u);
-  CHECK_EQ(f.drv.running(), 0u);
   waiter next(f.out, f.filled(30));
   REQUIRE(f.finish(next, 20));
   CHECK(next.status.has_value());

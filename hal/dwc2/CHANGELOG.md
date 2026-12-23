@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Splits: the hub is told to drop a bulk or control packet that was given up
+  (Clear_TT_Buffer), and an interrupt packet waits until its hub has time for it in the
+  frame. New in `split_stats`: `cleared`, `uncleared`, `deferred`; `abandoned` also counts
+  packets whose start splits got no answer. A low-speed endpoint of more than 8 bytes is
+  refused. Hazards: a packet given up may keep the hub's buffer, if the hub refuses to drop
+  it; more interrupt endpoints than fit a frame are not shared out.
 - `splits.hpp`: `host<splits<Bus>, Dma>` reaches full- and low-speed devices behind a
   high-speed hub (decision 0231). A `host<Bus, Dma>` has nothing of it. Hazards: splits
   have run on the register model only; a split that is waited for costs an interrupt each

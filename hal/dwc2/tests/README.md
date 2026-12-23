@@ -24,7 +24,7 @@ device does.
 
 ## dwc2_split_test
 
-`tests/dwc2_split_test.cpp`, 27 cases (linux-gcc, linux-clang, linux-asan), over the same
+`tests/dwc2_split_test.cpp`, 41 cases (linux-gcc, linux-clang, linux-asan), over the same
 model with a high-speed hub on the root port and `tests/sim_tt.hpp` as its transaction
 translator. The model also fails on a full- or low-speed device addressed without a split,
 a split that names another hub or port, a complete split of a packet the hub does not have,
@@ -40,6 +40,12 @@ an OUT's with data, and an interrupt split outside its microframes.
   that always is.
 - Cancellation at each of the first 24 microframes, with the hub's buffer free after it; a
   port loss and a shutdown while a channel waits.
+- Seven keyboards behind one hub, read from each of the eight microframes: no report is late,
+  six low-speed ones fit a frame, and full-speed ones and those of a second hub do not wait.
+  The model runs a hub's interrupt packets one after another, with bus times of its own.
+- Clear_TT_Buffer after a cancellation, lost answers and a canceled control request; a hub
+  that refuses it, never answers it, or is busy with another request; more packets to drop
+  than the driver remembers; a reset, a port loss and a shutdown meanwhile.
 
 Only this model covers splits: QEMU's DWC2 ignores HCSPLT.
 
