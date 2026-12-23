@@ -87,9 +87,9 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
         plan/done/phase-13h-workability.md)
         - [ ] A missing `dma_rmb` (consume or return) is caught by no test, only by the
               source scan and review: a model cannot see the CPU's loads.
-        - [ ] `hal/bcm2835`'s legacy DMA (control blocks before CONBLK_AD) and
-              `hal/lan95xx` were left alone (their workers); the BCM DMA has no barrier
-              over a coherent domain.
+        - [x] `hal/bcm2835`'s legacy DMA has both barriers over a coherent domain too:
+              control blocks before the start, the channel's status before its bytes.
+        - [ ] `hal/lan95xx` was left alone (its worker).
   - [x] The missing ECM transmit deadline in `lan95xx`. (done: plan/done/phase-13h-workability.md)
         - [ ] A send canceled at its deadline after some packets moved leaves the device
               inside a frame; whether it resynchronizes at the next short packet or
@@ -132,9 +132,14 @@ QEMU models the blocks of the first six items; the last has register models.
 - [ ] BCM DMA engine (the legacy channels), with DMA tests against cache maintenance
       through the DMA domains.
       - [x] `dma.hpp` (decision 0094): `dma_channel`, copies and DREQ-paced peripheral... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] Interrupt completion (the driver is polled).
+            - [x] Interrupt completion, off by default (decision 0215): `dma_channel`'s last
+                  template argument; the bound stays. A stopped channel whose writes have
+                  not landed keeps its leases until they have. `bcm2835_dma_test` (26
+                  cases); `kernel_bus_irq_raspi3b_qemu` shows the line firing and going
+                  low (QEMU ends a chain at the write that starts it).
             - [ ] The model's readings (DEBUG.LITE on channels 7 to 14,
-                  WAITING_FOR_OUTSTANDING_WRITES on a pause) checked on silicon (phase 15).
+                  WAITING_FOR_OUTSTANDING_WRITES on a pause, the interrupt of an engine
+                  error, and what decision 0215 lists) checked on silicon (phase 15).
             - [ ] The adversarial review.
 - [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
@@ -147,20 +152,51 @@ QEMU models the blocks of the first six items; the last has register models.
       BCM2835 peripherals manual (with its errata). These need portable SPI, I²C, I²S
       and PWM concept libraries.
       - [x] The portable concept libraries landed (decision 0088, proposed, 2026-12-13)... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] One implementation (simulated) so far: the drivers of this item and
-                  RP1's are the no-OS ones, and the adversarial review is pending.
+            - [ ] The adversarial review. (Each concept has no-OS implementations now: this
+                  item's, and `hal/rp1`'s and `hal/designware`'s.)
       - [x] BSC I²C, SPI0 and AUX SPI (decision 0094, `hal/bcm2835`): `bsc.hpp`... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] Interrupt wake-up (the drivers are polled).
+            - [x] Interrupt wake-up, off by default (decision 0215): each driver's last
+                  template argument. The contract suites pass by interrupt over the
+                  models. `kernel_bus_irq_raspi3b_qemu` shows the BSC's line firing and
+                  going low, and SPI0's first raspi3b run (a flash's identity).
+            - [ ] A transfer that is waited for by its interrupt, on silicon (phase 15):
+                  QEMU ends each one inside the register access that starts it, so SPI0's
+                  interrupts are never turned on there, and it has no AUX SPI.
             - [ ] The models' readings of the manual (decision 0094: DLEN counting a byte
                   at load, a NACK dropping a queued START, DONE write-1-to-clear, the
-                  chip selects' half-clock lead and lag) checked on silicon (phase 15).
+                  chip selects' half-clock lead and lag; decision 0215: TXW with a
+                  segment's bytes all queued, the time left to queue a repeated START)
+                  checked on silicon (phase 15).
             - [ ] The adversarial review.
-      - [ ] PCM/I²S: a driver and register model for the PCM block (the `i2s` concept).
-      - [ ] PWM: a driver and register model for the PWM block (the `pwm` concept).
-      - [ ] GPCLK: GP0 to GP2 as a clock output (CPRMAN's `set_rate` programs them; the
-            pin groups are in `pins.hpp`).
-- [ ] 5. PL011 DMA through the BCM DMA engine, against a register model of the engine
-      (moved from 13b's hardware list).
+      - [x] PCM/I²S (decision 0216): `pcm.hpp`, one port of one or two channels in all
+            five formats, controller or target, its FIFOs served by `poll()`; the `i2s`
+            contract suite and 20 more cases over a register model
+            (`bcm2835_pcm_test`). QEMU has no PCM block.
+            - [ ] DMA streaming, for a composition that cannot promise the FIFO's service
+                  deadline (`service_slack()` after `next_due()`): 979, 489 and 244 us
+                  for 16-bit stereo at 48, 96 and 192 kHz, and 479, 239 and 119 us for
+                  wider stereo. It needs a cyclic chain and its own accounting of gaps;
+                  `dma_channel` has the DREQ pacing. The block's own interrupt is not the
+                  way (decision 0216, "Alternatives").
+            - [ ] The model's readings (the FIFO's depth, clearing the error flags while
+                  the block runs, TXSYNC and RXSYNC) checked on silicon (phase 15).
+            - [ ] The adversarial review.
+      - [x] PWM (decision 0216): `pwm.hpp`, both channels in mark and space mode; the
+            `pwm` contract suite under both readings of when a write takes effect, and 11
+            more cases (`bcm2835_pwm_test`). QEMU has no PWM block.
+            - [ ] When RNG and DAT take effect, a stopped channel's level with POLA set,
+                  and the spacing of writes checked on silicon (phase 15).
+            - [ ] The adversarial review.
+      - [x] GPCLK (decision 0216): `gpclk.hpp`, a generator and one of its pins owned
+            together (`bcm2835_gpclk_test`, 7 cases).
+            - [ ] The adversarial review.
+- [x] 5. PL011 DMA through the BCM DMA engine (decision 0215): `pl011_dma.hpp`, a device
+      under `arm::pl011::port`, against register models of the engine and the UART; the
+      byte stream contract over two ports, and writes that do not land
+      (`bcm2835_pl011_dma_test`, 20 cases). QEMU wires no DMA to its PL011.
+      - [ ] The PL011's requests as the engine takes them (one word each, on UART0's DREQ
+            12 and 14) checked on silicon (phase 15).
+      - [ ] The adversarial review.
 
 ## Portable buses and protocols
 

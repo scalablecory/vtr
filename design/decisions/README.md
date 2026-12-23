@@ -156,6 +156,8 @@ record needs only its file; the record holds the full status.
 | [0207](0207-hyper-v-composition.md) | The Hyper-V image: two network devices in one, chosen at boot, and a reset where it cannot go on | proposed |
 | [0208](0208-machine-found-at-boot.md) | One image for Hyper-V and KVM: the machine is found at boot, once | proposed |
 | [0209](0209-hyper-v-host-time.md) | On Hyper-V the clock starts from the host's time service, read once, not from the RTC | proposed |
+| [0215](0215-bcm2835-interrupts-and-dma-ownership.md) | The BCM2835's DMA and buses by interrupt, and memory the engine may still write | proposed |
+| [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md) | The BCM2835's clock outputs, PWM and PCM | proposed |
 
-Proposed, waiting on the owner (10): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0207](0207-hyper-v-composition.md), [0208](0208-machine-found-at-boot.md), [0209](0209-hyper-v-host-time.md).
+Proposed, waiting on the owner (12): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0207](0207-hyper-v-composition.md), [0208](0208-machine-found-at-boot.md), [0209](0209-hyper-v-host-time.md), [0215](0215-bcm2835-interrupts-and-dma-ownership.md), [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md).
 <!-- end generated -->

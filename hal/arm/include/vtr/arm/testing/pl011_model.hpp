@@ -12,6 +12,9 @@
 // transmitter to drain sees it drain. Driver mistakes are counted as `misuse`: a write
 // to DR with the transmit FIFO full, a read of DR with the receive FIFO empty, a change
 // of LCR_H, IBRD or FBRD while the UART is enabled.
+//
+// DMA: rx_request() and tx_request() are the single requests DMACR lets out (2.4.3: one for
+// each character waiting, one for each free entry), for a model of an engine to look at.
 #pragma once
 
 #include <cstdint>
@@ -21,6 +24,7 @@
 
 namespace vtr::arm::testing {
 
+// One UART; `peer` is the far end of its line.
 class pl011_model {
 public:
   using space = regs::sim_space<24>;
@@ -40,6 +44,13 @@ public:
     s.add<p::ris>(0, &read_ris, nullptr, this);
     s.add<p::mis>(0, &read_mis, nullptr, this);
     s.add<p::icr>(0, nullptr, &write_icr, this);
+    s.add<p::dmacr>(0);
+  }
+  [[nodiscard]] bool rx_request() const noexcept {
+    return (reg(0x048) & pl011::dma_rx) != 0 && !rx.empty();
+  }
+  [[nodiscard]] bool tx_request() const noexcept {
+    return (reg(0x048) & pl011::dma_tx) != 0 && enabled() && tx.size() < depth;
   }
   pl011_model(const pl011_model&) = delete;
 
@@ -90,14 +101,14 @@ public:
     }
   }
   // A character arrives from the line (data with its flag bits); a full FIFO overruns.
-  void receive(std::uint16_t v) noexcept {
+  void receive(std::uint16_t character) noexcept {
     if (rx.size() >= depth) {
       latched |= pl011::int_oe;
       return;
     }
-    if (v & pl011::dr_be)
+    if (character & pl011::dr_be)
       latched |= pl011::int_be;
-    rx.push_back(v);
+    rx.push_back(character);
     if (edge_rx && rx.size() == 1)
       latched |= pl011::int_rx;
   }

@@ -7,6 +7,7 @@
 //   FIFO has room (64 bytes each): 8 clocks, then the byte clocked in is queued. MISO
 //   with no target reads 0xff.
 // - DONE is TA with the transmit FIFO empty and nothing shifting.
+// - The interrupt line (irq()) is the level of DONE under INTD and RXR under INTR.
 // Violations: a FIFO written full or read empty; CPOL, CPHA, CS or CLK changed while TA is
 // set; an odd CDIV (the errata: it must be even).
 // Faults: stall_after (the next transaction stops after that many bytes), extra_next
@@ -58,6 +59,12 @@ struct spi0_model {
   [[nodiscard]] bool line(std::uint32_t n) const noexcept {
     const bool high = (cs & (spi0_regs::cs_cspol0 << n)) != 0;
     return asserted(n) ? high : !high;
+  }
+  [[nodiscard]] bool irq() const noexcept {
+    namespace r = spi0_regs;
+    const std::uint32_t st = status();
+    return ((st & r::cs_intd) != 0 && (st & r::cs_done) != 0) ||
+           ((st & r::cs_intr) != 0 && (st & r::cs_rxr) != 0);
   }
 
   std::uint32_t core_hz;

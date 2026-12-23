@@ -36,8 +36,10 @@ Footprint gate: `arm_footprint`, `a64_footprint`, `kernel_footprint`
 - `include/vtr/arm/pl011.hpp`: the PL011's registers, `baud_divisor`, and `uart` (the
   polled console, `put_some`, and the interrupt-driven port's register work).
 - `include/vtr/arm/pl011_stream.hpp`: `port` and its `stream`, the PL011 as an
-  `io::byte_stream`.
+  `io::byte_stream`; its last template argument is the device that moves the bytes.
 - `include/vtr/arm/pl031.hpp`: the PL031 RTC's count (`read_seconds`).
+- `include/vtr/arm/testing/pl011_model.hpp`: the PL011 register model, for this
+  component's tests and those of the drivers built on it.
 
 ## Ownership and lifetime
 The drivers own no memory beyond their counters. A `port` owns its two rings and holds
@@ -74,17 +76,18 @@ is counted once in `drain_waits` and looked at again at the next poll (kicked).
 None. A `port` is its rings (512 bytes each by default) plus a few words.
 
 ## Not supported
-- The PL011's DMA (`partial: no DMA`): QEMU models no DMA controller wired to the PL011
-  (neither the PL080 on virt nor the BCM2711 DMA's UART requests), so it could not be
-  verified; the interrupt path moves a byte per register access.
+- The PL011's DMA: this component moves a byte per register access. `port` takes a device
+  that uses DMA as its last template argument; `hal/bcm2835`'s `pl011_dma.hpp` is the one
+  for the Raspberry Pi's engine (tested on register models: QEMU wires no DMA controller
+  to its PL011).
 - Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI) and IrDA; 9-bit and 5 to 7-bit
   characters, parity and two stop bits (`open` is 8N1).
 - GICv3 and the ITS; GICv2's security extensions (group 0/1 split), priorities other
   than the default, and the virtualization extensions.
 
 ## Verification
-- `arm_test` drives the GIC and PL011 against register models (`tests/pl011_model.hpp`,
-  written from DDI 0183, counts misuse); two ports back to back pass the shared byte
+- `arm_test` drives the GIC and PL011 against register models (the PL011's written from
+  DDI 0183, counting misuse); two ports back to back pass the shared byte
   stream contract, BREAK as end of stream, with level and edge receive interrupts; the
   console's `put_some` fills the transmit FIFO and takes nothing while it is full.
 - `arm_pl031_test`: the PL031's count read with no write, a stopped counter and another
@@ -98,5 +101,5 @@ None. A `port` is its rings (512 bytes each by default) plus a few words.
 
 ## Benchmarks
 `benchmarks/arm_bench.cpp` times the GIC's `take_pending` of one SPI, `send_sgi` and the
-PL011's `put` over the models. Not yet measured: the machine was shared and loaded while this landed;
-numbers go here at the first quiet run.
+PL011's `put` over the models. Not yet measured: the machine was shared and loaded while
+this landed; numbers go here at the first quiet run.

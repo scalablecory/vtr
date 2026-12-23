@@ -29,7 +29,7 @@ only here.
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
 | `riscv/` | RV32 machine mode: trap vector on its own stack, `mtime` clock and `mtimecmp` deadline, software interrupt lines, PMP stack guard, exception reports, NS16550, semihosting | machine |
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, the GOP framebuffer, reset | machine |
-| `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off; GPIO (the `gpio` concepts) and pads, CPRMAN, the thermal sensor, the board revision code, the framebuffer; SPI0, the AUX SPIs and the BSC I²C masters (the `spi` and `i2c` concepts), the legacy DMA engine | driver |
+| `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off; GPIO (the `gpio` concepts) and pads, CPRMAN, the thermal sensor, the board revision code, the framebuffer; SPI0, the AUX SPIs and the BSC I²C masters (the `spi` and `i2c` concepts), the legacy DMA engine and the PL011's bytes over it; clock outputs, PWM and PCM (the `pwm` and `i2s` concepts) | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
 | `designware/` | Synopsys DesignWare bus blocks over any `regs::bus`: DW_apb_i2c, DW_apb_ssi and DW_apb_i2s as the `i2c`, `spi` and `i2s` controllers (bounded in time, bus clear, native and GPIO chip selects, a stereo stream with its gaps reported), the DW_axi_dmac DMA controller (linked lists, handshakes, a lease queue, SPI over DMA), their register models; RP1's I²C, SPI, I²S and DMA and the RP2350's I2C build on it (decision 0098) | driver |
 | `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
@@ -63,11 +63,12 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | Hyper-V's time synchronization service | `hal/hyperv` | `time_sync.hpp` |
 | UEFI boot services, memory map, ConOut | `hal/uefi` | |
 | GICv2 (GIC-400) and v2m MSI frame | `hal/arm` (its use on a core: `hal/aarch64`) | `gicv2.hpp` |
-| PL011 UART, including the RP2350's | `hal/arm` (the boot console over it: `hal/aarch64`) | `pl011.hpp`, `pl011_stream.hpp` |
+| PL011 UART, including the RP2350's | `hal/arm` (the boot console over it: `hal/aarch64`; its DMA on the BCM283x: `hal/bcm2835`) | `pl011.hpp`, `pl011_stream.hpp`; `pl011_dma.hpp` |
 | Arm generic timer, FEAT_RNG, PSCI, spin-table start | `hal/aarch64` | |
 | BCM2835 and BCM2836 interrupt controllers, system timer | `hal/bcm2835` | `intc.hpp`, `system_timer.hpp` |
 | BCM283x mini UART, mailbox, RNG, PM watchdog, CPRMAN, thermal sensor, framebuffer | `hal/bcm2835` | `aux_uart.hpp`, `mailbox.hpp`, `rng.hpp`, `pm.hpp`, `cprman.hpp`, `thermal.hpp`, `framebuffer.hpp` |
 | BCM283x GPIO and pads; SPI0, AUX SPI, BSC I²C; legacy DMA | `hal/bcm2835` (decision 0094) | `gpio.hpp`, `spi0.hpp`, `aux_spi.hpp`, `bsc.hpp`, `dma.hpp` |
+| BCM283x clock outputs, PWM, PCM/I²S | `hal/bcm2835` (decision 0216) | `gpclk.hpp`, `pwm.hpp`, `pcm.hpp` |
 | Cadence GEM Ethernet and its MDIO; Cadence UART | `hal/cadence` | `gem.hpp`, `uart.hpp` |
 | Ethernet PHYs (clause 22, over MDIO) | `libraries/net/phy` | |
 | DWC2 USB 2.0 OTG (host) | `hal/dwc2` | |

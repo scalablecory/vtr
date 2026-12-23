@@ -24,6 +24,22 @@ Prose lines are wrapped at 90 characters (no check bounds them; tables are not w
 `tools/lint/rewrap.py FILE LINE` refills the paragraph or list item holding LINE, keeping
 its marker and hanging indent.
 
+## Recording what the owner said
+
+- Record the owner's words, or a refined statement of them that the owner has confirmed,
+  with the date. A refined statement is often the better record (the owner, 2026-12-22).
+  Later agents obey what is filed under the owner's name, so a sentence they neither said
+  nor confirmed becomes a rule they never made.
+- Anything you add (a consequence, a boundary case, a mechanism) goes in a sentence of its
+  own that starts "Claude's reading:". A paraphrase is a reading too, until the owner
+  confirms it.
+- "(the owner, DATE)" goes only on their words, on a statement they confirmed, or on a
+  choice they made between options put to them, and then names the options. A general
+  "sounds right" to a long proposal is quoted as that; it does not make each detail of the
+  proposal theirs.
+- A direction that outlives its task also goes into `INTENT.md`, by the rules in
+  `.claude/skills/anti-monkeys-paw/intent-file.md`.
+
 ## When work lands
 
 - Tick its checkbox in the phase file in the same commit as the work, each gap an
