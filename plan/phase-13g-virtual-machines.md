@@ -390,12 +390,19 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           without a word. The code of that time did so 6 times in about 935 runs under load.
           Since then such a bind is tried 8 times, and the harness names the exception
           (`testing_thrown`). No run crashed.
-      - [ ] Under load a bind can still fail 8 times in a row: once in about 935 runs, soon
-            after a load that left 8,359 TCP ports in TIME_WAIT, and in none of 2,738 later.
-      - [ ] The TCP tests under that load, 32 programs at once for five minutes: of 2,308
-            runs 185 failed, 58 of them by not ending within 60 s (`rio_stream_test`,
-            `iocp_contract_test`). The failures read were connections not made in time.
-            Whether the hangs are the tests' or the libraries' was not looked into.
+      - [x] A bind refused 8 times in a row, once in about 935 runs soon after a load that
+            left 8,359 TCP ports in TIME_WAIT, ends with `out_of_space`, also where Windows
+            says "in use" (2026-12-23; `iocp_port_test`).
+      - [x] The 58 runs of 2,308 that never ended under load (32 programs at once for five
+            minutes) were the tests' doing (2026-12-23). A run of the four TCP tests uses about
+            30 ports, which stay taken for minutes, so the machine ran out of them. A failed
+            connection then left the tests' accept waiting; after 20 s the test gave up,
+            and `~port` waited for that accept for good (the stack of such a process,
+            made with refused binds). Now the tests' pair ends with the connection's
+            failure, and a port destroyed before an open socket's operation panics.
+        - [ ] None of the 58 processes was itself looked at: they were gone, and that load is
+              not to be repeated on the owner's PC. 382 runs with 7 or 8 programs at once,
+              before and after the change, all passed.
     - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
           before its peer's end, and that the close avoids it, is measured on loopback.
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a

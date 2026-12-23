@@ -14,7 +14,8 @@
 // the thread from its other work.
 //
 // Lifetime: a port outlives its sockets, and closing a socket cancels its operations.
-// Destroying the port blocks until Windows has finished with the buffers of the last ones.
+// Destroying the port blocks until Windows has finished with the buffers of the last ones,
+// and panics when a socket with an operation is still open.
 //
 // No Windows header is included here: Windows' types are held as sized storage, checked in
 // src/native.hpp.

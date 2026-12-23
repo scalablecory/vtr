@@ -32,12 +32,15 @@ F winsock(const char* name) {
       reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"ws2_32.dll"), name)));
 }
 
-// The binds still to refuse, and with what error (refuse_binds).
+// The binds to let through first, those to refuse then, and with what error (refuse_binds).
+int binds_to_allow = 0;
 int binds_to_refuse = 0;
 int refusal = 0;
 
 int WSAAPI checked_bind(SOCKET socket, const ::sockaddr* at, int size) {
-  if (binds_to_refuse > 0) {
+  if (binds_to_allow > 0) {
+    --binds_to_allow;
+  } else if (binds_to_refuse > 0) {
     --binds_to_refuse;
     ::WSASetLastError(refusal);
     return SOCKET_ERROR;
@@ -65,8 +68,9 @@ int WSAAPI checked_listen(SOCKET socket, int backlog) {
 } // namespace
 
 namespace vtr::iocp::testing {
-int refuse_binds(int count, int error) noexcept { // declared in fixtures.hpp
+int refuse_binds(int count, int error, int after) noexcept { // declared in fixtures.hpp
   refusal = error;
+  binds_to_allow = after;
   return std::exchange(binds_to_refuse, count);
 }
 } // namespace vtr::iocp::testing

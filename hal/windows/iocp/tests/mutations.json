@@ -254,8 +254,8 @@
  },
  {
   "file": "hal/windows/iocp/src/net.cpp",
-  "from": "  if (::WSAGetLastError() == WSAEACCES)",
-  "to": "  if (::WSAGetLastError() == WSAEACCES + 1)",
+  "from": "  if (code == WSAEACCES)",
+  "to": "  if (code == WSAEACCES + 1)",
   "test": "iocp_port_test",
   "filter": "iocp: UDP sockets share a port only when both ask for it",
   "preset": "windows-clang",
@@ -532,5 +532,32 @@
   "filter": "iocp doorbell: a canceled wait ends from the loop and leaves later rings",
   "preset": "windows-clang",
   "why": "a canceled wait goes on"
+ },
+ {
+  "file": "hal/windows/iocp/src/net.cpp",
+  "from": "  if (any_port && code == WSAEADDRINUSE)",
+  "to": "  if (any_port && code == WSAEADDRINUSE && false)",
+  "test": "iocp_port_test",
+  "filter": "iocp: a bind to any port that Windows refuses is tried again, a few times",
+  "preset": "windows-clang",
+  "why": "a machine out of ports is reported as a conflict over a port nobody named"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "VTR_ASSERT(s.payload.owner == nullptr); });",
+  "to": "(void)s; });",
+  "test": "iocp_port_test",
+  "filter": "iocp: a port destroyed before a socket with an operation panics; it waits for none",
+  "preset": "windows-clang",
+  "why": "a port destroyed before its socket waits for good"
+ },
+ {
+  "file": "hal/windows/iocp/tests/fixtures.hpp",
+  "from": "    listener.close();\n    throw;",
+  "to": "    (void)listener;\n    throw;",
+  "test": "iocp_port_test",
+  "filter": "iocp: the tests' pair of streams ends with the connection's failure, not in a wait",
+  "preset": "windows-clang",
+  "why": "the accept beside a failed connection waits for good, and so does the port's destructor"
  }
 ]

@@ -92,7 +92,10 @@ its blocks hold the old bytes, the new ones or some of each. The file stays usab
 - **Writing a part of a file that was never written holds the thread**: Windows writes the
   zeros before it first. Fill the file before.
 - **A refused registration holds the thread** until the transfers under way in registered
-  memory have ended. Register a pool's memory before the first transfer.
+  memory have ended. A process held there cannot be ended either, not by Task Manager: a
+  probe whose transfer never ended stayed until the machine restarts. The files here end
+  each transfer in time, but a pipe or another device may not, so transfer nothing else in
+  registered memory. Register a pool's memory before the first transfer.
 
 ## Not supported
 

@@ -50,7 +50,9 @@ A cancel (a token, or destroying the awaiter) asks Windows, and the operation st
 completes, from a later `poll()`: with `canceled`, or with its result if that came first.
 Closing a socket cancels all its operations, which complete as `closed`, and closes it at
 once. A socket may be moved with operations in flight. A port outlives its sockets, and
-its destructor waits for the last completions.
+its destructor waits for the last completions. It panics when a socket with an operation
+is still open, for that operation may never end: a coroutine that was started and left
+holds such a socket.
 
 A doorbell is the one object here that other threads touch, and only through `ring()`,
 which allocates nothing and cannot fail. Destroy it, on the port's thread, when nobody can
@@ -74,12 +76,15 @@ them.
   `no_buffer_space`.
 - `shutdown_write()` throws `state_conflict` (`closed`, or `not_connected` after a reset).
 - `connect` throws `connection_failure` (`connection_refused`, `timed_out`, no route,
-  reset), `invalid_argument` (`address_unavailable`) and `io_failure`. Values: the stream,
-  `canceled`, `no_buffer_space`.
+  reset), `invalid_argument` (`address_unavailable`), `out_of_space` when it finds no port,
+  `state_conflict` (`address_in_use`) when the port it found was last used with this peer
+  moments ago, and `io_failure`. Values: the stream, `canceled`, `no_buffer_space`.
 - `listen` and `bind` throw `state_conflict` (`address_in_use`), `invalid_argument`
   (`address_unavailable`), `out_of_space` and `io_failure`, the socket closed first.
   Windows now and then refuses a bind to any port with thousands free (2 of 12,000
-  measured), so such a bind, `connect`'s too, is tried up to 8 times before it throws.
+  measured), so such a bind, `connect`'s too, is tried up to 8 times. Refused every time,
+  it throws `out_of_space` (`no_buffer_space`), whichever code Windows gave: the machine
+  has no port left. Connections that ended keep theirs for minutes.
 - `accept`'s values are the stream and `io::is_accept_outcome`'s codes: `closed` for the
   listener's end, a connection lost before it was taken, `no_descriptors`.
 - A UDP receive and send keep `io::is_datagram_outcome`'s codes as values, since any host
@@ -140,8 +145,9 @@ anywhere else. Mutations: `tests/mutations.json`.
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
   4 KiB socket buffers.
 - `iocp_ownership_test` (20 cases): the promises of decision 0211.
-- `iocp_port_test` (27 cases): deadlines, slots, a refused connect with a deadline, a
-  cancel and an abandoned coroutine, addresses, options, packet sources and error codes.
+- `iocp_port_test` (29 cases): deadlines, slots, a refused connect with a deadline, a
+  cancel and an abandoned coroutine, a machine without a free port, a port destroyed
+  before its socket, addresses, options, packet sources and error codes.
 - `iocp_doorbell_test` (11 cases): rings before, during and after a wait and from other
   threads, cancellation, and a doorbell destroyed with its packet at each stage.
 - The upper layers over it: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).
