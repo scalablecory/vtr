@@ -4,14 +4,17 @@
     tools/mutate.py FILE --from OLD --to NEW TEST [FILTER] [-p PRESET]
     tools/mutate.py FILE --from OLD --to NEW --cmd 'COMMAND' [--timeout S]
     tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,A-B,new,branch] [--match RX]
-    tools/mutate.py --since REV [--ignore-added] [--quiet]   what REV's changes may affect,
-                                               in every spec (or the --spec ones)
+    tools/mutate.py --since REV [--all-inputs] [--ignore-added]   what the changes since REV
+                                               may affect, in every spec (or the --spec ones)
+    tools/mutate.py ... --skip-proven          not what an earlier run proved at this code
     tools/mutate.py --spec A.json,B.json,...   several specs (or --spec A --spec B), a
                                                summary line per spec as it finishes and one
                                                for the run (each line `SPEC#N`; --only
                                                takes one spec, but for new and branch)
-    tools/mutate.py ... --list | --estimate    what a run would run, and a rough cost; runs
+    tools/mutate.py ... --list | --estimate    what a run would run, and its cost; runs
                                                nothing (--dry-run is --estimate)
+    tools/mutate.py ... --yes | --keep-going   run it though it takes over 10 min; though a
+                                               mutant does not build
     tools/mutate.py ... --indices              each spec's selected indices on one line
     tools/mutate.py --spec F --list --at REV   the spec as committed at REV (no worktree)
     tools/mutate.py [--spec F] --test NAME     the entries whose oracle is that test
@@ -41,15 +44,20 @@ Before any mutant, each distinct oracle runs once on the unmodified tree (the ba
 if one fails, its spec does not run (`[BASELINE FAILS]`, `mutate: refused`), since every
 mutant would then count as killed; the other specs run, and the exit status is 1.
 `--no-baseline` skips it (a test run green a moment ago). Several specs run one after
-another, each its compile pass, the baselines of the oracles no earlier spec ran, its
-entries, and a `mutate: SPEC: N of M killed` line, so a run cut short keeps the verdicts
-of the specs it finished; the last line, `mutate: N of M killed`, is the whole run's.
-Before that, every run compiles each mutant's file (a `.py` file compiled; a C or C++
-file's translation unit, or for a header one that includes it, compiled from
-build/PRESET's compile database) and reports a mutant that does not build `[INVALID]` in
-seconds, before any oracle builds or runs; a mutant it cannot place is `unchecked` and
-runs as usual, and so is one whose unit does not build unmutated either (a generated
-header not yet made). `--no-compile` skips the pass. `--check --compile` does only that pass.
+another, each the baselines of the oracles no earlier spec ran, its entries, and a
+`mutate: SPEC: N of M killed` line, so a run cut short keeps the verdicts of the specs it
+finished; the last line, `mutate: N of M killed`, is the whole run's, and says how many
+entries were not run and why (`; 14 not run, proven at this code; 3 left out`).
+Before that, every run compiles each mutant's file, in all its specs (a `.py` file
+compiled; a C or C++ file's translation unit, or for a header one that includes it,
+compiled from build/PRESET's compile database), and stops, exit 1, when one does not build
+(`[INVALID]`) or its OLD is not found once: no oracle has built or run by then.
+`--keep-going` runs the others. A mutant it cannot place is `unchecked` and runs as usual,
+and so is one whose unit does not build unmutated either (a generated header not yet
+made). `--no-compile` skips the pass. `--check --compile` does only that pass.
+
+A run first prints what it will cost, as `--estimate` does, and a selection that takes over
+10 minutes at the low end of its range is refused (exit 2) without `--yes`.
 
 `--check-spec` validates specs without building: every entry has "file", "from", "to"
 and "test" or "cmd"; its file exists; its `from` occurs exactly once there and differs
@@ -81,18 +89,23 @@ problem.
 
 Selection, for --spec: `--since REV` runs the entries whose verdict may differ from the
 one they had at REV: those not in the spec's copy at REV (all of them when the spec did
-not exist then), and those whose "file", or whose oracle's inputs, changed since the
-merge base of REV and HEAD (uncommitted and untracked files count). A "cmd" oracle's
+not exist then), and old ones for one of these changes since the merge base of REV and HEAD
+(uncommitted and untracked files count): the "file" (any code in it), the build of its
+test, a case the oracle can run, other code of its test files, another source of its test
+program or a file its command names. What tools/mutate/reasons.py cannot place counts. An
+old entry is left out, and counted, when its test files only gained cases (`new cases`: they
+can only kill more; an expected survivor does run), when its filter leaves out every changed
+case (`other cases`), and when only files changed that its test is built from but are neither
+its tests nor the "file" (`elsewhere`: `--all-inputs` runs these). Comments, blank lines,
+READMEs, changelogs and specs are no change. Per spec, a line says how many entries were
+selected and for which reason, and one how many were left out. A "cmd" oracle's
 inputs are the files its words name (globs expanded), except that a `tools/check.py test
 NAME[,NAME] [-p PRESET]` in it stands for those tests (not tools/check.py: 133 QEMU
 entries were selected once because it changed); a "test"'s are its executable's
 sources (tools/cmake_tests.py) and the non-source files beside them, or for a test with
 no executable (a script, a QEMU runner) every file of the directory whose CMake files add
-it, else the tests/ directory of the entry's component. An oracle input whose change
-is only to comments and blank lines (a C, C++ or Python file) does not count; the
-mutated file counts whatever changed. `--ignore-added` also leaves out a file added since
-REV (a new test source gives an old entry no new verdict to fear; the entries added since
-still run). `--since REV` with no --spec
+it, else the tests/ directory of the entry's component. `--ignore-added`: a file added since
+REV is no change. `--since REV` with no --spec
 selects so from every tracked spec (after a merge: `--since HEAD^1`). `--only N[,N...]` the
 entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count: the
 first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line); a word
@@ -104,7 +117,11 @@ committed entries, the "0 of N entries selected" line says to use `branch`);
 `--test NAME[,NAME...]` those whose oracle is one of these tests: a name of the entry's
 "test" list, a test a `tools/check.py test` in its "cmd" runs, or a word of its "cmd" (a
 unittest file; a glob word matches the files it names). They combine. `--test` with no
---spec selects from every tracked spec, naming only the specs it selects from. A
+--spec selects from every tracked spec, naming only the specs it selects from.
+`--skip-proven` leaves out, of what the others select, each entry that an earlier run in this
+tree killed (or saw survive as expected) with the same entry, code, build, test, machine and
+environment (tools/mutate/proven.py says what that covers and what not); the summary counts
+them, and no run skips an entry without the option. A
 selection first checks the whole spec as `--check-spec` does: its problems are printed,
 the selected entries still run, and the exit status is 1. `--append-to SPEC` writes a
 single mutation's entry (with `--why`) at the end of SPEC once it is killed, creating
@@ -119,9 +136,11 @@ values are replaced) and checked as `--check-spec` does.
 
 `--list` prints each selected entry (its label and oracle), and `--estimate` (or
 `--dry-run`) only the counts: per spec, the entries by oracle kind (cmd; host: a linux-*
-harness binary, a library test or a twin; image: a script test or a cross or kvm preset,
-an image build and boot), the distinct oracles and a rough cost (tools/mutate/estimate.py:
-ctest's last time for a test, guessed build times). Neither runs or writes anything, so
+harness binary, a library test, a twin or a script run on one; image: another script test
+or a cross or kvm preset, an image build and boot), the distinct oracles and the cost: a
+range, from the times that runs here recorded in build/mutate/times.json, else from
+similar oracles, else guessed (guesses can be several times too high), with how many entries
+rest on which (tools/mutate/estimate.py). Neither runs or writes anything, so
 neither waits for the lock: `--since main --estimate` before a long run. `--indices`
 prints, per spec, only the selected indices on one line (`SPEC: 0-3,7`, `none`), in the
 form `--only` takes.
@@ -171,12 +190,14 @@ This replaces editing the source by hand, running the test and editing it back (
 2026-12-09: about 60 such rounds in one session, and one leftover diff).
 
 The code is the package in tools/mutate/: `apply` (writing a mutant and restoring the
-file, the lock), `since` (`--since`'s selection), `oracle` (running the oracle, the
-baseline and the verdicts), `contain` (running a command so that nothing it started
-outlives it), `compile` (the compile pre-pass), `spec` (checking,
-selecting, appending and merging specs), `estimate` (`--list` and `--estimate`), `rename`
-(`--rename-prefix`) and `cli` (this command line). This file is the entry point every
-document and spec names.
+file, the lock), `since` (what changed and what an oracle reads), `reasons` (why a change
+selects an entry), `units` and `includes` (a file's functions, a program's files), `oracle`
+(running the oracle, the baseline and the verdicts), `contain` (running a command so that
+nothing it started outlives it), `compile` (the compile pre-pass), `spec` (checking,
+selecting, appending and merging specs), `times` and `estimate` (the recorded times,
+`--list` and `--estimate`), `proven` (`--skip-proven`), `rename` (`--rename-prefix`) and
+`cli` (this command line). `replay.py` there checks `--since`'s rules on the recorded
+changes of verdict. This file is the entry point every document and spec names.
 """
 import os
 import sys
