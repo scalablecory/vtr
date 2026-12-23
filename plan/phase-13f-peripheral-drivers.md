@@ -264,10 +264,15 @@ QEMU models the blocks of the first six items; the last has register models.
         adversarial review): `init` takes the register window's size and refuses or
         passes over what the capability registers place outside it (`xhci_caps_test.cpp`,
         `xhci_caps_fuzz`). The event ring's and the USB descriptors' parsing had no gap.
-  - [ ] An expired bound's leftovers: a controller that does not halt within `halt_limit`,
-        or fails Disable Slot, may still write to buffers whose transfers the driver has
-        completed (`halt_timeouts` counts the first; the second is only a
-        `command_failures`). Say so in the README's hazards, or keep the leases.
+  - [x] An expired bound's leftovers: a controller that does not halt within `halt_limit`
+        keeps the leases, rings and contexts it was given until it has halted (`wedged()`,
+        as decision 0215 item 4 for the BCM2835's DMA engine), then `init()` works again; a
+        Disable Slot or Stop Endpoint whose completion code does not prove that DMA stopped
+        halts the controller (`xhci_quarantine_test.cpp`).
+    - [ ] The completion codes that count as proof (the README's table) compared with the
+          text of xHCI 1.2, 4.6.4 and 4.6.9, which could not be read when they were chosen,
+          and with VL805 and RP1 (phase 15): a controller whose endpoint context lags may
+          say Running after a Context State error, which halts it without need.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
 - [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below

@@ -26,7 +26,8 @@
 // CLEAR_FEATURE(ENDPOINT_HALT)); a packet whose toggle disagrees is lost, as on a bus,
 // and counted in `toggle_mismatches`.
 // Faults: `hang_commands`, `fail_next` (a completion code for the next command of a type),
-// `cnr_sticks`, `hcrst_sticks`, `halt_sticks`, `bios_keeps`, `strict_stop` (Context State
+// `cnr_sticks`, `hcrst_sticks`, `halt_sticks` (HCHalted stays; the controller, if it runs,
+// goes on), `bios_keeps`, `strict_stop` (Context State
 // Error for Stop Endpoint on an endpoint that is not running; QEMU's is lenient),
 // `trailing_success` (an extra success event after a short packet mid-TD),
 // `babble_next_control`, `error_next_packet`, host_error(), inject() of any event TRB.
@@ -542,6 +543,8 @@ private:
     case op::usbsts:
       if ((usbsts_ & bits::sts_cnr) && !cnr_sticks && cnr_left_ > 0 && --cnr_left_ == 0)
         usbsts_ &= ~bits::sts_cnr;
+      if (!(usbcmd_ & bits::cmd_run) && !halt_sticks) // halts by the next look at it
+        usbsts_ |= bits::sts_hch;
       return usbsts_;
     case op::pagesize:
       return o_.pagesize;
@@ -708,9 +711,6 @@ private:
       for (unsigned n = 1; n <= ports_.size(); ++n)
         if (ports_[n - 1].csc)
           port_event(n);
-    } else if (was && !(v & bits::cmd_run)) {
-      if (!halt_sticks)
-        usbsts_ |= bits::sts_hch;
     }
   }
   bool check_scratchpads() {

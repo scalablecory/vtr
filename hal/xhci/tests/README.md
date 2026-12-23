@@ -5,10 +5,10 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-58 cases. `tests/xhci_test.cpp` and `tests/xhci_error_test.cpp`: 51 over the register
-model `tests/sim_xhci.hpp`, which checks the driver's rings, contexts, commands and data
-toggles against its own reading of xHCI 1.2 and records every violation (a fixture,
-`tests/fixture.hpp`, fails on any).
+72 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp` and
+`tests/xhci_quarantine_test.cpp`: 63 over the register model `tests/sim_xhci.hpp`, which
+checks the driver's rings, contexts, commands and data toggles against its own reading of
+xHCI 1.2 and records every violation (a fixture, `tests/fixture.hpp`, fails on any).
 
 - Bring-up and its refusals and bounded waits; USB 2 and 3 enumeration at every speed and
   with PSIs; 64-byte contexts; scratchpads; the legacy handoff.
@@ -19,11 +19,17 @@ toggles against its own reading of xHCI 1.2 and records every violation (a fixtu
 - In `xhci_error_test.cpp`: stalls, babble, transaction and buffer errors, cancellation
   races, stray and forged events, event ring wrap, failed commands, the command limit,
   HSE, slot and ring exhaustion, DMA refusal and detach mid-transfer.
-- `tests/xhci_caps_test.cpp`: seven over `tests/caps_model.hpp`, a register window that
-  counts accesses outside it: doorbells, interrupter 0 and the ports ending at the
-  window's end (accepted) and one dword past it (`no_device`), offsets whose end would
-  wrap 32 bits, an unaligned CAPLENGTH, a window without the capability registers, and
-  extended capabilities and speed IDs cut by the window's end.
+- In `xhci_quarantine_test.cpp`: a controller that does not halt (after `shutdown()`, a
+  host error, the command limit, a failed command, the destructor) and writes late into
+  memory that is still its own; the look that finds it halted, `init()` before and after,
+  and enumeration anew; each completion code for Disable Slot and Stop Endpoint that does
+  or does not prove that DMA stopped.
+- `tests/xhci_caps_test.cpp`: nine over `tests/caps_model.hpp`: a controller that starts
+  after `init` gave up, a status of all ones, and seven for a register window that counts
+  accesses outside it: doorbells, interrupter 0 and the ports ending at the window's end
+  (accepted) and one dword past it (`no_device`), offsets whose end would wrap 32 bits, an
+  unaligned CAPLENGTH, a window without the capability registers, and extended
+  capabilities and speed IDs cut by the window's end.
 
 ## Fuzz targets
 
@@ -45,5 +51,5 @@ toggles against its own reading of xHCI 1.2 and records every violation (a fixtu
 
 ## Mutations
 
-All 38 entries of `mutations.json` are killed, by `xhci_test` but for one that
+All 58 entries of `mutations.json` are killed, by `xhci_test` but for one that
 `xhci_caps_fuzz_replay` kills.

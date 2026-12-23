@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A controller that does not halt within `halt_limit` no longer gets its buffers taken
+  away: the driver is `wedged()`, transfers complete as `closed` without their leases, and
+  the leases, rings and contexts stay mapped until `poll()` sees the controller halted;
+  `init()` refuses (`halt_timeout`) until then and works after. The destructor leaks what
+  is still out, so the `host` and what the leases came from need static storage. A Disable
+  Slot or Stop Endpoint that fails with a code that does not prove DMA stopped now halts
+  the controller; both used to hand the buffer back. New: `wedged()`, `next_due()`,
+  `wedged_recheck`. Hazards: a controller that never halts keeps its buffers for good;
+  which completion codes prove that DMA stopped is the driver's cautious reading.
 - Breaking: `init` takes the size of the register window after the bus (the BAR's size).
   The controller's CAPLENGTH, RTSOFF, DBOFF, port count and extended capability pointers
   were followed wherever they led; now a register set outside the window, or a CAPLENGTH

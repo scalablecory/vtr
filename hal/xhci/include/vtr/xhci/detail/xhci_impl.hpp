@@ -12,6 +12,8 @@ template <regs::bus B, machine::dma_domain Dma, class L>
 std::expected<void, init_error> host<B, Dma, L>::init(B bus, std::uint64_t bus_bytes, Dma& dma,
                                                       time::clock_ref clock) noexcept {
   shutdown();
+  if (wedged_)
+    return std::unexpected(init_error::halt_timeout);
   if (bus_bytes < cap::bytes)
     return std::unexpected(init_error::no_device);
   r_ = regs::block<B>(bus);
@@ -104,8 +106,8 @@ std::expected<void, init_error> host<B, Dma, L>::init(B bus, std::uint64_t bus_b
   wr(op_ + op::usbcmd, bits::cmd_run | bits::cmd_inte | bits::cmd_hsee);
   if (!wait([&] { return !(rd(op_ + op::usbsts) & bits::sts_hch); }, reset_limit)) {
     wr(op_ + op::usbcmd, 0);
-    dma.unmap_static(span);
-    mapped_ = false;
+    await_halt(); // it may have started since
+    unmap_memory();
     return std::unexpected(init_error::halt_timeout);
   }
   if (hcc_ & bits::hcc_ppc)
@@ -148,8 +150,9 @@ void host<B, Dma, L>::set_port_reset(unsigned n, bool on) noexcept {
 template <regs::bus B, machine::dma_domain Dma, class L>
 bool host<B, Dma, L>::poll() noexcept {
   if (!ready_) {
+    const bool freed = wedged_ && leave_quarantine();
     q_.fail_pending(io::error::closed);
-    return q_.deliver();
+    return q_.deliver() || freed;
   }
   bool progress = false;
   const std::uint32_t ir = rt_ + rt::interrupter;
@@ -164,7 +167,7 @@ bool host<B, Dma, L>::poll() noexcept {
     q_.deliver();
     return true;
   }
-  progress |= read_events();
+  progress |= read_events(); // (one that halts the controller leaves nothing below to do)
   while (usb::transfer* t = q_.next()) {
     progress = true;
     bind(*t);
@@ -184,8 +187,9 @@ bool host<B, Dma, L>::poll() noexcept {
 template <regs::bus B, machine::dma_domain Dma, class L>
 void host<B, Dma, L>::shutdown() noexcept {
   if (!ready_) {
-    unmap_memory();
-    return;
+    if (wedged_)
+      (void)leave_quarantine();
+    return; // nothing else is held: every other way out of ready_ gave it back
   }
   wr(rt_ + rt::interrupter + rt::iman, bits::iman_ip);
   halt_and_release();
@@ -523,7 +527,7 @@ void host<B, Dma, L>::release(slot& s) noexcept {
     while (usb::transfer* w = e.waiting.pop_front())
       fail(*w, s.doom_error);
   }
-  if (s.id != 0 && s.id <= L::slots)
+  if (s.id != 0 && s.id <= L::slots && !wedged_) // (a wedged controller may read it)
     mem_.dcbaa[s.id] = 0;
   if (s.address != 0 && addr_[s.address] == &s - slots_.data() + 1)
     addr_[s.address] = 0;
@@ -537,9 +541,13 @@ template <regs::bus B, machine::dma_domain Dma, class L>
 void host<B, Dma, L>::complete(slot& s, unsigned dci, bool next) noexcept {
   endpoint& e = s.ep[dci];
   usb::transfer* t = e.t;
-  if (e.mapped)
-    dma_->unmap(t->buffer,
-                e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
+  if (e.mapped) {
+    const auto dir = e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device;
+    if (wedged_) // the controller may still use it: kept, mapped
+      kept_[e.ring] = {std::move(t->buffer), dir};
+    else
+      dma_->unmap(t->buffer, dir);
+  }
   e.mapped = false;
   e.t = nullptr;
   e.queued = false;

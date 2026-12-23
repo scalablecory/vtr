@@ -66,6 +66,26 @@ A transfer's lease is mapped when its TD is queued and unmapped when the TD ende
 event, or the stop of a canceled TD, or the slot's Disable Slot); the completion (from
 `poll()`) hands it back. A canceled TD completes after Stop Endpoint, when the
 controller no longer touches its buffer; one whose event came first delivers its data.
+
+A buffer goes back only when the controller is done with it. What ends that:
+
+| Who gives the buffer up | Proof | Anything else |
+|---|---|---|
+| The TD's transfer event | the event | |
+| Stop Endpoint (4.6.9) | Success; Slot Not Enabled or Endpoint Not Enabled (there is no such endpoint); Context State with an endpoint context that does not say Running | halts the controller |
+| Disable Slot (4.6.4) | Success; Slot Not Enabled | halts the controller |
+| Halting the controller (`shutdown()`, a host error, the command limit) | USBSTS.HCHalted reads 1 (a read of all ones is a device that left the bus, no proof) | the driver is `wedged()` |
+
+A `wedged()` driver completes its transfers as `closed`; one whose buffer was mapped comes
+back without its lease. The leases, the rings and the contexts stay as they are, mapped.
+`poll()` looks again (`next_due()` says when: `wedged_recheck`, 1 ms) and gives everything
+back once the controller has halted; until then `init()` refuses with `halt_timeout`, after
+it `init()` brings the controller up again and the devices are enumerated anew. Destroying
+a wedged driver leaks its leases, so what they came from, the class drivers that lend their
+own members (`usb::cdc::ecm_device`, `usb::hid::keyboard`) and the `host` object, whose
+members the rings and contexts are, need static storage. The header's comment has the
+contract ("Quarantine").
+
 Nothing allocates: the `host` object holds the controller's memory in one 4 KiB-aligned
 block mapped once (`map_static`): the event ring (256 TRBs), DCBAA, ERST, the command ring
 (32 TRBs), the input context, a device context per slot and a transfer ring of 64 TRBs per
@@ -82,7 +102,10 @@ endpoint in use (`limits<8, 24, 8>`: about 104 KiB with 8 scratchpad pages).
 - One TD per endpoint and one command at a time; a command that does not complete within
   `command_limit` (5 s) is fatal.
 - Init's waits at most `reset_limit` (1 s) each by the clock given to `init` (and
-  `wait_polls` reads, for a clock that does not move); the halt at shutdown `halt_limit`.
+  `wait_polls` reads, for a clock that does not move); a halt `halt_limit` (100 ms), the
+  destructor's too.
+- Bounds no interrupt announces (`command_limit`, a wedged controller's next look) are
+  seen by `poll()`; a composition that does not poll in its loop wakes at `next_due()`.
 - An interrupt IN on xHCI waits until the device sends: it never completes with
   `timed_out` (the controller does not report NAKs); a reader cancels it.
 - Registers: `init` takes the window's size (the BAR's) and accesses nothing past it. A
@@ -99,6 +122,13 @@ endpoint in use (`limits<8, 24, 8>`: about 104 KiB with 8 scratchpad pages).
   legacy support or several event ring segments: those paths have the model only.
 - A TD canceled while the controller does not answer the stop holds its lease until the
   command limit halts the controller (5 s), then completes with `closed`.
+- A controller that never halts keeps its buffers for good: a pool is short by up to one
+  buffer per endpoint, and only a reset of the machine or the device brings USB back.
+- Which completion codes prove that DMA stopped is the driver's cautious reading, not a
+  quotation: any code the list above does not name halts the controller, at the price of
+  every device on it. The section numbers are those of xHCI 1.2; the codes were checked
+  against QEMU's model (Slot Not Enabled for a Disable Slot of a disabled slot), and a
+  comparison with the sections' text and with hardware is open (phase 15).
 - The driver parses the control traffic it carries (configuration and hub descriptors,
   setup packets) to follow the device's state; a device whose configuration descriptor
   does not parse makes SET_INTERFACE reconfigure every endpoint (correct, slower).
@@ -110,13 +140,14 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 58 cases, 51 of them over the register model `tests/sim_xhci.hpp`, which
+- `xhci_test`: 72 cases, 63 of them over the register model `tests/sim_xhci.hpp`, which
   records every violation of xHCI 1.2 by the driver's rings, contexts, commands and
   toggles: bring-up and its refusals, enumeration at every speed, the CDC-ECM packet
   contract, ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard,
   and (in `xhci_error_test.cpp`) every error, cancellation race, forged event and
-  exhaustion; `xhci_caps_test.cpp` puts each register set and extended capability at and
-  past the end of the register window.
+  exhaustion; `xhci_quarantine_test.cpp` has a controller that does not halt and writes
+  late, and Disable Slot and Stop Endpoint failing; `xhci_caps_test.cpp` puts each
+  register set and extended capability at and past the end of the register window.
 - `xhci_event_fuzz`: hostile transfer, command and port events with transfers in flight.
 - `xhci_caps_fuzz`: hostile capability registers and extended capabilities, through
   init, the port calls, a poll and shutdown: no access leaves the register window.

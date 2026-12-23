@@ -354,6 +354,10 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
     }
     return;
   case trb_type::disable_slot:
+    if (!ok && ev.code != cc::slot_not_enabled) {
+      fail_controller(); // the slot may still run
+      return;
+    }
     ++stats_.slots_disabled;
     release(s);
     return;
@@ -395,11 +399,21 @@ void host<B, Dma, L>::on_command(const event& ev) noexcept {
     on_configured(s, *e, c, ok, ev.code);
     return;
   case trb_type::stop_endpoint:
-    e->need_stop = false;
-    if (!ok && ev.code == cc::context_state && ep_state(s, c.dci) == ep_ctx::halted) {
-      e->need_reset = true;
-      e->reset_tsp = false;
+    if (!ok) {
+      const unsigned state = ep_state(s, c.dci);
+      const bool stopped = ev.code == cc::context_state ? state != ep_ctx::running
+                                                        : ev.code == cc::slot_not_enabled ||
+                                                              ev.code == cc::endpoint_not_enabled;
+      if (!stopped) {
+        fail_controller(); // the endpoint may still run
+        return;
+      }
+      if (state == ep_ctx::halted) {
+        e->need_reset = true;
+        e->reset_tsp = false;
+      }
     }
+    e->need_stop = false;
     if (!e->done) { // the TD did not finish first: it ends here
       e->done = true;
       e->result = std::unexpected(io::error::canceled);
@@ -481,10 +495,39 @@ void host<B, Dma, L>::on_port(unsigned n) noexcept {
 }
 
 template <regs::bus B, machine::dma_domain Dma, class L>
+void host<B, Dma, L>::await_halt() noexcept {
+  if (wait([&] { return at_halt(); }, halt_limit))
+    return;
+  ++stats_.halt_timeouts;
+  wedged_ = true;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+bool host<B, Dma, L>::leave_quarantine() noexcept {
+  if (!at_halt())
+    return false;
+  wedged_ = false;
+  for (auto& k : kept_)
+    if (!k.buffer.empty()) {
+      dma_->unmap(k.buffer, k.dir);
+      k.buffer = vtr::lease{};
+    }
+  unmap_memory();
+  return true;
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
+host<B, Dma, L>::~host() {
+  shutdown();
+  if (wedged_)
+    for (auto& k : kept_)
+      (void)k.buffer.detach(); // leaked: the controller may still write to it
+}
+
+template <regs::bus B, machine::dma_domain Dma, class L>
 void host<B, Dma, L>::halt_and_release() noexcept {
   wr(op_ + op::usbcmd, rd(op_ + op::usbcmd) & ~(bits::cmd_run | bits::cmd_inte));
-  if (!wait([&] { return (rd(op_ + op::usbsts) & bits::sts_hch) != 0; }, halt_limit))
-    ++stats_.halt_timeouts;
+  await_halt();
   ready_ = false;
   for (auto& s : slots_)
     if (s.st != slot_state::free) {
@@ -499,6 +542,8 @@ void host<B, Dma, L>::halt_and_release() noexcept {
 
 template <regs::bus B, machine::dma_domain Dma, class L>
 void host<B, Dma, L>::unmap_memory() noexcept {
+  if (wedged_)
+    return; // the controller may still use it
   if (mapped_)
     dma_->unmap_static(
         std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_), sizeof(mem_)));
