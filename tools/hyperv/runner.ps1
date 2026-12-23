@@ -20,7 +20,9 @@ $out_root = Join-Path $root 'out'
 $image_bytes_max = 1GB
 $console_bytes_max = 16MB
 $actions = 'remove-adapter', 'add-adapter', 'restore-adapter', 'disconnect-adapter',
-           'connect-adapter', 'add-disk', 'remove-disk', 'suspend', 'resume', 'reset'
+           'connect-adapter', 'add-disk', 'remove-disk', 'suspend', 'resume', 'reset',
+           'stop-reading', 'read-again'
+$reading = $true # the console's pipe; false between stop-reading and read-again
 $removed_address = $null # of the adapter removed last, for restore-adapter
 
 function whole_number($value, $name, $least, $most) {
@@ -117,6 +119,8 @@ function do_event($vm, $what) {
       $adapter | Hyper-V\Remove-VMNetworkAdapter
     }
     'add-adapter' { Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' }
+    'stop-reading' { $script:reading = $false }
+    'read-again' { $script:reading = $true }
     'restore-adapter' {
       if (-not $script:removed_address) { throw 'no adapter was removed' }
       Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' -StaticMacAddress $script:removed_address
@@ -180,8 +184,10 @@ try {
     $came = $false
     # The pipe breaks when the VM turns off, which is an end and no failure, or resets: then
     # the next boot's console is on a new connection.
-    if ($read) { try { $came = $read.Wait(50) } catch { $read = $null } }
-    if ($came) {
+    if ($reading -and $read) { try { $came = $read.Wait(50) } catch { $read = $null } }
+    if (-not $reading) {
+      Start-Sleep -Milliseconds 50 # the pipe stays connected, and fills
+    } elseif ($came) {
       $count = $read.Result
       if ($count -eq 0) { $read = $null } else {
         if ($written -lt $console_bytes_max) { $log.Write($buffer, 0, $count); $log.Flush(); $written += $count }

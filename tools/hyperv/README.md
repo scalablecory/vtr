@@ -46,6 +46,9 @@ host once it is installed.
   was still in the pipe. Changed: it ends only after a look at the pipe that found nothing.
 - **An adapter that comes back with its address.** `add-adapter` makes one with a new
   address, always. Changed: `restore-adapter` adds one with the address of the last removed.
+- **A console that nobody reads.** The runner reads the pipe all the time, so what the image
+  does when it is full does not show. Changed: `stop-reading` leaves the pipe connected and
+  full until `read-again`. A pipe that nobody ever connects still cannot be tried.
 
 An image that resets by itself does so for as long as the run lasts, and each reset is a
 line in the host's event log. Let it wait before each, and give the run a short `--seconds`
