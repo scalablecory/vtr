@@ -968,6 +968,15 @@ line), each part's absence still proven by a footprint gate.
               (`hello_web_qemu`'s screen check, and `hello_web_hyperv_qemu`'s with
               `--no-rtc`): the new run has no display, so no test sees the 503 on the
               screen every run.
+        - [ ] The guest may ignore a DHCP OFFER that comes around its link-local bind:
+              in `hello_web_qemu_no_rtc`'s first runs its DISCOVER was backed off,
+              dnsmasq's 3 s ping delayed the OFFER, the link-local address bound at
+              16.3 s, and no lease came by the check; `--no-ping` and a 35 s wait made
+              the test pass without explaining it. Not investigated (2026-12-23).
+        - [ ] The event-log GIF at the head of the showcase (retaken 2026-12-16) still
+              shows "advertises 192.168.100.79 and 1 more (192.168.100.79 added)": retake
+              it with the full set, in the lead's quiet window with the other
+              screenshots.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
