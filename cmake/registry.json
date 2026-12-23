@@ -25,7 +25,7 @@
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "nmea", "hatproto", "serial-bus", "gpio", "spi", "i2c", "i2s", "pwm", "adc",
                  "color", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "http3", "block",
-                 "partition", "fat", "exfat", "usb", "sd", "flash", "signal-filter",
+                 "partition", "fat", "exfat", "usb", "sd", "flash", "spi-nor", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "gain-curve", "audio-dynamics",
                  "audio-meter", "audio-transition", "text-grid", "charconv", "json", "parse"],

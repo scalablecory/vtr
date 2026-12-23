@@ -31,6 +31,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/flash/flash.hpp>
+#include <vtr/flash/turn.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/sync/sync.hpp>
@@ -136,14 +137,6 @@ private:
   private:
     bool begun_ = false; // the range has changed, and not completely
   };
-  // Gives the turn back.
-  struct turn {
-    sync::semaphore& turns;
-    explicit turn(sync::semaphore& s) noexcept : turns(s) {}
-    turn(const turn&) = delete;
-    ~turn() { turns.release(); }
-  };
-
   // Why a piece cannot start (power off, still stuck, read-only), if it cannot.
   [[nodiscard]] std::optional<io::error> refusal(access kind) const noexcept;
   // How a piece that ran for its time ended, a cut while it ran included.

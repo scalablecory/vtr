@@ -37,6 +37,7 @@ Footprint gate: `flash_footprint`
 ## Files
 - `include/vtr/flash/flash.hpp`: the contract, the geometry, the request checks, the
   concept.
+- `include/vtr/flash/turn.hpp`: how a driver gives its operations turns on the part.
 - `include/vtr/flash/memory_device.hpp`: the device in memory.
 - `include/vtr/flash/detail/memory_device_impl.hpp`: its member functions.
 - `include/vtr/flash/testing/contract.hpp`: the contract suite: what a fixture has, the
@@ -94,7 +95,7 @@ A filesystem, wear levelling, bad blocks (NAND), erase suspend, parts whose eras
 differ over the device (a driver refuses them), more than one core using a device.
 
 ## Verification
-- `flash_test`: 26 cases. The contract suite (14 cases) on `memory_device` in five
+- `flash_test`: 26 cases. The contract suite on `memory_device` in five
   configurations: program units of 1, 16 and 256 bytes, one size for all units, and the
   wider damage; the power is cut at each step of an erase and a program over it. Then the
   geometry and range checks; ranges that are unspecified after a cancellation, a destroyed
