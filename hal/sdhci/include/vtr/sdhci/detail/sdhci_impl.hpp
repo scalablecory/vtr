@@ -287,7 +287,7 @@ bool host<B>::step() noexcept {
       for (std::uint32_t i = 0; i < r.block_size; i += 4) {
         const std::uint32_t w = r_.template read<reg::data>().raw();
         if constexpr (takes_sdio)
-          std::memcpy(out.data() + i, &w, std::min(r.block_size - i, 4u));
+          std::memcpy(out.data() + i, &w, std::min<std::uint32_t>(r.block_size - i, 4));
         else
           std::memcpy(out.data() + i, &w, 4);
       }
@@ -302,7 +302,7 @@ bool host<B>::step() noexcept {
         std::uint32_t w;
         if constexpr (takes_sdio) {
           w = 0;
-          std::memcpy(&w, in + i, std::min(r.block_size - i, 4u));
+          std::memcpy(&w, in + i, std::min<std::uint32_t>(r.block_size - i, 4));
         } else {
           std::memcpy(&w, in + i, 4);
         }
