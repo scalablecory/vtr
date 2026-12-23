@@ -58,8 +58,11 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         1 ms nested under KVM (2026-12-22, the Ryzen 9 5950X PC), twice a boot and once
         for each further core. Under a hypervisor that presents neither, all 256 are still
         asked.
-  - [ ] The MSI extended-destination ids under `hv-*` properties are checked only as far
-        as finding KVM's feature leaf: no test starts a core with an APIC id over 255.
+  - [x] A device's MSI reaches cores with the APIC ids 257, 514 and 771, with `hv-*`
+        properties and without (`msi_far_cores_hv_qemu`, `msi_far_cores_qemu`); where KVM
+        does not offer extended destination ids, the start of such a core panics by name
+        (`msi_far_cores_refused_qemu`). 2026-12-23. QEMU gives such ids to few cores by a
+        sparse topology (`qemu_run.py --far-cores`).
 - [x] VMBus (decision 0201, `hal/hyperv`): version negotiation, channel offers, GPADLs,
       ring buffers and channel interrupts. Tested against QEMU's `vmbus-bridge` with
       `hv-balloon` as the channel (QEMU accepts protocol versions only up to 4.0, and only
@@ -224,8 +227,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         attached disk's file, and to attach a read-only one (2026-12-22). This PC cannot
         show the rest: it has no second host to migrate to, and its disks have a cache and
         do not time out.
-  - [ ] A disk that grows while it is attached is not noticed: the real host said nothing
-        until another device was added, and the driver has the size of the last `open()`.
+  - [x] A disk that grows while it is attached is noticed at its next command (2026-12-23,
+        on the real host; decision 0203, "On a real host"): the host answers it with a unit
+        attention, and `changed()` is set. That it was not noticed was wrong: the demo had
+        not printed `changed()`. A disk that nobody uses says nothing, by design: the driver
+        does not poll. So `web_app_hyperv`, which reads its boot disk once, does not hear
+        that it grew until another change has it look again.
   - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with
@@ -263,10 +270,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         (2026-12-23; decision 0207, item 8; `stack::set_mac`, `dhcp::client::set_mac`). On
         the real host: 12.1 s without an answer, where it was a minute and a boot.
         `hello_web_hyperv` +800 bytes of `.text`, `hello_web` +0.
-  - [ ] A lease that ends by a NAK or by its time leaves the stack's IPv4 connections open:
-        they may go on from an address that is no longer the machine's once there is
-        another lease. Found by reading `dhcp_impl.hpp` (`lose_lease`), not shown by a test;
-        it is every composition's, not Hyper-V's alone.
+  - [x] A lease that ends by a NAK or by its time ends the stack's IPv4 connections at once,
+        with an error and without a frame from the old address; an address that is replaced
+        resets them first (2026-12-23; `stack::configure`, netstack's README, "Addresses
+        that end"). It holds for every composition, not Hyper-V's alone.
   - [x] The twin runs what the image does from an end of the adapter to the reset (the
         cause, the minute, one reset: `serve_to_end` and `reset_after`,
         `m1_sim_hyperv_host`). `hyperv.cpp` hands it `platform::reset`, which only the
@@ -526,20 +533,37 @@ need the owner's Windows machine. Like the hardware phases, they write no new dr
 features; what the machine shows is fixed with a test that fails without the fix.
 
 - From phase 15, Hyper-V and x86-64:
-  - [ ] Hyper-V, on the owner's Windows machine: the `hyperv-x86_64` composition (13g)
-        on a Generation 2 VM, verifying the enlightenments, VMBus, NetVSC, StorVSC and the
-        out-of-band channel. Correct the simulated host where it was wrong. The KVM
-        counterpart already runs in CI.
-    - [x] The enlightenments, VMBus, NetVSC and StorVSC, one core, Windows build 26300,
-          2026-12-22: decisions 0200 to 0203 and 0207 ("On a real host") say what was seen
-          and what was not.
-    - [ ] The out-of-band channel is the serial console, COM1 on a named pipe, one-way.
-          Each run there was read through it, and `m1_hyperv` reads it on QEMU. A pipe
-          that nobody empties costs the image one wait of at most 300 ms, then a look at
-          the port for each text (`x86_64_serial_line_test`, `console_stall_qemu`). On
-          Hyper-V the image without that stopped answering while its reader stalled, and
-          with it did not; a pipe that nobody connects holds nothing. A channel that takes
-          commands does not exist here: phase 14's virtio-console is not on Hyper-V.
+  - [x] Hyper-V, on the owner's Windows machine: the `hyperv-x86_64` composition (13g)
+        ran on a Generation 2 VM there, with the enlightenments, VMBus, NetVSC, StorVSC and
+        the out-of-band channel, on Windows build 26300, 2026-12-22 and 23
+        (`platforms/hyperv-x86_64/tests/README.md`). The simulated host was corrected where
+        it was wrong. The KVM counterpart already runs in CI. What that machine has not
+        shown is open below, each with what it needs.
+    - [x] The enlightenments (one core and four), VMBus (a channel on the bus's core and on
+          another), NetVSC and StorVSC (one core): decisions 0200 to 0203 and 0207 say what
+          was seen there and what was not.
+    - [x] The out-of-band channel is the serial console, COM1 on a named pipe, one-way.
+          That is enough: the owner's answer on 2026-12-23 was "yes" to the PC's lead's
+          question "Is a log-only console enough for Hyper-V?". Each run there was read
+          through it, and `m1_hyperv` reads it on QEMU. A pipe that nobody empties costs
+          the image one wait of at most 300 ms, then a look at the port for each text
+          (`machine_serial_line_test`, `console_stall_qemu`). On Hyper-V the image without
+          that stopped answering while its reader stalled, and with it did not; a pipe that
+          nobody connects holds nothing.
+    - [ ] Not seen: the README's steps at Hyper-V's own tools
+          (`platforms/x86_64-uefi/README.md`, "On Hyper-V"). Needs a person there.
+    - [ ] Not seen: a host that answers late or not at all, or keeps a channel. Needs a
+          host that can be made to; nothing in the runner does it, and no change to the
+          runner is known that would. The simulated host has them.
+    - [ ] Not seen: a tagged frame, and an MTU over 1500. Needs a change to the runner: a
+          second machine on the switch that sends tags, and a switch with a larger MTU.
+    - [ ] Not seen: what a live migration tells the disk driver. Needs a second host.
+    - [ ] Not seen: a disk without a cache, and a command that the host itself reports as
+          timed out. Needs other hardware (such a disk, and one that stalls), and a change
+          to the runner to attach it.
+    - [ ] Not seen: a disk swapped in place, and a write-protected one. Hyper-V refused
+          both from the runner (`swap-disk`, `add-read-only-disk`). Needs a host that
+          allows them, or another way to do it, and then a change to the runner.
 - From phase 15, The owner's items:
   - [ ] Windows (phase 11c): the IOCP, Registered I/O and I/O-ring backends, developed and
         tested under Wine in 11c, run their contract suites in the owner's Windows VM, the

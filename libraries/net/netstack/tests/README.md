@@ -67,8 +67,10 @@ refused at construction.
 
 `tests/netstack_readdress_test.cpp` gives the host another hardware address. With its IPv4
 address: announced twice, the frame that waited for a resolution sent from the new one,
-the connection going on, the groups reported again. After the address was given up: what
-waited is dropped, and the connections end without a frame.
+the connection going on, the groups reported again. And it takes the address away: a read
+that waits fails with `connection_aborted`, no frame leaves (with a default route still
+set), and what waited is dropped. An address replaced by another resets its connections
+first; the same one with another gateway keeps them.
 
 ## netstack_ipv6_test
 

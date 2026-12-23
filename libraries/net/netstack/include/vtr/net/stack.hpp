@@ -560,7 +560,8 @@ public:
   bool poll() noexcept;
   [[nodiscard]] time::instant next_deadline() const noexcept;
 
-  // Interface addressing. Configuring sends a gratuitous ARP announcement.
+  // Interface addressing. Configuring sends a gratuitous ARP announcement. IPv4 connections end
+  // (`connection_aborted`) when their address changes or goes (README, "Addresses that end").
   void configure(const ip::interface_config& c) noexcept;
   [[nodiscard]] const ip::interface_config& interface() const noexcept { return cfg_.ip; }
   // Static routes (DHCP option 121) in place of the previous ones: an off-link destination
@@ -571,7 +572,7 @@ public:
     return routes_.first(route_count_);
   }
   // The neighbor to send to for `dst` (itself on the link, a route's router, the gateway),
-  // or any() with no route.
+  // or any() with no route, or no address to send from.
   [[nodiscard]] io::ipv4_address next_hop(io::ipv4_address dst) const noexcept;
   // The interface MTU (DHCP option 26): at most the device's, at least 68 (RFC 791, RFC 2132
   // 5.1: a link may be that small; larger datagrams are fragmented to it); 0 restores the
@@ -579,9 +580,8 @@ public:
   void set_interface_mtu(std::uint16_t mtu) noexcept;
   [[nodiscard]] std::uint16_t interface_mtu() const noexcept { return caps_.mtu; }
   [[nodiscard]] io::mac_address mac() const noexcept { return cfg_.mac; }
-  // The device has another hardware address: the stack keeps its IP addresses, connections and
-  // groups, and tells the link, for IPv6 in announce_ipv6(), which follows. Without an IPv4
-  // address by now (dhcp::client::set_mac comes first), IPv4 connections are reset.
+  // The device has another hardware address; addresses, connections and groups stay, and the link
+  // is told, for IPv6 in announce_ipv6(), which follows. dhcp::client::set_mac comes first.
   void set_mac(io::mac_address mac) noexcept;
   void announce_ipv6() noexcept;
   // This stack's share of the ephemeral ports (stack_config::flow_share, flow_shares).

@@ -1,8 +1,9 @@
-// netstack_ipv4_test: the stack on a device whose hardware address changed (set_mac; see
-// ipv4_test.hpp).
+// netstack_ipv4_test: the stack on a device whose hardware address changed (set_mac), and
+// what connections see when their address goes or is replaced (see ipv4_test.hpp).
 #include "ipv4_test.hpp"
 
 #include <algorithm>
+#include <optional>
 
 namespace {
 const io::mac_address other_mac{{0x02, 0, 0, 0, 0, 0x42}};
@@ -21,6 +22,16 @@ std::size_t packets_from(const raw_peer& peer, io::ipv4_address from) {
       std::ranges::count_if(peer.captured, [&](const std::vector<std::byte>& f) {
         return f.size() >= 34 && load_be16(f.data() + 12) == ethernet::type_ipv4 &&
                load_be32(f.data() + 26) == from.value;
+      }));
+}
+
+// TCP resets captured (headers without options).
+std::size_t resets(const raw_peer& peer) {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(peer.captured, [&](const std::vector<std::byte>& f) {
+        return f.size() >= 54 && load_be16(f.data() + 12) == ethernet::type_ipv4 &&
+               std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+               (std::to_integer<std::uint8_t>(f[47]) & tcp::flag::rst) != 0;
       }));
 }
 
@@ -57,6 +68,9 @@ struct readdress_lab {
   net::udp_socket udp = host.net.udp_bind(5000);
   net::tcp_stream stream;
   std::uint32_t next = 0; // the host's sequence number after its SYN
+  fixed_buffer_pool<2048, 1> read_pool;
+  bool read_done = false; // start_read's read, and what ended it but a value
+  std::optional<io::error> read_error;
 
   readdress_lab() {
     network.ex.spawn(capture(peer));
@@ -79,6 +93,22 @@ struct readdress_lab {
     advance(network, milliseconds(1));
   }
 
+  // A read of the connection, which waits: the peer has sent nothing.
+  void start_read() {
+    network.ex.spawn(read_once(*this));
+    wait(milliseconds(1));
+    REQUIRE(!read_done);
+  }
+  static task<void> read_once(readdress_lab& lab) {
+    try {
+      const auto got = co_await lab.stream.read(lab.read_pool.try_acquire());
+      if (!got.status)
+        lab.read_error = got.status.error();
+    } catch (const vtr::failure& f) {
+      lab.read_error = f.code();
+    }
+    lab.read_done = true;
+  }
   void wait(duration time) { advance(network, time); }
   // The peer acknowledges the host's bytes and ends its side, in a frame to `mac`.
   void finish_to(io::mac_address mac) {
@@ -113,11 +143,18 @@ TEST_CASE("netstack-ipv4: another hardware address is announced, and the address
   CHECK_EQ(from_others(lab.peer, other_mac), 0u);
 }
 
-TEST_CASE("netstack-ipv4: a hardware address that comes with no IPv4 address ends what used "
-          "the old one") {
+TEST_CASE("netstack-ipv4: an address that goes ends its connections with an error, and nothing "
+          "more leaves from it") {
   readdress_lab lab;
-  lab.host.net.configure({}); // the lease was given up
-  lab.host.net.set_mac(other_mac);
+  // As with a DHCP lease that ended: the routes are taken away after the address.
+  const ip::route everywhere{io::ipv4_address::any(), 0, addr(99)};
+  CHECK_EQ(lab.host.net.set_routes(std::span(&everywhere, 1)), 1u);
+  lab.start_read();
+  lab.host.net.configure({});
+  CHECK(lab.host.net.next_hop(addr(99)).is_any());
+  lab.host.net.set_mac(other_mac); // another device or not
+  lab.wait(milliseconds(1));
+  CHECK(lab.read_error == io::error::connection_aborted);
   lab.wait(seconds(1));
   CHECK(lab.peer.captured.empty());
   // The next lease, with a gateway: nothing of before leaves through it.
@@ -130,4 +167,27 @@ TEST_CASE("netstack-ipv4: a hardware address that comes with no IPv4 address end
   CHECK_EQ(lab.peer.count(ethernet::type_ipv4, ip::proto::udp), 1u);
   CHECK_EQ(packets_from(lab.peer, addr(2)), 0u);
   CHECK_EQ(from_others(lab.peer, other_mac), 0u);
+}
+
+TEST_CASE("netstack-ipv4: a replaced address resets its connections before it goes") {
+  readdress_lab lab;
+  lab.start_read();
+  lab.host.net.configure({addr(3), 24, {}});
+  lab.wait(milliseconds(1));
+  CHECK(lab.read_error == io::error::connection_aborted);
+  CHECK_EQ(packets_from(lab.peer, addr(2)), 1u);
+  CHECK_EQ(resets(lab.peer), 1u);
+  lab.wait(seconds(20));
+  CHECK_EQ(packets_from(lab.peer, addr(2)), 1u);
+}
+
+TEST_CASE("netstack-ipv4: the same address with another gateway keeps its connections") {
+  readdress_lab lab;
+  lab.start_read();
+  lab.host.net.configure({addr(2), 24, addr(98)});
+  lab.peer.send(arp_reply_to(lab.host.port.mac(), addr(2)));
+  lab.finish_to(lab.host.port.mac());
+  CHECK(!lab.read_error.has_value());
+  CHECK(lab.read_done); // the peer's end of the stream
+  CHECK_EQ(resets(lab.peer), 0u);
 }
