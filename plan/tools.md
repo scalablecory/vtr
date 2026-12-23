@@ -717,34 +717,12 @@ Done:
 
 ## E. ci.sh, tiers and the deps stage
 
-- [ ] **E1.** `tools/ci/run.py --help` prints its usage without starting stages, and
-  unsupported options are refused before a default tier is chosen; `main` reads a first
-  argument that starts with `-` as `outer`, and an option after a tier (`tools/ci.sh
-  outer --help`) is ignored the same way. `tools/ci.sh --help` alone prints usage; the
-  tiers and `status` it passes to `run.py` need the same refusal. `source_lint.py` and
-  `size_check.py` count an unsupported help flag as a filename. Prove each with fixtures
-  that detect stage execution. (From the Tidy reporting self-review, 2026-12-19; also
-  upkeep's help probes, 2026-12-19; seen again 2026-12-21: `--help` ran the full outer
-  tier for 1201 s.)
 - [ ] **E2.** `ci.sh deps` skips its build-manifest stages when the diff has no code or
   CMake, and needs no configure for the dependency check: `cmake_tests.py` reads each
   component's `KIND` and `DEPS` from `vtr_library(...)`, so `check_deps.py` needs no
   manifest; until then the tree-only checks run before the reconfigure. (From the
   workers' self-reviews, 2026-12-13: 211 s for a text-only branch; the deps worker: 75 s
   per CMake-touching merge.)
-- [ ] **E3.** `ci.sh deps` names the failed unit tests in its summary, and a failed log
-  survives the next run. (From the Windows PC's 13g and 13i self-reviews, 2026-12-22: a
-  concurrent run overwrote the only record of one failure.)
-- [ ] **E4.** Two `ci.sh deps` tool tests fail under load and pass alone; neither may
-  depend on wall-clock time: test_screenshots_dashboard's "a log stream that ends is
-  stale whatever it showed" (its 2 s fill wait) and `tools/tests/test_tcp_control.py`'s
-  "successful collector reaps and reports packet cap and kernel drops" (1 != 0). (Filed
-  twice on 2026-12-22: load 7.5, a 338 s deps run; and under a worker's build load, the
-  tcp_control case passing five reruns alone.)
-- [ ] **E5.** Every tier ends with a one-line verdict naming the failed stages (today the
-  count), so a truncated read still shows a failure, and a successful compact summary
-  includes the full stage-log path. (From the workers' self-reviews, 2026-12-13; also
-  validation-batch upkeep, 2026-12-19.)
 - [ ] **E6.** `ci.sh deps --profile` prints each step's seconds (whole-stage times swing
   about 10 s with load). (From the 13h tool batch 3 self-review, 2026-12-14.)
 - [ ] **E7.** Failures that say what to do: `ci.sh deps` names the phase file that
@@ -781,6 +759,40 @@ Done:
 
 Done:
 
+- [x] **E1.** `tools/ci/run.py` and `tools/ci.sh` print their usage for `--help` in any
+  position and refuse, with exit 2 and before any stage, an option, mode or extra argument
+  they do not know. So do two forms nobody had filed: `run.py nightly` ran the last line,
+  and `outer --only TYPO` said every stage had passed. `source_lint.py` and
+  `size_check.py` refuse an unknown option instead of counting it as a file, and
+  `source_lint.py --prune` whatever follows it. (2026-12-23; `tools/tests/test_ci_run.py`,
+  `test_ci_sh.py` and `test_source_lint.py` there, with `tools/tests/ci_run_mutations.json`,
+  `ci_sh_mutations.json` and `source_lint_mutations.json`.) (From the Tidy reporting
+  self-review, 2026-12-19; also upkeep's help probes, 2026-12-19; 2026-12-21: `--help` ran
+  the full outer tier for 1201 s.)
+- [x] **E3.** A failed `ci.sh` stage names the unit tests that failed (`failed tests:`, the
+  line before its log's path, so a gate's and a tier's excerpts show it), and each run
+  writes a log of its own: a failed one stays in `build/ci-logs/runs/` whatever runs
+  beside it or after it, and `build/ci-logs/deps.log` is still the last run's.
+  (2026-12-23; `tools/tests/test_ci_sh.py`, `tools/tests/ci_sh_mutations.json`.) (From the
+  Windows PC's 13g and 13i self-reviews, 2026-12-22.)
+- [x] **E4.** The two `ci.sh deps` tool tests that failed under load no longer depend on
+  how fast the machine is. test_tcp_control's stand-in collector exited 1 when SIGINT
+  arrived inside its first `print` (the handler printed too, a reentrant write); it now
+  takes the signal with `sigwait`, and a new case makes the kernel raise SIGINT inside
+  that write every time. test_screenshots_dashboard judged a page 2 s after its load,
+  whatever had arrived; it now judges once the page is at rest, and a slow page is a case
+  of its own that needs no browser. (2026-12-23; `tools/tests/test_tcp_control.py`,
+  `tools/tests/test_screenshots_dashboard.py`, with
+  `tools/tests/tcp_control_mutations.json` and `screenshots_mutations.json` there.) (Filed
+  twice on 2026-12-22: load 7.5, a 338 s deps run; and under a worker's build load.)
+  - [ ] The dashboard cases ran on Windows' headless Chromium shell only (1208, through
+    a relay: the PC has no Linux one). Run them once where Playwright's Linux shell is
+    installed; `ci.sh deps` does that, and on the PC it skips them.
+- [x] **E5.** Every tier ends with one line that names the failed stages and those left at
+  the deadline (`inner`: its steps, on every way out), and a stage that passes gives its
+  log's full path; `--only` says that the selected stages passed, not the tier.
+  (2026-12-23; `tools/tests/test_ci_run.py`, `tools/tests/ci_run_mutations.json`.) (From
+  the workers' self-reviews, 2026-12-13; also validation-batch upkeep, 2026-12-19.)
 - [x] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
   `cmake/registry.json` and configures again (80 s once, then 8 s).
 - [x] `ci.sh build-test` runs `run.py ctest`, which fails on an empty selection
@@ -854,16 +866,15 @@ Done:
   `tools/tests/test_plan.py`); the 13b stub closed and the "Not started" rows rewritten.
 - [x] `plan.py find` and `plan.py move` (2026-12-15, `tools/plan/move.py`).
 - [x] `tools/indexes.py diff REV` (2026-12-15).
+- [x] `tools/indexes.py open DIR` lists a review that is a directory (its `README.md`)
+  instead of crashing, and refuses a name that is no report in one line, exit 1
+  (2026-12-23; `tools/tests/test_indexes.py`, `tools/tests/indexes_mutations.json`; asked
+  by the Windows PC's lead).
 - [x] `plan.py resolve`, and staging an unmerged `PLAN.md` with no markers
   (2026-12-15).
 
 ## G. Docs, release and source checks
 
-- [ ] **G1.** The tools the documents run by path are executable: `tools/perf/insn.py`,
-  `tools/lint/py_lint.py`, `tools/lint/move_entries.py` and `tools/lint/split_header.py`
-  (mode 100644 at bb844ffd4). (From tools batch 5, 2026-12-15: each fails "Permission
-  denied"; also console cut, 2026-12-18; 12g (g), 2026-12-17; upkeep-after-HTTP,
-  2026-12-21.)
 - [ ] **G2.** Headroom before an edit: `size_check.py` and `source_lint.py` report each
   file's and function's size against its limit or entry (`--headroom COMPONENT`,
   `--report`), not only `[ok]`, which they also say at exactly the limit. (From the
@@ -988,9 +999,22 @@ Done:
 - [ ] **G20.** The unused import `tools/lint/py_lint.py` will refuse when its file next
   changes: `json` in `tools/coverage/coverage.py` (the other one named, `os` in
   `tools/tests/test_check_gate.py`, is gone). (From tools batch 5, 2026-12-15.)
+- [ ] **G21.** `tools/release/package_test.py NAME` refuses a name that is no released
+  library: a misspelt one, or `--help`, deletes `build/packages`' installed prefix, checks
+  nothing and prints "packages: all 0 installed and consumed" with exit 0. (Read in its
+  `main` while doing E1, 2026-12-23.)
 
 Done:
 
+- [x] **G1.** The tools under `tools/` that start with `#!` are executable (43 files were
+  mode 100644, `tools/perf/insn.py`, `tools/lint/py_lint.py`, `tools/lint/move_entries.py`
+  and `tools/lint/split_header.py` among them), and `py_lint.py` refuses a changed one that
+  is not (2026-12-23; `tools/tests/test_py_lint.py`, `tools/tests/py_lint_mutations.json`).
+  (From tools batch 5, 2026-12-15; also console cut, 2026-12-18; 12g (g), 2026-12-17;
+  upkeep-after-HTTP, 2026-12-21.)
+  - [ ] Seven more have the fault in directories other tasks held then:
+    `tools/interop/fetch-hpack.sh`, `fetch-ordinary.sh`, `fetch-qifs.sh`, `h3spec.py` and
+    `interop_runner.py` there, and `tools/hyperv/hv_hello.py` and `hv_traffic.py`.
 - [x] `check_release.py` reads every preset's test names from its CMake files
   (`tools/cmake_tests.py`) and reports an unreadable preset as unchecked.
 - [x] `check_release.py` checks each README "(N cases)" (the `case-counts` scan,
@@ -1085,18 +1109,24 @@ Done:
 
 ## I. Fuzz
 
-- [ ] **I1.** `tools/fuzz/campaign.py TARGET` builds only the named targets, and its merge
-  keeps hand-written seeds. (From the HTTP/3 batch self-review, 2026-12-22: a 120 s
-  campaign took 28 minutes, nearly all a full linux-fuzz build.)
-- [ ] **I2.** A fuzz run in one line: `ci.sh fuzz NAME SECONDS` (or `campaign.py`) loads
-  the seeds, runs a 10 s smoke run and then the long run, and prints executions and
-  new-coverage counts. (From the Windows PC's NetVSC, VMBus, heap and shim self-reviews,
-  2026-12-22; also 12d json, 2026-12-15.)
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
 
 Done:
 
+- [x] **I1.** `tools/fuzz/campaign.py TARGET` builds only the named targets, and refuses an
+  unknown name before it builds. Its merge replaces only the files libFuzzer named, so
+  hand-written seeds stay, and only adds to a corpus that several targets share (the four
+  TCP targets' merges each dropped what the others need). A first `http3_frame_fuzz` run
+  in a worktree with no linux-fuzz tree took 88 s with ccache off, 70 s of it fuzzing (the
+  PC, 4 build jobs, load 1.6). (2026-12-23; `tools/tests/test_campaign.py`,
+  `tools/tests/campaign_mutations.json`.) (From the HTTP/3 batch self-review, 2026-12-22:
+  a 120 s campaign took 28 minutes, nearly all a full linux-fuzz build.)
+- [x] **I2.** `tools/fuzz/campaign.py --smoke --seconds S TARGET` is a fuzz run in one
+  line: 10 s from the committed seeds alone, the long run when that passed, the merge, and
+  a last line with the inputs run and the coverage gained over the committed seeds.
+  (2026-12-23; the same tests.) (From the Windows PC's NetVSC, VMBus, heap and shim
+  self-reviews, 2026-12-22; also 12d json, 2026-12-15.)
 - [x] `tools/testing/src/fuzz_replay.cpp` reports corpus files and edge inputs apart and
   fails on a missing or empty corpus (b02d447b8).
 

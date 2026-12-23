@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
-"""Fuzzing campaigns: runs every libFuzzer target of the linux-fuzz build for a fixed time,
-in parallel, then merges what each found back into its committed seed corpus.
+"""Fuzzing campaigns: runs libFuzzer targets of the linux-fuzz build for a fixed time, in
+parallel, then merges what each found back into its committed seed corpus.
 
     tools/fuzz/campaign.py                      # every target, one CPU-hour each
     tools/fuzz/campaign.py --seconds 600 --jobs 4 tcp_connection_fuzz
+    tools/fuzz/campaign.py --smoke --seconds 60 tcp_connection_fuzz    # while writing one
 
-Each target works in build/fuzz-campaigns/<target>/corpus (kept between campaigns, never
-committed), seeded from the committed corpus named in <binary>.corpus. A crash stops that
-target and leaves its reproducer in build/fuzz-campaigns/<target>/. Afterwards, with
---merge (the default), the committed corpus is replaced by `-merge=1` of committed plus
-working corpus: the smallest set libFuzzer finds covering the same features, so CI's
-`<target>_replay` tests replay everything the campaign reached. One line per target goes
-to stdout, in the table format of tools/fuzz/campaigns.md.
+Only the targets named are built (all when none is). Each works in
+build/fuzz-campaigns/<target>/corpus (kept between campaigns, never committed), seeded
+from the committed corpus named in <binary>.corpus. A crash stops that target and leaves
+its reproducer in build/fuzz-campaigns/<target>/. --smoke first fuzzes each target for 10
+s from the committed corpus alone, so one that fails at once does not wait for the long
+run, and ends with a line per target: the inputs run, and the coverage gained over the
+committed corpus.
+
+Afterwards, with --merge (the default), libFuzzer's `-merge=1` reduces the committed plus
+working corpus to a small set covering the same features, so CI's `<target>_replay` tests
+replay everything the campaign reached. The merge replaces only the files libFuzzer names
+(40 hexadecimal digits, the content's SHA-1): a seed with any other name was written by
+hand and stays as it is. A corpus that several targets share only grows, since an input
+one of them does not need may be another's. One line per target goes to stdout, in the
+table format of tools/fuzz/campaigns.md.
 """
 import argparse
 import concurrent.futures
@@ -24,10 +33,23 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "linux-fuzz"
 WORK = ROOT / "build" / "fuzz-campaigns"
+SMOKE_SECONDS = 10
+MAX_LEN = "-max_len=8192"
+GENERATED = re.compile(r"[0-9a-f]{40}")  # the name libFuzzer gives an input it writes
+ARTIFACTS = ("crash-*", "timeout-*", "leak-*", "oom-*")
+MERGING = threading.Lock()  # merges are short, and two targets can share a corpus
+
+
+def corpora():
+    """{target: its committed corpus}, for every target of the configured tree: the
+    configure writes each <binary>.corpus, whether or not the binary is built."""
+    return {f.name[:-len(".corpus")]: pathlib.Path(f.read_text().strip())
+            for f in BUILD.rglob("*_fuzz.corpus")}
 
 
 def targets():
@@ -36,7 +58,78 @@ def targets():
             yield f
 
 
-def run(binary: pathlib.Path, seconds: int, merge: bool):
+def refuse_unknown(names):
+    unknown = sorted(set(names) - set(corpora()))
+    if unknown:
+        sys.exit("no fuzz target %s in %s" % (", ".join(unknown), BUILD))
+
+
+def configure_and_build(names):
+    """Configures linux-fuzz and builds the targets `names`, or every one when empty. An
+    unknown name stops it before the build."""
+    subprocess.run(["cmake", "--preset", "linux-fuzz"], cwd=ROOT, check=True,
+                   stdout=subprocess.DEVNULL)
+    refuse_unknown(names)
+    subprocess.run(["cmake", "--build", "--preset", "linux-fuzz"]
+                   + (["--target"] + names if names else []),
+                   cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+
+
+def files_in(directory):
+    return {f.name for f in directory.iterdir() if f.is_file()}
+
+
+def reproducers(work):
+    """The names of the inputs that failed, in a target's working directory."""
+    return [p.name for kind in ARTIFACTS for p in sorted(work.glob(kind))]
+
+
+def fuzz(binary, seconds, log, corpora_read, work):
+    """One libFuzzer run, writing new inputs to the first of `corpora_read`: its exit
+    status, the inputs run, and the coverage as (edges, features) after loading the
+    corpora and at the end (None when the log has none)."""
+    with open(log, "w") as out:
+        rc = subprocess.run([str(binary), f"-max_total_time={seconds}", "-print_final_stats=1",
+                             f"-artifact_prefix={work}/", MAX_LEN] + list(map(str, corpora_read)),
+                            stdout=out, stderr=subprocess.STDOUT, cwd=work).returncode
+    text = log.read_text(errors="replace")
+    runs = re.findall(r"stat::number_of_executed_units:\s*(\d+)", text)
+    loaded = re.search(r"INITED\s+cov: (\d+) ft: (\d+)", text)
+    cov = re.findall(r"cov: (\d+) ft: (\d+)", text)
+    return {"rc": rc, "runs": int(runs[-1]) if runs else 0, "seconds": seconds, "log": log,
+            "loaded": tuple(map(int, loaded.groups())) if loaded else None,
+            "cov": tuple(map(int, cov[-1])) if cov else None}
+
+
+def merge_corpus(binary, seeds, extra, shared, work):
+    """Reduces the committed corpus `seeds` and the directories `extra` into `seeds`: the
+    number of files there afterwards, or None when libFuzzer failed (its output is in
+    <work>/merge.log) and nothing changed."""
+    with MERGING, tempfile.TemporaryDirectory(dir=WORK) as tmp:
+        before = files_in(seeds)
+        # libFuzzer adds to the first directory only what covers more than its files do:
+        # it starts from the seeds that stay.
+        kept = {n for n in before if shared or not GENERATED.fullmatch(n)}
+        for name in kept:
+            shutil.copy(seeds / name, pathlib.Path(tmp, name))
+        with open(work / "merge.log", "w") as out:
+            rc = subprocess.run([str(binary), "-merge=1", MAX_LEN, tmp, str(seeds)]
+                                + list(map(str, extra)),
+                                stdout=out, stderr=subprocess.STDOUT, cwd=work).returncode
+        if rc != 0:
+            return None
+        result = files_in(pathlib.Path(tmp))
+        # The new files first: a run stopped here leaves too many inputs, never too few.
+        for name in result - before:
+            shutil.copy(pathlib.Path(tmp, name), seeds / name)
+        for name in before - result:
+            (seeds / name).unlink()
+        return len(result)
+
+
+def run(binary, seconds, merge, smoke=False, shared=False):
+    """One target's campaign: the smoke run when asked for, the long run unless that one
+    failed, and the merge unless either did."""
     name = binary.name
     seeds = pathlib.Path((binary.parent / (name + ".corpus")).read_text().strip())
     work = WORK / name
@@ -44,72 +137,93 @@ def run(binary: pathlib.Path, seconds: int, merge: bool):
     corpus.mkdir(parents=True, exist_ok=True)
     # Artifacts of an earlier run (already reproduced and fixed, or not) move aside, so they
     # do not fail this one; they stay in previous/ for inspection.
-    for kind in ("crash-*", "timeout-*", "leak-*", "oom-*"):
-        for old in work.glob(kind):
-            (work / "previous").mkdir(exist_ok=True)
-            old.replace(work / "previous" / old.name)
-    log = work / "fuzz.log"
-    cmd = [str(binary), f"-max_total_time={seconds}", "-print_final_stats=1",
-           f"-artifact_prefix={work}/", "-max_len=8192", str(corpus), str(seeds)]
-    with open(log, "w") as out:
-        rc = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT, cwd=work).returncode
-    text = log.read_text(errors="replace")
-    runs = re.findall(r"stat::number_of_executed_units:\s*(\d+)", text)
-    cov = re.findall(r"cov: (\d+) ft: (\d+)", text)
-    crashes = sorted(p.name for p in work.glob("crash-*")) + sorted(p.name for p in work.glob("timeout-*")) \
-        + sorted(p.name for p in work.glob("leak-*")) + sorted(p.name for p in work.glob("oom-*"))
-    merged = None
-    if merge and rc == 0 and not crashes:
-        with tempfile.TemporaryDirectory(dir=WORK) as tmp:
-            subprocess.run([str(binary), "-merge=1", "-max_len=8192", tmp, str(seeds), str(corpus)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, cwd=work)
-            for f in seeds.iterdir():
-                f.unlink()
-            for f in pathlib.Path(tmp).iterdir():
-                shutil.copy(f, seeds / f.name)
-            merged = len(list(seeds.iterdir()))
-    return {
-        "name": name, "rc": rc, "seconds": seconds,
-        "runs": int(runs[-1]) if runs else 0,
-        "cov": cov[-1][0] if cov else "?", "ft": cov[-1][1] if cov else "?",
-        "crashes": crashes, "merged": merged, "log": log,
-    }
+    for old in reproducers(work):
+        (work / "previous").mkdir(exist_ok=True)
+        (work / old).replace(work / "previous" / old)
+    extra, base, count = [corpus], None, len(files_in(seeds))
+
+    def failed(r):
+        crashes = reproducers(work)
+        if r["rc"] == 0 and not crashes:
+            return None
+        return f"exit {r['rc']}; {', '.join(crashes) or 'see log'}; {r['log']}"
+
+    failure = merged = None
+    if smoke:
+        # A directory of its own, emptied: what this run loads is the committed corpus alone.
+        fresh = work / "smoke"
+        shutil.rmtree(fresh, ignore_errors=True)
+        fresh.mkdir()
+        r = fuzz(binary, SMOKE_SECONDS, work / "smoke.log", [fresh, seeds], work)
+        base, failure = r["loaded"], failed(r)
+        extra.append(fresh)
+    if not failure:
+        r = fuzz(binary, seconds, work / "fuzz.log", [corpus, seeds] + extra[1:], work)
+        failure = failed(r)
+        if merge and not failure:
+            merged = merge_corpus(binary, seeds, extra, shared, work)
+            if merged is None:
+                failure = f"the merge, which changed nothing; {work / 'merge.log'}"
+    return dict(r, name=name, base=base, seeds=count, merged=merged, failure=failure)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("names", nargs="*", help="targets to run (default: all)")
+def gained(r):
+    """--smoke's line for one target: the inputs run and the coverage gained."""
+    line = "%s: %s runs in %d s" % (r["name"], format(r["runs"], ","), r["seconds"])
+    if r["cov"] and r["base"]:
+        line += "; coverage %d / %d, %+d / %+d over the %d committed seeds" % (
+            *r["cov"], *(a - b for a, b in zip(r["cov"], r["base"])), r["seeds"])
+    return line + ("; FAILED" if r["failure"] else "")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("names", nargs="*", help="targets to build and run (default: all)")
     ap.add_argument("--seconds", type=int, default=3600)
+    ap.add_argument("--smoke", action="store_true",
+                    help="first %d s from the committed corpus alone, and a last line per "
+                         "target with the coverage gained" % SMOKE_SECONDS)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--no-merge", dest="merge", action="store_false")
     ap.add_argument("--no-build", dest="build", action="store_false")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if a.build:
-        subprocess.run(["cmake", "--preset", "linux-fuzz"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-        subprocess.run(["cmake", "--build", "--preset", "linux-fuzz"], cwd=ROOT, check=True,
-                       stdout=subprocess.DEVNULL)
+        configure_and_build(a.names)
+    else:
+        refuse_unknown(a.names)
     todo = [t for t in targets() if not a.names or t.name in a.names]
+    missing = sorted(set(a.names) - {t.name for t in todo})
+    if missing:
+        sys.exit("not built: %s (run without --no-build)" % ", ".join(missing))
     if not todo:
         sys.exit("no fuzz targets found (build the linux-fuzz preset)")
+    of = corpora()
+    users = list(of.values())
     WORK.mkdir(parents=True, exist_ok=True)
     day = datetime.date.today().isoformat()
     cpu = platform.processor() or platform.machine()
     try:
-        cpu = next(l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name"))
+        with open("/proc/cpuinfo") as f:
+            cpu = next(l.split(":", 1)[1].strip() for l in f if l.startswith("model name"))
     except (OSError, StopIteration):
         pass
     print(f"# {day}, {cpu}, {a.seconds} s per target, {a.jobs} in parallel")
-    print("| Target | Date | CPU s | Runs | Coverage (edges / features) | Corpus after merge | Result |")
-    print("|---|---|---|---|---|---|---|")
-    failed = False
+    print("| Target | Date | CPU s | Runs | Coverage (edges / features) "
+          "| Corpus after merge | Result |")
+    print("|---|---|---|---|---|---|---|", flush=True)
+    done = []
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-        for r in ex.map(lambda t: run(t, a.seconds, a.merge), todo):
-            ok = r["rc"] == 0 and not r["crashes"]
-            failed |= not ok
-            result = "clean" if ok else f"FAILED (exit {r['rc']}; {', '.join(r['crashes']) or 'see log'}; {r['log']})"
-            print(f"| `{r['name']}` | {day} | {r['seconds']} | {r['runs']:,} | {r['cov']} / {r['ft']} | "
+        for r in ex.map(lambda t: run(t, a.seconds, a.merge, a.smoke,
+                                      users.count(of[t.name]) > 1), todo):
+            done.append(r)
+            result = f"FAILED ({r['failure']})" if r["failure"] else "clean"
+            cov, ft = r["cov"] or ("?", "?")
+            print(f"| `{r['name']}` | {day} | {r['seconds']} | {r['runs']:,} | {cov} / {ft} | "
                   f"{r['merged'] if r['merged'] is not None else '-'} | {result} |", flush=True)
-    sys.exit(1 if failed else 0)
+    if a.smoke:
+        print("\n" + "\n".join(map(gained, done)))
+    sys.exit(1 if any(r["failure"] for r in done) else 0)
 
 
 if __name__ == "__main__":

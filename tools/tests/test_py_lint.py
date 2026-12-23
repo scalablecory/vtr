@@ -103,6 +103,18 @@ class Changed(unittest.TestCase):
         self.assertEqual([line for _, line, _ in py_lint.check(['old.py'], None, self.root)],
                          [1])
 
+    def test_a_tool_with_a_shebang_is_executable(self):
+        script = '#!/usr/bin/env python3\nprint(1)\n'
+        for path in ('tools/run_me.py', 'tools/may_run.py', 'libraries/x/seeds.py'):
+            self.write(path, script)
+        self.write('tools/module.py', 'print(1)\n')
+        Path(self.root, 'tools/may_run.py').chmod(0o755)
+        files = ['libraries/x/seeds.py', 'tools/may_run.py', 'tools/module.py',
+                 'tools/run_me.py']
+        self.assertEqual(py_lint.check(files, None, self.root),
+                         [('tools/run_me.py', 1, 'has a #! line and is not executable: '
+                                                 'chmod +x tools/run_me.py')])
+
 
 if __name__ == '__main__':
     unittest.main()

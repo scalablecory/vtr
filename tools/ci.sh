@@ -33,8 +33,10 @@
 #                         probe that the runner allows it (needs kvm-x86_64 built; the
 #                         namespace tests themselves run in build-test, label netns)
 #
-# Each stage prints one line, `ci: [ok] <stage> (<seconds> s)` or `ci: [FAIL] ...` with an
-# excerpt and the path of its full log in build/ci-logs/. Set VTR_CI_VERBOSE=1 (implied
+# Each stage prints one line, `ci: [ok] <stage> (<seconds> s); log: <path>` or
+# `ci: [FAIL] ...` with an excerpt, the unit tests that failed and the path of its log.
+# build/ci-logs/<stage>.log is the last run's; a failed run's own log stays in
+# build/ci-logs/runs/ when the stage runs again. Set VTR_CI_VERBOSE=1 (implied
 # under GitHub Actions) to stream the output instead.
 set -eu
 cd "$(dirname "$0")/.."
@@ -204,12 +206,31 @@ stage_boot_netns() {
 # VTR_CI_LOGS moves the logs (tools/tests/test_ci_sh.py).
 LOGS="${VTR_CI_LOGS:-$ROOT/build/ci-logs}"
 
-# run_stage <label> <function> [args]: runs a stage in a subshell, logged.
+# The unit tests a log's unittest reports name as failed, `module.Class.test`, on one line:
+# five of them, then how many more (a gate shows a stage's last lines, each cut at 300).
+failed_tests() {
+  sed -nE 's/^(FAIL|ERROR): .*\(([A-Za-z_][A-Za-z0-9_.]*)\).*/\2/p' "$1" | awk '
+    !seen[$0]++ { n++; if (n <= 5) out = out (n > 1 ? "; " : "") $0 }
+    END { if (n) print out (n > 5 ? "; and " n - 5 " more" : "") }'
+}
+
+# run_stage <label> <function> [args]: runs a stage in a subshell, logged. Each run writes a
+# log of its own under runs/, so a run beside it or after it cannot overwrite a failed one;
+# <label>.log is a link to it until the stage passes, and then the log itself. The last
+# twenty logs left in runs/ (failed, or stopped) are kept for each label.
 run_stage() {
   label=$1
   shift
-  mkdir -p "$LOGS"
-  log="$LOGS/$(echo "$label" | tr ' /' '__').log"
+  name=$(echo "$label" | tr ' /' '__')
+  latest="$LOGS/$name.log"
+  mkdir -p "$LOGS/runs"
+  day='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
+  # shellcheck disable=SC2012,SC2086  # names of our own, and $day is a pattern
+  ls -t "$LOGS/runs/$name"-$day-*.log 2>/dev/null | tail -n +20 | while IFS= read -r old; do
+    rm -f "$old"
+  done
+  log="$LOGS/runs/$name-$(date +%Y%m%d-%H%M%S)-$$.log"
+  ln -sfn "runs/${log##*/}" "$latest" || true
   start=$(date +%s)
   # The inner subshell keeps `set -e` (a stage stops at its first failing command); the
   # outer one records its status, which a pipeline into tee would otherwise hide.
@@ -223,18 +244,24 @@ run_stage() {
   rm -f "$log.status"
   secs=$(( $(date +%s) - start ))
   if [ "$status" -eq 0 ]; then
-    echo "ci: [ok] $label (${secs} s)"
+    mv -f "$log" "$latest"
+    log=$latest
+    echo "ci: [ok] $label (${secs} s); log: $log"
     # A QEMU test that timed out beside the others and passed alone (tools/ci/run.py
     # ctest): not a failure, and not hidden either.
     grep '^run.py ctest: load timeout' "$log" | sed 's/^run.py ctest: /    /' || true
     return 0
   fi
   echo "ci: [FAIL] $label (${secs} s)"
-  grep -E 'error:|undefined (reference|symbol)|check failed|^FAILED|Failed|failed|ERROR:|panic|Timeout|warning:' "$log" |
+  # The link again: a run beside this one may have moved it.
+  ln -sfn "runs/${log##*/}" "$latest" || true
+  grep -E 'error:|undefined (reference|symbol)|check failed|^FAIL(ED|:)|Failed|failed|ERROR:|panic|Timeout|warning:' "$log" |
     sed "s|$ROOT/||g" | awk '!seen[$0]++' | head -20 | sed 's/^/    /'
   echo "    --- tail ---"
   tail -n 8 "$log" | sed "s|$ROOT/||g; s/^/    /"
-  echo "    log: ${log#"$ROOT"/}"
+  tests=$(failed_tests "$log")
+  [ -z "$tests" ] || echo "    failed tests: $tests"
+  echo "    log: $log"
   exit 1
 }
 
@@ -299,8 +326,22 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
+# --help after a stage prints the usage too, and an argument a stage does not take is
+# refused: ignoring it would run the stage. run.py does the same for the tiers.
 case "$1" in
-  -h|--help|help) usage ;;
+  -h|--help|help) usage; exit 0 ;;
+  inner|outer|last-line|status) ;;
+  *)
+    for arg in "$@"; do
+      case "$arg" in -h|--help) usage; exit 0 ;; esac
+    done
+    if [ "$1" != build-test ] && [ $# -gt 1 ]; then
+      echo "ci: $1 takes no argument: $2 (tools/ci.sh --help)" >&2
+      exit 2
+    fi ;;
+esac
+
+case "$1" in
   build-test)
     shift
     build_test "$@" ;;

@@ -5,6 +5,7 @@ panels counted filled only when the page's script has filled them, the traffic s
 server panel and the log, and every error on the page failing the run. Needs the shell
 (`npx playwright install chromium`); no QEMU. Mutations: tools/tests/screenshots_mutations.json.
 """
+import functools
 import http.server
 import importlib.util
 import io
@@ -14,6 +15,7 @@ from pathlib import Path
 import queue
 import tempfile
 import threading
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,6 +60,7 @@ class Image:
         self.files.update(files or {})
         self.requests, self.log, self.stop = 0, queue.Queue(), threading.Event()
         self.log_ends = False  # /log ends once its lines are sent
+        self.log_ended = False
         for line in lines:
             self.log.put(line)
         image = self
@@ -105,6 +108,10 @@ class Image:
         self.url = 'http://127.0.0.1:%d/' % self.server.server_port
 
     def stream(self, handler):
+        if self.log_ended:  # the browser's reconnection: held, so the panel stays stale
+            self.stop.wait()
+            handler.close_connection = True
+            return
         handler.send_response(200)
         handler.send_header('Content-Type', 'text/event-stream')
         handler.end_headers()
@@ -113,6 +120,7 @@ class Image:
                 line = self.log.get(timeout=0.2)
             except queue.Empty:
                 if self.log_ends:  # the stream ends: the browser waits ~3 s to reconnect
+                    self.log_ended = True
                     handler.close_connection = True
                     return
                 continue
@@ -130,6 +138,68 @@ class Image:
         self.stop.set()
         self.server.shutdown()
         self.server.server_close()
+
+
+# Whether the page has come to rest: each route's answer drawn, or its panel marked stale,
+# and the log showing %d lines with the class "%s".
+AT_REST = '''(() => {
+const $ = i => document.getElementById(i), stale = i => $(i).className == 'stale';
+return ($('v').rows.length > 0 || stale('clock')) && ($('t').textContent != '' || stale('stab')) &&
+ ($('u').textContent != '' || stale('srv')) &&
+ $('l').children.length == %d && $('log').className == '%s';
+})()'''
+
+
+def clock_at_rest(page, at_rest, timeout, most=30, now=time.monotonic):
+    """A clock for wait_until on a page that never fills: it stands at 0 until AT_REST holds
+    in PAGE and wait_until has looked once more, and then each reading is TIMEOUT later.
+    What was missing then is what the page leaves out, however slow the machine: by the
+    wall, a loaded one reached the timeout with panels missing that were still to come. A
+    RuntimeError when the page is not at rest in MOST real seconds."""
+    start, readings = now(), []  # those since the page came to rest
+
+    def clock():
+        if not readings and not page.evaluate(at_rest):
+            if now() - start > most:
+                raise RuntimeError('the page did not come to rest in %d s' % most)
+            return 0
+        readings.append(None)
+        return timeout * (len(readings) - 1)
+    return clock
+
+
+class SlowPage:
+    """A page whose panels fill one a look: EVALUATED is what wait_until sees then."""
+
+    def __init__(self):
+        self.looks = 0
+
+    def evaluate(self, expression):
+        if expression == 'at rest':
+            return self.looks >= 3
+        self.looks += 1
+        return {'clock': self.looks > 1, 'ntp': self.looks > 2, 'log': False}
+
+    def wait(self, clock):
+        shots.cdp.Browser.wait_until(self, 'panels', 2, clock=clock, sleep=lambda s: None)
+
+
+class ClockAtRest(unittest.TestCase):
+    def test_a_slow_page_is_judged_once_it_is_at_rest(self):
+        """The wall clock of a loaded machine, 5 s a look, blames panels yet to fill."""
+        wall = iter(range(0, 100, 5))
+        with self.assertRaisesRegex(RuntimeError, 'not filled after 2 s: clock, log, ntp$'):
+            SlowPage().wait(lambda: next(wall))
+        page = SlowPage()
+        with self.assertRaisesRegex(RuntimeError, 'not filled after 2 s: log$'):
+            page.wait(clock_at_rest(page, 'at rest', 2, now=lambda: 0))
+        self.assertEqual(page.looks, 4)  # one more after the page came to rest
+
+    def test_a_page_that_never_rests_is_given_up(self):
+        page, seconds = SlowPage(), iter(range(100))
+        page.evaluate = lambda e: {'log': False} if e != 'at rest' else False
+        with self.assertRaisesRegex(RuntimeError, 'did not come to rest in 30 s'):
+            page.wait(clock_at_rest(page, 'at rest', 2, now=lambda: next(seconds)))
 
 
 @unittest.skipUnless(SHELL, 'no headless Chromium shell: npx playwright install chromium')
@@ -154,12 +224,17 @@ class DashboardTest(unittest.TestCase):
                 self.assertIn('age 128 s', text)
                 self.assertEqual(page.evaluate("document.querySelectorAll('clock').length"), 0)
 
-    def shoot(self, image, timeout):
+    def shoot(self, image, timeout, at_rest=None):
+        """What shoot_dashboard makes of IMAGE. AT_REST, (log lines, log class): the page
+        never fills, and its time runs out once it is at rest so."""
         self.addCleanup(image.close)
         profile = tempfile.TemporaryDirectory()
         self.addCleanup(profile.cleanup)
         said = io.StringIO()
         with shots.cdp.Browser(SHELL, 800, 600, profile.name) as page:
+            if at_rest:
+                page.wait_until = functools.partial(
+                    page.wait_until, clock=clock_at_rest(page, AT_REST % at_rest, timeout))
             data = shots.shoot_dashboard(page, image.url, 800, timeout, image.request,
                                          log=lambda line: said.write(line + '\n'))
             server = page.evaluate("[...document.getElementById('m').rows]"
@@ -187,12 +262,13 @@ class DashboardTest(unittest.TestCase):
     def test_each_panel_left_empty_is_named(self):
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: '
                                     r'clock, log, ntp, server, stability'):
-            self.shoot(Image(routes=EMPTY, lines=()), 2)
+            self.shoot(Image(routes=EMPTY, lines=()), 2, (0, ''))
 
     def test_the_log_needs_its_lines(self):
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: log; its panels: '
                                     r'.*log "04 Live event log one one"$'):
-            self.shoot(Image(lines=['info one'] * (shots.LOG_LINES - 1)), 2)
+            self.shoot(Image(lines=['info one'] * (shots.LOG_LINES - 1)), 2,
+                       (shots.LOG_LINES - 1, ''))
 
     def test_a_log_stream_that_ends_is_stale_whatever_it_showed(self):
         image = Image()
@@ -200,13 +276,13 @@ class DashboardTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: log; its panels: '
                                     r'.*log \(stale\) "04 Live event log boot GET /fail '
                                     r'threw: 500 ntp"(;|$)'):
-            self.shoot(image, 2)
+            self.shoot(image, 2, (3, 'stale'))
 
     def test_a_route_that_fails_marks_its_panel_and_is_reported(self):
         with self.assertRaisesRegex(RuntimeError, r'(?s)not filled after 2 s: stability; '
                                     r'its panels: .*stab \(stale\) "02 Stability.*; the dashboard '
                                     r'had \d+ errors:.*HTTP 503: http://\S+/stability'):
-            self.shoot(Image(routes={'/stability': 503}), 2)
+            self.shoot(Image(routes={'/stability': 503}), 2, (3, ''))
 
     def test_a_script_error_fails_a_filled_run(self):
         broken = (APP / 'metrics.js').read_bytes() + b'\nnope();\n'
