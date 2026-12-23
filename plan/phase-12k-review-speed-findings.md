@@ -317,19 +317,6 @@ machine, so the other one pauses for them.
   - **Regression guard:** the image tests and footprint gates on the new presets; the wrap
     of `__cxa_throw`, the unwinder and the memory functions are the known hazards.
 
-- [ ] 12. FAT and exFAT in runs of sectors. Not on hello-web's path; last for that reason.
-  - **Defect:** a file read asks the device for one sector at a time and copies it
-    (`libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp:111`,
-    `fat_impl.hpp:396-404`); exFAT does the same. **Basis:** 64 KiB are 128 requests. They
-    take FAT 36 us from memory (its README); no real or emulated device was timed.
-  - **Ends with no change if** 64 KiB from QEMU's SD card and NVMe take under twice as
-    long as one request of that size.
-  - **Change:** whole sectors in neighbouring clusters go straight to or from the caller's
-    buffer; the cache keeps the ends and the tables. FAT first, then exFAT.
-    **Budget:** 600 bytes each. **Given up:** one path for all data.
-  - **Regression guard:** the crash sweeps at every write, the fuzz targets, `fsck`, a
-    count of requests, and a case with a dirty cached sector inside a run.
-
 - [ ] 13. Close: an adversarial review in a fresh session, READMEs and CHANGELOGs, and
       item 1's image measurements repeated beside the first ones.
 
