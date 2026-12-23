@@ -112,4 +112,12 @@ All run on Windows (decision 0210 item 5), in the `windows-clang` preset. Mutati
 
 ## Benchmarks
 
-`log_windows_bench`: no numbers from a quiet machine yet.
+`log_windows_bench`, nanoseconds, median of 5 runs, range in brackets. 2026-12-23 on a
+Ryzen 9 5950X with Windows 11 build 26300 and the "High performance" power plan; WSL's load
+was at most 0.58, Windows' CPU use before each run at most 4.8%:
+
+| | |
+|---|---|
+| a record's line into the ring, one after another | 308 (302-314) |
+| the same after a pause of 400 spins, its cost included | 8,344 (8,327-8,404) |
+| the same written by the loop itself | 451 (444-456) |

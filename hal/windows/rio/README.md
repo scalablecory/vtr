@@ -195,30 +195,38 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 
 ## Benchmarks
 
-2026-12-22 on a Ryzen 9 5950X (32 threads) with Windows 11 build 26300 and the "High
-performance" power plan. **Loopback only**, both ends in one program. WSL shares the CPU
-with Windows; its load was at most 0.26, and Windows' CPU use before each run at most
-5.9%. Medians of 5 runs, range in brackets. They were taken with an engine whose memory
-was fixed at the start; what growth costs is not measured.
+On a Ryzen 9 5950X (32 threads) with Windows 11 build 26300 and the "High performance" power
+plan. **Loopback only**, both ends in one program. WSL shares the CPU with Windows. Medians
+of 5 runs, range in brackets. What growth costs is not measured.
 
-`rio_bench`, nanoseconds each. One of the five runs was about twice as slow in several
-rows, which is the upper end of their ranges:
+`rio_bench` with TCP, nanoseconds each, 2026-12-23: WSL's load at most 0.58, Windows' CPU
+use before each run at most 4.8%. The runs before had left up to 7,345 connections in
+TIME_WAIT, more with each round:
+
+| | `iocp` | `rio` | `rio`, `slot_bytes` 0 |
+|---|---|---|---|
+| exchange of 64 bytes, 1 connection | 19,282 (19,189-24,135) | 15,466 (15,427-19,024) | 15,465 (15,348-19,152) |
+| exchange of 64 bytes, 64 connections | 19,361 (19,207-27,606) | 17,304 (16,933-21,139) | 17,330 (16,876-23,469) |
+| bulk, per 64 KiB | 18,156 (17,588-22,226) | 17,674 (17,116-21,285) | 17,992 (17,453-21,110) |
+| bulk after 20 exchanges, per 64 KiB | 18,224 (17,305-18,614) | 17,681 (17,175-18,180) | 17,787 (17,177-18,463) |
+| bulk after a first transfer, per 64 KiB | 18,252 (17,528-21,455) | 17,306 (16,996-21,020) | 14,477 (14,281-18,925) |
+
+UDP, 2026-12-22, load at most 0.26, before the engine's memory grew with use:
 
 | | `iocp` | `rio` |
 |---|---|---|
-| TCP exchange of 64 bytes, 1 connection | 19,498 (19,018-32,254) | 15,175 (15,057-31,807) |
-| TCP exchange of 64 bytes, 64 connections | 19,137 (18,766-35,544) | 16,952 (16,891-29,166) |
-| TCP bulk, per 64 KiB | 17,353 (17,210-24,497) | 17,080 (16,963-17,303) |
-| UDP datagram of 1,200 bytes, bursts of 32 | 9,542 (9,464-9,777) | 5,728 (5,684-5,764) |
+| datagram of 1,200 bytes, bursts of 32 | 9,542 (9,464-9,777) | 5,728 (5,684-5,764) |
 | the same, each burst one segmented send | | 2,916 (2,684-3,160) |
 
-So small TCP exchanges save 22% on one connection and 11% on 64, and **bulk TCP that starts
-on a new connection saves next to nothing (2%)**. Bulk after a first transfer that the peer
-had read to its end is faster: 14,700 against 17,800 ns, 17% less, in a run on 2026-12-23
-that was not quiet (load 1.8). Without that first transfer most connections stay at the slower
-rate for as long as they were measured, 32,000 transfers. The same requests go to Windows in
-the same order in both cases, so the difference is Windows' own; whether a real network shows
-it is not known.
+So small TCP exchanges save 20% on one connection and 11% on 64, and **bulk TCP saves next
+to nothing (3%)**. The slot costs nothing in all rows but the last, where it costs 20%.
+There Windows is faster because a receive was posted before the bytes came. A stream that
+waits in its slot posts the buffer after them, and one without a slot is as slow when its
+bytes come first. With the sender on a thread of its own the slot cost 1% (24,985 against
+24,701, by a probe). Whether a real network shows any of this is not known.
+
+**Memory.** 1,000 idle connections with buffers of 16 KiB, a read waiting on each, register
+1 MiB with the slot and 16 MiB without. For 10,000 the pool alone registers 16 and 192 MiB.
 
 **What depth covers a burst.** Datagrams of 1,200 bytes in segmented sends of 32, so that
 they arrive 32 at a time, received through this API's raw calls by a probe and not by

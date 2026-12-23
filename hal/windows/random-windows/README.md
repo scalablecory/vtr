@@ -55,4 +55,6 @@ request, a refused one, and how a request over 4 GiB is divided. Mutations:
 
 ## Benchmarks
 
-`bcrypt_bench`: no numbers from a quiet machine yet.
+`bcrypt_bench`: keying a generator takes 51 ns (50-51), median of 5 runs and range.
+2026-12-23 on a Ryzen 9 5950X with Windows 11 build 26300 and the "High performance" power
+plan; WSL's load was at most 0.58, Windows' CPU use before each run at most 4.8%.

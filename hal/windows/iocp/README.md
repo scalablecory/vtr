@@ -173,6 +173,11 @@ most 5.9%.
 | the same with blocking calls and no port | 5,369 (5,317-5,370) |
 | TCP request and answer of 64 bytes, one connection | 15,632 (15,503-15,815) |
 | TCP bulk, per 64 KiB | 17,440 (17,208-17,452) |
+| a doorbell rung and waited for, on one thread | 289 (284-296) |
+| two sleeping threads wake each other by doorbell, one round | 5,210 (4,159-9,487) |
+
+The two doorbell rows are of 2026-12-23, on the same machine: WSL's load at most 0.58,
+Windows' CPU use before each run at most 4.8%.
 
 `iocp_wait_bench`, how many microseconds late 1,000 waits of each length ended:
 

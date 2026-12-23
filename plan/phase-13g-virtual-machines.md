@@ -365,8 +365,12 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
     - [x] A ring takes registered memory, a pool's, and its transfers use it without a change
           in the code above (2026-12-23; `INTENT.md`, "One concept over many ways of doing
           I/O"; decision 0212 item 9). `ioring_registered_test`.
-      - [ ] `ioring_bench`'s three cases with registered buffers have no numbers from a quiet
-            machine yet.
+      - [x] `ioring_bench`'s cases with registered buffers have numbers (2026-12-23;
+            `hal/windows/ioring/README.md`): no gain on this machine.
+        - [ ] The unbuffered read's are not from a quiet machine. The quiet run's were wrong:
+              for about a second after a file is made its unbuffered reads go one at a time,
+              through a completion port too, so the case that ran first took 87 us, not 7.
+              The benchmark now waits. Why Windows does so is not known.
       - [ ] No pool registers memory with a ring as it grows, as rio's does with its engine.
             The two would share the growth, so it belongs beside `paged_buffer_pool`.
     - [ ] Not tested, because this machine cannot produce it: a Windows before 11 22H2 (its
@@ -413,10 +417,11 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           (2026-12-23; `stream_options::slot_bytes`, decision 0213 item 3). `rio_slot_test`.
           10,000 connections register 16 MiB, where buffers of 16 KiB took 192 (from the
           pool alone; 1,000 real ones agree).
-      - [ ] `rio_bench`'s numbers with the slot are not from a quiet machine yet.
+      - [x] `rio_bench` has numbers with the slot (2026-12-23, quiet machine;
+            `hal/windows/rio/README.md`): small exchanges and kept-alive bulk cost the same.
       - [ ] Bulk that follows one earlier bulk transfer, with both ends on one thread, takes
-            17.4 us per 64 KiB against 14.5 without a slot (load 2). After 20 exchanges there
-            is no such loss, and with a sender on its own thread it is 1 to 4%. A second
+            17.3 us per 64 KiB against 14.5 without a slot. After 20 exchanges there
+            is no such loss, and with a sender on its own thread it is 1%. A second
             receive posted during a flow closes it, but would leave a buffer posted on every
             connection that took an upload; tried, not kept.
       - [ ] A connection goes on holding a buffer while idle after much data that got no
@@ -428,10 +433,10 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
       touch no web host and may start now; the composition waits for phase 12i's A1.
   - [x] The doorbell, `iocp::doorbell`: another thread wakes the port (decision 0214,
         decision 0029's counterpart). `iocp_doorbell_test`, 2026-12-23.
-    - [ ] `iocp_bench`'s two doorbell cases have no numbers from a quiet machine yet.
+    - [x] `iocp_bench`'s two doorbell cases have numbers (2026-12-23, quiet machine).
   - [x] An entropy component, `random-linux`'s counterpart: `hal/windows/random-windows`,
         over `BCryptGenRandom`. `random_windows_test`, 2026-12-23.
-    - [ ] `bcrypt_bench` has no numbers from a quiet machine yet.
+    - [x] `bcrypt_bench` has its number: 51 ns (2026-12-23, quiet machine).
   - [x] `web`, `web-json`, `json`, `log`, `mdns`, `http3`, `qpack`, `stability` and what
         they need are in the registry's Windows list, and `vtr/dns/connect.hpp` (Happy
         Eyeballs) compiles and passes its tests there, 2026-12-23. `windows_unported_tests`
@@ -461,7 +466,7 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           hangs, and a later `exit` with it, and Ctrl+C never arrives (decision 0214,
           evidence 6 and 10). Nothing in the program cures it but `TerminateProcess` or
           `abort()`; the web host is to start its threads first.
-    - [ ] `log_windows_bench` has no numbers from a quiet machine yet.
+    - [x] `log_windows_bench` has its numbers (2026-12-23, quiet machine).
     - [ ] Not verified: that a panic's `abort()` leaves a dump. It is the reason for
           `abort()` over `TerminateProcess`, but it needs Windows' error reporting on.
     - [ ] A Windows program without this output hangs when it panics on a stuck console:

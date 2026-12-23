@@ -138,6 +138,22 @@ Nanoseconds for a transfer of 4 KiB, median of 5 runs, range in brackets:
 | unbuffered write, 32 under way | 9,879 (9,814-9,896) | 9,246 (9,174-9,259) |
 | cached read, 32 under way | 4,143 (4,075-4,541) | 3,806 (3,775-3,860) |
 
-The ring saves 2 to 8% with many transfers under way, and costs 3% with one. The three
-cases with registered buffers were added after that and have no numbers from a quiet
-machine: in three rehearsals the runs of one case differed by more than the cases did.
+The ring saves 2 to 8% with many transfers under way, and costs 3% with one.
+
+**Registered buffers show no gain here.** 2026-12-23, the same machine, 32 under way, WSL's
+load at most 0.58, Windows' CPU use before each run at most 4.8%:
+
+| | completion port | `ioring` | `ioring`, registered buffers |
+|---|---|---|---|
+| unbuffered write | 7,966 (7,814-10,975) | 7,547 (7,404-13,300) | 7,561 (7,270-15,470) |
+| cached read | 4,106 (4,054-5,259) | 3,826 (3,790-5,827) | 3,987 (3,935-5,012) |
+
+Unbuffered reads have no numbers from a quiet machine that compare the three. With other
+work on the machine (load 6 to 7) their medians were 7,166, 7,313 and 6,821, closer than the
+runs of one case.
+
+**A file just made is slow to read unbuffered.** For about a second (0.5 to 1.2 s) after the
+file was made, this machine served such reads one at a time: 85 to 100 us each with 32
+under way, against 7 us afterwards. The ring, registered buffers and plain overlapped calls
+on a completion port are all the same in this, and flushing the file does not help. Why is
+not known. The benchmark waits three seconds first.
