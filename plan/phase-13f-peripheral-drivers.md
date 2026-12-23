@@ -242,10 +242,10 @@ QEMU models the blocks of the first six items; the last has register models.
   - [x] SXP-07: a bridge whose own BAR got no address forwards nothing of that kind, since
         the same command bit would turn the BAR on (`topology_test.cpp`,
         `pci_topology_fuzz`).
-  - [x] SXP-11: a BAR larger than the aperture leaves its siblings behind the same bridge
-        without addresses. Kept, and a hazard in the README. Claude's reading: a hostile
-        device there can already do worse by DMA, as there is no IOMMU, and a share for
-        each device would be a policy that a legitimate large BAR runs into.
+  - [ ] SXP-11: a BAR larger than the aperture leaves its siblings behind the same bridge
+        without addresses. A hazard in the README; proposed: keep it. Claude's reading: a
+        hostile device there can already do worse by DMA, as there is no IOMMU, and a
+        share for each device would be a policy that a legitimate large BAR runs into.
   - [x] What a function supplies, read against its bounds in `pci` and in the drivers that
         take their registers from it (not the adversarial review): virtio's probe hung on
         a capability list that loops and mapped an MSI-X table past its BAR; `mask_msi`
