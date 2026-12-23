@@ -1,8 +1,9 @@
 // The entropy-source abstraction: something that fills a buffer with unpredictable bytes.
-// Three implementations pass one contract suite (vtr/random/testing/entropy_contract.hpp):
+// Four implementations pass one contract suite (vtr/random/testing/entropy_contract.hpp):
 //   - x86-64 bare metal: RDSEED with RDRAND fallback and health checks
 //     (platforms/x86_64-uefi, platform::cpu_entropy)
 //   - Linux: getrandom(2) (random-linux, random::getrandom_source)
+//   - Windows: BCryptGenRandom (random-windows, random::bcrypt_source)
 //   - simulator: a seeded, deterministic stream (random::seeded_source, used by vtr::sim)
 //
 // Entropy sources are slow and may fail; protocol code does not read them per packet. A

@@ -270,8 +270,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
       - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
             after each `connection_refused`, which any peer can cause on a socket that
             reports them. A refusal needs no wait: each is reported once.
-      - [ ] No Windows entropy component: `tests/windows/entropy.cpp` stands in for one
-            (`random-linux`'s counterpart).
+      - [x] The programs take their entropy from `hal/windows/random-windows`
+            (2026-12-23).
       - [ ] `tls_interop`, `https_interop` and the other tests against openssl, curl and
             h2spec do not run against the Windows programs, and two RFC 8448 checks of
             `tls_trace_test` are skipped there without libcrypto.
@@ -322,7 +322,9 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
   - [x] The doorbell, `iocp::doorbell`: another thread wakes the port (decision 0214,
         decision 0029's counterpart). `iocp_doorbell_test`, 2026-12-23.
     - [ ] `iocp_bench`'s two doorbell cases have no numbers from a quiet machine yet.
-  - [ ] An entropy component, `random-linux`'s counterpart.
+  - [x] An entropy component, `random-linux`'s counterpart: `hal/windows/random-windows`,
+        over `BCryptGenRandom`. `random_windows_test`, 2026-12-23.
+    - [ ] `bcrypt_bench` has no numbers from a quiet machine yet.
   - [ ] `web`, `web-json`, `json`, `log`, `mdns`, `http3`, `qpack`, `stability` and what
         they need, in the registry's Windows list; `vtr/dns/connect.hpp` compiling there.
   - [x] A console log sink that never blocks the loop: `hal/windows/log-windows`, a writer
