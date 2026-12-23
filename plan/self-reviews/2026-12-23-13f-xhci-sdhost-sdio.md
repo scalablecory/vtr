@@ -27,9 +27,8 @@
   11 s and ran both steps once: 398 s for everything. The options were in `gate --help`,
   which I had not read; I searched the tool's source instead.
 - `tools/bench/collect.py` waited 5 minutes for a load under 1.0, which this machine does
-  not reach while other sessions run. It has 32 hardware threads; the limit was written
-  for
-  8. `--max-load 4` ran at once.
+  not reach while other sessions run. The limit was written for a machine with fewer
+  hardware threads than its 32. `--max-load 4` ran at once.
 
 ## Rework
 - `sdio_fault_test`'s case for a transfer's time limit asserted something that was true
