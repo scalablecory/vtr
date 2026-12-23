@@ -54,8 +54,12 @@ crypto::digest_of<H> session_binding(std::string_view name, std::string_view alp
 
 template <tls_provider P, class Derived>
 result<void> core<P, Derived>::close_record() noexcept {
-  if constexpr (is_quic<P>)
+  if constexpr (is_quic<P>) {
     return {}; // no records
+  } else if constexpr (has_quic_option<P>) {
+    if (over_quic())
+      return {};
+  }
   if (open_ == open_kind::none)
     return {};
   const auto kind = open_;
@@ -95,8 +99,12 @@ result<void> core<P, Derived>::write_change_cipher_spec() noexcept {
 
 template <tls_provider P, class Derived>
 result<void> core<P, Derived>::write_alert(alert a) noexcept {
-  if constexpr (is_quic<P>)
+  if constexpr (is_quic<P>) {
     return {}; // QUIC sends the alert as CRYPTO_ERROR (RFC 9001 4.8)
+  } else if constexpr (has_quic_option<P>) {
+    if (over_quic())
+      return {};
+  }
   if (auto r = close_record(); !r)
     return r;
   const std::byte body[2] = {static_cast<std::byte>(level_of(a)), static_cast<std::byte>(a)};
@@ -122,21 +130,23 @@ template <tls_provider P, class Derived>
 template <class Body, class Patch, class After>
 result<void> core<P, Derived>::emit(handshake_type type, Body&& body, Patch&& patch,
                                     After&& after) noexcept {
-  if constexpr (is_quic<P>) {
+  if constexpr (quic_capable<P>) {
     // RFC 9001 4.1.3: each message goes to QUIC whole, at the level we write at; `out_`
-    // is scratch.
-    writer w(out_);
-    const auto m = begin_message(w, type);
-    body(w);
-    end_message(w, m);
-    if (!w.ok())
-      return std::unexpected(alert::internal_error);
-    std::span<std::byte> msg = out_.first(w.size());
-    patch(msg);
-    after(std::span<const std::byte>(msg));
-    if (!quic_.handler->handshake_data(quic_.write, msg))
-      return std::unexpected(alert::internal_error);
-    return {};
+    // is scratch. (over_quic() is a constant true with with_quic<P>.)
+    if (over_quic()) {
+      writer w(out_);
+      const auto m = begin_message(w, type);
+      body(w);
+      end_message(w, m);
+      if (!w.ok())
+        return std::unexpected(alert::internal_error);
+      std::span<std::byte> msg = out_.first(w.size());
+      patch(msg);
+      after(std::span<const std::byte>(msg));
+      if (!quic_.handler->handshake_data(quic_.write, msg))
+        return std::unexpected(alert::internal_error);
+      return {};
+    }
   }
   const bool prot = writing_protected();
   const open_kind kind = prot ? open_kind::protected_ : open_kind::plain;
@@ -265,6 +275,10 @@ result<void> core<P, Derived>::drain(step& s) noexcept {
         if constexpr (is_quic<P>) {
           return std::unexpected(alert::unexpected_message); // RFC 9001 6
         } else {
+          if constexpr (has_quic_option<P>) {
+            if (over_quic())
+              return std::unexpected(alert::unexpected_message);
+          }
           if (auto r = on_key_update(msg); !r)
             return r;
           if (auto b = reader_.check_boundary(); !b)
@@ -276,7 +290,7 @@ result<void> core<P, Derived>::drain(step& s) noexcept {
         return r;
     } else {
       [[maybe_unused]] quic_level before{};
-      if constexpr (is_quic<P>)
+      if constexpr (quic_capable<P>)
         before = quic_.read;
       auto key_change = self().on_handshake_message(msg, s);
       if (!key_change)
@@ -284,7 +298,8 @@ result<void> core<P, Derived>::drain(step& s) noexcept {
       if (*key_change)
         if (auto b = reader_.check_boundary(); !b) {
           // RFC 9001 4.1.3: bytes of a level TLS has left are PROTOCOL_VIOLATION.
-          if constexpr (is_quic<P>)
+          // (Over records the level never moves: false.)
+          if constexpr (quic_capable<P>)
             quic_.violation = quic_.read != before;
           return b;
         }
@@ -341,6 +356,10 @@ result<void> core<P, Derived>::set_write_key(
   if constexpr (is_quic<P>) {
     return quic_secret<S>(quic_.write, true, secret_in);
   } else {
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return quic_secret<S>(quic_.write, true, secret_in);
+    }
     if (auto r = close_record(); !r)
       return r;
     write_.template emplace<record_protection<S>>(secret_in, cpu_);

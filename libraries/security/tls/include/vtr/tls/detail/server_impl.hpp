@@ -140,21 +140,9 @@ result<bool> server<P, Signer>::on_client_hello(const handshake_message& m) noex
       alpn_index_ = i;
     }
   }
-  if constexpr (is_quic<P>) {
-    if (this->quic_.handler == nullptr)
-      return std::unexpected(alert::internal_error);
-    // RFC 9001 8.4: no middlebox compatibility mode (PROTOCOL_VIOLATION).
-    if (!ch.legacy_session_id.empty()) {
-      this->quic_.violation = true;
-      return std::unexpected(alert::illegal_parameter);
-    }
-    // 8.1: an application protocol is negotiated, or the handshake fails.
-    if (alpn_index_ >= cfg_.alpn.size())
-      return std::unexpected(alert::no_application_protocol);
-    // 8.2: the client's transport parameters, given to QUIC below, from the ClientHello
-    // the handshake goes on with (the second after a HelloRetryRequest).
-    if (exts.find(ext::quic_transport_parameters) == nullptr)
-      return std::unexpected(alert::missing_extension);
+  if constexpr (quic_capable<P>) {
+    if (auto q = check_quic_hello(ch); !q)
+      return std::unexpected(q.error());
   } else if (exts.find(ext::quic_transport_parameters) != nullptr) {
     return std::unexpected(alert::unsupported_extension); // RFC 9001 8.2: not over TCP
   }
@@ -195,11 +183,12 @@ result<bool> server<P, Signer>::on_client_hello(const handshake_message& m) noex
     group_ = retry_group;
     return send_hello_retry(ch, m);
   }
-  if constexpr (is_quic<P>) {
+  if constexpr (quic_capable<P>) {
     // Only now, so that QUIC applies the parameters of the ClientHello the transcript
     // goes on with: after a HelloRetryRequest the first one's are never applied
     // (review P11T-6).
-    if (!this->quic_.handler->peer_parameters(exts.find(ext::quic_transport_parameters)->data))
+    if (this->over_quic() &&
+        !this->quic_.handler->peer_parameters(exts.find(ext::quic_transport_parameters)->data))
       return std::unexpected(alert::internal_error);
   }
   group_ = chosen->group;
@@ -211,6 +200,34 @@ result<bool> server<P, Signer>::on_client_hello(const handshake_message& m) noex
     return std::unexpected(r.error());
   state_ = state::wait_finished;
   return true;
+}
+
+template <tls_provider P, tls_signer Signer>
+result<void> server<P, Signer>::check_quic_hello(const client_hello& ch) noexcept
+  requires quic_capable<P>
+{
+  const auto& exts = ch.extensions;
+  if (!this->over_quic()) {
+    // RFC 9001 8.2: not over TCP (with_quic_option<P> on a connection without set_quic).
+    if (exts.find(ext::quic_transport_parameters) != nullptr)
+      return std::unexpected(alert::unsupported_extension);
+    return {};
+  }
+  if (this->quic_.handler == nullptr) // with_quic<P> before set_quic()
+    return std::unexpected(alert::internal_error);
+  // RFC 9001 8.4: no middlebox compatibility mode (PROTOCOL_VIOLATION).
+  if (!ch.legacy_session_id.empty()) {
+    this->quic_.violation = true;
+    return std::unexpected(alert::illegal_parameter);
+  }
+  // 8.1: an application protocol is negotiated, or the handshake fails.
+  if (alpn_index_ >= cfg_.alpn.size())
+    return std::unexpected(alert::no_application_protocol);
+  // 8.2: the client's transport parameters, given to QUIC later, from the ClientHello
+  // the handshake goes on with (the second after a HelloRetryRequest).
+  if (exts.find(ext::quic_transport_parameters) == nullptr)
+    return std::unexpected(alert::missing_extension);
+  return {};
 }
 
 template <tls_provider P, tls_signer Signer>
@@ -374,9 +391,11 @@ result<void> server<P, Signer>::answer(const client_hello& ch, const handshake_m
     if constexpr (record_size_limit_of<P> != 0)
       if (this->limit_.peer != 0)
         write_record_size_limit(w, record_size_limit_of<P>);
-    if constexpr (is_quic<P>) {
-      w.u16(ext::quic_transport_parameters); // RFC 9001 8.2
-      w.vector(2, this->quic_.local_params, 0, 0xffff);
+    if constexpr (quic_capable<P>) {
+      if (this->over_quic()) {
+        w.u16(ext::quic_transport_parameters); // RFC 9001 8.2
+        w.vector(2, this->quic_.local_params, 0, 0xffff);
+      }
     }
     w.close(e, 0, 0xffff);
   };

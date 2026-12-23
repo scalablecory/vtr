@@ -18,7 +18,8 @@ Each header opens with its contract; `## Files` says which holds what. The entry
 - `vtr/tls/provider.hpp`: `provider<...>` names the suites, groups and signature
   schemes compiled in (`default_provider` lists everything); the optional features are
   wrappers that compile nothing unless chosen: `with_exporter<P>` (RFC 8446 7.5),
-  `with_record_size_limit<P, N>` (RFC 8449) and `with_quic<P>` (RFC 9001, below).
+  `with_record_size_limit<P, N>` (RFC 8449), `with_quic<P>` (RFC 9001, below) and
+  `with_quic_option<P>` (a server of both transports, below).
 - `vtr/tls/client.hpp`: `client<P, Authenticator>` and `client_config`;
   `vtr/tls/server.hpp`: `server<P, Signer>` and `server_config`. Each file comment lists
   every check on the peer's messages with its alert.
@@ -42,6 +43,14 @@ is unexpected_message, bytes at a level TLS has left are PROTOCOL_VIOLATION (RFC
 4.1.3, 6, 8.1 to 8.4). `write`, `update_key`, `close` and `receive` do not exist in the
 mode. Over TCP, a ClientHello carrying quic_transport_parameters is unsupported_extension
 (8.2). QUIC's adapter is `vtr/quic/tls_adapter.hpp` in `quic`.
+
+Both transports in one server type (decision 0207): over `with_quic_option<P>` a server
+connection is QUIC's once `set_quic()` gives it a handler before its first input
+(`over_quic()`), a stream's otherwise, so a program that serves TLS over TCP and QUIC
+links one copy of the state machine. Each QUIC difference above is then a branch on the
+handler; on a QUIC connection `receive` fails and `write`, `update_key` and `close` refuse
+(internal_error), on a stream connection `provide` refuses, and a `set_quic()` after a
+record arrived is ignored. A client does not take it.
 
 Examples: `examples/handshake.cpp` (a client and server in memory: handshake, a ticket,
 data both ways, close_notify both ways), `examples/server_only.cpp` and
@@ -178,7 +187,8 @@ compression.
 
 - RFC 8448's traces byte for byte against both sides (`tls_trace_test`); client against
   server in memory over every suite and group, resumption, exporters and KeyUpdate
-  (`tls_connection_test`); QUIC mode (`tls_quic_test`).
+  (`tls_connection_test`); QUIC mode (`tls_quic_test`); both again with every server over
+  `with_quic_option` (`tls_connection_option_test`, `tls_quic_option_test`).
 - A hand-played peer sending each wrong message the RFC names, against both sides
   (`tls_peer_test`); ticket sealing (`tls_ticket_test`); the layers underneath against
   RFC 8448 (`tls_key_schedule_test`, `tls_record_test`, `tls_handshake_test`).

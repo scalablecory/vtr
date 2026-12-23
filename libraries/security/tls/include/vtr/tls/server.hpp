@@ -38,6 +38,8 @@
 // Over TCP, quic_transport_parameters is unsupported_extension (RFC 9001 8.2); in QUIC
 // mode (quic.hpp) a legacy_session_id is PROTOCOL_VIOLATION, no ALPN protocol (or none
 // offered) no_application_protocol, and no quic_transport_parameters missing_extension.
+// With with_quic_option<P> (provider.hpp, decision 0207) one server type does both: a
+// connection given set_quic() is QUIC's, any other a stream's, each with its own checks.
 // 0-RTT is rejected (decision 0045): early data a client sends anyway is skipped by the
 // record layer, up to `early_data_skip` bytes (4.2.10). A client Certificate or
 // EndOfEarlyData is unexpected_message (none was requested or accepted).
@@ -165,6 +167,12 @@ private:
   static bool same_name(std::string_view a, std::string_view b) noexcept;
 
   result<bool> on_client_hello(const handshake_message& m) noexcept;
+
+  // The ClientHello's checks that depend on the transport (RFC 9001 8.1, 8.2, 8.4): over
+  // QUIC, a legacy_session_id, no ALPN protocol or no quic_transport_parameters; over TCP,
+  // quic_transport_parameters. A server without QUIC makes the TCP check inline.
+  result<void> check_quic_hello(const client_hello& ch) noexcept
+    requires quic_capable<P>;
 
   // The hash of what a second ClientHello must repeat of the first (4.1.2), under the
   // suite's hash, into `out`.

@@ -29,6 +29,15 @@ foreach(t key_schedule record handshake connection trace peer ticket quic)
       VTR_TLS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
   endif()
 endforeach()
+# The same two suites with every server over with_quic_option<P> (decision 0207): the
+# stream suite on connections never given set_quic(), the QUIC suite on ones that are.
+foreach(t connection quic)
+  vtr_test(NAME tls_${t}_option_test SOURCES tests/${t}_test.cpp DEPS tls random TIMEOUT 60)
+  if(TARGET tls_${t}_option_test)
+    target_compile_definitions(tls_${t}_option_test PRIVATE VTR_TLS_QUIC_OPTION=1
+      VTR_TLS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
+  endif()
+endforeach()
 vtr_test(NAME tls_fuzz_seed_test SOURCES tests/fuzz_seed_test.cpp DEPS tls random TIMEOUT 600)
 if(TARGET tls_fuzz_seed_test)
   target_compile_definitions(tls_fuzz_seed_test PRIVATE

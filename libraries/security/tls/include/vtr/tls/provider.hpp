@@ -340,11 +340,22 @@ concept tls_provider = requires {
 //   static constexpr bool quic_transport = true;
 //       the handshake for QUIC (RFC 9001, quic.hpp): no records; handshake bytes and
 //       secrets per encryption level go to a quic_handler
-// with_exporter<P>, with_record_size_limit<P, N> and with_quic<P> add them to a provider.
+//   static constexpr bool quic_optional = true;   (a server only; decision 0207)
+//       either transport, chosen per connection: records over a stream, or QUIC once
+//       set_quic() is called. One server type then serves both, so a program with TLS
+//       over TCP and over QUIC links one copy of the state machine; each connection
+//       carries the QUIC state, and each QUIC difference is a branch on its handler
+// with_exporter<P>, with_record_size_limit<P, N>, with_quic<P> and with_quic_option<P> add
+// them to a provider. with_quic over a provider with quic_optional is QUIC only.
 template <class P>
 inline constexpr bool has_exporter = requires { requires P::exporter; };
 template <class P>
 inline constexpr bool is_quic = requires { requires P::quic_transport; };
+template <class P>
+inline constexpr bool has_quic_option = requires { requires P::quic_optional; };
+// The handshake can run over QUIC: always (is_quic) or per connection (has_quic_option).
+template <class P>
+inline constexpr bool quic_capable = is_quic<P> || has_quic_option<P>;
 template <class P>
 inline constexpr std::uint16_t record_size_limit_of = 0;
 template <class P>
@@ -359,9 +370,9 @@ struct with_exporter : P {
 };
 // RFC 8449's limit is about records, which QUIC does not have: the two do not combine, in
 // either order (each wrapper refuses the other underneath it, and the connection refuses a
-// provider that sets both by hand).
+// provider that sets both by hand). The same holds for with_quic_option.
 template <class P, std::uint16_t N>
-  requires(N >= 64 && N <= (1u << 14) + 1 && !is_quic<P>)
+  requires(N >= 64 && N <= (1u << 14) + 1 && !quic_capable<P>)
 struct with_record_size_limit : P {
   static constexpr std::uint16_t record_size_limit = N;
 };
@@ -369,6 +380,11 @@ template <class P>
   requires(record_size_limit_of<P> == 0)
 struct with_quic : P {
   static constexpr bool quic_transport = true;
+};
+template <class P>
+  requires(record_size_limit_of<P> == 0 && !is_quic<P>)
+struct with_quic_option : P {
+  static constexpr bool quic_optional = true;
 };
 
 // Everything vtr implements, in its order of preference.

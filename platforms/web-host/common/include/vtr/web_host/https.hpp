@@ -168,6 +168,12 @@ struct tls_versions {
 
 using tls_provider = tls::default_provider;
 using tls_signer = crypto::ecdsa_p256_sha256::signer;
+// With web::h3: the provider of both the TLS server over TCP and QUIC's TLS session
+// (<vtr/web_host/https_h3.hpp>), so the two share one tls::server type and the image links
+// its handshake once (decision 0207). Without it, tls_provider: no QUIC state at all.
+using tls_quic_provider = tls::with_quic_option<tls_provider>;
+template <bool H3>
+using tls_provider_for = std::conditional_t<H3, tls_quic_provider, tls_provider>;
 
 // The most TLS connections the default budget admits at once (so TLS slots held at once).
 inline constexpr unsigned max_https_connections = default_connection_limit - listener_reserve;
@@ -271,10 +277,10 @@ struct converted_of<io::legacy_stream<S>> {
 
 // One TLS connection's memory, taken by the accept loop and given back by the connection's
 // task; its frames from `Frames`. The buffers are not cleared: the TLS stream writes each
-// before it reads it.
-template <class Stream, class Frames>
+// before it reads it. `Provider`: tls_provider_for (tls_quic_provider with web::h3).
+template <class Stream, class Frames, class Provider = tls_provider>
 struct tls_slot {
-  using conn_type = tls::server<tls_provider, tls_signer>;
+  using conn_type = tls::server<Provider, tls_signer>;
   using state_type = tls::stream_state<conn_type, typename converted_of<Stream>::type, Frames>;
   std::array<std::byte, tls::max_record> in;
   std::array<std::byte, tls_out_size> out;
@@ -309,15 +315,16 @@ tls_signer signer_or_panic(const web::tls_credentials& credentials) noexcept;
 // Serves a handler on a plain and a TLS listener (the header comment). `Frames` is the
 // frame source its connections' coroutines take (the composition's, or the platform
 // default); each handshake's end is reported to `Reports` (reports.hpp: a host's event log,
-// or nothing); `Versions` is the HTTP versions over TLS (tls_versions). Built once and never
-// moved (its connections point at it); the TLS slots come from the heap as connections are
-// admitted (the header comment), so the object itself is small.
+// or nothing); `Versions` is the HTTP versions over TLS (tls_versions); `Provider` the TLS
+// provider (tls_provider_for: with web::h3, the one QUIC's session uses too). Built once and
+// never moved (its connections point at it); the TLS slots come from the heap as
+// connections are admitted (the header comment), so the object itself is small.
 template <io::stream_listener Listener, class Frames = alloc::default_pool,
-          class Reports = no_reports, class Versions = h1_only>
+          class Reports = no_reports, class Versions = h1_only, class Provider = tls_provider>
 class https_server {
 public:
   using stream_type = typename Listener::stream_type;
-  using slot_type = tls_slot<stream_type, Frames>;
+  using slot_type = tls_slot<stream_type, Frames, Provider>;
   // The memory a TLS connection holds while it is served.
   static constexpr std::size_t slot_bytes = sizeof(slot_type);
 
@@ -452,7 +459,7 @@ private:
 
   crypto::hmac_drbg drbg_;  // the handshakes' randomness, reseeded from the entropy source
   const tls_signer signer_; // the leaf's key
-  tls::server_config<tls_provider, tls_signer> tls_cfg_;
+  tls::server_config<Provider, tls_signer> tls_cfg_;
   time::duration timeout_;
   connection_budget budget_{};
   https_stats stats_{};

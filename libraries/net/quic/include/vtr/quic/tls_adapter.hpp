@@ -7,11 +7,14 @@
 // and 0-RTT is neither offered nor accepted (README "Not supported").
 //
 //   tls_client_session<P, Authenticator, ...>  a client: tls::client over with_quic<P>
-//   tls_server_session<P, Signer, ...>         a server: tls::server over with_quic<P>
+//   tls_server_session<P, Signer, ...>         a server: tls::server over with_quic<P>, or
+//                                              over P when P is tls::with_quic_option<...>
 //
-// P is an ordinary TLS provider (provider.hpp); its suites must be among QUIC's (all three
-// TLS 1.3 suites are). The session owns its handshake storage, each a template parameter
-// with a default:
+// P is an ordinary TLS provider (provider.hpp); its suites must be among QUIC's (all three TLS 1.3
+// suites are). A composition that also serves TLS over TCP gives both sides
+// tls::with_quic_option<P> (decision 0207): its tls::server<P, Signer> is then this session's, and
+// the handshake's state machine is linked once. The session owns its handshake storage, each a
+// template parameter with a default:
 //   Reassembly  the largest message received, split across CRYPTO frames (the server's
 //               Certificate on a client, 16384; a ClientHello on a server, 4096)
 //   Scratch     the largest message written. Client: its ClientHello, Ticket + 1024 (room
@@ -50,8 +53,13 @@ namespace vtr::quic {
 
 namespace detail {
 
+// A client's: P in QUIC mode. A server's: the same, but P itself when it already has
+// with_quic_option (decision 0207), so a server over TCP and this session share one
+// tls::server type.
 template <class P>
 using quic_provider = std::conditional_t<tls::is_quic<P>, P, tls::with_quic<P>>;
+template <class P>
+using server_provider = std::conditional_t<tls::quic_capable<P>, P, tls::with_quic<P>>;
 
 static_assert(static_cast<int>(tls::quic_level::initial) == static_cast<int>(level::initial) &&
               static_cast<int>(tls::quic_level::handshake) == static_cast<int>(level::handshake) &&
@@ -177,10 +185,10 @@ private:
 template <tls::tls_provider P, tls::tls_signer Signer, std::size_t Reassembly = 4096,
           std::size_t Scratch = 8192, std::size_t Params = 1024>
 class tls_server_session final
-    : public detail::tls_bridge<tls::server<detail::quic_provider<P>, Signer>, Reassembly, Scratch,
-                                Params> {
+    : public detail::tls_bridge<tls::server<detail::server_provider<P>, Signer>, Reassembly,
+                                Scratch, Params> {
 public:
-  using provider = detail::quic_provider<P>;
+  using provider = detail::server_provider<P>;
   using config = tls::server_config<provider, Signer>;
 
   // `c` (with what it refers to) must outlive the session; its alpn must not be empty.

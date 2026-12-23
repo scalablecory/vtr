@@ -214,7 +214,7 @@ inline constexpr std::byte change_cipher_spec_record[6] = {
 // c_hs_, s_hs_, master_, res_master_ (store), quic_ and limit_ directly, at its handshake's steps.
 template <tls_provider P, class Derived>
 class core {
-  static_assert(!(is_quic<P> && record_size_limit_of<P> != 0),
+  static_assert(!(quic_capable<P> && record_size_limit_of<P> != 0),
                 "RFC 8449's record_size_limit is about records, which QUIC does not have");
 
 public:
@@ -261,13 +261,31 @@ public:
     return limit_.peer;
   }
 
-  // --- QUIC (with_quic<P>, quic.hpp) ---------------------------------------------------
+  // --- QUIC (with_quic<P> or with_quic_option<P>, quic.hpp) ----------------------------
+
+  // The handshake runs over QUIC: always with with_quic<P>; with with_quic_option<P> once
+  // set_quic() has given it a handler (decision 0207); never otherwise.
+  [[nodiscard]] bool over_quic() const noexcept {
+    if constexpr (is_quic<P>)
+      return true;
+    else if constexpr (has_quic_option<P>)
+      return quic_.handler != nullptr;
+    else
+      return false;
+  }
 
   // The handler and our transport parameters (the quic_transport_parameters body), before
-  // start() or the first provide(); both must outlive the handshake.
+  // start() or the first provide(); both must outlive the handshake. With
+  // with_quic_option<P>, this is what makes the connection a QUIC one, and a connection
+  // that has received a record stays on records: the call is then ignored (provide()
+  // refuses).
   void set_quic(quic_handler& h, std::span<const std::byte> transport_parameters) noexcept
-    requires is_quic<P>
+    requires quic_capable<P>
   {
+    if constexpr (!is_quic<P>) {
+      if (stats_.records_received != 0)
+        return;
+    }
     quic_.handler = &h;
     quic_.local_params = transport_parameters;
   }
@@ -276,11 +294,17 @@ public:
   // TLS sends in answer, its secrets and the peer's transport parameters go to the
   // handler. `scratch` holds the largest message we write (a server's Certificate). The
   // error is the alert (CRYPTO_ERROR 0x100 + alert), or PROTOCOL_VIOLATION when
-  // protocol_violation() says so; after one, every call fails again.
+  // protocol_violation() says so; after one, every call fails again. With
+  // with_quic_option<P>, internal_error without failing the connection when it is not a
+  // QUIC one (no set_quic()).
   [[nodiscard]] result<void> provide(quic_level level, std::span<const std::byte> data,
                                      std::span<std::byte> scratch) noexcept
-    requires is_quic<P>
+    requires quic_capable<P>
   {
+    if constexpr (!is_quic<P>) {
+      if (!over_quic())
+        return std::unexpected(alert::internal_error);
+    }
     begin_output(scratch);
     if (phase_ == phase::failed)
       return std::unexpected(failure_);
@@ -310,17 +334,22 @@ public:
   // The last failure is QUIC's PROTOCOL_VIOLATION rather than the alert (RFC 9001 4.1.3,
   // 8.4).
   [[nodiscard]] bool protocol_violation() const noexcept
-    requires is_quic<P>
+    requires quic_capable<P>
   {
     return quic_.violation;
   }
 
-  // Handles at most one record of `in`; see the file comment.
+  // Handles at most one record of `in`; see the file comment. With with_quic_option<P>, a
+  // QUIC connection fails with internal_error here (it has no records).
   [[nodiscard]] step receive(std::span<std::byte> in, std::span<std::byte> out) noexcept
     requires(!is_quic<P>)
   {
     begin_output(out);
     step s;
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return fail(s, alert::internal_error);
+    }
     if (phase_ == phase::failed) {
       s.what = event::failed;
       s.error = failure_;
@@ -405,11 +434,16 @@ public:
 
   // Seals application data into records in `out`: as much of `data` as fits, in records
   // of at most 2^14 bytes, preceded by a KeyUpdate when the key is due (5.5).
-  // internal_error before the handshake completes, after close() or after a failure.
+  // internal_error before the handshake completes, after close() or after a failure (and,
+  // like update_key() and close(), on a QUIC connection of with_quic_option<P>).
   [[nodiscard]] result<write_step> write(std::span<const std::byte> data,
                                          std::span<std::byte> out) noexcept
     requires(!is_quic<P>)
   {
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return std::unexpected(alert::internal_error);
+    }
     if (phase_ != phase::connected || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -444,6 +478,10 @@ public:
   [[nodiscard]] result<std::size_t> update_key(bool ask_peer, std::span<std::byte> out) noexcept
     requires(!is_quic<P>)
   {
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return std::unexpected(alert::internal_error);
+    }
     if (phase_ != phase::connected || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -458,6 +496,10 @@ public:
   [[nodiscard]] result<std::size_t> close(std::span<std::byte> out) noexcept
     requires(!is_quic<P>)
   {
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return std::unexpected(alert::internal_error);
+    }
     if (phase_ == phase::failed || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -618,6 +660,10 @@ protected:
     if constexpr (is_quic<P>) {
       return quic_secret<S>(quic_.read, false, secret_in);
     } else {
+      if constexpr (has_quic_option<P>) {
+        if (over_quic())
+          return quic_secret<S>(quic_.read, false, secret_in);
+      }
       read_.template emplace<record_protection<S>>(secret_in, cpu_);
       return {};
     }
@@ -673,7 +719,7 @@ protected:
     bool violation = false;                 // the failure is PROTOCOL_VIOLATION
   };
   struct no_quic {};
-  [[no_unique_address]] std::conditional_t<is_quic<P>, quic_state, no_quic> quic_;
+  [[no_unique_address]] std::conditional_t<quic_capable<P>, quic_state, no_quic> quic_;
 
   std::span<std::byte> out_;       // the current call's output (begin_output)
   std::size_t pos_ = 0;            // end of the complete bytes in out_

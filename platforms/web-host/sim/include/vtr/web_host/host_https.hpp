@@ -51,9 +51,9 @@ public:
   using reports_type = reports_of<Context>;
   using listener_type = typename Context::listener_type; // both families with web::ipv6
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
-  using server_type =
-      web_host::https_server<listener_type, alloc::default_pool, reports_type, versions_type>;
   static constexpr bool h3 = Context::template has<web::h3>;
+  using server_type = web_host::https_server<listener_type, alloc::default_pool, reports_type,
+                                             versions_type, web_host::tls_provider_for<h3>>;
   using h3_type = typename h3_side_of<Context>::type; // with web::h3: web_host::h3_side
 
   // The option's credentials must outlive the environment.
