@@ -24,6 +24,39 @@
   "filter": "Huffman"
  },
  {
+  "file": "libraries/net/field-coding/src/huffman.cpp",
+  "from": "{static_cast<std::uint8_t>(s), h.bits};",
+  "to": "{static_cast<std::uint8_t>(s), h.bits == 8 ? std::uint8_t{7} : h.bits};",
+  "test": "field_coding_test",
+  "why": "the short codes' table holds each code's own length",
+  "filter": "a decoder without tables"
+ },
+ {
+  "file": "libraries/net/field-coding/src/huffman.cpp",
+  "from": "    if (h.bits <= 8)",
+  "to": "    if (h.bits <= 7)",
+  "test": "field_coding_test",
+  "expect": "survives",
+  "why": "SURVIVES by design: a code left out of the table is found by the loop over the lengths, only later"
+ },
+ {
+  "file": "libraries/net/field-coding/src/huffman.cpp",
+  "from": "    if (bits < 30 && i < in.size())",
+  "to": "    if (bits < 12 && i < in.size())",
+  "test": "field_coding_test",
+  "why": "a long code is looked for only with 30 bits in hand or the input at its end",
+  "filter": "a decoder without tables"
+ },
+ {
+  "file": "libraries/net/field-coding/src/huffman.cpp",
+  "from": "      if (next.length == 0)\n        break;\n      if (o < out.size())",
+  "to": "      if (next.length == 0)\n        break;\n      if (o <= out.size())",
+  "test": "field_coding_test",
+  "preset": "linux-asan",
+  "why": "a short code past the output's end is counted and not written",
+  "filter": "exact-size output"
+ },
+ {
   "file": "libraries/net/field-coding/include/vtr/field_coding/integer.hpp",
   "from": "  static constexpr std::size_t continuation_octets = 9;",
   "to": "  static constexpr std::size_t continuation_octets = 10;",
