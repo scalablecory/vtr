@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-22)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `hal/hyperv/`, `platforms/x86_64-uefi/`
+- Governs: `hal/hyperv/`, `platforms/x86_64-uefi/`, `platforms/hyperv-x86_64/`
 
 ## Context
 
