@@ -18,7 +18,7 @@ destinations).
 from a raw peer: reassembly in reverse order, overlap rejection, timeouts with ICMP time
 exceeded, slot eviction, connections that complete while the accept backlog is full
 (accepted in order as it makes room with nothing more from their peers, reset when the
-listener closes), the listener contract (`tests/ipv4_test_listener.cpp`:
+listener closes), the listener contract (`tests/netstack_listener_test.cpp`:
 `vtr/io/testing/listener_contract.hpp`), fragments without reassembly, option handling,
 port unreachable delivered to the sender's socket, the ICMP token bucket, forged ICMP
 errors outside the TCP window, path MTU discovery through a simulated router

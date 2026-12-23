@@ -146,6 +146,8 @@ struct serve_policy {
       ++stats.rejecting;
       bool started = false;
       try {
+        // Not admitted, so the spawns above never took `s` (they take it by reference too).
+        // NOLINTNEXTLINE(bugprone-use-after-move)
         started = spawn_started(sp, tasks::reject(std::allocator_arg, frames, std::move(s), timers,
                                                   std::move(reply), cfg, stats, stop));
       } catch (const vtr::out_of_space&) {
