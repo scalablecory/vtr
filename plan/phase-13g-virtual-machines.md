@@ -224,8 +224,12 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         attached disk's file, and to attach a read-only one (2026-12-22). This PC cannot
         show the rest: it has no second host to migrate to, and its disks have a cache and
         do not time out.
-  - [ ] A disk that grows while it is attached is not noticed: the real host said nothing
-        until another device was added, and the driver has the size of the last `open()`.
+  - [x] A disk that grows while it is attached is noticed at its next command (2026-12-23,
+        on the real host; decision 0203, "On a real host"): the host answers it with a unit
+        attention, and `changed()` is set. That it was not noticed was wrong: the demo had
+        not printed `changed()`. A disk that nobody uses says nothing, by design: the driver
+        does not poll. So `web_app_hyperv`, which reads its boot disk once, does not hear
+        that it grew until another change has it look again.
   - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with
