@@ -2,7 +2,8 @@
 """One QUIC interop runner case (decision 0221) with vtr's server against a peer's client:
 the runner at its pinned commit, the simulator and the peer's image at their pinned digests
 (tools/interop/fetch-interop-runner.sh installs all three), and an image of quic_hq over
-the runner's endpoint base (tools/interop/qns/), built here from the binary given.
+the runner's endpoint base (tools/interop/qns/), built here from the binary given, with
+hello_web_qns beside it when given (hello-web's HTTP/3 path, which the http3 case needs).
 
 The runner's files stay as fetched: this adds tools/interop/qns/vtr-seccomp.yml through
 COMPOSE_FILE, which gives the server service alone Docker's default seccomp profile plus
@@ -15,7 +16,7 @@ list is kept true). Without the runner, its images or a usable Docker, exit 77 (
 never a pass); an image whose digest is not the pin's, exit 1. $VTR_INTEROP_LOGS names a
 directory to keep the runner's logs and captures in (CASE-PEER/), for a failure's reading.
 
-usage: interop_runner.py CASE PEER QUIC_HQ"""
+usage: interop_runner.py CASE PEER QUIC_HQ [HELLO_WEB_QNS]"""
 import hashlib
 import json
 import os
@@ -52,11 +53,12 @@ CASES = ('handshake', 'transfer', 'longrtt', 'chacha20', 'multiplexing', 'retry'
          'handshakeloss', 'transferloss', 'handshakecorruption', 'transfercorruption',
          'ipv6', 'rebind-port', 'rebind-addr', 'zerortt', 'http3', 'v2',
          'connectionmigration')
+# The cases run_endpoint.sh serves with hello_web_qns, which must then be given.
+NEEDS_HELLO_WEB_QNS = ('http3',)
 
 # (case, peer) -> (the runner's verdict, why): each an open finding of phase 11, under the
 # interop runner's sub-item there.
 _NO_ZERO_RTT = 'quic has no 0-RTT (RFC 9001 4.6): run_endpoint.sh refuses the case'
-_HQ_ONLY = 'quic_hq speaks hq-interop only, not HTTP/3 (RFC 9114): refused'
 _NO_V2 = 'quic has QUIC version 1 only, not version 2 (RFC 9369): refused'
 _NO_PREFERRED = ('the server offers no preferred_address (RFC 9000 9.6), which the case '
                  'needs: refused')
@@ -66,8 +68,6 @@ _REBIND = ('after a NAT rebinding the runner does not find a PATH_RESPONSE for e
 FINDINGS = {
     ('zerortt', 'quic-go'): ('unsupported', _NO_ZERO_RTT),
     ('zerortt', 'ngtcp2'): ('unsupported', _NO_ZERO_RTT),
-    ('http3', 'quic-go'): ('unsupported', _HQ_ONLY),
-    ('http3', 'ngtcp2'): ('unsupported', _HQ_ONLY),
     ('v2', 'quic-go'): ('unsupported', _NO_V2),
     ('v2', 'ngtcp2'): ('unsupported', _NO_V2),
     ('connectionmigration', 'quic-go'): ('unsupported', _NO_PREFERRED),
@@ -144,16 +144,23 @@ def pinned_images(inspect=None):
     return None
 
 
-def build_image(quic_hq):
-    """The vtr endpoint's image from `quic_hq` (tagged by the binary's and the scripts'
-    digest, so an unchanged build is not rebuilt): its name."""
+def build_image(quic_hq, hello_web_qns=None):
+    """The vtr endpoint's image from `quic_hq` and, when given, `hello_web_qns` (tagged by
+    the binaries' and the scripts' digest, so an unchanged build is not rebuilt): its
+    name."""
+    servers = {'quic_hq': quic_hq}
+    if hello_web_qns:
+        servers['hello_web_qns'] = hello_web_qns
     digest = hashlib.sha256()
-    for path in (quic_hq, os.path.join(QNS, 'Dockerfile'), os.path.join(QNS, 'run_endpoint.sh')):
+    for path in (*servers.values(), os.path.join(QNS, 'Dockerfile'),
+                 os.path.join(QNS, 'run_endpoint.sh')):
         with open(path, 'rb') as f:
             digest.update(f.read())
     tag = 'vtr-qns:' + digest.hexdigest()[:16]
     with tempfile.TemporaryDirectory() as ctx:
-        shutil.copy(quic_hq, os.path.join(ctx, 'quic_hq'))
+        os.mkdir(os.path.join(ctx, 'bin'))
+        for name, path in servers.items():
+            shutil.copy(path, os.path.join(ctx, 'bin', name))
         shutil.copy(os.path.join(QNS, 'run_endpoint.sh'), ctx)
         shutil.copy(os.path.join(QNS, 'Dockerfile'), ctx)
         subprocess.run(['docker', 'build', '-q', '--build-arg', 'BASE=' + IMAGES['base'],
@@ -162,10 +169,12 @@ def build_image(quic_hq):
 
 
 def main(argv):
-    if len(argv) != 4 or argv[1] not in CASES or argv[2] not in PEERS:
+    if len(argv) not in (4, 5) or argv[1] not in CASES or argv[2] not in PEERS or (
+            argv[1] in NEEDS_HELLO_WEB_QNS and len(argv) != 5):
         print(__doc__.rsplit('\n', 1)[-1], file=sys.stderr)
         return 2
     case, peer, quic_hq = argv[1], argv[2], argv[3]
+    hello_web_qns = argv[4] if len(argv) == 5 else None
     if not os.path.exists(os.path.join(RUNNER, 'interop.py')):
         print('SKIP: the interop runner is not installed (tools/interop/fetch-interop-runner.sh)')
         return SKIP
@@ -176,7 +185,7 @@ def main(argv):
     if images is not None:
         print(('SKIP: image ' if images.startswith('absent') else 'FAIL image ') + images)
         return SKIP if images.startswith('absent') else 1
-    image = build_image(quic_hq)
+    image = build_image(quic_hq, hello_web_qns)
     impls = {'vtr': {'image': image, 'url': 'vtr'},
              peer: {'image': IMAGES[peer].split('@')[0] + ':latest', 'url': peer}}
     env = dict(os.environ,

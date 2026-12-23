@@ -527,6 +527,14 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   against the Linux process's UDP 8443 in a namespace (`--h3-connections 64`), every case
   passing but the findings and the pending 0-RTT case the driver lists; exit 77 without
   the pinned binary.
+- `hello_web_qns` (`qns/qns.cpp`): hello-web's HTTP/3 path (web-host's `h3_service`) on
+  an io_uring UDP socket serving a directory's files, the server of the QUIC interop
+  runner's http3 case (decision 0221 amendment A1); the route is the program's, a
+  streaming handler (`qns/www_name.hpp` names what it serves). `hello_web_qns_names` (5
+  cases) checks the names; `hello_web_qns_files` (`tests/qns_test.py`, about 1 s) fetches
+  two files, a HEAD and eight refused targets with curl over HTTP/3 (exit 77 without it);
+  `quic_runner_quic_go_http3` and `quic_runner_ngtcp2_http3` (label interop-runner, about
+  14 s each) run the case against each peer.
 - `hello_web_linux_routed6` (`tests/hello_routed6_test.py`, label netns, 10 to 13 s): the
   Linux process in a namespace of its own behind a router namespace whose RAs give it a
   SLAAC address and a default route; GET / to that address, and NTP over IPv6 through the

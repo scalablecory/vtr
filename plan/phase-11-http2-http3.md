@@ -315,15 +315,19 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           quic-go, no PATH_CHALLENGE in the first server packet on the new path either),
           though ngtcp2's log shows each challenge answered; Wireshark fails to decrypt
           those packets. Not yet explained.
-    - [ ] Finding: http3 is unsupported against both peers, never attempted: the case
-          fetches three files (5 KB, 10 KB, 500 KB) from `/www` in one connection with
-          ALPN h3, and the image's server, `quic_hq`, offers only hq-interop, so
-          `run_endpoint.sh` answers 127. No transfer, ALPN or file-layout check fails.
-          `quic_hq` cannot take HTTP/3: quic may not depend on http
-          (`tools/check-deps/rules.json`). Claude's reading: the fix is an HTTP/3 server
-          of the runner's files in the image, best hello-web's own (web-host's
-          `h3_service`) with a static-directory option, so the case tests M5's path; not
-          small, so not in this batch.
+    - [x] Fixed: http3 succeeds against both peers (`quic_runner_quic_go_http3` 14.8 s,
+          `quic_runner_ngtcp2_http3` 13.1 s). The image holds `hello_web_qns`
+          (`examples/hello-web/qns/qns.cpp`) beside `quic_hq`, and `run_endpoint.sh` runs
+          it for the case: hello-web's HTTP/3 path (web-host's `h3_service`, the server
+          every web host's `web::h3` serves through, on an io_uring UDP socket, the
+          credentials read by `linux_tls.hpp`) with the route in the program alone, a
+          streaming handler of `/www`'s files (Content-Length before the first write,
+          HEAD the head alone, 404 for what `www_name` refuses or is not a regular file;
+          no new `web::` API, quic still depends on no http). The tests:
+          `hello_web_qns_names` (5 cases), `hello_web_qns_files` (curl over HTTP/3: two
+          files, HEAD, eight refusals); twelve mutations killed
+          (`examples/hello-web/tests/mutations.json`). The http3 cases are registered by
+          `examples/hello-web/CMakeLists.txt`, the others by quic's.
     - [ ] Findings, unsupported against both peers (`run_endpoint.sh` refuses them), each
           a feature quic's README lists as not supported, not a defect: zerortt (0-RTT,
           RFC 9001 4.6), v2 (QUIC version 2, RFC 9369), connectionmigration (use of
