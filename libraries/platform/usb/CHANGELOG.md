@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `hub_watch.hpp`: `hub_watcher`, hot-plug on every port of a hub from its status-change
+  endpoint. Hazards: one owner of a hub's changes; a hub whose status-change endpoint
+  failed three reads in a row is polled; a port whose requests failed three times is not
+  looked at again until the hub reports it.
+- API change (finding P13BU-13): `hub_device<Host, Timers, Pool>` and
+  `cdc::hub_path<Host, Timers, Pool, Finder>` take a buffer pool, and each status read a
+  lease of its own from it, so hub requests may overlap (one made during another failed
+  with `no_buffer_space`). `hub_device::start` no longer takes a lease and `stop()`
+  returns nothing. New: `port_feature`, `status`, `clear_change`, `no_buffer`.
+- `testing/sim_host.hpp` checks data toggles for every function (`toggle_mismatches`;
+  finding P13BS-10), and its hub model has a status-change endpoint, over-current and
+  port errors.
 - The `host.hpp` contract allows a controller driver to complete a transfer as `closed`
   with an empty lease, when its controller cannot be shown to have stopped (`hal/xhci`).
   Hazard: class drivers lend their own members to the controller. No code change.

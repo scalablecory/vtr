@@ -295,6 +295,21 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "xhci: hub with 8 ports on port 5" "xhci: behind hub port 1: xhci: port 5: device 0525:a4a2"
     "xhci: caught a refused frame and a refused receive"
     "xhci: ARP reply from 10.0.2.2" "xhci demo ok")
+  # Hot-plug on the hub's ports: a usb-kbd there from the start, one added on port 3, and
+  # the first exchanged for a usb-net.
+  vtr_kernel_image(NAME kernel_xhci_hotplug_demo SOURCES demo/xhci_demo.cpp
+    DEPS aarch64-kernel xhci usb pools executor)
+  target_compile_definitions(kernel_xhci_hotplug_demo PRIVATE VTR_XHCI_HOTPLUG)
+  vtr_qemu_test(NAME kernel_xhci_hotplug_virt_qemu IMAGE kernel_xhci_hotplug_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} --netdev user,id=n0 --device usb-hub,bus=xhci.0,port=1
+    --device usb-kbd,id=first,bus=xhci.0,port=1.1 --monitor
+    --input "\\x01cdevice_add usb-kbd,id=second,bus=xhci.0,port=1.3\\ndevice_del first\\ndevice_add usb-net,netdev=n0,bus=xhci.0,port=1.1\\n\\x01c"
+    --input-after "xhci: hub watched, port 1 in use"
+    EXPECT "xhci: hub port 1: 0627:0001 connected" "xhci: hub port 3: 0627:0001 connected"
+    "xhci: hub port 1: disconnected" "xhci: hub port 1: 0525:a4a2 connected"
+    "xhci: ARP reply from 10.0.2.2"
+    "xhci: hot-plug: 3 connected, 1 gone, 0 read errors, from the status-change endpoint"
+    "xhci demo ok")
   # Pay for use: an image without xHCI links none of it, and the DWC2 image (the Pis'
   # USB) none either.
   if(VTR_BUILD_TESTS)
@@ -306,7 +321,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --forbid "vtr::xhci::" --require "vtr::dwc2::")
     add_test(NAME kernel_xhci_demo_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_xhci_demo>
-      --require "vtr::xhci::host<" --forbid "vtr::dwc2::")
+      --require "vtr::xhci::host<" --forbid "vtr::dwc2::" --forbid "vtr::usb::hub_")
     set_tests_properties(kernel_xhci_footprint PROPERTIES
       LABELS "footprint;build-target:kernel_pci_demo")
     set_tests_properties(kernel_xhci_dwc2_footprint PROPERTIES

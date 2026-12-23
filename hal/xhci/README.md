@@ -200,7 +200,8 @@ event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (
 - `xhci_caps_fuzz`: hostile capability registers and extended capabilities, through
   init, the port calls, a poll and shutdown: no access leaves the register window.
 - QEMU `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): `kernel_xhci_net_virt_qemu`,
-  `kernel_xhci_kbd_virt_qemu`, `kernel_xhci_hub_virt_qemu` and the footprint checks.
+  `kernel_xhci_kbd_virt_qemu`, `kernel_xhci_hub_virt_qemu`,
+  `kernel_xhci_hotplug_virt_qemu` and the footprint checks.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed by
 `xhci_test`, are in `tests/mutations.json`.

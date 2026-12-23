@@ -70,6 +70,9 @@ a page still held once the driver is gone.
   at full speed, ARP to 10.0.2.2;
 - `kernel_xhci_kbd_virt_qemu`: usb-kbd, keys typed through the monitor;
 - `kernel_xhci_hub_virt_qemu`: usb-net behind usb-hub;
+- `kernel_xhci_hotplug_virt_qemu`: devices added to and removed from usb-hub's ports
+  through the monitor, seen on its status-change endpoint; a usb-net put in a removed
+  keyboard's place, at its address, answers ARP;
 - the footprint checks `kernel_xhci_footprint` (the PCI demo has no xHCI code),
   `kernel_xhci_dwc2_footprint` and `kernel_xhci_demo_footprint`.
 

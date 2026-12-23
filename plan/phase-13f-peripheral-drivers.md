@@ -79,7 +79,12 @@ under the delegation; each item's history is in the 13b file):
       function, so the Zero 2 W can be a network device over USB. It is tested against
       a register model of DWC2's device registers and a simulated host. QEMU's DWC2 is
       host-only. Being doable on a model, it stays in M5 (condition 3).
-- [ ] The USB hub's status-change endpoint read, for hot-plug on any port.
+- [x] The USB hub's status-change endpoint read, for hot-plug on any port:
+      `usb::hub_watcher` (decision 0070 item 6), with polling as its fall-back; run on the
+      model and, over xHCI, on QEMU (`kernel_xhci_hotplug_virt_qemu`).
+      - [ ] No composition uses it: the Pi 3B's web image keeps `hub_path`, which watches
+            its function's port only and stops when the bring-up finds no function.
+      - [ ] A hub behind a hub is not watched by any test.
 - [ ] USB classes: the HID keyboard against QEMU's `usb-kbd` (key events sent through
       the QEMU monitor), mass storage under `block` (`usb-storage`), and NCM against a
       model written from the USB class specification.
@@ -97,11 +102,14 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
 - [ ] P13BG-12: a test of the PHY poll backoff's use in `examples/web-app/kernel.cpp`
       (`phy::poll_backoff` is tested in `phy_test`; the composition's use is not, since
       QEMU's MDIO does not stick).
-- [ ] P13BU-13: each hub request its own buffer. Today one made while another is in
-      flight fails with `no_buffer_space`, and a composition that polls a port while it
-      resets one retries.
-- [ ] P13BS-10: the HID keyboard's model checks the data toggle after a halted
-      endpoint is cleared (the LAN95xx model does; the keyboard's does not).
+- [x] P13BU-13: each hub status read has its own buffer, from the pool the hub is made
+      with; a port polled while another is reset completes. An empty pool is refused at
+      once and counted (`no_buffer()`).
+      - [ ] It costs an image with a hub about 1.2 KB of symbols (`web_app_rpi_3b` +1228
+            bytes, `web_app_rpi_3b_lan` +1212; one without a hub +0), half of it in
+            `hub_device::start`'s resume function (1772 to 2400 bytes).
+- [x] P13BS-10: the simulated host checks the data toggle of every function's endpoints,
+      the HID keyboard's after a cleared halt included.
 - [ ] P13BS-13: the Pi twins' remaining differences from the image
       (`examples/web-app/sim/board_rpi.hpp`'s header): the controller serviced every
       pass (the image's on its interrupt), DMA through `host_dma` (no cache maintenance,

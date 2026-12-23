@@ -469,12 +469,12 @@ TEST_CASE("xhci: a full-speed device's EP0 packet size learned after addressing 
 
 // --- hubs --------------------------------------------------------------------------------------
 
-using hub_dev = usb::hub_device<driver, exec::executor>;
+using hub_dev = usb::hub_device<driver, exec::executor, buffer_pool>;
 
 struct hub_fixture : fixture {
   explicit hub_fixture(usb::speed hub_speed = usb::speed::full,
                        usb::speed fn_speed = usb::speed::full)
-      : fn(ecm_at(fn_speed)), hub(f_ports), hd(drv, ex) {
+      : fn(ecm_at(fn_speed)), hub(f_ports), hd(drv, ex, pool) {
     make_speed(hub, hub_speed);
     make_speed(fn, fn_speed);
     dev.attach(usb2_port, &hub);
@@ -487,7 +487,7 @@ struct hub_fixture : fixture {
   }
   static constexpr std::uint8_t f_ports = 4;
   static task<void> start_hub(hub_fixture& f, io::result<void>& out) {
-    out = co_await f.hd.start(f.hub_d, f.pool.try_acquire(), {});
+    out = co_await f.hd.start(f.hub_d, {});
   }
   static task<void> port_task(hub_fixture& f, std::uint8_t port, std::uint8_t address,
                               usb::device& d, io::result<void>& out) {
@@ -549,14 +549,14 @@ struct two_hubs {
   usb::device &top_d, &inner_d, &fn_d;
 };
 task<void> two_deep(fixture& f, two_hubs& h, io::result<void>& out) {
-  out = co_await h.top.start(h.top_d, f.pool.try_acquire(), {});
+  out = co_await h.top.start(h.top_d, {});
   if (!out)
     co_return;
   lease scratch = f.pool.try_acquire();
   out = co_await h.top.enumerate_port(3, 2, scratch, h.inner_d, {});
   if (!out)
     co_return;
-  out = co_await h.inner.start(h.inner_d, f.pool.try_acquire(), {});
+  out = co_await h.inner.start(h.inner_d, {});
   if (!out)
     co_return;
   out = co_await h.inner.enumerate_port(1, 3, scratch, h.fn_d, {});
@@ -575,7 +575,7 @@ TEST_CASE("xhci: hubs two deep build the route string tier by tier") {
   f.dev.plug(inner, 1, &fn);
   usb::device top_d, inner_d, fn_d;
   REQUIRE(enumerate_on(f, usb2_port, 1, top_d).has_value());
-  hub_dev a(f.drv, f.ex), b(f.drv, f.ex);
+  hub_dev a(f.drv, f.ex, f.pool), b(f.drv, f.ex, f.pool);
   io::result<void> r = std::unexpected(io::error::closed);
   two_hubs h{a, b, top_d, inner_d, fn_d};
   REQUIRE(f.run(two_deep(f, h, r)));

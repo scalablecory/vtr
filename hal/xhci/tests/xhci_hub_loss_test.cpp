@@ -10,9 +10,9 @@ using namespace xt;
 
 namespace {
 
-using hub_dev = usb::hub_device<driver, exec::executor>;
-task<void> start_hub(fixture& f, hub_dev& hub, usb::device& d, io::result<void>& out) {
-  out = co_await hub.start(d, f.pool.try_acquire(), {});
+using hub_dev = usb::hub_device<driver, exec::executor, buffer_pool>;
+task<void> start_hub(hub_dev& hub, usb::device& d, io::result<void>& out) {
+  out = co_await hub.start(d, {});
 }
 
 // A transfer whose end a test looks at.
@@ -27,7 +27,7 @@ struct watched : usb::transfer {
 
 // A high-speed device on a USB 2 port, and a started hub on the port before it.
 struct hub_and_neighbor : fixture {
-  hub_and_neighbor() : neighbor(ecm_at(usb::speed::high)), hub(4), hub_driver(drv, ex) {
+  hub_and_neighbor() : neighbor(ecm_at(usb::speed::high)), hub(4), hub_driver(drv, ex, pool) {
     make_speed(neighbor, usb::speed::high);
     make_speed(hub, usb::speed::high);
   }
@@ -37,7 +37,7 @@ struct hub_and_neighbor : fixture {
       dev.attach(usb2_port, &hub);
       io::result<void> started = std::unexpected(io::error::closed);
       return enumerate_on(*this, usb2_port, 2, hub_device) &&
-             run(start_hub(*this, hub_driver, hub_device, started)) && started;
+             run(start_hub(hub_driver, hub_device, started)) && started;
     };
     const auto add_neighbor = [&] {
       dev.attach(usb2_port + 1, &neighbor);
