@@ -49,20 +49,18 @@ owner unless it says so.
 
 ## To merge
 
-- `tools` (f862c2b42, 2026-12-23), batch 4: C0, C1, C2, C3, D1, D2, D20 and D21. It merges
-  cleanly with main at f640305ea. E19's item is in it, for the worker who has it, and the
-  PC's tools worker stays off `run.py` until that is merged. What it changes for others:
-  - A gate's standalone step runs whenever the component's own code or tests changed, not
-    only its CMake, and builds only the component's own targets (http3, cold: 172 s
-    before, 19 s now).
-  - In a gate the interop runner's cases run on linux-gcc only, and only when the QUIC
-    path changed. The PC has no Docker, so the time this saves is not measured, and no
-    quic gate has passed with it yet.
-  - `footprint.py diff --symbols TARGET -p PRESET` and `insn.py BIN --base-rev` compare
-    with the merge base unless told otherwise, and keep the base they built.
-  - New: `check.py precheck NAME` (the checks without a test, 16 s for two libraries), and
-    `check.py gate --changed`, for a batch still open; a finished item needs `gate NAME`.
-    The second has not run on a real batch yet.
+- `hyperv` (this branch, 2026-12-23): 12k item 5's sub-item. `hal/hyperv`'s idle source
+  leaves an earlier timer armed, as `x86_64`'s does since `speed`. It merges cleanly with
+  main at dbd1681d1.
+  - `hyperv::idle_source` now takes the clock too: `(offered, clock, synic)`. All 11 users
+    are converted, one of them in `platforms/web-host/hyperv/found/src/found.cpp`, one
+    line in a directory the PC otherwise leaves alone.
+  - The full gates of `hyperv` and `x86_64` ran before main was merged in; after it, their
+    lint, deps and release steps and the timer's tests.
+- From `tools` batch 4, not yet seen: a passing `gate quic`, since the PC has no Docker
+  for the interop runner's cases, and `gate --changed` on a real batch.
+- The PC's tools worker stays off `tools/ci/run.py` until E19's repair is on main. E2 and
+  B26 wait for that too.
 
 ## Fixes in files the PC does not edit
 
