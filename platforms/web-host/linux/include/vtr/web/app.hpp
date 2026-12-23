@@ -38,6 +38,7 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/uring/legacy.hpp>
+#include <vtr/uring/multishot.hpp>
 #include <vtr/uring/net.hpp>
 #include <vtr/uring/net6.hpp>
 #include <vtr/uring/ring.hpp>
@@ -224,18 +225,33 @@ struct no_fetch_parts {
 inline paged_buffer_pool<> conn_pool{16384};
 inline paged_buffer_pool<> resp_pool{4096};
 
-// The HTTP and HTTPS listeners' type: with web::ipv6 (`V6`) one dual-stack socket per port
-// (decision 0108 item 14: IPv4 clients seen mapped, IPV6_V6ONLY off), else an IPv4 one.
+// A listening socket: with web::ipv6 (`V6`) one dual-stack socket per port (decision 0108
+// item 14: IPv4 clients seen mapped, IPV6_V6ONLY off), else an IPv4 one.
 template <bool V6>
-using listener_type =
-    std::conditional_t<V6, uring::legacy::tcp6_listener, uring::legacy::tcp_listener>;
-// A listener of that type on every address of the host, on `port`.
+using socket_listener_type = std::conditional_t<V6, uring::tcp6_listener, uring::tcp_listener>;
+// The test services' listeners' type: one accept request per connection.
 template <bool V6>
-io::result<listener_type<V6>> listen_on(uring::ring& ring, std::uint16_t port) {
-  if constexpr (V6)
-    return uring::legacy::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port});
-  else
-    return uring::legacy::listen(ring, io::ipv4_endpoint{io::ipv4_address::any(), port});
+using listener_type = io::legacy_listener<socket_listener_type<V6>>;
+// The HTTP and HTTPS listeners' type: one multishot accept request, the connections no
+// accept waits for queued up to the connection limit (uring/multishot.hpp).
+template <bool V6>
+using served_listener_type =
+    io::legacy_listener<uring::multishot_listener<socket_listener_type<V6>>>;
+// A served listener on every address of the host, on `port`, queueing at most `limit`
+// connections.
+template <bool V6>
+io::result<served_listener_type<V6>> listen_on(uring::ring& ring, std::uint16_t port,
+                                               std::uint32_t limit) {
+  return io::legacy_open([&] {
+    if constexpr (V6)
+      return uring::multishot_listener<uring::tcp6_listener>(
+          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port}),
+          limit);
+    else
+      return uring::multishot_listener<uring::tcp_listener>(
+          uring::tcp_listener::listen(ring, io::ipv4_endpoint{io::ipv4_address::any(), port}),
+          limit);
+  });
 }
 // The serving lines of `scheme` on `port`: 127.0.0.1's, and with web::ipv6 ::1's
 // (hello_linux_test.py reads them: change both).
@@ -511,7 +527,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
   web_host::arena_pages pages(settings.arena_page_bytes); // outlives every connection
   exec::executor ex{time::clock_ref(clock)};
   log_type log(time::clock_ref(clock), ex, live_records(options));
-  auto listener = listen_on<V6>(ring, settings.port);
+  auto listener = listen_on<V6>(ring, settings.port, limit);
   if (!listener) {
     std::fprintf(stderr, "cannot listen on port %u\n", unsigned{settings.port});
     return 1;

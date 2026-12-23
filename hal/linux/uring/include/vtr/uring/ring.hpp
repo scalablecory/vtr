@@ -19,6 +19,7 @@
 #include <span>
 #include <sys/socket.h>
 #include <sys/uio.h>
+#include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>
 #include <vtr/io/growing_op_table.hpp>
@@ -44,6 +45,10 @@ struct op_payload {
   // Set by prep, cleared at the terminal completion: the slot is on its descriptor's list
   // of operations in the kernel (fd_prev and fd_next link it; ring::close_fd walks it).
   bool on_fd = false;
+  // Set by a multishot submission (multishot.hpp), cleared by release: a CQE flagged
+  // IORING_CQE_F_MORE is not the slot's last (on_terminal runs for each, then
+  // io::op_table_base::more), so the slot stays pending and on its descriptor's list.
+  bool multishot = false;
   io::growing_op_slot<op_payload>* fd_prev = nullptr;
   io::growing_op_slot<op_payload>* fd_next = nullptr;
   // Set by ring::cancel, cleared by prep: a cancel was asked for, so a send it cut short
@@ -174,6 +179,14 @@ public:
   int register_resource(unsigned opcode, void* arg, unsigned count) noexcept;
 
   table_type& table() noexcept { return table_; }
+  // The ring's page source (its constructor's): for state a backend operation keeps beside
+  // its slot (multishot accept's queue).
+  [[nodiscard]] io::op_page_source pages() const noexcept { return pages_; }
+  // Fired each time the ring closes a descriptor (close_fd's own, at once or after the last
+  // operation on it ended): a wait for a free descriptor number wakes then, not at the
+  // connection's end, which comes first when operations were still in the kernel
+  // (io::accept_loop). A registration runs once; register again after it fired.
+  [[nodiscard]] io::cancel_token descriptor_freed() noexcept { return freed_.token(); }
   // The submission queue's size (after init): the SQEs that can be prepared before a flush.
   [[nodiscard]] unsigned sq_entries() const noexcept { return sq_entries_; }
   // The IORING_SETUP_* flags the kernel accepted, and its IORING_FEAT_* features (after init).
@@ -209,6 +222,8 @@ private:
   void end_on_fd(table_type::slot& s) noexcept;
   // Grows fds_ to hold `fd` (doubling). False when the page source refuses.
   bool grow_fds(int fd) noexcept;
+  // Closes `fd` (the ring's close of close_fd) and fires descriptor_freed().
+  void close_now(int fd) noexcept;
 
   // The ring descriptor and the kernel-shared maps, set by init and released by the
   // destructor; the sq_/cq_ pointers point into the maps.
@@ -243,6 +258,7 @@ private:
   std::uint32_t fds_size_ = 0;
   table_type table_;
   ring_stats stats_{};
+  io::cancel_source freed_; // descriptor_freed()'s; fired and reset by close_now, never left set
 };
 
 static_assert(io::blocking_event_source<ring>);

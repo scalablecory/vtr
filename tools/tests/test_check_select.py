@@ -195,10 +195,26 @@ class GateFailedSteps(unittest.TestCase):
             with patch.object(check, 'ensure_configured', return_value=True), \
                     patch.object(check, 'run', return_value=(0, ctest, 0.0)), \
                     patch.object(check, 'component_tests',
-                                 return_value=([('tcp_test', '/b/tcp_test')], built)), \
+                                 return_value=([('tcp_test', '/b/tcp_test', [])], built)), \
                     patch.object(check, 'build', return_value=True), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(check.gate_tests_on('linux-gcc', 'tcp'), built)
+
+    def test_the_targets_a_selected_test_declares_are_built_with_it(self):
+        # A script test of another component that runs this one's binary (malloc-shim's
+        # malloc_shim_programs runs http_test) needs its own targets built too.
+        ctest = '100% tests passed, 0 tests failed out of 2\n'
+        tests = [('http_test', '/b/http_test', []),
+                 ('malloc_shim_programs', '/b/http_test',
+                  ['vtr_malloc_shim_preload', 'gheap_system_test'])]
+        with patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'run', return_value=(0, ctest, 0.0)), \
+                patch.object(check, 'component_tests', return_value=(tests, True)), \
+                patch.object(check, 'build', return_value=True) as build, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(check.gate_tests_on('linux-gcc', 'http'))
+        self.assertEqual(build.call_args_list[-1][0][1],
+                         ['gheap_system_test', 'http_test', 'vtr_malloc_shim_preload'])
 
     def test_the_gate_s_line_per_component_names_them(self):
         def component(n, cdir, presets, steps, force, failed):

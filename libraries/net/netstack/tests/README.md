@@ -18,51 +18,52 @@ destinations).
 from a raw peer: reassembly in reverse order, overlap rejection, timeouts with ICMP time
 exceeded, slot eviction, connections that complete while the accept backlog is full
 (accepted in order as it makes room with nothing more from their peers, reset when the
-listener closes), fragments without reassembly, option handling, port unreachable
-delivered to the sender's socket, the ICMP token bucket, forged ICMP errors outside the
-TCP window, path MTU discovery through a simulated router (fragmentation needed with and
-without the next-hop MTU, a black hole, forged errors, UDP, ageing back up), IGMP timers,
-suppression and Leave, address defense, and two probe series on one stack (`probe_series`:
-neither reads nor ends the other's). `tests/netstack_tables_test.cpp` covers the tables
-(decision 0113 item 15): one run from the page source, given back at destruction; a
-refused run thrown as `out_of_space`; each limit refused past its bound with
-`invalid_argument` before a run is taken, and taken at it; a run too large to count
-saturating; `limits()` as built; `bytes_at_limit` equal to the runs a full table took (70
-connections: the run and three chunks; 5: one chunk of five), each as a rounding page
-source holds it, an IPv6 stack's addresses in each slot, the run alone without TCP. The
-connection slots in chunks: through the stack, an
-idle stack holding no chunk, the 33rd connection taking a second chunk, a burst's free
-chunks given back at the next poll and not inside a release, one kept as a spare that
-serves the next connection; a refused chunk answered as a full table (a cookie, a dropped
-SYN, an eviction from a full chunk, `no_buffer_space` for an open); a stale handle
-(presented through the tests' `net::testing::stack_access`) resolving to nothing once its
-slot is taken again or its chunk has gone back; every table of an IPv4 and an IPv6 stack
-with every count nonzero, and every slot of two chunks, inside its run (a page source
-that puts guard bytes around each run finds them untouched). Through `slot_chunks`
-alone: the lowest free slot, a chunk only when the held ones are full, no slot past the
-limit (a last chunk partly past it, a chunk under 32 slots), a refused chunk while free
-slots of held chunks are still served, trim keeping the lowest free chunk, generations
-that outlive a chunk given back, the extra bytes after a chunk's slots, and a table of 157
-chunks taken, counted, trimmed and refilled through its bitmaps' summary levels.
-`bit_tree` alone, at sizes from 1 to 300,001 bits: the lowest and next clear bit, the
-padding past the size never returned, and a tree made full that finds a cleared bit.
-`port_index` alone: six entries of eight ports in 16 buckets inserted and removed in a
-seeded random order, each port's entries (a socket and a listener sharing slot numbers)
-found and no other, 32,000 lookups against a model, the buckets empty at the end.
-Through the stack (`ipv4_test_tcp.cpp`, `netstack_test.cpp`): an open skipping the ports a
-UDP socket and a listener hold and taking them once they close, UDP and TCP binding the
-same port, and closing one of two listeners resetting its own interleaved half-open
-connections and not the other's, a SYN to its port then reset; a connected UDP socket
-taking its peer's datagrams whichever of it and the port's unconnected socket was bound
-first.
+listener closes), the listener contract (`tests/netstack_listener_test.cpp`:
+`vtr/io/testing/listener_contract.hpp`), fragments without reassembly, option handling,
+port unreachable delivered to the sender's socket, the ICMP token bucket, forged ICMP
+errors outside the TCP window, path MTU discovery through a simulated router
+(fragmentation needed with and without the next-hop MTU, a black hole, forged errors, UDP,
+ageing back up), IGMP timers, suppression and Leave, address defense, and two probe series
+on one stack (`probe_series`: neither reads nor ends the other's).
+`tests/netstack_tables_test.cpp` covers the tables (decision 0113 item 15): one run from
+the page source, given back at destruction; a refused run thrown as `out_of_space`; each
+limit refused past its bound with `invalid_argument` before a run is taken, and taken at
+it; a run too large to count saturating; `limits()` as built; `bytes_at_limit` equal to
+the runs a full table took (70 connections: the run and three chunks; 5: one chunk of
+five), each as a rounding page source holds it, an IPv6 stack's addresses in each slot,
+the run alone without TCP. The connection slots in chunks: through the stack, an idle
+stack holding no chunk, the 33rd connection taking a second chunk, a burst's free chunks
+given back at the next poll and not inside a release, one kept as a spare that serves the
+next connection; a refused chunk answered as a full table (a cookie, a dropped SYN, an
+eviction from a full chunk, `no_buffer_space` for an open); a stale handle (presented
+through the tests' `net::testing::stack_access`) resolving to nothing once its slot is
+taken again or its chunk has gone back; every table of an IPv4 and an IPv6 stack with
+every count nonzero, and every slot of two chunks, inside its run (a page source that puts
+guard bytes around each run finds them untouched). Through `slot_chunks` alone: the lowest
+free slot, a chunk only when the held ones are full, no slot past the limit (a last chunk
+partly past it, a chunk under 32 slots), a refused chunk while free slots of held chunks
+are still served, trim keeping the lowest free chunk, generations that outlive a chunk
+given back, the extra bytes after a chunk's slots, and a table of 157 chunks taken,
+counted, trimmed and refilled through its bitmaps' summary levels. `bit_tree` alone, at
+sizes from 1 to 300,001 bits: the lowest and next clear bit, the padding past the size
+never returned, and a tree made full that finds a cleared bit. `port_index` alone: six
+entries of eight ports in 16 buckets inserted and removed in a seeded random order, each
+port's entries (a socket and a listener sharing slot numbers) found and no other, 32,000
+lookups against a model, the buckets empty at the end. Through the stack
+(`ipv4_test_tcp.cpp`, `netstack_test.cpp`): an open skipping the ports a UDP socket and a
+listener hold and taking them once they close, UDP and TCP binding the same port, and
+closing one of two listeners resetting its own interleaved half-open connections and not
+the other's, a SYN to its port then reset; a connected UDP socket taking its peer's
+datagrams whichever of it and the port's unconnected socket was bound first.
 `tests/netstack_buffers_test.cpp` covers the connections' buffers (decision 0113 item 8)
 over paged pools whose source refuses on demand: a receive and a send buffer leased per
-connection and both returned when its slot is freed, an idle stack holding none; a
-refused receive buffer dropping the SYN (counted, no SYN-ACK, its slot free, nothing asked
-of the send pool) and the retransmission served once the pool gives; a refused send
-buffer returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped
-(counted in `tcp_syn_dropped`) while refused and accepted once not, over IPv6 too; an open's `no_buffer_space` for either refusal; and a stack
-whose pools are missing or too small refused at construction.
+connection and both returned when its slot is freed, an idle stack holding none; a refused
+receive buffer dropping the SYN (counted, no SYN-ACK, its slot free, nothing asked of the
+send pool) and the retransmission served once the pool gives; a refused send buffer
+returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped (counted in
+`tcp_syn_dropped`) while refused and accepted once not, over IPv6 too; an open's
+`no_buffer_space` for either refusal; and a stack whose pools are missing or too small
+refused at construction.
 
 ## netstack_ipv6_test
 

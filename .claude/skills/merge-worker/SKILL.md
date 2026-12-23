@@ -72,7 +72,10 @@ that land under a running worker's plan section go to a new worker, under anothe
   code. Where the brief departs from a plan sub-item's text, it says which wins. It
   quotes a decision's failure-path consequences (what is announced or refused when a
   resource is refused at start), and names where out-of-tree test tools are installed
-  (`~/.local/opt/<tool>-<version>`).
+  (`~/.local/opt/<tool>-<version>`). A size target on a witness that also links a change
+  the plan asks for (the Linux host's multishot listener) says which wins; a change to a
+  shared backend (the ring) names a witness that links the backend without the feature.
+  A brief says whether a contract suite it names exists (`ls`), or asks for one.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not

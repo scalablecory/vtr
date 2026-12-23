@@ -19,6 +19,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/io/accept_loop.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/error.hpp>
@@ -174,38 +175,51 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
   ctx.stats.accept_gate.connection_ended();
 }
 
+// serve's admission (vtr::io::accept_policy): a TLS slot per connection, closed at once
+// when none is free, or when its task's frame was refused (out of memory, decision 0124),
+// counted in ctx.refused. accept_errors shows when accept is pausing.
+template <class Stream, vtr::io::timer_service Timers, class Spawner, std::size_t N, class H2>
+struct serve_policy {
+  Timers& timers;
+  Spawner& sp;
+  slots<N>& pool;
+  server_context& ctx;
+  H2* h2;
+
+  vtr::io::accept_gate& gate() noexcept { return ctx.stats.accept_gate; }
+  std::uint64_t& accept_errors() noexcept { return ctx.stats.accept_errors; }
+  std::uint64_t active() const noexcept { return pool.in_use(); }
+  vtr::time::duration backoff() const noexcept { return vtr::time::milliseconds(100); }
+
+  [[gnu::always_inline]] bool admit(Stream& accepted, vtr::io::cancel_token stop) {
+    slot* sl = pool.take();
+    if (!sl) { // no TLS memory for it: closed at once
+      ++ctx.refused;
+      return false;
+    }
+    vtr::io::no_delay(accepted);
+    // A refused frame closes the stream, which was moved into serve_one's parameter, and
+    // gives its slot back.
+    bool started = false;
+    try {
+      started =
+          vtr::http::spawn_started(sp, serve_one(std::move(accepted), *sl, timers, ctx, stop, h2));
+    } catch (const vtr::out_of_space&) {
+    }
+    if (started)
+      return true;
+    sl->busy = false;
+    ++ctx.refused;
+    return false;
+  }
+};
+
 template <vtr::io::stream_listener Listener, vtr::io::timer_service Timers, class Spawner,
           std::size_t N, class H2 = no_h2>
 vtr::task<void> serve(Listener& l, Timers& timers, Spawner& sp, slots<N>& slots,
                       server_context& ctx, vtr::io::cancel_token stop, H2* h2 = nullptr) {
-  while (!stop.requested()) {
-    auto s = co_await l.accept(stop);
-    if (!s) { // accept_errors shows when accept is pausing
-      if (!co_await ctx.stats.accept_gate.after(s.error(), timers, vtr::time::milliseconds(100),
-                                                slots.in_use(), ctx.stats.accept_errors, stop))
-        co_return;
-      continue;
-    }
-    slot* sl = slots.take();
-    if (!sl) { // no TLS memory for it: closed at once
-      ++ctx.refused;
-      s->close();
-      continue;
-    }
-    if constexpr (requires { s->set_nodelay(true); })
-      s->set_nodelay(true);
-    // A refused frame (out of memory, decision 0124) closes the stream, which was moved
-    // into serve_one's parameter, and gives its slot back.
-    bool started = false;
-    try {
-      started = vtr::http::spawn_started(sp, serve_one(std::move(*s), *sl, timers, ctx, stop, h2));
-    } catch (const vtr::out_of_space&) {
-    }
-    if (!started) {
-      sl->busy = false;
-      ++ctx.refused;
-    }
-  }
+  using policy = serve_policy<typename Listener::stream_type, Timers, Spawner, N, H2>;
+  return vtr::io::accept_loop(l, timers, policy{timers, sp, slots, ctx, h2}, stop);
 }
 
 // One request on `c`; the body goes to `out`. False on any failure.

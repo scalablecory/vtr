@@ -981,16 +981,23 @@ def gate_binary(command, props, prefix):
         return os.path.splitext(built[0])[0]
     if not named:
         return None
-    labels = props.get('LABELS', [])
-    if isinstance(labels, str):
-        labels = labels.split(';')
-    declared = [lb[len('build-target:'):] for lb in labels if lb.startswith('build-target:')]
+    declared = declared_targets(props)
     return os.path.join(prefix, declared[0]) if declared else None
 
 
+def declared_targets(props):
+    """The targets a test's build-target:<name> labels declare, in their order."""
+    labels = props.get('LABELS', [])
+    if isinstance(labels, str):
+        labels = labels.split(';')
+    return [lb[len('build-target:'):] for lb in labels if lb.startswith('build-target:')]
+
+
 def component_tests(preset, name, build_first=True):
-    """ctest tests whose binary is built in the component's directory, [(name, binary)],
-    and whether every one of them is built. A QEMU test runs a script; its image (an
+    """ctest tests whose binary is built in the component's directory, [(name, binary,
+    declared)] with `declared` the targets its build-target labels name (a script test of
+    another component that runs this one's binary needs its own as well), and whether
+    every one of them is built. A QEMU test runs a script; its image (an
     argument) is the binary, without the extension. ctest names a test's binary only once
     it exists, so in a freshly configured build directory the component's directory is
     built first (the test then shows only its working directory)."""
@@ -1005,7 +1012,7 @@ def component_tests(preset, name, build_first=True):
             props = {q['name']: q.get('value') for q in t.get('properties', [])}
             binary = gate_binary(t['command'], props, prefix)
             if binary:
-                found.append((t['name'], binary))
+                found.append((t['name'], binary, declared_targets(props)))
             continue
         wd = next((q['value'] for q in t.get('properties', [])
                    if q.get('name') == 'WORKING_DIRECTORY'), '')
@@ -1304,10 +1311,12 @@ def gate_tests_on(preset, name):
     if not tests:
         print('[FAIL] gate %s %s: no ctest tests built under vtr/%s' % (preset, name, name))
         return False
-    if not build(preset, sorted({os.path.basename(exe) for _, exe in tests})):
+    targets = {os.path.basename(exe) for _, exe, _ in tests}
+    targets.update(t for _, _, declared in tests for t in declared)
+    if not build(preset, sorted(targets)):
         return False
     log = log_path('%s-gate-%s' % (preset, name))
-    rx = '^(%s)$' % '|'.join(re.escape(t) for t, _ in tests)
+    rx = '^(%s)$' % '|'.join(re.escape(t) for t, _, _ in tests)
     # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
     st, out, secs = run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600)
     m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
