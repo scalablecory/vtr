@@ -3,7 +3,7 @@
 // wait; one that takes nothing for `serial_stall_ticks` has stalled. From then on text is
 // dropped and counted, at one look at the port for each text, until a look finds room.
 //
-// Over a `Port`, so that the host tests it on a model (tests/serial_line_test.cpp):
+// Over a `Port`, so that the host tests it on a model (tests/x86_64_serial_line_test.cpp):
 //   bool room() noexcept;            whether the port takes a character now
 //   void send(std::uint8_t) noexcept;
 //   std::uint64_t ticks() noexcept;  the time stamp counter's

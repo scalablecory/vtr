@@ -59,8 +59,8 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`
   beside the network: the boot's lines, the counters every 30 s, a panic. It is one-way, and
   a Generation 2 VM has it only if `Set-VMComPort` gives it a pipe. When the port takes
   nothing the image waits once, 50 to 300 ms, and then drops text until it takes some again;
-  a line says how much was lost. What Hyper-V does with a pipe that is connected and not
-  read, or never connected, has not been seen.
+  a line says how much was lost. On Hyper-V that is a pipe whose reader is connected and does
+  not read; one that nobody has connected to takes everything, and discards it.
 - **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as on
   the other devices (`netvsc.send_full`).
 
@@ -73,8 +73,9 @@ services (shutdown, time, heartbeat), saving and restoring the VM, Secure Boot, 
 ## Verification
 
 - On a real Hyper-V (`tests/README.md` has the runs and their numbers): the boot, requests,
-  bulk transfers both ways checked byte for byte, a disconnected switch and a suspended VM
-  under load, and an adapter replaced, up to the reset.
+  bulk transfers both ways (what the image sent compared byte for byte, what it received
+  counted), a disconnected switch, a suspended VM and an adapter that comes back under load,
+  an adapter replaced, up to serving after the reset, two cores, and a console that stalls.
 - On QEMU/KVM with the `hv-*` enlightenments: `m1_hyperv`, `m1_hyperv_shipped` (from a
   VHDX) and `m1_hyperv_no_bus`, the whole M1 test over virtio-net; four boots that are
   refused by name, `web_app_hyperv_absent_qemu`, `web_app_hyperv_without_synic_qemu`,

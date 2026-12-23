@@ -28,7 +28,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   # passes shows formatting never reached the port.
   vtr_test(NAME x86_64_console_test SOURCES tests/console_test.cpp src/console.cpp DEPS x86_64)
   # What the console does with a port that takes nothing, on a modelled UART.
-  vtr_test(NAME x86_64_serial_line_test SOURCES tests/serial_line_test.cpp DEPS x86_64)
+  vtr_test(NAME x86_64_serial_line_test SOURCES tests/x86_64_serial_line_test.cpp DEPS x86_64)
   vtr_benchmark(NAME tsc_math_bench SOURCES benchmarks/tsc_math_bench.cpp DEPS x86_64)
   vtr_example(NAME x86_64_example SOURCES examples/entropy_example.cpp DEPS x86_64 RUN)
 endif()

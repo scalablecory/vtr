@@ -206,7 +206,11 @@ Switch, 2026-12-22, by `hyperv_devices_demo`:
   and KEEPALIVE. The driver relies on both. Dynamic Memory does not (decision 0201).
 - The switch disconnected and connected again: the link down, then up. The adapter removed:
   the device ends with `closed`, and `stop` returns the receive buffer. One added again
-  starts, with another MAC address, and its link goes down and up once at the start.
+  starts, with another MAC address unless it is given the old one, and its link goes down
+  and up once at the start.
+- An adapter whose port is put into a VLAN hears nothing from outside it, and is not told:
+  the link stays up. A port that is a trunk carries untagged frames as before. No tagged
+  frame has been sent or received there.
 
 ## Consequences
 

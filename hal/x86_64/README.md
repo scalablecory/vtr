@@ -173,9 +173,10 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
 - Host tests: `tsc_math_test` (tick and nanosecond conversions and deadline ticks over a
   day of uptime at several frequencies), `x86_64_hypervisor_test` (the leaf search on a
   scripted CPUID, the bounds on a published frequency), `x86_64_serial_line_test` (the
-  console's line on a modelled UART: slow, stalled, back again), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
-  through the shared entropy contract), `x86_64_crypto_features_test` (the CPUID bit
-  mapping; this host's probe against `__builtin_cpu_supports`, selecting AES-NI).
+  console's line on a modelled UART: slow, stalled, back again), `x86_64_entropy_test`
+  (this CPU's RDSEED/RDRAND through the shared entropy contract),
+  `x86_64_crypto_features_test` (the CPUID bit mapping; this host's probe against
+  `__builtin_cpu_supports`, selecting AES-NI).
 - Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
   self-IPI handoff), `entropy_contract_qemu`, `fault_demo_qemu`, `stack_overflow_qemu`,
   `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and

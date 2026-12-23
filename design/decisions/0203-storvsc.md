@@ -163,8 +163,15 @@ Windows build 26300, a Ryzen 9 5950X, a Generation 2 VM with one core, 2026-12-2
 - A disk added and removed shows in the list of units. A command to the one removed fails
   with host status 0xc0000001, adapter status 0x20 and disk status 0, and the disk is
   then `not_connected`. The other disk is not affected.
-- Not seen: a swapped disk, a failing one, one without a cache, a migration, adapter
-  status 0x09 or 0x0b.
+- A disk made larger while it was attached: the host said nothing in the 10 s until another
+  device was added, and the driver asks nothing. `open()` then found the new size, and
+  writes, flushes and reads went on. A user that must know asks again.
+- A DVD drive without a disc is listed with the disks, and `open()` refuses it by name.
+- Hyper-V refused to change the file of an attached disk, and to attach a file marked
+  read-only. So a disk is replaced there by removing it and adding another, which `open()`
+  takes, and a write-protected disk was not seen.
+- Not seen: a disk that is swapped in place, a failing one, one without a cache, a
+  migration, adapter status 0x09 or 0x0b.
 
 ## Consequences
 

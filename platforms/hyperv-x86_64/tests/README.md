@@ -32,10 +32,31 @@ With a transfer each way going on:
 | the VM suspended for 8 s | no word of it; 4,225,842,724 bytes as they should be, 2,146,435,180 sent and counted |
 | the adapter removed, another added 10 s later | the adapter ended, the new one had another address; the image finished, as the test image does |
 
-`web_app_hyperv`, the adapter removed and another added 7 s later: "cannot go on: the network
-adapter has another address; a reset in 60 s". Hyper-V's log has one reset by the guest 60 s
-after the adapter came, and the next boot. What that boot printed is not known: the installed
-runner does not hear the console after a reset (`tools/hyperv/README.md`).
+The adapter removed and added again with its old address 5 s later, with a transfer each way
+going on: the driver started again, and both connections went on: 3,333,651,752 bytes as they
+should be, 2,146,435,181 sent and counted; 200 requests answered afterwards.
 
-Not seen on a real host: an adapter that comes back with its old address, a channel that the
-host keeps, and a host that falls silent. The twin has all three.
+`web_app_hyperv`, asked for its page once a second:
+
+| What the host did | What happened |
+|---|---|
+| another adapter 5 s after the first was removed | "cannot go on: the network adapter has another address; a reset in 60 s"; the next boot took a lease with the new address and served 8.7 s after its start, 73 s after the removal |
+| two cores | it says "2 cpu(s)", serves on one and leaves the other alone |
+| the port put into VLAN 2 for 15 s | no answer meanwhile, and no word of it: the link stays up. The same request was answered once the port was back |
+| the port made a trunk | nothing changes for untagged frames; no tag was sent or seen |
+| a disk added, grown and taken away, a DVD drive added and taken away | the boot disk was looked at again, 0.001 s to each request |
+
+What a console does whose far end stops, with a dump of the counters (about 5 KB) every 30 s:
+
+| The runner | The image before `serial_line.hpp` | The image with it |
+|---|---|---|
+| stays connected and does not read for 98 s | answers until the third dump, 79 s in; then nothing for 19 s, until the runner reads again | 130 of 130 requests answered, the longest in 1.1 ms; "console: 1395 characters lost" |
+| disconnects for 93 s | all answered; the text is gone | the same |
+| does not connect for the first 70 s | serves; the text is gone | the same |
+
+So a pipe without a reader takes and discards, and one whose reader stalls fills up and holds
+the port. In the last row the address, printed again after a change of the link, came first
+at 88 s: the 22 requests from then on were answered.
+
+Not seen on a real host: a channel that the host keeps, and a host that falls silent. The
+twin has both.

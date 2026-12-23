@@ -114,7 +114,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [ ] The content of what is received there, end to end: the test image's discard counts
         bytes and nothing in it echoes them. The stack verified each segment's TCP
         checksum, which is all that speaks for the content.
-  - [ ] Tags, a larger MTU and NVSP versions below 6.1 have not been seen on a real host.
+  - [ ] Tagged frames, a larger MTU and NVSP versions below 6.1 have not been seen on a real
+        host. Its port can be made a trunk (`tools/hyperv`), but nothing here sends a tag.
   - [x] An image with VMBus and no adapter pays nothing for it: the adapter's error codes
         are a domain of their own (`netvsc_error.hpp`). `hyperv_vmbus_demo` on kvm-x86_64
         against 56cfd6265: +0 of `.text`, -16 of `.rodata`.
@@ -141,7 +142,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         without a cache, as every flush would fail there (both disks seen report a
         cache); whether a command that the host itself reports as timed out (adapter status
         0x09, 0x0b) is over, as the driver assumes; and what a disk says that was swapped,
-        as only 28/00 and 3F/03 are taken for another disk.
+        as only 28/00 and 3F/03 are taken for another disk. That host refuses to swap an
+        attached disk's file, and to attach a read-only one (2026-12-22).
+  - [ ] A disk that grows while it is attached is not noticed: the real host said nothing
+        until another device was added, and the driver has the size of the last `open()`.
   - [x] Its benchmarks (`hyperv_storvsc_bench`) have their first numbers in
         `hal/hyperv/README.md` ("Benchmarks"), taken in a quiet window on 2026-12-22.
 - [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image, with
@@ -169,10 +173,11 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] On a real Hyper-V (Windows build 26300, 2026-12-22) it serves over NetVSC, keeps its
         connections through a disconnected switch and a suspended VM, and resets itself
         after an adapter is replaced (decision 0207).
-  - [ ] Not seen on a real host: an adapter that comes back with its own address, and what
-        the boot after a reset prints. Both wait for the runner in `tools/hyperv/`, whose
-        changes the owner has to install (its README lists them). A channel that the host
-        keeps, and a host that falls silent, cannot be provoked there; the twin has them.
+  - [x] Also there: an adapter that comes back with its own address costs no connection, the
+        boot after the image's own reset serves, and with two cores it serves on one
+        (`platforms/hyperv-x86_64/tests/README.md`).
+  - [ ] Not seen on a real host: a channel that the host keeps, and a host that falls
+        silent. Neither can be provoked there; the twin has them.
   - [ ] An adapter replaced by another costs a minute and a boot, because the stack keeps
         the address it was built with (decision 0207, alternative h). On Hyper-V that is
         what removing and adding an adapter always does.
@@ -212,13 +217,13 @@ features; what the machine shows is fixed with a test that fails without the fix
     - [x] The enlightenments, VMBus, NetVSC and StorVSC, one core, Windows build 26300,
           2026-12-22: decisions 0200 to 0203 and 0207 ("On a real host") say what was seen
           and what was not.
-    - [ ] The out-of-band channel is the serial console, COM1 on a named pipe, one-way. Each
-          run there was read through it, and `m1_hyperv` reads it on QEMU. A pipe that
-          nobody empties costs the image one wait of at most 300 ms, then a look at the port
-          for each text (`x86_64_serial_line_test`, `console_stall_qemu`). Not seen on
-          Hyper-V: such a pipe, or one never connected; both wait for the new runner. A
-          channel that takes commands does not exist here:
-          phase 14's virtio-console is not on Hyper-V.
+    - [ ] The out-of-band channel is the serial console, COM1 on a named pipe, one-way.
+          Each run there was read through it, and `m1_hyperv` reads it on QEMU. A pipe
+          that nobody empties costs the image one wait of at most 300 ms, then a look at
+          the port for each text (`x86_64_serial_line_test`, `console_stall_qemu`). On
+          Hyper-V the image without that stopped answering while its reader stalled, and
+          with it did not; a pipe that nobody connects holds nothing. A channel that takes
+          commands does not exist here: phase 14's virtio-console is not on Hyper-V.
 - From phase 15, The owner's items:
   - [ ] Windows (phase 11c): the IOCP, Registered I/O and I/O-ring backends, developed and
         tested under Wine in 11c, run their contract suites in the owner's Windows VM, the

@@ -101,6 +101,11 @@ Windows build 26300, a Generation 2 VM with one core on the Default Switch, 2026
 - With transfers going on, a switch disconnected for 8 s, and a VM suspended for 8 s, cost no
   connection.
 - An adapter removed and another added: "another address", 60 s, one reset, and the next
-  boot, by Hyper-V's log.
-- Not seen: an adapter that comes back with its own address, a channel that the host keeps, a
-  host that falls silent, and what the boot after a reset prints.
+  boot serves with the new address.
+- An adapter that comes back with its own address, with transfers going on, costs no
+  connection.
+- With two cores the image serves on one.
+- A console whose reader stalls held the image from the third dump of its counters until the
+  reader went on. With `serial_line.hpp` (`hal/x86_64`) every request was answered. A pipe
+  without a reader holds nothing.
+- Not seen: a channel that the host keeps, and a host that falls silent.
