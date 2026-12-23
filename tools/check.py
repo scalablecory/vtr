@@ -1033,12 +1033,11 @@ def component_tests(preset, name, build_first=True):
 
 
 def hosted_components():
-    text = open(os.path.join(ROOT, 'CMakeLists.txt')).read()
-    out = []
-    for var in ('VTR_HOSTED_COMPONENTS', 'VTR_NATIVE_COMPONENTS'):
-        m = re.search(r'set\(%s\s+([^)]*)\)' % var, text)
-        out += m.group(1).split() if m else []
-    return out
+    """The components no freestanding image links: the registry's hosted and native lists,
+    and the Windows backends (its windows list also names portable ones)."""
+    portable = registry.components('portable')
+    return [c for kind in ('hosted', 'native', 'windows') for c in registry.components(kind)
+            if c not in portable]
 
 
 GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'probe')

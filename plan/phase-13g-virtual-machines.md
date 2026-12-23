@@ -169,9 +169,17 @@ with clang and the Microsoft ABI, and tested in a Windows VM the owner provides,
 Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08).
 
 - From phase 11c (2026-12-17):
-  - [ ] The Windows toolchain: clang with the Microsoft ABI, the second standard library,
-        Wine for development and testing here; the owner's VM, the authority, in phase
-        15. It needs a decision record. Then IOCP (GAP-32; moved here from phase 14).
+  - [x] The Windows toolchain (2026-12-22, decision 0210): Clang 20 with the Microsoft ABI
+        and Microsoft's library, the `windows-clang` preset, built from WSL2. Tests run on
+        Windows itself, on the owner's PC, which stands in for Wine and for the VM. `core`,
+        `coro`, `executor` and `allocators` pass there, with the new `allocators-windows`.
+    - [ ] `async-io` on Windows: six of its 106 cases fail, all of `vtr/io/legacy.hpp`. Clang
+          before 22 misplaces the object a handler catches when the function is inlined into
+          a coroutine (decision 0210 item 9), so its four functions that catch by name
+          need `[[gnu::noinline]]` there. With that in a scratch copy all 106 pass.
+    - [ ] Nothing finds the next such function: a check of the compiled code for a caught
+          object that is not on the stack.
+  - [ ] IOCP (GAP-32; moved here from phase 14).
   - [ ] Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the probe
         in the gap review's `plan/reviews/2026-12-11-gaps/06-streams.md`, "a socket into a
         file".

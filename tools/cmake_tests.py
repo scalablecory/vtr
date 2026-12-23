@@ -604,6 +604,8 @@ class Interp:
             self.scope[var] = ';'.join(x for x in cur if x not in rest)
         elif op == 'TRANSFORM' and rest[:1] == ['PREPEND']:
             self.scope[var] = ';'.join(rest[1] + x for x in cur)
+        elif op == 'JOIN':
+            self.scope[rest[1]] = rest[0].join(cur)
         else:
             raise Unsupported('list(%s)' % op)
 
@@ -617,6 +619,11 @@ class Interp:
             self.scope[a[1]] = self.lookup(a[1], '') + ''.join(a[2:])
         elif op == 'REPEAT':
             self.scope[a[3]] = a[1] * int(a[2])
+        elif op == 'REGEX' and a[1] == 'MATCH':
+            m = re.search(a[2], ''.join(a[4:]))
+            self.scope[a[3]] = m.group(0) if m else ''
+            for i, group in enumerate(m.groups() if m else (), 1):
+                self.scope['CMAKE_MATCH_%d' % i] = group or ''
         elif op == 'JSON':
             out, mode, doc, keys = a[1], a[2], a[3], a[4:]
             v = json.loads(doc)
@@ -858,6 +865,12 @@ def case_names(text):
         yield text.count('\n', 0, m.start()) + 1, ''.join(LITERAL_RX.findall(m.group(1)))
 
 
+# Where cmake/toolchains/windows-x86_64.cmake finds Microsoft's files. No test's name depends
+# on it, so a machine without them reads that preset too.
+MACHINE_PATHS = {'VTR_WINDOWS_VC_ROOT': '/unused/14.0', 'VTR_WINDOWS_SDK_ROOT': '/unused',
+                 'VTR_WINDOWS_SDK_VERSION': '10.0.0.0'}
+
+
 def interpret(preset='linux-gcc', root=ROOT):
     """The interpreter after running the preset's configure: its tests, executables'
     sources and test commands."""
@@ -869,9 +882,12 @@ def interpret(preset='linux-gcc', root=ROOT):
         'CMAKE_SYSTEM_PROCESSOR': platform.machine(), 'CMAKE_COMMAND': 'cmake',
     }
     it = Interp(variables, root)
+    it.cache.update(MACHINE_PATHS)
     it.cache.update(cache)
     if toolchain:
         it.run_file(toolchain, new_scope=False)
+    if it.lookup('CMAKE_SYSTEM_NAME') == 'Windows':
+        it.scope['WIN32'] = '1'  # project() sets it
     it.run_file(os.path.join(root, 'CMakeLists.txt'), new_scope=True)
     return it
 

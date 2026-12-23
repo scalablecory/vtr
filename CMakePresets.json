@@ -146,6 +146,13 @@
       "displayName": "AArch64 kernel images (kernel8.img) for QEMU raspi3b, raspi4b, virt and xlnx-zcu102 (Clang 20, TCG, QEMU 11)",
       "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-kernel.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "windows-clang",
+      "inherits": "base",
+      "displayName": "Windows x86-64, Clang 20 cross with the Microsoft ABI and library, tests run on Windows through WSL",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/windows-x86_64.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
     }
   ],
   "buildPresets": [
@@ -162,7 +169,8 @@
     { "name": "qemu-aarch64", "configurePreset": "qemu-aarch64" },
     { "name": "qemu-cortex-m", "configurePreset": "qemu-cortex-m" },
     { "name": "qemu-riscv32", "configurePreset": "qemu-riscv32" },
-    { "name": "qemu-aarch64-kernel", "configurePreset": "qemu-aarch64-kernel" }
+    { "name": "qemu-aarch64-kernel", "configurePreset": "qemu-aarch64-kernel" },
+    { "name": "windows-clang", "configurePreset": "windows-clang" }
   ],
   "testPresets": [
     { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
@@ -179,6 +187,7 @@
     { "name": "qemu-aarch64", "inherits": "base", "configurePreset": "qemu-aarch64" },
     { "name": "qemu-cortex-m", "inherits": "base", "configurePreset": "qemu-cortex-m" },
     { "name": "qemu-riscv32", "inherits": "base", "configurePreset": "qemu-riscv32" },
-    { "name": "qemu-aarch64-kernel", "inherits": "base", "configurePreset": "qemu-aarch64-kernel" }
+    { "name": "qemu-aarch64-kernel", "inherits": "base", "configurePreset": "qemu-aarch64-kernel" },
+    { "name": "windows-clang", "inherits": "base", "configurePreset": "windows-clang" }
   ]
 }

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Builds and passes its tests on Windows (decision 0210). `failure_kind` bounds a kind's
+  size from `std::exception`'s own, which is 24 bytes in Microsoft's library. With
+  libstdc++ the bound is the same 32 bytes on a 64-bit target, and 28 on a 32-bit one.
+
 - Added (decision 0124): `errc::no_descriptors` ("no descriptors"), the process or system
   out of descriptors (EMFILE, ENFILE): a value of an accept, which waits for one of the
   server's connections to end.

@@ -1,47 +1,64 @@
 // Whether a call panics, for hosted tests of a contract violation (`VTR_ASSERT`, a
-// precondition): the call runs in a forked child with core dumps off (writing one takes
-// about a second), and a panic is the child ending on SIGABRT. Hosted only (fork,
-// waitpid); a freestanding image tests its panics by the QEMU run's exit status.
+// precondition): the call runs in a child process with core dumps off (writing one takes
+// about a second), and a panic is the child ending in abort(). Hosted only; a freestanding
+// image tests its panics by the QEMU run's exit status.
+//
+// Where the system has fork (src/child_posix.cpp), the child is a copy of the test at the
+// call. Windows has none, so there (src/child_windows.cpp) the child is the same program
+// started again: it runs the same test case from its start, answers each earlier child
+// call with what the parent saw, and makes this one. So a test case that uses these does
+// the same steps each time it runs, up to its last child call: no real clock, port or
+// unseeded random number decides whether or in what order it makes them.
 #pragma once
 
-#include <csignal>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <unistd.h>
+#include <string>
+#include <utility>
 #include <vtr/testing/testing.hpp>
 
 namespace vtr::testing {
 
+// How a child process ended.
+struct child_end {
+  // By exit (with `code`), in abort(), or by a crash.
+  enum class kind : unsigned char { exited, aborted, crashed };
+  kind how = kind::crashed;
+  int code = 0;
+  std::string text; // what it wrote to stderr, when that was asked for
+};
+
+// Runs `call(context)` in a child process, which exits 0 when the call returns, and waits
+// for its end. With `capture`, the child's stderr is returned instead of shown.
+child_end run_in_child(void (*call)(void* context), void* context, bool capture = false);
+
+namespace panics_detail {
+template <class F>
+child_end in_child(F& call, bool capture) {
+  return run_in_child([](void* context) { (*static_cast<F*>(context))(); }, &call, capture);
+}
+} // namespace panics_detail
+
 // True when `call()` aborts. `call` runs in the child only; a child that returns from it
-// exits 0 through `exit_child`, so a call that does not panic reads false.
+// exits 0, so a call that does not panic reads false.
 template <class F>
 bool panics(F call) {
-  const pid_t pid = fork();
-  if (pid == 0) {
-    const rlimit no_core{0, 0};
-    setrlimit(RLIMIT_CORE, &no_core);
-    call();
-    exit_child(0);
-  }
-  int status = 0;
-  waitpid(pid, &status, 0);
-  return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+  return panics_detail::in_child(call, false).how == child_end::kind::aborted;
 }
 
-// True when `call()` returns true in a forked child: for a repro that may crash its binary
+// The same, and what the child wrote to stderr: the panic's message.
+template <class F>
+std::pair<bool, std::string> panics_with(F call) {
+  child_end end = panics_detail::in_child(call, true);
+  return {end.how == child_end::kind::aborted, std::move(end.text)};
+}
+
+// True when `call()` returns true in a child process: for a repro that may crash its binary
 // (a use-after-free), so the binary's other cases still run. A crash, a panic or a false
 // reads false; the child's own CHECKs are not counted, so `call` returns what it saw.
 template <class F>
 bool holds_in_child(F call) {
-  const pid_t pid = fork();
-  if (pid == 0) {
-    const rlimit no_core{0, 0};
-    setrlimit(RLIMIT_CORE, &no_core);
-    exit_child(call() ? 0 : 1);
-  }
-  int status = 0;
-  waitpid(pid, &status, 0);
-  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+  auto exits = [&call] { exit_child(call() ? 0 : 1); };
+  const child_end end = panics_detail::in_child(exits, false);
+  return end.how == child_end::kind::exited && end.code == 0;
 }
 
 } // namespace vtr::testing

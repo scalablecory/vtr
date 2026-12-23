@@ -27,7 +27,8 @@ class GlobalProperties(unittest.TestCase):
         self.assertEqual((it.scope['a'], it.scope['b']), ('', 'TRUE'))
 
     def test_append_adds_to_a_global_property(self):
-        it = run('set_property(GLOBAL APPEND PROPERTY Q a)\nset_property(GLOBAL APPEND PROPERTY Q b)\n'
+        it = run('set_property(GLOBAL APPEND PROPERTY Q a)\n'
+                 'set_property(GLOBAL APPEND PROPERTY Q b)\n'
                  'get_property(q GLOBAL PROPERTY Q)\n')
         self.assertEqual(it.scope['q'], 'a;b')
 
@@ -117,6 +118,40 @@ class TestSources(unittest.TestCase):
     def test_case_names_join_wrapped_literals(self):
         text = 'int x;\nTEST_CASE("one" " two") {\n}\n  TEST_CASE("three") {}\n'
         self.assertEqual(list(ct.case_names(text)), [(2, 'one two'), (4, 'three')])
+
+
+class Commands(unittest.TestCase):
+    def test_list_join_puts_the_glue_between_items(self):
+        self.assertEqual(run('set(L a b c)\nlist(JOIN L "-" out)\n').scope['out'], 'a-b-c')
+
+    def test_string_regex_match_sets_the_match_and_its_groups(self):
+        it = run('string(REGEX MATCH "^14\\\\.([0-9]+)" m "14.37.1")\n')
+        self.assertEqual((it.scope['m'], it.scope['CMAKE_MATCH_1']), ('14.37', '37'))
+        self.assertEqual(run('string(REGEX MATCH "x" m "abc")\n').scope['m'], '')
+
+
+class WindowsPreset(unittest.TestCase):
+    """A preset whose toolchain file targets Windows."""
+
+    def names(self, toolchain):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
+                {'name': 'p', 'toolchainFile': '${sourceDir}/t.cmake'}]}))
+            Path(d, 't.cmake').write_text(toolchain)
+            Path(d, 'CMakeLists.txt').write_text(
+                'if(WIN32)\n  add_test(NAME win COMMAND x)\nelse()\n'
+                '  add_test(NAME other COMMAND x)\nendif()\n')
+            return ct.test_names('p', d)
+
+    def test_win32_follows_the_toolchain_files_system(self):
+        self.assertEqual(self.names('set(CMAKE_SYSTEM_NAME Windows)\n'), ['win'])
+        self.assertEqual(self.names('set(CMAKE_SYSTEM_NAME Generic)\n'), ['other'])
+
+    def test_the_tools_paths_need_not_exist_on_this_machine(self):
+        self.assertEqual(self.names(
+            'if(NOT VTR_WINDOWS_VC_ROOT OR NOT VTR_WINDOWS_SDK_ROOT OR\n'
+            '   NOT VTR_WINDOWS_SDK_VERSION)\n  message(FATAL_ERROR "none")\nendif()\n'
+            'set(CMAKE_SYSTEM_NAME Windows)\n'), ['win'])
 
 
 class Difference(unittest.TestCase):

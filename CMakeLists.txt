@@ -22,6 +22,16 @@ if(VTR_FREESTANDING)
     components)
 endif()
 
+if(WIN32)
+  # The Windows backends and the portable components they carry (decision 0210): the list
+  # is what is built and tested there, nothing else is claimed.
+  vtr_registry_list(VTR_WINDOWS_COMPONENTS components windows)
+  foreach(c IN LISTS VTR_WINDOWS_COMPONENTS)
+    vtr_require(${c})
+  endforeach()
+  return()
+endif()
+
 foreach(c IN LISTS VTR_PORTABLE_COMPONENTS VTR_DRIVER_COMPONENTS)
   vtr_require(${c})
 endforeach()

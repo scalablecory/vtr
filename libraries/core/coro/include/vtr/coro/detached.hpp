@@ -33,6 +33,26 @@ struct detached_hook {
 
 namespace detail {
 
+// The type of a kept exception, or null when it cannot be named: libstdc++ answers it;
+// with another library it is thrown again to a handler, which names only what derives
+// from std::exception (every vtr kind). Never inlined: Clang before 22 moves the handler's
+// object to the frame of a coroutine it is inlined into, where Windows cannot find it
+// (llvm/llvm-project#186728).
+[[gnu::cold, gnu::noinline]] inline const std::type_info*
+exception_type(const std::exception_ptr& failure) noexcept {
+#if defined(__GLIBCXX__)
+  return failure.__cxa_exception_type();
+#else
+  try {
+    std::rethrow_exception(failure);
+  } catch (const std::exception& thrown) {
+    return &typeid(thrown);
+  } catch (...) {
+    return nullptr;
+  }
+#endif
+}
+
 // Panics for an exception that left a detached task with no hook to take it.
 [[noreturn, gnu::cold, gnu::noinline]] inline void
 escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
@@ -44,7 +64,7 @@ escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
   };
   append("exception escaped the detached task ");
   append(name != nullptr ? name : "(unnamed)");
-  if (const std::type_info* type = failure.__cxa_exception_type()) {
+  if (const std::type_info* type = exception_type(failure)) {
     append(" (");
     append(type->name());
     append(")");
