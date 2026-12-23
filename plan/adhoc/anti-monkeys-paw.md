@@ -35,16 +35,20 @@ No roadmap item overlaps. No hook: the owner chose the two points above.
 - [x] The skill `.claude/skills/anti-monkeys-paw/SKILL.md` (the lead's procedure), the agent
       `.claude/agents/intent-reviewer.md` (the judge), and
       `.claude/skills/anti-monkeys-paw/intent-file.md` (the rules for `INTENT.md`).
-- [x] `INTENT.md`, every quote searched for in the file it cites.
+- [x] `INTENT.md`, drafted from the record, then rewritten from the owner's answers (below).
 - [x] The backtest, below: 44 reviews and 16 plain ones over eight cases.
-- [ ] The owner's review of `INTENT.md`: its quotes, and each guess confirmed or struck.
+- [ ] The owner confirms the wording of `INTENT.md`, and each guess is confirmed or struck.
+- [ ] A backtest pass with the final agent: its text changed on 2026-12-22, after the runs
+      below, to accept refined statements and to question a limit rather than assume that it
+      should go.
 
 ## Decisions
 
 None recorded as a decision record. Choices made here:
 - **Two steps, two messages.** The agent commits to what was wanted before it sees the
   work, so the work cannot anchor it.
-- **Quotes and confirmed choices support findings; readings support questions.** The buffer
+- **The user's words, and what they confirmed, support findings; readings support
+  questions.** The buffer
   waits (decisions 0120 to 0123, removed by 0124) followed a sentence filed under the
   owner's name, for which no quote exists.
 - **No new tool.** The backtest's script lived in the session's scratch directory; the case
@@ -52,11 +56,11 @@ None recorded as a decision record. Choices made here:
 
 ## Changes to shared rules
 
-- `CLAUDE.md`: names `INTENT.md`; a working rule for the skill; the owner's latest quoted
-  words win on what the owner wants; directions are recorded as quotes.
+- `CLAUDE.md`: names `INTENT.md`; a working rule for the skill; the owner's latest words or
+  confirmed statement win on what the owner wants; directions are recorded the same way.
 - `.claude/rules/plan.md`: "Recording what the owner said".
 - `.claude/skills/merge-worker/SKILL.md`: runs the skill before a design brief and before a
-  batch's merge; the owner's words recorded as quotes.
+  batch's merge; how the owner's words are recorded.
 - `.claude/README.md`: the inventory of files.
 
 ## Backtest
@@ -90,8 +94,8 @@ What it shows:
 
 What it does not show: a rate. It is eight cases, picked by the author; P1 and P2 shaped the
 design, and the agent's text changed twice between runs (P4's "serves" with a finding; a
-broad "sounds right" read as consent to every detail, from P1). Whether
-the owner would agree with each `serves` was not asked.
+broad "sounds right" read as consent to every detail, from P1). Whether the owner would
+agree with each `serves` was not asked.
 
 **Where the buffer waits came from.** "Back-pressure, not a failure" was an agent's wording
 in a plan item (5c1a08ed4, 2026-12-15 05:07). Five hours later it was filed beside the
@@ -118,9 +122,83 @@ hold (`plan/briefs/windows-pc.md`), so it was not changed here.
 - **Tests that expect the short forms:** `events_twin_test.cpp`, `twin_test.cpp` and
   `twin_ipv6.cpp` in `examples/hello-web/sim/`; the README of `platforms/web-host/`.
 
+## The owner's answers on intent
+
+2026-12-22, in full, as the source of `INTENT.md`. The questions asked what the project is
+for, who uses it, which goal wins when two conflict, and whether three guesses held.
+
+> Don't box me in to short answers. That sounds like a path for mistakes. We also don't
+> need to quote me directly if a refined answer is better for record.
+>
+> I don't think it's a good ask "if you could only have one of those"
+>
+> - a core architectural design of the project is that it is build as a collection of
+>   libraries that compose together.
+> - one of its features is a no-OS bootable app.
+> - it is a study/experiment in building with agents.
+>
+> I picture me using it. I don't picture people building anything with it seriously,
+> because it is impossible to verify to the extent that i'd like.
+>
+> I want allocation in general to succeed until memory runs out.
+>
+> A pool is intended to grow to its peak usage. As an example, if there is only ever one
+> request at a time to the server, then the first request would warm up the pools and the
+> subsequent requests would just use the same pooled allocations. At the same time, if there
+> are 100 concurrent requests, I would expect to see 100 coroutines in pool.
+>
+> Not paying for what you don't use is more about CPU usage. It is a mantra of C++ where
+> compile-time abstraction wins over run-time abstraction. Leaving some memory in a pool is
+> not the same idea.
+>
+> There are many different ways to accomplish e.g. processing packets with no-os, or via
+> TAP, VS opening sockets on linux, 'registered buffer' concepts that aren't needed for
+> IOCP, and so on.
+>
+> These different ways should decompose into a single shared 'concept' that ecompases all of
+> it.
+>
+> here's an example: buffer pools on io_uring, vs IOCP, vs no-OS. io_uring has this concept
+> of registered buffers where you can issue some I/Os against any buffer but if you use a
+> registered buffer you'll be able to get some performance benefit. IOCP doesn't have that;
+> you can use any buffer anywhere for the most part. No-OS has no kernel/user separation to
+> 'register' in a way that there's a perf benefit, so it's a bit closer to IOCP than
+> io_uring in terms of buffer concern.
+>
+> The concept for I/O should be one common concept that encompasses all of this. it probably
+> means having a concept of an "I/O buffer pool", an "I/O buffer" etc. that is really just a
+> non-special pool or buffer on IOCP and no-OS, while having proper registering on io_uring
+> or windows registered i/o.
+>
+> it decomposes in a way that satisfies both "one API" and "high performance", i think,
+> because even if i'm not registering specific buffers for IOCP or no-OS, i'm probably still
+> wanting to use a pool.
+>
+> When something exists only to cope with a limit, I'd rather the limit was looked at
+> carefully. I don't know that i've described this adequately for the project. To understand
+> me, lets inspect the limits I'd look for in an HTTP server.
+>
+> In an HTTP server, I would generally assume malloc() will never fail: if it fails, I'm
+> already in a bad state. That's because I'd have a limit of receive buffer size that TCP
+> would apply backpressure to. I'd have a maximum total headers size received, to limit the
+> amount of buffering i need to do for e.g. HTTP/2 HPACK. I'd have a maximum concurrent
+> requests per server, that i'd configure based on the hardware.
+>
+> I think about what common knobs existing servers have, rather than minutea of buffer
+> pools.
+>
+> hello-web is intended to be impressive to a first-time viewer: it shows off a culmination
+> of a highly complex integration demonstrating the project doing something real.
+>
+> It is the project's current face, but it is intended to only be one of several eventual
+> showcases.
+
 ## Open questions
 
-- `INTENT.md`: is anything in it wrong, and which guesses hold?
+- `INTENT.md`: does its wording hold, and which of its two guesses?
+- Pools after a peak: "A pool is intended to grow to its peak usage" (above), while
+  `plan/rules.md` says of 2026-12-16 "An idle image holds what it uses, not its peak" and
+  decision 0113 keeps one spare slab and gives the rest back. Which is meant after a burst?
 - For the lead, since this branch may not edit the roadmap: the back-pressure wording is
   still in decision 0113 and in phases 12g and 12h.
 
@@ -131,3 +209,6 @@ hold (`plan/briefs/windows-pc.md`), so it was not changed here.
   agent's mistakes as much as it is the project's intent?" The file was cut to the project's
   intent; the account of the buffer waits moved here, and `intent-file.md` says what stays
   out.
+- 2026-12-22: the owner answered questions on intent. `INTENT.md` became refined statements
+  to be confirmed, not a list of quotes, and the rules that required quotes changed with it.
+  Another agent makes the mDNS fix.

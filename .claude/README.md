@@ -31,9 +31,9 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 | `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | reading, designing a change, the shared machine, quality, plan records, gates, the report, the self-review |
 | `agents/intent-reviewer.md` | the prompt of the judge that `anti-monkeys-paw` starts | what counts as the owner's intent, the two steps, what a finding needs, the verdict |
-| `skills/anti-monkeys-paw/intent-file.md` | read before `INTENT.md` is written | what goes in `INTENT.md` and how a quote is kept apart from a reading |
+| `skills/anti-monkeys-paw/intent-file.md` | read before `INTENT.md` is written | what goes in `INTENT.md`, how a statement is refined and confirmed, how to ask the user |
 
-`INTENT.md`, at the root, is the owner's intent in their own words; no session loads it by
+`INTENT.md`, at the root, is what the owner wants the project to be; no session loads it by
 itself. `plan/rules.md` is outside this directory and loads with neither: it holds the plan's
 policy (scope and who decides it, what a claim needs, the quality bar, library
 obligations, the owner's standing directions), and `CLAUDE.md` and the worker file send

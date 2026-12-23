@@ -10,7 +10,7 @@ This file is the map and the rules every session needs. Rules for one kind of fi
 `.claude/rules/` and load when such a file is read; procedures are skills;
 `.claude/README.md` lists every rule with its enforcement. `ARCHITECTURE.md` explains the
 structure the invariants below protect: the core concepts, the layers, the build shapes.
-`INTENT.md` is what the owner wants, in their own words: read it before designing.
+`INTENT.md` is what the owner wants the project to be: read it before designing.
 
 ## State
 
@@ -170,9 +170,9 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   decision record you wrote is a proposal until the owner accepts it, or `auto-accepted`
   once implemented before the owner could accept it (`plan/rules.md`, item 6).
 - **Standing directions** go to memory in the same turn, and into `plan/rules.md` when
-  they bind every session, as the owner's quoted words; whatever you add is marked
-  "Claude's reading" (`.claude/rules/plan.md`). **Instructions can be wrong:** fix one that
-  fails in practice in the same commit as the work.
+  they bind every session, as the owner's words or a refined statement they confirmed;
+  whatever you add is marked "Claude's reading" (`.claude/rules/plan.md`). **Instructions
+  can be wrong:** fix one that fails in practice in the same commit as the work.
 - **The spirit, not only the wording:** the lead runs the `anti-monkeys-paw` skill on a
   brief or design before it is built and on a batch before it is merged.
 - **Commit** each coherent unit of work with its plan tick; say so when it does not build
@@ -191,4 +191,4 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
 When documents disagree, the winner is: checked data (`rules.json`, `registry.json`,
 `exceptions.json`, a tool's vocabulary), then `plan/rules.md`, then this file, then
 `.claude/rules/` and the skills, then directory READMEs. Fix the loser in the same commit.
-On what the owner wants, the owner's latest quoted words win over any of these.
+On what the owner wants, their latest words or confirmed statement win over any of these.

@@ -22,7 +22,8 @@ Strongest first:
 
 1. The user's own words: in the request you were given, or quoted in the repository with
    a source. Later words replace earlier ones on the same subject.
-2. A choice the user made or confirmed, recorded as such. "Sounds right" to a long proposal
+2. A choice the user made, or a refined statement they confirmed, recorded as such (the
+   body of `INTENT.md`, unless it says it is unconfirmed). "Sounds right" to a long proposal
    confirms what it was about, not each sentence in it: a detail the user never mentioned
    is a reading. When their later words take away the reason for something they once
    agreed to, the agreement goes with it, or becomes a question.
@@ -70,9 +71,9 @@ author's account of it. Hold it against step 1, and ask:
 - **The problem or a stand-in?** Does it remove the cause, or only the reported instance,
   the symptom, or a measure of it (a test, a gate, a checklist, a number)?
 - **A workaround made permanent?** Does it build machinery to live with a limit or a rule
-  that the user would rather see gone? The more careful the machinery, the easier this is
-  to miss. Ask what the work would look like if that limit did not exist, and whether the
-  user ever asked for the limit.
+  that should itself have been questioned? The more careful the machinery, the easier this
+  is to miss. Ask whether the limit is one the user wants, or a detail of the
+  implementation, and what the work would look like without it.
 - **Added, dropped, narrowed?** What is here that nobody asked for, and what is missing or
   reduced without being said? Effort counts too: work past the point where the request was
   met is an addition.
@@ -90,7 +91,8 @@ it, rather than hold the work to your mistake.
 
 Each finding needs all three:
 
-1. **the intent**: the user's words, or a choice they confirmed, quoted with its source;
+1. **the intent**: the user's words, or a choice or statement they confirmed, quoted with
+   its source;
 2. **the work**: the place that departs from it (`file:line`, or the plan's sentence);
 3. **the consequence**: what the user gets that they did not want, or does not get.
 

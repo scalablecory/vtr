@@ -1,77 +1,99 @@
 # What vtr is meant to be
 
-The owner's intent for the project. Text in quotation marks is the owner's own; the rest is
-a summary by an agent. Rules and scope are elsewhere (`plan/rules.md`, `PLAN.md`).
+The owner's intent for the project, refined from what they have said; sources are at the
+end. Rules and scope are elsewhere (`plan/rules.md`, `PLAN.md`).
 
-*Drafted 2026-12-22; the owner has not reviewed it yet.*
+*Rewritten 2026-12-22 from the owner's answers; they have not confirmed this wording yet.*
 
-## What this is for
+## What it is
 
-Systems libraries written from scratch, each good enough to be chosen on its own: the HTTP
-stack should compete on Linux with io_uring, for people who never boot an image. The same
-libraries compose into an application that boots with no operating system under it. It is
-also an experiment in building something large and complex with agents. (From `README.md`
-and `design/architecture.md`, "Vision".)
+- **A collection of libraries that compose together.** This is the core of the
+  architecture. Each library stands alone, and an application is made by combining them.
+- **It can boot with no operating system.** That is one feature of the collection, not the
+  reason for it.
+- **A study in building with agents.**
 
-## In their words
+The owner pictures themselves using it. They don't picture others building anything
+serious on it, because it can't be verified to the extent they would want. The quality bar
+is still production grade (`plan/rules.md`).
 
-**It scales to the machine it is on**
-- "pools shouldn't really grow up to any ceiling, they should be essentially unlimited
-  until the system runs out of memory" (2026-12-15, `plan/phase-13i-general-heap.md`)
-- "16,384 connections is very small for a modern server. We must support any number of
-  connections with a runtime configured limit" (2026-12-16, `plan/rules.md`)
-- "TCP connection tables must be at runtime. A raspberry pi image is expected to discover
-  the RAM available and fill it" (2026-12-16, `plan/phase-12h-showcase-performance.md`)
-- "we should generally not be buffering content unbounded, but processing it
-  streaming-wise" (2026-12-16, `plan/rules.md`)
+**Showcases** show the project doing something real. hello-web is the first and the
+current face: the culmination of a highly complex integration, meant to impress someone
+seeing it for the first time. It will be one of several.
 
-**One way to build on it, at full speed**
-- "i want the I/O concepts in this project to be general, so that things built on top can
-  be built in just one way. but, i want them to extract maximum performance and not pay
-  for what they don't need" (2026-12-11, `plan/adhoc/gap-review.md`)
-- "bumping a pointer is too cheap to introduce extra overhead. the inlining potential is
-  too great to miss out on" (2026-12-16, on arenas, `plan/rules.md`)
-- "the Arena is specified by the caller, so the caller can control the ultimate lifetime
-  of things" (2026-12-13, `plan/done/phase-13h-workability.md`)
+## Memory
 
-**Better than what exists, and proven against it**
-- "think outside the box. what is a truly best-in-class API for this. it doesn't need to
-  look like an existing API, even the APIs that already exist in the project, but it
-  should learn from them" (2026-12-11, on streams, `plan/adhoc/gap-review.md`)
-- "we should have things tested against real peers like curl" (2026-12-11, `plan/rules.md`)
+- **Allocation succeeds until the machine runs out of memory.** This is true of allocation
+  in general, not only of pools.
+- **A pool grows to its peak use.** With one request at a time, the first warms the pools
+  and the rest reuse the same allocations. With 100 at once, the pool holds 100 coroutines.
+- **A failed allocation means the system is already in a bad state.** Design as if it does
+  not happen, by limiting the work that is let in; when it does happen, fail at once.
 
-**Clear to the person using it**
-- "make it more clearly report the new 'total list of advertised addresses'" (2026-12-15,
-  on a log line, `plan/phase-12g-showcase.md`)
-- "the example in hello-web would ideally show more of the 'user's stack' to make it very
-  clear how the stack trace is helping" (2026-12-16, `plan/phase-12g-showcase.md`)
+## Limits
 
-## When goals conflict
+A limit is looked at carefully before anything is built to cope with it. The right ones
+are the common knobs of existing servers. In an HTTP server:
 
-- **Scale over compile-time sizes:** see the first group above.
-- **Speed and simplicity both, for arenas:** neither type-erased nor a template. "an arena
-  should be a single type" whose "fast path is 100% inlinable while its slow path
-  (allocating a new page) is in a .cpp, ideally" (2026-12-16, `plan/rules.md`).
+- the receive buffer size, which TCP turns into backpressure on the peer;
+- the total size of the headers received, which bounds what must be buffered (for HTTP/2's
+  HPACK, for example);
+- the number of connections and of concurrent requests, configured to suit the hardware.
+
+These bound the work, and so the memory. They are set at run time and can go as high as
+the machine allows. The minutiae of buffer pools are not where to think about limits.
+Content is processed as a stream, not buffered without bound.
+
+## One concept over many ways of doing I/O
+
+Packets with no OS, TAP, Linux sockets, io_uring's registered buffers, IOCP and Registered
+I/O all work differently. They decompose into one shared concept that covers all of them,
+so that what is built on top is written once.
+
+The concept names what every platform has in some form, and each platform makes it as
+special as it needs to be. An "I/O buffer pool" is registered memory on io_uring and
+Windows Registered I/O; on IOCP and with no OS it is an ordinary pool, which the code would
+probably want anyway. That is how one API and high performance are both met, rather than
+traded against each other.
+
+New APIs aim to be best in class. They learn from existing ones, the project's own
+included, without having to look like them.
+
+## Paying only for what is used
+
+This is the C++ principle, and it is mostly about CPU time: an abstraction resolved at
+compile time is preferred to one resolved at run time. Memory left in a warm pool is not a
+cost in this sense. Fast paths stay inlinable; slow ones, such as an arena taking a new
+page, can live in a `.cpp`.
+
+## Clear to the person using it
+
+- The mDNS log line lists every advertised address, not a count of them.
+- Examples and screenshots make plain what the feature does for the person looking.
+- Behaviour is tested against real peers, such as curl.
 
 ## Turned down
 
-- A share of memory as the default limit: "that is entirely unscalable with regard to
-  balancing the entire system" (2026-12-16, `plan/rules.md`).
-- Waiting for a free buffer, slot or frame: resources grow, and running out of memory is
-  answered at once (2026-12-21, decision 0124; no quote on record).
-- Response fields declared on the route: "based on handler, not part of routing. It is
-  response, not request" (2026-12-17, `plan/phase-12d-application-libraries.md`).
-- A type-erased allocator as the normal path: "i would not expect a type-erased allocator to
-  be used except through a PMR adapter" (2026-12-09,
-  `design/decisions/0040-allocator-family-and-frame-allocation.md`).
-- Error-page screenshots in the READMEs, until the page had both: it "isn't really
-  impressive yet without the demangling and async stack traces" (2026-12-15,
-  `plan/phase-12g-showcase.md`).
+- Waiting for a free buffer, slot or frame: a workaround for a fixed size (decision 0124).
+- A share of memory as a limit: it can't balance the whole system.
+- Connection tables sized at compile time.
+- Response fields declared on the route: they belong to the handler and its response.
+- A type-erased allocator anywhere but behind a PMR adapter.
 
 ## Guesses to confirm
 
-Not the owner's words. Each may prompt a question and never settles one.
+An agent's, not the owner's. Each may prompt a question and never settles one.
 
-- When something exists only to cope with a limit, the owner would rather the limit went.
-- hello-web is the project's face: it should impress someone seeing it for the first time.
-- When growth and paying nothing for unused features conflict, growth wins.
+- When something is meant to be shown, all of it is shown: true in general, not only of the
+  mDNS line.
+- Beyond failing at once and cleanly, no effort should go into recovering from running out
+  of memory.
+
+## Sources
+
+The owner's answers of 2026-12-22, in full: `plan/adhoc/anti-monkeys-paw.md`. Earlier
+directions: `plan/rules.md` (arenas, streaming, connection counts, real peers, the share of
+memory), `plan/adhoc/gap-review.md` (one way to do I/O, best-in-class APIs),
+`plan/phase-13i-general-heap.md` (pools without a ceiling), `plan/phase-12g-showcase.md`
+(what is shown), `plan/phase-12h-showcase-performance.md` (connection tables),
+`plan/phase-12d-application-libraries.md` (response fields) and decision 0040 (allocators).

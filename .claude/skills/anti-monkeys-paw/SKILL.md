@@ -62,7 +62,8 @@ both, the work last; it is told to write step 1 first.
 Record the verdict and how each finding was resolved with the work (the commit message,
 the merge, the plan). Never report `serves` for a review that did not finish.
 
-An answer that outlives the task goes into `INTENT.md` as a quote, the same day.
+An answer that outlives the task goes into `INTENT.md` the same day, refined and shown to
+the user to confirm.
 
 ## When to run it
 
@@ -72,5 +73,5 @@ An answer that outlives the task goes into `INTENT.md` as a quote, the same day.
   revision.
 
 Signs that it is overdue: the machinery is growing faster than the feature; the second or
-third fix for the same symptom; "the user wants" with no quote behind it; a long report
+third fix for the same symptom; "the user wants" with no source behind it; a long report
 about gates and little about what the user can now do.
