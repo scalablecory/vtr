@@ -311,12 +311,13 @@ Every limit is a template argument or a config value; the defaults:
   the peer's close), a slow reader's window held closed while other streams on the
   connection complete (their completion order pinned), 413 mid-body, a reset and a close
   mid-body, 408, DATA parked before our SETTINGS were acknowledged (stored once the reader
-  takes room, or its stream reset), a response longer than a response buffer, a throw
-  before and after the head, `failure_response` answering a throw before the head (its
-  HPACK set, a HEAD's length, after a failed body, the buffer of the unsent piece, none
-  free: a bare 500; not after the head or an `abort()`), and a handler that took the arena
-  into a local and freed it (a HEAD's writes dropped; a throw, after a take at once or at
-  the body's end, giving `on_failure` an empty head).
+  takes room, or its stream reset; another stream's response written during the park
+  flushed then), a response longer than a response buffer, a throw before and after the
+  head, `failure_response` answering a throw before the head (its HPACK set, a HEAD's
+  length, after a failed body, the buffer of the unsent piece, none free: a bare 500; not
+  after the head or an `abort()`), and a handler that took the arena into a local and
+  freed it (a HEAD's writes dropped; a throw, after a take at once or at the body's end,
+  giving `on_failure` an empty head).
 - `http2_altsvc_test` (7 cases): the ALTSVC frame of a handler naming alternative
   services (RFC 7838 4): one per connection on stream 0 before the response's HEADERS,
   the origin lower case without port 443 (another port and an IPv6 literal kept), an
@@ -330,10 +331,10 @@ Every limit is a template argument or a config value; the defaults:
   back), a request's missing output buffer closing its connection, its body refused with
   REFUSED_STREAM, each within 100 ms of virtual time, and the next one served once buffers
   are back. `http2_streaming_test` has the pulled body's 503.
-- `http2_bodies_test` (7 cases): a 60 KiB body to a buffered handler (gathered past its
-  buffer), a 100 KiB buffered response and its HEAD, twenty added fields in one HEADERS
-  and more than the server's own field table holds, a gathered body's memory refused
-  (503), and a body over `max_body` (413).
+- `http2_bodies_test` (8 cases): a 60 KiB body to a buffered and to an awaited handler
+  (gathered past its buffer), a 100 KiB buffered response and its HEAD, twenty added
+  fields in one HEADERS and more than the server's own field table holds, a gathered
+  body's memory refused (503), and a body over `max_body` (413).
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each

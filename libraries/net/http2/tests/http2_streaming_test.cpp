@@ -35,7 +35,8 @@ struct seen {
 };
 
 // A streaming handler. Every path reads the whole body, checking it against pattern(), then answers
-// "read N" (a failed read ends the call, unanswered). /hold first waits until `released`; /slow
+// "read N" (a failed read ends the call, unanswered). /hold first waits until `released`;
+// /read-hold reads its first piece, then waits until `released`; /late waits 50 ms first; /slow
 // sleeps 2 ms per piece; /fast reads nothing (a GET); /big answers 200000 bytes in 1000-byte
 // writes; /throw throws before writing, /throw-written after a write it did not flush, /throw-late
 // after a flush; /abort aborts after a flush, /abort-throw aborts and throws before writing;
@@ -56,6 +57,8 @@ struct streaming_h {
       while (!released)
         (void)co_await ex->sleep_for(milliseconds(5));
     }
+    if (path == "/late")
+      (void)co_await ex->sleep_for(milliseconds(50));
     if (path == "/throw")
       throw std::runtime_error("early");
     if (path == "/throw-written") { // throws with what it wrote still in its response buffer
@@ -126,6 +129,8 @@ struct streaming_h {
       mine.read += piece->size();
       if (path == "/slow")
         (void)co_await ex->sleep_for(milliseconds(2));
+      while (path == "/read-hold" && !released)
+        (void)co_await ex->sleep_for(milliseconds(5));
     }
     out.content_type = "text/plain";
     if (path == "/big") {
@@ -596,6 +601,35 @@ TEST_CASE("h2 streaming: parked DATA whose reader never takes room resets its st
   peer_stream& next = open(st, "GET", "/fast", 0);
   REQUIRE(f.until([&] { return next.ended; }));
   CHECK_EQ(text(next), "read 0");
+}
+
+TEST_CASE("h2 streaming: a response written while another stream's DATA is parked reaches the "
+          "peer during the park") {
+  // As the parked case above: /read-hold's DATA past its buffers is parked once its reader
+  // holds, and nothing more is read until it takes room. /late answers 50 ms in, inside
+  // the park: its response is flushed then, not when the park ends (at the release, or at
+  // read_timeout's reset).
+  stream_fixture<streaming_h, 8192> f;
+  f.scfg.read_timeout = seconds(5);
+  raw_peer& p = f.connect();
+  pump_state& st = f.st;
+  p.used += p.c.write_control(p.spare());
+  peer_stream& late = open(st, "GET", "/late", 0);
+  peer_stream& post = open(st, "POST", "/read-hold", 60000);
+  write_bodies(st);
+  CHECK(post.end_sent);
+  f.start();
+  REQUIRE(f.until([&] { return late.ended; }, seconds(1)));
+  CHECK_EQ(late.status, 200);
+  CHECK_EQ(text(late), "read 0");
+  CHECK(f.sstats.parked >= 1u); // the park did happen, and still holds
+  CHECK(!post.ended);
+  CHECK(f.h.seen_.size() == 2u && f.h.seen_[1].read < 60000u);
+  f.h.released = true;
+  REQUIRE(f.until([&] { return post.ended; }, seconds(60)));
+  CHECK_EQ(text(post), "read 60000");
+  CHECK_EQ(f.sstats.parked_resets, 0u);
+  CHECK(f.h.seen_[1].intact);
 }
 
 TEST_CASE("h2 streaming: a response longer than a response buffer streams in pieces") {

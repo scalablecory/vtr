@@ -577,11 +577,11 @@ line), each part's absence still proven by a footprint gate.
           on Linux and QEMU.
           - [ ] A response trailer from a streaming handler is refused on HTTP/2
             (`add_trailer` returns false); HTTP/1.1 sends them.
-          - [ ] Buffered and awaited handlers get a body past the connection buffer
+          - [x] Buffered and awaited handlers get a body past the connection buffer
             gathered into the stream's arena, bounded by `limits.max_body` alone (11b's
-            L4: `gather`; `http2_bodies_test`'s 60 KiB body to a buffered handler). An
-            awaited handler takes the same path (`on_data`, unless it pulls), but no test
-            sends one a body larger than a buffer.
+            L4: `gather`; `http2_bodies_test`'s 60 KiB body through 16 KiB buffers to a
+            buffered handler and, after a suspension, to an awaited one; a mutation handing
+            the awaited one the emptied buffer instead, killed).
           - [x] `http2_bench` before and after (`connection::consume` now calls its two
             halves): `tools/bench/collect.py --ab` at load 0.98 to 1.06 (2026-12-16),
             every case within 2% (the connection case 3,553 to 3,496 ns), in the README.
@@ -636,12 +636,17 @@ line), each part's absence still proven by a footprint gate.
           build's pool is one buffer per slot plus 8 spare ones (a dry pool is answered at
           once since decision 0124). `https_h2_sim`'s uploader holds `max_request_buffers`
           bodies and the next connection is served with no buffer wait.
-        - [ ] A test for the flush before a body wait: a response written but unsent when
+        - [x] A test for the flush before a body wait: a response written but unsent when
           a body starts waiting reaches the peer during the wait. `take_body_buffer` and
           its expected survivor are gone (11b's L1: no buffer waits); the wait that is
           left is DATA parked on its stream's own `body_buffers` window
           (`detail/server_impl.hpp`'s `run`: `wait_parked` after the `out_.size() > 0`
-          flush; `server_stream.hpp`'s `store_data` parks it).
+          flush; `server_stream.hpp`'s `store_data` parks it). `http2_streaming_test`, "a
+          response written while another stream's DATA is parked reaches the peer during
+          the park": `/read-hold`'s DATA parked while its handler, mid-read, holds; `/late`
+          answers 50 ms in and arrives within a second of virtual time (read_timeout 5 s),
+          the park still holding. The mutation that skips the flush while DATA is parked
+          (`&& parked_.stream == 0`) is killed.
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.
