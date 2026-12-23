@@ -4,10 +4,10 @@ Changes that the Windows PC's work (phase 13g) needs in components it was asked 
 edit. They are the Linux lead's to apply, from the repository's root with
 `git apply plan/briefs/windows-pc-patches/NAME.patch`; delete each once it has landed.
 
-Apply them in this order. All eight applied so, one after the other, to the `windows` branch
-with `hyperv` merged (2026-12-23). Each applies alone too, but for the last, which needs
-`quic-ring-copy.patch`, and for `upper-layers.patch`, whose `holds_in_child` with a time
-limit comes with the `windows` branch.
+Apply them in this order. All eight applied so, one after the other, to the `windows`
+branch with `hyperv` merged (2026-12-23). Each applies alone too, but for the last, which
+needs `web-host-crypto.patch` and `quic-ring-copy.patch`, and for `upper-layers.patch`,
+whose `holds_in_child` with a time limit comes with the `windows` branch.
 
 - `web-includes.patch`: main's `web_version_refused_0` to `_2` fail on every preset since
   `hpack.hpp` includes `field-coding`, which `web`'s hand-written include list lacks. With
@@ -187,11 +187,11 @@ What it costs:
 - `hello_web` on kvm-x86_64: +1,612 bytes of code and constants, +32 of data. A program with
   QUIC and no pool pays for the test of the pointer, and about 40 bytes a stream.
 
-It passed: QUIC's test programs but `quic_interop`, `http3_server_test` and
-`hello_web_h3_twin` on linux-gcc and linux-clang, four of them on `linux-asan` too; lint and
-release of `quic`. Its six mutation entries are killed. Not run: `quic`'s whole gate, its
-interop test, the 32-bit presets, `hello_web_qemu`, `ci.sh deps`, and fuzzing beyond the
-replay. **Asked of the Linux lead:** no test fails when `h3_service` leaves `send_rings` out;
+It passed: seven of QUIC's and HTTP/3's test programs and `hello_web_h3_twin` on linux-gcc,
+six of these on linux-clang and four on `linux-asan`; `quic_interop` on linux-clang; lint and
+release of `quic`; and with all eight patches applied, `hello_web_qemu` on kvm-x86_64 and
+`ci.sh deps`. Its six mutation entries are killed. Not run: `quic`'s whole gate, the 32-bit
+presets, and fuzzing beyond the replay. **Asked of the Linux lead:** no test fails when `h3_service` leaves `send_rings` out;
 the pool is not among `/metrics`' pools; 32 KiB is a constant, and should be a field of
 `web::h3`, as INTENT.md wants limits set at run time. The receive ring, which limits
 uploads in the same way, stays 8 KiB: it is the client's credit, so it can grow only by

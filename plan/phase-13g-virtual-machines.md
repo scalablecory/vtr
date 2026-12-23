@@ -159,10 +159,11 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     - [ ] A response buffer and a TLS record of 4 KiB: with 16 KiB, HTTP on Hyper-V goes
           from 168 to 207 MB/s to 252 to 314. The memory that it costs was not measured.
     - [ ] HTTP/3 gives 4 MB/s, whatever the cipher: a stream has at most its send ring of 8
-          KiB on its way for each delayed ACK of the client. With 32 KiB, 13.9 MB/s on KVM,
-          where the Python client is the limit. `h3-send-ring.patch`; it costs 1,536 KiB more
-          with HTTP/3's four connections, which is the Linux lead's to weigh. An upload has
-          the same limit in the receive ring, which the patch leaves at 8 KiB.
+          KiB on its way for each delayed ACK of the client. With a ring of 32 KiB lent
+          to a long answer, 14.1 MB/s on Hyper-V (3.5 before), where the Python client is the
+          limit, and 32 KiB more held afterwards: `h3-send-ring.patch`, whose README also says
+          how the response buffers above could grow the same way. An upload has the same
+          limit in the receive ring, which the patch leaves at 8 KiB.
     - [ ] QUIC copies its rings byte by byte, with a division for each: some 60% of the
           instructions of the Linux process during large HTTP/3 answers.
           `quic-ring-copy.patch`.

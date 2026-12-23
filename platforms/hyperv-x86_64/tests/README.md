@@ -146,6 +146,8 @@ Hyper-V, not 108 to 115.
   CPU's AES, one run each, load average 1.1): 3.5 MB/s with an ACK delay of 1 ms, 1.8 with
   3, 0.9 with 8. The rounds took 2.3, 4.4 and 9.4 ms; the client's datagrams went through
   the program that leads them to the VM (`tools/hyperv/relay.py`), whose part is in them.
+  With that patch, which lends a long answer a ring of 32 KiB: 14.1, 8.0 and 3.5 MB/s
+  (load average 6.7), and the page heap held 2,776 KiB after it, 2,744 before.
 - Windows' `curl.exe` has no HTTP/2, so that is not measured on Hyper-V.
 
 With a transfer each way going on:
