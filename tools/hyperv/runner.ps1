@@ -102,6 +102,11 @@ function remove_ours {
   Get-ChildItem -LiteralPath $work -Force | Remove-Item -Recurse -Force
 }
 
+# The VM's console, not connected yet.
+function new_console {
+  New-Object IO.Pipes.NamedPipeClientStream('.', $vm_name, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+}
+
 function do_event($vm, $what) {
   $extra = Join-Path $work 'extra.vhdx'
   switch ($what) {
@@ -153,7 +158,7 @@ try {
   $log = [IO.File]::Open((Join-Path $out 'console.txt'), 'CreateNew', 'Write', 'Read')
   Hyper-V\Start-VM -VM $vm
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', $vm_name, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+  $pipe = new_console
   $pipe.Connect(10000)
 
   $buffer = New-Object byte[] 4096
@@ -164,7 +169,8 @@ try {
   $state_due = 0
   while (-not $result.ended) {
     $came = $false
-    # The pipe breaks when the VM turns off, which is an end and no failure.
+    # The pipe breaks when the VM turns off, which is an end and no failure, or resets: then
+    # the next boot's console is on a new connection.
     if ($read) { try { $came = $read.Wait(50) } catch { $read = $null } }
     if ($came) {
       $count = $read.Result
@@ -176,7 +182,15 @@ try {
         if ($text.Length -gt 8192) { [void]$text.Remove(0, $text.Length - 4096) }
         try { $read = $pipe.ReadAsync($buffer, 0, $buffer.Length) } catch { $read = $null }
       }
-    } elseif (-not $read) { Start-Sleep -Milliseconds 50 }
+    } elseif (-not $read) {
+      Start-Sleep -Milliseconds 50
+      $pipe.Dispose()
+      $pipe = new_console
+      try {
+        $pipe.Connect(50)
+        $read = $pipe.ReadAsync($buffer, 0, $buffer.Length)
+      } catch { $read = $null }
+    }
     while ($next -lt $request.events.Count -and $clock.Elapsed.TotalSeconds -ge $request.events[$next].at) {
       $what = $request.events[$next].do
       $said = 'done'

@@ -27,6 +27,22 @@ which has to be a fixed VHDX with no parent. It and its results are in
 So any program of that user can boot an image in that VM, on the Default Switch. That is
 the whole of what installing it gives away.
 
+## What the installed runner cannot do
+
+The copy of `runner.ps1` here has these changes, and the installed one does not yet: it is
+the older. None of them has run: only the installed copy may be started. Test each on the
+host once it is installed.
+
+- **The console after a reset.** Nothing that an image prints after a reset arrives, by the
+  guest (`platform::reset()`) or by `--event SECONDS:reset`; Hyper-V's log shows the reset
+  and the next boot. The runner reads one connection to the pipe and never opens another.
+  Changed: it connects again while the VM is on. That the pipe breaks at a reset is read
+  from the code, not seen: if it only goes silent, this does not help.
+
+An image that resets by itself does so for as long as the run lasts, and each reset is a
+line in the host's event log. Let it wait before each, and give the run a short `--seconds`
+and an `--until`.
+
 ## Installing it
 
 Read `runner.ps1` and `install.ps1`, put copies in a folder on a Windows drive, and take the
