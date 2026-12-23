@@ -24,6 +24,10 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   flips; failing ranges (one reaching past 2^64 included) and `fail_next`; a stall with
   cancellation and abandonment; a full queue; the log and the record table full;
   read-only.
+- The overwrite mark (`vtr/block/testing/overwrite_mark.hpp`): only the text with zeros
+  after it to 64 KiB counts, not an empty disk nor one with a byte set at the last place;
+  one that cannot be read whole is none; putting it replaces what was there, survives a
+  power cut and asks for no more blocks than the device takes.
 
 The FUA write-back mutation survived until the FUA test overwrote an unflushed block.
 

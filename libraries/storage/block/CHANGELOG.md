@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `testing/overwrite_mark.hpp`, the mark by which a disk's owner lets a demo overwrite it.
 - 13j E8 Block devices (decision 0096): `memory_device` throws its failures
   (`io::block_failures`); a write to a read-only device is `state_conflict`
   (`read_only`), was `unsupported`. `legacy.hpp`'s `block::legacy::memory_device` keeps

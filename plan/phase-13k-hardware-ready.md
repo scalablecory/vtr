@@ -233,9 +233,9 @@ its old parent:
 
       The stick's row. Any stick as it is, an empty one too, is only read ("the stick does not
       carry the mark"), and "usb demo ok" still counts. The demo writes only to a stick whose
-      first 64 KiB are the text `vtr: overwrite this stick` and then zeros. To mark one on
+      first 64 KiB are the text `vtr: overwrite this disk` and then zeros. To mark one on
       Linux:
-      `printf 'vtr: overwrite this stick' | sudo dd of=/dev/sdX bs=64K conv=sync,fsync`.
+      `printf 'vtr: overwrite this disk' | sudo dd of=/dev/sdX bs=64K conv=sync,fsync`.
       **This command and the demo destroy what is on the stick**: the command its partition
       table or file system, the demo its middle, its last block and its first 32 MiB. Take a
       stick whose contents do not matter, unmount it, and check its name with

@@ -21,6 +21,11 @@ does not depend on this library.
   window fails as the inner device fails one past its end (`invalid_argument`).
 - `vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old form
   (every failure a code) for the file systems' tests until 13j's E9.
+- `vtr/block/testing/overwrite_mark.hpp`, for demos and tests: the text by which the owner
+  of a disk says that a demo or a test may overwrite it (`overwrite_mark`), looked for
+  with `has_overwrite_mark` and put back with `put_overwrite_mark`. An empty disk has no
+  mark, nor has one that was put to use after it was marked. Used by the USB stick demos
+  and `examples/storage-demo`.
 
 Example: `examples/block_example.cpp` (a flushed block survives a power cut; an
 unflushed one is whatever the fault chose).
@@ -47,8 +52,9 @@ completed then fails with `io_failure`, and every request fails so until `power_
 
 Other faults: `flip_bit(lba, bit)` (silent corruption, in the media and what reads see),
 `fail_reads`/`fail_writes(first, count)` (requests touching a range fail; a failed write
-changes nothing; a range whose end is past 2^64 reaches the end), `fail_next(n)`, `stall` (no completions until cleared). `stats()`
-counts writes kept, lost and torn, destages, injected failures and cancellations.
+changes nothing; a range whose end is past 2^64 reaches the end), `fail_next(n)`, `stall`
+(no completions until cleared). `stats()` counts writes kept, lost and torn, destages,
+injected failures and cancellations.
 
 ## Ownership and lifetime
 
@@ -83,7 +89,8 @@ the test injects).
   cuts over 64 seeds (flushed and FUA writes survive), lost, kept and torn writes in
   every arrangement, reordering, the cut at the n-th write, bit flips, failing ranges,
   stalls, a full queue, a full log and record table, read-only; each failure's kind, and
-  the legacy device returning it as a code.
+  the legacy device returning it as a code; the overwrite mark, found only when it is
+  whole and followed by zeros to 64 KiB, and put durably.
 - The same contract runs on `uring::block_file` (`uring_block_test`),
   `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
   (`sd_test`, `sdhci_test`).
