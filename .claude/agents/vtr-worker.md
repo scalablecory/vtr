@@ -42,7 +42,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Code work starts with `tools/lint/source_lint.py` and `tools/size/size_check.py` on the
   component's headers and the test files you will add to, to see which limits are tight;
   split a file at its limit first, as a move. Start `cmake --preset linux-clang` in the
-  background: an unconfigured preset builds the whole tree on first use. A Python-only
+  background: an unconfigured preset's first use configures it (a named test then builds
+  only its targets). A Python-only
   tool item skips the configure (its tests are `tools/tests/`) but not the lint; a
   text-only item (a decision record, research, plan or `.claude/` edits) skips both.
 - `.claude/agents/`, `skills/` and `rules/` are project documents an item may name as its
@@ -79,7 +80,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   widths before migrating callers; writable capacity and retained backing cost can differ.
   A Python test helper other tests import is an interface: grep its importers.
   To remove an overload, delete it and let
-  `tools/check.py build -k` list its callers. When you remove or rename an API, grep the
+  `tools/check.py build --all -k` list its callers. When you remove or rename an API, grep the
   tree for the old name (agent, skill and rule files, READMEs, `research/` matrices and
   every `mutations.json` included: `check_release` and docs-check refuse a removed name,
   and an entry quoting the old line goes stale), before the first gate and again after
@@ -325,7 +326,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   A script that runs gates exits with their status. A new component's item list includes
   its linux-asan test. After an edit to a component's `CMakeLists.txt`, or a commit that
   removes a name, build the component's whole set once
-  (`check.py test --component-set NAME`, or `check.py build -k`, examples included) before
+  (`check.py test --component-set NAME`, or `check.py build --all -k`, examples included) before
   the commit. A change to a host template or a name every host offers builds every host
   the target lists (`HOSTS`), not only those edited. A closing mutation run is the whole spec, unless the last run's seconds per
   entry show it does not fit the tier.
@@ -375,10 +376,9 @@ Merge main into your branch (main gains checks and conventions while you work), 
 - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
   (`research/protocols/compliance/`) or a file one cites, or renamed, removed or moved a
   `TEST_CASE` or ctest test;
-- each changed mutation spec with `--estimate` first: `--since main` when it selects a
-  tier's worth or less, else `--only branch` plus `--match` on older entries whose `from`
-  lines or enclosing functions the branch rewrote, as `tests.md` says ("Running"); an
-  edit to a shared test file makes `--since` select most of a spec;
+- each changed mutation spec with `--estimate` first, then `--since main --skip-proven`
+  (`--all-inputs` when the branch changed a library other components' tests are built
+  from), as `tests.md` says ("Running");
 - grep again for every API you removed or renamed.
 
 ## Your report

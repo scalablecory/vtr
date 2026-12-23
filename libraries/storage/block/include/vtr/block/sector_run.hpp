@@ -34,7 +34,7 @@ enum class direction : std::uint8_t { read, write };
 // read also stops before the first dirty entry, whose bytes only the cache has (0 when that
 // is `lba` itself).
 template <class Kind>
-[[nodiscard]] std::uint32_t
+[[nodiscard, gnu::noinline]] std::uint32_t
 run_sectors(std::span<const cached_sector<Kind>> cache, const transfer_limits& limits,
             direction way, std::uint64_t lba, std::span<const std::byte> buffer) noexcept {
   if (reinterpret_cast<std::uintptr_t>(buffer.data()) % limits.alignment != 0)
@@ -53,8 +53,8 @@ run_sectors(std::span<const cached_sector<Kind>> cache, const transfer_limits& l
 // copies of them are old and go. When it failed (`written` false) the device holds any bytes
 // there: a clean copy goes too, but a dirty one stays, still to be written.
 template <class Kind>
-void run_written(std::span<cached_sector<Kind>> cache, std::uint64_t lba, std::uint32_t count,
-                 bool written) noexcept {
+[[gnu::noinline]] void run_written(std::span<cached_sector<Kind>> cache, std::uint64_t lba,
+                                   std::uint32_t count, bool written) noexcept {
   for (cached_sector<Kind>& e : cache)
     if (e.lba - lba < count && (written || !e.dirty)) // unsigned, as above
       e.valid = e.dirty = false;

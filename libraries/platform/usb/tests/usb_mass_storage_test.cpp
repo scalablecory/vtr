@@ -471,6 +471,27 @@ TEST_CASE("mass storage: a medium changed while in use ends its use until it is 
   }
 }
 
+TEST_CASE("mass storage: a failed command whose sense is lost ends the use of the medium") {
+  for (const status_fault lost : {status_fault::truncated, status_fault::never}) {
+    rig f;
+    REQUIRE(f.start().has_value());
+    f.stick.attentions = {{scsi::sense_key::unit_attention, scsi::code_medium_changed, 0}};
+    f.stick.status_faults = {status_fault::none, lost}; // of the write, of REQUEST SENSE
+    const auto first = f.write(3, 1, 9);
+    CHECK(first.kind == thrown::io_failure);
+    CHECK(first.code() ==
+          (lost == status_fault::never ? io::error::timed_out : io::error::io_failure));
+    CHECK(f.stick.attentions.empty()); // the unit has said it, and would take the next write
+    const auto sent = f.stick.commands.size();
+    CHECK(f.write(3, 1, 9).code() == io::error::not_connected);
+    CHECK_EQ(f.stick.commands.size(), sent);
+    CHECK_EQ(f.drive.stats().media_lost, 1u);
+    f.stick.status_faults.clear(); // `never` stays until then
+    REQUIRE(f.find_medium().has_value());
+    CHECK(f.reads_as(3, 0));
+  }
+}
+
 TEST_CASE("mass storage: other unit attentions repeat the command, a bounded number of times") {
   const scsi::sense reset{scsi::sense_key::unit_attention, scsi::code_reset, 0};
   rig f;

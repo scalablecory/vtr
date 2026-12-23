@@ -19,16 +19,17 @@
 // never cross a sector boundary when they fit in one, so an update of a file's set is one
 // sector write.
 //
-// Order of writes, and what power loss leaves (exFAT has no journal; README "Crash
-// consistency"): dirty sectors are written in three groups, each followed by a device
-// flush: file data and the sectors of clusters allocated since the last sync, then the
-// allocation bitmap and the FAT, then directory sectors. A dirty bitmap, FAT or directory
-// sector evicted from the cache makes a full sync. remove(), a shrinking truncate() and
-// rename() make their directory change durable (a sync) before the clusters are freed or
-// the old name deleted. A directory that grows gets a new copy of its entry set (durable
-// before the old one is deleted), so a torn sector never loses the directory. While mounted for
-// writing, VolumeDirty is set in the main boot sector (written and flushed at mount) and cleared by
-// unmount().
+// Order of writes, and what power loss leaves (exFAT has no journal; README "Crash consistency"):
+// dirty sectors are written in three groups, each followed by a device flush: file data and the
+// sectors of clusters allocated since the last sync, then the allocation bitmap and the FAT, then
+// directory sectors. Two or more whole neighbouring sectors of file data go straight between the
+// device and the caller's buffer, so written data can reach the device before a sync, but no
+// metadata before its data. A dirty bitmap, FAT or directory sector evicted from the cache makes a
+// full sync. remove(), a shrinking truncate() and rename() make their directory change durable (a
+// sync) before the clusters are freed or the old name deleted. A directory that grows gets a new
+// copy of its entry set (durable before the old one is deleted), so a torn sector never loses the
+// directory. While mounted for writing, VolumeDirty is set in the main boot sector (written and
+// flushed at mount) and cleared by unmount().
 //
 // Ownership: the volume owns its cache memory and up-case room (the caller's spans, which
 // must outlive it) and lends sectors to the device one request at a time, awaiting each;
@@ -56,6 +57,7 @@
 #include <string_view>
 #include <utility>
 #include <vtr/block/sector_cache.hpp>
+#include <vtr/block/sector_run.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
@@ -371,6 +373,15 @@ private:
     co_return result<void>{};
   }
 
+  // A run: whole sectors that go between the device and the caller's buffer in one request, not
+  // through the cache. Returns how many one request may move to or from the start of `buffer`,
+  // from byte `pos` of `f` (sector `lba`, in `cluster`, which cluster_step() gave for `pos`):
+  // what block::run_sectors allows, through neighbouring clusters of the file, which for a
+  // chain is as far as the cached FAT shows them. 0 when that is fewer than two or `pos` is
+  // inside a sector: the cache then moves one.
+  std::uint32_t run_at(file& f, std::uint64_t pos, std::uint32_t cluster, std::uint64_t lba,
+                       std::span<const std::byte> buffer, block::direction way) noexcept;
+
   // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
@@ -461,8 +472,8 @@ private:
   // valid chain of at least that many (false); corrupt if it breaks first.
   task<result<bool>> chain_is_run(std::uint32_t first, std::uint32_t count);
 
-  task<result<std::size_t>> write_bytes(file& f, std::uint64_t offset,
-                                        std::span<const std::byte> data);
+  // write()'s work on the lease's bytes, which are lent to the device and not changed.
+  task<result<std::size_t>> write_bytes(file& f, std::uint64_t offset, std::span<std::byte> data);
 
   // --- entry sets ------------------------------------------------------------------------------
   struct new_entry {
@@ -564,6 +575,7 @@ private:
   D* dev_ = nullptr;
   std::span<std::byte> mem_{};
   std::uint32_t ss_ = 512;
+  block::transfer_limits limits_{}; // of one request, from the device's geometry
   layout l_{};
   file root_{}, bm_{}, upf_{};
   upcase_map up_{};

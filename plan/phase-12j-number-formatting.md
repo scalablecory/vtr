@@ -237,8 +237,8 @@ depend on `charconv`.
   - [x] Timer profiles of Windows builds by function, without elevation:
         `tools/perf/uprof.py`, its tests and mutation entries, and the `profile-uprof`
         skill.
-  - [ ] The decision record needs its number
-        (`design/decisions/unnumbered-uprof-profiling.md`).
+  - [x] The decision record has its number: decision 0223
+        (`design/decisions/0223-uprof-profiling.md`), proposed.
   - [ ] Hardware counters for a Windows program. uProf refuses them while WSL2 is enabled.
         Item 1 counts its Linux builds with perf events in WSL2 instead. Closing this
         needs the owner: turn WSL2 off for a session, or accept the gap.

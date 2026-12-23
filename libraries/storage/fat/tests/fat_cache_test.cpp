@@ -70,6 +70,43 @@ TEST_CASE("fat: an append that needs two FAT sectors ends when all the cache is 
   append_from_a_dirty_cache<small_vol>(fat16_blocks, fat::fat_type::fat16, 40, 300);
 }
 
+// The slot taken for a miss is chosen before the sync that a dirty metadata one needs, and that
+// sync loads FSInfo into the same slot.
+TEST_CASE("fat: a miss in a cache of dirty FAT sectors writes the free count before it goes on") {
+  constexpr std::size_t entries = 128; // of a FAT32 sector
+  disk d(fat32_blocks, false);
+  REQUIRE(format(d, fat32_options()));
+  const auto first = pattern(1, (entries - 3) * 512), big = pattern(2, 4 * entries * 512);
+  {
+    fs f(d);
+    REQUIRE(f.mount());
+    REQUIRE(f.put("/first.bin", first));
+    REQUIRE(f.put("/big.bin", big)); // the entries of FAT sectors 1 to 4, all of them
+    REQUIRE(f.unmount());
+  }
+  const auto count_on_disk = [&] { return load_le32(d.media.data() + 512 + 488); };
+  const std::uint32_t before = count_on_disk();
+  {
+    fs<small_vol> f(d);
+    REQUIRE(f.mount());
+    REQUIRE(f.remove("/big.bin"));
+    CHECK_EQ(f.vol.stats().metadata_evictions, 0u); // the four sectors wait in the cache
+    CHECK_EQ(count_on_disk(), before);
+    REQUIRE(f.stat("/first.bin"));                  // the root directory is not there
+    CHECK_EQ(f.vol.stats().metadata_evictions, 2u); // for the directory, and for FSInfo
+    CHECK_EQ(count_on_disk(), before + 4 * entries);
+    REQUIRE(f.sync());
+    REQUIRE(f.unmount());
+  }
+  fs again(d);
+  REQUIRE(again.mount());
+  CHECK_EQ(again.vol.free_hint(), before + 4 * entries);
+  const auto report = again.check();
+  expect_clean(report);
+  CHECK_EQ(report.free_clusters, before + 4 * entries);
+  CHECK(same(again.get("/first.bin"), first));
+}
+
 // The most any step needs: the FAT12 entry of cluster 341, the file's last, is in FAT sectors 0
 // and 1, and that of cluster 1365, the first free one, in sectors 3 and 4.
 TEST_CASE("fat: an append that needs four FAT sectors ends when all the cache is dirty") {

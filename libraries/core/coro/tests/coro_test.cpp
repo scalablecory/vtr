@@ -4,6 +4,7 @@
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/task_awaiter.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -369,6 +370,45 @@ TEST_CASE("coro: frames are aligned naturally, from every source") {
   for (auto& t : held)
     ok &= frame_aligned_64(t);
   CHECK(ok);
+}
+
+namespace {
+vtr::task<int> counted_leaf(int x, int* started) {
+  ++*started;
+  if (x < 0)
+    throw x;
+  co_return x * 2;
+}
+vtr::task<void> await_as_awaiter(int x, int* started, int* before, int* out) {
+  vtr::task_awaiter<int> made(counted_leaf(x, started));
+  vtr::task_awaiter<int> moved(std::move(made)); // the frame stays where it is
+  *before = *started;
+  try {
+    *out = co_await moved;
+  } catch (int thrown) {
+    *out = thrown;
+  }
+}
+} // namespace
+
+TEST_CASE("coro: a task_awaiter starts its task when awaited and gives its value or its throw") {
+  int started = 0, before = -1, out = 0;
+  vtr::start_detached(await_as_awaiter(21, &started, &before, &out));
+  CHECK_EQ(before, 0);
+  CHECK_EQ(started, 1);
+  CHECK_EQ(out, 42);
+  vtr::start_detached(await_as_awaiter(-5, &started, &before, &out));
+  CHECK_EQ(started, 2);
+  CHECK_EQ(out, -5);
+}
+
+TEST_CASE("coro: a task_awaiter that is not awaited frees its task's frame") {
+  vtr::testing::counting_frames frames;
+  {
+    vtr::task_awaiter<int> unused(child(std::allocator_arg, frames, 1)); // never elided
+    CHECK_EQ(frames.in_use(), 1u);
+  }
+  CHECK_EQ(frames.in_use(), 0u);
 }
 
 // CA-8: below 256 bytes the default pool's buckets are not all 64-aligned, so a frame of

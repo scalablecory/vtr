@@ -19,6 +19,7 @@ if(VTR_FREESTANDING)
     # Disks without the mark that lets the image overwrite them: not a byte changes.
     add_test(NAME storage_demo_unmarked_uefi COMMAND ${storage_test} --unmarked)
     set_tests_properties(storage_demo_uefi storage_demo_unmarked_uefi PROPERTIES
-      LABELS "qemu;storage;build-target:storage_demo_uefi" TIMEOUT ${timeout} SKIP_RETURN_CODE 77)
+      LABELS "qemu;storage;build-target:storage_demo_uefi" TIMEOUT ${timeout}
+      SKIP_RETURN_CODE 77)
   endif()
 endif()

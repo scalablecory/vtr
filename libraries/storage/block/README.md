@@ -43,6 +43,9 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`
   looked for with `has_overwrite_mark` and put back with `put_overwrite_mark`. An empty
   disk has no mark, nor has one that was put to use after it was marked. Used by the USB
   stick demos and `examples/storage-demo`.
+- `include/vtr/block/testing/fenced_device.hpp`: `fenced_device<D>`, a device that counts
+  the requests reaching past a volume's last sector, for a file system's tests and fuzz
+  target.
 
 ## Fault injection
 
