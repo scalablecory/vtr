@@ -51,7 +51,7 @@ foreach(boot IN ITEMS "hyperv_timer_direct_qemu|${hv_all}|vector"
   vtr_qemu_test(NAME ${name} IMAGE hyperv_timer_demo TIMEOUT 60 ARGS --cpu ${cpu}
     EXPECT "timer: by ${timer}" "timer: kept 1, nearer deadline met 1" "timer: early wake 1"
            "timer: early shot 1" "a new idle source starts unarmed 1, deadline met 1"
-           "hyperv timer demo ok")
+           "without a deadline it sleeps 1" "hyperv timer demo ok")
 endforeach()
 
 # Each missing part is refused by name.

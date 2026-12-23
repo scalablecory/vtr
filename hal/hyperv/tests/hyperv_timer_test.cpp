@@ -148,8 +148,20 @@ TEST_CASE("a deadline already past is armed for the next tick") {
     CHECK(f.spent());
   });
 }
-TEST_CASE("a count that passed without its interrupt does not count as armed") {
-  // Something is in the slot, so the expiry's message waits and no interrupt comes.
+TEST_CASE("a count whose expiry never comes is armed again once it has passed") {
+  in_both_modes([](fixture& f) {
+    f.arm(1000);
+    f.timer.arm(0); // stops the timer: the hypervisor lost it
+    f.advance_to(1000);
+    CHECK_EQ(f.core.taken, 0u);
+    CHECK(f.spent());
+    f.arm(3000);
+    CHECK_EQ(f.core.armed, 3000u);
+    f.advance_to(3000);
+    CHECK_EQ(f.core.taken, 1u);
+  });
+}
+TEST_CASE("an expiry whose message finds its slot full comes when the slot is emptied") {
   fixture f(by_message);
   f.advance_to(10);
   f.arm(1000);

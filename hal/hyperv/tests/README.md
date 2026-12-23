@@ -10,6 +10,10 @@ On the scripted hypervisor (`hypervisor_model.hpp`):
 - `hyperv_synic_test`: the SynIC's start, end and reserved bits; messages, the pending
   flag and end of message; impossible sizes; event flags; timer counts, direct and by
   message.
+- `hyperv_timer_test`: when the idle source writes the timer's count, by vector and by
+  message: not for a later deadline; for a nearer one, after an expiry, an early expiry, one
+  that comes during the write or one that never comes; and with a reference time that jumps
+  ahead or back.
 
 VMBus:
 
@@ -93,6 +97,10 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
   variants the same without the x2APIC, the TSC-deadline timer or both;
   `hyperv_no_kvm_leaves_qemu` without KVM's own leaves; `hyperv_smp_qemu` and its variants
   on four cores.
+- `hyperv_timer_direct_qemu` and `hyperv_timer_message_qemu`: the idle source's timer, left
+  armed for a later deadline, written for a nearer one, waking the core early, expiring
+  early, already past, and left armed by another idle source. The image passed on a real
+  Hyper-V too, by vector (2026-12-23, Windows build 26300).
 - `hyperv_absent_qemu` and the `hyperv_without_*` tests refuse, by name, a guest with a
   property missing; `hyperv_no_timer_qemu` panics by name.
 - `hyperv_vmbus_qemu`: VMBus against `vmbus-bridge` and `hv-balloon`, every message QEMU

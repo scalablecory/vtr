@@ -268,11 +268,15 @@ instead, and 12k runs one worker.
     `hal/x86_64/README.md`.
   - [ ] Not measured: the write's time, and requests a second, on a KVM that is not nested
         (the i7 of the Basis). `runtime_bench`'s first rows time the write.
-  - [ ] `hal/hyperv`'s idle source (`hal/hyperv/src/timer.cpp`) arms its synthetic timer
-        at every idle too: 1.004 writes and 4.02 exits a request with one connection (the
-        web app under QEMU's `hv-stimer`). The same rule would fit it. AArch64's
-        (`hal/aarch64/src/machine.cpp`) writes the compare and control registers at every
-        idle as well, but its timer is level-triggered and stays pending past the
+  - [x] `hal/hyperv`'s idle source (`hal/hyperv/src/timer.cpp`) leaves an earlier synthetic
+        timer armed by the same rule (2026-12-23, the PC). On QEMU/KVM, nested, the web app
+        takes 3.02 exits a request with one connection (4.02 before) and 25.3 us of core
+        time (29.6); with 24 connections 0.23 (0.29) and 2.50 us (2.81). No gain in requests
+        a second. On a real Hyper-V a write of the count takes 645 ns and a wait that needs
+        none 15 ns; exits and core time a request cannot be read there from the guest. The
+        tables are in `hal/hyperv/README.md`.
+  - [ ] AArch64's idle source (`hal/aarch64/src/machine.cpp`) writes the compare and control
+        registers at every idle, but its timer is level-triggered and stays pending past the
         deadline; whether the write leaves the guest there was not counted.
 
 - [x] 6. A P-256 signature multiplies the generator by a table the compiler makes, and

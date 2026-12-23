@@ -40,6 +40,18 @@ bool starts_unarmed(cases timers) {
   return empty && met;
 }
 
+// A wait with no deadline halts, though no tick is armed. An expiry the idle source does not
+// know of ends it here.
+bool sleeps_without_deadline(cases timers) {
+  const auto due = timers.in_ms(20);
+  timers.armed = 0;
+  hyperv::msr_access::write(hyperv::reg::timer0_count, hyperv::timer_count(due));
+  timers.idle.wait(time::instant::max());
+  const bool slept = timers.clock.now() >= due;
+  print("timer: without a deadline it sleeps %d\n", slept);
+  return slept;
+}
+
 // The mean of a thousand calls, in ns.
 template <class F>
 void row(const char* what, const hyperv::reference_clock& clock, F call) {
@@ -82,6 +94,7 @@ bool guest() {
   {
     hyperv::idle_source idle(offered, clock, synic);
     ok = starts_unarmed({clock, ex, irq, idle}) && ok;
+    ok = sleeps_without_deadline({clock, ex, irq, idle}) && ok;
     costs({clock, ex, irq, idle});
   }
   platform::set_interrupt_sink(nullptr);

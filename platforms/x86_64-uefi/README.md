@@ -47,6 +47,9 @@ takes about 11 ms.
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
+- `demo/hyperv_timer_demo.cpp`: when `hal/hyperv`'s idle source writes its timer, and what
+  a write costs (`hyperv_timer_*_qemu`, and a real Hyper-V); `demo/timer_cases.hpp`, the
+  cases it shares with `tick_demo`.
 - `demo/hyperv_devices_demo.cpp`: the disks and the network adapter of a real Hyper-V
   host. No test runs it: QEMU has neither device.
 - `demo/hyperv_display_demo.cpp`: the firmware's framebuffer drawn on and read back beside
