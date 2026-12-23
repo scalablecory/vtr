@@ -37,7 +37,7 @@ Where they differ:
   serves all the same. `hello_web_hyperv` does not touch a disk.
 
 `web_app_hyperv` is the shipped image, `web_app_hyperv_test` the one with the test
-services (TCP discard, chargen, `/stats`). The application's part is
+services (TCP discard, chargen, echo, `/stats`). The application's part is
 `examples/web-app/hyperv.cpp`.
 
 Build and run with the `kvm-x86_64` preset
@@ -52,8 +52,9 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hell
 ## Ownership, interrupts, allocation
 
 - Pages come from the platform's page heap. NetVSC takes 384 of them for its rings and its
-  receive buffer, and a few for its work area; StorVSC 128 for its rings. A device that is
-  stopped gives them back; those of a channel that the host keeps are lost.
+  receive buffer, and 80 for its headers and records, unless `adapter_config` has other
+  sizes; StorVSC 128 for its rings. A device that is stopped gives them back; those of a
+  channel that the host keeps are lost.
 - The pools take pages as their load asks (`paged_buffer_pool`), as on the other boards.
 - The VMBus has one line of the local APIC, virtio-net two others. The single core polls
   the bus and its devices after each interrupt, or when the hypervisor's timer is due.
@@ -79,8 +80,8 @@ Footprint gate: `hyperv_x86_64_footprint`, `hyperv_x86_64_footprint_test`, `hell
   is connected and does not read; one that nobody has connected to takes everything, and
   discards it. A reader that takes a little within each such wait is waited for every
   time, so a dump of the counters can hold the single core for many seconds.
-- **A TCP segment that finds the send slots full is dropped**, and sent again by TCP, as
-  on the other devices (`netvsc.send_full`).
+- **A TCP segment that finds the ring full is dropped**, and sent again by TCP, as on the
+  other devices (`netvsc.send_full`).
 
 ## Not supported
 
@@ -118,6 +119,21 @@ mixture.
 
 `hyperv_guest_bench` times, in the guest, what the hypervisor costs the image: a read of
 its clock beside one of the CPU's, a hypercall that does nothing, and how late a sleeper
-resumes. `hyperv_guest_bench_qemu` runs it. Its numbers have not been taken in a quiet
-window yet. The rates in `tests/README.md` are what a check on a shared PC happened to
-show.
+resumes. `hyperv_guest_bench_qemu` runs it.
+
+2026-12-22, AMD Ryzen 9 5950X, clang 20.1.2, one image on both, five runs each, with a
+1-minute load average of 0.38 to 0.50 in WSL and Windows' processors 1.4 to 2.8% busy:
+
+| | Hyper-V, Windows build 26300 | QEMU 11.1.4 in WSL |
+|---|---|---|
+| the clock, Hyper-V's | 7.6 ns | 7.6 ns |
+| the clock, the CPU's | 7.6 ns | 7.6 ns |
+| a hypercall that the host refuses | 510.5 ns | 3,177.5 ns |
+| a sleep of 200 us ends late by, median of the runs' means | 11.5 us | 24.5 us |
+| the same, the best and the worst of all sleeps | 7.0 and 160.1 us | 16.6 and 211.2 us |
+
+The clocks and the hypercall are the fastest of the five runs, each of five rounds. The
+columns do not compare KVM with Hyper-V: WSL is a VM on the same Hyper-V, so QEMU's guest
+is nested, and each of its exits passes through both.
+
+The rates in `tests/README.md` are what a check on a shared PC happened to show.

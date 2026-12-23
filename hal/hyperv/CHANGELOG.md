@@ -11,9 +11,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   page".
 - VMBus (decision 0201): version negotiation from 6.0 down to 4.0, offers, shared memory
   (GPADLs), channels with their rings, and channel interrupts to the owning core. New
-  hazards: "A host that never answers keeps the memory it was given", "A rescinded
-  channel's memory comes back after a margin, not on proof" and "A completion's
-  transaction id is the host's word".
+  hazards: "A host that never answers keeps the memory it was given", "After a rescind the
+  host's word is not proof on every host" and "A completion's transaction id is the host's
+  word".
 - NetVSC (decision 0202): the network adapter on VMBus as an `io::packet_device`, over
   NVSP 6.1 down to 4.0 and RNDIS, with 802.1Q tags, an MTU of up to 9000, and a keepalive
   that ends the device when the host no longer answers. New hazards: "A `netvsc` destroyed

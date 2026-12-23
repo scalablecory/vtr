@@ -83,9 +83,10 @@ TEST_CASE("the idle time is the caller's to choose, and not none") {
   CHECK_EQ(f.start({.keepalive_idle = time::milliseconds(100)}), ok);
   f.pass(time::seconds(1));
   CHECK(f.port.keepalives_heard.size() >= 7 && f.port.keepalives_heard.size() <= 10);
-  CHECK(!(hyperv::netvsc_config{
-      .vp = 0, .out_ring_bytes = 8192, .keepalive_idle = time::microseconds(999)}
-              .valid()));
+  hyperv::netvsc_config config{.vp = 0, .out_ring_bytes = 8192, .slots = f.slots};
+  CHECK(config.valid());
+  config.keepalive_idle = time::microseconds(999);
+  CHECK(!config.valid());
 }
 TEST_CASE("whatever the host sends puts the keepalive off, taken by anybody or not") {
   running frames, news, untaken;
@@ -262,7 +263,7 @@ TEST_CASE("a keepalive that finds no room in the ring is sent when there is some
     std::size_t frames = 0;
     while (f.send(60) == sent)
       ++frames;
-    CHECK(frames < f.storage.sends.size()); // it is the ring that is full
+    CHECK(frames < f.slots.sends); // it is the ring that is full
     f.pass(idle);
     CHECK(f.port.keepalives_heard.empty());
     CHECK_EQ(f.nic->stats().keepalives, std::uint64_t{0});

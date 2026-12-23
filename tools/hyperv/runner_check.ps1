@@ -128,9 +128,9 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
 function global:Get-WinEvent { }
 
 # The management interface, of which the runner asks one thing: a picture of the screen. The
-# fake's starts with four pixels of 0x1234 and has four bytes more than its pixels, as the
-# real Hyper-V's has (where, and what they say, is a guess). `sizes` has the length of each
-# picture of the run instead, -1 for none at all. What was asked for goes to `calls`.
+# fake's has its whole length in four bytes before its pixels, as the real Hyper-V's has, and
+# starts with four pixels of 0x1234. `sizes` has the length of each picture of the run
+# instead, -1 for none at all. What was asked for goes to `calls`.
 function global:Get-WmiObject {
   param($Namespace, $Class, $Filter)
   if ($Class -eq 'Msvm_ComputerSystem') {

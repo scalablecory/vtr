@@ -167,5 +167,40 @@
     "to": "    if False:",
     "cmd": "python3 tools/tests/test_hv_run.py",
     "why": "a machine without the runner is told so"
+  },
+  {
+    "file": "tools/hyperv/hv_traffic.py",
+    "from": "    results['echo'] = got == data",
+    "to": "    results['echo'] = len(got) == len(data)",
+    "cmd": "python3 tools/tests/test_hv_traffic.py",
+    "why": "what the echo gives back is compared, not counted"
+  },
+  {
+    "file": "tools/hyperv/hv_hello.py",
+    "from": "        self.silence(name, now)\n        if right:",
+    "to": "        if right:",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "a silence between two answers counts"
+  },
+  {
+    "file": "tools/hyperv/hv_hello.py",
+    "from": "            self.silence(name, now)\n            if seen['good'] == 0:",
+    "to": "            if seen['good'] == 0:",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "and so does one that goes on at the end"
+  },
+  {
+    "file": "tools/hyperv/hv_hello.py",
+    "from": "            if seen['failed'] > failed_max:",
+    "to": "            if False:",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "requests that fail between answers are limited"
+  },
+  {
+    "file": "tools/hyperv/hv_hello.py",
+    "from": "            if seen['good'] == 0:",
+    "to": "            if False:",
+    "cmd": "python3 tools/tests/test_hv_relay.py",
+    "why": "a protocol without one answer fails a run of any length"
   }
 ]

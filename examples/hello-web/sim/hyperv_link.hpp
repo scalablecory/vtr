@@ -33,6 +33,7 @@
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/web_host/hyperv_adapter.hpp>
 #include <vtr/web_host/hyperv_boot.hpp>
+#include <vtr/web_host/hyperv_pages.hpp>
 #include <vtr/web_host/hyperv_time.hpp>
 
 namespace hello_twin {
@@ -67,7 +68,7 @@ public:
   // Both outlive the object. The host's receive loop on its port ends; start() next.
   netvsc_link(vtr::exec::executor& executor, Host& host)
       : ex_(&executor), on_(&host), loop(executor.now()),
-        bus(executor, hypervisor, synic_, offers_, gpadls_),
+        bus(executor, hypervisor, synic_, {}, {}, hv_guest::record_pages()),
         network(executor, bus, interrupts_, 0, guest_pages{&memory_}, &print_hyperv) {
     hyperv_console.clear();
     synic_.enable_source(hv::vmbus_source, 0x40);
@@ -153,8 +154,6 @@ private:
   hv::basic_synic<hv_model::access> synic_{hv::features{~std::uint64_t{0}, true},
                                            (*synic_pages_)[0], (*synic_pages_)[1],
                                            hv_model::access{&hyper_}};
-  std::array<hv::offer_slot, 8> offers_;
-  std::array<hv::gpadl_slot, 8> gpadls_;
   hv::vmbus_interrupts interrupts_{synic_};
 
 public:

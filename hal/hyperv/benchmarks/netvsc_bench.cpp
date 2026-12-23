@@ -74,8 +74,7 @@ struct machine {
   hv::vmbus bus{ex, host, synic, offers, gpadls};
   hv::vmbus_interrupts interrupts{synic};
   model::netvsp port{host};
-  hv::netvsc_storage<> storage;
-  hv::netvsc nic{ex, bus, interrupts, storage};
+  hv::netvsc nic{ex, bus, interrupts};
   vtr::fixed_buffer_pool<2048, 64> pool;
   host_ends ends;
 
@@ -93,9 +92,13 @@ struct machine {
     all.ends = {.out = reinterpret_cast<hv::ring_header*>(first),
                 .in = reinterpret_cast<hv::ring_header*>(first + ring_pages),
                 .capacity = (ring_pages - 1) * sizeof(hv::page)};
-    require(co_await all.nic.start(*all.bus.find_offer(hv::network_class),
-                                   {std::move(rings), all.memory.take(16), all.memory.take(1)},
-                                   {.vp = 0, .out_ring_bytes = ring_pages * sizeof(hv::page)}));
+    constexpr hv::netvsc_slots slots{.sends = 60, .received = 128, .transfers = 65};
+    static_assert(slots.work_bytes() <= sizeof(hv::page) &&
+                  slots.record_bytes() <= 3 * sizeof(hv::page));
+    require(co_await all.nic.start(
+        *all.bus.find_offer(hv::network_class),
+        {std::move(rings), all.memory.take(16), all.memory.take(1), all.memory.take(3)},
+        {.vp = 0, .out_ring_bytes = ring_pages * sizeof(hv::page), .slots = slots}));
   }
 };
 

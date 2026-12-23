@@ -40,6 +40,7 @@ vtr::task<boot> bring_up(vtr::hyperv::vmbus& bus, vtr::hyperv::vmbus_config conf
     print("vmbus: %s\n", failed.what());
     co_return boot::no_adapter;
   }
+  network.say_dropped_offers();
   if (!bus.find_offer(vtr::hyperv::network_class)) {
     print("vmbus: no network adapter offered\n");
     co_return boot::no_adapter;
