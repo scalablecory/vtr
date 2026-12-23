@@ -1109,18 +1109,24 @@ Done:
 
 ## I. Fuzz
 
-- [ ] **I1.** `tools/fuzz/campaign.py TARGET` builds only the named targets, and its merge
-  keeps hand-written seeds. (From the HTTP/3 batch self-review, 2026-12-22: a 120 s
-  campaign took 28 minutes, nearly all a full linux-fuzz build.)
-- [ ] **I2.** A fuzz run in one line: `ci.sh fuzz NAME SECONDS` (or `campaign.py`) loads
-  the seeds, runs a 10 s smoke run and then the long run, and prints executions and
-  new-coverage counts. (From the Windows PC's NetVSC, VMBus, heap and shim self-reviews,
-  2026-12-22; also 12d json, 2026-12-15.)
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
 
 Done:
 
+- [x] **I1.** `tools/fuzz/campaign.py TARGET` builds only the named targets, and refuses an
+  unknown name before it builds. Its merge replaces only the files libFuzzer named, so
+  hand-written seeds stay, and only adds to a corpus that several targets share (the four
+  TCP targets' merges each dropped what the others need). A first `http3_frame_fuzz` run
+  in a worktree with no linux-fuzz tree took 88 s with ccache off, 70 s of it fuzzing (the
+  PC, 4 build jobs, load 1.6). (2026-12-23; `tools/tests/test_campaign.py`,
+  `tools/tests/campaign_mutations.json`.) (From the HTTP/3 batch self-review, 2026-12-22:
+  a 120 s campaign took 28 minutes, nearly all a full linux-fuzz build.)
+- [x] **I2.** `tools/fuzz/campaign.py --smoke --seconds S TARGET` is a fuzz run in one
+  line: 10 s from the committed seeds alone, the long run when that passed, the merge, and
+  a last line with the inputs run and the coverage gained over the committed seeds.
+  (2026-12-23; the same tests.) (From the Windows PC's NetVSC, VMBus, heap and shim
+  self-reviews, 2026-12-22; also 12d json, 2026-12-15.)
 - [x] `tools/testing/src/fuzz_replay.cpp` reports corpus files and edge inputs apart and
   fails on a missing or empty corpus (b02d447b8).
 
