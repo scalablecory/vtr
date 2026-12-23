@@ -9,7 +9,8 @@ usage: hv_run.py IMAGE.vhdx [--seconds N] [--until TEXT]... [--expect TEXT]... [
                  [--memory MB] [--cores N] [--event SECONDS:ACTION]... [--console-closed]
                  [--screens FOLDER] [--runner FOLDER]
 --screens writes the pictures that the action screenshot took to FOLDER, as PNG files.
-Exit status: 0 if the run ended as it should and every --expect was said, else 1.
+Exit status: 0 if the run ended as it should, every --expect was said and the bytes of every
+picture were understood, else 1.
 """
 import argparse
 import json
@@ -81,16 +82,45 @@ def png(width, height, pixels):
             chunk(b'IDAT', zlib.compress(bytes(rows))) + chunk(b'IEND', b''))
 
 
+def find_pixels(data, size):
+    """The `size` bytes of pixels in what Hyper-V gave, and in words how they were told from the
+    rest: the pixels alone, or with four bytes more, at one end, that are a length. The pixels
+    are None when nothing explains the bytes, or two readings do."""
+    if len(data) == size:
+        return data, 'the pixels alone'
+    if len(data) != size + 4:
+        return None, '%d bytes for %d of pixels' % (len(data), size)
+    lengths = {size: 'the length of the pixels', size + 4: 'the length of all bytes'}
+    found = [
+        (pixels, '%s, %s-endian, %s them' % (lengths[int.from_bytes(four, order)], order, place))
+        for four, pixels, place in ((data[:4], data[4:], 'before'), (data[-4:], data[:-4], 'after'))
+        for order in ('big', 'little') if int.from_bytes(four, order) in lengths]
+    if len(found) == 1:
+        return found[0]
+    return None, '4 bytes more than the pixels, %s: first %s, last %s' % (
+        'a length at both ends' if found else 'and no length', data[:8].hex(' '),
+        data[-8:].hex(' '))
+
+
 def save_screens(files, folder):
-    """The run's pictures as PNG files in `folder`, each named on the console."""
+    """The run's pictures as PNG files in `folder`, each named on the console. One whose bytes
+    cannot be explained is copied there as it is. Whether all could."""
     folder.mkdir(parents=True, exist_ok=True)
+    good = True
     for raw in sorted(files.glob('screen-*.rgb565')):
-        size = re.fullmatch(r'(screen-\d+)-(\d+)x(\d+)', raw.stem)
-        if not size:
+        name = re.fullmatch(r'(screen-\d+)-(\d+)x(\d+)', raw.stem)
+        if not name:
             sys.exit('hv_run: not a picture of the runner: ' + raw.name)
-        target = folder / (size[1] + '.png')
-        target.write_bytes(png(int(size[2]), int(size[3]), raw.read_bytes()))
-        print('--- %s' % target)
+        width, height = int(name[2]), int(name[3])
+        pixels, how = find_pixels(raw.read_bytes(), 2 * width * height)
+        target = folder / (name[1] + '.png' if pixels else raw.name)
+        if pixels:
+            target.write_bytes(png(width, height, pixels))
+        else:
+            shutil.copyfile(raw, target)
+            good = False
+        print('--- %s (%s)' % (target, how))
+    return good
 
 
 def start_task():
@@ -143,13 +173,12 @@ def main(argv=None, start=start_task):
     log = files / 'hyperv-log.txt'
     if log.exists():
         print("--- Hyper-V's log\n" + log.read_text(encoding='utf-8-sig', errors='replace'))
-    if args.screens:
-        save_screens(files, args.screens)
+    pictured = not args.screens or save_screens(files, args.screens)
     print('--- ' + json.dumps(ended))
     missing = [text for text in args.expect if text not in said]
     for text in missing:
         print('hv_run: not said: ' + text)
-    return 0 if ended['ok'] and not missing else 1
+    return 0 if ended['ok'] and pictured and not missing else 1
 
 
 if __name__ == '__main__':

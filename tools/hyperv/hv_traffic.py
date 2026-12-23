@@ -69,6 +69,8 @@ class Run:
                    '--seconds', str(args.seconds)]
         for event in args.event:
             command += ['--event', event]
+        if getattr(args, 'screens', None):  # hv_hello.py's
+            command += ['--screens', str(args.screens)]
         self.process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
         self.address = None
 

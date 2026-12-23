@@ -1,5 +1,5 @@
 # Runs runner.ps1, the copy beside this file, unmodified and unelevated, against a fake Hyper-V
-# module and a fake COM1 pipe: twelve runs, about 80 s. A manual check, for Windows PowerShell.
+# module and a fake COM1 pipe: fourteen runs, about 90 s. A manual check, for Windows PowerShell.
 #
 #   powershell -ExecutionPolicy Bypass -File runner_check.ps1 -Folder C:\a\new\folder
 #
@@ -27,6 +27,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runner.ps1') -Destination $Fold
 $global:fake = [hashtable]::Synchronized(@{
     state = 'None'; boots = 0; notes = ''; disk = $null; mac = $null; macs = 0
     calls = New-Object Collections.ArrayList
+    sizes = New-Object Collections.ArrayList
     stop = $false; off_at = 0; unheard = 0; stalled = 0; left = 0
     stopping = 0 }) # how many more times a VM that turns off says that it still does
 
@@ -127,7 +128,9 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
 function global:Get-WinEvent { }
 
 # The management interface, of which the runner asks one thing: a picture of the screen. The
-# fake's starts with four pixels of 0x1234, and what it was asked for goes to `calls`.
+# fake's starts with four pixels of 0x1234 and has four bytes more than its pixels, as the
+# real Hyper-V's has (where, and what they say, is a guess). `sizes` has the length of each
+# picture of the run instead, -1 for none at all. What was asked for goes to `calls`.
 function global:Get-WmiObject {
   param($Namespace, $Class, $Filter)
   if ($Class -eq 'Msvm_ComputerSystem') {
@@ -147,9 +150,18 @@ function global:Get-WmiObject {
   $service | Add-Member ScriptMethod InvokeMethod {
     $asked = $args[1].asked
     [void]$global:fake.calls.Add("$($args[0]) $($asked.TargetSystem) $($asked.WidthPixels)x$($asked.HeightPixels)")
-    $pixels = New-Object byte[] (2 * $asked.WidthPixels * $asked.HeightPixels)
-    for ($i = 0; $i -lt 8; $i += 2) { $pixels[$i] = 0x34; $pixels[$i + 1] = 0x12 }
-    [pscustomobject]@{ ReturnValue = 0; ImageData = $pixels }
+    $size = 4 + 2 * $asked.WidthPixels * $asked.HeightPixels
+    if ($global:fake.sizes.Count) {
+      $size = $global:fake.sizes[0]
+      $global:fake.sizes.RemoveAt(0)
+    }
+    if ($size -lt 0) { return [pscustomobject]@{ ReturnValue = 0; ImageData = $null } }
+    $bytes = New-Object byte[] $size
+    if ($size -gt 12) {
+      $bytes[1] = 0x18; $bytes[3] = 0x04 # 1572868, the high byte first
+      for ($i = 4; $i -lt 12; $i += 2) { $bytes[$i] = 0x34; $bytes[$i + 1] = 0x12 }
+    }
+    [pscustomobject]@{ ReturnValue = 0; ImageData = $bytes }
   }
   $service
 }
@@ -196,7 +208,8 @@ function check($what, $good) {
 function event($at, $do) { @{ at = $at; do = $do } }
 
 # One run of the runner: its request, result and console are $asked, $result and $console.
-function go($id, $request, $off_at = 0, $stopping = 0) {
+# $refused: how many of its events are not to be done.
+function go($id, $request, $off_at = 0, $stopping = 0, $refused = 0) {
   $fake.stopping = $stopping
   $fake.calls.Clear()
   $fake.boots = 0
@@ -213,7 +226,7 @@ function go($id, $request, $off_at = 0, $stopping = 0) {
   $script:console = $(if (Test-Path -LiteralPath $heard) { Get-Content -LiteralPath $heard -Raw } else { '' })
   "$id`: ok=$($result.ok) ended='$($result.ended)' error='$($result.error)' unheard=$($fake.unheard) stalled=$($fake.stalled) left=$($fake.left)"
   check 'ran without an error' ($result.ok -and -not $result.error)
-  check 'every event done' (-not @($result.events | Where-Object { $_.said -ne 'done' }))
+  check "every event done, but $refused" (@($result.events | Where-Object { $_.said -ne 'done' }).Count -eq $refused)
   check 'the VM is gone, the work folder empty' ($fake.state -eq 'None' -and -not (Get-ChildItem (Join-Path $Folder 'work') -Force))
 }
 
@@ -264,10 +277,20 @@ $fake.calls | ForEach-Object { "       $_" }
 go 'screen' @{ seconds = 3; events = @((event 1 'screenshot'), (event 2 'screenshot')) }
 $pictures = @(Get-ChildItem -LiteralPath (Join-Path $Folder 'out\screen') -Filter '*.rgb565' | Sort-Object Name)
 check 'two pictures, in the run''s folder' (($pictures.Name -join ' ') -eq 'screen-1-1024x768.rgb565 screen-2-1024x768.rgb565')
-$start = @([IO.File]::ReadAllBytes($pictures[0].FullName)[0..1])
-check 'as Hyper-V gave them' ($pictures[0].Length -eq 1572864 -and $start[0] -eq 0x34 -and $start[1] -eq 0x12)
+$start = @([IO.File]::ReadAllBytes($pictures[0].FullName)[0..5])
+check 'as Hyper-V gave them' ($pictures[0].Length -eq 1572868 -and ($start -join ' ') -eq '0 24 0 4 52 18')
 check 'of this VM alone' (@($fake.calls -like 'machine *').Count -eq 2 -and -not @($fake.calls -like 'machine *' -ne "machine Name='id'"))
 $fake.calls | ForEach-Object { "       $_" }
+
+# Four are kept as they came, and three refused: nothing, no bytes, one byte too many.
+foreach ($size in -1, 0, 1, 1572864, 1572870, 4194304, 4194305) { [void]$fake.sizes.Add($size) }
+go 'sizes' @{ seconds = 3; events = @(1..7 | ForEach-Object { event 1 'screenshot' }) } 0 0 3
+$pictures = @(Get-ChildItem -LiteralPath (Join-Path $Folder 'out\sizes') -Filter '*.rgb565' | Sort-Object Name)
+check 'whatever came was kept, up to 4 MiB' ((@($pictures | ForEach-Object { $_.Length }) -join ' ') -eq '1 1572864 1572870 4194304')
+$result.events | ForEach-Object { "       $($_.said)" }
+
+go 'too-many' @{ seconds = 3; events = @(1..9 | ForEach-Object { event 1 'screenshot' }) } 0 0 1
+check 'eight pictures and no more' (@(Get-ChildItem -LiteralPath (Join-Path $Folder 'out\too-many') -Filter '*.rgb565').Count -eq 8)
 
 $fake.stop = $true
 [void]$machine.EndInvoke($running)

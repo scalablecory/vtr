@@ -25,7 +25,8 @@ $actions = 'remove-adapter', 'add-adapter', 'restore-adapter', 'disconnect-adapt
            'add-disk', 'add-read-only-disk', 'swap-disk', 'grow-disk', 'remove-disk',
            'add-dvd', 'remove-dvd', 'suspend', 'resume', 'reset',
            'stop-reading', 'read-again', 'close-console', 'open-console', 'screenshot'
-$screen = @{ width = 1024; height = 768; most = 8 } # of one picture, and pictures of a run
+# Of one picture, and how many a run may take.
+$screen = @{ width = 1024; height = 768; bytes_max = 4MB; most = 8 }
 $screens = 0 # taken
 $off_seconds_max = 30 # that a VM may take to be off once it is turned off
 $reading = $true # the console's pipe; false between stop-reading and read-again
@@ -129,8 +130,8 @@ function turn_off($vm) {
 }
 
 # Hyper-V's own picture of this VM's screen, scaled to $screen's size, as a file of the run:
-# rows from the top, two bytes a pixel, the low byte first, 5 bits red, 6 green, 5 blue.
-# Hyper-V's cmdlets have none, so this asks its management interface, for the VM by its id.
+# rows from the top, two bytes a pixel, the low byte first, 5 bits red, 6 green, 5 blue, and
+# four bytes more, of which nothing says what they are. Hyper-V's cmdlets have none, so this asks its management interface, for the VM by its id.
 function save_screen($vm) {
   if ($script:screens -ge $screen.most) { throw 'no more pictures in one run' }
   $space = 'root\virtualization\v2'
@@ -146,11 +147,13 @@ function save_screen($vm) {
   $ask.SetPropertyValue('HeightPixels', [uint16]$screen.height)
   $answer = $service.InvokeMethod('GetVirtualSystemThumbnailImage', $ask, $null)
   if ($answer.ReturnValue -ne 0) { throw "Hyper-V gave no picture: $($answer.ReturnValue)" }
-  $pixels = [byte[]]$answer.ImageData
-  if ($pixels.Length -ne 2 * $screen.width * $screen.height) { throw "a picture of $($pixels.Length) bytes" }
+  if ($null -eq $answer.ImageData) { throw 'Hyper-V gave a picture without bytes' }
+  $bytes = [byte[]]$answer.ImageData
+  # Kept as they came: Hyper-V adds bytes that are no pixels, and hv_run.py tells them apart.
+  if ($bytes.Length -lt 1 -or $bytes.Length -gt $screen.bytes_max) { throw "a picture of $($bytes.Length) bytes" }
   ++$script:screens
   $name = "screen-$($script:screens)-$($screen.width)x$($screen.height).rgb565"
-  [IO.File]::WriteAllBytes((Join-Path $out $name), $pixels)
+  [IO.File]::WriteAllBytes((Join-Path $out $name), $bytes)
 }
 
 # The VM's console, not connected yet. Whoever serves the pipe may learn who this is, and not
@@ -296,7 +299,7 @@ try {
         try { $read = $pipe.ReadAsync($buffer, 0, $buffer.Length) } catch { $read = $null }
       }
     } elseif (-not $read) {
-      Start-Sleep -Milliseconds 50
+      Start-Sleep -Milliseconds 5 # a machine that was reset prints its first line within 50 ms
       if ($pipe) { $pipe.Dispose() }
       $pipe = new_console
       try {

@@ -107,6 +107,9 @@ mixture.
 - hello-web's UEFI tests, on `hello_web_hyperv` with Hyper-V's parts and on plain KVM
   (`hello_web_hyperv*_qemu`, `hello_web_hyperv_on_kvm*_qemu`), and its twin over NetVSC
   (`hello_web_twin_hyperv`).
+- The same checks of `hello_web_hyperv` on the real host, HTTP/2, HTTP/3 and mDNS among
+  them, and under an adapter that comes back, is replaced, or a console that stalls
+  (`tools/hyperv/hv_hello.py`; `tests/README.md` has what was seen, and what was not).
 - The twins only count the reset. `platform::reset()` itself, and hello-web's run loop on
   NetVSC, run on a real host alone.
 - The mutations are in `tests/mutations.json`; those of the images run on `kvm-x86_64`.

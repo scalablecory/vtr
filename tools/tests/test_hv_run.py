@@ -72,9 +72,8 @@ class HvRun(unittest.TestCase):
         self.run_tool('--console-closed')
         self.assertIs(self.request['console_closed'], True)
 
-    def test_the_pictures_become_png_files(self):
-        # Two rows of two pixels: red, green; blue, white.
-        raw = bytes.fromhex('00f8 e007 1f00 ffff')
+    def picture(self, raw):
+        """The run whose picture is `raw`: its status, what it said and the folder it filled."""
         folder = self.runner / 'pictures'
         real = hv_run.run
 
@@ -83,8 +82,42 @@ class HvRun(unittest.TestCase):
             (files / 'screen-1-2x2.rgb565').write_bytes(raw)
             return ended, files
         with mock.patch.object(hv_run, 'run', run):
-            _, out = self.run_tool('--screens', str(folder))
-        self.assertIn(str(folder / 'screen-1.png'), out)
+            return *self.run_tool('--screens', str(folder)), folder
+
+    def test_a_length_beside_the_pixels_is_found_and_named(self):
+        pixels = bytes.fromhex('00f8 e007 1f00 ffff')
+        self.assertEqual(hv_run.find_pixels(pixels, 8), (pixels, 'the pixels alone'))
+        for four, what in (('0000000c', 'the length of all bytes, big-endian'),
+                           ('00000008', 'the length of the pixels, big-endian'),
+                           ('0c000000', 'the length of all bytes, little-endian'),
+                           ('08000000', 'the length of the pixels, little-endian')):
+            four = bytes.fromhex(four)
+            self.assertEqual(hv_run.find_pixels(four + pixels, 8),
+                             (pixels, what + ', before them'))
+            self.assertEqual(hv_run.find_pixels(pixels + four, 8), (pixels, what + ', after them'))
+
+    def test_bytes_that_nothing_explains_are_not_guessed_at(self):
+        length = bytes.fromhex('0000000c')
+        for raw, why in ((b'', '0 bytes for 8'), (bytes(7), '7 bytes for 8'),
+                         (bytes(10), '10 bytes for 8'), (length + bytes(9), '13 bytes for 8'),
+                         (bytes(12), 'and no length'),
+                         (length + bytes(4) + length, 'at both ends')):
+            pixels, how = hv_run.find_pixels(raw, 8)
+            self.assertIsNone(pixels)
+            self.assertIn(why, how)
+        status, out, folder = self.picture(bytes(range(12)))
+        self.assertEqual(status, 1)
+        self.assertIn('first 00 01 02 03 04 05 06 07, last 04 05 06 07 08 09 0a 0b', out)
+        self.assertEqual([p.name for p in folder.iterdir()], ['screen-1-2x2.rgb565'])
+        self.assertEqual((folder / 'screen-1-2x2.rgb565').read_bytes(), bytes(range(12)))
+
+    def test_the_pictures_become_png_files(self):
+        # Two rows of two pixels: red, green; blue, white.
+        raw = bytes.fromhex('00f8 e007 1f00 ffff')
+        status, out, folder = self.picture(bytes.fromhex('0000000c') + raw)
+        self.assertEqual(status, 0)
+        self.assertIn('%s (the length of all bytes, big-endian, before them)' % (
+            folder / 'screen-1.png'), out)
         data = (folder / 'screen-1.png').read_bytes()
         self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
         self.assertEqual(struct.unpack('>IIBB', data[16:26]), (2, 2, 8, 2))

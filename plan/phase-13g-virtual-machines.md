@@ -203,9 +203,15 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     - [x] The event log names the host as the source of that reading, and the RTC elsewhere
           (`platforms/web-host/common/include/vtr/web_host/event_log.hpp`).
   - [ ] The real host: each of hello-web's features seen there, or named as not seen.
-  - [ ] The runner's `screenshot` and its wait for a VM that turns off: written, and checked
-        against no Hyper-V, real or fake, until `runner_check.ps1` has run and the owner has
-        installed it.
+    - [x] All but the picture (`tools/hyperv/hv_hello.py`, 2026-12-22, Windows build 26300;
+          the table is in `platforms/hyperv-x86_64/tests/README.md`): HTTP/1.1, HTTP/2,
+          HTTP/3, mDNS and the live log, an adapter that comes back or is replaced under
+          load, a console that stalls. Named as not seen, for want of a router or a rival:
+          SLAAC, DHCPv6, link-local IPv4, a name that is taken.
+    - [ ] The log on the display, in colour, at boot and after traffic.
+  - [ ] The runner's `screenshot` keeps Hyper-V's picture, which has four bytes more than its
+        pixels; `hv_run.py` has to find out what they are. Written, and tried on no Hyper-V
+        until `runner_check.ps1` has run and the owner has installed it.
 
 ## Windows I/O backends (from phase 11c)
 
