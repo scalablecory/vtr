@@ -2,10 +2,12 @@
 // through the awaiters and through plain blocking calls, a TCP round trip, and bulk TCP.
 #include <array>
 #include <cstring>
+#include <thread>
 
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/iocp/doorbell.hpp>
 #include <vtr/iocp/net.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
@@ -141,6 +143,41 @@ BENCHMARK("iocp: TCP bulk over loopback, per 64 KiB", n) {
   start_detached(send_bulk(pair.client, n));
   start_detached(read_bulk(pair.server, n * bulk_bytes, &done));
   run(pair.port, done);
+}
+
+namespace {
+task<void> answer(iocp::doorbell& mine, iocp::doorbell& other, std::uint64_t n, bool starts,
+                  bool* done) {
+  if (starts)
+    other.ring();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    co_await mine.wait();
+    if (!starts || i + 1 < n)
+      other.ring();
+  }
+  *done = true;
+}
+} // namespace
+
+BENCHMARK("iocp: a doorbell rung and waited for, on one thread", n) {
+  iocp::port port;
+  iocp::doorbell bell = iocp::doorbell::open(port);
+  bool done = false;
+  start_detached(answer(bell, bell, n, true, &done));
+  run(port, done);
+}
+
+BENCHMARK("iocp: two sleeping threads wake each other by doorbell, one round", n) {
+  iocp::port ports[2];
+  iocp::doorbell bells[2] = {iocp::doorbell::open(ports[0]), iocp::doorbell::open(ports[1])};
+  const auto side = [&](int me) {
+    bool done = false;
+    start_detached(answer(bells[me], bells[1 - me], n, me == 0, &done));
+    run(ports[me], done);
+  };
+  std::thread other(side, 1);
+  side(0);
+  other.join();
 }
 
 VTR_BENCH_MAIN

@@ -29,7 +29,7 @@ task<io::result<void>> card<H, T>::init(io::cancel_token stop) {
   }
   ready_ = false;
   busy_ = true;
-  auto r = co_await identify(stop);
+  auto r = co_await identify(io::error::unsupported, stop);
   busy_ = false;
   ready_ = r.has_value();
   lost_ = false;
@@ -196,7 +196,7 @@ task<io::result<void>> card<H, T>::find_card(io::cancel_token stop) {
     lost_ = false;
     co_return io::result<void>{};
   }
-  auto r = co_await identify(stop);
+  auto r = co_await identify(io::error::timed_out, stop);
   if (!r)
     co_return r;
   lost_ = false;
@@ -300,7 +300,7 @@ task<io::result<void>> card<H, T>::finish_transfer(io::result<void> r, bool mult
 }
 
 template <host_controller H, io::timer_service T>
-task<io::result<void>> card<H, T>::identify(io::cancel_token stop) {
+task<io::result<void>> card<H, T>::identify(io::error silent, io::cancel_token stop) {
   info_ = {};
   if (!h_->card_present()) {
     ++stats_.removed;
@@ -329,9 +329,9 @@ task<io::result<void>> card<H, T>::identify(io::cancel_token stop) {
   for (;;) {
     auto o = co_await app_command(cmd::sd_send_op_cond, arg, response_type::r3, stop);
     if (!o) {
-      // No answer to ACMD41 on a version 1 card: an MMC card, not this driver's.
+      // No answer to CMD8 nor to ACMD41: an MMC card, or an empty slot without card detect.
       if (o.error() == io::error::timed_out && !info_.version2)
-        co_return std::unexpected(io::error::unsupported);
+        co_return std::unexpected(silent);
       co_return std::unexpected(o.error());
     }
     if (!(*o & ocr::voltage_32_34))

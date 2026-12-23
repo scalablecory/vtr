@@ -1,6 +1,6 @@
 # tcp
 
-Status: preview (0.4.0). Decisions 0019, 0022, 0042.
+Status: preview (0.4.0). Decisions 0019, 0022, 0042, 0234.
 
 TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): the caller passes segments and
 time in and pulls segments out. Sockets and demultiplexing live in `netstack`.
@@ -37,9 +37,11 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
 ## Files
 
 - `include/vtr/tcp/tcp.hpp`: the whole interface: `seq`, `segment` and its header codec,
-  `byte_ring` and `send_buffer`, the `reno` and `cubic` congestion controllers,
-  `challenge_limiter`, `config`, `state`, `connection_stats` and `connection`, with the
-  feature switches (`has_timestamps`, `has_sack`, ...).
+  `byte_ring` and `send_buffer`, the `reno` and `cubic` congestion controllers, `config`,
+  `state`, `connection_stats` and `connection`, with the feature switches
+  (`has_timestamps`, `has_sack`, ...).
+- `include/vtr/tcp/challenge_limiter.hpp`: `challenge_limiter`, the budget of challenge
+  ACKs that a stack's connections share (`tcp.hpp` includes it).
 - `src/tcp.cpp`: the segment codec, the send buffer and ring, and the connection's setup
   (reset, opens, SYN cookies), MSS and path MTU, state changes and the application's
   read, write and close.
@@ -153,6 +155,12 @@ connections with `config::rack` (on by default):
   A timer covers the first transmission not yet due. RACK starts recovery like a third
   duplicate ACK (`rack_recoveries`), and in recovery it finds lost retransmissions
   (`rack_lost_retransmissions`) and holes above the highest SACK, which IsLost cannot.
+- **Late segments** (decision 0234). Reordering is seen when a segment never resent
+  arrives after later ones, or when a D-SACK reports what the latest fast recovery resent.
+  Such a D-SACK also widens the window by a quarter of the least RTT, once a round trip,
+  to SRTT at most; after 16 recoveries without one it is a quarter again. Once reordering
+  was seen, only time starts recovery, not the count of duplicate ACKs (but for a byte the
+  log has forgotten), and until then each SACKed segment lets a new one out.
 - **Tail loss probes.** With data out and no recovery, a probe goes two SRTTs after the
   last send or ACK (plus 200 ms with one segment out), at most when the RTO would fire.
   It is new data past the congestion window if the peer's window takes it, else the last
@@ -203,17 +211,16 @@ records of that time. Tests: `tcp_test` "with a burst", "bursts are whole segmen
 burst", "a D-SACK is never part of a burst", "RACK sees a loss inside a burst".
 
 ## Not supported
-Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss undo, RACK's adaptive reordering window (RFC 8985 6.2 step 4's
-multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 3168
-6.1.2's rule for a congestion window of
-one segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
-retransmission, the sender's use of D-SACK beyond TLP (RFC 8985 7.4: a received D-SACK
-tells whether a probe repaired a loss; otherwise received D-SACKs are ignored, so a
-spurious recovery is not undone), out-of-band urgent data. TCP Fast Open (RFC 7413) is
-out of scope, decided by the owner (2026-12-11): the RFC is experimental, middleboxes and
-browsers dropped it, and data in the SYN can be replayed (the reason TLS 0-RTT is
-excluded, decision 0045). A Fast Open option in a SYN is ignored, as RFC 7413 lets a
-server do, so the client falls back to the ordinary handshake.
+Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss undo, RACK's
+TSecr test of a retransmission's ACK, RFC 3168 6.1.2's rule for a congestion window of one
+segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
+retransmission, undoing a spurious recovery (a received D-SACK tells whether a probe
+repaired a loss and widens RACK's reordering window, and does not give the congestion
+window back), out-of-band urgent data. TCP Fast Open (RFC 7413) is out of scope, decided
+by the owner (2026-12-11): the RFC is experimental, middleboxes and browsers dropped it,
+and data in the SYN can be replayed (the reason TLS 0-RTT is excluded, decision 0045). A
+Fast Open option in a SYN is ignored, as RFC 7413 lets a server do, so the client falls
+back to the ordinary handshake.
 
 ## SYN cookies
 The host keys and checks a cookie (`netstack` does, RFC 4987 3.6); this library builds

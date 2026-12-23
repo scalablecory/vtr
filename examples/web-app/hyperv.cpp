@@ -13,10 +13,10 @@
 //   failure status.
 // An adapter offered later is not taken up while virtio-net serves.
 //
-// Where it cannot recover, the host keeping the adapter's channel or the adapter coming back
-// with another address, the image says so, waits (web_app::hyperv::reset_pause) and resets the
-// machine. A cause that outlasts the reset makes that a loop, a slow one because of the wait.
-// The test image finishes with a failure status instead.
+// Where it cannot recover, the host keeping the adapter's channel, the image says so, waits
+// (web_app::hyperv::reset_pause) and resets the machine. A cause that outlasts the reset makes
+// that a loop, a slow one because of the wait. The test image finishes with a failure status
+// instead. Another adapter in the first one's place is served on, with a lease of its own.
 //
 // The machine above the device is hyperv_app.hpp, which the simulated twin
 // (sim/board_hyperv.hpp) compiles too; this file holds the platform's part.
@@ -150,12 +150,12 @@ task<void> boot(guest& on, app::boot& out) {
 // says why and ends, and the caller finishes with a failure.
 struct ending {
   guest* on;
-  task<void> operator()(app::adapter_end end) const {
+  task<void> operator()(app::adapter_end) const {
 #ifdef VTR_WEB_APP_TEST_SERVICES
-    platform::print("cannot go on: %s\n", app::why(end));
+    platform::print("cannot go on: %s\n", app::why);
     co_return;
 #else
-    co_await app::reset_after(on->ex, &platform::print, end, &platform::reset, on->stop.token());
+    co_await app::reset_after(on->ex, &platform::print, &platform::reset, on->stop.token());
 #endif
   }
 };

@@ -126,7 +126,8 @@ What every item here shares:
 
 ### SDHOST, the BCM2835's other SD controller
 
-**State.** Not built. `platforms/aarch64-kernel/include/vtr/platform/board.hpp:239`
+**State.** Built 2026-12-23, without DMA (`hal/bcm2835`'s `sdhost.hpp`; its README has what
+each source says). `platforms/aarch64-kernel/include/vtr/platform/board.hpp:239`
 already finds the node (`brcm,bcm2835-sdhost`, `platforms/aarch64-kernel/dts/raspi3b.dts:195`,
 `reg = <0x7e202000 0x100>`); nothing uses it.
 

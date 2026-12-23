@@ -232,6 +232,15 @@ concept host_controller =
       { h.set_bus_width(width) } -> std::same_as<io::result<void>>;
     };
 
+// A host controller that can also run the bus at high speed (high_speed.hpp).
+// set_high_speed() changes the timing with the SD clock stopped: the next set_clock()
+// starts it. A controller powers up, and init() leaves it, at default speed.
+template <class H>
+concept high_speed_host = host_controller<H> && requires(H& h, const H& ch, bool on) {
+  { ch.has_high_speed() } -> std::same_as<bool>;
+  { h.set_high_speed(on) } -> std::same_as<io::result<void>>;
+};
+
 // Awaits one request the caller owns (it must stay where it is until the await ends).
 template <host_controller H>
 class request_awaiter {

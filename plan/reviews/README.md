@@ -65,8 +65,8 @@ phase 13h by backlog item).
 | [2026-12-12-p11-quic.md](2026-12-12-p11-quic.md) | Phase 11: the QUIC transport | 2026-12-12 | 12 (P11Q-) | 0 |
 | [2026-12-12-p11-tls-quic-h2.md](2026-12-12-p11-tls-quic-h2.md) | Phase 11: TLS's QUIC mode, QUIC's TLS adapter, HTTPS over HTTP/2 | 2026-12-12 | 20 (P11T-) | 1: P11T-12 (phase 11) |
 | [2026-12-12-p13b-gem-phy.md](2026-12-12-p13b-gem-phy.md) | Phase 13b: Cadence GEM, MDIO and the PHY, the zcu102's entropy | 2026-12-12 | 18 (P13BG-) | 3: P13BG-12 (phase 13f); P13BG-2 (phase 14); P13BG-7 (phase 15g) |
-| [2026-12-12-p13b-sd-lan95xx.md](2026-12-12-p13b-sd-lan95xx.md) | Phase 13b: SD card driver, SDHCI, LAN95xx, the HID keyboard, the Pi twins (repros: `.patch` and `-mutations.json` beside it) | 2026-12-12 | 19 (P13BS-) | 4: P13BS-5 (phase 13b (done)); P13BS-10, 13 (phase 13f); P13BS-7 (phase 15d) |
-| [2026-12-12-p13b-usb-rpi.md](2026-12-12-p13b-usb-rpi.md) | Phase 13b: the USB host stack, DWC2 and the Raspberry Pi compositions | 2026-12-12 | 16 (P13BU-) | 2: P13BU-13 (phase 13f); P13BU-11 (phase 15d) |
+| [2026-12-12-p13b-sd-lan95xx.md](2026-12-12-p13b-sd-lan95xx.md) | Phase 13b: SD card driver, SDHCI, LAN95xx, the HID keyboard, the Pi twins (repros: `.patch` and `-mutations.json` beside it) | 2026-12-12 | 19 (P13BS-) | 3: P13BS-5 (phase 13b (done)); P13BS-13 (phase 13f); P13BS-7 (phase 15d) |
+| [2026-12-12-p13b-usb-rpi.md](2026-12-12-p13b-usb-rpi.md) | Phase 13b: the USB host stack, DWC2 and the Raspberry Pi compositions | 2026-12-12 | 16 (P13BU-) | 1: P13BU-11 (phase 15d) |
 | [2026-12-13-agent-workability/](2026-12-13-agent-workability/README.md) | What keeps the code base workable for agents and what is degrading: organization, comments, separation of concerns, anti-patterns, documents, past sessions, rules and skills; its findings are placed in phase 13h by backlog item, not by id | 2026-12-13 | 44 (AW-) | not counted |
 | [2026-12-14-phase-closures.md](2026-12-14-phase-closures.md) | Which phases close now under the 2026-12-14 closing rule, and where each leftover item goes | 2026-12-14 | unnumbered | not counted |
 | [2026-12-14-plan-reorganization.md](2026-12-14-plan-reorganization.md) | A showcase phase first, 13h's standing work out of the phases, the 13f/13k/15 boundary, 12e's design document, 12b's misfits, and the ordering that serves the owner's priority | 2026-12-14 | unnumbered | not counted |
@@ -84,6 +84,7 @@ phase 13h by backlog item).
 | [2026-12-20-m5-prototype-read-inventory.md](2026-12-20-m5-prototype-read-inventory.md) | Supporting read inventory for the M5 prototype review | 2026-12-20 | unnumbered | not counted |
 | [2026-12-20-m5-prototype.md](2026-12-20-m5-prototype.md) | M5 I/O prototype functional correctness | 2026-12-20 | 4 (PRV-) | 0 |
 | [2026-12-20-vtune-profile.md](2026-12-20-vtune-profile.md) | Ad-hoc VTune profiling wrapper | 2026-12-20 | 3 (VTP-) | 0 |
+| [2026-12-23-sdio-xhci-pcie.md](2026-12-23-sdio-xhci-pcie.md) | the SDIO bus and `sdio_slot`, xHCI's tables as pages, PCIe enumeration | 2026-12-23 | 12 (SXP-) | 0 |
 <!-- end generated -->
 
 ## How the open findings are counted

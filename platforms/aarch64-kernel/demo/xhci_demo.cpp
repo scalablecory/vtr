@@ -10,7 +10,10 @@
 // - VTR_XHCI_KBD: usb-kbd (HID boot keyboard): keys the test types through the monitor
 //   (sendkey) arrive as characters;
 // - VTR_XHCI_HUB: usb-hub with usb-net behind its port 1 (a route string, the hub's slot
-//   fields): ARP through the hub.
+//   fields): ARP through the hub;
+// - VTR_XHCI_HOTPLUG: usb-hub with a device on its port 1, watched by usb::hub_watcher; the
+//   test's monitor commands put a second one on port 3 and exchange the first for a
+//   usb-net, which answers ARP.
 // ECM's receive and try_transmit are caught (catching.hpp): a failure is printed and the
 // demo fails. Before the ARP a frame over the segment size and a receive into an empty
 // lease show the catches hold (each invalid_argument).
@@ -34,6 +37,9 @@
 #endif
 #ifdef VTR_XHCI_HUB
 #include <vtr/usb/hub.hpp>
+#endif
+#ifdef VTR_XHCI_HOTPLUG
+#include <vtr/usb/hub_watch.hpp>
 #endif
 
 namespace {
@@ -196,6 +202,79 @@ task<bool> keyboard(exec::executor& ex, usb::device& d, lease scratch) {
 }
 #endif
 
+#ifdef VTR_XHCI_HOTPLUG
+using hub_t = usb::hub_device<host_t, exec::executor, paged_buffer_pool<>>;
+
+// Enumerates what the hub's ports get, at address 1 + port, and runs ARP on a usb-net.
+struct plugged {
+  exec::executor* ex;
+  hub_t* hub;
+  bool answered = false;
+  unsigned gone = 0;
+
+  task<bool> connected(std::uint8_t port, io::cancel_token stop) {
+    usb::device d;
+    lease scratch = pool.try_acquire();
+    const auto address = static_cast<std::uint8_t>(1 + port);
+    if (auto r = co_await hub->enumerate_port(port, address, scratch, d, stop); !r) {
+      platform::print("xhci: hub port %u: enumeration failed (%d)\n", port,
+                      static_cast<int>(r.error()));
+      co_return false;
+    }
+    platform::print("xhci: hub port %u: %04x:%04x connected, slot %u\n", port, d.descriptor.vendor,
+                    d.descriptor.product, hc.slot_of(d.address));
+    if (d.descriptor.device_class == 2) // communications: usb-net
+      answered = co_await network(*ex, d, std::move(scratch));
+    co_return true;
+  }
+  task<void> disconnected(std::uint8_t port) {
+    ++gone;
+    platform::print("xhci: hub port %u: disconnected\n", port);
+    co_return;
+  }
+};
+
+using hub_watch_t = usb::hub_watcher<hub_t, plugged>;
+
+task<void> watch(hub_watch_t& w, io::cancel_token stop) {
+  const io::error end = co_await w.run(stop);
+  if (end != io::error::canceled)
+    platform::print("xhci: the hub is lost (%d)\n", static_cast<int>(end));
+}
+
+// Watches the hub until the devices are as the test's commands leave them: something on
+// port 3, and a usb-net in the place of port 1's first device.
+task<bool> hotplug(exec::executor& ex, usb::device& d) {
+  hub_t hub(hc, ex, pool);
+  if (auto r = co_await hub.start(d, {}); !r) {
+    platform::print("xhci: hub start failed (%d)\n", static_cast<int>(r.error()));
+    co_return false;
+  }
+  plugged sink{&ex, &hub};
+  hub_watch_t w(hub, sink);
+  io::cancel_source stop;
+  exec::task_scope s(ex);
+  s.spawn(watch(w, stop.token()));
+  const auto end = ex.now() + time::seconds(30);
+  bool ready = false;
+  const auto both = static_cast<std::uint16_t>((1u << 1) | (1u << 3));
+  while (!(sink.answered && w.taken() == both) && ex.now() < end) {
+    co_await ex.sleep_for(time::milliseconds(20));
+    if (!ready && w.taken() == 1u << 1) {
+      ready = true;
+      platform::print("xhci: hub watched, port 1 in use\n");
+    }
+  }
+  stop.request_cancel();
+  co_await s.join();
+  platform::print("xhci: hot-plug: %llu connected, %u gone, %llu read errors, %s\n",
+                  static_cast<ull>(w.stats().connects), sink.gone,
+                  static_cast<ull>(w.stats().read_errors),
+                  w.polling() ? "polling" : "from the status-change endpoint");
+  co_return sink.answered&& w.taken() == both&& sink.gone == 1 && !w.polling();
+}
+#endif
+
 task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   io::cancel_source stop;
   exec::task_scope s(ex);
@@ -225,11 +304,15 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
     describe(d, p);
 #if defined(VTR_XHCI_KBD)
     ok |= co_await keyboard(ex, d, std::move(scratch));
+#elif defined(VTR_XHCI_HOTPLUG)
+    scratch.reset();
+    if (d.descriptor.device_class == usb::class_hub)
+      ok = co_await hotplug(ex, d);
 #elif defined(VTR_XHCI_HUB)
     if (d.descriptor.device_class != usb::class_hub)
       continue;
-    usb::hub_device<host_t, exec::executor> hub(hc, ex);
-    if (auto r = co_await hub.start(d, pool.try_acquire(), {}); !r) {
+    usb::hub_device<host_t, exec::executor, paged_buffer_pool<>> hub(hc, ex, pool);
+    if (auto r = co_await hub.start(d, {}); !r) {
       platform::print("xhci: hub start failed (%d)\n", static_cast<int>(r.error()));
       continue;
     }
@@ -252,7 +335,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
     ok |= co_await network(ex, d, std::move(scratch));
 #endif
   }
-#if !defined(VTR_XHCI_KBD) && !defined(VTR_XHCI_HUB)
+#if !defined(VTR_XHCI_KBD) && !defined(VTR_XHCI_HUB) && !defined(VTR_XHCI_HOTPLUG)
   platform::print("xhci: usb-storage %s\n", storage_seen ? "enumerated at super speed" : "absent");
 #else
   (void)storage_seen;
@@ -342,8 +425,6 @@ int vtr::platform::app_main() noexcept {
         "%u scratchpads, interrupts by %s\n",
         n.vendor, n.device_id, n.addr.bus, n.addr.device, n.addr.function, hc.ports(), usb3,
         hc.slots_enabled_limit(), hc.context_bytes(), hc.scratchpads(), how ? how : "polling");
-  if (hc.ports_left_out() != 0)
-    print("xhci: %u more ports are not used: a device on one is not seen\n", hc.ports_left_out());
   platform::idle_source idle;
   exec::run(ex, app(ex, irq), idle, irq, hc);
   const auto& s = hc.stats();

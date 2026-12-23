@@ -12,6 +12,17 @@ namespace trace = vtr::throw_trace;
 
 namespace {
 
+// Whether std::current_exception and std::rethrow_exception copy the exception object, each
+// copy with a record of its own (Microsoft's C++ runtime).
+#ifdef _WIN32
+constexpr bool copies = true;
+#else
+constexpr bool copies = false;
+#endif
+// The exceptions that can be held, each traced: one that is caught while it is copied takes two
+// records.
+constexpr std::size_t most_held = trace::hosted_slots - (copies ? 1 : 0);
+
 // The functions a throw passes through, each a frame of its own, through volatile
 // pointers so no call is inlined or proved to throw (.claude/rules/tests.md).
 [[gnu::noinline]] void inner() { vtr::raise<vtr::state_conflict>(vtr::errc::closed); }
@@ -44,13 +55,14 @@ struct large_error : std::exception {
 [[gnu::noinline]] void throw_large() { throw large_error{}; }
 void (*volatile throw_large_fn)() = throw_large;
 
-// Only the final exception object's destructor runs the reentrant scenario.
+// The object that ends while `released` is set, which is the last one, runs the reentrant
+// scenario in its destructor.
 struct reentrant_error : std::exception {
-  static inline const reentrant_error* target = nullptr;
+  static inline bool released = false;
   static inline int destroyed = 0;
   static inline bool traced = false;
   ~reentrant_error() noexcept override {
-    if (this != target)
+    if (!released)
       return;
     ++destroyed;
     try {
@@ -312,7 +324,7 @@ TEST_CASE("throw-trace: four retained exceptions survive eight later throws") {
     } catch (const std::exception& e) {
       const auto r = trace::find(e);
       REQUIRE(r.has_value());
-      CHECK_EQ(r->object, original[i].object);
+      CHECK_EQ(r->object, copies ? static_cast<const void*>(&e) : original[i].object);
       CHECK_EQ(r->count, original[i].count);
       for (std::size_t frame = 0; frame < r->count; ++frame)
         CHECK_EQ(r->frames[frame], original[i].frames[frame]);
@@ -321,7 +333,7 @@ TEST_CASE("throw-trace: four retained exceptions survive eight later throws") {
 }
 
 TEST_CASE("throw-trace: bounded exhaustion drops traces and release restores capacity") {
-  std::array<std::exception_ptr, trace::hosted_slots> held;
+  std::array<std::exception_ptr, most_held> held;
   for (auto& ptr : held) {
     try {
       throw_plain_fn();
@@ -335,7 +347,8 @@ TEST_CASE("throw-trace: bounded exhaustion drops traces and release restores cap
   try {
     outer_fn();
   } catch (const std::exception& e) {
-    CHECK(!trace::find(e).has_value());
+    // A copy finds no record left where the caught exception took the last one.
+    CHECK_EQ(trace::find(e).has_value(), copies);
     untraced = std::current_exception();
   }
   CHECK_EQ(trace::counters().dropped, before + 1);
@@ -354,7 +367,7 @@ TEST_CASE("throw-trace: bounded exhaustion drops traces and release restores cap
 }
 
 TEST_CASE("throw-trace: null destructors release their table entries") {
-  std::array<std::exception_ptr, trace::hosted_slots> held;
+  std::array<std::exception_ptr, most_held> held;
   for (auto& ptr : held) {
     try {
       // An int's ABI throw has a null destructor.
@@ -378,7 +391,7 @@ TEST_CASE("throw-trace: null destructors release their table entries") {
 }
 
 TEST_CASE("throw-trace: final original destructor may throw and catch reentrantly") {
-  std::array<std::exception_ptr, trace::hosted_slots> held;
+  std::array<std::exception_ptr, most_held> held;
   reentrant_error::destroyed = 0;
   reentrant_error::traced = false;
   for (std::size_t i = 0; i < held.size(); ++i) {
@@ -386,20 +399,27 @@ TEST_CASE("throw-trace: final original destructor may throw and catch reentrantl
       if (i == 0)
         throw_reentrant_fn();
       throw_plain_fn();
-    } catch (const reentrant_error& e) {
-      reentrant_error::target = &e;
-      held[i] = std::current_exception();
     } catch (const std::exception&) {
       held[i] = std::current_exception();
     }
   }
   const auto before = trace::counters().dropped;
   CHECK_EQ(reentrant_error::destroyed, 0);
-  held[0] = nullptr; // table was full: destructor's throw needs this entry released first
+  reentrant_error::released = true;
+  // With the table full, the destructor's throw needs this entry released first.
+  if (copies) {
+    try {
+      throw_plain_fn(); // takes the last record
+    } catch (const std::exception&) {
+      held[0] = nullptr;
+    }
+  } else {
+    held[0] = nullptr;
+  }
   CHECK_EQ(reentrant_error::destroyed, 1);
   CHECK(reentrant_error::traced);
   CHECK_EQ(trace::counters().dropped, before);
-  reentrant_error::target = nullptr;
+  reentrant_error::released = false;
 }
 
 TEST_CASE("throw-trace: every throw is counted") {

@@ -20,7 +20,7 @@ endforeach()
 set(tcp_test_sources
   tests/tcp_test_basics.cpp tests/tcp_test_options.cpp tests/tcp_test_sack_rack.cpp
   tests/tcp_test_congestion.cpp tests/tcp_test_acks_timers.cpp tests/tcp_test_pacing.cpp
-  tests/tcp_test_rfc9293.cpp tests/tcp_test_peers.cpp)
+  tests/tcp_test_rfc9293.cpp tests/tcp_test_peers.cpp tests/tcp_test_reordering.cpp)
 vtr_test(NAME tcp_test SOURCES ${tcp_test_sources} DEPS tcp)
 vtr_test(NAME tcp_orphan_test SOURCES tests/tcp_orphan_test.cpp DEPS tcp)
 # The same cases against other builds: the library's source compiled into the test with

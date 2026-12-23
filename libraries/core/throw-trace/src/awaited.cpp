@@ -7,7 +7,10 @@
 #include <cstring>
 #include <exception>
 #include <vtr/coro/async_frame.hpp>
-#include <vtr/throw_trace/detail/attach.hpp>
+#include <vtr/throw_trace/attach.hpp>
+#ifdef _WIN32
+#include <vtr/throw_trace/microsoft_abi.hpp>
+#endif
 #include <vtr/throw_trace/trace.hpp>
 
 // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
@@ -37,11 +40,17 @@ std::uint8_t walk_from(void* frame, std::uintptr_t* out, bool& out_more) noexcep
 // the first to ask).
 extern "C" void __wrap_vtr_coro_keep_exception(std::exception_ptr* slot) noexcept {
   __real_vtr_coro_keep_exception(slot);
+  const void* object = nullptr;
+#ifdef _WIN32
+  // The slot's own copy of the exception, to which the capture gave the throw's record.
+  if (const std::byte* const record = vtr::throw_trace::microsoft::record_of(slot))
+    object = vtr::throw_trace::microsoft::object_of(record);
+#else
   // libstdc++'s exception_ptr, which libraries/core/cxxabi implements too, is the thrown
   // object's address (the primary's, for a rethrown dependent exception).
   static_assert(sizeof(std::exception_ptr) == sizeof(void*));
-  const void* object = nullptr;
   std::memcpy(&object, static_cast<const void*>(slot), sizeof object);
+#endif
   if (object != nullptr)
     vtr::throw_trace::detail::attach_awaited(object, vtr::header_of(slot),
                                              vtr::throw_trace::walk_from);

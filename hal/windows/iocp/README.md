@@ -17,12 +17,14 @@ port serves.
   sources a DNS resolver takes.
 - Everything over IPv4 and over IPv6, where sockets are dual-stack: an IPv4 peer appears
   as a mapped address.
+- A doorbell that any thread rings to wake the port's (decision 0214).
 - A hook for another completion queue served by the same loop (`packet_source`), and the
   option `registered_io`, which opens a socket for `hal/windows/rio`.
 
 API: `vtr/iocp/port.hpp` (`port`, `monotonic_clock`, `from_win32`, `packet_source`),
 `vtr/iocp/net.hpp` (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`,
-`udp_socket_source`, `tcp_stream_source`, and `tcp6_stream` and the others for IPv6).
+`udp_socket_source`, `tcp_stream_source`, and `tcp6_stream` and the others for IPv6),
+`vtr/iocp/doorbell.hpp` (`doorbell`).
 Example: `examples/iocp_echo.cpp`, with the port as the only loop.
 
 Untrusted input: none (Windows parses the network; the ancillary data comes from it)
@@ -33,7 +35,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 - `include/vtr/iocp/port.hpp`: `port`, `socket_handle` (a socket and its operations in
   flight), `op_payload` (what an operation keeps), addresses and error codes.
 - `include/vtr/iocp/net.hpp`: the sockets, their options and sources, and `connect`.
-- `src/native.hpp`: an operation's storage as Windows sees it.
+- `include/vtr/iocp/doorbell.hpp`, `src/doorbell.cpp`: the doorbell, linked only where used.
+- `src/native.hpp`: an operation's storage as Windows sees it, and ntdll's functions.
 - `src/port.cpp`: the port, its timer, cancellation and close.
 - `src/net.cpp`: the operations and the sockets' opening.
 
@@ -47,7 +50,14 @@ A cancel (a token, or destroying the awaiter) asks Windows, and the operation st
 completes, from a later `poll()`: with `canceled`, or with its result if that came first.
 Closing a socket cancels all its operations, which complete as `closed`, and closes it at
 once. A socket may be moved with operations in flight. A port outlives its sockets, and
-its destructor waits for the last completions.
+its destructor waits for the last completions. It panics when a socket with an operation
+is still open, for that operation may never end: a coroutine that was started and left
+holds such a socket.
+
+A doorbell is the one object here that other threads touch, and only through `ring()`,
+which allocates nothing and cannot fail. Destroy it, on the port's thread, when nobody can
+ring it any more and no wait is pending. A wait that is canceled or abandoned leaves its
+rings for the next.
 
 A port belongs to one thread. Its slots come from `alloc::pages` in 16 KiB chunks, or from
 the `io::op_page_source` it is given. An operation that cannot get one fails at once with
@@ -66,12 +76,15 @@ them.
   `no_buffer_space`.
 - `shutdown_write()` throws `state_conflict` (`closed`, or `not_connected` after a reset).
 - `connect` throws `connection_failure` (`connection_refused`, `timed_out`, no route,
-  reset), `invalid_argument` (`address_unavailable`) and `io_failure`. Values: the stream,
-  `canceled`, `no_buffer_space`.
+  reset), `invalid_argument` (`address_unavailable`), `out_of_space` when it finds no port,
+  `state_conflict` (`address_in_use`) when the port it found was last used with this peer
+  moments ago, and `io_failure`. Values: the stream, `canceled`, `no_buffer_space`.
 - `listen` and `bind` throw `state_conflict` (`address_in_use`), `invalid_argument`
   (`address_unavailable`), `out_of_space` and `io_failure`, the socket closed first.
   Windows now and then refuses a bind to any port with thousands free (2 of 12,000
-  measured), so such a bind, `connect`'s too, is tried up to 8 times before it throws.
+  measured), so such a bind, `connect`'s too, is tried up to 8 times. Refused every time,
+  it throws `out_of_space` (`no_buffer_space`), whichever code Windows gave: the machine
+  has no port left. Connections that ended keep theirs for minutes.
 - `accept`'s values are the stream and `io::is_accept_outcome`'s codes: `closed` for the
   listener's end, a connection lost before it was taken, `no_descriptors`.
 - A UDP receive and send keep `io::is_datagram_outcome`'s codes as values, since any host
@@ -80,6 +93,8 @@ them.
   `invalid_argument` (`message_too_long`), `state_conflict` (`closed`) and `io_failure`.
 - `port`'s constructor throws `io_failure`, or `invalid_argument` (`unsupported`) where a
   layered socket provider is installed.
+- `doorbell::open` throws `io_failure`, `out_of_space` or `std::bad_alloc`. A wait's values
+  are true, and false when canceled.
 
 A lease goes back to its pool before the throw. A write that threw may have sent a part.
 
@@ -109,17 +124,18 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   ends the next receive, whoever that receive was for. No datagram is lost. A loop that
   waits after each failure (the NTP and QUIC servers, up to a second) then answers
   everyone late, so the option is off by default.
-- **A wait without a deadline and without an operation never ends**: no signal or other
-  thread can end it.
+- **A wait without a deadline and without an operation never ends**: no signal ends it, and
+  another thread only through a doorbell that is being waited on.
 
 ## Not supported
 
-- Waking the port from another thread.
 - Windows' zero-copy paths: `TransmitFile`, and Registered I/O, which is
   `hal/windows/rio`'s. A socket opened with `registered_io` connects and accepts here; its
   data goes through rio.
 - Sockets under a layered provider without real handles.
 - The error queue of a UDP socket beyond what a receive reports.
+- Keeping a multicast send from this machine's own receivers: Windows gives
+  `multicast_loop` to the socket that receives, where Linux gives it to the one that sends.
 
 ## Verification
 
@@ -130,14 +146,19 @@ anywhere else. Mutations: `tests/mutations.json`.
 - `iocp_contract_test` (34 cases): the stream, datagram, listener, socket source, stream
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
   4 KiB socket buffers.
-- `iocp_ownership_test` (20 cases): the promises of decision 0211.
-- `iocp_port_test` (27 cases): deadlines, slots, a refused connect with a deadline, a
-  cancel and an abandoned coroutine, addresses, options, packet sources and error codes.
+- `iocp_ownership_test` (21 cases): the promises of decision 0211, and a server destroyed
+  with an accept in flight.
+- `iocp_port_test` (29 cases): deadlines, slots, a refused connect with a deadline, a
+  cancel and an abandoned coroutine, a machine without a free port, a port destroyed
+  before its socket, addresses, options, packet sources and error codes.
+- `iocp_doorbell_test` (11 cases): rings before, during and after a wait and from other
+  threads, cancellation, and a doorbell destroyed with its packet at each stage.
+- `iocp_limits_test` (5 cases): no descriptor for an accept (**by injection only**), an
+  address not ours, multicast on the loopback interface, and a gather over 1 GiB.
 - The upper layers over it: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.
-- **Not tested**: a layered provider, no descriptor for an accept, a gather over 1 GiB,
-  multicast options, an address not ours, a wildcard port held against another program.
+- **Not tested**: a layered provider, a wildcard port held against another program.
 
 ## Benchmarks
 
@@ -155,6 +176,11 @@ most 5.9%.
 | the same with blocking calls and no port | 5,369 (5,317-5,370) |
 | TCP request and answer of 64 bytes, one connection | 15,632 (15,503-15,815) |
 | TCP bulk, per 64 KiB | 17,440 (17,208-17,452) |
+| a doorbell rung and waited for, on one thread | 289 (284-296) |
+| two sleeping threads wake each other by doorbell, one round | 5,210 (4,159-9,487) |
+
+The two doorbell rows are of 2026-12-23, on the same machine: WSL's load at most 0.58,
+Windows' CPU use before each run at most 4.8%.
 
 `iocp_wait_bench`, how many microseconds late 1,000 waits of each length ended:
 

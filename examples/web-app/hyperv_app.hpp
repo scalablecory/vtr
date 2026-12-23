@@ -209,9 +209,11 @@ private:
 template <class Composition>
 struct tell_machine {
   Composition* machine;
-  bool operator()(bool up) const noexcept {
+  bool operator()(bool up, io::mac_address address) const noexcept {
     if (!machine->service)
       return false;
+    if (up)
+      take_address(*machine->st, *machine->dhcp, address);
     machine->link_changed(up);
     return true;
   }

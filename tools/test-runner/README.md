@@ -42,6 +42,7 @@ architectures use the system QEMU on `PATH`.
 | `--netdev SPEC` | a QEMU `-netdev` with id `n0`: virtio-net on x86-64 and `aarch64`, the board's NIC on a kernel image, or the backend of a `--device` |
 | `--queues N` | virtio-net queue pairs (the `--netdev` needs `queues=N` too) |
 | `--smp N` | virtual CPUs (`virt` only on a kernel image: the boards' counts are fixed) |
+| `--far-cores named`, `unnamed` | x86-64 with `--cpu host`: core N of `--smp` has the APIC id 257 * N; an MSI can name those over 255 (KVM's extended destination ids) or cannot |
 | `--machine M` | `q35` or `pc` on x86-64; the board for `aarch64-kernel` and `riscv32` |
 | `--dtb FILE` | the device tree for a kernel image (`VTR_DTB_<name>` in CMake) |
 | `--serial N` | which serial port is the console on a kernel image (raspi: 1 is the mini UART) |

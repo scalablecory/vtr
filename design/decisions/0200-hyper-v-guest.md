@@ -189,3 +189,6 @@ implementation. Decision 0204 has the pages read on Secure Boot.
   2026-12-22) runs the hypercall page, the reference TSC page, the SynIC and the timers.
   A probe posted messages from 14 places in two pages: status 4 unless the input was aligned
   to 8 and all its 256 bytes were in one page, whatever the payload's size.
+- The same host with four cores (2026-12-23, `hyperv_smp_demo`): all four start, with
+  virtual processor indexes 0 to 3, and each has its own SynIC and timer: 20 of 20 sleeps,
+  and 20 of 20 interrupts from its neighbour.

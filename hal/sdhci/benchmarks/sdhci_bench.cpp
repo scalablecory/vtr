@@ -8,7 +8,7 @@
 using namespace vtr;
 
 namespace {
-using drv_t = sdhci::host<sdhci::testing::sim_sdhci::space::bus_type>;
+using drv_t = sdhci::host<sdhci::testing::sim_sdhci<>::space::bus_type>;
 struct waiter : sd::request {
   bool done = false;
 };
@@ -20,7 +20,7 @@ struct still_clock { // nothing waits on the inhibit here
 
 struct rig {
   sd::testing::sim_card card;
-  sdhci::testing::sim_sdhci dev{card};
+  sdhci::testing::sim_sdhci<> dev{card};
   still_clock clock;
   drv_t drv;
   std::array<std::byte, 4096> mem{};

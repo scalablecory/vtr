@@ -43,17 +43,28 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_qemu_test(NAME rpi_3b_empty_hub_qemu IMAGE web_app_rpi_3b TIMEOUT 60
     ARGS ${raspi3b} ${hub} --expect-status 35
     EXPECT "usb: hub 0409:55aa, 8 ports" "usb: no CDC-ECM function")
-  # The board's SD card (decision 0080): the Arasan SDHCI, the card identified, blocks read
-  # and checked against the pattern of a 4 MiB card, a write read back; without a card, the
+  # The board's SD card (decision 0080): the Arasan SDHCI, the card identified and raised to
+  # high speed (250 MHz / 6 is the clock nearest below 50 MHz), blocks read and checked
+  # against the pattern of a 4 MiB card, a write read back; without a card, the
   # image says so and stops.
   vtr_kernel_image(NAME rpi_3b_sd SOURCES ${VTR_ROOT}/platforms/aarch64-kernel/demo/sd_demo.cpp
     DEPS aarch64-kernel sdhci sd pools)
   vtr_qemu_test(NAME rpi_3b_sd_qemu IMAGE rpi_3b_sd TIMEOUT 120
     ARGS ${raspi3b} --sd-pattern 4
-    EXPECT "sd: SDSC v2 card .*, 8192 blocks" "sd: blocks read and checked: 337"
+    EXPECT "sd: SDSC v2 card .*, 8192 blocks, .*, 4-bit bus at 41666666 Hz" "sd: blocks read and checked: 337"
     "sd: write and read-back of 2 blocks ok" "sd demo ok")
   vtr_qemu_test(NAME rpi_3b_no_card_qemu IMAGE rpi_3b_sd TIMEOUT 60
     ARGS ${raspi3b} --expect-status 35 EXPECT "sd: no card")
+  # The same card on SDHOST, the chip's other SD controller: for a board whose Arasan
+  # controller serves the Wi-Fi chip.
+  vtr_kernel_image(NAME rpi_3b_sdhost
+    SOURCES ${VTR_ROOT}/platforms/aarch64-kernel/demo/sd_demo.cpp
+    DEPS aarch64-kernel bcm2835 sd pools)
+  target_compile_definitions(rpi_3b_sdhost PRIVATE VTR_SD_SDHOST)
+  vtr_qemu_test(NAME rpi_3b_sdhost_qemu IMAGE rpi_3b_sdhost TIMEOUT 120
+    ARGS ${raspi3b} --sd-pattern 4
+    EXPECT "sd: SDHOST at " "sd: SDSC v2 card .*, 8192 blocks"
+    "sd: blocks read and checked: 337" "sd: write and read-back of 2 blocks ok" "sd demo ok")
   vtr_qemu_test(NAME rpi_3b_bench_qemu IMAGE rpi_3b_bench TIMEOUT 120
     ARGS ${raspi3b} ${hub} --netdev user,id=n0 --device usb-net,netdev=n0,port=1.1
     EXPECT "usb: hub 0409:55aa, 8 ports" "usb bench: [0-9]+ ARP exchanges, mean [0-9]+ us"
@@ -65,6 +76,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_rpi_3b>
       --forbid "vtr::virtio::" --forbid "vtr::e1000::" --forbid "vtr::cadence::gem"
       --forbid "serve_bulk" --forbid "vtr::tls::" --forbid "vtr::lan95xx::"
+      --forbid "vtr::sdhci::adma2_engine<"
       --require "hub_device<" --require "vtr::dwc2::host<" --require "ecm_device<"
       --require "vtr::sd::card<" --require "vtr::sdhci::host<"
       --require "vtr::net::stack" --require "vtr::platform::")
@@ -95,10 +107,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
 elseif(NOT VTR_FREESTANDING)
   # The board's simulated twin, m1_sim_rpi_3b, is defined beside the other twins
   # (examples/web-app/CMakeLists.txt, sim/board_rpi.hpp).
-  # The rpi_3b_sd image's twin: its checks (demo/sd_check.hpp) over the SDHCI register model
-  # and the SD card model.
+  # The rpi_3b_sd and rpi_3b_sdhost images' twin: their checks (demo/sd_check.hpp) over each
+  # controller's register model and the SD card model.
   vtr_test(NAME rpi_3b_sd_sim SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sim_sd.cpp LABELS "sim"
-    DEPS sdhci sd executor simulation pools)
+    DEPS sdhci bcm2835 sd executor simulation pools)
   if(TARGET rpi_3b_sd_sim)
     target_include_directories(rpi_3b_sd_sim PRIVATE ${VTR_ROOT}/hal/sdhci/tests
       ${VTR_ROOT}/platforms/aarch64-kernel/demo)

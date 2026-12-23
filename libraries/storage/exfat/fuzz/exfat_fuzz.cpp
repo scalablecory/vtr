@@ -67,7 +67,17 @@ task<void> run(device& d, volume& v, bool& done) {
         !r && r.error() == exfat::error::invalid_argument)
       __builtin_trap(); // the bitmap is the size check_bitmap_words() gives
     // Repaired, whatever it held, the volume checks clean of everything repair() fixes.
-    if (auto r = co_await exfat::repair(v, bitmap); r) {
+    std::vector<std::uint64_t> repair_words(exfat::repair_bitmap_words(v.geometry()));
+    exfat::repair_report fixed;
+    const auto found = co_await exfat::repair(v, repair_words, &fixed);
+    if (!found && (!v.needs_repair() || (fixed.undecided != 0 && fixed.changed())))
+      __builtin_trap(); // it gave up: nothing changed where it could not decide, no writes
+    if (found) {
+      // A file is deleted only for its first cluster (out of range, or another's), never
+      // for a length: that is cut.
+      if (fixed.sets_removed >
+          std::uint64_t{found->bad_chains} + found->cross_links + found->directories)
+        __builtin_trap();
       auto again = co_await exfat::check(v, bitmap);
       if (again && (again->cross_links || again->unallocated_in_use || again->bad_chains ||
                     again->size_mismatches || again->lost_clusters || again->bad_sets ||

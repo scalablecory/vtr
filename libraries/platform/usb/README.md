@@ -23,6 +23,10 @@ behind a hub; it is not a device-side (gadget) stack.
 - `usb::hub_device`: the hub class (USB 2.0 ch. 11): configuration, port power, port
   status, port reset and disable, so a function behind a hub enumerates like one on a
   root port (`enumerate_port` disables the port of a device that fails).
+- `usb::hub_watcher`: hot-plug on every port of a hub. It reads the hub's status-change
+  endpoint, clears each change, debounces a connection, and tells the composition's sink
+  what connected and what went; it polls the ports of a hub whose endpoint is missing or
+  keeps failing.
 - `usb::hid::keyboard`: a keyboard in the HID boot protocol (8-byte reports turned into
   press and release events with US-layout characters, a bounded event ring). Reports
   with an error usage (ErrorRollOver, POSTFail, ErrorUndefined) keep the state; a usage
@@ -62,7 +66,11 @@ Footprint gate: `usb_footprint`
   `read_configuration`, `read_string`, and their timing constants.
 - `include/vtr/usb/hub.hpp`: the hub class: `parse_hub_descriptor`,
   `parse_port_status`, port requests and `hub_device` (power, port status, port reset,
-  port disable, `enumerate_port`).
+  port disable, `enumerate_port`, the hub's own status).
+- `include/vtr/usb/hub_watch.hpp`: `find_change_endpoint`, `parse_hub_changes`,
+  `interrupt_period`, the `hub_sink` concept and `hub_watcher`.
+- `include/vtr/usb/detail/hub_watch_impl.hpp`: the bodies of `hub_watcher`'s member
+  functions.
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
 - `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts.
@@ -79,25 +87,29 @@ Footprint gate: `usb_footprint`
   with faults.
 - `include/vtr/usb/testing/detail/sim_host_impl.hpp`: the bodies of the test doubles'
   member functions.
-- `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs) and
-  `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) make one
-  `usb_test`; `tests/sim_bench.hpp` is the simulated bus they share.
+- `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs),
+  `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) and
+  `tests/usb_hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
+  `tests/sim_bench.hpp` is the simulated bus they share.
 
 ## Ownership, cancellation, allocation
 
 A submitted transfer owns its lease until its completion; the completion hands it back
 (`io::completion`). Cancellation through the transfer's token asks the controller to stop
-it; the completion still comes, with `canceled`, once the controller no longer touches
-the buffer (cancellation is not reclamation). Cancel callbacks only mark the transfer;
+it; the completion still comes, with `canceled`, once the controller no longer touches the
+buffer (cancellation is not reclamation). Cancel callbacks only mark the transfer;
 completions are delivered from `poll()`, never from inside `submit` or a cancel callback.
-Nothing allocates: the queue is intrusive, the ECM driver has `Slots` fixed transmit
-slots (default 16) and borrows its notification buffer from itself. That buffer is a DMA
-target: it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controller its
-cache maintenance meets no field the CPU writes during the transfer (the object is then
+Nothing allocates: the queue is intrusive, the ECM driver has `Slots` fixed transmit slots
+(default 16) and borrows its notification buffer from itself. That buffer is a DMA target:
+it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controller its cache
+maintenance meets no field the CPU writes during the transfer (the object is then
 64-aligned too). Every other IN buffer is a pool slot (64-aligned, whole lines).
-`hub_device`'s requests share one buffer: a request made while another is in flight
-fails with `no_buffer_space` (it does not run without a buffer). `hub_device::start` keeps
-the lease it is given whatever its result; `stop()` gives it back.
+`hub_device` keeps no buffer: each status read takes a lease from the pool it was made
+with for as long as it runs, so requests may overlap; with the pool empty the read fails
+at once with `no_buffer_space` (counted in `no_buffer()`). A request without a data stage
+takes none. `hub_watcher` keeps one lease of that pool for its status-change read (for as
+long as nothing changes, on a controller that does not report NAKs) and needs one more for
+its port reads.
 
 Each ECM send holds a deadline (`T::deadline`, one executor timer per slot in use) and a
 cancel source in its slot. At the deadline the transfer is canceled; the slot and its
@@ -160,9 +172,9 @@ not reported to the sender. The callers' conversion boundary is netstack's
   that never ends fails the receive with `message_too_long` after `discard_limit` (64)
   transfers, so a babbling function shows in the counters and the caller's back-off.
 - ECM halts: a STALL on the bulk IN is cleared and the receive tried again, once per
-  receive (`halts`; a second throws `io_failure`); a stalled send fails (`tx_errors`) and clears the OUT endpoint's
-  halt, the sends queued behind it failing until the clear is done. The notification
-  endpoint is cleared by `run`.
+  receive (`halts`; a second throws `io_failure`); a stalled send fails (`tx_errors`) and
+  clears the OUT endpoint's halt, the sends queued behind it failing until the clear is
+  done. The notification endpoint is cleared by `run`.
 - ECM sends: `tx_limit` (`transmit_limit`, 2 s) from `try_transmit`. Timed-out sends
   are counted in `tx_timeouts`.
 - Teardown: `detach()` waits up to `detach_limit` (1 s), looking every 1 ms, then fails
@@ -178,11 +190,17 @@ not reported to the sender. The callers' conversion boundary is netstack's
   (`no_scratch` when empty).
 - Hub: up to `hub_max_ports` (15) ports; `start` waits twice the hub's power-on time
   plus 100 ms; a port reset is polled `hub_reset_polls` (10) times, 10 ms apart, then
-  fails with `io_failure`; it needs a scratch lease of 64 bytes or more.
+  fails with `io_failure`; its pool's buffers are 64 bytes or more.
+- Hub watcher: a status-change endpoint of up to `hub_change_packet` (64) bytes, read
+  once an interval (256 ms at most); after `hub_read_tries` (3) failed reads in a row,
+  every port is looked at each `hub_poll_period` (250 ms) instead, until `run` ends. A port
+  whose requests fail is tried `hub_port_tries` (3) times, 250 ms apart. Ports are
+  handled one at a time, each connection debounced for 100 ms.
 - Coroutine frames: one per awaited request (`control`, `enumerate`, `read_*`, `start`,
   `detach`) and one for `run`; `receive` is a hand-written awaiter (no frame),
   `try_transmit` is synchronous. The supervisor: one for its `run`, one per look
-  (`present`, and `port_status` under it for a hub), and the attempt's while it runs.
+  (`present`, and `port_status` under it for a hub), and the attempt's while it runs. The
+  hub watcher: two for its `run`, and those of the look or the read it is in.
 
 ## Known hazards
 
@@ -194,8 +212,14 @@ not reported to the sender. The callers' conversion boundary is netstack's
   transfer at a time.
 - The ECM link state comes from the function's notifications. A function that never
   sends one (QEMU's usb-net reports connected once) is taken as up from `start`.
-- The hub's status-change endpoint is not read: a function plugged into another port is
-  noticed only through a loss of the watched one (`hub_path` polls the function's port).
+- One owner of a hub's changes: `hub_path` and `hub_watcher` each reset ports and clear
+  change bits, so they are not used on the same hub. A composition with `hub_path` (the
+  Pi 3B's) notices only its function's port.
+- A hub whose status-change endpoint failed three reads in a row is polled until `run` is
+  started again, even if the endpoint would work by then.
+- A port whose requests failed three times is not looked at again until the hub reports a
+  change on it: a hub that reported the change once and forgot it leaves the device
+  unseen (the change bits stay set in a hub that follows 11.12.3, so it reports again).
 - A send cut by its deadline after some of its packets moved leaves a partial frame in
   the function, which it ends at the next frame's short packet: one malformed frame it
   may pass on. A function that NAKs a frame part way and then for 2 s is not expected.
@@ -205,8 +229,8 @@ not reported to the sender. The callers' conversion boundary is netstack's
 - `hub_path::present` takes a failed GET_PORT_STATUS (a CRC error included) as a loss:
   one transient error costs a re-enumeration.
 - A function that comes back with another MAC address keeps the network down until the
-  original returns (the stack's address cannot change); a function that never returns
-  is attempted every `retry_period` for good, each attempt waiting up to 2 s for a connect.
+  original returns (the stack's address cannot change); a function that never returns is
+  attempted every `retry_period` for good, each attempt waiting up to 2 s for a connect.
 - `detach()` waits for the controller to complete what it canceled: a DWC2 channel
   halted for a cancellation with the port up is waited for without a bound (`hal/dwc2`
   README); the supervisor then retries the detach every second and the function stays
@@ -216,15 +240,14 @@ not reported to the sender. The callers' conversion boundary is netstack's
 
 ## Not supported
 
-Hot-plug beyond the recovery of the one function (a second function, a function first
-plugged in after the bring-up failed: the compositions stop then), hubs behind hubs in
-the compositions (the
-class driver allows it; nothing tests it), split transactions over DWC2 (a high-speed hub
-with a full- or low-speed function is refused with `unsupported`: on a Pi 3B, whose LAN9514
-hub is high speed, only a high-speed function behind it works), low-speed functions behind a
-hub over DWC2 (a controller with `translates_transactions`, xHCI, enumerates both:
-`xhci_test`), isochronous
-transfers, suspend and remote wake-up, device mode, RNDIS, NCM, multiple
+Hot-plug in the compositions beyond the recovery of the one function (none uses
+`hub_watcher`; they stop when the bring-up finds no function), address allocation (the
+sink hands out addresses), hubs behind hubs in the compositions (the class driver allows
+it; nothing tests it), split transactions over DWC2 (a high-speed hub with a full- or
+low-speed function is refused with `unsupported`: on a Pi 3B, whose LAN9514 hub is high
+speed, only a high-speed function behind it works), low-speed functions behind a hub over
+DWC2 (a controller with `translates_transactions`, xHCI, enumerates both: `xhci_test`),
+isochronous transfers, suspend and remote wake-up, device mode, RNDIS, NCM, multiple
 configurations in use at once, string languages other than the first offered.
 
 ## Verification
@@ -234,7 +257,8 @@ its seed corpus, the shared packet contract for `ecm_device`, `dwc2_test` over t
 register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` through
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
-usb-net is unplugged. The cases each test covers are in `tests/README.md`; the mutation
+usb-net is unplugged. Hot-plug on a hub runs there over xHCI
+(`kernel_xhci_hotplug_virt_qemu`). The cases each test covers are in `tests/README.md`; the mutation
 specs, each killed by `usb_test`, `usb_hid_test` or `dwc2_test`, are in
 `tests/mutations.json`.
 

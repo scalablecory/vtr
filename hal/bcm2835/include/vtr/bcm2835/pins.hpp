@@ -37,6 +37,13 @@ inline constexpr pin_function pcm[] = {
 inline constexpr pin_function gpclk0[] = {{4, f::alt0}};
 inline constexpr pin_function gpclk1[] = {{5, f::alt0}};
 inline constexpr pin_function gpclk2[] = {{6, f::alt0}};
+// CLK, CMD, DAT0 to DAT3 of a Raspberry Pi's card slot, for the one or the other of its two
+// SD controllers. A pin has one function, so the card is never on both: route the group
+// before the controller's init(), and leave the other controller alone.
+inline constexpr pin_function card_sdhost[] = {{48, f::alt0}, {49, f::alt0}, {50, f::alt0},
+                                               {51, f::alt0}, {52, f::alt0}, {53, f::alt0}};
+inline constexpr pin_function card_sdhci[] = {{48, f::alt3}, {49, f::alt3}, {50, f::alt3},
+                                              {51, f::alt3}, {52, f::alt3}, {53, f::alt3}};
 } // namespace pin_groups
 
 // Selects each pin's function; the first refusal stops it (pins before it are routed).

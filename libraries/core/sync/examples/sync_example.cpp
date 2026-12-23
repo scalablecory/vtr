@@ -1,8 +1,8 @@
 // sync: coroutine synchronization on one executor. A producer and a consumer share a
 // bounded channel; an event tells the producer the consumer is ready. Nothing blocks a
 // thread: a task waiting on a full channel or an unset event is suspended.
+#include <chrono>
 #include <cstdio>
-#include <ctime>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/sync/sync.hpp>
@@ -10,9 +10,8 @@
 namespace {
 struct real_clock {
   vtr::time::instant now() const noexcept {
-    ::timespec ts;
-    ::clock_gettime(CLOCK_MONOTONIC, &ts);
-    return vtr::time::instant{ts.tv_sec * 1'000'000'000LL + ts.tv_nsec};
+    const auto since_start = std::chrono::steady_clock::now().time_since_epoch();
+    return vtr::time::instant{std::chrono::nanoseconds(since_start).count()};
   }
 };
 struct no_io { // nothing external to wait for: the loop ends when the tasks do

@@ -15,6 +15,8 @@ were not recorded.
 - `kernel_pci_virt_qemu` and `kernel_pci_aer_virt_qemu` (`demo/pci_demo.cpp`):
   assignment over root ports, bridges and a switch checked against the registers, INTx,
   MSI and MSI-X from an e1000e, a secondary bus reset and restore, an injected AER error.
+- `kernel_sd_pci_virt_qemu` (`demo/sd_pci_demo.cpp`): an SD card behind `sdhci-pci`, read,
+  checked and written by ADMA2, its interrupt by INTx.
 - `kernel_mini_uart_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`,
   `kernel_poweroff_raspi3b_qemu`, `kernel_runtime_bench_qemu`.
 - Every core on all four machines: `kernel_smp_*_qemu`, `kernel_doorbell_*_qemu`,
@@ -55,6 +57,8 @@ were not recorded.
 
 - `kernel_footprint`: no UEFI, x86 or ACPI code in the image.
 - `kernel_pci_footprint`: an image that does not use PCI links none of it.
+- `kernel_sd_pci_footprint`: the SD card's image has ADMA2 and no other SD or USB
+  controller; `rpi_3b_footprint` refuses ADMA2 in the Pi 3B's web app.
 
 ## On the host
 

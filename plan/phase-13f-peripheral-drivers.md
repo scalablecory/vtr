@@ -42,11 +42,45 @@ under the delegation; each item's history is in the 13b file):
       - [ ] Untested: the wait on a PL011 or a mini UART that takes nothing. QEMU's models
             hold the CPU in the write, so only a board can show it (a PL011 with CTS flow
             control held off, a clock switched off).
-- [ ] SDHOST, the BCM2835's other SD controller (the card is on the Arasan SDHCI in
-      every composition).
-- [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today).
+- [x] SDHOST, the BCM2835's other SD controller, by programmed I/O (`hal/bcm2835`'s
+      `sdhost.hpp`, decision 0080): `bcm2835_sdhost_test` over a register model, and the
+      card read, checked and written on QEMU (`rpi_3b_sdhost_qemu`) and in the twin. The web
+      application's card stays on the Arasan SDHCI.
+      - [ ] SDHOST by DMA (DREQ 13): the block does not pace the last words of a transfer
+            (Linux moves them by the processor), and QEMU models no DREQ.
+      - [ ] Untested: SDHOST on a board. Its README's "To verify on hardware" has the
+            list, a full FIFO first.
+- [x] exFAT repair keeps a sound file whose clusters a damaged one claims: it decides
+      whose each is by valid data length, bitmap and chain before it changes anything, cuts
+      the other, and changes nothing when that does not decide it
+      (`libraries/storage/exfat/README.md`, "Crash consistency" point 8). `fsck.exfat -n`
+      calls the repaired volumes clean (`exfat_check_test`, with exfatprogs).
+- [ ] SDMA and ADMA2 in `hal/sdhci`. Not for the Pi 3B: the BCM2835's Arasan block has
+      neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the DMA select bits
+      reserved), so its card and its SDIO stay on programmed I/O. The Pi 4's second
+      controller is its first board.
+      - [x] ADMA2 with 32-bit descriptors: `sdhci::host<adma2<Bus, Domain>>`
+            (`adma2.hpp`), a memory card's or an SDIO card's blocks, on `sdhci-pci`
+            (`kernel_sd_pci_virt_qemu`). A host without it is unchanged: `rpi_3b_sd` +0.
+      - [ ] On a board: "Known hazards" in `hal/sdhci/README.md` has what to verify, and
+            the processor time of a request by DMA against programmed I/O is not measured.
+      - [ ] ADMA2 with 64-bit descriptors, for memory above 4 GiB: such a request goes
+            through the data port today.
+      - [ ] SDMA, for a controller that has no ADMA2.
+      - [ ] The same mistake in `hal/nvme` and `hal/virtio`'s block driver, by reading: a
+            read into a lease that holds bytes already is mapped `from_device`, whose
+            range starts at those bytes, so a domain that is not coherent may drop them.
+            No composition runs either on such a domain.
 - [ ] SD speed modes above default speed (CMD6 switch, high speed; UHS where a model
       can stand for the signalling), and an `sdhci-pci` composition on `q35` or `virt`.
+      - [x] High speed, 50 MHz by CMD6: `sd::high_speed_card` over a controller that is an
+            `sd::high_speed_host` (`hal/sdhci`), with a fall-back to default speed. The
+            Pi 3B's demo runs its card at 41.7 MHz on QEMU (`rpi_3b_sd_qemu`).
+      - [ ] High speed on a board: whether the Pi 3B's block wants High Speed Enable
+            (`hal/sdhci/README.md`, "Known hazards").
+      - [ ] SDHOST at high speed: it is not an `sd::high_speed_host`.
+      - [ ] UHS modes: 1.8 V signalling and tuning, on a model.
+      - [x] The `sdhci-pci` composition, on `virt`: `kernel_sd_pci_demo`.
 - [ ] DWC2 split transactions: a full- or low-speed device behind a high-speed hub.
 - [ ] USB isochronous transfers (Claude, 2026-12-13: kept). USB audio is the use, and
       audio is one of the project's areas. It is testable on QEMU, so it stays out of
@@ -62,7 +96,21 @@ under the delegation; each item's history is in the 13b file):
       function, so the Zero 2 W can be a network device over USB. It is tested against
       a register model of DWC2's device registers and a simulated host. QEMU's DWC2 is
       host-only. Being doable on a model, it stays in M5 (condition 3).
-- [ ] The USB hub's status-change endpoint read, for hot-plug on any port.
+- [x] The USB hub's status-change endpoint read, for hot-plug on any port:
+      `usb::hub_watcher` (decision 0070 item 6), with polling as its fall-back; run on the
+      model and, over xHCI, on QEMU (`kernel_xhci_hotplug_virt_qemu`).
+      - [ ] No composition uses it. The one that should is the Pi 3B's web image
+            (`web_app_rpi_3b`, `web_app_rpi_3b_lan`), the only one with a hub. It keeps
+            `hub_path`, which watches its function's port only, and the image stops when
+            the bring-up finds no function. Claude's reading: not a small change.
+            `usb::cdc::supervisor` answers a loss with a reset of the root port, which
+            takes the hub and all behind it, and the two may not share a hub; so the hub
+            needs an owner that outlives the function, and the supervisor a path that
+            waits for the watcher's sink. It is worth it once a second device on the hub
+            has a driver in the image (`usb-storage`, a keyboard). Starting without a
+            function needs no watcher: the image could go on with the supervisor's
+            attempts, but its stack is built with the function's MAC.
+      - [ ] A hub behind a hub is not watched by any test.
 - [ ] USB classes: the HID keyboard against QEMU's `usb-kbd` (key events sent through
       the QEMU monitor), mass storage under `block` (`usb-storage`), and NCM against a
       model written from the USB class specification.
@@ -80,11 +128,14 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
 - [ ] P13BG-12: a test of the PHY poll backoff's use in `examples/web-app/kernel.cpp`
       (`phy::poll_backoff` is tested in `phy_test`; the composition's use is not, since
       QEMU's MDIO does not stick).
-- [ ] P13BU-13: each hub request its own buffer. Today one made while another is in
-      flight fails with `no_buffer_space`, and a composition that polls a port while it
-      resets one retries.
-- [ ] P13BS-10: the HID keyboard's model checks the data toggle after a halted
-      endpoint is cleared (the LAN95xx model does; the keyboard's does not).
+- [x] P13BU-13: each hub status read has its own buffer, from the pool the hub is made
+      with; a port polled while another is reset completes. An empty pool is refused at
+      once and counted (`no_buffer()`).
+      - [ ] It costs an image with a hub about 1.2 KB of symbols (`web_app_rpi_3b` +1228
+            bytes, `web_app_rpi_3b_lan` +1212; one without a hub +0), half of it in
+            `hub_device::start`'s resume function (1772 to 2400 bytes).
+- [x] P13BS-10: the simulated host checks the data toggle of every function's endpoints,
+      the HID keyboard's after a cleared halt included.
 - [ ] P13BS-13: the Pi twins' remaining differences from the image
       (`examples/web-app/sim/board_rpi.hpp`'s header): the controller serviced every
       pass (the image's on its interrupt), DMA through `host_dma` (no cache maintenance,
@@ -233,6 +284,14 @@ QEMU models the blocks of the first six items; the last has register models.
       `partial: only the kernel-image platform composes it; the UEFI platforms keep
       firmware's assignment (read-only pci::enumerate)`.
 
+  - [x] SXP-07: a bridge whose own BAR got no address forwards nothing of that kind, since
+        the same command bit would turn the BAR on (`topology_test.cpp`,
+        `pci_topology_fuzz`).
+  - [x] SXP-11: a BAR larger than the aperture leaves its siblings behind the same bridge
+        without addresses: accepted, a documented hazard (the README's). A hostile device
+        there can already do worse by DMA, as there is no IOMMU, and a share for each
+        device would be a policy that a legitimate large BAR runs into. To be looked at
+        again with an IOMMU.
   - [x] What a function supplies, read against its bounds in `pci` and in the drivers that
         take their registers from it (not the adversarial review): virtio's probe hung on
         a capability list that loops and mapped an MSI-X table past its BAR; `mask_msi`
@@ -286,11 +345,49 @@ QEMU models the blocks of the first six items; the last has register models.
     - [ ] The README's table compared with the text of xHCI 1.2, 4.6.4 and 4.6.9, which
           could not be read, and with VL805 and RP1 (phase 15), of which nothing was
           found in Linux's handler or in those commits.
-  - [ ] The per-port and per-slot tables sized from the controller instead of `max_ports`
-        and `limits`. Until then `ports_left_out()` counts the root ports past the 32nd,
-        and the demo prints them (no QEMU controller has that many).
-- [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
-      SDIO simplified specification.
+  - [x] The per-port and per-slot tables sized from the controller instead of `max_ports`
+        and `limits`: `init` takes the pages the controller asks for, a device its own when
+        it comes, given back after its Disable Slot (`xhci_pages_test.cpp`). QEMU's
+        controller asks for no scratchpads and has fewer than 32 ports: scratchpads and
+        the ports past 32 have the model only.
+    - [x] SXP-01: a hub that left while a device behind it was being enumerated crashed
+          the driver, which kept the index of the hub's record
+          (`xhci_hub_loss_test.cpp`).
+    - [x] SXP-02: only the endpoints that the Configure Endpoint command dropped give
+          their rings back, and a transfer for one of them waits for the command
+          (`xhci_configure_test.cpp`).
+    - [x] SXP-03: an endpoint whose reconfiguration is refused keeps its ring
+          (`xhci_configure_test.cpp`). That a failed command changes nothing is a reading,
+          not compared with 4.6.6's text.
+    - [x] SXP-09: a wedged driver sends no more commands (`xhci_configure_test.cpp`).
+    - [x] A read that waits through SET_CONFIGURATION, SET_INTERFACE or a cleared halt
+          loses no packet: it is stopped before the request and queued again after it
+          (`xhci_configure_test.cpp`).
+- [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
+      simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
+      option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.
+      After a command without an answer the bus asks the card what became of it, and
+      repeats only what is safe for certain (`sdio_fault_test.cpp`).
+  - [ ] Independent check, partial: a published log of a real SD8686's start agrees with
+        the bus, and with the simulated card after three corrections to it
+        (`sdio_logged_card_test.cpp`). It has no CMD53 data, no errors and no interrupt:
+        for those the models and the drivers still share one reading of the
+        specification, since QEMU has no SDIO card and its controller never raises the
+        card interrupt.
+  - [x] What the review found in the bus (`sdio_enable_test.cpp`): SXP-04, an interrupt mask
+        whose write failed is written again; SXP-05, a function enabled again is first
+        waited for until it is off; SXP-06, a CIS pointer's unused bits refuse no card;
+        SXP-08, a second `enable` of a function meanwhile is refused; SXP-10, a function
+        whose `enable` threw is not enabled by another's. SXP-12 is in the documents: an
+        error may be the last command's, and a removed card ends no interrupt's wait.
+  - [x] `sdhci_status_fuzz` plays each input to a host with an `sdio_slot` too: the card
+        interrupt, blocks of 7, 24 and 64 bytes, R5.
+  - [ ] High speed (50 MHz) and the 1.8 V modes for SDIO. DMA for SDIO blocks is in
+        `hal/sdhci`'s ADMA2, not on the Pi 3B's controller, which has none.
+  - [ ] No image selects the bus yet: 13k item 19 (Wi-Fi) is its first user, and measures
+        its size in an image.
+  - [ ] On hardware (phase 15): 0219's "To verify on hardware", the Arasan's card
+        interrupt and the chip's own answers among it.
 - [x] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item below
       starts here. `libraries/storage/spi-nor` over any `spi::device`, `hal/sifive` for
       the controller of QEMU's `sifive_u`, and `rv_spi_nor_sifive_u_qemu`, which checks

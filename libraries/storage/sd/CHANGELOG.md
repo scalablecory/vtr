@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `high_speed.hpp`: `high_speed_card`, a card raised to 50 MHz by CMD6 over a controller
+  that is a `high_speed_host`. `card` is unchanged. Hazards: a failed switch is undone by
+  CMD0, not by a power cycle; the requests that find out that high speed does not work are
+  lost. The simulated card has CMD6 and checks the bus's clock and timing, and `sim_host`
+  is a `high_speed_host`.
+- A card gone from a slot without card detect fails every later request with `timed_out`
+  (`io_failure`); from the second request on it was `unsupported`, thrown as an
+  `invalid_argument`, because the slot answered as one with an MMC card in it.
 - The bodies of `card` and of `testing::sim_card` and `sim_host` move to
   `detail/card_impl.hpp` and `testing/detail/sim_card_impl.hpp` (a pure move); with the
   room, `card.hpp`'s comment says again what its operations throw.

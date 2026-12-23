@@ -48,12 +48,13 @@ struct ordinary {
   }
   static socket bind(rio::engine& on) { return iocp::udp_socket::bind(on.owner(), loopback); }
 };
+template <std::uint32_t Slot = rio::stream_options{}.slot_bytes>
 struct over_rio {
   static constexpr bool registered = true;
   using stream = rio::tcp_stream;
   using socket = rio::udp_socket;
   static stream make(rio::engine& on, iocp::tcp_stream&& from) {
-    auto made = rio::tcp_stream::adopt(on, std::move(from));
+    auto made = rio::tcp_stream::adopt(on, std::move(from), {.slot_bytes = Slot});
     require(made.has_value());
     return std::move(*made);
   }
@@ -153,9 +154,11 @@ void exchanges(std::uint64_t n, unsigned count) {
   }
   all.run();
 }
-// With `warm`, after a first transfer that was read to its end: Windows then serves a
-// registered connection faster than one that starts with all of them (README, "Benchmarks").
-template <class Backend, bool warm = false>
+// What the connection carried before the transfer. `first`: one that was read to its end;
+// Windows then serves a registered connection faster (README, "Benchmarks"). `kept_alive`:
+// some exchanges, as before an upload.
+enum class before { nothing, first, kept_alive };
+template <class Backend, before Before = before::nothing>
 void bulk(std::uint64_t n) {
   connections<Backend> one(1);
   const auto move = [&](std::uint64_t count) {
@@ -164,8 +167,14 @@ void bulk(std::uint64_t n) {
     start_detached(one.send_bulk(*one.pairs[0], count));
     one.run();
   };
-  if constexpr (warm)
+  if constexpr (Before == before::first) {
     move(1);
+  } else if constexpr (Before == before::kept_alive) {
+    one.running = 2;
+    start_detached(one.answer(*one.pairs[0], 20));
+    start_detached(one.ask(*one.pairs[0], 20));
+    one.run();
+  }
   move(n);
 }
 
@@ -227,15 +236,36 @@ constexpr unsigned many = 64;
 } // namespace
 
 BENCHMARK("iocp: TCP 64-byte exchange, 1 connection", n) { exchanges<ordinary>(n, 1); }
-BENCHMARK("rio:  TCP 64-byte exchange, 1 connection", n) { exchanges<over_rio>(n, 1); }
+BENCHMARK("rio:  TCP 64-byte exchange, 1 connection", n) { exchanges<over_rio<>>(n, 1); }
+BENCHMARK("rio, no slot: TCP 64-byte exchange, 1 connection", n) { exchanges<over_rio<0>>(n, 1); }
 BENCHMARK("iocp: TCP 64-byte exchange, 64 connections", n) { exchanges<ordinary>(n, many); }
-BENCHMARK("rio:  TCP 64-byte exchange, 64 connections", n) { exchanges<over_rio>(n, many); }
+BENCHMARK("rio:  TCP 64-byte exchange, 64 connections", n) { exchanges<over_rio<>>(n, many); }
+BENCHMARK("rio, no slot: TCP 64-byte exchange, 64 connections", n) {
+  exchanges<over_rio<0>>(n, many);
+}
 BENCHMARK("iocp: TCP bulk, per 64 KiB", n) { bulk<ordinary>(n); }
-BENCHMARK("rio:  TCP bulk, per 64 KiB", n) { bulk<over_rio>(n); }
-BENCHMARK("iocp: TCP bulk after a first transfer, per 64 KiB", n) { bulk<ordinary, true>(n); }
-BENCHMARK("rio:  TCP bulk after a first transfer, per 64 KiB", n) { bulk<over_rio, true>(n); }
+BENCHMARK("rio:  TCP bulk, per 64 KiB", n) { bulk<over_rio<>>(n); }
+BENCHMARK("rio, no slot: TCP bulk, per 64 KiB", n) { bulk<over_rio<0>>(n); }
+BENCHMARK("iocp: TCP bulk after a first transfer, per 64 KiB", n) {
+  bulk<ordinary, before::first>(n);
+}
+BENCHMARK("rio:  TCP bulk after a first transfer, per 64 KiB", n) {
+  bulk<over_rio<>, before::first>(n);
+}
+BENCHMARK("rio, no slot: TCP bulk after a first transfer, per 64 KiB", n) {
+  bulk<over_rio<0>, before::first>(n);
+}
+BENCHMARK("iocp: TCP bulk after 20 exchanges, per 64 KiB", n) {
+  bulk<ordinary, before::kept_alive>(n);
+}
+BENCHMARK("rio:  TCP bulk after 20 exchanges, per 64 KiB", n) {
+  bulk<over_rio<>, before::kept_alive>(n);
+}
+BENCHMARK("rio, no slot: TCP bulk after 20 exchanges, per 64 KiB", n) {
+  bulk<over_rio<0>, before::kept_alive>(n);
+}
 BENCHMARK("iocp: UDP 1200-byte datagram in bursts of 32", n) { bursts<ordinary>(n); }
-BENCHMARK("rio:  UDP 1200-byte datagram in bursts of 32", n) { bursts<over_rio>(n); }
-BENCHMARK("rio:  the same, each burst one segmented send", n) { bursts<over_rio, true>(n); }
+BENCHMARK("rio:  UDP 1200-byte datagram in bursts of 32", n) { bursts<over_rio<>>(n); }
+BENCHMARK("rio:  the same, each burst one segmented send", n) { bursts<over_rio<>, true>(n); }
 
 VTR_BENCH_MAIN

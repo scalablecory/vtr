@@ -1,0 +1,269 @@
+diff --git a/hal/xhci/tests/xhci_pages_test.cpp b/hal/xhci/tests/xhci_pages_test.cpp
+index 09802f058..38fcc869a 100644
+--- a/hal/xhci/tests/xhci_pages_test.cpp
++++ b/hal/xhci/tests/xhci_pages_test.cpp
+@@ -7,6 +7,7 @@
+ #include <array>
+ #include <memory>
+ #include <vector>
++#include <vtr/testing/panics.hpp>
+ 
+ using namespace xt;
+ 
+@@ -55,6 +56,136 @@ struct unit {
+   usb::device dev;
+ };
+ 
++// --- records that are gone ----------------------------------------------------------------------
++
++using hub_dev = usb::hub_device<driver, exec::executor>;
++task<void> start_hub(fixture& f, hub_dev& hub, usb::device& d, io::result<void>& out) {
++  out = co_await hub.start(d, f.pool.try_acquire(), {});
++}
++
++// A hub's port is reset, and the hub and an older device leave before the first transfer to
++// address 0. True when the driver lives through the next port reset.
++bool hub_leaves_after_its_ports_reset() {
++  fixture host;
++  unit older;
++  hub_model hub(4);
++  make_speed(hub, usb::speed::high);
++  usb::device hub_device;
++  host.dev.attach(usb2_port + 1, &older.fn);
++  if (!enumerate_on(host, usb2_port + 1, 1, older.dev))
++    return false;
++  host.dev.attach(usb2_port, &hub);
++  if (!enumerate_on(host, usb2_port, 2, hub_device))
++    return false;
++  hub_dev driver_of_hub(host.drv, host.ex);
++  io::result<void> started = std::unexpected(io::error::closed);
++  if (!host.run(start_hub(host, driver_of_hub, hub_device, started)) || !started)
++    return false;
++  if (!request(host, hub_device.ep0, usb::set_port_feature(2, usb::hub_feature::port_reset), {})
++           .status)
++    return false;
++  host.dev.detach(usb2_port);
++  host.dev.detach(usb2_port + 1);
++  host.spin(20);
++  if (host.drv.stats().slots_disabled != 2)
++    return false;
++  // The enumeration's first transfer, on a controller that takes its time over a command.
++  host.dev.hang_commands = true;
++  held_reads reads;
++  usb::pipe zero = hub_device.ep0;
++  zero.address = 0;
++  auto item = std::make_unique<held_reads::item>();
++  item->pipe = zero;
++  item->p = &item->pipe;
++  item->setup = usb::get_descriptor(usb::descriptor::device, 0, 8);
++  item->buffer = host.pool.try_acquire();
++  item->on_complete = [](usb::transfer& t) noexcept {
++    static_cast<held_reads::item&>(t).done = true;
++  };
++  host.drv.submit(*item);
++  host.drv.poll();
++  host.drv.root_port(usb2_port + 2).set_port_reset(true);
++  host.dev.release_commands();
++  host.spin(20);
++  return item->done;
++}
++
++TEST_CASE("xhci: a hub that leaves after its port's reset leaves no path to its record") {
++  CHECK(testing::holds_in_child(hub_leaves_after_its_ports_reset));
++}
++
++TEST_CASE("xhci: an endpoint not dropped by SET_CONFIGURATION keeps its ring") {
++  pipes f;
++  f.still_works();
++  constexpr unsigned notify_dci = 3; // interrupt IN endpoint 1, which every alternate has
++  held_reads reads;
++  const auto& read = reads.submit(f, pipe_of(f.d, 1, usb::direction::in));
++  f.spin(10);
++  REQUIRE(!read.done);
++  f.dev.hang_commands = true;
++  usb::pipe ep0 = f.d.ep0;
++  io::completion<std::size_t> set{std::unexpected(io::error::closed), {}};
++  start_detached(control_task(f.drv, f.ex, ep0, usb::set_configuration(2), lease{}, set));
++  f.spin(10); // the old endpoints' drop is on the command ring, without the one that reads
++  f.fn.notifications.push_back(usb::testing::bytes(8, std::byte{1}));
++  f.spin(10);
++  REQUIRE(read.done); // before the drop is
++  f.dev.release_commands();
++  f.spin(10);
++  REQUIRE(f.dev.endpoint_enabled(f.slot, notify_dci)); // its context still names its ring
++  constexpr std::size_t ring_bytes = sizeof(xhci::trb) * xhci::ring_trbs;
++  const std::uint64_t ring = f.dev.dequeue(f.slot, notify_dci) / ring_bytes;
++  for (unsigned e = 5; e <= 7; ++e) { // other endpoints of the device take rings
++    reads.submit(f, pipe_of(f.d, e, usb::direction::in));
++    CHECK(f.dev.dequeue(f.slot, 2 * e + 1) / ring_bytes != ring);
++  }
++  f.dev.detach(f.port);
++  f.spin(10);
++}
++
++TEST_CASE("xhci: an endpoint whose reconfiguration is refused keeps its ring") {
++  pipes f;
++  constexpr unsigned notify_dci = 3;
++  held_reads reads;
++  const auto& read = reads.submit(f, pipe_of(f.d, 1, usb::direction::in));
++  f.spin(10);
++  usb::pipe ep0 = f.d.ep0; // a read is waiting, so its endpoint is reconfigured later
++  REQUIRE(request(f, ep0, usb::set_configuration(2), {}).status);
++  f.fn.notifications.push_back(usb::testing::bytes(8, std::byte{1}));
++  f.spin(10);
++  REQUIRE(read.done);
++  f.dev.fail_next[xhci::trb_type::configure_endpoint] = xhci::cc::bandwidth;
++  const auto& refused = reads.submit(f, pipe_of(f.d, 1, usb::direction::in));
++  f.spin(10);
++  REQUIRE(refused.done);
++  REQUIRE(f.dev.endpoint_enabled(f.slot, notify_dci)); // a refused command changes nothing
++  constexpr std::size_t ring_bytes = sizeof(xhci::trb) * xhci::ring_trbs;
++  const std::uint64_t ring = f.dev.dequeue(f.slot, notify_dci) / ring_bytes;
++  for (unsigned e = 5; e <= 7; ++e) {
++    reads.submit(f, pipe_of(f.d, e, usb::direction::in));
++    CHECK(f.dev.dequeue(f.slot, 2 * e + 1) / ring_bytes != ring);
++  }
++  f.dev.detach(f.port);
++  f.spin(10);
++}
++
++TEST_CASE("xhci: a driver that is wedged sends no more commands") {
++  fixture f;
++  std::array<unit, 2> units;
++  for (unsigned i = 0; i < 2; ++i) {
++    f.dev.attach(usb2_port + i, &units[i].fn);
++    REQUIRE(enumerate_on(f, usb2_port + i, static_cast<std::uint8_t>(i + 1), units[i].dev));
++  }
++  f.dev.halt_sticks = true;
++  f.dev.fail_next[xhci::trb_type::disable_slot] = xhci::cc::trb;
++  f.dev.detach(usb2_port);
++  f.dev.detach(usb2_port + 1);
++  f.spin(5);
++  REQUIRE(f.drv.wedged());
++  CHECK_EQ(f.dev.command_counts[xhci::trb_type::disable_slot], 1u);
++  f.dev.halt_sticks = false;
++}
++
+ // --- devices -----------------------------------------------------------------------------------
+ 
+ TEST_CASE("xhci: a device's pages go back when it leaves, however often it comes") {
+diff --git a/libraries/platform/pci/tests/topology_test.cpp b/libraries/platform/pci/tests/topology_test.cpp
+index 36e21ede3..14c4d6fae 100644
+--- a/libraries/platform/pci/tests/topology_test.cpp
++++ b/libraries/platform/pci/tests/topology_test.cpp
+@@ -436,6 +436,23 @@ TEST_CASE("pci topology: a window too large for the aperture takes everything be
+   layout_ok(s, t, r);
+ }
+ 
++TEST_CASE("pci topology: a bridge whose own BAR got no address does not decode it") {
++  static sim s;
++  s.clear();
++  const auto rp = root_port(s, none, 1);
++  s.bar(rp, 0, 0x4000'0000, bar_kind::mem32); // 1 GiB: more than the aperture
++  const auto dev = s.add(rp, 0, 0, 0x1234, 2, 0x020000);
++  s.bar(dev, 0, 0x1000, bar_kind::mem32);
++  s.snapshot();
++  static pci::topology<4> t;
++  const pci::resources r{{}, {0x1000'0000, 0x1000'0000}, {}, 0, 255};
++  const auto res = pci::assign(s, r, t);
++  CHECK_EQ(res.unassigned, 1u);
++  pci::device<sim> d(s, {0, 1, 0});
++  CHECK_EQ(d.read32(pci::reg::bar0) & ~0xfu, 0u); // it decodes 0 to 1 GiB, the aperture too
++  CHECK_EQ(d.read16(pci::reg::command) & pci::cmd::memory, 0);
++}
++
+ TEST_CASE("pci topology: a bridge with nothing below it has every window closed") {
+   static sim s;
+   const auto v = build(s);
+diff --git a/libraries/storage/sdio/include/vtr/sdio/testing/detail/sim_io_card_impl.hpp b/libraries/storage/sdio/include/vtr/sdio/testing/detail/sim_io_card_impl.hpp
+index 3a0bef5ba..ef29a6593 100644
+--- a/libraries/storage/sdio/include/vtr/sdio/testing/detail/sim_io_card_impl.hpp
++++ b/libraries/storage/sdio/include/vtr/sdio/testing/detail/sim_io_card_impl.hpp
+@@ -304,6 +304,11 @@ inline std::uint8_t sim_io_card::read_common(std::uint32_t address) {
+   if (address == cccr::io_ready) {
+     std::uint8_t ready = 0;
+     for (std::uint8_t n = 1; n <= o_.functions; ++n) {
++      if (functions[n].still_ready_polls > 0) {
++        --functions[n].still_ready_polls;
++        ready |= static_cast<std::uint8_t>(1u << n);
++        continue;
++      }
+       if (((common[cccr::io_enable] >> n) & 1) == 0)
+         continue;
+       if (functions[n].ready_polls > 0)
+diff --git a/libraries/storage/sdio/include/vtr/sdio/testing/sim_io_card.hpp b/libraries/storage/sdio/include/vtr/sdio/testing/sim_io_card.hpp
+index 4f0a60f66..01c72a11f 100644
+--- a/libraries/storage/sdio/include/vtr/sdio/testing/sim_io_card.hpp
++++ b/libraries/storage/sdio/include/vtr/sdio/testing/sim_io_card.hpp
+@@ -71,7 +71,8 @@ struct sim_function {
+   bool cause = false;                       // it wants an interrupt
+   bool cause_sticks = false;                // a write does not clear it
+   int ready_polls = 1;                      // reads of the ready register until it is; -1: never
+-  std::uint32_t refuse = 0;                 // flags for its next command (flag::failures)
++  int still_ready_polls = 0; // reads that say ready, from before a disable (table 6-2, IOEx)
++  std::uint32_t refuse = 0;  // flags for its next command (flag::failures)
+ };
+ 
+ // See the header comment.
+diff --git a/libraries/storage/sdio/tests/sdio_bus_test.cpp b/libraries/storage/sdio/tests/sdio_bus_test.cpp
+index d208f378c..0b099e7c5 100644
+--- a/libraries/storage/sdio/tests/sdio_bus_test.cpp
++++ b/libraries/storage/sdio/tests/sdio_bus_test.cpp
+@@ -502,6 +502,57 @@ TEST_CASE("an interrupt has one waiter, for functions that are there") {
+   CHECK_EQ(int{*s.value}, 2);
+ }
+ 
++TEST_CASE("only the lower 17 bits of a function's CIS pointer are used") {
++  fixture f({}, false);
++  f.card.common[sdio::fbr::base(1) + sdio::fbr::cis + 2] |= 0xfe;
++  CHECK(f.run(f.bus().start()) == good);
++}
++
++TEST_CASE("a function enabled right after a disable is ready anew, not still") {
++  fixture f;
++  auto one = f.enabled(1);
++  REQUIRE(f.run(one.disable()) == good);
++  f.card.functions[1].still_ready_polls = 1;
++  f.card.functions[1].ready_polls = 3;
++  CHECK(f.run(one.enable({})) == good);
++  CHECK_EQ(f.card.functions[1].ready_polls, 0);
++}
++
++TEST_CASE("an interrupt's mask is written again after a write of it that failed") {
++  fixture f;
++  f.card.functions[1].cause = true;
++  REQUIRE(f.run(f.bus().wait_interrupt(0b010)).value == 0b010);
++  f.card.functions[1].cause = false;
++  // The next wait's write is carried out three times, and each answer lost.
++  f.card.on_wire(wire::answer_dropped, sdio::cmd::io_rw_direct);
++  f.card.on_wire(wire::answer_dropped, sdio::cmd::io_rw_direct, 1, 1);
++  f.card.on_wire(wire::answer_dropped, sdio::cmd::io_rw_direct, 1, 1);
++  CHECK(f.run(f.bus().wait_interrupt(0b100)).end == late);
++  REQUIRE(!f.bus().lost());
++  f.card.functions[1].cause = true;
++  io::cancel_source stop;
++  fixture::started<std::uint8_t> s;
++  start_detached(fixture::settle(f.bus().wait_interrupt(0b010, stop.token()), s));
++  CHECK(f.until([&] { return s.end.finished; }, time::seconds(10)));
++  stop.request_cancel();
++  REQUIRE(f.until([&] { return s.end.finished; }));
++}
++
++TEST_CASE("a function that another enable is setting up cannot be enabled") {
++  fixture f;
++  auto one = f.bus().function(1);
++  f.card.functions[1].ready_polls = 5;
++  ending first, second;
++  start_detached(fixture::settle(one.enable({.block_size = 64}), first));
++  f.go();
++  REQUIRE(!first.finished);
++  start_detached(fixture::settle(one.enable({.block_size = 32}), second));
++  REQUIRE(f.until([&] { return first.finished && second.finished; }));
++  CHECK(first == good);
++  CHECK(second == threw(thrown::state_conflict, io::error::exists));
++  CHECK_EQ(int{f.card.common[sdio::fbr::base(1) + sdio::fbr::block_size]}, 64);
++}
++
+ TEST_CASE("a start ends the interrupt's waiter") {
+   fixture f;
+   fixture::started<std::uint8_t> s;

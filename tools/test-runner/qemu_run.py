@@ -213,15 +213,30 @@ def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True, sm
 MCU_ARCHES = ('cortex-m', 'riscv32', 'aarch64-kernel')
 
 
+def far_core_args(smp, cpu, far_cores):
+    """What gives core N of `smp` the APIC id 257 * N: a socket for each, with so many cores
+    that the socket's number starts at bit 8 of the id, and one core plugged into each, as
+    `-smp` alone would fill the first socket. KVM offers extended destination ids, by which
+    an MSI names an id over 255, only where QEMU has the I/O APIC ('named')."""
+    topology = '1,sockets=%d,cores=129,threads=1,maxcpus=%d' % (smp, 129 * smp)
+    others = []
+    for n in range(1, smp):
+        others += ['-device', '%s-x86_64-cpu,socket-id=%d,core-id=%d,thread-id=0'
+                   % (cpu.split(',')[0], n, n)]
+    return ',kernel-irqchip=' + ('split' if far_cores == 'named' else 'on'), topology, others
+
+
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
-                 serial=0, drives=(), nvme_drives=(), sd_card=None, flash=None):
+                 serial=0, drives=(), nvme_drives=(), sd_card=None, flash=None, far_cores=None):
     if arch == 'aarch64-kernel':
         # The boards have no virtio NIC. With no --device, the netdev goes to the board's
         # on-board NIC (xlnx-zcu102: GEM0); with one, --netdev is only the backend and the
         # --device names the NIC on it (usb-net,netdev=n0 on raspi3b's USB).
-        # The board's SD slot (raspi3b: on the SDHCI until the GPIOs move it).
-        sd = ['-drive', 'if=sd,format=raw,file=' + sd_card] if sd_card else []
+        # The board's SD slot (raspi3b: on the SDHCI until the GPIOs move it). virt has none:
+        # there the card is the drive `sd0`, for a --device sd-card,drive=sd0.
+        slot = 'if=none,id=sd0' if machine == 'virt' else 'if=sd'
+        sd = ['-drive', slot + ',format=raw,file=' + sd_card] if sd_card else []
         if not devices:
             return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp, netdev,
                                        mac) + sd + drive_args(drives, nvme_drives)
@@ -245,8 +260,9 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
     # hosts lack). TCG is much slower.
     accel = 'kvm' if cpu.split(',')[0] == 'host' else 'tcg'
     # q35 (PCIe, with an MCFG); 'pc' (i440FX: conventional PCI, no MCFG) tests the ports path.
-    cmd = [qemu_binary('qemu-system-x86_64'), '-machine', machine + ',accel=' + accel,
-           '-cpu', cpu, '-smp', str(smp), '-m', str(memory), '-display', 'none',
+    chip, topology, others = far_core_args(smp, cpu, far_cores) if far_cores else ('', str(smp), [])
+    cmd = [qemu_binary('qemu-system-x86_64'), '-machine', machine + ',accel=' + accel + chip,
+           '-cpu', cpu, '-smp', topology, *others, '-m', str(memory), '-display', 'none',
            '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
@@ -339,7 +355,7 @@ class Guest:
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
                  sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
-                 vhdx=False, pause_after=None, pause_seconds=0.0, flash_mib=0):
+                 vhdx=False, pause_after=None, pause_seconds=0.0, flash_mib=0, far_cores=None):
         self.pause_after = re.compile(pause_after) if pause_after else None
         self.pause_seconds = pause_seconds
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
@@ -363,7 +379,8 @@ class Guest:
         cmd = qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu, arch=arch, smp=smp,
                            queues=queues, semihosting=semihosting, machine=machine,
                            devices=devices, dtb=dtb, serial=serial, drives=drives,
-                           nvme_drives=nvme_drives, sd_card=sd_card, flash=self.flash)
+                           nvme_drives=nvme_drives, sd_card=sd_card, flash=self.flash,
+                           far_cores=far_cores)
         for b in blockdevs:
             cmd += ['-blockdev', b]
         if no_vga:
@@ -580,6 +597,9 @@ def arg_parser():
     ap.add_argument('--arch', default='x86_64',
                     choices=['x86_64', 'aarch64', 'aarch64-kernel', 'cortex-m', 'riscv32'])
     ap.add_argument('--smp', type=int, default=1, help='virtual CPUs')
+    ap.add_argument('--far-cores', choices=['named', 'unnamed'],
+                    help='x86-64 under KVM: core N has the APIC id 257 * N, which an MSI can '
+                         'name (extended destination ids) or cannot')
     ap.add_argument('--queues', type=int, default=1,
                     help='virtio-net queue pairs (the --netdev needs queues=N too)')
     ap.add_argument('--halts', action='store_true',
@@ -613,7 +633,8 @@ def arg_parser():
                          '--input "\\x01c...\\x01c" types monitor commands')
     ap.add_argument('--sd-pattern', type=int, default=0, metavar='MIB',
                     help='aarch64-kernel: an SD card of MIB MiB (a power of two) with a '
-                         'pattern per block (sd_pattern_image) in the board\'s slot')
+                         'pattern per block (sd_pattern_image) in the board\'s slot; on virt, '
+                         'the drive of a --device sd-card,drive=sd0')
     ap.add_argument('--flash-check', type=int, default=0, metavar='MIB',
                     help='riscv32 sifive_u: a NOR flash of MIB MiB (32: the size of its part) '
                          'full of old data, which after the run must hold what nor_flash.py '
@@ -663,6 +684,8 @@ def main(argv=None):
         ap.error('--no-vga is for x86-64 (the other machines have no default display)')
     if args.vhdx and args.arch != 'x86_64':
         ap.error('--vhdx is for x86-64')
+    if args.far_cores and (args.arch != 'x86_64' or args.cpu.split(',')[0] != 'host'):
+        ap.error('--far-cores is for x86-64 with --cpu host')
     if args.screendump_after:
         if input_text:
             ap.error('--screendump-after types its own input')
@@ -683,7 +706,8 @@ def main(argv=None):
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
               monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve,
               no_vga=args.no_vga, vhdx=args.vhdx, pause_after=args.pause_after,
-              pause_seconds=args.pause_seconds, flash_mib=args.flash_check)
+              pause_seconds=args.pause_seconds, flash_mib=args.flash_check,
+              far_cores=args.far_cores)
     try:
         if args.serve:
             return serve(g, args.forward)

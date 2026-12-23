@@ -1,0 +1,10 @@
+[
+ {
+  "file": "libraries/platform/acpi/include/vtr/acpi/acpi.hpp",
+  "from": "      if (n == out.size())\n        return false;\n      out[n++] = id;\n      return true;",
+  "to": "      out[n++] = id;\n      return n < out.size();",
+  "test": "acpi_test",
+  "filter": "processor_ids lists each enabled id once",
+  "why": "a span with room for the boot core alone is not written past"
+ }
+]

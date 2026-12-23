@@ -22,31 +22,45 @@
 // a file (invalid_directories, 8.2; one the root holds unknown fails the mount). Not an
 // error: VolumeDirty (`dirty`).
 //
-// repair() fixes what a power cut can leave (README "Crash consistency") and what a
-// damaged volume shows in the same shapes, so that check() then finds it clean: an entry
-// set whose first cluster is out of range or already reached (the second of two names
-// for one file, or a cross-link) is deleted; a chain is ended at its last cluster before
-// an unusable or already reached one, and a data length is cut to the clusters there are
-// (a chain longer than the length is cut to it); a valid data length past the length is
-// cut to it; a wrong NameHash is recomputed; broken sets and orphan secondary entries are
-// deleted (a benign primary's SecondaryCount secondaries are its set, kept), and so is a
-// critical primary that makes a subdirectory invalid (its files keep; its secondaries are
-// orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed. A
-// damaged boot region is left (the mount already chose the good one), and a volume whose
-// root holds an unknown critical primary does not mount, so repair never deletes an entry
-// a newer implementation may need. It needs the whole tree: with a directory
-// deeper than max_check_depth it frees nothing and fails with unsupported. On success the
-// volume takes writes again (volume::needs_repair()). The entry changes are made durable
-// before any cluster is freed, so a power cut during the repair leaves a volume the next
-// repair finishes.
+// repair() fixes what a power cut can leave (README "Crash consistency") and what a damaged volume
+// shows in the same shapes, so that check() then finds it clean: an entry set whose first cluster
+// is out of range or given up (below) is deleted; a chain is ended at its last cluster before an
+// unusable one or one given up, and a data length is cut to the clusters there are (a chain longer
+// than the length is cut to it; a contiguous file of more clusters than the volume has is cut to
+// its valid data length, all that was written to it); a valid data length past the length is cut to
+// it; an empty file loses a first cluster; a wrong NameHash is recomputed; broken sets and orphan
+// secondary entries are deleted (a benign primary's SecondaryCount secondaries are its set, kept),
+// and so is a critical primary that makes a subdirectory invalid (its files keep; its secondaries
+// are orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed. A
+// damaged boot region is left (the mount already chose the good one), and a volume whose root holds
+// an unknown critical primary does not mount, so repair never deletes an entry a newer
+// implementation may need. It needs the whole tree: with a directory deeper than max_check_depth it
+// changes nothing and fails with unsupported. It fails with corrupt, changing nothing, for a
+// contiguous file whose valid data length is more than the volume holds too: nothing says where it
+// ends. On success the volume takes writes again (volume::needs_repair()). The entry changes are
+// made durable before any cluster is freed, so a power cut during the repair leaves a volume the
+// next repair finishes.
+//
+// Clusters two sets claim. Two sets with one first cluster, equal lengths and equal flags, or two
+// directories with one first cluster, are one file under two names: the one found second (depth
+// first, in directory order) is deleted, which frees nothing the other uses. Otherwise a set proves
+// a cluster when it lies within the set's valid data length, the bitmap marks every cluster the set
+// claims, and its lengths are possible and those of its chain. Of two sets, the one that does not
+// prove a contested cluster is cut before it: a file whose length is wrong gives up what it runs
+// into, and a tail nothing was written to costs nothing. Two that prove it, or none, cannot be told
+// apart: repair() then changes nothing and fails with corrupt, and repair_report::undecided counts
+// the clusters. The bitmap, the up-case table and the root keep their clusters against any set.
 //
 // The volume is synced first, so the cache and the device agree. Like the volume, the
 // checker works on cached sectors with plain functions and awaits only to load one.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vtr/exfat/exfat.hpp>
 
 namespace vtr::exfat {
@@ -68,21 +82,27 @@ struct check_report {
 
 // What repair() changed.
 struct repair_report {
-  std::uint32_t sets_removed = 0, // a set whose first cluster was unusable or reached before
+  std::uint32_t sets_removed = 0, // a set whose first cluster was unusable or another's
       broken_removed = 0, // broken sets, orphans and a subdirectory's critical primaries deleted
       sets_rewritten = 0, // a length, valid length or NameHash corrected
       chains_cut = 0,     // a FAT chain ended early
       bits_set = 0,       // clusters in use marked in the bitmap
-      clusters_freed = 0; // lost clusters given back
+      clusters_freed = 0, // lost clusters given back
+      undecided = 0;      // clusters two sets claim alike: with any, nothing was changed
   [[nodiscard]] bool changed() const noexcept {
     return sets_removed || broken_removed || sets_rewritten || chains_cut || bits_set ||
            clusters_freed;
   }
 };
 
-// Words of bitmap check() and repair() need for a volume (a bit a cluster).
+// Words of bitmap check() needs for a volume (a bit a cluster: reached).
 constexpr std::size_t check_bitmap_words(const layout& l) noexcept {
   return (std::size_t{l.cluster_count} + 2 + 63) / 64;
+}
+
+// The same for repair() (a second bit a cluster: two sets claim it).
+constexpr std::size_t repair_bitmap_words(const layout& geo) noexcept {
+  return 2 * check_bitmap_words(geo);
 }
 
 template <class V>
@@ -93,110 +113,40 @@ struct checker {
 
   V& v;
   std::span<std::uint64_t> bits;
-  bool fix = false;
+  bool fix = false; // repair(): the passes after `look` run too
   check_report r{};
   repair_report fixed{};
+
+  // What the walk of the tree is for (detail/check_claims.hpp); check() only looks.
+  enum class pass : std::uint8_t { look, survey, judge, act };
+  pass at = pass::look;
+  bool acting() const noexcept { return at == pass::act; }
 
   bool marked(std::uint32_t c) const noexcept { return (bits[c / 64] >> (c % 64)) & 1; }
   void mark(std::uint32_t c) noexcept { bits[c / 64] |= std::uint64_t{1} << (c % 64); }
 
-  task<result<bool>> allocated(std::uint32_t c) {
-    for (;;) {
-      bool used = false;
-      std::uint64_t m = 0;
-      const step st = v.bit_peek(c, used, m);
-      if (st == step::ok)
-        co_return used;
-      if (st != step::miss)
-        co_return std::unexpected(error::corrupt);
-      if (auto x = co_await v.load(m, kind::alloc); !x)
-        co_return std::unexpected(x.error());
-    }
+  task<result<bool>> allocated(std::uint32_t c);
+
+  // Repairing: clusters two sets claim, found by the survey.
+  bool contested(std::uint32_t cluster) const noexcept {
+    return (bits[check_bitmap_words(v.l_) + cluster / 64] >> (cluster % 64)) & 1;
+  }
+  void contest(std::uint32_t cluster, bool on) noexcept {
+    std::uint64_t& word = bits[check_bitmap_words(v.l_) + cluster / 64];
+    const std::uint64_t bit = std::uint64_t{1} << (cluster % 64);
+    word = on ? (word | bit) : (word & ~bit);
   }
 
-  // Marks one cluster of a file; false (counted) when it cannot be the file's: out of
-  // range, or reached already (by another set, whether it starts there or not).
-  task<result<bool>> take(std::uint32_t c) {
-    if (!v.l_.valid_cluster(c)) {
-      ++r.bad_chains;
-      co_return false;
-    }
-    if (marked(c)) {
-      ++r.cross_links;
-      co_return false;
-    }
-    mark(c);
-    auto a = co_await allocated(c);
-    if (!a)
-      co_return std::unexpected(a.error());
-    if (!*a) {
-      ++r.unallocated_in_use;
-      if (fix) {
-        if (auto x = co_await v.bit_put(c, true); !x)
-          co_return std::unexpected(x.error());
-        ++fixed.bits_set;
-      }
-    }
-    co_return true;
-  }
+  // Marks one cluster of a file, its `index`-th; false (counted) when it cannot be the
+  // file's: out of range, reached already (by another set, whether it starts there or not),
+  // or contested and not proven by the set being taken.
+  task<result<bool>> take(std::uint32_t c, std::uint64_t index);
 
   // Marks the `n` clusters of a file or directory from `first`: consecutive, or along the
   // FAT, whose chain must end at the n-th. The count marked (n when all are). Repairing,
-  // a chain is ended at its last good cluster, or at the n-th when it goes on.
-  task<result<std::uint32_t>> clusters(std::uint32_t first, std::uint64_t n, bool contiguous) {
-    const layout& l = v.l_;
-    if (n == 0)
-      co_return 0u;
-    if (n > l.cluster_count) {
-      ++r.size_mismatches;
-      co_return 0u;
-    }
-    std::uint32_t c = first, prev = 0, done = 0;
-    for (std::uint64_t i = 0; i < n; ++i) {
-      if (contiguous)
-        c = static_cast<std::uint32_t>(first + i);
-      auto t = co_await take(c);
-      if (!t)
-        co_return std::unexpected(t.error());
-      if (!*t) {
-        if (fix && !contiguous && prev != 0) {
-          if (auto x = co_await v.fat_put(prev, fat_eoc); !x)
-            co_return std::unexpected(x.error());
-          ++fixed.chains_cut;
-        }
-        co_return done;
-      }
-      ++done;
-      if (contiguous)
-        continue;
-      std::uint32_t next = 0;
-      std::uint64_t m = 0;
-      while (!v.fat_peek(c, next, m))
-        if (auto x = co_await v.load(m, kind::alloc); !x)
-          co_return std::unexpected(x.error());
-      if (i + 1 == n) {
-        if (next != fat_eoc) {
-          if (l.valid_cluster(next))
-            ++r.size_mismatches; // the chain is longer than the data length
-          else
-            ++r.bad_chains;
-          if (fix) {
-            if (auto x = co_await v.fat_put(c, fat_eoc); !x)
-              co_return std::unexpected(x.error());
-            ++fixed.chains_cut;
-          }
-        }
-        break;
-      }
-      if (next == fat_eoc) {
-        ++r.size_mismatches; // shorter than the data length
-        co_return done;
-      }
-      prev = c;
-      c = next;
-    }
-    co_return done;
-  }
+  // a chain is ended at its last good cluster, or at the n-th when it goes on. An `n` past
+  // the volume's clusters marks nothing (a caller that can cut the length does so first).
+  task<result<std::uint32_t>> clusters(std::uint32_t first, std::uint64_t n, bool contiguous);
 
   // Repairing: deletes the entries at `slots`.
   task<result<void>> erase(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t n) {
@@ -205,29 +155,10 @@ struct checker {
     gone.slot_count = n;
     co_return co_await v.delete_set(gone);
   }
-  // Repairing: rewrites a set's lengths (a first cluster of 0 when it has none) and its
+  // Repairing: rewrites a set's lengths (a first cluster of 0 for an empty file) and its
   // NameHash, from `units`, and the checksum.
   task<result<void>> rewrite(const entry_info& e, const name16& units, std::uint64_t size,
-                             std::uint64_t valid) {
-    set_bytes buf;
-    if (auto x = co_await v.gather(e.slots, e.slot_count, buf); !x)
-      co_return x;
-    std::byte* st = buf.data() + 32;
-    store_le64(st + 8, valid);
-    store_le64(st + 24, size);
-    std::uint16_t h = 0;
-    for (std::size_t i = 0; i < units.size; ++i) {
-      const char16_t u = v.up_.up(units.units[i]);
-      h = sum16(h, static_cast<std::uint8_t>(u & 0xff));
-      h = sum16(h, static_cast<std::uint8_t>(u >> 8));
-    }
-    store_le16(st + 4, h);
-    store_le16(buf.data() + 2, set_checksum({buf.data(), std::size_t{e.slot_count} * 32}));
-    if (auto x = co_await v.put_entries(e.slots, 0, 2, buf); !x)
-      co_return x;
-    ++fixed.sets_rewritten;
-    co_return result<void>{};
-  }
+                             std::uint64_t valid);
 
   struct frame {
     std::uint32_t first = 0;
@@ -235,89 +166,64 @@ struct checker {
     bool contiguous = false, root = false;
   };
 
+  // --- who keeps a contested cluster (detail/check_claims.hpp) -----------------------------
+  // What a claim comes to: the distinct clusters it reaches, and whether the bitmap marks
+  // them all and the chain, if there is one, ends at the claim's last.
+  struct extent {
+    std::uint32_t clusters = 0;
+    bool proven = false;
+  };
+  // A first cluster that the look found reached already, and the first set a later pass meets
+  // there.
+  struct shared_start {
+    std::uint32_t first = 0;
+    std::uint64_t size = 0, valid = 0;
+    bool contiguous = false, directory = false;
+    bool seen = false;    // this pass met that set: the fields above are its own
+    bool entered = false; // the survey walked a directory here whose cluster was reached
+  };
+
+  task<result<std::uint32_t>> fat_next(std::uint32_t cluster); // the FAT's entry of `cluster`
+  task<result<extent>> measure(std::uint32_t first, std::uint64_t count, bool contiguous);
+  // Marks a claim's clusters, contesting those marked before.
+  task<result<void>> survey(std::uint32_t first, std::uint32_t count, bool contiguous);
+  // Whether `set` is a second name of the set this pass met first at its first cluster.
+  bool second_name(const entry_info& set) noexcept;
+  // Whether the survey walks the directory at `first` (`reached`: another set had marked it):
+  // at most once more for each shared start, so that a loop of directories ends.
+  bool enter(std::uint32_t first, bool reached) noexcept;
+  // More of them than there is room for are not told from other collisions.
+  void note_shared(std::uint32_t first) noexcept {
+    if (shared_count_ < shared_.size())
+      shared_[shared_count_++].first = first;
+  }
+  std::uint32_t unclaimed() const noexcept; // contested clusters that no set took
+  void begin(pass which) noexcept;          // clears what the pass before left
+
+  std::array<shared_start, 8> shared_{};
+  std::size_t shared_count_ = 0;
+  std::uint64_t proof_ = 0; // how many clusters, from its first, the set being taken proves
+  bool system_ = false;     // a system file is being taken
+  bool unseen_ = false;     // the survey left a directory out: any collision is undecided
+
   // One directory's sets; its subdirectories go on `stack`. In detail/check_scan.hpp.
   task<result<void>> scan(const frame& where, std::array<frame, max_check_depth>& stack,
                           std::size_t& top, std::size_t depth);
+  // Walks the clusters of the set being scanned, for `size` bytes (`possible`: its lengths are
+  // ones a sound set can have). The count it keeps, 0 when it cannot have its first cluster;
+  // nullopt when this pass needs nothing more of the set.
+  task<result<std::optional<std::uint32_t>>> claim(const entry_info& set, std::uint64_t size,
+                                                   bool possible);
+  // Deletes a set that keeps no cluster, in the pass that writes.
+  task<result<void>> remove_set(const entry_info& set);
 
-  task<result<check_report>> run() {
-    const layout& l = v.l_;
-    if (bits.size() < check_bitmap_words(l))
-      co_return std::unexpected(error::invalid_argument);
-    if (fix && v.ro_)
-      co_return std::unexpected(error::read_only);
-    if (auto s = co_await v.sync(); !s)
-      co_return std::unexpected(s.error());
-    for (auto& w : bits)
-      w = 0;
-    for (std::uint64_t base : {std::uint64_t{0}, std::uint64_t{12}}) {
-      auto b = co_await v.boot_region(base, l.volume_length);
-      if (!b) {
-        if (b.error() == error::io)
-          co_return std::unexpected(b.error());
-        ++r.bad_boot_regions;
-      }
-    }
-    // The system files and the root directory: not cut by a repair (corrupt instead).
-    for (const file* f : {&v.bm_, &v.upf_, &v.root_}) {
-      auto got = co_await clusters(f->first_cluster, f->clusters, f->contiguous && !f->root);
-      if (!got)
-        co_return std::unexpected(got.error());
-      if (fix && *got != f->clusters)
-        co_return std::unexpected(error::corrupt);
-    }
-    // The tree, depth first; `depths` holds each frame's depth.
-    std::array<frame, max_check_depth> stack{};
-    std::array<std::size_t, max_check_depth> depths{};
-    std::size_t top = 0;
-    frame root;
-    root.root = true;
-    stack[top] = root;
-    depths[top++] = 0;
-    while (top > 0) {
-      --top;
-      const frame d = stack[top];
-      const std::size_t depth = depths[top];
-      const std::size_t before = top;
-      if (auto s = co_await scan(d, stack, top, depth); !s)
-        co_return std::unexpected(s.error());
-      for (std::size_t i = before; i < top; ++i)
-        depths[i] = depth + 1;
-    }
-    if (fix) {
-      // Unwalked directories would make their clusters look lost: free nothing.
-      if (r.too_deep != 0)
-        co_return std::unexpected(error::unsupported);
-      // The entry sets first: once durable, nothing names what is freed next.
-      if (auto s = co_await v.sync(); !s)
-        co_return std::unexpected(s.error());
-    }
-    // Every cluster the bitmap marks must have been reached.
-    for (std::uint32_t c = 2; c < l.cluster_count + 2; ++c) {
-      auto a = co_await allocated(c);
-      if (!a)
-        co_return std::unexpected(a.error());
-      if (!*a) {
-        ++r.free_clusters;
-      } else if (!marked(c)) {
-        ++r.lost_clusters;
-        if (fix) {
-          if (auto x = co_await v.bit_put(c, false); !x)
-            co_return std::unexpected(x.error());
-          ++fixed.clusters_freed;
-          ++r.free_clusters;
-        }
-      } else {
-        ++r.used_clusters;
-      }
-    }
-    r.dirty = v.was_dirty();
-    if (fix) {
-      if (auto s = co_await v.sync(); !s)
-        co_return std::unexpected(s.error());
-      v.repaired();
-    }
-    co_return r;
-  }
+  // One pass: the system files, then the tree from the root.
+  task<result<void>> walk();
+
+  // Repairing: everything is decided before the first change is made.
+  task<result<void>> decide_and_act();
+
+  task<result<check_report>> run();
 };
 
 // Checks a mounted volume (see the top of this file). `bitmap`: at least
@@ -328,10 +234,11 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
   co_return co_await c.run();
 }
 
-// Repairs a volume mounted for writing (see the top of this file); what it found is in
-// the check_report (as check() counts it, before the fixes), what it changed in `out`.
-// Run it when was_dirty() (volume::needs_repair()): until it succeeds, a volume found dirty
-// refuses writes.
+// Repairs a volume mounted for writing (see the top of this file). `bitmap`: at least
+// repair_bitmap_words(vol.geometry()) words. What it found is in the check_report (as check()
+// counts it, before the fixes), what it changed in `out`. Run it when was_dirty()
+// (volume::needs_repair()): until it succeeds, a volume found dirty refuses writes, and so does
+// one it failed on, which stays marked dirty.
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
                                   repair_report* out = nullptr) {
@@ -344,4 +251,7 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
 
 } // namespace vtr::exfat
 
-#include <vtr/exfat/detail/check_scan.hpp> // checker::scan
+#include <vtr/exfat/detail/check_claims.hpp> // who keeps a contested cluster
+#include <vtr/exfat/detail/check_scan.hpp>   // checker::scan
+
+#include <vtr/exfat/detail/check_impl.hpp> // IWYU pragma: export

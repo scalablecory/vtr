@@ -38,12 +38,16 @@ struct race_group {
 // then wakes the group. Its frame comes from where frame.hpp says (the connector's
 // `Frames`, as a member coroutine of a frame_allocator_owner).
 struct race_child {
-  struct promise_type : async_linked, ::vtr::detail::frame_allocation {
+  // The link, in a base of its own: with two empty bases before it, the Microsoft ABI would
+  // not put it first.
+  struct linked : async_linked {
     // The group's address plus async_end_tag; set by race_start before the child runs.
     unsigned char* link = nullptr;
     race_group& group() const noexcept {
       return *reinterpret_cast<race_group*>(link - async_end_tag);
     }
+  };
+  struct promise_type : linked, ::vtr::detail::frame_allocation {
     race_child get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
     }

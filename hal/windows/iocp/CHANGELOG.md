@@ -13,7 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `hal/windows/rio` (decision 0213).
 - `report_unreachable` in the UDP options, off by default as on Linux.
 - A bind to any port that Windows refuses is tried up to 8 times: Windows refuses one now
-  and then with most ports free.
+  and then with most ports free. Refused every time, it throws `out_of_space`.
+- A port destroyed before a socket with an operation panics; it waited for good.
+- `doorbell`: another thread wakes the port's (decision 0214).
 - Known hazards (README): A canceled large send ends the write side;
   A refused connection takes two seconds;
   With `report_unreachable`, one peer's port unreachable ends another peer's receive;

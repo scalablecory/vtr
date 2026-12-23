@@ -145,7 +145,9 @@ boundary.
   writes on the image's soft float and libgcc division, answers from exact rationals.
 - `charconv_test` (18 cases) and `charconv_format_test` (10): integer limits and
   grammar, ties, interval ends on short decimals, 200,000 random doubles; cross-checked
-  against `std::to_chars` (the layout's reference), `strtod` and `snprintf("%.*f")`.
+  against `std::to_chars` (the layout's reference), `strtod` and `snprintf("%.*f")`. On
+  Windows, whose long double is a double, three tie cases of `charconv_test` are left out;
+  `charconv_exact_oracle` reads the same ties there.
 - `charconv_fuzz`: texts against `fuzz/charconv_fuzz_grammar.hpp` (unit-tested by
   `charconv_fuzz_check_test`), strtod and strtoll; doubles written and read back.
 - `charconv_integer_only_footprint`: the example links no double conversion.

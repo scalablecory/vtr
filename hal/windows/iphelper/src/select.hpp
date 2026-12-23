@@ -1,0 +1,136 @@
+// What to take from the lists Windows gives, apart from asking for them, so that the tests can
+// pass lists of their own.
+#pragma once
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2ipdef.h>
+#include <ws2tcpip.h>
+
+#include <iphlpapi.h>
+
+#include <algorithm>
+#include <cstring>
+#include <optional>
+#include <vector>
+#include <vtr/iphelper/network.hpp>
+
+namespace vtr::iphelper::detail {
+
+inline std::optional<io::ipv4_address> ipv4_of(const ::SOCKET_ADDRESS& from) noexcept {
+  if (from.lpSockaddr == nullptr || from.lpSockaddr->sa_family != AF_INET)
+    return std::nullopt;
+  const auto* in = reinterpret_cast<const ::sockaddr_in*>(from.lpSockaddr);
+  return io::ipv4_address{::ntohl(in->sin_addr.s_addr)};
+}
+inline std::optional<io::ipv6_address> ipv6_of(const ::SOCKET_ADDRESS& from) noexcept {
+  if (from.lpSockaddr == nullptr || from.lpSockaddr->sa_family != AF_INET6)
+    return std::nullopt;
+  const auto* in = reinterpret_cast<const ::sockaddr_in6*>(from.lpSockaddr);
+  io::ipv6_address address;
+  std::memcpy(address.bytes.data(), &in->sin6_addr, address.bytes.size());
+  return address;
+}
+
+// fec0:0:0:ffff::1 to ::3: what Windows says when nobody set an IPv6 server. No host answers
+// there (RFC 3879 withdrew the range).
+constexpr bool is_placeholder(const io::ipv6_address& server) noexcept {
+  for (std::uint16_t last = 1; last <= 3; ++last)
+    if (server == io::ipv6_address::from_groups(0xfec0, 0, 0, 0xffff, 0, 0, 0, last))
+      return true;
+  return false;
+}
+
+// `server` as the caller's kind of address, or nothing when it is to be skipped.
+inline std::optional<io::ipv4_address> usable(const ::SOCKET_ADDRESS& server,
+                                              io::ipv4_address /*kind*/) noexcept {
+  return ipv4_of(server);
+}
+inline std::optional<io::ipv6_address> usable(const ::SOCKET_ADDRESS& server,
+                                              const io::ipv6_address& /*kind*/) noexcept {
+  if (const auto v4 = ipv4_of(server))
+    return io::ipv6_address::mapped(*v4);
+  const auto v6 = ipv6_of(server);
+  if (!v6 || v6->is_link_local() || is_placeholder(*v6))
+    return std::nullopt;
+  return v6;
+}
+
+// name_servers, from the adapters in `first`'s list.
+template <class Address>
+std::size_t select_name_servers(const ::IP_ADAPTER_ADDRESSES* first, std::span<Address> out) {
+  std::vector<const ::IP_ADAPTER_ADDRESSES*> adapters;
+  for (const auto* each = first; each != nullptr; each = each->Next)
+    if (each->OperStatus == IfOperStatusUp && each->IfType != IF_TYPE_SOFTWARE_LOOPBACK)
+      adapters.push_back(each);
+  std::ranges::stable_sort(adapters, {}, [](const ::IP_ADAPTER_ADDRESSES* each) {
+    return std::min(each->Ipv4Metric, each->Ipv6Metric);
+  });
+  std::size_t count = 0;
+  for (const auto* adapter : adapters) {
+    for (const auto* server = adapter->FirstDnsServerAddress; server != nullptr;
+         server = server->Next) {
+      const auto address = usable(server->Address, Address{});
+      if (!address || std::ranges::contains(out.first(count), *address))
+        continue;
+      if (count == out.size())
+        return count;
+      out[count++] = *address;
+    }
+  }
+  return count;
+}
+
+// default_interface, from `routes`. `metric_of(index)` is a connected interface's metric, or
+// nothing for one that is not.
+template <class MetricOf>
+std::uint32_t select_default(std::span<const ::MIB_IPFORWARD_ROW2> routes, MetricOf metric_of) {
+  std::uint32_t index = 0;
+  std::uint64_t lowest = 0;
+  for (const ::MIB_IPFORWARD_ROW2& route : routes) {
+    if (route.DestinationPrefix.PrefixLength != 0 || route.Loopback)
+      continue;
+    const std::optional<::ULONG> metric = metric_of(route.InterfaceIndex);
+    if (!metric)
+      continue;
+    const std::uint64_t cost = std::uint64_t{route.Metric} + *metric; // which may pass 32 bits
+    if (index == 0 || cost < lowest) {
+      index = route.InterfaceIndex;
+      lowest = cost;
+    }
+  }
+  return index;
+}
+
+// read_interface, from the adapters in `first`'s list.
+inline interface_state select_interface(const ::IP_ADAPTER_ADDRESSES* first, std::uint32_t index,
+                                        std::span<address6> out) noexcept {
+  interface_state state;
+  if (index == 0)
+    return state;
+  // An adapter without IPv4 has no index for it, and likewise for IPv6.
+  while (first != nullptr && first->IfIndex != index && first->Ipv6IfIndex != index)
+    first = first->Next;
+  if (first == nullptr)
+    return state;
+  state.index = index;
+  state.running = first->OperStatus == IfOperStatusUp;
+  for (const auto* each = first->FirstUnicastAddress; each != nullptr; each = each->Next) {
+    if (each->DadState != IpDadStatePreferred && each->DadState != IpDadStateDeprecated)
+      continue;
+    const auto v4 = ipv4_of(each->Address);
+    const auto v6 = ipv6_of(each->Address);
+    if (v4 && state.address.is_any()) {
+      const unsigned prefix = std::min<unsigned>(each->OnLinkPrefixLength, 32);
+      state.address = *v4;
+      state.mask = {prefix == 0 ? 0 : 0xffffffffu << (32 - prefix)};
+    } else if (v6 && state.count6 < out.size()) {
+      out[state.count6++] = {*v6, std::min<std::uint8_t>(each->OnLinkPrefixLength, 128)};
+    }
+  }
+  return state;
+}
+
+} // namespace vtr::iphelper::detail

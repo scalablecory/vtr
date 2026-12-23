@@ -352,14 +352,17 @@ TEST_CASE("hid: POSTFail and ErrorUndefined reports, alone or among keys, keep t
 TEST_CASE("hid: a halted endpoint is cleared and the keyboard reads on") {
   fixture f;
   REQUIRE(f.started.has_value());
+  f.start_run();
+  f.fn.press(0, {0x0a}); // one report, so that DATA1 is next when the endpoint halts
+  f.settle(time::milliseconds(100));
   f.fn.halted = true;
   f.fn.press(0, {0x0b});
   f.fn.press(0, {});
-  f.start_run();
   f.settle(time::milliseconds(100));
   CHECK_EQ(f.fn.halts_cleared, 1u);
   CHECK_EQ(f.kbd.stats().halts, 1u);
-  CHECK_EQ(f.typed(), "h");
+  CHECK_EQ(f.hc.toggle_mismatches, 0u); // DATA0 on both sides after the clear
+  CHECK_EQ(f.typed(), "gh");
 }
 
 TEST_CASE("hid: an endpoint of more than 64 bytes is not taken") {

@@ -1,9 +1,15 @@
 // The SD card on QEMU raspi3b (phase 13b, decision 0080): the Arasan SD host controller
 // (hal/sdhci) at the tree's `brcm,bcm2835-sdhci` node, its base clock from the node's clock
 // (the BCM2835's capabilities register does not give one), its interrupt bound through
-// the BCM2835 controller, and the card driver (libraries/storage/sd) over it. The card
+// the BCM2835 controller, and the card driver (libraries/storage/sd) over it, the card
+// raised to high speed. The card
 // pins (GPIO 48 to 53) are given to the Arasan block (ALT3), as the `mmc` overlay does on a
 // Pi 3B; QEMU's model routes the card to the SDHCI unless they are set to ALT0 (SDHOST).
+//
+// With VTR_SD_SDHOST (the rpi_3b_sdhost image) the card is on the chip's other controller
+// instead: `brcm,bcm2835-sdhost` (hal/bcm2835's sdhost.hpp), the pins at ALT0, the core
+// clock from the node's clock. QEMU's clock never changes; on a board the firmware can
+// change the core clock, and config.txt must hold it (hal/bcm2835/README.md).
 //
 // The demo identifies the card, reads blocks across it one, eight and 128 at a time,
 // checks each against the pattern qemu_run.py's --sd-pattern wrote (block i starts with i,
@@ -19,13 +25,30 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sd/card.hpp>
+#if defined(VTR_SD_SDHOST)
+#include <vtr/bcm2835/gpio.hpp>
+#include <vtr/bcm2835/pins.hpp>
+#include <vtr/bcm2835/sdhost.hpp>
+#else
+#include <vtr/sd/high_speed.hpp>
 #include <vtr/sdhci/sdhci.hpp>
+#endif
 
 namespace {
 using namespace vtr;
 using bus = regs::mmio_bus<>;
+#if defined(VTR_SD_SDHOST)
+using host_t = bcm2835::sdhost<bus>;
+constexpr const char* controller = "brcm,bcm2835-sdhost";
+#else
 using host_t = sdhci::host<bus>;
+constexpr const char* controller = "brcm,bcm2835-sdhci";
+#endif
+#if defined(VTR_SD_SDHOST)
 using card_t = sd::card<host_t, exec::executor>;
+#else
+using card_t = sd::high_speed_card<host_t, exec::executor>;
+#endif
 
 constexpr unsigned sd_line = 4;
 // 64 KiB leases: up to 128 blocks per request (the card driver's limit); each a run of the
@@ -68,14 +91,19 @@ std::optional<devicetree::node> node_of(const char* compatible) {
   return found;
 }
 
-// GPIO 48 to 53 to ALT3 (the Arasan block's SD1 signals): GPFSEL4 holds pins 40 to 49,
-// GPFSEL5 pins 50 to 59, three bits each (BCM2835 ARM Peripherals 6.1).
+// The card's pins, GPIO 48 to 53, to the controller. For the Arasan block that is ALT3 (its
+// SD1 signals): GPFSEL4 holds pins 40 to 49, GPFSEL5 pins 50 to 59, three bits each (BCM2835
+// ARM Peripherals 6.1).
 bool route_card_pins() {
   const auto& t = platform::tree();
   const auto g = node_of("brcm,bcm2835-gpio");
   const auto reg = g ? t.cpu_reg(*g, 0) : std::nullopt;
   if (!reg || !platform::map_mmio(phys_addr{reg->address}, 0x1000))
     return false;
+#if defined(VTR_SD_SDHOST)
+  bcm2835::gpio_bank<bus> bank(bus(reg->address));
+  return bcm2835::route(bank, bcm2835::pin_groups::card_sdhost).has_value();
+#else
   bus gpio(reg->address);
   constexpr std::uint32_t alt3 = 7, gpfsel4 = 0x10, gpfsel5 = 0x14;
   std::uint32_t f4 = gpio.read<std::uint32_t>(gpfsel4);
@@ -87,12 +115,33 @@ bool route_card_pins() {
     f5 = (f5 & ~(7u << (3 * (pin - 50)))) | (alt3 << (3 * (pin - 50)));
   gpio.write<std::uint32_t>(gpfsel5, f5);
   return true;
+#endif
+}
+
+// The controller, its input clock `hz`; false when it does not come up.
+bool start_controller(std::uint64_t address, std::uint32_t hz, time::clock_ref clock) {
+#if defined(VTR_SD_SDHOST)
+  hc.init(bus(address), clock, {.core_hz = hz}); // throws only for a clock it cannot divide
+  platform::print("sd: SDHOST at 0x%llx, core clock %u Hz\n",
+                  static_cast<unsigned long long>(address), hz);
+#else
+  sdhci::options o;
+  o.base_clock_hz = hz;
+  o.card_detect_broken = true; // the BCM2835's slot has no card detect to the controller
+  if (auto r = hc.init(bus(address), clock, o); !r) {
+    platform::print("sd: SDHCI init failed (%d)\n", static_cast<int>(r.error()));
+    return false;
+  }
+  platform::print("sd: SDHCI spec version %u at 0x%llx, base clock %u Hz\n", hc.spec_version() + 1,
+                  static_cast<unsigned long long>(address), hc.base_clock());
+#endif
+  return true;
 }
 } // namespace
 
 int vtr::platform::app_main() noexcept {
   const auto& t = platform::tree();
-  const auto n = node_of("brcm,bcm2835-sdhci");
+  const auto n = node_of(controller);
   const auto reg = n ? t.cpu_reg(*n, 0) : std::nullopt;
   const auto spec = n ? t.interrupt(*n, 0) : std::nullopt;
   const auto rate = n ? t.clock_rate(*n, 0) : std::nullopt;
@@ -104,16 +153,9 @@ int vtr::platform::app_main() noexcept {
     platform::print("sd: no GPIO controller in the tree\n");
     return 1;
   }
-  sdhci::options o;
-  o.base_clock_hz = static_cast<std::uint32_t>(*rate);
-  o.card_detect_broken = true; // the BCM2835's slot has no card detect to the controller
-  platform::clock clock;       // outlives hc's use of it (shut down below)
-  if (auto r = hc.init(bus(reg->address), time::clock_ref(clock), o); !r) {
-    platform::print("sd: SDHCI init failed (%d)\n", static_cast<int>(r.error()));
+  platform::clock clock; // outlives hc's use of it (shut down below)
+  if (!start_controller(reg->address, static_cast<std::uint32_t>(*rate), time::clock_ref(clock)))
     return 1;
-  }
-  platform::print("sd: SDHCI spec version %u at 0x%llx, base clock %u Hz\n", hc.spec_version() + 1,
-                  static_cast<unsigned long long>(reg->address), hc.base_clock());
   exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;

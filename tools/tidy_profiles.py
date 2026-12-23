@@ -6,6 +6,8 @@ import os
 TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m',
               'hal/riscv/src/': 'qemu-riscv32',
               'hal/x86_64/src/': 'kvm-x86_64',
+              # the rest of hyperv is also built on an x86-64 host
+              'hal/hyperv/src/timer.cpp': 'kvm-x86_64',
               'hal/rp2350/tests/target_probe.cpp': 'qemu-cortex-m',
               # the Arm EHABI's ABI layers are built only for no-OS Arm
               'libraries/core/unwind/src/ehabi_abi.cpp': 'qemu-cortex-m',
@@ -16,7 +18,11 @@ TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cor
               'libraries/core/cxxabi/src/': 'kvm-x86_64'}
 # The same for a preset whose headers not every machine has (decision 0210): without them
 # lint says so and leaves these sources unchecked.
-TIDY_MACHINE = {'hal/windows/': 'windows-clang'}
+TIDY_MACHINE = {'hal/windows/': 'windows-clang',
+                # these read the Microsoft C++ ABI
+                'libraries/core/throw-trace/src/causes_microsoft.cpp': 'windows-clang',
+                'libraries/core/throw-trace/tests/throw_trace_causes_microsoft_test.cpp':
+                    'windows-clang'}
 # What such a preset needs, as its toolchain file looks for it.
 MACHINE_HEADERS = {'windows-clang': (
     'VTR_WINDOWS_VC_ROOT', '/mnt/?/Program Files*/Microsoft Visual Studio/*/*/VC/Tools/MSVC/*')}

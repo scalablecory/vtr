@@ -121,11 +121,11 @@
  },
  {
   "file": "libraries/platform/usb/include/vtr/usb/hub.hpp",
-  "from": "if (busy_)\n      co_return std::unexpected(io::error::no_buffer_space);",
-  "to": "if (false)\n      co_return std::unexpected(io::error::no_buffer_space);",
+  "from": "    vtr::lease buf = acquire();\n    if (buf.empty())\n      co_return std::unexpected(io::error::no_buffer_space);\n    const in_use guard",
+  "to": "    vtr::lease buf = in_flight_ == 0 ? acquire() : vtr::lease{};\n    if (buf.empty())\n      co_return std::unexpected(io::error::no_buffer_space);\n    const in_use guard",
   "test": "usb_test",
   "filter": "overlapping hub requests",
-  "why": "a hub request made while another is in flight is refused"
+  "why": "a hub read made while another is in flight has a buffer of its own"
  },
  {
   "file": "libraries/platform/usb/include/vtr/usb/hub.hpp",
@@ -344,14 +344,6 @@
   "why": "the hub port's status decides whether the function is present"
  },
  {
-  "file": "libraries/platform/usb/include/vtr/usb/hub_path.hpp",
-  "from": "buf_ = hub_.stop(); // from the last start",
-  "to": "(void)0; // from the last start",
-  "test": "usb_test",
-  "filter": "behind a hub",
-  "why": "a new attach takes the hub's lease back from the last start"
- },
- {
   "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
   "from": "co_await io::pause_until(*timers_, timers_->now() + notify_period, stop);",
   "to": "co_await io::pause_until(*timers_, timers_->now(), stop);",
@@ -370,5 +362,40 @@
  {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (!result_ && result_.error() == io::error::unsupported)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "  if (false)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "usb_test", "filter": "ECM receive throws io_failure with the transfer's error", "why": "a second STALL is the device's io_failure (unsupported), not raise_packet_failure's invalid_argument"},
  {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "    io::raise_packet_failure(lost_ || gone_ ? io::error::not_connected : io::error::closed);", "to": "    io::raise_packet_failure(io::error::closed);", "test": "usb_test", "why": "a send to a lost function throws io_failure (not_connected), not state_conflict"},
  {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (l.size() == 0 || l.size() > f_.max_segment)", "to": "  if (l.size() > f_.max_segment)", "test": "usb_test", "filter": "ECM passes the packet contract", "why": "an empty frame throws invalid_argument"},
- {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (!d_->ready_ || d_->gone_) { // lost", "to": "  if (!d_->ready_) { // lost", "test": "usb_test", "filter": "ECM refuses receives and sends at once once a transfer found it gone", "why": "a receive on a function a transfer found gone throws at once (the contract's failed_device_throws)"}
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (!d_->ready_ || d_->gone_) { // lost", "to": "  if (!d_->ready_) { // lost", "test": "usb_test", "filter": "ECM refuses receives and sends at once once a transfer found it gone", "why": "a receive on a function a transfer found gone throws at once (the contract's failed_device_throws)"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp", "from": "        in_.toggle = false;", "to": "        (void)0;", "test": "usb_hid_test", "filter": "halted endpoint is cleared", "why": "a cleared keyboard endpoint restarts at DATA0"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "        notify_.toggle = false;", "to": "        (void)0;", "test": "usb_test", "filter": "halted notification", "why": "a cleared notification endpoint restarts at DATA0"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hub.hpp", "from": "      if (!st && st.error() == io::error::no_buffer_space)\n        continue;", "to": "      if (false)\n        continue;", "test": "usb_test", "filter": "a port reset goes on", "why": "a reset poll that finds the pool empty is made again"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hub_watch.hpp", "from": "in_hub = i->interface_class == class_hub && i->alternate == 0;", "to": "in_hub = i->alternate == 0;", "test": "usb_test", "filter": "status-change endpoint is found", "why": "only a hub interface's endpoint is the status-change endpoint"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hub_watch.hpp", "from": "e->max_packet <= hub_change_packet)", "to": "e->max_packet != 0)", "test": "usb_test", "filter": "status-change endpoint is found", "why": "a status-change endpoint over the packet limit is not used"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hub_watch.hpp", "from": "  if (report.size() < size)", "to": "  if (report.empty())", "test": "usb_test", "filter": "change report parses", "why": "a report too short for the hub's ports is refused"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hub_watch.hpp", "from": "  if (bits != 0 && named == 0)", "to": "  if (bits != 0 && named != 0 && false)", "test": "usb_test", "filter": "change report that makes no sense", "why": "a report naming only ports the hub does not have is refused"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hub_watch.hpp", "from": "(n > 12 ? 11 : n - 1)", "to": "(n > 16 ? 15 : n - 1)", "test": "usb_test", "filter": "period follows its speed", "why": "a high-speed interval is held to 256 ms"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "  if (end != io::error::canceled)", "to": "  if (true)", "test": "usb_test", "filter": "come and go, each told once", "why": "a stopped watch says nothing of the devices still there"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "  if (end != io::error::canceled)", "to": "  if (false)", "test": "usb_test", "filter": "a lost hub ends the watch", "why": "a lost hub's devices are reported gone"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "  pending_ = every_port();", "to": "  pending_ = 0;", "test": "usb_test", "filter": "acknowledged before the watch", "why": "run looks at every port first"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "const auto wait = again ? hub_poll_period : period_;", "to": "const auto wait = again ? hub_poll_period : time::microseconds(1);", "test": "usb_test", "filter": "change report that makes no sense", "why": "a hub that always reports is read once an interval"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "const auto wait = again ? hub_poll_period : period_;", "to": "const auto wait = again ? time::milliseconds(1) : period_;", "test": "usb_test", "filter": "always fails has its ports polled", "why": "polled ports are looked at once a poll period"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    if (!e) {\n      polling_ = true;", "to": "    if (!e) {\n      polling_ = false;", "test": "usb_test", "filter": "without a status-change endpoint", "why": "a hub without the endpoint has its ports polled"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "vtr::lease(whole.storage, changes_.max_packet, whole.release, whole.ctx)", "to": "vtr::lease(whole.storage, whole.capacity, whole.release, whole.ctx)", "test": "usb_test", "filter": "fills its packet ends the read", "why": "a status-change read is one packet"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    pending_ |= bits ? *bits : every_port();", "to": "    pending_ |= bits ? *bits : std::uint16_t{0};", "test": "usb_test", "filter": "change report that makes no sense", "why": "a report that does not parse is answered with a look at every port"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    failed_reads_ = 0;\n    ++stats_.reports;", "to": "    ++stats_.reports;", "test": "usb_test", "filter": "change report between failed reads", "why": "a report ends a run of failed reads"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    failed_reads_ = 0;\n    co_return io::result<void>{};", "to": "    co_return io::result<void>{};", "test": "usb_test", "filter": "failed reads that are not in a row", "why": "a NAK ends a run of failed reads"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "  if (e == io::error::unsupported) { // halted (9.4.5)", "to": "  if (false) { // halted (9.4.5)", "test": "usb_test", "filter": "halted status-change endpoint", "why": "a halted status-change endpoint is cleared"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    changes_.toggle = false;", "to": "    (void)0;", "test": "usb_test", "filter": "halted status-change endpoint", "why": "a cleared status-change endpoint restarts at DATA0"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "polling_ = ++failed_reads_ >= hub_read_tries;", "to": "polling_ = ++failed_reads_ >= 1000;", "test": "usb_test", "filter": "always fails has its ports polled", "why": "an endpoint that always fails is given up for polling"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    } else if (r.error() != io::error::no_buffer_space) {", "to": "    } else {", "test": "usb_test", "filter": "the hub's pool empty", "why": "a look that found the pool empty is not counted against its port"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "++failed_looks_ == hub_port_tries", "to": "++failed_looks_ == 1000", "test": "usb_test", "filter": "a port whose requests fail", "why": "a port that keeps failing is left until the hub reports it again"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "      now->connection_changed() || !now->connected() ||", "to": "      !now->connected() ||", "test": "usb_test", "filter": "replaces a refused one", "why": "a connection change on a known port is a loss, connected or not"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "((taken_ & bit) != 0 && !now->enabled())", "to": "false", "test": "usb_test", "filter": "disabled after an error", "why": "a port the hub disabled is a loss"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "((taken_ & bit) != 0 && !now->enabled())", "to": "!now->enabled()", "test": "usb_test", "filter": "a device the sink does not take", "why": "a refused device behind its disabled port is not offered again"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    if (now->change >> change & 1)\n      if (auto r = co_await hub_->port_feature(", "to": "    if (change == 0 && (now->change >> change & 1))\n      if (auto r = co_await hub_->port_feature(", "test": "usb_test", "filter": "disabled after an error", "why": "every change bit of a port is cleared"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "  if (!now->powered() && !now->over_current())", "to": "  if (false)", "test": "usb_test", "filter": "a port that lost its power", "why": "a port is powered again when its over-current ends"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "  if (!now->powered() && !now->over_current())", "to": "  if (!now->powered())", "test": "usb_test", "filter": "a port that lost its power", "why": "a port is not powered while its over-current lasts"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "timers.sleep_until(timers.now() + attach_debounce, stop)", "to": "timers.sleep_until(timers.now(), stop)", "test": "usb_test", "filter": "a connection that bounces", "why": "a connection is debounced"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    (void)co_await hub_->disable_port(port, stop);", "to": "    (void)0;", "test": "usb_test", "filter": "a device the sink does not take", "why": "a device the sink does not take is left behind a disabled port"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "  if (taken_ & bit) {", "to": "  if (true) {", "test": "usb_test", "filter": "a device the sink does not take", "why": "the sink hears of the loss of a device it took only"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "  (void)co_await hub_->disable_port(port, {});", "to": "  (void)0;", "test": "usb_test", "filter": "exchanged between two reports", "why": "a lost device's port is disabled"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "      if (auto r = co_await hub_->clear_change(change, stop); !r)", "to": "      if (auto r = io::result<void>{}; !r)", "test": "usb_test", "filter": "the hub's own changes are cleared", "why": "the hub's own change bits are cleared"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/hub_watch_impl.hpp", "from": "    pending_ |= every_port(); // each unpowered", "to": "    (void)0; // each unpowered", "test": "usb_test", "filter": "the hub's own changes are cleared", "why": "the ports are powered after the hub's over-current"}
 ]

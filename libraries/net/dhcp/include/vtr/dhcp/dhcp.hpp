@@ -68,6 +68,9 @@ struct lease_info {
 inline constexpr std::size_t fixed_size = 236;
 inline constexpr std::uint32_t magic_cookie = 0x63825363;
 inline constexpr std::uint16_t server_port = 67, client_port = 68;
+// The least time between two unanswered renewals (RFC 2131 4.4.5), and the least T1 taken
+// from a server for a lease twice as long or longer.
+inline constexpr time::duration least_renewal_wait = time::seconds(60);
 
 struct message {
   std::uint8_t op = 0;
@@ -254,6 +257,13 @@ public:
   // The interface lost its address to another host (RFC 5227 2.4): the lease is dropped and
   // discovery starts again. The stack calls this through its address-lost hook.
   void address_lost() noexcept;
+
+  // The interface has another hardware address (an adapter was replaced). That is another
+  // client to a server (RFC 2131 2: chaddr, option 61), so the lease, the old identity's, is
+  // given up before this returns, stored copy included, and discovery starts at once. Not
+  // INIT-REBOOT: a server without a record of the client stays silent (4.3.2). Nor is the old
+  // address asked for: it is allocated until the old lease ends (4.3.1).
+  void set_mac(io::mac_address mac) noexcept;
 
   // Runs the client until `stop` is canceled; then releases the lease (if configured) and
   // unconfigures the interface.

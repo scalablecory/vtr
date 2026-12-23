@@ -398,13 +398,15 @@ TEST_CASE("iocp: a bind to any port that Windows refuses is tried again, a few t
     CHECK(drive(p, try_connect(p, server.local_endpoint(), &out)));
     CHECK(out.connected);
     CHECK_EQ(refuse_binds(1000, code), 0);
-    // One that is refused every time ends, with the reason Windows gave.
-    const caught threw =
-        caught_from([&] { (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()); });
+    // One that is refused every time ends: there is no port, whichever code said so.
+    constexpr caught no_port{thrown::out_of_space, vtr::errc::no_buffer_space};
+    CHECK(caught_from([&] { (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()); }) ==
+          no_port);
+    CHECK_EQ(refuse_binds(1000, code), 1000 - 8);
+    attempt none;
+    CHECK(drive(p, try_connect(p, server.local_endpoint(), &none)));
+    CHECK(none.threw == no_port);
     CHECK_EQ(refuse_binds(0, 0), 1000 - 8);
-    CHECK(threw == (code == WSAENOBUFS
-                        ? caught{thrown::out_of_space, vtr::errc::no_buffer_space}
-                        : caught{thrown::state_conflict, vtr::errc::address_in_use}));
   }
   // A port that the program names is asked for once, and so is one refused for good.
   refuse_binds(5, WSAEADDRINUSE);
@@ -414,6 +416,44 @@ TEST_CASE("iocp: a bind to any port that Windows refuses is tried again, a few t
   CHECK(caught_from([&] { (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>()); }) !=
         caught{});
   CHECK_EQ(refuse_binds(0, 0), 4);
+}
+
+namespace {
+task<void> pair_without_port(port& p, caught* threw) {
+  refuse_binds(1000, WSAENOBUFS, 1); // the listener gets its port, the connection none
+  try {
+    (void)co_await connected_pair<ipv4_endpoint>(p);
+  } catch (const vtr::failure& failed) {
+    *threw = {kind_of(failed), failed.code()};
+  }
+  refuse_binds(0, 0);
+}
+} // namespace
+
+TEST_CASE("iocp: the tests' pair of streams ends with the connection's failure, not in a wait") {
+  port p;
+  caught threw;
+  CHECK(drive(p, pair_without_port(p, &threw), time::seconds(5)));
+  CHECK(threw == (caught{thrown::out_of_space, vtr::errc::no_buffer_space}));
+  CHECK_EQ(p.in_flight(), 0u);
+}
+
+TEST_CASE("iocp: a port destroyed before a socket with an operation panics; it waits for none") {
+  CHECK(vtr::testing::panics([] {
+    // A port that waits for that operation ends this process as one that did not panic.
+    ::CloseHandle(::CreateThread(
+        nullptr, 0,
+        [](void*) -> DWORD {
+          ::Sleep(3000);
+          ::ExitProcess(0);
+        },
+        nullptr, 0, nullptr));
+    // On the heap and not freed again: the socket is to outlive the port.
+    auto* listener = new iocp::tcp_listener;
+    port p;
+    *listener = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
+    start_detached(accept_into(*listener, new iocp::tcp_stream));
+  }));
 }
 
 namespace {

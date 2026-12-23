@@ -134,9 +134,9 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
 #ifdef VTR_USB_DEMO_HUB
   // VTR_USB_DEMO_HUB (rpi_3b_bench): a hub on the root port, the function on its port 1.
   usb::device hub_dev = d;
-  usb::hub_device<host_t, exec::executor> hub(hc, ex);
+  usb::hub_device<host_t, exec::executor, paged_buffer_pool<>> hub(hc, ex, pool);
   if (r)
-    r = co_await hub.start(hub_dev, pool.try_acquire(), {});
+    r = co_await hub.start(hub_dev, {});
   if (r) {
     platform::print("usb: hub %04x:%04x, %u ports\n", hub_dev.descriptor.vendor,
                     hub_dev.descriptor.product, hub.ports());

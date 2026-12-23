@@ -156,6 +156,10 @@ struct fs {
     REQUIRE(r);
     return *r;
   }
+  exfat::result<exfat::check_report> repair(exfat::repair_report* out = nullptr) {
+    std::vector<std::uint64_t> bits(exfat::repair_bitmap_words(vol.geometry()));
+    return wait(drive.dev, exfat::repair(vol, std::span(bits), out));
+  }
 };
 
 inline exfat::result<exfat::layout> format(disk& d, exfat::format_options o = {}) {
