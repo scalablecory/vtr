@@ -1027,7 +1027,12 @@ line), each part's absence still proven by a footprint gate.
             source found through DHCPv6's server; its mutation (DHCPv6's servers dropped
             from the NTP part's list) killed there, where `hello_web_qemu` lets it
             survive.
-      - [ ] HTTP/3 listeners per family, with (d)'s HTTP/3.
+      - [ ] HTTP/3 over both families, as decision 0108 items 14 and 29 have it (one
+            dual-stack socket under `web::ipv6`, which `host_h3.hpp` binds), untested
+            over IPv6. Claude's reading: this replaced "HTTP/3 listeners per family", an
+            agent's wording against the accepted decision; the gap is a request over
+            HTTP/3 to the IPv6 address and Alt-Svc on an IPv6 connection, in the twin and
+            `hello_web_qemu`.
       - [x] The UEFI lease resolver's report to the event log is tested hosted: the
             resolver moved to the common `lease_resolver.hpp` (over any host), and
             `hello_web_lease_resolver` kills its report mutant, no longer an expected

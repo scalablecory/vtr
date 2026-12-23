@@ -2,8 +2,12 @@
 // through quic_handler, no records. Messages and their levels, the secrets of each level
 // (the same on both sides), the quic_transport_parameters extension, ALPN required, no
 // middlebox compatibility mode, KeyUpdate refused, handshake bytes at the wrong level,
-// HelloRetryRequest and resumption; and a TCP server refusing the QUIC extension.
+// HelloRetryRequest and resumption; and a TCP server refusing the QUIC extension. Built
+// twice: as tls_quic_option_test (VTR_TLS_QUIC_OPTION) every server is over
+// with_quic_option<P> (decision 0217), QUIC's by set_quic(), and the last cases check what
+// that one type does on each transport.
 #include "harness.hpp"
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -20,6 +24,21 @@ using namespace vtr::tls::testing;
 namespace {
 
 using p256_signer = crypto::ecdsa_p256_sha256::signer;
+
+// The servers of this build: QUIC mode by with_quic<P>, or (tls_quic_option_test,
+// VTR_TLS_QUIC_OPTION) by with_quic_option<P> and set_quic(), and over TCP P itself or
+// with_quic_option<P> without set_quic() (decision 0217).
+#if VTR_TLS_QUIC_OPTION
+template <class P>
+using quic_server = with_quic_option<P>;
+template <class P>
+using tcp_server = with_quic_option<P>;
+#else
+template <class P>
+using quic_server = with_quic<P>;
+template <class P>
+using tcp_server = P;
+#endif
 
 struct message {
   quic_level level;
@@ -75,7 +94,7 @@ p256_signer p256_key() {
 template <class Groups = default_groups, class SGroups = Groups, class Suites = default_suites>
 struct quic_duo {
   using CP = with_quic<provider<Suites, Groups, default_schemes>>;
-  using SP = with_quic<provider<Suites, SGroups, default_schemes>>;
+  using SP = quic_server<provider<Suites, SGroups, default_schemes>>;
   using auth_t = x509_authenticator<typename CP::schemes>;
   fixed_clock clock;
   seeded_drbg crng{1}, srng{2};
@@ -337,6 +356,22 @@ TEST_CASE("quic: ALPN is required (8.1): no protocol in common is no_application
     CHECK(d.cf.failed);
     CHECK(d.cf.error == alert::no_application_protocol);
   }
+}
+
+TEST_CASE("quic: a refused ClientHello writes no alert record into the scratch (RFC 9001 4.8)") {
+  quic_duo<> d;
+  d.server_alpn = {"h2"};
+  d.make();
+  REQUIRE(d.c->start(d.scratch));
+  REQUIRE(!d.cr.out.empty());
+  const bytes hello = d.cr.out[0].data;
+  bytes scratch(4096, std::byte{0xaa});
+  auto r = d.s->provide(quic_level::initial, hello, scratch);
+  REQUIRE(!r);
+  CHECK(r.error() == alert::no_application_protocol);
+  // The alert goes to QUIC as the error (CRYPTO_ERROR); nothing is framed as a record.
+  CHECK(std::all_of(scratch.begin(), scratch.end(),
+                    [](std::byte b) { return b == std::byte{0xaa}; }));
 }
 
 TEST_CASE("quic: no quic_transport_parameters is missing_extension (8.2), either way") {
@@ -667,11 +702,11 @@ TEST_CASE("quic: over TCP, a ClientHello with quic_transport_parameters is unsup
             static_cast<std::byte>(ch.size())};
   rec.insert(rec.end(), ch.begin(), ch.end());
   std::vector<std::string_view> alpn{"h3"};
-  server_config<default_provider, p256_signer> cfg{
+  server_config<tcp_server<default_provider>, p256_signer> cfg{
       .random = q.srng.drbg, .clock = clock_ref(q.clock), .certificates = q.chain, .key = q.key};
   cfg.alpn = alpn;
   bytes store(4096);
-  server<default_provider, p256_signer> s(cfg, store);
+  server<tcp_server<default_provider>, p256_signer> s(cfg, store);
   side ss;
   (void)deliver(s, ss, rec);
   CHECK(ss.failed);
@@ -681,8 +716,97 @@ TEST_CASE("quic: over TCP, a ClientHello with quic_transport_parameters is unsup
   bytes rec2{std::byte{22}, std::byte{3}, std::byte{1}, static_cast<std::byte>(plain.size() >> 8),
              static_cast<std::byte>(plain.size())};
   rec2.insert(rec2.end(), plain.begin(), plain.end());
-  server<default_provider, p256_signer> s2(cfg, store);
+  server<tcp_server<default_provider>, p256_signer> s2(cfg, store);
   side ss2;
   (void)deliver(s2, ss2, rec2);
   CHECK(!ss2.failed);
 }
+
+namespace {
+
+template <class P>
+concept option_wraps = requires { typename with_quic_option<P>; };
+
+} // namespace
+
+TEST_CASE("quic: with_quic_option refuses with_quic and the record size limit under it, and "
+          "a limit over it") {
+  CHECK(!option_wraps<with_quic<default_provider>>);
+  CHECK(!option_wraps<with_record_size_limit<default_provider, 1024>>);
+  CHECK(!record_limit_wraps<with_quic_option<default_provider>>);
+  CHECK(option_wraps<default_provider>);
+  CHECK(quic_capable<with_quic_option<default_provider>>);
+  CHECK(!is_quic<with_quic_option<default_provider>>);
+  CHECK(!quic_capable<default_provider>);
+}
+
+#if VTR_TLS_QUIC_OPTION
+namespace {
+
+// The QUIC client's first ClientHello, without quic_transport_parameters, as a record.
+bytes tcp_hello(quic_duo<>& q) {
+  q.make();
+  REQUIRE(q.c->start(q.scratch));
+  const bytes plain = edit(q.cr.out[0].data, ext::quic_transport_parameters);
+  bytes rec{std::byte{22}, std::byte{3}, std::byte{1}, static_cast<std::byte>(plain.size() >> 8),
+            static_cast<std::byte>(plain.size())};
+  rec.insert(rec.end(), plain.begin(), plain.end());
+  return rec;
+}
+
+} // namespace
+
+TEST_CASE("quic option: one server type: over_quic() only after set_quic()") {
+  quic_duo<> q;
+  bytes store(4096);
+  server<quic_duo<>::SP, p256_signer> s(q.scfg, store);
+  CHECK(!s.over_quic());
+  s.set_quic(q.sr, q.stp);
+  CHECK(s.over_quic());
+  REQUIRE(q.run());
+  CHECK(q.s->over_quic());
+}
+
+TEST_CASE("quic option: a stream connection refuses provide() without failing, and a later "
+          "set_quic() is ignored") {
+  quic_duo<> q;
+  const bytes rec = tcp_hello(q);
+  bytes store(4096);
+  server<quic_duo<>::SP, p256_signer> s(q.scfg, store);
+  const std::byte some[1] = {std::byte{1}};
+  auto r = s.provide(quic_level::initial, some, q.scratch);
+  REQUIRE(!r);
+  CHECK(r.error() == alert::internal_error);
+  CHECK(!s.failed());
+  side ss;
+  const bytes flight = deliver(s, ss, rec);
+  CHECK(!ss.failed);
+  CHECK(!flight.empty());
+  s.set_quic(q.sr, q.stp);
+  CHECK(!s.over_quic());
+  CHECK(q.sr.out.empty()); // nothing went to the handler
+}
+
+TEST_CASE("quic option: a QUIC connection refuses the record calls") {
+  quic_duo<> q;
+  REQUIRE(q.run());
+  bytes out(4096), in(16);
+  const auto st = q.s->receive(in, out);
+  CHECK(st.what == event::failed);
+  CHECK(st.error == alert::internal_error);
+  CHECK(st.written == 0);
+  quic_duo<> w;
+  REQUIRE(w.run());
+  const std::byte data[4] = {};
+  auto wr = w.s->write(data, out);
+  REQUIRE(!wr);
+  CHECK(wr.error() == alert::internal_error);
+  auto ku = w.s->update_key(false, out);
+  REQUIRE(!ku);
+  CHECK(ku.error() == alert::internal_error);
+  auto cl = w.s->close(out);
+  REQUIRE(!cl);
+  CHECK(cl.error() == alert::internal_error);
+  CHECK(w.s->connected());
+}
+#endif

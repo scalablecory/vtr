@@ -1,7 +1,10 @@
 // The client and server state machines against each other in memory: every negotiable
 // combination of suite, group and signature scheme; HelloRetryRequest; SNI and ALPN;
 // tickets and resumption; KeyUpdate both ways; close_notify; and each refusal a peer's
-// misbehaviour must meet, with the alert RFC 8446 names for it.
+// misbehaviour must meet, with the alert RFC 8446 names for it. Built twice: as
+// tls_connection_option_test (VTR_TLS_QUIC_OPTION) every server's provider is wrapped in
+// with_quic_option, and none is given set_quic(), so the suite shows a server that can do
+// both transports is the stream server on a stream (decision 0217).
 #include "harness.hpp"
 #include "rogue.hpp"
 #include <algorithm>
@@ -49,9 +52,20 @@ ed_signer make_key<ed_signer>() {
   return ed_key();
 }
 
-// A client and a server of providers CP and SP, the server signing with Signer.
-template <class CP = default_provider, class SP = default_provider, class Signer = p256_signer>
+// The provider a server of this build runs over.
+#if VTR_TLS_QUIC_OPTION
+template <class P>
+using server_side = with_quic_option<P>;
+#else
+template <class P>
+using server_side = P;
+#endif
+
+// A client and a server of providers CP and SP (server_side<SP>), the server signing with
+// Signer.
+template <class CP = default_provider, class SP0 = default_provider, class Signer = p256_signer>
 struct duo {
+  using SP = server_side<SP0>;
   fixed_clock clock;
   seeded_drbg crng{1}, srng{2};
   anchors trust{"root_p256", "root_rsa"};
@@ -561,7 +575,7 @@ TEST_CASE("connection: a replayed resumption ClientHello gets an answer no one c
   // The attacker replays the hello to a fresh server: it is accepted (1-RTT PSK has no
   // anti-replay, RFC 8446 8 is about 0-RTT), but its keys come from a new server random
   // and key share, so the original client's Finished does not open.
-  server<default_provider, p256_signer> replayed(d.scfg, d.sstore);
+  server<duo<>::SP, p256_signer> replayed(d.scfg, d.sstore);
   side rs;
   bytes answer = deliver(replayed, rs, hello);
   CHECK(!rs.failed);
@@ -580,7 +594,7 @@ TEST_CASE("connection: a replayed resumption ClientHello gets an answer no one c
   bytes client_finished;
   feed(*e.c, e.cs, client_finished);
   REQUIRE(e.c->connected());
-  server<default_provider, p256_signer> replayed2(e.scfg, e.sstore);
+  server<duo<>::SP, p256_signer> replayed2(e.scfg, e.sstore);
   side r2;
   (void)deliver(replayed2, r2, hello2);
   REQUIRE(!r2.failed);
@@ -1048,9 +1062,9 @@ TEST_CASE("connection: a generator that fails is internal_error on either side")
     duo<> d;
     failing_random r{allow};
     const refusing_signer key;
-    server_config<fp, refusing_signer> scfg{
+    server_config<server_side<fp>, refusing_signer> scfg{
         .random = r, .clock = clock_ref(d.clock), .certificates = d.chain, .key = key};
-    server<fp, refusing_signer> s(scfg, d.sstore);
+    server<server_side<fp>, refusing_signer> s(scfg, d.sstore);
     d.make();
     REQUIRE(d.start());
     side ss;
@@ -1077,7 +1091,7 @@ struct peek_client : client<default_provider> {
   static auto s_hs() { return &peek_client::s_hs_; }
   static auto master() { return &peek_client::master_; }
 };
-struct peek_server : server<default_provider, p256_signer> {
+struct peek_server : server<duo<>::SP, p256_signer> {
   static auto c_hs() { return &peek_server::c_hs_; }
   static auto s_hs() { return &peek_server::s_hs_; }
   static auto master() { return &peek_server::master_; }

@@ -297,20 +297,23 @@ With `web::h3{}` (decision 0125 item 8; `https_h3.hpp`, `h3_service`, `h3_side`)
 part also binds UDP at its port (dual-stack with `web::ipv6`) and serves the same handler
 there with `http3::server` over `quic::driver`, ALPN `h3`, on the same credentials (a
 self-signed leaf's reissue included), under one `when_all` with the TCP server, with the
-host's `server_name`, `limits.max_body` (413 past it) and `body_timeout` (408). Its
-`.connections` slots (`h3_storage` each, `h3_service::slot_bytes`) are one block taken
-from the request arenas' memory while it serves: a refused block leaves HTTP/3 unserved
-and unannounced and counts `slot_refusals`. Its datagrams come from a `paged_buffer_pool`
-of its own (listed for `/metrics` as `h3 datagrams`), its responses from the host's
-response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108 item 17;
-`alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s `always_fields`):
-TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port every TLS
-alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself
-nothing. A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the
-plain port alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces
-nothing, so a client is never sent to a version it does not serve. Each host specializes
-`h3_side_of` in its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds
-from the environment, Linux's binds an io_uring socket (`--https-port`) and prints
+host's `server_name`, `limits.max_body` (413 past it) and `body_timeout` (408). Both the
+TCP server and QUIC's TLS sessions then run over `tls_quic_provider`
+(`tls::with_quic_option`, decision 0217), so the image links one `tls::server`; without
+`web::h3` the TCP server keeps `tls_provider`. Its `.connections` slots (`h3_storage`
+each, `h3_service::slot_bytes`) are one block taken from the request arenas' memory while
+it serves: a refused block leaves HTTP/3 unserved and unannounced and counts
+`slot_refusals`. Its datagrams come from a `paged_buffer_pool` of its own (listed for
+`/metrics` as `h3 datagrams`), its responses from the host's response pool, a dry one
+answered 503 at once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`,
+`announced_handler`, through `http::fielded_handler`'s `always_fields`): TCP at the HTTPS
+port announces `h3=":PORT"; ma=86400`, the plain port every TLS alternative
+(`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing. A
+host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain port
+alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
+client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
+its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
+environment, Linux's binds an io_uring socket (`--https-port`) and prints
 `serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
 port cannot be bound.
 

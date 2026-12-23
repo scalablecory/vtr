@@ -139,16 +139,7 @@ inline constexpr std::size_t max_signed_content = 64 + 33 + 1 + 64;
 // Builds the content a server's CertificateVerify signs; its size.
 inline std::size_t
 certificate_verify_content(std::span<const std::byte> transcript_hash,
-                           std::span<std::byte, max_signed_content> out) noexcept {
-  std::size_t n = 0;
-  for (; n < 64; ++n)
-    out[n] = std::byte{0x20};
-  for (const char c : server_signature_context)
-    out[n++] = static_cast<std::byte>(c);
-  out[n++] = std::byte{0};
-  std::memcpy(out.data() + n, transcript_hash.data(), transcript_hash.size());
-  return n + transcript_hash.size();
-}
+                           std::span<std::byte, max_signed_content> out) noexcept;
 
 // Tests only: a provider may define
 //   static std::span<const std::byte> rewrite_outgoing(handshake_type, std::span<const std::byte>)
@@ -198,33 +189,13 @@ using protection_of = std::variant<std::monostate, record_protection<S>...>;
 // Calls f(alternative) for the variant's active alternative other than monostate (index
 // 0). No std::visit: nothing to throw.
 template <class V, class F>
-bool visit_active(V& v, F&& f) {
-  return [&]<std::size_t... I>(std::index_sequence<I...>) {
-    return ((v.index() == I + 1 ? (f(*std::get_if<I + 1>(&v)), true) : false) || ...);
-  }(std::make_index_sequence<std::variant_size_v<V> - 1>{});
-}
+bool visit_active(V& v, F&& f);
 
 // What a session is bound to (RFC 8446 4.6.1, 4.2.11): Hash(u8 length || the server name
 // in lower case || u8 length || the ALPN protocol). The client binds to the name alone
 // (ALPN empty); the server to both. Names and protocols are at most 255 bytes on the wire.
 template <crypto::hash H>
-crypto::digest_of<H> session_binding(std::string_view name, std::string_view alpn) noexcept {
-  std::byte buf[2 + 255 + 255];
-  std::size_t n = 0;
-  const std::size_t nl = std::min<std::size_t>(name.size(), 255);
-  buf[n++] = static_cast<std::byte>(nl);
-  for (std::size_t i = 0; i < nl; ++i) {
-    const char c = name[i];
-    buf[n++] = static_cast<std::byte>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
-  }
-  const std::size_t al = std::min<std::size_t>(alpn.size(), 255);
-  buf[n++] = static_cast<std::byte>(al);
-  for (std::size_t i = 0; i < al; ++i)
-    buf[n++] = static_cast<std::byte>(alpn[i]);
-  H h;
-  h.update(std::span<const std::byte>(buf, n));
-  return h.finish();
-}
+crypto::digest_of<H> session_binding(std::string_view name, std::string_view alpn) noexcept;
 
 // The most records in a row that carry nothing (an empty application_data record, a
 // user_canceled alert, a compatibility change_cipher_spec) a peer may send; one more is
@@ -243,7 +214,7 @@ inline constexpr std::byte change_cipher_spec_record[6] = {
 // c_hs_, s_hs_, master_, res_master_ (store), quic_ and limit_ directly, at its handshake's steps.
 template <tls_provider P, class Derived>
 class core {
-  static_assert(!(is_quic<P> && record_size_limit_of<P> != 0),
+  static_assert(!(quic_capable<P> && record_size_limit_of<P> != 0),
                 "RFC 8449's record_size_limit is about records, which QUIC does not have");
 
 public:
@@ -290,13 +261,31 @@ public:
     return limit_.peer;
   }
 
-  // --- QUIC (with_quic<P>, quic.hpp) ---------------------------------------------------
+  // --- QUIC (with_quic<P> or with_quic_option<P>, quic.hpp) ----------------------------
+
+  // The handshake runs over QUIC: always with with_quic<P>; with with_quic_option<P> once
+  // set_quic() has given it a handler (decision 0217); never otherwise.
+  [[nodiscard]] bool over_quic() const noexcept {
+    if constexpr (is_quic<P>)
+      return true;
+    else if constexpr (has_quic_option<P>)
+      return quic_.handler != nullptr;
+    else
+      return false;
+  }
 
   // The handler and our transport parameters (the quic_transport_parameters body), before
-  // start() or the first provide(); both must outlive the handshake.
+  // start() or the first provide(); both must outlive the handshake. With
+  // with_quic_option<P>, this is what makes the connection a QUIC one, and a connection
+  // that has received a record stays on records: the call is then ignored (provide()
+  // refuses).
   void set_quic(quic_handler& h, std::span<const std::byte> transport_parameters) noexcept
-    requires is_quic<P>
+    requires quic_capable<P>
   {
+    if constexpr (!is_quic<P>) {
+      if (stats_.records_received != 0)
+        return;
+    }
     quic_.handler = &h;
     quic_.local_params = transport_parameters;
   }
@@ -305,11 +294,17 @@ public:
   // TLS sends in answer, its secrets and the peer's transport parameters go to the
   // handler. `scratch` holds the largest message we write (a server's Certificate). The
   // error is the alert (CRYPTO_ERROR 0x100 + alert), or PROTOCOL_VIOLATION when
-  // protocol_violation() says so; after one, every call fails again.
+  // protocol_violation() says so; after one, every call fails again. With
+  // with_quic_option<P>, internal_error without failing the connection when it is not a
+  // QUIC one (no set_quic()).
   [[nodiscard]] result<void> provide(quic_level level, std::span<const std::byte> data,
                                      std::span<std::byte> scratch) noexcept
-    requires is_quic<P>
+    requires quic_capable<P>
   {
+    if constexpr (!is_quic<P>) {
+      if (!over_quic())
+        return std::unexpected(alert::internal_error);
+    }
     begin_output(scratch);
     if (phase_ == phase::failed)
       return std::unexpected(failure_);
@@ -339,17 +334,22 @@ public:
   // The last failure is QUIC's PROTOCOL_VIOLATION rather than the alert (RFC 9001 4.1.3,
   // 8.4).
   [[nodiscard]] bool protocol_violation() const noexcept
-    requires is_quic<P>
+    requires quic_capable<P>
   {
     return quic_.violation;
   }
 
-  // Handles at most one record of `in`; see the file comment.
+  // Handles at most one record of `in`; see the file comment. With with_quic_option<P>, a
+  // QUIC connection fails with internal_error here (it has no records).
   [[nodiscard]] step receive(std::span<std::byte> in, std::span<std::byte> out) noexcept
     requires(!is_quic<P>)
   {
     begin_output(out);
     step s;
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return fail(s, alert::internal_error);
+    }
     if (phase_ == phase::failed) {
       s.what = event::failed;
       s.error = failure_;
@@ -434,11 +434,16 @@ public:
 
   // Seals application data into records in `out`: as much of `data` as fits, in records
   // of at most 2^14 bytes, preceded by a KeyUpdate when the key is due (5.5).
-  // internal_error before the handshake completes, after close() or after a failure.
+  // internal_error before the handshake completes, after close() or after a failure (and,
+  // like update_key() and close(), on a QUIC connection of with_quic_option<P>).
   [[nodiscard]] result<write_step> write(std::span<const std::byte> data,
                                          std::span<std::byte> out) noexcept
     requires(!is_quic<P>)
   {
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return std::unexpected(alert::internal_error);
+    }
     if (phase_ != phase::connected || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -473,6 +478,10 @@ public:
   [[nodiscard]] result<std::size_t> update_key(bool ask_peer, std::span<std::byte> out) noexcept
     requires(!is_quic<P>)
   {
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return std::unexpected(alert::internal_error);
+    }
     if (phase_ != phase::connected || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -487,6 +496,10 @@ public:
   [[nodiscard]] result<std::size_t> close(std::span<std::byte> out) noexcept
     requires(!is_quic<P>)
   {
+    if constexpr (has_quic_option<P>) {
+      if (over_quic())
+        return std::unexpected(alert::internal_error);
+    }
     if (phase_ == phase::failed || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -516,45 +529,10 @@ protected:
   [[nodiscard]] bool writing_protected() const noexcept { return write_.index() != 0; }
 
   // Seals or frames the open handshake record.
-  result<void> close_record() noexcept {
-    if constexpr (is_quic<P>)
-      return {}; // no records
-    if (open_ == open_kind::none)
-      return {};
-    const auto kind = open_;
-    open_ = open_kind::none;
-    if (kind == open_kind::plain) {
-      const std::uint16_t v = plain_version_;
-      out_[rec_] = static_cast<std::byte>(content_type::handshake);
-      out_[rec_ + 1] = static_cast<std::byte>(v >> 8);
-      out_[rec_ + 2] = static_cast<std::byte>(v);
-      out_[rec_ + 3] = static_cast<std::byte>(len_ >> 8);
-      out_[rec_ + 4] = static_cast<std::byte>(len_);
-      pos_ = rec_ + record_header_size + len_;
-      return {};
-    }
-    result<std::size_t> sealed = std::unexpected(alert::internal_error);
-    visit_active(write_, [&](auto& p) {
-      sealed = p.seal(content_type::handshake, out_.subspan(rec_ + record_header_size, len_), 0,
-                      out_.subspan(rec_));
-    });
-    if (!sealed)
-      return std::unexpected(sealed.error());
-    pos_ = rec_ + *sealed;
-    return {};
-  }
+  result<void> close_record() noexcept;
 
   // A compatibility change_cipher_spec record (RFC 8446 D.4).
-  result<void> write_change_cipher_spec() noexcept {
-    if (auto r = close_record(); !r)
-      return r;
-    if (out_.size() - pos_ < sizeof change_cipher_spec_record)
-      return std::unexpected(alert::internal_error);
-    std::memcpy(out_.data() + pos_, change_cipher_spec_record, sizeof change_cipher_spec_record);
-    pos_ += sizeof change_cipher_spec_record;
-    ccs_pending_ = false;
-    return {};
-  }
+  result<void> write_change_cipher_spec() noexcept;
 
   // Before the first protected record of a client in compatibility mode.
   result<void> before_protected() noexcept {
@@ -563,110 +541,14 @@ protected:
     return {};
   }
 
-  result<void> write_alert(alert a) noexcept {
-    if constexpr (is_quic<P>)
-      return {}; // QUIC sends the alert as CRYPTO_ERROR (RFC 9001 4.8)
-    if (auto r = close_record(); !r)
-      return r;
-    const std::byte body[2] = {static_cast<std::byte>(level_of(a)), static_cast<std::byte>(a)};
-    if (!writing_protected()) {
-      auto n = write_plaintext_record(content_type::alert, body, out_.subspan(pos_));
-      if (!n)
-        return std::unexpected(n.error());
-      pos_ += *n;
-      return {};
-    }
-    if (auto r = before_protected(); !r)
-      return r;
-    result<std::size_t> sealed = std::unexpected(alert::internal_error);
-    visit_active(write_, [&](auto& p) {
-      sealed = p.seal(content_type::alert, body, 0, out_.subspan(pos_));
-    });
-    if (!sealed)
-      return std::unexpected(sealed.error());
-    pos_ += *sealed;
-    return {};
-  }
+  result<void> write_alert(alert a) noexcept;
 
   // Writes one handshake message: body(writer&) writes its body; patch(msg) may change
   // its bytes (a PSK binder); after(msg) sees the bytes that are sent (hash them there).
   // Messages are appended to the open record of the same protection, which is split at
   // 2^14 bytes.
   template <class Body, class Patch, class After>
-  result<void> emit(handshake_type type, Body&& body, Patch&& patch, After&& after) noexcept {
-    if constexpr (is_quic<P>) {
-      // RFC 9001 4.1.3: each message goes to QUIC whole, at the level we write at; `out_`
-      // is scratch.
-      writer w(out_);
-      const auto m = begin_message(w, type);
-      body(w);
-      end_message(w, m);
-      if (!w.ok())
-        return std::unexpected(alert::internal_error);
-      std::span<std::byte> msg = out_.first(w.size());
-      patch(msg);
-      after(std::span<const std::byte>(msg));
-      if (!quic_.handler->handshake_data(quic_.write, msg))
-        return std::unexpected(alert::internal_error);
-      return {};
-    }
-    const bool prot = writing_protected();
-    const open_kind kind = prot ? open_kind::protected_ : open_kind::plain;
-    if (open_ != kind) {
-      if (auto r = close_record(); !r)
-        return r;
-      if (prot)
-        if (auto r = before_protected(); !r)
-          return r;
-      rec_ = pos_;
-      len_ = 0;
-      if (out_.size() - pos_ < record_header_size)
-        return std::unexpected(alert::internal_error);
-      open_ = kind;
-    }
-    const std::size_t reserve = prot ? 1 + 16 : 0;
-    const std::size_t at = rec_ + record_header_size + len_;
-    if (out_.size() < at + reserve)
-      return std::unexpected(alert::internal_error);
-    writer w(out_.subspan(at, out_.size() - at - reserve));
-    const auto m = begin_message(w, type);
-    body(w);
-    end_message(w, m);
-    if (!w.ok())
-      return std::unexpected(alert::internal_error);
-    std::span<std::byte> msg = out_.subspan(at, w.size());
-    patch(msg);
-    if constexpr (rewrites_outgoing<P>) {
-      const auto alt = P::rewrite_outgoing(type, msg);
-      if (alt.data() != msg.data()) {
-        if (alt.size() > out_.size() - at - reserve)
-          return std::unexpected(alert::internal_error);
-        std::memmove(out_.data() + at, alt.data(), alt.size());
-        msg = out_.subspan(at, alt.size());
-      }
-    }
-    after(std::span<const std::byte>(msg));
-    len_ += msg.size();
-    // Split at 2^14 bytes of content (less for a protected record when the peer set a
-    // record_size_limit): move the rest past the next record's header (and this record's
-    // type byte and tag), close this record, open the next.
-    const std::size_t limit = prot ? max_content() : max_plaintext;
-    while (len_ > limit) {
-      const std::size_t over = len_ - limit;
-      const std::size_t shift = record_header_size + reserve;
-      const std::size_t src = rec_ + record_header_size + limit;
-      if (out_.size() < src + shift + over + reserve)
-        return std::unexpected(alert::internal_error);
-      std::memmove(out_.data() + src + shift, out_.data() + src, over);
-      len_ = limit;
-      if (auto r = close_record(); !r)
-        return r;
-      rec_ = pos_;
-      len_ = over;
-      open_ = kind;
-    }
-    return {};
-  }
+  result<void> emit(handshake_type type, Body&& body, Patch&& patch, After&& after) noexcept;
 
   template <class Body>
   result<void> emit_hashed(handshake_type type, Body&& body) noexcept {
@@ -676,18 +558,7 @@ protected:
   }
 
   // KeyUpdate (not in the transcript), then the next sending key.
-  result<void> send_key_update(key_update_request r) noexcept {
-    if (auto e = emit(
-            handshake_type::key_update, [&](writer& w) { w.u8(static_cast<std::uint8_t>(r)); },
-            [](std::span<std::byte>) {}, [](std::span<const std::byte>) {});
-        !e)
-      return e;
-    if (auto e = close_record(); !e)
-      return e;
-    visit_active(write_, [](auto& p) { p.update_key(); });
-    ++stats_.key_updates_sent;
-    return {};
-  }
+  result<void> send_key_update(key_update_request r) noexcept;
 
   [[nodiscard]] bool write_key_due() const noexcept {
     bool due = false;
@@ -728,44 +599,9 @@ protected:
 
   // Ends the connection with `a`: what this call wrote so far is kept (its open record
   // sealed when it can be), then the alert when there is room.
-  step fail(step& s, alert a) noexcept {
-    if (auto r = close_record(); !r)
-      pos_ = rec_; // drop the record that could not be sealed
-    (void)write_alert(a);
-    phase_ = phase::failed;
-    failure_ = a;
-    s.what = event::failed;
-    s.error = a;
-    s.data = {};
-    s.written = pos_;
-    return s;
-  }
+  step fail(step& s, alert a) noexcept;
 
-  step on_alert(step& s, std::span<const std::byte> body) noexcept {
-    if (auto b = reader_.check_boundary(); !b)
-      return fail(s, b.error());
-    // The level is not consulted: RFC 8446 6 makes every alert but these two an error.
-    const auto a = static_cast<alert>(body[1]);
-    if (a == alert::close_notify) {
-      read_closed_ = true;
-      s.what = event::peer_closed;
-      return finish(s);
-    }
-    if (a == alert::user_canceled) {
-      if (!idle_record())
-        return fail(s, alert::unexpected_message);
-      s.what = event::peer_canceled;
-      return finish(s);
-    }
-    phase_ = phase::failed;
-    failure_ = a;
-    failure_from_peer_ = true;
-    s.what = event::failed;
-    s.error = a;
-    s.from_peer = true;
-    s.written = pos_;
-    return s;
-  }
+  step on_alert(step& s, std::span<const std::byte> body) noexcept;
 
   // Counts a record that carries nothing (an empty application_data record, a
   // user_canceled alert, a compatibility change_cipher_spec): false once more than
@@ -786,65 +622,9 @@ protected:
 
   // Reads messages from the reader until it needs another record, an event is produced,
   // or an error.
-  result<void> drain(step& s) noexcept {
-    for (;;) {
-      auto m = reader_.next();
-      if (!m)
-        return std::unexpected(m.error());
-      if (!*m)
-        return {};
-      const handshake_message& msg = **m;
-      if (phase_ == phase::connected) {
-        if (msg.type == handshake_type::key_update) {
-          if constexpr (is_quic<P>) {
-            return std::unexpected(alert::unexpected_message); // RFC 9001 6
-          } else {
-            if (auto r = on_key_update(msg); !r)
-              return r;
-            if (auto b = reader_.check_boundary(); !b)
-              return b;
-            continue;
-          }
-        }
-        if (auto r = self().on_post_handshake(msg, s); !r)
-          return r;
-      } else {
-        [[maybe_unused]] quic_level before{};
-        if constexpr (is_quic<P>)
-          before = quic_.read;
-        auto key_change = self().on_handshake_message(msg, s);
-        if (!key_change)
-          return std::unexpected(key_change.error());
-        if (*key_change)
-          if (auto b = reader_.check_boundary(); !b) {
-            // RFC 9001 4.1.3: bytes of a level TLS has left are PROTOCOL_VIOLATION.
-            if constexpr (is_quic<P>)
-              quic_.violation = quic_.read != before;
-            return b;
-          }
-      }
-      if (s.what != event::none)
-        return {};
-    }
-  }
+  result<void> drain(step& s) noexcept;
 
-  result<void> on_key_update(const handshake_message& m) noexcept {
-    auto ku = parse_key_update(m.body);
-    if (!ku)
-      return std::unexpected(ku.error());
-    visit_active(read_, [](auto& p) { p.update_key(); });
-    ++stats_.key_updates_received;
-    // 4.6.3: answer a request before sending anything else, unless we have closed; the
-    // requests that come while we send no data get a single answer ("an implementation
-    // which receives multiple KeyUpdates while it is silent ... respond[s] with a single
-    // update"), so a flood of them is not answered one for one.
-    if (ku->request == key_update_request::update_requested && !write_closed_ &&
-        !update_answered_) {
-      update_answered_ = true;
-      return send_key_update(key_update_request::update_not_requested);
-    }
-    return {};
-  }
+  result<void> on_key_update(const handshake_message& m) noexcept;
 
   // --- Transcript and secrets ----------------------------------------------------------
 
@@ -854,14 +634,7 @@ protected:
   }
 
   // Adds a message to the transcript: to every hash's until the suite is fixed.
-  void hash_message(std::span<const std::byte> m) noexcept {
-    if (suite_fixed_) {
-      suites::visit(suite_,
-                    [&](auto s) { transcript_for<typename decltype(s)::hash>().update(m); });
-      return;
-    }
-    std::apply([&](auto&... t) { (t.update(m), ...); }, transcripts_);
-  }
+  void hash_message(std::span<const std::byte> m) noexcept;
 
   template <std::size_t N>
   static void store(stored_secret& to, std::span<const std::byte, N> from) noexcept {
@@ -878,15 +651,7 @@ protected:
   // with the transcript through the ServerHello.
   template <class S>
   void derive_handshake_secrets(std::span<const std::byte> psk,
-                                std::span<const std::byte> shared) noexcept {
-    using H = typename S::hash;
-    const early_secret<H> early(psk);
-    const auto hs = early.handshake(shared);
-    const auto th = transcript_for<H>().current();
-    store(c_hs_, hs.client_handshake_traffic_secret(th).view());
-    store(s_hs_, hs.server_handshake_traffic_secret(th).view());
-    store(master_, hs.master().view());
-  }
+                                std::span<const std::byte> shared) noexcept;
 
   // The next level's keys. In QUIC mode the secret goes to the handler instead (RFC 9001
   // 4.1.4): the first is the Handshake level's, the second the application's.
@@ -895,31 +660,19 @@ protected:
     if constexpr (is_quic<P>) {
       return quic_secret<S>(quic_.read, false, secret_in);
     } else {
+      if constexpr (has_quic_option<P>) {
+        if (over_quic())
+          return quic_secret<S>(quic_.read, false, secret_in);
+      }
       read_.template emplace<record_protection<S>>(secret_in, cpu_);
       return {};
     }
   }
   template <class S>
-  result<void> set_write_key(std::span<const std::byte, S::hash::digest_size> secret_in) noexcept {
-    if constexpr (is_quic<P>) {
-      return quic_secret<S>(quic_.write, true, secret_in);
-    } else {
-      if (auto r = close_record(); !r)
-        return r;
-      write_.template emplace<record_protection<S>>(secret_in, cpu_);
-      return {};
-    }
-  }
+  result<void> set_write_key(std::span<const std::byte, S::hash::digest_size> secret_in) noexcept;
   template <class S>
-  result<void> quic_secret(quic_level& l, bool write,
-                           std::span<const std::byte> secret_in) noexcept {
-    if (l == quic_level::application)
-      return std::unexpected(alert::internal_error);
-    l = l == quic_level::initial ? quic_level::handshake : quic_level::application;
-    if (!quic_.handler->secret(l, write, S::code, secret_in))
-      return std::unexpected(alert::internal_error);
-    return {};
-  }
+  result<void> quic_secret(quic_level& level, bool write,
+                           std::span<const std::byte> secret_in) noexcept;
 
   // provide()'s failure.
   result<void> quit(step& s, alert a) noexcept {
@@ -930,17 +683,9 @@ protected:
   // Finished.verify_data for our side (base: our handshake traffic secret) over the
   // transcript as it stands.
   template <class S>
-  crypto::digest_of<typename S::hash> finished_value(const stored_secret& base) noexcept {
-    using H = typename S::hash;
-    const auto key = finished_key<H>(get<H>(base));
-    return verify_data<H>(key.view(), transcript_for<H>().current());
-  }
+  crypto::digest_of<typename S::hash> finished_value(const stored_secret& base) noexcept;
   template <class S>
-  bool check_finished(const stored_secret& base, std::span<const std::byte> received) noexcept {
-    using H = typename S::hash;
-    const auto key = finished_key<H>(get<H>(base));
-    return check_verify_data<H>(key.view(), transcript_for<H>().current(), received);
-  }
+  bool check_finished(const stored_secret& base, std::span<const std::byte> received) noexcept;
 
   using protection = typename suites::template apply<protection_of>;
   using transcripts = typename suites::template apply<transcript_set>;
@@ -974,7 +719,7 @@ protected:
     bool violation = false;                 // the failure is PROTOCOL_VIOLATION
   };
   struct no_quic {};
-  [[no_unique_address]] std::conditional_t<is_quic<P>, quic_state, no_quic> quic_;
+  [[no_unique_address]] std::conditional_t<quic_capable<P>, quic_state, no_quic> quic_;
 
   std::span<std::byte> out_;       // the current call's output (begin_output)
   std::size_t pos_ = 0;            // end of the complete bytes in out_
@@ -998,3 +743,5 @@ protected:
 
 } // namespace detail
 } // namespace vtr::tls
+
+#include <vtr/tls/detail/connection_impl.hpp> // IWYU pragma: export

@@ -33,32 +33,32 @@
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
-  "from": "      this->quic_.violation = true;",
-  "to": "      this->quic_.violation = false;",
+  "from": "    this->quic_.violation = true;",
+  "to": "    this->quic_.violation = false;",
   "test": "tls_quic_test",
   "why": "a legacy_session_id is PROTOCOL_VIOLATION (RFC 9001 8.4)",
   "filter": "legacy_session_id"
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
-  "from": "    if (!ch.legacy_session_id.empty()) {\n      this->quic_.violation = true;",
-  "to": "    if (false) {\n      this->quic_.violation = true;",
+  "from": "  if (!ch.legacy_session_id.empty()) {\n    this->quic_.violation = true;",
+  "to": "  if (false) {\n    this->quic_.violation = true;",
   "test": "tls_quic_test",
   "why": "the server refuses a legacy_session_id in QUIC (RFC 9001 8.4)",
   "filter": "legacy_session_id"
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
-  "from": "    if (alpn_index_ >= cfg_.alpn.size())\n      return std::unexpected(alert::no_application_protocol);\n    // 8.2",
-  "to": "    if (false)\n      return std::unexpected(alert::no_application_protocol);\n    // 8.2",
+  "from": "  if (alpn_index_ >= cfg_.alpn.size())\n    return std::unexpected(alert::no_application_protocol);\n  // 8.2",
+  "to": "  if (false)\n    return std::unexpected(alert::no_application_protocol);\n  // 8.2",
   "test": "tls_quic_test",
   "why": "the server requires an ALPN protocol in common (RFC 9001 8.1)",
   "filter": "ALPN is required"
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
-  "from": "    if (exts.find(ext::quic_transport_parameters) == nullptr)\n      return std::unexpected(alert::missing_extension);",
-  "to": "    if (exts.find(ext::quic_transport_parameters) == nullptr)\n      return std::unexpected(alert::decode_error);",
+  "from": "  if (exts.find(ext::quic_transport_parameters) == nullptr)\n    return std::unexpected(alert::missing_extension);",
+  "to": "  if (exts.find(ext::quic_transport_parameters) == nullptr)\n    return std::unexpected(alert::decode_error);",
   "test": "tls_quic_test",
   "why": "the server's missing transport parameters are missing_extension (RFC 9001 8.2)",
   "filter": "missing_extension (8.2)"
@@ -72,9 +72,9 @@
   "filter": "over TCP"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "            return std::unexpected(alert::unexpected_message); // RFC 9001 6",
-  "to": "            continue; // RFC 9001 6",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "          return std::unexpected(alert::unexpected_message); // RFC 9001 6",
+  "to": "          continue; // RFC 9001 6",
   "test": "tls_quic_test",
   "why": "a KeyUpdate in QUIC is unexpected_message (RFC 9001 6)",
   "filter": "KeyUpdate"
@@ -88,9 +88,9 @@
   "filter": "wrong level"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "              quic_.violation = quic_.read != before;",
-  "to": "              quic_.violation = false;",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "            quic_.violation = quic_.read != before;",
+  "to": "            quic_.violation = false;",
   "test": "tls_quic_test",
   "why": "bytes left unread at a key change are PROTOCOL_VIOLATION (RFC 9001 4.1.3)",
   "filter": "wrong level"
@@ -104,9 +104,9 @@
   "filter": "wrong level"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
-  "from": "      if (!quic_.handler->handshake_data(quic_.write, msg))",
-  "to": "      if (!quic_.handler->handshake_data(quic_level::initial, msg))",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "    if (!quic_.handler->handshake_data(quic_.write, msg))",
+  "to": "    if (!quic_.handler->handshake_data(quic_level::initial, msg))",
   "test": "tls_quic_test",
   "why": "each message goes out at its encryption level (RFC 9001 4.1)",
   "filter": "messages travel"
@@ -144,7 +144,7 @@
   "filter": "too large for the ClientHello"
  },
  {
-  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
   "from": "      if (!w.ok())\n        return std::unexpected(alert::internal_error);\n      std::span<std::byte> msg = out_.first(w.size());",
   "to": "      std::span<std::byte> msg = out_.first(w.size());",
   "test": "tls_quic_test",
@@ -161,8 +161,8 @@
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
-  "from": "    if (exts.find(ext::quic_transport_parameters) == nullptr)\n      return std::unexpected(alert::missing_extension);",
-  "to": "    if (exts.find(ext::quic_transport_parameters) == nullptr ||\n        !this->quic_.handler->peer_parameters(exts.find(ext::quic_transport_parameters)->data))\n      return std::unexpected(alert::missing_extension);",
+  "from": "  if (exts.find(ext::quic_transport_parameters) == nullptr)\n    return std::unexpected(alert::missing_extension);",
+  "to": "  if (exts.find(ext::quic_transport_parameters) == nullptr ||\n      !this->quic_.handler->peer_parameters(exts.find(ext::quic_transport_parameters)->data))\n    return std::unexpected(alert::missing_extension);",
   "test": "tls_quic_test",
   "why": "P11T-6: after a HelloRetryRequest QUIC gets only the second ClientHello's parameters",
   "filter": "second ClientHello's transport"
@@ -174,5 +174,182 @@
   "test": "tls_quic_test",
   "why": "P11T-11: the server wipes the resumption master secret once its tickets are out",
   "filter": "resumption master secret"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      return quic_.handler != nullptr;",
+  "to": "      return false;",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: a with_quic_option connection is QUIC's once set_quic() gives it a handler",
+  "filter": "over_quic() only after set_quic()"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      return quic_.handler != nullptr;",
+  "to": "      return true;",
+  "test": "tls_connection_option_test",
+  "why": "decision 0217: a with_quic_option connection without set_quic() runs over records",
+  "filter": "a full handshake, data both ways"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      if (stats_.records_received != 0)\n        return;",
+  "to": "      if (false)\n        return;",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: a stream connection that has received a record ignores a later set_quic()",
+  "filter": "a later set_quic() is ignored"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      if (!over_quic())\n        return std::unexpected(alert::internal_error);\n    }\n    begin_output(scratch);",
+  "to": "      if (false)\n        return std::unexpected(alert::internal_error);\n    }\n    begin_output(scratch);",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: provide() on a stream connection refuses",
+  "filter": "refuses provide() without failing"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      if (over_quic())\n        return fail(s, alert::internal_error);",
+  "to": "      if (false)\n        return fail(s, alert::internal_error);",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: receive() on a QUIC connection fails with internal_error",
+  "filter": "refuses the record calls"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      if (over_quic())\n        return std::unexpected(alert::internal_error);\n    }\n    if (phase_ != phase::connected || write_closed_)\n      return std::unexpected(alert::internal_error);\n    begin_output(out);\n    write_step w;",
+  "to": "      if (false)\n        return std::unexpected(alert::internal_error);\n    }\n    if (phase_ != phase::connected || write_closed_)\n      return std::unexpected(alert::internal_error);\n    begin_output(out);\n    write_step w;",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: write() on a QUIC connection refuses",
+  "filter": "refuses the record calls"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      if (over_quic())\n        return std::unexpected(alert::internal_error);\n    }\n    if (phase_ != phase::connected || write_closed_)\n      return std::unexpected(alert::internal_error);\n    begin_output(out);\n    if (auto r = send_key_update(",
+  "to": "      if (false)\n        return std::unexpected(alert::internal_error);\n    }\n    if (phase_ != phase::connected || write_closed_)\n      return std::unexpected(alert::internal_error);\n    begin_output(out);\n    if (auto r = send_key_update(",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: update_key() on a QUIC connection refuses",
+  "filter": "refuses the record calls"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      if (over_quic())\n        return std::unexpected(alert::internal_error);\n    }\n    if (phase_ == phase::failed || write_closed_)",
+  "to": "      if (false)\n        return std::unexpected(alert::internal_error);\n    }\n    if (phase_ == phase::failed || write_closed_)",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: close() on a QUIC connection refuses",
+  "filter": "refuses the record calls"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "        if (over_quic())\n          return quic_secret<S>(quic_.read, false, secret_in);",
+  "to": "        if (false)\n          return quic_secret<S>(quic_.read, false, secret_in);",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: a QUIC connection's read secrets go to the handler, not to records",
+  "filter": "the same secrets both sides"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "      if (over_quic())\n        return quic_secret<S>(quic_.write, true, secret_in);",
+  "to": "      if (false)\n        return quic_secret<S>(quic_.write, true, secret_in);",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: a QUIC connection's write secrets go to the handler, not to records",
+  "filter": "the same secrets both sides"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "  } else if constexpr (has_quic_option<P>) {\n    if (over_quic())\n      return {};\n  }\n  if (open_ == open_kind::none)",
+  "to": "  } else if constexpr (has_quic_option<P>) {\n    if (false)\n      return {};\n  }\n  if (open_ == open_kind::none)",
+  "test": "tls_quic_option_test",
+  "why": "equivalent: a QUIC connection never opens a record, so open_ stays none and the next line returns the same",
+  "filter": "messages travel at their levels",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "  } else if constexpr (has_quic_option<P>) {\n    if (over_quic())\n      return {};\n  }\n  if (auto r = close_record(); !r)",
+  "to": "  } else if constexpr (has_quic_option<P>) {\n    if (false)\n      return {};\n  }\n  if (auto r = close_record(); !r)",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: a failing QUIC connection writes no alert record (RFC 9001 4.8)",
+  "filter": "writes no alert record"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "    return {}; // QUIC sends the alert as CRYPTO_ERROR (RFC 9001 4.8)",
+  "to": "    (void)0; // QUIC sends the alert as CRYPTO_ERROR (RFC 9001 4.8)",
+  "test": "tls_quic_test",
+  "why": "a failing QUIC connection writes no alert record (RFC 9001 4.8)",
+  "filter": "writes no alert record"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "    if (over_quic()) {",
+  "to": "    if (false) {",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: a QUIC connection hands each message to the handler at its level",
+  "filter": "messages travel at their levels"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/connection_impl.hpp",
+  "from": "            if (over_quic())\n              return std::unexpected(alert::unexpected_message);",
+  "to": "            if (false)\n              return std::unexpected(alert::unexpected_message);",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: a KeyUpdate on a QUIC connection is unexpected_message (RFC 9001 6)",
+  "filter": "KeyUpdate after the handshake"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
+  "from": "    if (exts.find(ext::quic_transport_parameters) != nullptr)\n      return std::unexpected(alert::unsupported_extension);\n    return {};",
+  "to": "    if (false)\n      return std::unexpected(alert::unsupported_extension);\n    return {};",
+  "test": "tls_quic_option_test",
+  "why": "decision 0217: a stream connection refuses quic_transport_parameters (RFC 9001 8.2)",
+  "filter": "over TCP, a ClientHello with quic_transport_parameters"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
+  "from": "  if (!this->over_quic()) {",
+  "to": "  if (false) {",
+  "test": "tls_connection_option_test",
+  "why": "decision 0217: a stream connection skips QUIC's ClientHello checks",
+  "filter": "a full handshake, data both ways"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
+  "from": "    if (this->over_quic() &&\n        !this->quic_.handler->peer_parameters(",
+  "to": "    if (true &&\n        !this->quic_.handler->peer_parameters(",
+  "test": "tls_connection_option_test",
+  "why": "decision 0217: a stream connection has no handler to give the peer's parameters",
+  "filter": "a full handshake, data both ways"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp",
+  "from": "      if (this->over_quic()) {\n        w.u16(ext::quic_transport_parameters); // RFC 9001 8.2",
+  "to": "      if (true) {\n        w.u16(ext::quic_transport_parameters); // RFC 9001 8.2",
+  "test": "tls_connection_option_test",
+  "why": "decision 0217: a stream connection's EncryptedExtensions carry no transport parameters",
+  "filter": "a full handshake, data both ways"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/provider.hpp",
+  "from": "  requires(N >= 64 && N <= (1u << 14) + 1 && !quic_capable<P>)",
+  "to": "  requires(N >= 64 && N <= (1u << 14) + 1 && !is_quic<P>)",
+  "test": "tls_quic_test",
+  "why": "decision 0217: the record size limit does not wrap with_quic_option",
+  "filter": "with_quic_option refuses with_quic"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/provider.hpp",
+  "from": "  requires(record_size_limit_of<P> == 0 && !is_quic<P>)\nstruct with_quic_option",
+  "to": "  requires(record_size_limit_of<P> == 0)\nstruct with_quic_option",
+  "test": "tls_quic_test",
+  "why": "decision 0217: with_quic_option does not wrap with_quic",
+  "filter": "with_quic_option refuses with_quic"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/provider.hpp",
+  "from": "inline constexpr bool quic_capable = is_quic<P> || has_quic_option<P>;",
+  "to": "inline constexpr bool quic_capable = is_quic<P>;",
+  "test": "tls_quic_test",
+  "why": "decision 0217: with_quic_option makes a provider QUIC-capable",
+  "filter": "with_quic_option refuses with_quic"
  }
 ]
