@@ -39,14 +39,14 @@ using print_fn = void (*)(const char* fmt, ...) noexcept;
 
 // The path to the function (recovery.hpp): the first port of the hub on the root port
 // that has one (3B; the hub at address 1, a device on port p at 1 + p), or the root port
-// (Zero 2 W). A hub_path is constructed with the hub's lease (hub_path.hpp).
+// (Zero 2 W). A hub_path is constructed with the pool of the hub's requests (hub_path.hpp).
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
 inline constexpr const char* board_name = "rpi-3b";
-template <class Host>
-using path_for = usb::cdc::hub_path<Host, exec::executor>;
+template <class Host, class Pool>
+using path_for = usb::cdc::hub_path<Host, exec::executor, Pool>;
 #else
 inline constexpr const char* board_name = "rpi-zero-2w";
-template <class Host>
+template <class Host, class Pool>
 using path_for = usb::cdc::root_path<Host, exec::executor>;
 #endif
 
@@ -57,8 +57,8 @@ inline constexpr const char* nic_name = "LAN9514";
 // one (port 1 on the board: the function at address 2), the hub at address 1 on the root
 // port. The same supervisor as CDC-ECM's keeps it up across USB losses (recovery.hpp; the
 // LAN95xx device has ecm_device's recovery interface).
-template <class Host>
-using lan_path = usb::cdc::hub_path<Host, exec::executor, vtr::lan95xx::function_finder>;
+template <class Host, class Pool>
+using lan_path = usb::cdc::hub_path<Host, exec::executor, Pool, vtr::lan95xx::function_finder>;
 #else
 inline constexpr const char* nic_name = "CDC-ECM";
 #endif

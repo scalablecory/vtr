@@ -9,75 +9,18 @@
 // last sync, and keeps what a completed sync made durable. The checker and repair are
 // exfat_check_test's.
 #include "harness.hpp"
+#include "host_tools.hpp"
 
 #include <vtr/core/endian.hpp>
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <optional>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 using namespace vtr;
 using namespace vtr::exfat::testing;
-
-namespace {
-
-// The host tools, which ctest's PATH may not reach (/usr/sbin).
-std::string tool(const char* name) {
-  for (const char* dir : {"/usr/sbin/", "/sbin/", "/usr/bin/", "/bin/"}) {
-    std::string p = std::string(dir) + name;
-    if (::access(p.c_str(), X_OK) == 0)
-      return p;
-  }
-  return {};
-}
-int sh(const std::string& cmd) {
-  const int s = std::system((cmd + " >/dev/null 2>&1").c_str());
-  return WIFEXITED(s) ? WEXITSTATUS(s) : -1;
-}
-std::string capture(const std::string& cmd) {
-  std::string out;
-  FILE* p = ::popen((cmd + " 2>&1").c_str(), "r");
-  if (!p)
-    return out;
-  char buf[4096];
-  std::size_t n;
-  while ((n = std::fread(buf, 1, sizeof buf, p)) > 0)
-    out.append(buf, n);
-  ::pclose(p);
-  return out;
-}
-struct temp_file {
-  temp_file() {
-    char name[] = "exfat_test.XXXXXX";
-    const int fd = ::mkstemp(name);
-    VTR_ASSERT(fd >= 0);
-    ::close(fd);
-    path = name;
-  }
-  ~temp_file() { ::unlink(path.c_str()); }
-  std::vector<std::byte> load() const {
-    std::vector<std::byte> v;
-    FILE* f = std::fopen(path.c_str(), "rb");
-    std::byte b[65536];
-    std::size_t n;
-    while ((n = std::fread(b, 1, sizeof b, f)) > 0)
-      v.insert(v.end(), b, b + n);
-    std::fclose(f);
-    return v;
-  }
-  void store(std::span<const std::byte> v) const {
-    FILE* f = std::fopen(path.c_str(), "wb");
-    std::fwrite(v.data(), 1, v.size(), f);
-    std::fclose(f);
-  }
-  std::string path;
-};
-
-} // namespace
 
 // --- names, hashes, checksums ----------------------------------------------------------------
 
@@ -1042,9 +985,8 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       t.dirty += r.dirty;
       t.clean += r.clean();
       // Repaired: clean, every file the workload touched holds one of its versions.
-      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.vol.geometry()));
       exfat::repair_report fixed;
-      REQUIRE(wait(d.dev, exfat::repair(f.vol, std::span(bits), &fixed)));
+      REQUIRE(f.repair(&fixed));
       t.repaired += fixed.changed();
       CHECK(!f.vol.needs_repair());
       expect_clean(f.check());
@@ -1156,9 +1098,8 @@ TEST_CASE("exfat: a rename cut by power loss leaves one name or both, never neit
       CHECK(f.vol.needs_repair());
       const auto refused = f.remove("/from name.bin");
       CHECK(!refused && refused.error() == exfat::error::needs_repair);
-      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.vol.geometry()));
       exfat::repair_report fixed;
-      REQUIRE(wait(d.dev, exfat::repair(f.vol, std::span(bits), &fixed)));
+      REQUIRE(f.repair(&fixed));
       CHECK_EQ(fixed.sets_removed, old_name && new_name ? 1u : 0u);
       expect_clean(f.check());
       // The application finishes its rename: whichever name is left is the file.

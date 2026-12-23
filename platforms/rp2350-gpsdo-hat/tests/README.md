@@ -2,9 +2,15 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec platforms/rp2350-gpsdo-hat/tests/mutations.json`);
-each names the twin test's case it fails. The whole test takes about 7 minutes on
+each names the case it fails. The whole twin test takes about 7 minutes on
 linux-gcc, past `tools/mutate.py`'s default timeout, so a mutation without its filter
 does not finish.
+
+## gpsdo_hat_byte_ring_test
+
+`tests/rp2350_gpsdo_hat_byte_ring_test.cpp`: the pump from the frame queue to the Pi's
+SPI, against a FIFO of the PL022's depth: a frame longer than the FIFO arrives in order,
+and the pump says when bytes still wait (ATTN stays up).
 
 ## gpsdo_hat_twin_test
 

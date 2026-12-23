@@ -2,7 +2,8 @@
 // Specification version 4.20; decision 0080) as an sd::host_controller
 // (libraries/storage/sd): the Arasan controller of the BCM2835/6/7 (`brcm,bcm2835-sdhci`,
 // the "EMMC" block of the Raspberry Pi 1 to 3, Zero and Zero 2 W), QEMU's raspi3b and
-// sdhci-pci. Programmed I/O through the buffer data port; no SDMA or ADMA.
+// sdhci-pci. Programmed I/O through the buffer data port, or ADMA2 with the bus of adma2.hpp;
+// no SDMA.
 //
 // Every access is 32 bits wide: the BCM2835's Arasan core drops 8- and 16-bit writes (the
 // Linux bcm2835 drivers shadow them), so the 16-bit registers are written in pairs
@@ -36,6 +37,8 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <type_traits>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/io/error.hpp>
@@ -70,13 +73,15 @@ struct signal_enable : regs::reg<0x38, std::uint32_t, access::rw> {};
 struct host_control2 : regs::reg<0x3c, std::uint32_t, access::rw> {}; // auto CMD error, HC2
 struct capabilities : regs::reg<0x40, std::uint32_t, access::ro> {};
 struct capabilities1 : regs::reg<0x44, std::uint32_t, access::ro> {};
-struct version : regs::reg<0xfc, std::uint32_t, access::ro> {}; // slot status, version
+struct adma_error : regs::reg<0x54, std::uint32_t, access::ro> {};   // where an ADMA error arose
+struct adma_address : regs::reg<0x58, std::uint32_t, access::rw> {}; // the descriptor table
+struct version : regs::reg<0xfc, std::uint32_t, access::ro> {};      // slot status, version
 } // namespace reg
 
 namespace bits {
 // Transfer Mode (low half of 0x0c) and Command (high half).
-inline constexpr std::uint32_t tm_block_count_enable = 1u << 1, tm_read = 1u << 4,
-                               tm_multi_block = 1u << 5;
+inline constexpr std::uint32_t tm_dma_enable = 1u << 0, tm_block_count_enable = 1u << 1,
+                               tm_read = 1u << 4, tm_multi_block = 1u << 5;
 inline constexpr std::uint32_t cmd_resp_none = 0u << 16, cmd_resp_136 = 1u << 16,
                                cmd_resp_48 = 2u << 16, cmd_resp_48_busy = 3u << 16,
                                cmd_crc_check = 1u << 19, cmd_index_check = 1u << 20,
@@ -87,7 +92,8 @@ inline constexpr std::uint32_t ps_cmd_inhibit = 1u << 0, ps_dat_inhibit = 1u << 
                                ps_card_inserted = 1u << 16;
 // Host Control 1 (byte 0 of 0x28) and Power Control (byte 1).
 inline constexpr std::uint32_t hc_4bit = 1u << 1, hc_high_speed = 1u << 2, hc_dma_mask = 3u << 3,
-                               pc_power_on = 1u << 8, pc_volt_33 = 7u << 9;
+                               hc_dma_adma2 = 2u << 3, // with 32-bit descriptors
+    pc_power_on = 1u << 8, pc_volt_33 = 7u << 9;
 // Clock Control (low half of 0x2c), Timeout Control (byte 2), Software Reset (byte 3).
 inline constexpr std::uint32_t cc_internal_enable = 1u << 0, cc_internal_stable = 1u << 1,
                                cc_sd_enable = 1u << 2, cc_divider_hi_shift = 6,
@@ -114,11 +120,44 @@ inline constexpr std::uint32_t int_used = int_cmd_complete | int_transfer_comple
                                           int_card_remove | err_all;
 // Capabilities (0x40).
 inline constexpr std::uint32_t cap_base_clock_shift = 8, cap_base_clock_mask_v3 = 0xff,
-                               cap_base_clock_mask_v2 = 0x3f, cap_volt_33 = 1u << 24;
+                               cap_base_clock_mask_v2 = 0x3f, cap_adma2 = 1u << 19,
+                               cap_high_speed = 1u << 21, cap_volt_33 = 1u << 24;
 // Host Controller Version (high half of 0xfc), Specification Version Number.
 inline constexpr std::uint32_t version_shift = 16, version_mask = 0xff;
 inline constexpr std::uint32_t spec_v3 = 2; // 3.00
+// Only with an sdio_slot: the card interrupt's flag, which follows the card and which no
+// write clears (2.2.17), and the command and R5 flags of a CMD53 that moves no data. The
+// last two are mirrored in libraries/storage/sdio/include/vtr/sdio/protocol.hpp
+// (cmd::io_rw_extended, flag::failures): change both.
+inline constexpr std::uint32_t int_card = 1u << 8;
+inline constexpr std::uint8_t sdio_transfer = 53;
+inline constexpr std::uint32_t sdio_failures = 1u << 11 | 1u << 9 | 1u << 8;
 } // namespace bits
+
+// The registers of a controller with an SDIO card: host<sdio_slot<B>> is a host<B> that is
+// also an sdio::host_controller (libraries/storage/sdio, decision 0219). It has the card's
+// interrupt, takes blocks of any size, and ends a CMD53 that the card refuses in its R5 at
+// the response. A host<B> has none of it.
+template <regs::bus B>
+struct sdio_slot : B {
+  using sdio_card = void; // what host looks for
+  constexpr sdio_slot() noexcept = default;
+  constexpr sdio_slot(B registers) noexcept : B(registers) {}
+};
+
+// What a host with no DMA keeps for it.
+struct no_dma {};
+// What a host<B> keeps for its DMA: no_dma, or
+template <class B>
+struct dma_engine_of {
+  using type = no_dma;
+};
+// the `dma_engine` of a bus that has one (adma2.hpp).
+template <class B>
+  requires requires { typename B::dma_engine; }
+struct dma_engine_of<B> {
+  using type = typename B::dma_engine;
+};
 
 enum class init_error : std::uint8_t {
   reset_timeout, // the software reset did not finish
@@ -144,6 +183,9 @@ struct host_stats {
 template <regs::bus B>
 class host {
 public:
+  static constexpr bool takes_sdio = requires { typename B::sdio_card; };
+  static constexpr bool takes_dma = requires { typename B::dma_engine; };
+
   host() noexcept = default;
   host(const host&) = delete;
   host& operator=(const host&) = delete;
@@ -157,6 +199,12 @@ public:
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   [[nodiscard]] const host_stats& stats() const noexcept { return stats_; }
+  // With an adma2 bus: its adma2_stats.
+  [[nodiscard]] const auto& dma_stats() const noexcept
+    requires takes_dma
+  {
+    return dma_.stats;
+  }
   [[nodiscard]] std::uint32_t base_clock() const noexcept { return base_hz_; }
   [[nodiscard]] std::uint32_t spec_version() const noexcept { return version_; }
 
@@ -176,6 +224,15 @@ public:
 
   io::result<void> set_bus_width(std::uint8_t width) noexcept;
 
+  // High speed (sd::high_speed_host). A controller whose clock the caller gave is taken to
+  // have it, as its capabilities say nothing (the BCM2835's read 0). The timing changes with
+  // the SD clock stopped (2.2.11); the next set_clock() starts it.
+  bool has_high_speed() const noexcept {
+    return o_.base_clock_hz != 0 ||
+           (ready_ && (r_.template read<reg::capabilities>().raw() & bits::cap_high_speed) != 0);
+  }
+  io::result<void> set_high_speed(bool on) noexcept;
+
   // Queues `r`; it starts at the next poll() (never completes here).
   void submit(sd::request& r) noexcept { q_.push_back(r); }
 
@@ -184,8 +241,18 @@ public:
   // line would otherwise stay up), and so is anything pending with no request running.
   bool poll() noexcept;
 
-  // Fails every request with closed and stops the controller's clock.
+  // Fails every request with closed and stops the controller's clock. An armed interrupt
+  // function is called, so that its waiter finds the host shut down.
   void shutdown() noexcept;
+
+  // --- sdio::host_controller, with an sdio_slot ------------------------------------------
+  // Has poll() call `fn` once, when the card holds its interrupt (at once if it does), or
+  // when the host is not running. The flag is off again before the call, so a level the
+  // card still holds does not keep the interrupt line up.
+  void arm_card_interrupt(void (*fn)(void* context) noexcept, void* context) noexcept
+    requires takes_sdio;
+  void disarm_card_interrupt() noexcept
+    requires takes_sdio;
 
 private:
   enum class phase : std::uint8_t { inhibit, command, data, busy };
@@ -208,6 +275,21 @@ private:
   // request (3.10). Bounded.
   void line_reset(bool dat) noexcept;
   bool reset(std::uint32_t which) noexcept;
+
+  // Prepares the request's DMA: the Transfer Mode bit that starts it, or 0 for the data port.
+  std::uint32_t start_dma(const sd::request& r) noexcept
+    requires takes_dma;
+  // The end of the running request's DMA, if it has one, after a reset of the DAT line that
+  // finished or did not (adma2.hpp).
+  void stop_dma(bool stopped) noexcept
+    requires takes_dma;
+  // The data phase of a request that DMA moves.
+  bool dma_step(sd::request& r, std::uint32_t st) noexcept
+    requires takes_dma;
+
+  // Disarms the card interrupt and calls its function; false: none was armed.
+  bool call_card_waiter() noexcept
+    requires takes_sdio;
 
   void finish(io::result<void> s) noexcept {
     sd::request* r = std::exchange(cur_, nullptr);
@@ -232,6 +314,15 @@ private:
   time::instant inhibit_since_{};
   host_stats stats_{};
   bool ready_ = false, removed_ = false, waiting_ = false;
+
+  // Who waits for the card's interrupt; no fn: nobody, and its flag is off.
+  struct card_waiter {
+    void (*fn)(void*) noexcept = nullptr;
+    void* context = nullptr;
+  };
+  struct no_card_waiter {};
+  [[no_unique_address]] std::conditional_t<takes_sdio, card_waiter, no_card_waiter> card_waiter_{};
+  [[no_unique_address]] typename dma_engine_of<B>::type dma_{};
 };
 
 } // namespace vtr::sdhci

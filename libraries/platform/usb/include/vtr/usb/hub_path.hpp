@@ -5,10 +5,10 @@
 // has the function (`Finder`; enumerate_port leaves a device that failed behind a disabled
 // port). present() reads that port's status: the device is there while the port is
 // connected and enabled with no connection change (a device unplugged and plugged again
-// between two looks shows the change). The hub's status-change endpoint is not read.
+// between two looks shows the change). The hub's status-change endpoint is not read
+// (hub_watch.hpp does, for devices on every port; not on a hub this path has).
 //
-// The hub's own lease (hub_device::start keeps it) is given once, to the constructor, and
-// taken back from the hub at each attach.
+// The hub's reads take their buffers from the pool given to the constructor.
 //
 // `Finder` says which function a port's device has: its static find(h, timers, device,
 // scratch, stop) gives the function's description (what the device's start() takes) or
@@ -27,29 +27,28 @@
 
 namespace vtr::usb::cdc {
 
-template <host_controller H, io::timer_service T, class Finder = ecm_finder>
+template <host_controller H, io::timer_service T, class Pool, class Finder = ecm_finder>
   requires root_hub<H>
 class hub_path {
 public:
   using function_type = typename Finder::function_type;
   static constexpr std::uint8_t hub_address = 1;
 
-  // `hub_buffer`: at least scratch_bytes (64), for the hub's requests.
-  hub_path(H& h, T& timers, vtr::lease hub_buffer) noexcept
-      : h_(&h), timers_(&timers), hub_(h, timers), buf_(std::move(hub_buffer)) {}
+  // `pool`: the hub's (hub_device); it outlives the path.
+  hub_path(H& h, T& timers, Pool& pool) noexcept
+      : h_(&h), timers_(&timers), hub_(h, timers, pool) {}
   hub_path(const hub_path&) = delete;
   hub_path& operator=(const hub_path&) = delete;
 
   task<io::result<function_type>> attach(vtr::lease& scratch, io::cancel_token stop) {
-    if (buf_.empty())
-      buf_ = hub_.stop(); // from the last start
+    hub_.stop(); // from the last start
     port_ = 0;
     auto spd = co_await reset_root_port(*h_, *timers_, stop);
     if (!spd)
       co_return std::unexpected(spd.error());
     if (auto r = co_await enumerate(*h_, *timers_, *spd, hub_address, scratch, hub_dev_, stop); !r)
       co_return std::unexpected(r.error());
-    if (auto r = co_await hub_.start(hub_dev_, std::move(buf_), stop); !r)
+    if (auto r = co_await hub_.start(hub_dev_, stop); !r)
       co_return std::unexpected(r.error());
     for (std::uint8_t p = 1; p <= hub_.ports(); ++p) {
       const auto address = static_cast<std::uint8_t>(hub_address + p);
@@ -78,15 +77,14 @@ public:
 
   [[nodiscard]] device& function() noexcept { return function_; }
   [[nodiscard]] device& hub_dev() noexcept { return hub_dev_; }
-  [[nodiscard]] usb::hub_device<H, T>& hub() noexcept { return hub_; }
+  [[nodiscard]] usb::hub_device<H, T, Pool>& hub() noexcept { return hub_; }
   // The hub port of the function attach() found (0: none).
   [[nodiscard]] std::uint8_t port() const noexcept { return port_; }
 
 private:
   H* h_;
   T* timers_;
-  usb::hub_device<H, T> hub_;
-  vtr::lease buf_;
+  usb::hub_device<H, T, Pool> hub_;
   device hub_dev_{}, function_{};
   std::uint8_t port_ = 0;
 };

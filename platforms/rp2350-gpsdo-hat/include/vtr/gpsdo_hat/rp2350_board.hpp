@@ -27,6 +27,7 @@
 #include <string_view>
 
 #include <vtr/gpsdo/capture.hpp>
+#include <vtr/gpsdo_hat/byte_ring.hpp>
 #include <vtr/gpsdo_hat/config.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/clocks.hpp>
@@ -51,38 +52,6 @@ inline constexpr unsigned uart_sel = 2, gnss_reset = 6, tdc1_cs = 9, spi1_miso =
                           pi_sck = 34, pi_miso = 35, attn = 36, led_lock = 37, i2c_sda = 38,
                           i2c_scl = 39, ocxo_pwr_en = 46, gnss_pwr_en = 47;
 }
-
-// A byte ring for the UARTs and the Pi's SPI (the PL011's In and Out).
-template <std::size_t N>
-class byte_ring {
-public:
-  bool room() const noexcept { return n_ < N; }
-  void put(std::uint8_t b) noexcept {
-    if (n_ < N) {
-      b_[(h_ + n_) % N] = b;
-      ++n_;
-    } else {
-      ++lost_;
-    }
-  }
-  void mark_break() noexcept {}
-  bool get(std::uint8_t& b) noexcept {
-    if (n_ == 0)
-      return false;
-    b = b_[h_];
-    h_ = (h_ + 1) % N;
-    --n_;
-    return true;
-  }
-  bool waiting() const noexcept { return false; }
-  [[nodiscard]] std::size_t size() const noexcept { return n_; }
-  [[nodiscard]] std::uint64_t lost() const noexcept { return lost_; }
-
-private:
-  std::array<std::uint8_t, N> b_{};
-  std::size_t h_ = 0, n_ = 0;
-  std::uint64_t lost_ = 0;
-};
 
 // A queue of coarse windows for one input.
 template <std::size_t N>
@@ -417,19 +386,7 @@ private:
     std::uint8_t b = 0;
     while (pi_spi_.get(b))
       pi_seen_ = true;
-    while (frame_tx_.size() > 0) {
-      std::uint8_t v = 0;
-      if (!frame_tx_.get(v))
-        break;
-      if (!pi_spi_.put(v)) {
-        pending_ = v;
-        has_pending_ = true;
-        break;
-      }
-    }
-    if (has_pending_ && pi_spi_.put(pending_))
-      has_pending_ = false;
-    if (frame_tx_.size() == 0 && !has_pending_)
+    if (send_waiting(frame_tx_, pi_spi_))
       gpio_.write(pin::attn, false);
   }
 
@@ -453,8 +410,6 @@ private:
   no_out no_tx_;
   std::uint64_t enabled_at_ = 0, next_arm_ = 0, next_second_ = 0;
   std::uint64_t discarded_ = 0, capture_overruns_ = 0;
-  std::uint8_t pending_ = 0;
-  bool has_pending_ = false;
   bool pio_started_ = false, xin_on_ocxo_ = false, pi_seen_ = false;
 };
 

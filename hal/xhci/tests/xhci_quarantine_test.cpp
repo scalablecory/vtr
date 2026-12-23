@@ -44,7 +44,7 @@ TEST_CASE("xhci: a controller that does not halt keeps the buffer until it has h
     REQUIRE(r.closed());
     CHECK(r.out.buffer.empty());
     CHECK_EQ(f.pool.available(), free - 1);
-    CHECK_EQ(f.dma.live(), 2);
+    CHECK_EQ(f.dma.live(), 3);
     // Its device context is still where the controller looks it up.
     const std::byte* entry = f.dma.reach(f.dev.dcbaap() + 8 * f.slot, 8, false);
     REQUIRE(entry != nullptr);
@@ -75,7 +75,7 @@ TEST_CASE("xhci: a wedged controller is looked at again, and works once it has h
     f.init();
     CHECK(!f.ok);
     CHECK(f.err == xhci::init_error::halt_timeout);
-    CHECK_EQ(f.dma.live(), 2);
+    CHECK_EQ(f.dma.live(), 3);
     // Halted: poll() finds it by itself and gives everything back.
     f.dev.halt_sticks = f.dev.hang_commands = false;
     CHECK(f.drv.poll());
@@ -187,7 +187,7 @@ TEST_CASE("xhci: a failed Disable Slot on a controller that does not halt keeps 
   REQUIRE(r.closed());
   CHECK(r.out.buffer.empty());
   CHECK(f.drv.wedged());
-  CHECK_EQ(f.dma.live(), 2);
+  CHECK_EQ(f.dma.live(), 3);
   f.dev.halt_sticks = false;
 }
 
@@ -235,7 +235,7 @@ TEST_CASE("xhci: a failed Stop Endpoint halts the controller before the buffer g
     REQUIRE(r.closed());
     CHECK(r.out.buffer.empty());
     CHECK(f.drv.wedged());
-    CHECK_EQ(f.dma.live(), 2);
+    CHECK_EQ(f.dma.live(), 3);
     f.dev.halt_sticks = false;
   }
 }
@@ -255,15 +255,38 @@ TEST_CASE("xhci: a Stop Endpoint for an endpoint that is not there completes the
   }
 }
 
-// A driver whose storage outlives it, as a composition's static one does, with a control
-// read on its ring that the controller has not started.
+// Pages that outlive the driver's leak of them, so that the case ends with none leaked.
+struct page_keeper {
+  struct run {
+    void* start;
+    std::size_t bytes, align;
+  };
+  std::vector<run> held;
+  void* allocate(std::size_t bytes, std::size_t align) noexcept {
+    void* const start = alloc::pages::allocate(bytes, align);
+    held.push_back({start, bytes, align});
+    return start;
+  }
+  void deallocate(void* start, std::size_t bytes, std::size_t align) noexcept {
+    std::erase_if(held, [&](const run& r) { return r.start == start; });
+    alloc::pages::deallocate(start, bytes, align);
+  }
+  ~page_keeper() {
+    for (const run& r : held)
+      alloc::pages::deallocate(r.start, r.bytes, r.align);
+  }
+};
+using leaky_driver = xhci::host<model_bus, host_dma, alloc::allocator_ref<page_keeper>>;
+
+// A control read on its ring that the controller has not started.
 struct control_read : usb::transfer {
   int done = 0;
 };
-alignas(driver) std::byte driver_room[sizeof(driver)];
 
 TEST_CASE("xhci: destroying a wedged driver leaks the buffer, and a new one refuses") {
   for (const bool noticed : {true, false}) {
+    page_keeper pages;
+    alignas(leaky_driver) std::byte driver_room[sizeof(leaky_driver)];
     host_dma dma;
     sim_xhci dev(dma);
     ticking_clock tick;
@@ -272,7 +295,7 @@ TEST_CASE("xhci: destroying a wedged driver leaks the buffer, and a new one refu
     dev.attach(usb2_port, &fn);
     std::vector<std::byte> room(4096);
     int released = 0;
-    auto* old = new (driver_room) driver;
+    auto* old = new (driver_room) leaky_driver{alloc::allocator_ref(pages)};
     REQUIRE(old->init(dev.bus(), sim_xhci::window, dma, time::clock_ref(tick)).has_value());
     old->set_port_reset(usb2_port, true);
     dev.step();
@@ -288,27 +311,30 @@ TEST_CASE("xhci: destroying a wedged driver leaks the buffer, and a new one refu
     old->submit(c);
     for (int i = 0; i < 10; ++i)
       old->poll(); // the slot and the TD; the model moves data only in step()
-    REQUIRE(dma.live() == 2);
+    REQUIRE(dma.live() == 3);
     dev.halt_sticks = true;
     if (noticed) {
       old->shutdown();
       CHECK(old->wedged());
     }
-    old->~driver();
+    old->~leaky_driver();
+    // The driver object is the caller's again: nothing of the controller's is in it.
+    std::memset(driver_room, 0xff, sizeof(driver_room));
+    CHECK_EQ(pages.held.size(), 2u);
     CHECK_EQ(c.done, 1);
     CHECK(!c.status && c.status.error() == io::error::closed);
     CHECK(c.buffer.empty());
     CHECK_EQ(released, 0);
-    CHECK_EQ(dma.live(), 2);
+    CHECK_EQ(dma.live(), 3);
     // The late write lands where nobody was given the memory.
     dev.step();
     CHECK_EQ(std::to_integer<unsigned>(room[0]), 18u);
     CHECK_EQ(dev.faults, 0u);
-    driver next;
+    leaky_driver next{alloc::allocator_ref(pages)};
     const auto refused = next.init(dev.bus(), sim_xhci::window, dma, time::clock_ref(tick));
     REQUIRE(!refused);
     CHECK(refused.error() == xhci::init_error::halt_timeout);
-    CHECK_EQ(dma.live(), 2); // it mapped nothing
+    CHECK_EQ(dma.live(), 3); // it mapped nothing
     dev.halt_sticks = false;
     CHECK(next.init(dev.bus(), sim_xhci::window, dma, time::clock_ref(tick)).has_value());
     CHECK(next.ready());

@@ -54,6 +54,19 @@ run each operation to completion, format, the clean-report check and seeded cont
 - A system cluster the bitmap calls free needing repair before writes; a chain loop read
   without a hang, a contiguous file running off the volume read as `corrupt`, a read past
   2^32 clusters `corrupt`.
+- Lengths: one past the volume is cut to the chain or the valid data length; both past it
+  stop the repair; an empty file with a first cluster loses the cluster.
+- Whose a cluster is: a contiguous file whose length runs into others (its valid data
+  length right, or wrong too with free clusters in reach; found before the others or after
+  them) is cut to its own clusters and every other file reads back whole, with fourteen
+  sets behind it as well; a set that starts inside another file, or on the bitmap, is
+  deleted; two sound-looking claims, and two unsound ones, change no byte past the boot
+  regions, refuse writes and leave the volume dirty; a collision inside a directory whose
+  own cluster is contested is seen; a looping chain and a directory holding itself end.
+- With exfatprogs: eight volumes (sound, both kinds of length past the volume, a length
+  into other files, a set starting inside another file, two names, an empty file with a
+  cluster) that `fsck.exfat -n` and `check()` judge alike before `repair()`, and that
+  `fsck.exfat -n` calls clean after it.
 
 ### Interop
 

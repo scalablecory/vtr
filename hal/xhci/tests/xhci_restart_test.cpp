@@ -51,11 +51,11 @@ TEST_CASE("xhci: an endpoint that starts late keeps the buffer until it has stop
   CHECK(f.dev.endpoint_state(f.slot, in_dci) == xhci::ep_ctx::stopped);
   CHECK(f.drv.stats().stop_retries >= 2u);
   CHECK(!r.done);
-  CHECK_EQ(f.dma.live(), 2);
+  CHECK_EQ(f.dma.buffers(), 1);
   f.spin(100);
   REQUIRE(r.failed_with(io::error::canceled));
   CHECK(!r.out.buffer.empty());
-  CHECK_EQ(f.dma.live(), 1);
+  CHECK_EQ(f.dma.buffers(), 0);
   // One for each read, though every poll between saw that this one is canceled.
   CHECK_EQ(f.drv.stats().cancels, 2u);
   CHECK(f.drv.ready());
@@ -120,7 +120,7 @@ TEST_CASE("xhci: an endpoint that runs on after an error event is stopped again"
   f.spin(4);
   CHECK(!r.done);
   CHECK_EQ(f.drv.stats().stop_retries, 1u);
-  CHECK_EQ(f.dma.live(), 2);
+  CHECK_EQ(f.dma.buffers(), 1);
   f.spin(40);
   REQUIRE(r.failed_with(io::error::io_failure));
   f.still_works();
@@ -263,7 +263,7 @@ TEST_CASE("xhci: a late event of the transfer before shows nothing about this on
   CHECK_EQ(f.drv.stats().stray_events, strays + 3);
   CHECK(!r.done);
   CHECK(f.drv.stats().stop_retries >= 2u);
-  CHECK_EQ(f.dma.live(), 2);
+  CHECK_EQ(f.dma.buffers(), 1);
   f.drv.shutdown();
   CHECK(r.closed());
 }
@@ -351,7 +351,7 @@ TEST_CASE("xhci: a shutdown ends the wait for an endpoint to stop") {
     CHECK_EQ(f.drv.next_due() == time::instant::max(), halts);
     CHECK_EQ(r.out.buffer.empty(), !halts);
     CHECK_EQ(f.drv.wedged(), !halts);
-    CHECK_EQ(f.dma.live(), halts ? 0 : 2);
+    CHECK_EQ(f.dma.live(), halts ? 0 : 3);
     f.dev.halt_sticks = false;
   }
 }

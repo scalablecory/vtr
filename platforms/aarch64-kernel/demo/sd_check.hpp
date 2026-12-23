@@ -119,8 +119,8 @@ task<outcome> run(Card& card, const Host& hc, buffer_pool& pool, print_fn print,
   }
   const auto& cs = card.stats();
   const auto& hs = hc.stats();
-  print("sd: %llu reads, %llu writes, %llu blocks; %llu commands, %llu data blocks through the "
-        "port, %llu errors\n",
+  print("sd: %llu reads, %llu writes, %llu blocks; %llu commands, %llu data blocks, %llu "
+        "errors\n",
         static_cast<unsigned long long>(cs.reads), static_cast<unsigned long long>(cs.writes),
         static_cast<unsigned long long>(cs.blocks_read + cs.blocks_written),
         static_cast<unsigned long long>(hs.commands),

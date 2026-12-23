@@ -108,7 +108,7 @@ TEST_CASE("usb: review P13BU-11 detach cancels what is in flight and returns onc
 
 using pool_type = fixed_buffer_pool<2048, 32>;
 using root = cdc::root_path<sim_host, exec::executor>;
-using hub_path_t = cdc::hub_path<sim_host, exec::executor>;
+using hub_path_t = cdc::hub_path<sim_host, exec::executor, pool_type>;
 
 // A composition's view of the function across losses: the supervisor, the notification
 // reader, a receive loop (net::receive_loop's rules: back off after an error, stop on
@@ -406,7 +406,7 @@ TEST_CASE("usb: review P13BU-11 a loss with nothing in flight is noticed at the 
     usb::testing::hub_model hm;
     b.hc.attach(&hm);
     hm.plug(2, &b.fn);
-    recovery<hub_path_t> x(b, b.pool.try_acquire());
+    recovery<hub_path_t> x(b, b.pool);
     REQUIRE(x.up());
     bool down = false, up = false;
     REQUIRE(b.run(bare(x, quiet_hub_flap(x, hm, down, up)), time::seconds(30), 100'000));
@@ -453,7 +453,7 @@ TEST_CASE("usb: review P13BU-11 a function behind a hub comes back after port an
   usb::testing::hub_model hm;
   b.hc.attach(&hm);
   hm.plug(2, &b.fn);
-  recovery<hub_path_t> x(b, b.pool.try_acquire());
+  recovery<hub_path_t> x(b, b.pool);
   REQUIRE(x.up());
   CHECK_EQ(x.path.port(), 2);
   CHECK_EQ(b.fn.address, 3); // 1 + its port
@@ -467,9 +467,8 @@ TEST_CASE("usb: review P13BU-11 a function behind a hub comes back after port an
   REQUIRE(b.fn.from_host.size() == 1u);
   CHECK_EQ(b.fn.from_host[0].size(), 60u);
   CHECK_EQ(b.fn.address, 4); // 1 + its new port
-  // The hub's own lease is with the hub: the rest are back.
   CHECK_EQ(x.e.in_flight(), 0u);
-  CHECK_EQ(b.pool.available(), b.pool.count() - 1);
+  CHECK_EQ(b.pool.available(), b.pool.count());
   CHECK_EQ(x.rx_closed, 0u);
 }
 

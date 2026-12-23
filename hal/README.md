@@ -30,13 +30,13 @@ only here.
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
 | `riscv/` | RV32 machine mode: trap vector on its own stack, `mtime` clock and `mtimecmp` deadline, software interrupt lines, PMP stack guard, exception reports, NS16550, semihosting | machine |
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, the GOP framebuffer, reset | machine |
-| `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off; GPIO (the `gpio` concepts) and pads, CPRMAN, the thermal sensor, the board revision code, the framebuffer; SPI0, the AUX SPIs and the BSC I²C masters (the `spi` and `i2c` concepts), the legacy DMA engine and the PL011's bytes over it; clock outputs, PWM and PCM (the `pwm` and `i2s` concepts) | driver |
+| `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off; GPIO (the `gpio` concepts) and pads, CPRMAN, the thermal sensor, the board revision code, the framebuffer; SPI0, the AUX SPIs and the BSC I²C masters (the `spi` and `i2c` concepts), the legacy DMA engine and the PL011's bytes over it; clock outputs, PWM and PCM (the `pwm` and `i2s` concepts); the SDHOST SD controller (an `sd::host_controller`, decision 0080) | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
 | `designware/` | Synopsys DesignWare bus blocks over any `regs::bus`: DW_apb_i2c, DW_apb_ssi and DW_apb_i2s as the `i2c`, `spi` and `i2s` controllers (bounded in time, bus clear, native and GPIO chip selects, a stereo stream with its gaps reported), the DW_axi_dmac DMA controller (linked lists, handshakes, a lease queue, SPI over DMA), their register models; RP1's I²C, SPI, I²S and DMA and the RP2350's I2C build on it (decision 0098) | driver |
 | `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
 | `xhci/` | xHCI 1.2 USB host controller (QEMU `qemu-xhci`; the Pi 4's VL805 and the Pi 5's RP1 controllers), a `usb::host_controller` with a `usb::root_hub` per root port (decision 0091) | driver |
 | `lan95xx/` | SMSC (Microchip) LAN95xx USB 2.0 Ethernet, the LAN9514 of the Pi 1 B+ to 3 B, as an `io::packet_device` over any `usb::host_controller` (decision 0081) | driver |
-| `sdhci/` | SD Host Controller (the BCM283x Arasan "EMMC" block, QEMU `raspi3b` and `sdhci-pci`), an `sd::host_controller` by programmed I/O (decision 0080) | driver |
+| `sdhci/` | SD Host Controller (the BCM283x Arasan "EMMC" block, QEMU `raspi3b` and `sdhci-pci`), an `sd::host_controller` by programmed I/O or ADMA2 (decision 0080) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
 | `rp2350/` | Raspberry Pi RP2350 peripherals for the GPSDO HAT: clocks and PLLs with a glitch-free XIN switch, the 64-bit timer, GPIO and pads, PIO (encoder, block driver, edge capture and PPS programs), the SPI master and slave, the I2C master with bus recovery, the UARTs (on `arm`'s PL011) and the receiver's UART switch, DMA (paced and chained channels, the capture ring, SPI by DMA); tested against register models | driver |
 | `rp1/` | The Raspberry Pi RP1 (Pi 5) over PCIe: identification, BARs, blocks claimed once with their clocks and sources, MSI-X routing with IACK, reset recovery, PLLs and clock generators, GPIO bank 0 with its mux, pads and interrupts, the I²C, SPI, I²S and DMA blocks (on `designware`; DMA within RP1's SRAM), the PWM blocks, clock outputs and the ADC; the simulated RP1 the RP1 block drivers' tests use (decision 0097) | driver |
@@ -78,6 +78,7 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | USB hubs, CDC-ECM functions, HID keyboards (class drivers) | `libraries/platform/usb` | `hub.hpp`, `cdc_ecm.hpp`, `hid_keyboard.hpp` |
 | SMSC LAN9514 and other LAN95xx (USB Ethernet) | `hal/lan95xx` | |
 | SDHCI (the BCM283x Arasan "EMMC", `sdhci-pci`) | `hal/sdhci` | |
+| SDHOST (the BCM283x's own SD controller) | `hal/bcm2835` (decision 0080) | `sdhost.hpp` |
 | SD memory cards (the card protocol) | `libraries/storage/sd` | |
 | NVIC, CMSDK timers and UART (Cortex-M) | `hal/cortex_m` | `cmsdk_timer.hpp`, `cmsdk_uart.hpp` |
 | RISC-V `mtime`/`mtimecmp`, PLIC, NS16550 | `hal/riscv` | `mtimer.hpp`, `plic.hpp`, `ns16550.hpp` |

@@ -53,10 +53,10 @@ public:
   using usb_pool_type = pool_type;
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
   using nic_type = vtr::lan95xx::device<Host, exec::executor, 16>;
-  using path_type = lan_path<Host>;
+  using path_type = lan_path<Host, usb_pool_type>;
 #else
   using nic_type = usb::cdc::ecm_device<Host, exec::executor, 32>;
-  using path_type = path_for<Host>;
+  using path_type = path_for<Host, usb_pool_type>;
 #endif
   using supervisor_type = usb::cdc::supervisor<nic_type, path_type, exec::executor, usb_pool_type>;
   using dhcp_client = dhcp::client<net::legacy::udp_socket, exec::executor, notifying_dhcp_host>;
@@ -143,7 +143,7 @@ public:
       : hc(host), ex(executor), rng(&generator), print(out), extra(more), pages(source),
         nic(host, executor),
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-        path(host, executor, usb_pool.try_acquire()),
+        path(host, executor, usb_pool),
 #else
         path(host, executor),
 #endif

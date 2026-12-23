@@ -65,6 +65,8 @@ which links nothing.
 - `include/vtr/gpsdo_hat/host.hpp`: the host's epoch frames and text sentences.
 - `include/vtr/gpsdo_hat/outputs.hpp`: the L6 seam.
 - `include/vtr/gpsdo_hat/firmware.hpp`: the composition over a board (`hat_board`).
+- `include/vtr/gpsdo_hat/byte_ring.hpp`: the board's byte queues and the pump into a
+  transmit FIFO.
 - `include/vtr/gpsdo_hat/rp2350_board.hpp`: the RP2350 as that board.
 - `src/startup.cpp`: the vector table, the IMAGE_DEF block, reset.
 - `src/runtime.cpp`: the C memory functions, panic, terminate.
@@ -109,6 +111,7 @@ locked, a 2-hour GNSS outage, a receiver time jump, a stuck then an empty conver
 OCXO frequency step and a DAC write cut short on the bus. The measured figures are in
 `tests/README.md`; the mutation specs are in `tests/mutations.json`, and one surviving
 mutant (the ratio learned in every mode) is in `tests/README.md`.
+`gpsdo_hat_byte_ring_test`: the frames to the Pi stay in order through a full FIFO.
 
 `gpsdo_hat_bench` (linux-clang, optimized; 2026-12-16, Intel Core i7-4810MQ, under the
 measurement lock on a quiet machine, 1-minute load 0.99 to 1.14, `tools/bench/collect.py

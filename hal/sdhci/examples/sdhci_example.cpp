@@ -10,7 +10,7 @@
 #include <vtr/sim/world.hpp>
 
 using namespace vtr;
-using drv_t = sdhci::host<sdhci::testing::sim_sdhci::space::bus_type>;
+using drv_t = sdhci::host<sdhci::testing::sim_sdhci<>::space::bus_type>;
 using card_t = sd::card<drv_t, exec::executor>;
 
 namespace {

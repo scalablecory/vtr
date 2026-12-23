@@ -89,11 +89,11 @@ inline noise_id identify_noise(std::span<const std::int64_t> x, std::size_t m,
   }
 }
 
-// Equivalent degrees of freedom of the overlapping AVAR (N phase points, factor m).
+// Equivalent degrees of freedom of the overlapping AVAR (N phase points, factor m); 0: too few.
 constexpr double edf_avar(std::size_t n_points, std::size_t m, int alpha) noexcept {
   const double N = static_cast<double>(n_points);
   const double M = static_cast<double>(m);
-  if (n_points < 2 * m + 1 || m == 0)
+  if (n_points < 2 * m + 1 || m == 0 || (alpha == -2 && n_points < 4))
     return 0.0;
   switch (alpha) {
   case 2: // white PM
@@ -105,7 +105,7 @@ constexpr double edf_avar(std::size_t n_points, std::size_t m, int alpha) noexce
     return (3 * (N - 1) / (2 * M) - 2 * (N - 2) / N) * 4 * M * M / (4 * M * M + 5);
   case -1: // flicker FM
     return m == 1 ? 2 * (N - 2) * (N - 2) / (2.3 * N - 4.9) : 5 * N * N / (4 * M * (N + 3 * M));
-  case -2: // random-walk FM
+  case -2: // random-walk FM; a pole at N = 3
     return (N - 2) / M * ((N - 1) * (N - 1) - 3 * M * (N - 1) + 4 * M * M) / ((N - 3) * (N - 3));
   default:
     return 0.0;

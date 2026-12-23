@@ -113,6 +113,22 @@ class BootDisk(unittest.TestCase):
         self.assertIn('--vhdx is for x86-64', said.getvalue())
 
 
+class SdCard(unittest.TestCase):
+    def command(self, machine, devices=()):
+        with mock.patch.object(qemu_run, 'qemu_binary', lambda name: name):
+            return ' '.join(qemu_run.qemu_command('a.elf', None, arch='aarch64-kernel',
+                                                  machine=machine, devices=devices,
+                                                  sd_card='sd.img'))
+
+    def test_a_board_with_a_slot_gets_the_card_there(self):
+        self.assertIn('-drive if=sd,format=raw,file=sd.img', self.command('raspi3b'))
+
+    def test_virt_has_no_slot_and_gets_a_drive_for_a_device(self):
+        cmd = self.command('virt', ['sdhci-pci', 'sd-card,drive=sd0'])
+        self.assertIn('-drive if=none,id=sd0,format=raw,file=sd.img', cmd)
+        self.assertNotIn('if=sd', cmd)
+
+
 class Riscv32Boards(unittest.TestCase):
     def command(self, **options):
         with mock.patch.object(qemu_run, 'qemu_binary', lambda name: name):
