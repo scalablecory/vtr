@@ -213,6 +213,11 @@ TEST_CASE("dhcp: another hardware address is another client: its lease goes at o
     world.server.renews = false;
     world.start();
     REQUIRE(world.reach(at));
+    if (at == dhcp::state::requesting) { // its request is on the way: let it get lost
+      world.server.ignored_messages = 1;
+      world.run(milliseconds(10));
+      REQUIRE(world.client.current() == at);
+    }
     CHECK(world.readdress());
     world.check_identity();
     CHECK_EQ(world.server.count(dhcp::message_type::discover), 2u);
