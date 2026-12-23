@@ -42,7 +42,7 @@ endif()
 # built in every hosted profile but registered only where it can run: vtr_test and
 # vtr_benchmark and vtr_example (RUN) drop those that depend on uring, and a hand-written
 # test checks this variable.
-if(CMAKE_CROSSCOMPILING_EMULATOR)
+if(CMAKE_CROSSCOMPILING_EMULATOR OR WIN32)
   set(VTR_URING_RUNS FALSE)
 else()
   set(VTR_URING_RUNS TRUE)
@@ -67,6 +67,10 @@ if(NOT TARGET vtr_warnings)
     -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion
     -Wnon-virtual-dtor -Wimplicit-fallthrough
     $<$<BOOL:${VTR_WERROR}>:-Werror>)
+  if(WIN32)
+    # Microsoft's headers mark the standard C functions deprecated for its own variants.
+    target_compile_definitions(vtr_warnings INTERFACE _CRT_SECURE_NO_WARNINGS)
+  endif()
   # Exceptions and RTTI are on, the compilers' default, in every build (decision 0096 item
   # 1): a hosted program uses the toolchain's runtime, and a no-OS image links the in-tree
   # one (libraries/core/unwind and cxxabi, which cmake/vtr-native.cmake's image helpers add).
@@ -83,8 +87,14 @@ if(NOT TARGET vtr_warnings)
   # leave out, net::stack::protocol_hooks) is not in the binary.
   target_compile_options(vtr_profile INTERFACE -ffunction-sections -fdata-sections)
   # Evaluate on the final consumer: direct options precede interface options.
-  target_link_options(vtr_profile INTERFACE
-    "$<IF:$<BOOL:$<TARGET_PROPERTY:VTR_NO_GC_SECTIONS>>,LINKER:--no-gc-sections,LINKER:--gc-sections>")
+  if(WIN32)
+    # /DEBUG turns the collection off unless it is asked for. No folding of identical
+    # functions: two functions must keep two addresses (a vtable-like table compares them).
+    target_link_options(vtr_profile INTERFACE LINKER:/OPT:REF LINKER:/OPT:NOICF)
+  else()
+    target_link_options(vtr_profile INTERFACE
+      "$<IF:$<BOOL:$<TARGET_PROPERTY:VTR_NO_GC_SECTIONS>>,LINKER:--no-gc-sections,LINKER:--gc-sections>")
+  endif()
   # Floating point is evaluated as written: no fused multiply-add the source does not ask
   # for. GCC contracts across statements by default in C++ and clang within expressions,
   # so wherever FMA exists (x86-64-v3, every AArch64) fmath's error-free transforms and
@@ -116,6 +126,7 @@ endfunction()
 # hal/<name> or hal/<backend>/<name>.
 vtr_registry_list(VTR_LIBRARY_AREAS areas)
 vtr_registry_list(VTR_HAL_BACKENDS hal_backends)
+vtr_registry_list(VTR_WINDOWS_COMPONENTS components windows)
 function(_vtr_find_dir name out)
   set(bases)
   foreach(area IN LISTS VTR_LIBRARY_AREAS)
@@ -142,12 +153,52 @@ endfunction()
 # A component whose vtr_library call is still requiring its own dependencies is not
 # added again: a dependency's tests may need it (x509's tests use x509-crypto, which
 # depends on x509), and its target exists by the time the build is generated.
+# On Windows a component the registry does not list (components.windows) comes as a library
+# alone, without its tests, benchmarks and examples: nothing is claimed of it there. The
+# helpers in tools/ are in no list and keep theirs.
 function(vtr_require name)
   vtr_target_name(${name} t)
   get_property(defining GLOBAL PROPERTY VTR_DEFINING_${t})
   if(NOT TARGET ${t} AND NOT defining)
     _vtr_find_dir(${name} dir)
+    if(WIN32)
+      foreach(kind TESTS BENCHMARKS EXAMPLES)
+        # The cache's value, whatever the component that asks for this one was given.
+        set(VTR_BUILD_${kind} "$CACHE{VTR_BUILD_${kind}}")
+        if(NOT name IN_LIST VTR_WINDOWS_COMPONENTS AND NOT dir STREQUAL "${VTR_ROOT}/tools/${name}")
+          set(VTR_BUILD_${kind} OFF)
+        endif()
+      endforeach()
+    endif()
     add_subdirectory("${dir}" "${CMAKE_BINARY_DIR}/vtr/${name}")
+  endif()
+endfunction()
+
+# _vtr_unavailable(OUT component...): the first of the components that the target's operating
+# system cannot build (on Windows, a hal/linux one), or empty. A test, benchmark or example
+# that needs one is not made: a portable library's io_uring example, for instance.
+function(_vtr_unavailable out)
+  set(${out} "" PARENT_SCOPE)
+  if(NOT WIN32)
+    return()
+  endif()
+  foreach(name IN LISTS ARGN)
+    _vtr_find_dir(${name} dir)
+    if(dir MATCHES "/hal/linux/")
+      set(${out} ${name} PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+endfunction()
+
+# What every consumer of a vtr header on Windows compiles with (decision 0210 item 3): the
+# Microsoft ABI ignores [[no_unique_address]] and spells the attribute that works
+# [[msvc::no_unique_address]]. The library's headers refuse a macro of that name unless
+# told that it is meant.
+function(_vtr_windows_interface target scope)
+  if(WIN32)
+    target_compile_definitions(${target} ${scope}
+      _ALLOW_KEYWORD_MACROS no_unique_address=msvc::no_unique_address)
   endif()
 endfunction()
 
@@ -186,12 +237,14 @@ function(vtr_library)
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
     target_link_libraries(${t} INTERFACE ${dep_targets})
     target_compile_features(${t} INTERFACE cxx_std_23)
+    _vtr_windows_interface(${t} INTERFACE)
   else()
     add_library(${t} STATIC ${A_SOURCES})
     target_include_directories(${t} PUBLIC
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
     target_link_libraries(${t} PUBLIC ${dep_targets} PRIVATE $<BUILD_INTERFACE:vtr_warnings> $<BUILD_INTERFACE:vtr_profile>)
     target_compile_features(${t} PUBLIC cxx_std_23)
+    _vtr_windows_interface(${t} PUBLIC)
   endif()
   add_library(vtr::${A_NAME} ALIAS ${t})
   set_target_properties(${t} PROPERTIES VTR_KIND ${A_KIND} EXPORT_NAME ${A_NAME})
@@ -225,12 +278,18 @@ endfunction()
 function(_vtr_link_common target)
   target_link_libraries(${target} PRIVATE vtr_warnings vtr_profile)
   # A hosted executable's system page source (decision 0113 item 5): allocators-hosted's
-  # definitions of the functions <vtr/allocators/pages.hpp> declares, as objects, so the
-  # link finds them wherever a library on the line refers to them.
+  # (on Windows allocators-windows's) definitions of the functions
+  # <vtr/allocators/pages.hpp> declares, as objects, so the link finds them wherever a
+  # library on the line refers to them.
   get_target_property(type ${target} TYPE)
   if(NOT VTR_FREESTANDING AND type STREQUAL "EXECUTABLE")
-    vtr_require(allocators-hosted)
-    target_link_libraries(${target} PRIVATE vtr_allocators_hosted_pages)
+    if(WIN32)
+      vtr_require(allocators-windows)
+      target_link_libraries(${target} PRIVATE vtr_allocators_windows_pages)
+    else()
+      vtr_require(allocators-hosted)
+      target_link_libraries(${target} PRIVATE vtr_allocators_hosted_pages)
+    endif()
   endif()
 endfunction()
 
@@ -246,7 +305,16 @@ endfunction()
 # passed to the test (a test-case filter, for instance).
 function(vtr_test)
   cmake_parse_arguments(A "" "NAME;TIMEOUT;SHARDS" "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
-  if(VTR_FREESTANDING OR NOT VTR_BUILD_TESTS)
+  _vtr_unavailable(unavailable ${A_DEPS})
+  if(WIN32 AND NOT unavailable)
+    # A test program that does not compile there (the registry gives the reason).
+    string(JSON unavailable ERROR_VARIABLE ported
+      GET "${VTR_REGISTRY}" windows_unported_tests ${A_NAME})
+    if(ported)
+      set(unavailable "")
+    endif()
+  endif()
+  if(VTR_FREESTANDING OR NOT VTR_BUILD_TESTS OR unavailable)
     return()
   endif()
   vtr_require(testing)
@@ -293,7 +361,8 @@ endfunction()
 # Hosted benchmark executable (not run by ctest except as a smoke run with --quick).
 function(vtr_benchmark)
   cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
-  if(VTR_FREESTANDING OR NOT VTR_BUILD_BENCHMARKS)
+  _vtr_unavailable(unavailable ${A_DEPS})
+  if(VTR_FREESTANDING OR NOT VTR_BUILD_BENCHMARKS OR unavailable)
     return()
   endif()
   vtr_require(bench)
@@ -320,7 +389,8 @@ endfunction()
 # the component's dependency closure (and the DEPS listed after it, used on purpose).
 function(vtr_example)
   cmake_parse_arguments(A "RUN" "NAME;FOOTPRINT" "SOURCES;DEPS;ARGS" ${ARGN})
-  if(VTR_FREESTANDING OR NOT VTR_BUILD_EXAMPLES)
+  _vtr_unavailable(unavailable ${A_DEPS})
+  if(VTR_FREESTANDING OR NOT VTR_BUILD_EXAMPLES OR unavailable)
     return()
   endif()
   set(deps "")
@@ -340,7 +410,7 @@ function(vtr_example)
     set_tests_properties(${A_NAME}_runs PROPERTIES LABELS example TIMEOUT 60)
     _vtr_build_target(${A_NAME}_runs ${A_NAME})
   endif()
-  if(A_FOOTPRINT)
+  if(A_FOOTPRINT AND NOT WIN32) # a Windows program has no symbol table: nothing to check
     set(also "")
     foreach(d IN LISTS A_DEPS)
       list(APPEND also --also ${d})
@@ -405,6 +475,11 @@ function(vtr_fuzz)
     vtr_require(testing)
     target_link_libraries(${A_NAME} PRIVATE vtr_fuzz_replay)
     if(VTR_BUILD_TESTS)
+      if(WIN32)
+        # A Windows program does not know this system's absolute paths; a relative one
+        # reaches the same file through the working directory WSL gives it.
+        file(RELATIVE_PATH A_CORPUS "${CMAKE_CURRENT_BINARY_DIR}" "${A_CORPUS}")
+      endif()
       add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
       _vtr_build_target(${A_NAME}_replay ${A_NAME})
     endif()

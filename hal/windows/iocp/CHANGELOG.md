@@ -1,0 +1,20 @@
+# Changelog: iocp
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## Unreleased
+
+- First version (decision 0211): the completion port as an event source with
+  high-resolution deadlines, and TCP streams, TCP listeners and UDP sockets over it, over
+  IPv4 and IPv6.
+- `packet_source`: another completion queue served by the port's loop (decision 0212), and
+  `port::wake_by`, its deadline for the wait that follows.
+- `registered_io` in the TCP and UDP options, and `tcp_stream::release`: sockets for
+  `hal/windows/rio` (decision 0213).
+- `report_unreachable` in the UDP options, off by default as on Linux.
+- A bind to any port that Windows refuses is tried up to 8 times: Windows refuses one now
+  and then with most ports free.
+- Known hazards (README): A canceled large send ends the write side;
+  A refused connection takes two seconds;
+  With `report_unreachable`, one peer's port unreachable ends another peer's receive;
+  A wait without a deadline and without an operation never ends.

@@ -24,7 +24,9 @@ struct netvsc_options {
   std::size_t ring_pages = 8, out_pages = 4, receive_pages = 16;
   std::uint16_t mtu = 1500;
   vtr::time::duration keepalive_idle = vtr::time::seconds(5);
+  std::optional<hv::netvsc_slots> slots = {}; // the fixture's, unless one is given
 };
+constexpr std::size_t pages_for(std::size_t bytes) { return (bytes + 4095) / 4096; }
 
 template <std::size_t Sends = 60, std::size_t Received = 128, std::size_t Transfers = 65>
 struct netvsc_fixture : bus_fixture<> {
@@ -32,7 +34,7 @@ struct netvsc_fixture : bus_fixture<> {
   static constexpr std::size_t buffers = 160;
 
   netvsp port{host};
-  hv::netvsc_storage<Sends, Received, Transfers> storage;
+  static constexpr hv::netvsc_slots slots{Sends, Received, Transfers};
   std::unique_ptr<vtr::fixed_buffer_pool<2048, buffers>> pool =
       std::make_unique<vtr::fixed_buffer_pool<2048, buffers>>();
   std::optional<hv::netvsc> nic;
@@ -40,7 +42,7 @@ struct netvsc_fixture : bus_fixture<> {
 
   netvsc_fixture() {
     host.add(port.device);
-    nic.emplace(ex, *bus, interrupts, storage);
+    nic.emplace(ex, *bus, interrupts);
   }
   // Whatever a test did, a stop gets everything back.
   ~netvsc_fixture() {
@@ -65,10 +67,14 @@ struct netvsc_fixture : bus_fixture<> {
                     vtr::time::duration reply_timeout = vtr::time::seconds(10)) {
     const hv::channel_offer offer = offered(hv::network_class);
     std::string said;
+    const hv::netvsc_slots kept = how.slots.value_or(slots);
     run_all(starting(*nic, offer,
-                     {memory.take(how.ring_pages), memory.take(how.receive_pages), memory.take(1)},
+                     {memory.take(how.ring_pages), memory.take(how.receive_pages),
+                      memory.take(pages_for(kept.work_bytes())),
+                      memory.take(pages_for(kept.record_bytes()))},
                      {.vp = 3,
                       .out_ring_bytes = how.out_pages * 4096,
+                      .slots = kept,
                       .mtu = how.mtu,
                       .reply_timeout = reply_timeout,
                       .keepalive_idle = how.keepalive_idle},

@@ -10,7 +10,9 @@ device gives it back; the ring memory once at init, unmapped after the reset. A 
 the domain refuses is a counted resource failure (`net_stats::dma_map_failures`): a send
 fails with `no_buffer_space`, a receive buffer waits unposted until a later `poll()`,
 and init fails with `no_memory` if the rings are unreachable. `pci_transport::probe`
-translates BARs through a `pci::host_bridge` before mapping them.
+translates BARs through a `pci::host_bridge` before mapping them, and passes over a
+structure whose offset or notify multiplier VIRTIO 1.2 forbids (4.1.4: an unaligned
+register access faults on Arm); a device with no usable one is refused.
 
 - virtio-net as an `io::packet_device` and `io::event_source`; with several queue pairs
   (VIRTIO_NET_F_MQ, decision 0037) each pair is one, for the core that owns it.
@@ -25,7 +27,7 @@ API: `vtr/virtio/net.hpp` (`net_device`, `net_queue`), `vtr/virtio/blk.hpp`
 
 Example: `examples/virtio_example.cpp` (the driver over the test device model).
 
-Untrusted input: what the device writes (used-ring ids and lengths, received frames, configuration), fuzzed by its own target (`virtio_used_ring_fuzz`)
+Untrusted input: what the device writes (used-ring ids and lengths, received frames, configuration), fuzzed by `virtio_used_ring_fuzz` and `virtio_blk_fuzz`, and where its PCI capabilities put its registers, fuzzed by `virtio_pci_fuzz`
 Footprint gate: `virtio_footprint`, `m1_footprint_uefi`
 
 ## Files
@@ -334,10 +336,13 @@ buffer, and its header-plus-frame chain one ring slot).
 - `virtio_blk_test` against `tests/sim_blk_device.hpp`: the shared block contract in
   several geometries, FUA, error statuses, forged used entries, abandoned requests,
   shutdown in flight, DEVICE_NEEDS_RESET, a read-only device and init refusals.
-- `virtio_used_ring_fuzz` and `virtio_blk_fuzz`: the device's answers from the fuzzer.
+- `virtio_pci_test.cpp` (in `virtio_test`): what a device's capabilities may say: a list
+  that loops, an MSI-X table past its BAR, each structure off its boundary.
+- `virtio_used_ring_fuzz` and `virtio_blk_fuzz`: the device's answers from the fuzzer;
+  `virtio_pci_fuzz`: its configuration space, then every access to what the probe found.
 - QEMU: `m1_uefi` (with a link flap through the monitor) and `storage_demo_uefi`.
 
-Per-test evidence is in `tests/README.md`; the mutation specs (the DMA barriers) are in
+Per-test evidence is in `tests/README.md`; the mutation specs are in
 `tests/mutations.json`.
 
 ## Benchmarks

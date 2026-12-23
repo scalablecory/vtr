@@ -17,6 +17,7 @@ using hyperv::error;
 using hyperv::netvsc_error;
 using hyperv::nvsp_version;
 using model::netvsc_fixture;
+using model::netvsc_options;
 using model::said;
 using model::words;
 
@@ -204,7 +205,7 @@ TEST_CASE("each unanswered question ends the start in time, and stop returns the
     CHECK_EQ(f.start({}, {}, time::seconds(2)), said(error::host_timeout));
     CHECK(f.loop.now().ns >= time::seconds(3).ns && f.loop.now().ns < time::seconds(4).ns);
     CHECK_EQ(f.stop(), ok);
-    CHECK_EQ(f.memory.out, 3);
+    CHECK_EQ(f.memory.out, 4);
   }
 }
 
@@ -286,44 +287,85 @@ TEST_CASE("memory whose sharing is refused or canceled is the bus's to release, 
     CHECK_EQ(!f.back.work.empty(), opened);
     CHECK(f.back.receive_buffer.empty());
     f.pass(time::milliseconds(1));
-    CHECK_EQ(f.memory.out, opened ? 2 : 0);
+    CHECK_EQ(f.memory.out, opened ? 3 : 0);
     f.host.refuse_gpadls = 0;
     CHECK_EQ(f.start(), ok);
   }
 }
 
 TEST_CASE("memory that cannot be used is refused before the host hears of it") {
-  netvsc_fixture<> f;
-  const hyperv::channel_offer offer = f.offered(hyperv::network_class);
+  netvsc_fixture<> guest;
+  static constexpr hyperv::netvsc_slots slots = netvsc_fixture<>::slots;
+  const hyperv::channel_offer offer = guest.offered(hyperv::network_class);
   const auto attempt = [&](hyperv::netvsc_memory given) {
     std::string out;
-    f.run_all([](hyperv::netvsc& nic, hyperv::channel_offer from, hyperv::netvsc_memory with,
-                 std::string& how) -> task<void> {
+    guest.run_all([](hyperv::netvsc& nic, hyperv::channel_offer from, hyperv::netvsc_memory with,
+                     std::string& how) -> task<void> {
       try {
-        (void)co_await nic.start(from, std::move(with), {.vp = 3, .out_ring_bytes = 16384});
+        (void)co_await nic.start(from, std::move(with),
+                                 {.vp = 3, .out_ring_bytes = 16384, .slots = slots});
       } catch (const vtr::failure& failure) {
         how = failure.what();
       }
-    }(*f.nic, offer, std::move(given), out));
+    }(*guest.nic, offer, std::move(given), out));
     return out;
   };
-  lease odd = f.memory.take(2);
-  const std::span<std::byte> inside(odd.storage() + 8, 4096);
-  CHECK_EQ(attempt({f.memory.take(8), f.memory.take(16), lease::borrow(inside)}),
-           said(error::bad_shared_memory));
-  CHECK_EQ(attempt({f.memory.take(8), f.memory.take(16),
-                    lease::borrow(std::span(odd.storage(), 62 * 64 - 1))}),
-           said(error::bad_shared_memory));
-  CHECK_EQ(attempt({f.memory.take(8), f.memory.take((15 << 8) + 1), f.memory.take(1)}),
-           said(error::bad_shared_memory));
-  CHECK_EQ(f.host.count(hyperv::channel_message_type::gpadl_header), 0u);
-  CHECK_EQ(f.memory.out, 1);
+  const auto take = [&](std::size_t pages) { return guest.memory.take(pages); };
+  const std::size_t records = model::pages_for(slots.record_bytes());
+  const std::string refused = said(error::bad_shared_memory);
+  lease odd = take(4);
+  const auto shifted = [&] { return lease::borrow({odd.storage() + 8, std::size_t{3} * 4096}); };
+  const auto first = [&](std::size_t bytes) { return lease::borrow({odd.storage(), bytes}); };
+  CHECK_EQ(attempt({take(8), take(16), shifted(), take(records)}), refused);
+  CHECK_EQ(attempt({take(8), take(16), first(slots.work_bytes() - 1), take(records)}), refused);
+  CHECK_EQ(attempt({take(8), take(16), take(1), shifted()}), refused);
+  CHECK_EQ(attempt({take(8), take(16), take(1), first(slots.record_bytes() - 1)}), refused);
+  CHECK_EQ(attempt({take(8), take((15 << 8) + 1), take(1), take(records)}), refused);
+  CHECK_EQ(guest.host.count(hyperv::channel_message_type::gpadl_header), 0u);
+  CHECK_EQ(guest.memory.out, 1);
   // The channel refuses these; the device is new still.
-  CHECK_EQ(attempt({f.memory.take(3), f.memory.take(16), f.memory.take(1)}),
-           said(error::bad_shared_memory));
-  CHECK_EQ(f.memory.out, 1);
-  CHECK_EQ(f.start(), ok);
-  CHECK_EQ(f.start(), said(error::channel_in_use));
+  CHECK_EQ(attempt({take(3), take(16), take(1), take(records)}), refused);
+  CHECK_EQ(guest.memory.out, 1);
+  CHECK_EQ(guest.start(), ok);
+  CHECK_EQ(guest.start(), said(error::channel_in_use));
+}
+
+TEST_CASE("a device with no slot of some kind is refused") {
+  const auto valid = [](hyperv::netvsc_slots slots) {
+    return hyperv::netvsc_config{.vp = 0, .out_ring_bytes = 8192, .slots = slots}.valid();
+  };
+  CHECK(valid({.sends = 1, .received = 1, .transfers = 2}));
+  CHECK(!valid({.sends = 0, .received = 1, .transfers = 2}));
+  CHECK(!valid({.sends = 1, .received = 0, .transfers = 2}));
+  CHECK(!valid({.sends = 1, .received = 1, .transfers = 1}));
+}
+
+TEST_CASE("with the most slots there are it is the ring that fills, and the buffer that is lent") {
+  netvsc_fixture<> f;
+  const netvsc_options sizes{.ring_pages = 6, .out_pages = 2};
+  const auto most = hyperv::netvsc_slots::most(sizes.out_pages * 4096, sizes.receive_pages * 4096);
+  // The smallest packet: 16 bytes of header, 8 and 2 x 16 of ranges, 40 of message, 8 at the
+  // end. The least part of the buffer: a frame, its header of 44 bytes and Ethernet's 14.
+  CHECK_EQ(most.sends, 4096u / 104);
+  CHECK_EQ(most.received, 16u * 4096 / (1500 + 44 + 14));
+  CHECK_EQ(most.transfers, most.received + 1);
+  netvsc_options how = sizes;
+  how.slots = most;
+  how.slots->sends += 8; // more than can be of use
+  REQUIRE(f.start(how) == ok);
+  f.port.ranges_per_packet = 1;
+  for (std::size_t i = 0; i < most.received; ++i)
+    f.port.arrive(f.frame(60, static_cast<std::uint8_t>(i)));
+  f.pass(time::milliseconds(1));
+  CHECK(f.port.sections() <= most.received);
+  CHECK_EQ(f.port.sections_lent(), f.port.sections());
+  CHECK_EQ(f.nic->stats().receive_dropped, 0u);
+  f.port.channel()->paused = true;
+  std::size_t frames = 0;
+  while (f.send(60) == "sent")
+    ++frames;
+  CHECK_EQ(frames, most.sends);
+  f.host.resume(*f.port.channel());
 }
 
 TEST_CASE("stopping takes leave in order, returns everything, and the device starts again") {
@@ -337,7 +379,8 @@ TEST_CASE("stopping takes leave in order, returns everything, and the device sta
     f.port.heard.clear();
     CHECK_EQ(f.stop(), ok);
     CHECK(f.port.heard == heard({1005, 1003, 103}));
-    CHECK_EQ(f.memory.out, 3);
+    CHECK_EQ(f.memory.out, 4);
+    CHECK(f.back.records.capacity() >= f.slots.record_bytes());
     CHECK_EQ(f.back.rings.capacity(), 8u * 4096);
     CHECK_EQ(f.back.receive_buffer.capacity(), 16u * 4096);
     CHECK_EQ(f.back.work.capacity(), 4096u);
@@ -432,8 +475,33 @@ TEST_CASE("a rescind fails the device; frames being sent come back only after th
     CHECK((f.loop.now() - before).ns >= time::milliseconds(999).ns);
     CHECK((f.loop.now() - before).ns < time::milliseconds(1100).ns);
     CHECK_EQ(f.buffers_free(), f.buffers);
-    CHECK_EQ(f.memory.out, 3);
+    CHECK_EQ(f.memory.out, 4);
   }
+}
+
+TEST_CASE("a rescind by a host that then says nothing costs the memory, not the device") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  f.port.hold_sends = true;
+  CHECK_EQ(f.send(300), std::string("sent"));
+  f.host.answers_rescinded = false;
+  f.host.rescind(f.port.device);
+  f.host.add(f.port.device);
+  CHECK_EQ(f.stop(), ok);
+  CHECK(!f.back.rings && !f.back.receive_buffer && !f.back.work);
+  f.lost = 1; // the frame, dropped and never released
+  CHECK_EQ(f.buffers_free(), f.buffers - 1);
+  CHECK(f.back.records); // which the host never had
+  CHECK_EQ(f.memory.out, 4);
+  CHECK_EQ(f.nic->sending(), 0u);
+  CHECK_EQ(f.nic->stats().send_failed, 1u);
+  f.pass(time::milliseconds(1)); // the last channel's id is released, so the device comes back
+  f.port.hold_sends = false;
+  CHECK_EQ(f.start(), ok);
+  CHECK_EQ(f.send(300), std::string("sent"));
+  CHECK_EQ(f.stop(), ok);
+  CHECK(f.back.rings && f.back.receive_buffer && f.back.work);
+  CHECK_EQ(f.buffers_free(), f.buffers - 1);
 }
 
 TEST_CASE("the device says whether it runs, and what ended it until it is stopped") {
@@ -473,7 +541,7 @@ TEST_CASE("a rescind while the device starts ends the start") {
   f.loop.after(time::milliseconds(5), [&] { f.host.rescind(f.port.device); });
   CHECK_EQ(f.start(), said(error::channel_ended));
   CHECK_EQ(f.stop(), ok);
-  CHECK_EQ(f.memory.out, 3);
+  CHECK_EQ(f.memory.out, 4);
 }
 
 TEST_CASE("a host that does not let go keeps the frames, and the device is lost") {

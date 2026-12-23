@@ -200,6 +200,73 @@ task<void> start_ecm(F& f, usb::device& d, E& e, io::result<void>& out) {
   out = co_await e.start(d, *fn, std::move(buf), {});
 }
 
+// ECM's data endpoints straight (as xhci_test.cpp's bulk_fixture).
+struct pipes : fixture {
+  explicit pipes(usb::speed s = usb::speed::high, sim_xhci::options mo = {})
+      : fixture(mo), fn(ecm_at(s)) {
+    make_speed(fn, s);
+    port = s == usb::speed::super ? usb3_port : usb2_port;
+    dev.attach(port, &fn);
+    REQUIRE(ok);
+    connect();
+  }
+  // Enumerates the function and puts its data endpoints in use.
+  void connect() {
+    REQUIRE(enumerate_on(*this, port, 1, d).has_value());
+    REQUIRE(request(*this, d.ep0, usb::set_configuration(2), pool.try_acquire()).status);
+    REQUIRE(request(*this, d.ep0, usb::set_interface(1, 1), pool.try_acquire()).status);
+    in = usb::pipe{
+        1,     2,    usb::direction::in, usb::transfer_type::bulk, fn.o_.bulk_packet, 0, d.speed,
+        false, false};
+    out = in;
+    out.dir = usb::direction::out;
+    slot = drv.slot_of(1);
+  }
+  io::completion<std::size_t> transfer(usb::pipe& p, lease l, io::cancel_token t = {}) {
+    io::completion<std::size_t> o{std::unexpected(io::error::closed), {}};
+    REQUIRE(run(transfer_task(drv, p, std::move(l), t, o)));
+    return o;
+  }
+  lease data(std::size_t n, std::uint8_t k = 1) {
+    lease l = pool.try_acquire();
+    auto s = l.append(static_cast<std::uint32_t>(n));
+    for (std::size_t i = 0; i < n; ++i)
+      s[i] = static_cast<std::byte>(k + i);
+    return l;
+  }
+  // A round trip each way still works, toggles in step (the fixture checks).
+  void still_works(std::uint8_t k = 9) {
+    REQUIRE(transfer(out, data(100, k)).status.has_value());
+    fn.to_host.push_back(usb::testing::bytes(100, std::byte{k}));
+    auto r = transfer(in, pool.try_acquire());
+    REQUIRE(r.status.has_value());
+    CHECK_EQ(*r.status, 100u);
+  }
+  ecm_model fn;
+  unsigned port = 0;
+  std::uint8_t slot = 0;
+  usb::device d;
+  usb::pipe in{}, out{};
+};
+
+// A bulk IN with no data to read yet: on its ring, its buffer mapped.
+struct waiting_read : detached_hook {
+  waiting_read(pipes& f, io::cancel_token t = {}) {
+    on_done = [](detached_hook* h) noexcept { static_cast<waiting_read*>(h)->done = true; };
+    lease buffer = f.pool.try_acquire();
+    storage = buffer.storage();
+    start_detached(transfer_task(f.drv, f.in, std::move(buffer), t, out), this);
+    f.spin(10);
+    REQUIRE(!done);
+    REQUIRE(f.dma.live() == 2); // the driver's memory and the buffer
+  }
+  bool failed_with(io::error e) const { return done && !out.status && out.status.error() == e; }
+  bool closed() const { return failed_with(io::error::closed); }
+  io::completion<std::size_t> out{std::unexpected(io::error::timed_out), {}};
+  const std::byte* storage = nullptr;
+  bool done = false;
+};
+
 // The ECM model on a port, enumerated and started, for the packet contract.
 struct ecm_fixture : fixture {
   explicit ecm_fixture(usb::speed spd = usb::speed::super, sim_xhci::options mo = {})

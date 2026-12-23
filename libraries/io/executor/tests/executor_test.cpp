@@ -2,13 +2,13 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstdlib>
 #include <memory>
 #include <string>
-#include <sys/wait.h>
-#include <unistd.h>
+#include <thread>
 #include <vector>
 
 using namespace vtr;
@@ -183,20 +183,14 @@ TEST_CASE("executor: drain waits for a scope's children through the spawned task
 }
 
 TEST_CASE("executor: destroying it with a timer armed is refused") {
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
+  CHECK(testing::panics([] {
     auto e = std::make_unique<env>();
     io::cancel_source stop;
     bool ended = false;
     exec::run(e->ex, spawn_and_return(e->ex, stop.token(), &ended), e->w);
     e.reset(); // a task still waits on a deadline of this executor
-    vtr::testing::exit_child(2);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(WIFSIGNALED(status) ||
-        (WIFEXITED(status) && WEXITSTATUS(status) != 2 && WEXITSTATUS(status) != 0));
+    testing::exit_child(0);
+  }));
 }
 
 namespace {
@@ -482,34 +476,14 @@ TEST_CASE("executor: the loop's ready budget is the caller's choice") {
 
 TEST_CASE("executor: posting a node twice is refused") {
   // A double post resumed the coroutine twice, the second time after it had moved on.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
+  CHECK(testing::panics([] {
     env e;
     exec::schedule_node n;
     e.ex.post(n);
     e.ex.post(n); // panics
-    vtr::testing::exit_child(0);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!(WIFEXITED(status) && WEXITSTATUS(status) == 0));
+    testing::exit_child(0);
+  }));
 }
-
-namespace {
-// Runs `f` in a child process; true if it ended other than by a clean exit (a panic).
-template <class F>
-bool dies(F f) {
-  const ::pid_t pid = ::fork();
-  if (pid == 0) {
-    f();
-    vtr::testing::exit_child(0);
-  }
-  int status = 0;
-  ::waitpid(pid, &status, 0);
-  return !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-}
-} // namespace
 
 namespace {
 // Runs the executor's work at the current instant until nothing is ready; the resumptions.
@@ -590,17 +564,16 @@ TEST_CASE("executor: pause_until waits out every period, and cancellation ends i
 
 TEST_CASE("executor: raising an interrupt line past max_lines panics") {
   // The shift by 64 or more was undefined behaviour: on x86 it raised line `line % 64`.
-  CHECK(dies([] {
+  CHECK(testing::panics([] {
     env e;
     exec::interrupt_source irq(e.ex);
     irq.raise(exec::interrupt_source::max_lines);
   }));
-  CHECK(!dies([] {
+  CHECK(testing::holds_in_child([] {
     env e;
     exec::interrupt_source irq(e.ex);
     irq.raise(exec::interrupt_source::max_lines - 1);
-    if (!irq.pending())
-      vtr::testing::exit_child(1);
+    return irq.pending();
   }));
 }
 

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `serial_line.hpp`: `serial_line<Port>`, a console's text on a UART whose far end may stop
+  reading; from `hal/x86_64`, with a bound for each text where it had one for each
+  character. New hazard: "A `serial_line` whose far end takes a little now and then holds
+  the core for each text".
 - Breaking (decision 0039): `dma_mapper` is replaced by `dma_domain`, one device's view
   of memory, whose `map` and `map_static` take a direction and can fail
   (`dma_error::unaddressable`, `exhausted`) and return a typed `dma_addr`; the domain

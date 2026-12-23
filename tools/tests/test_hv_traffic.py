@@ -3,6 +3,8 @@ import contextlib
 import importlib.util
 import io
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -71,6 +73,36 @@ class Results(unittest.TestCase):
             self.assertEqual(
                 self.result(hv_traffic.discard, self.run_with(b'100', counted), 90, 1),
                 {'discard': right})
+
+    def test_the_echo_is_compared_byte_for_byte_and_asked_of_the_runs_address(self):
+        # A stand-in for relay.cpp's program and the image behind it, which gives back what it
+        # gets, changed; it ends at once if more is on its way than may be.
+        stand_in = '''
+import os, sys
+change, ahead = sys.argv[1], int(sys.argv[2])
+assert sys.argv[3:] == ['9', 'tcp', '172.20.1.2', '7']
+first = True
+while part := os.read(0, 1 << 20):
+    if len(part) > ahead or change == 'nothing':
+        sys.exit()
+    if first and change == 'altered':
+        part = bytes([part[0] ^ 1]) + part[1:]
+    if first and change == 'short':
+        part = part[1:]
+    first = False
+    while part:
+        part = part[os.write(1, part):]
+'''
+        start = subprocess.Popen
+        for change, right in (('none', True), ('altered', False), ('short', False),
+                              ('nothing', False)):
+            def program(command, change=change, **how):
+                return start([sys.executable, '-c', stand_in, change,
+                              str(hv_traffic.ECHO_AHEAD), *command[1:]], **how)
+            with mock.patch.object(hv_traffic.subprocess, 'Popen', program), \
+                    mock.patch.object(hv_traffic.relay, 'WINDOWS', '/'):
+                self.assertEqual(self.result(hv_traffic.echo, mock.Mock(address='172.20.1.2'),
+                                             'relay', 3 << 20, 9), {'echo': right}, change)
 
     def test_requests_need_each_greeting_and_each_200(self):
         good = (hv_traffic.GREETING + '200\n').encode()

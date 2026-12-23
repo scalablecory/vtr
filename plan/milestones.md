@@ -50,6 +50,7 @@ says where they are now. Where the two differ:
 - M5's items from 12d (server-sent events) and 13j (T1, T2, T3, T6 and T9) are in 12g,
   in "What hello-web needs from other phases"; the stability statistics the dashboard
   shows have landed, so M5 takes no open item of phase 13.
+- M5b is phase 12i, added 2026-12-23.
 - M6 is phase 12h, which holds the cost, pool and benchmark items named below, the
   showcase's numbers, and the security-related diagnostics moved by the owner on
   2026-12-19 for another agent, including the current HTTPS investigation.
@@ -73,6 +74,15 @@ says where they are now. Where the two differ:
   `libraries/time/stability/`) the dashboard shows. Reached when hello-web serves the
   dashboard on every host it builds for, its tests pass on the outer tier, and
   `tools/ci.sh status last-line` passes (that run also stands for M4's).
+- **M5b: the application framework** (added 2026-12-23: the owner chose "All right
+  after M5" among the placements of `plan/adhoc/app-host-proposal.md` put to them: B1
+  and A1 in M6 with the rest after M7, the same named M7b, all in M18, or all as one
+  milestone after M5, before M6). Phase 12i: A1 (one composition class with application
+  services and settings), B1 (the framework's defects), B2 (filters, errors, streamed
+  responses, an outgoing client, stopping, testing), A2 (the clock in `ntp`) and A3
+  (`vtr::app` below `web`), proved by a second example, the collector. Reached when
+  phase 12i's "Reached when" holds. Claude's reading: M6 then measures the framework's
+  final shape, and 13g's Windows web host builds on its set class.
 - **M6: hello-web performance and security diagnostics.** hello-web and every library
   on its path made as fast and as small as the design allows, measured: 12g's open
   cost and pool items (the

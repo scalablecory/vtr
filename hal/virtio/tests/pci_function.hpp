@@ -16,8 +16,11 @@ namespace vtr::virtio::testing::pci_fn {
 inline constexpr std::uint64_t bar_base = 0x10000;
 struct one_function {
   std::uint32_t cfg[64]{};
-  std::uint32_t read32(pci::address, std::uint16_t off) { return cfg[off / 4]; }
+  // Past the 256 bytes: all ones, and writes are ignored, as port_config_access does it.
+  std::uint32_t read32(pci::address, std::uint16_t off) { return off < 256 ? cfg[off / 4] : ~0u; }
   void write32(pci::address, std::uint16_t off, std::uint32_t v) {
+    if (off >= 256)
+      return;
     if (off == 0x04) // the status half is read-only here (no error bits to clear)
       v = (v & 0xffffu) | (cfg[1] & 0xffff0000u);
     cfg[off / 4] = off == 0x10 && v == ~0u ? ~(0x4000u - 1) : v;

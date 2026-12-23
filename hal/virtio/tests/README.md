@@ -31,7 +31,11 @@ in `mutations.json` (`tools/mutate.py --spec hal/virtio/tests/mutations.json`).
 `netstack_ipv4_test` covers the stack side of both checksum directions.
 
 `tests/virtio_pci_test.cpp` (in `virtio_test`): the PCI transport against a capability
-list that loops and an MSI-X table that ends past its BAR.
+list that loops, an MSI-X table that ends past its BAR, and structures at offsets VIRTIO
+1.2 forbids: the common and device configurations off a multiple of 4, the notification
+structure at an odd offset or with a bad multiplier (each refused), the ISR byte anywhere
+(taken), an aligned structure after or before a misplaced one of its type (taken), and
+misplaced structures of types the driver does not use (ignored).
 
 ## virtio_blk_test (virtio-blk)
 
@@ -49,7 +53,10 @@ PCI configuration reads.
 ## Fuzz targets
 
 `virtio_used_ring_fuzz` drives the used ring; `virtio_blk_fuzz` drives the block device's
-answers with the fuzzer's bytes.
+answers with the fuzzer's bytes. `virtio_pci_fuzz` takes the function's configuration space
+and its BAR's contents, probes, and makes every access the drivers make: none may leave the
+BAR (ASan, so in the linux-asan replay and linux-fuzz) or be unaligned (the target's own
+check: UBSan skips volatile accesses).
 
 ## QEMU
 

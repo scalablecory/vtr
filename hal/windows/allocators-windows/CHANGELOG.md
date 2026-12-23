@@ -1,0 +1,12 @@
+# Changelog: allocators-windows
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## Unreleased
+
+- First version (decision 0210): `virtual_provider`, the Windows memory provider over
+  VirtualAlloc2, and the system page source of every Windows program
+  (`vtr_allocators_windows_pages`).
+- Known hazards (README): Memory is charged when it is allocated;
+  A small region takes 64 KiB of addresses;
+  The system page source keeps the address space of its peak.

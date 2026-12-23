@@ -6,7 +6,10 @@
     "derived from each component's headers; only the exceptions are listed here.",
     "components: portable and driver ones are linked into the freestanding link probe; hosted",
     "ones build only on a hosted profile; native ones contribute host tests on a hosted profile",
-    "and are composed by the platform their freestanding profile names.",
+    "and are composed by the platform their freestanding profile names. windows: what the",
+    "windows-clang preset builds (decision 0210), its own backends and the portable components",
+    "that are tested there. windows_unported_tests: those components' test programs that do not",
+    "compile there, each with the reason; the build leaves them out.",
     "header_sets: headers on the include path of targets other components make, with no",
     "CMakeLists.txt or target of their own (platforms/web-host): the tools only. Each names its",
     "directory and the component whose tests cover it; check.py gate runs those tests, and",
@@ -16,7 +19,7 @@
     "web-host": {"dir": "platforms/web-host", "tested_by": "hello-web"}
   },
   "areas": ["core", "io", "net", "platform", "time", "media", "security", "storage", "formats"],
-  "hal_backends": ["linux"],
+  "hal_backends": ["linux", "windows"],
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
                  "throw-trace", "cxxabi", "allocators", "arena", "async-io", "executor", "sync", "log", "core-cache", "gheap", "pci", "acpi",
@@ -25,16 +28,24 @@
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "nmea", "hatproto", "serial-bus", "gpio", "spi", "i2c", "i2s", "pwm", "adc",
                  "color", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "http3", "block",
-                 "partition", "fat", "exfat", "usb", "sd", "signal-filter",
+                 "partition", "fat", "exfat", "usb", "sd", "flash", "spi-nor", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "gain-curve", "audio-dynamics",
                  "audio-meter", "audio-transition", "text-grid", "charconv", "json", "parse"],
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
-               "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1"],
+               "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1", "sifive"],
     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
-               "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64"]
+               "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64"],
+    "windows": ["allocators", "allocators-windows", "async-io", "buffer", "coro", "core", "dhcp", "dns", "executor", "http", "http2", "iocp", "ioring", "ntp", "quic", "rio", "time", "tls", "tls-stream"]
   },
+  "windows_unported_tests": {
+    "dhcp_test": "forks a child with an alarm for two of its cases",
+    "http_test": "forks a child with an alarm for one of its cases",
+    "http_request_parser_test": "lists its corpus with dirent.h",
+    "dns_connect_test": "vtr/dns/connect.hpp asserts a frame layout the Microsoft ABI does not give",
+    "dns_connect_dual_test": "as dns_connect_test",
+    "dns_connect_trace_test": "as dns_connect_test, and throw-trace's capture reads libstdc++'s exception_ptr"  },
   "freestanding": {
     "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "hyperv-x86_64"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
@@ -44,7 +55,7 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "arena": "allocators", "gheap-linux": "gheap", "log-linux": "log", "random-linux": "random",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "gheap-linux": "gheap", "log-linux": "log", "random-linux": "random",
                "throw-trace-linux": "throw-trace", "topology-linux": "topology",
                "tls-stream": "tls", "web-json": "web"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]

@@ -9,11 +9,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <sched.h>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
+#ifdef _WIN32
+#include <intrin.h>
+#else
+#include <sched.h>
+#endif
 
 namespace vtr::bench {
 
@@ -50,6 +54,32 @@ struct registrar {
   registrar(std::string_view n, void (*f)(std::uint64_t)) { registry().push_back({n, f}); }
 };
 
+#ifdef _WIN32
+// The processor's brand string, from CPUID leaves 0x80000002 to 0x80000004.
+inline std::string cpu_model() {
+  int words[12];
+  for (int leaf = 0; leaf < 3; ++leaf)
+    __cpuid(words + 4 * leaf, static_cast<int>(0x80000002u + static_cast<unsigned>(leaf)));
+  char text[sizeof words + 1] = {};
+  std::memcpy(text, words, sizeof words);
+  return text;
+}
+
+// kernel32's, declared here so that no benchmark includes <Windows.h>, whose macros rename
+// what it measures.
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread();
+extern "C" __declspec(dllimport) unsigned long long __stdcall SetThreadAffinityMask(
+    void* thread, unsigned long long mask);
+inline bool pin_to(int cpu) {
+  return cpu < 64 && SetThreadAffinityMask(GetCurrentThread(), 1ull << cpu) != 0;
+}
+#else
+inline bool pin_to(int cpu) {
+  ::cpu_set_t set;
+  CPU_ZERO(&set);
+  CPU_SET(cpu, &set);
+  return ::sched_setaffinity(0, sizeof set, &set) == 0;
+}
 inline std::string cpu_model() {
   std::ifstream in("/proc/cpuinfo");
   std::string line;
@@ -58,6 +88,7 @@ inline std::string cpu_model() {
       return line.substr(line.find(':') + 2);
   return "unknown";
 }
+#endif
 
 inline void print_header(int cpu, int repeat) {
   std::printf("# compiler: %s\n", __VERSION__);
@@ -130,10 +161,7 @@ inline int main(int argc, char** argv) {
   if (quick || repeat < 1)
     repeat = 1;
   if (cpu >= 0) {
-    ::cpu_set_t set;
-    CPU_ZERO(&set);
-    CPU_SET(cpu, &set);
-    if (::sched_setaffinity(0, sizeof set, &set) != 0) {
+    if (!pin_to(cpu)) {
       std::fprintf(stderr, "cannot pin to cpu %d\n", cpu);
       return 2;
     }

@@ -9,9 +9,9 @@
 #include <vtr/testing/testing.hpp>
 
 #include <atomic>
-#include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <new>
 #include <thread>
 #include <vector>
 
@@ -24,14 +24,14 @@ struct aligned_source {
   long* out;
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
     const std::size_t a = resolve_alignment(n, align);
-    void* p = std::aligned_alloc(a, (n + a - 1) / a * a);
+    void* p = ::operator new(n, std::align_val_t{a}, std::nothrow);
     if (p)
       ++*out;
     return p;
   }
-  void deallocate(void* p, std::size_t, std::size_t = natural) noexcept {
+  void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
     --*out;
-    std::free(p);
+    ::operator delete(p, std::align_val_t{resolve_alignment(n, align)});
   }
 };
 

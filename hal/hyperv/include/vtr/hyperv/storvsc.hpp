@@ -105,9 +105,11 @@ public:
   // was not started). From the call on, requests are refused as `closed`; those in flight have
   // drain_timeout to end, and the rest fail. It flushes nothing: that is the caller's to do
   // first, and what was not flushed fails the next life's first flush. The controller can be
-  // started again, and its disks opened again.
-  // Throws: `io_failure` (`host_timeout`): the host did not let go of the channel. The
-  // controller cannot be used again, and what the host still has is lost to it.
+  // started again, and its disks opened again. A host that has withdrawn the channel and does
+  // not say that it let go of it keeps the memory: the rings are empty then, and the leases of
+  // requests in flight are dropped, never released.
+  // Throws: `io_failure` (`host_timeout`): the host did not let go of a channel it still
+  // offers. The controller cannot be used again, and what the host has is lost to it.
   task<lease> stop();
 
   // The logical units of `target`, written to `out` as far as they fit; returns how many there
@@ -225,6 +227,7 @@ private:
 
   stage stage_ = stage::idle;
   storage_version version_{};
+  std::uint32_t offer_ = 0; // the serial of the one it was started on
   std::uint32_t max_transfer_ = 0;
   std::uint32_t session_ = 0; // counts the starts: a disk is opened in one
   std::uint32_t tick_ = 0;    // quarters of request_timeout

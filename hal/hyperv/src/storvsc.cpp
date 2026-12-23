@@ -82,6 +82,7 @@ task<bool> storvsc::start(channel_offer offer, lease rings, storvsc_config confi
   if (!opened)
     co_return false;
   // From here on there is something for stop() to undo.
+  offer_ = offer.serial;
   stage_ = stage::starting;
   interrupts_->attach(channel_);
 
@@ -148,12 +149,17 @@ task<lease> storvsc::stop() {
     returned = false;
   }
   ex_->disarm(timer_);
-  if (!returned) {
+  if (!returned && bus_->offered(offer_)) {
     stage_ = stage::lost;
     raise<io_failure>(error::host_timeout);
   }
-  // The host is done with the channel, and so with every request in it.
-  table_.for_each_live([this](slot& each) { (void)table_.complete(table_.id_of(each), 0); });
+  // The host is done with the channel, and so with every request in it; or the channel is gone
+  // and the host does not say so, and what it had stays its own.
+  table_.for_each_live([this, returned](slot& each) {
+    if (!returned)
+      (void)each.buffer.detach();
+    (void)table_.complete(table_.id_of(each), 0);
+  });
   failed_.reset();
   channel_broken_.reset();
   some_due_ = false;

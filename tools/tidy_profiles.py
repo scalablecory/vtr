@@ -1,4 +1,7 @@
 """Supported native-only source profiles shared by component and outer lint."""
+import glob
+import os
+
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
 TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m',
               'hal/riscv/src/': 'qemu-riscv32',
@@ -11,3 +14,17 @@ TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cor
               'libraries/core/cxxabi/src/end_cleanup.cpp': 'qemu-cortex-m',
               # the C++ runtime's ABI layer is built only without a hosted runtime
               'libraries/core/cxxabi/src/': 'kvm-x86_64'}
+# The same for a preset whose headers not every machine has (decision 0210): without them
+# lint says so and leaves these sources unchecked.
+TIDY_MACHINE = {'hal/windows/': 'windows-clang'}
+# What such a preset needs, as its toolchain file looks for it.
+MACHINE_HEADERS = {'windows-clang': (
+    'VTR_WINDOWS_VC_ROOT', '/mnt/?/Program Files*/Microsoft Visual Studio/*/*/VC/Tools/MSVC/*')}
+
+
+def absent_here(preset):
+    """Whether `preset` needs headers this machine does not have."""
+    if preset not in MACHINE_HEADERS:
+        return False
+    variable, pattern = MACHINE_HEADERS[preset]
+    return not os.environ.get(variable) and not glob.glob(pattern)

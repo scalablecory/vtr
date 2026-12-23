@@ -8,8 +8,8 @@
 
 #include <atomic>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <random>
 #include <set>
 #include <thread>
@@ -25,9 +25,10 @@ constexpr std::size_t chunk = 64 * 1024; // 16 pages: 15 for runs, orders 0 to 3
 
 // Memory for a span_provider of `chunks` chunks, aligned to a chunk.
 struct region {
+  static constexpr std::align_val_t at{chunk};
   explicit region(std::size_t chunks)
-      : bytes(chunks * chunk), memory(static_cast<std::byte*>(std::aligned_alloc(chunk, bytes))) {}
-  ~region() { std::free(memory); }
+      : bytes(chunks * chunk), memory(static_cast<std::byte*>(::operator new(bytes, at))) {}
+  ~region() { ::operator delete(memory, at); }
   region(const region&) = delete;
   region& operator=(const region&) = delete;
   std::span<std::byte> span() const { return {memory, bytes}; }

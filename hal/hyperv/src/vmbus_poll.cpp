@@ -29,7 +29,7 @@ bool vmbus::poll() noexcept {
     handle(*received);
     progress = true;
   }
-  progress |= reclaim();
+  progress |= settle();
   progress |= pump();
   if (progress)
     waits_.wake();
@@ -37,7 +37,7 @@ bool vmbus::poll() noexcept {
 }
 
 time::instant vmbus::next_deadline() const noexcept {
-  return std::min(due_ ? retry_at_ : time::instant::max(), reclaim_at_);
+  return std::min(due_ ? retry_at_ : time::instant::max(), settle_at_);
 }
 
 // --- what the host says -----------------------------------------------------------------
@@ -99,8 +99,9 @@ offer_slot* vmbus::find_relid(std::uint32_t relid) noexcept {
 bool vmbus::accept_offer(const channel_offer& offer) noexcept {
   if (find_relid(offer.relid) != nullptr)
     return false;
-  const auto slot = std::ranges::find(offers_, false, &offer_slot::live);
-  if (slot == offers_.end()) {
+  const auto found = std::ranges::find(offers_, false, &offer_slot::live);
+  offer_slot* const slot = found != offers_.end() ? &*found : offers_.grow();
+  if (slot == nullptr) {
     ++offers_dropped_;
     return true;
   }
@@ -116,8 +117,9 @@ bool vmbus::accept_rescind(std::uint32_t relid) noexcept {
   if (slot == nullptr || slot->rescinded)
     return false;
   slot->rescinded = true;
-  slot->reclaim_at = ex_->now() + rescind_linger;
-  reclaim_at_ = std::min(reclaim_at_, slot->reclaim_at);
+  slot->settled_at = ex_->now() + rescind_linger;
+  settle_at_ = std::min(settle_at_, slot->settled_at);
+  expect_answer(*slot);
   due_ = true;
   if (slot->channel != nullptr)
     slot->channel->end();
@@ -125,7 +127,23 @@ bool vmbus::accept_rescind(std::uint32_t relid) noexcept {
     slot->open = opening::none;
     slot->close_due = true;
   }
+  // What could not be said before is tried once more, as nothing else can be asked about it.
+  if (slot->wedged) {
+    slot->wedged = false;
+    slot->close_due = true;
+  }
+  for (gpadl_slot& share : gpadls_)
+    if (share.state == stage::stuck && share.offer == slot && share.pages_posted == share.pages)
+      share.state = stage::closing;
   return true;
+}
+
+// Something was posted about a rescinded channel's memory: the host has reply_timeout from now.
+void vmbus::expect_answer(offer_slot& slot) noexcept {
+  if (!slot.rescinded)
+    return;
+  slot.give_up_at = ex_->now() + std::max(reply_timeout_, rescind_linger);
+  settle_at_ = std::min(settle_at_, slot.give_up_at);
 }
 
 bool vmbus::accept_open_result(const host_message& heard) noexcept {
@@ -149,7 +167,7 @@ bool vmbus::accept_created(const host_message& heard) noexcept {
       continue;
     const bool taken = heard.status == 0;
     // A host may refuse before it has seen all of it.
-    if (share.offer->offer.relid != heard.relid ||
+    if (share.offer == nullptr || share.offer->offer.relid != heard.relid ||
         (share.state != stage::creating &&
          (taken || share.state != stage::posting || share.pages_posted == 0)))
       return false;
@@ -165,6 +183,11 @@ bool vmbus::accept_torndown(std::uint32_t id) noexcept {
   for (gpadl_slot& share : gpadls_) {
     if (share.state != stage::tearing || share.id != id)
       continue;
+    // One the bus had given up on was rescinded longer ago than rescind_linger.
+    if (share.offer != nullptr && share.offer->rescinded && ex_->now() < share.offer->settled_at) {
+      share.state = stage::settling;
+      return true;
+    }
     share.state = stage::returned;
     if (!share.owned)
       free(share);
@@ -173,22 +196,52 @@ bool vmbus::accept_torndown(std::uint32_t id) noexcept {
   return false;
 }
 
-// Takes back, however far its sharing had got, what channels rescinded rescind_linger ago had.
-bool vmbus::reclaim() noexcept {
+// Takes back what was torn down and has settled, and has post_offer_work look at the channels
+// whose answers are overdue.
+bool vmbus::settle() noexcept {
   const time::instant now = ex_->now();
-  if (now < reclaim_at_)
+  if (now < settle_at_)
     return false;
   for (gpadl_slot& share : gpadls_) {
-    if (share.state == stage::free || now < share.offer->reclaim_at)
+    if (share.state != stage::settling || now < share.offer->settled_at)
       continue;
     share.state = stage::returned;
     if (!share.owned)
       free(share);
   }
-  reclaim_at_ = time::instant::max();
+  watch_rescinded(now);
+  due_ = true;
+  return true;
+}
+
+// Finds when settle() has something to do next.
+void vmbus::watch_rescinded(time::instant now) noexcept {
+  settle_at_ = time::instant::max();
   for (const offer_slot& slot : offers_)
-    if (slot.reclaim_at > now)
-      reclaim_at_ = std::min(reclaim_at_, slot.reclaim_at);
+    if (slot.live && slot.rescinded)
+      for (const time::instant at : {slot.settled_at, slot.give_up_at})
+        if (at > now)
+          settle_at_ = std::min(settle_at_, at);
+}
+
+// Whether a rescinded channel can be released: no caller uses it, and what it shares, if
+// anything, is what the host said nothing about in time. That stays the host's.
+bool vmbus::abandon(offer_slot& slot) noexcept {
+  if (slot.shares == 0)
+    return true;
+  if (ex_->now() < slot.give_up_at)
+    return false;
+  const auto waited_for = [&slot](const gpadl_slot& share) noexcept {
+    return share.state != stage::free && share.offer == &slot &&
+           (share.owned || share.state == stage::posting || share.state == stage::closing ||
+            share.state == stage::settling);
+  };
+  if (std::ranges::any_of(gpadls_, waited_for))
+    return false;
+  for (gpadl_slot& share : gpadls_)
+    if (share.state != stage::free && share.offer == &slot)
+      share.offer = nullptr;
+  slot.shares = 0;
   return true;
 }
 
@@ -249,8 +302,8 @@ vmbus::step vmbus::post_request() noexcept {
 vmbus::step vmbus::post_offer_work(offer_slot& slot) noexcept {
   if (!slot.live)
     return step::idle;
-  const bool unused = slot.rescinded && slot.channel == nullptr && slot.shares == 0;
-  if (slot.forgotten && unused)
+  const bool unused = slot.rescinded && slot.channel == nullptr;
+  if (slot.forgotten && unused && slot.shares == 0)
     slot.live = false;
   if (slot.forgotten || phase_ != phase::connected)
     return step::idle;
@@ -270,12 +323,13 @@ vmbus::step vmbus::post_offer_work(offer_slot& slot) noexcept {
     slot.open = outcome == posted::yes ? opening::sent : opening::refused;
     return step::done;
   }
-  if (unused) {
+  if (unused && abandon(slot)) {
     const posted outcome =
         post(bytes_of(relid_message{{channel_message_type::relid_released, 0}, slot.offer.relid}));
     if (outcome == posted::busy)
       return step::busy;
     slot.live = false; // whether or not the host will use the relid again
+    watch_rescinded(ex_->now());
     return step::done;
   }
   return step::idle;
@@ -284,10 +338,12 @@ vmbus::step vmbus::post_offer_work(offer_slot& slot) noexcept {
 vmbus::step vmbus::post_share_work(gpadl_slot& share) noexcept {
   if (share.state != stage::posting && share.state != stage::closing)
     return step::idle;
-  if (share.offer->rescinded)
-    return step::idle; // the host would not answer; reclaim() ends it
-  if (share.state == stage::posting)
+  if (share.state == stage::posting) {
+    // Nothing is begun on a rescinded channel; what was begun is finished, to be torn down.
+    if (share.offer->rescinded && share.pages_posted == 0)
+      return step::idle;
     return post_pages(share);
+  }
   // The rings of a channel the host may still open are not to be torn down.
   if (share.offer->open == opening::abandoned)
     return step::idle;
@@ -298,6 +354,7 @@ vmbus::step vmbus::post_share_work(gpadl_slot& share) noexcept {
   if (outcome == posted::busy)
     return step::busy;
   share.state = outcome == posted::yes ? stage::tearing : stage::stuck;
+  expect_answer(*share.offer);
   return step::done;
 }
 
@@ -341,6 +398,7 @@ vmbus::step vmbus::post_pages(gpadl_slot& share) noexcept {
   }
   share.bodies_posted += share.pages_posted != 0 ? 1 : 0;
   share.pages_posted += count;
+  expect_answer(*share.offer);
   if (share.pages_posted == share.pages)
     share.state = stage::creating;
   return step::done;

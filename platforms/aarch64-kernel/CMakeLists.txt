@@ -55,6 +55,14 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "ethernet: Cadence GEM at 0xff0b0000, module 0x40070106"
     "ethernet: PHY at 23, ID 0x01410cc2 .OUI 0x005043 model 0x0c rev 2., link up 1000 Mb/s full duplex"
     "entropy: rng-seed, 32 bytes")
+  # A console that nobody reads, as console_stall_qemu, on the Cadence UART: QEMU's PL011
+  # and mini UART hold the CPU in the write, so the other machines cannot show it.
+  vtr_kernel_image(NAME kernel_console_stall_demo
+    SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/console_stall_demo.cpp
+    DEPS aarch64-kernel)
+  vtr_qemu_test(NAME kernel_console_stall_zcu102_qemu IMAGE kernel_console_stall_demo TIMEOUT 60
+    ARGS ${zcu102} --pause-after "nobody reads now" --expect-status 35 --forbid "FAILED"
+    EXPECT "vtr: console: [0-9]+ characters lost" "console stall: ok")
 
   # The memory providers' contracts, and the page sizes that map the memory, on each machine.
   vtr_kernel_image(NAME kernel_paging_demo

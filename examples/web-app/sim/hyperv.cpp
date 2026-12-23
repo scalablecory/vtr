@@ -3,6 +3,8 @@
 // a disk that changes, goes and comes back under it.
 #include "twin.hpp"
 
+#include <vtr/exec/event_loop.hpp>
+
 using namespace m1_sim;
 using web_app::hyperv::adapter_end;
 using web_app::hyperv::boot;
@@ -88,7 +90,104 @@ std::string line_of(const model::scsi_disk& disk) {
   return line;
 }
 constexpr auto enumerate_bus = static_cast<std::uint32_t>(hv::storage_operation::enumerate_bus);
+
+// The twin's memory for an adapter, with the pages of each piece taken written down.
+struct counted_pages {
+  model::guest_memory* from;
+  std::vector<std::size_t>* taken;
+  lease take(std::size_t pages) noexcept {
+    taken->push_back(pages);
+    return from->take(pages);
+  }
+};
+using sized_adapter = web_app::hyperv::adapter<counted_pages>;
+
+task<void> start_and_stop(hv::vmbus& bus, sized_adapter& adapter, bool& out_ran) {
+  (void)co_await bus.connect({.vp = 0});
+  const adapter_end end = co_await adapter.start({});
+  out_ran = end == adapter_end::started && adapter.nic.running();
+  (void)co_await adapter.nic.stop();
+}
+
+// A peer of the echo service: what it sends and what comes back.
+struct echo_peer {
+  std::vector<std::byte> sent, got;
+  bool closed = false; // by the service, once this has sent all it had
+};
+template <class Stream>
+task<void> send_all(Stream& stream, echo_peer& peer, io::cancel_token stop) {
+  lease data = lease::borrow(peer.sent);
+  (void)data.append(data.capacity());
+  (void)co_await io::write_all(stream, std::move(data), stop);
+}
+template <class Stream>
+task<void> receive_all(Stream& stream, echo_peer& peer, io::cancel_token stop) {
+  std::vector<std::byte> storage(4096);
+  while (peer.got.size() < peer.sent.size()) {
+    auto part = co_await stream.read(lease::borrow(storage), stop);
+    if (!part.status || *part.status == 0)
+      co_return;
+    peer.got.insert(peer.got.end(), part.buffer.bytes().begin(), part.buffer.bytes().end());
+  }
+}
+task<void> ask_echo(net::stack& stack, io::ipv4_address server, echo_peer& peer,
+                    io::cancel_token stop) {
+  auto stream =
+      co_await net::legacy::tcp_connect(stack, {server, web_app::hyperv::echo_port}, stop);
+  if (!stream)
+    co_return;
+  co_await when_all(send_all(*stream, peer, stop), receive_all(*stream, peer, stop));
+  stream->close();
+  peer.closed = true;
+}
 } // namespace
+
+TEST_CASE("m1-sim hyperv: the echo service gives back what it is sent, one peer after another") {
+  std::array<echo_peer, 2> peers; // outlive the world, whose tasks use them
+  random::seeded_source bytes(7);
+  for (echo_peer& peer : peers) {
+    peer.sent.resize(300'000); // more than every buffer on the way
+    (void)bytes.fill(peer.sent);
+  }
+  sim_world w(alone(46));
+  w.start();
+  w.run_for(seconds(30));
+  for (std::size_t i = 0; i < peers.size(); ++i)
+    w.n->ex.spawn(
+        ask_echo(w.n->hosts[2 + i]->net, w.app->st->interface().address, peers[i], w.stop.token()));
+  w.run_for(seconds(20));
+  for (const echo_peer& peer : peers) {
+    CHECK(peer.closed);
+    CHECK_EQ(peer.got.size(), peer.sent.size());
+    CHECK(peer.got == peer.sent);
+  }
+}
+
+TEST_CASE("m1-sim hyperv: an adapter takes the memory its settings say, and records to match") {
+  using web_host::hyperv_guest::adapter_config;
+  struct sizes {
+    adapter_config config;
+    std::vector<std::size_t> pages; // the rings, the receive buffer, the headers, the records
+  };
+  for (const sizes& each : {sizes{{}, {128, 256, 39, 41}},
+                            sizes{{.ring_pages = 8, .receive_pages = 32}, {16, 32, 5, 6}}}) {
+    sim_world w(alone());
+    app_host& host = *w.app;
+    std::vector<std::size_t> taken;
+    sized_adapter adapter(host.own_ex, host.bus, host.interrupts, 0, {&host.memory, &taken}, &print,
+                          each.config);
+    bool ran = false;
+    exec::run(host.own_ex, start_and_stop(host.bus, adapter, ran), host.loop, host.bus,
+              host.interrupts, adapter.nic);
+    CHECK(ran);
+    CHECK(taken == each.pages);
+  }
+  CHECK((adapter_config{.ring_pages = 4095, .receive_pages = 3840}.valid()));
+  CHECK(!(adapter_config{.ring_pages = 4096}.valid()));
+  CHECK(!(adapter_config{.ring_pages = 1}.valid()));
+  CHECK(!(adapter_config{.receive_pages = 3841}.valid()));
+  CHECK(!(adapter_config{.receive_pages = 0}.valid()));
+}
 
 TEST_CASE("m1-sim hyperv: bring-up says what it found, and serves") {
   sim_world w(alone());
@@ -163,10 +262,60 @@ TEST_CASE("m1-sim hyperv: memory that is refused at a start is waited for") {
   CHECK(w.app->booted == boot::netvsc);
 }
 
+TEST_CASE("m1-sim hyperv: offers there is no memory for are said on the console") {
+  {
+    sim_world w(alone());
+    w.app->refuse_records = true;
+    w.app->own_ex.spawn(w.app->bring_up());
+    w.run_for(seconds(10));
+    CHECK(w.app->booted == boot::no_adapter);
+    CHECK(said("vmbus: no memory for the host's offers: 2 dropped\n"));
+  }
+  sim_world w(alone());
+  w.start();
+  w.run_for(seconds(30));
+  REQUIRE(w.app->booted == boot::netvsc);
+  CHECK_EQ(times_said("no memory for the host's offers"), 0u);
+  // More than fit in the page that holds the first two.
+  constexpr std::size_t more = 60;
+  static_assert(more > hv::detail::slot_table<hv::offer_slot>::per_page);
+  std::array<model::host_device, more> devices;
+  for (std::size_t i = 0; i < more; ++i) {
+    devices[i].type = hv::parse_guid("00000001-0002-0003-0405-060708090a0b");
+    devices[i].instance.bytes[0] = static_cast<std::uint8_t>(i);
+  }
+  w.app->refuse_records = true;
+  for (auto& device : devices)
+    w.app->host.add(device);
+  w.run_for(seconds(5));
+  const std::uint64_t dropped = w.app->bus.offers_dropped();
+  CHECK_EQ(dropped, more + 2 - hv::detail::slot_table<hv::offer_slot>::per_page);
+  CHECK(said("vmbus: no memory for the host's offers: " + std::to_string(dropped) + " dropped\n"));
+  const unsigned lines = times_said("no memory for the host's offers");
+  w.run_for(seconds(5));
+  CHECK_EQ(times_said("no memory for the host's offers"), lines); // each loss once
+  for (auto& device : devices)
+    w.app->host.rescind(device);
+  w.run_for(seconds(5));
+}
+
 TEST_CASE("m1-sim hyperv: an adapter taken away and offered again is recovered") {
   lose_and_recover(
       41, seconds(90), "", [](app_host& h) { h.host.rescind(h.port_model.device); },
       [](app_host& h) { h.host.add(h.port_model.device); });
+}
+
+TEST_CASE("m1-sim hyperv: a host that takes the adapter and keeps its memory is recovered from") {
+  lose_and_recover(
+      45, seconds(90), "",
+      [](app_host& h) {
+        h.host.answers_rescinded = false;
+        h.host.rescind(h.port_model.device);
+      },
+      [](app_host& h) {
+        CHECK_EQ(h.bus.withheld_pages(), 384u); // two rings of 64 pages, 256 for what comes in
+        h.host.add(h.port_model.device);
+      });
 }
 
 TEST_CASE("m1-sim hyperv: a HALT is recovered") {

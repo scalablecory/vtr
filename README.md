@@ -159,14 +159,16 @@ tools/run.py hello-web --host uefi-x86_64 --port 8080   # boot it; curl localhos
 ```
 
 Hosted presets (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`,
-`linux-coverage`, `linux-fma`, `linux-aarch64`) build Linux executables. `kvm-x86_64`,
+`linux-coverage`, `linux-fma`, `linux-aarch64`) build Linux executables. `windows-clang`
+builds Windows ones from WSL2, for the components that support it. `kvm-x86_64`,
 `kvm-x86_64-1core` and `qemu-aarch64` build UEFI images and run them under QEMU.
 `qemu-aarch64-kernel` builds AArch64 kernel images for the board models. `qemu-cortex-m`
 and `qemu-riscv32` build the constrained profile, which has no heap.
 
 Toolchains:
 - GCC 14 and Clang 20 on Linux;
-- Clang 20 for the images;
+- Clang 20 for the images, and for Windows with the headers and libraries of Visual
+  Studio's Build Tools, and LLVM 20's development headers (decision 0210);
 - `arm-none-eabi` and `riscv-none-elf` GCC for the microcontrollers.
 
 The language baseline is C++23. Testing runs in three tiers, under `tools/ci.sh`:

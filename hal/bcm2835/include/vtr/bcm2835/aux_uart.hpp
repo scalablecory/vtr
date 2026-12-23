@@ -81,14 +81,18 @@ public:
     r_.template write<mu_regs::cntl>(3); // receiver and transmitter on
     return true;
   }
-  // True if the character went into the FIFO.
+  // Whether the transmit FIFO takes a character now, and the write for a caller that knows
+  // it does: for a writer with a wait of its own (a console's machine::serial_line).
+  [[nodiscard]] bool room() noexcept { return r_.template get<mu_regs::tx_empty>() != 0; }
+  void send(char byte) noexcept { r_.template write<mu_regs::io>(static_cast<std::uint8_t>(byte)); }
+  // Waits for room, for each character anew. True if the character went into the FIFO.
   bool put(char c) noexcept {
-    for (unsigned i = 0; !r_.template get<mu_regs::tx_empty>(); ++i)
+    for (unsigned i = 0; !room(); ++i)
       if (i == aux_uart_max_polls) {
         ++dropped_;
         return false;
       }
-    r_.template write<mu_regs::io>(static_cast<std::uint8_t>(c));
+    send(c);
     return true;
   }
   // A received character, or -1 when the receive FIFO is empty.

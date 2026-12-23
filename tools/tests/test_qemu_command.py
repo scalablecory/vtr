@@ -5,12 +5,14 @@ import io
 from pathlib import Path
 import re
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'test-runner'))
+import nor_flash  # noqa: E402
 import qemu_run  # noqa: E402
 
 
@@ -81,6 +83,97 @@ class BootDisk(unittest.TestCase):
         with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
             qemu_run.main(['--image', 'x', '--arch', 'aarch64', '--vhdx'])
         self.assertIn('--vhdx is for x86-64', said.getvalue())
+
+
+class Riscv32Boards(unittest.TestCase):
+    def command(self, **options):
+        with mock.patch.object(qemu_run, 'qemu_binary', lambda name: name):
+            return ' '.join(qemu_run.qemu_command('a.elf', None, arch='riscv32', **options))
+
+    def test_virt_is_the_default_and_has_one_hart(self):
+        cmd = self.command()
+        self.assertIn('-machine virt ', cmd)
+        self.assertIn('-smp 1 ', cmd)
+        self.assertNotIn('-drive', cmd)
+
+    def test_sifive_u_has_a_hart_beside_its_management_core_and_the_flash(self):
+        cmd = self.command(machine='sifive_u', flash='flash.img')
+        self.assertIn('-machine sifive_u ', cmd)
+        self.assertIn('-smp 2 ', cmd)
+        self.assertIn('-drive if=mtd,format=raw,file=flash.img ', cmd)
+        self.assertIn('-smp 3 ', self.command(machine='sifive_u', smp=3))
+
+    def refused(self, *args):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
+            qemu_run.main(['--image', 'x', *args])
+        return said.getvalue()
+
+    def test_a_board_of_another_architecture_is_refused(self):
+        for arch, machine in (('riscv32', 'q35'), ('riscv32', 'raspi3b'), ('x86_64', 'sifive_u'),
+                              ('aarch64-kernel', 'sifive_u'), ('cortex-m', 'virt')):
+            self.assertIn('machine %s does not go with --arch %s' % (machine, arch),
+                          self.refused('--arch', arch, '--machine', machine))
+
+    def test_only_sifive_u_takes_a_flash(self):
+        self.assertIn('--flash-check is for --machine sifive_u',
+                      self.refused('--arch', 'riscv32', '--flash-check', '32'))
+
+
+class FlashCheck(unittest.TestCase):
+    """The run fails unless the guest left in the flash what it was to write."""
+    MIB = 32
+
+    def run_with(self, change):
+        """main()'s status and output for a guest that made `change` to the flash's bytes."""
+        def start(guest, *_, flash_mib, **__):
+            guest.tmp = self.enterContext(tempfile.TemporaryDirectory())
+            guest.flash = str(Path(guest.tmp) / 'flash.img')
+            nor_flash.write_before(guest.flash, flash_mib)
+            guest.reader, guest.output = mock.Mock(), ''
+        done = []
+
+        def finish(guest, _):
+            flash = bytearray(Path(guest.flash).read_bytes())
+            change(flash)
+            Path(guest.flash).write_bytes(flash)
+            done.append(guest)
+            return qemu_run.SUCCESS
+        said = io.StringIO()
+        with mock.patch.multiple(qemu_run.Guest, __init__=start, wait_exit=finish,
+                                 kill=lambda guest: None), contextlib.redirect_stdout(said):
+            status = qemu_run.main(['--image', 'x', '--arch', 'riscv32', '--machine', 'sifive_u',
+                                    '--flash-check', str(self.MIB)])
+        self.assertEqual(len(done), 1)
+        return status, said.getvalue()
+
+    @staticmethod
+    def as_the_guest(flash):
+        for at in (0x10000, 0x1235000):
+            flash[at:at + 4096] = b'\xff' * 4096
+            for i in range(600):
+                flash[at + 0x80 + i] = (i * 7 + (at >> 12)) % 256
+
+    def test_what_the_guest_writes_passes(self):
+        self.assertEqual(self.run_with(self.as_the_guest), (0, ''))
+
+    def test_an_untouched_flash_and_one_wrong_byte_fail(self):
+        self.assertEqual(self.run_with(lambda flash: None),
+                         (1, 'qemu_run: the flash at 0x10000 is 5a, not ff\n'))
+
+        def and_past_a_sector(flash):
+            self.as_the_guest(flash)
+            flash[0x1236000] = 0xff
+        self.assertEqual(self.run_with(and_past_a_sector),
+                         (1, 'qemu_run: the flash at 0x1236000 is ff, not 5a\n'))
+
+    def test_a_flash_of_another_size_fails(self):
+        def and_longer(flash):
+            self.as_the_guest(flash)
+            flash.append(0)
+        status, said = self.run_with(and_longer)
+        self.assertEqual(status, 1)
+        self.assertIn('33554433 bytes, not 33554432', said)
 
 
 class ConsoleReader(unittest.TestCase):

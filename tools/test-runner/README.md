@@ -27,7 +27,7 @@ else, or a timeout, fails the run.
 | `aarch64` | `virt` (GICv2, no ACPI), TCG | the ESP `.img` | AAVMF |
 | `aarch64-kernel` | `--machine raspi3b` (default), `raspi4b`, `virt`, `xlnx-zcu102`, and the `-el2` forms of the last two | the arm64 `.img`, loaded with `-kernel` | none; the tree from `--dtb` |
 | `cortex-m` | `mps2-an505` | the `.elf` | none |
-| `riscv32` | `virt` with the RP2350's Hazard3 ISA, `-bios none` | the `.elf` | none |
+| `riscv32` | `--machine virt` (default) or `sifive_u` (two harts, of which the second runs), with the RP2350's Hazard3 ISA, `-bios none` | the `.elf` | none |
 
 The kernel-image machines run on the QEMU in `~/.local/opt/qemu-11.1.4` (the system
 QEMU has no `raspi4b`; `design/toolchains.md`), or the one under `VTR_QEMU_PREFIX`; the other
@@ -42,11 +42,12 @@ architectures use the system QEMU on `PATH`.
 | `--netdev SPEC` | a QEMU `-netdev` with id `n0`: virtio-net on x86-64 and `aarch64`, the board's NIC on a kernel image, or the backend of a `--device` |
 | `--queues N` | virtio-net queue pairs (the `--netdev` needs `queues=N` too) |
 | `--smp N` | virtual CPUs (`virt` only on a kernel image: the boards' counts are fixed) |
-| `--machine M` | `q35` or `pc` on x86-64; the board for `aarch64-kernel` |
+| `--machine M` | `q35` or `pc` on x86-64; the board for `aarch64-kernel` and `riscv32` |
 | `--dtb FILE` | the device tree for a kernel image (`VTR_DTB_<name>` in CMake) |
 | `--serial N` | which serial port is the console on a kernel image (raspi: 1 is the mini UART) |
 | `--device D`, `--blockdev B` | an extra QEMU `-device` or `-blockdev` (repeatable) |
 | `--sd-pattern MIB` | a kernel image's SD card of MIB MiB (a power of two), a pattern per block |
+| `--flash-check MIB` | `sifive_u`'s NOR flash, full of old data; after the run its file must hold what `nor_flash.py` says the guest writes |
 | `--input TEXT`, `--input-after RE` | text typed into the console (backslash escapes), once the output matches RE |
 | `--pause-after RE`, `--pause-seconds S` | stop reading the console for S seconds (3) after each line that matches: its pipe fills, and the serial port takes nothing more |
 | `--monitor` | the QEMU monitor multiplexed on the console (`\x01c` switches) |

@@ -127,3 +127,30 @@ TEST_CASE("xhci: a protocol capability is taken whole, its speed IDs as far as t
   CHECK_EQ(major(0x2fec), 3u); // one inside
   CHECK_EQ(major(0x2fe4), 3u); // all three
 }
+
+TEST_CASE("xhci: a controller that starts after init gave up keeps the rings until it halts") {
+  rig r({}, 0x3000);
+  r.model.late_start = true;
+  CHECK(!r.init());
+  CHECK(r.error == xhci::init_error::halt_timeout);
+  CHECK(r.drv.wedged());
+  CHECK_EQ(r.dma.live(), 1);
+  r.model.late_start = false;
+  CHECK(r.drv.poll());
+  CHECK(!r.drv.wedged());
+  CHECK_EQ(r.dma.live(), 0);
+  CHECK(r.init());
+}
+
+TEST_CASE("xhci: a status of all ones does not say that the controller halted") {
+  rig r({}, 0x3000);
+  REQUIRE(r.init());
+  r.model.gone = true;
+  r.drv.shutdown();
+  CHECK(r.drv.wedged());
+  CHECK_EQ(r.dma.live(), 1);
+  r.model.gone = false;
+  r.drv.shutdown(); // looks again too
+  CHECK(!r.drv.wedged());
+  CHECK_EQ(r.dma.live(), 0);
+}

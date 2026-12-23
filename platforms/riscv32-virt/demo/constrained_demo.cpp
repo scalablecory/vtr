@@ -72,8 +72,9 @@ bool pages_are_free_ram() noexcept {
 
 #ifdef VTR_DEMO_FRAMES
 // A chain of awaits deeper than the page region has room for, all alive at once (one timer
-// at the bottom): the allocation that does not fit panics. Each frame takes at least 64
-// bytes, so one for every 64 bytes of the region is more than it holds.
+// at the bottom): the allocation that does not fit throws out_of_space, which nothing here
+// catches, so the run ends in the panic of an exception that leaves its task. Each frame
+// takes at least 64 bytes, so one for every 64 bytes of the region is more than it holds.
 task<void> chain(exec::executor& ex, int depth) {
   if (depth == 0) {
     co_await ex.sleep_for(time::milliseconds(10));
@@ -84,17 +85,18 @@ task<void> chain(exec::executor& ex, int depth) {
 #endif
 
 task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
-  exec::task_scope s(ex);
-  s.spawn(irq_waiter(irq, 10));
-  s.spawn(irq_raiser(ex, 10));
-  s.spawn(ticker(ex, "fast", time::milliseconds(100), 5));
-  s.spawn(ticker(ex, "slow", time::milliseconds(250), 2));
 #ifdef VTR_DEMO_FRAMES
+  // Before the scope: an exception may not leave a scope with children still running.
   const auto depth = static_cast<int>(platform::frame_pool_bytes() / 64);
   platform::print("awaiting a chain of %d frames\n", depth);
   co_await chain(ex, depth);
   platform::print("the chain completed: the pools were not exhausted\n");
 #endif
+  exec::task_scope s(ex);
+  s.spawn(irq_waiter(irq, 10));
+  s.spawn(irq_raiser(ex, 10));
+  s.spawn(ticker(ex, "fast", time::milliseconds(100), 5));
+  s.spawn(ticker(ex, "slow", time::milliseconds(250), 2));
   co_await s.join();
 }
 

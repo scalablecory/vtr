@@ -1,0 +1,160 @@
+[
+ {
+  "file": "hal/windows/allocators-windows/src/system_chunks.cpp",
+  "from": "if (bytes == chunk && align <= chunk && reuse) {",
+  "to": "if (false && reuse) {",
+  "test": "allocators_windows_pages_test",
+  "filter": "a chunk is aligned to its size and taken again first once given",
+  "preset": "windows-clang",
+  "why": "a chunk given back is never reused: each take reserves a new one"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/system_chunks.cpp",
+  "from": "  VTR_ASSERT(::VirtualFree(static_cast<std::byte*>(p) + page_bytes, chunk - page_bytes,\n                           MEM_DECOMMIT) != 0);",
+  "to": "",
+  "test": "allocators_windows_pages_test",
+  "filter": "a chunk is aligned to its size and taken again first once given",
+  "preset": "windows-clang",
+  "why": "a chunk given back keeps its memory"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/system_chunks.cpp",
+  "from": "  if (bytes != chunk) {",
+  "to": "  if (false && bytes != chunk) {",
+  "test": "allocators_windows_pages_test",
+  "filter": "a run of several chunks is aligned, and released when given back",
+  "preset": "windows-clang",
+  "why": "a larger run goes on the list of single chunks instead of back to the system"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/system_chunks.cpp",
+  "from": "  std::memcpy(p, &reuse, sizeof reuse);",
+  "to": "  std::memset(p, 0, sizeof reuse);",
+  "test": "allocators_windows_pages_test",
+  "filter": "the reuse list is last in, first out",
+  "preset": "windows-clang",
+  "why": "the list forgets the chunks below the one given back last"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/system_chunks.cpp",
+  "from": "bytes == 0 || !is_pow2(align) || bytes > windows_detail::largest",
+  "to": "bytes == 0 || bytes > windows_detail::largest",
+  "test": "allocators_windows_pages_test",
+  "filter": "a run of several chunks is aligned, and released when given back",
+  "preset": "windows-clang",
+  "expect": "survives",
+  "why": "defensive: VirtualAlloc2 refuses an alignment that is no power of two itself"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/aligned_region.hpp",
+  "from": "align > granularity ? align : 0;",
+  "to": "align > granularity ? 0 : 0;",
+  "test": "allocators_windows_test",
+  "filter": "an alignment above the 64 KiB granularity",
+  "preset": "windows-clang",
+  "why": "an alignment above 64 KiB is not asked for"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/virtual_provider.cpp",
+  "from": "      next.AllocationBase == base)",
+  "to": "      next.AllocationBase == nullptr)",
+  "test": "allocators_windows_test",
+  "filter": "an allocation given back in pieces releases with its last piece",
+  "preset": "windows-clang",
+  "why": "the addresses go back while a later piece is still in use"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/virtual_provider.cpp",
+  "from": "  release_if_empty(info.AllocationBase);",
+  "to": "  if (false)\n    release_if_empty(info.AllocationBase);",
+  "test": "allocators_windows_test",
+  "filter": "an allocation given back in pieces releases with its last piece",
+  "preset": "windows-clang",
+  "why": "the addresses of an allocation never go back"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/virtual_provider.cpp",
+  "from": "info.State == MEM_COMMIT &&",
+  "to": "info.State != MEM_FREE + 1 &&",
+  "test": "allocators_windows_test",
+  "filter": "a second free, or one off a page, panics",
+  "preset": "windows-clang",
+  "expect": "survives",
+  "why": "defensive: a second free of released memory also fails the region's size and VirtualFree"
+ },
+ {
+  "file": "hal/windows/allocators-windows/src/virtual_provider.cpp",
+  "from": "reinterpret_cast<std::uintptr_t>(s.data()) % page == 0 &&",
+  "to": "page != 0 &&",
+  "test": "allocators_windows_test",
+  "filter": "a second free, or one off a page, panics",
+  "preset": "windows-clang",
+  "why": "memory that does not start on a page is accepted, and its whole first page goes back"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "  std::signal(SIGABRT, &end_aborted);",
+  "to": "  if (false)\n    std::signal(SIGABRT, &end_aborted);",
+  "test": "allocators_windows_test",
+  "filter": "a second free, or one off a page, panics",
+  "preset": "windows-clang",
+  "why": "a panic in a test's child reads as an ordinary exit"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "    if (++calls_made < calls.size()) {",
+  "to": "    if (++calls_made < 1) {",
+  "test": "testing_child_steps_test",
+  "preset": "windows-clang",
+  "why": "the child for a case's second call makes the first one again"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "    if (expected.function != place_of(call))",
+  "to": "    if (expected.function != place_of(call) && false)",
+  "test": "testing_child_steps_another_call",
+  "preset": "windows-clang",
+  "why": "a child that makes another call than its parent answers for it"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "    if (expected.function != place_of(call))",
+  "to": "    if (expected.function != place_of(call) && false)",
+  "test": "testing_child_steps_another_order",
+  "preset": "windows-clang",
+  "why": "two child calls exchanged answer for each other"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "  if (status == out_of_step_status) {",
+  "to": "  if (status == out_of_step_status + 1) {",
+  "test": "testing_child_steps_no_call",
+  "preset": "windows-clang",
+  "why": "the parent takes a child that never made its call for one that exited"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "  if (replaying_child())\n    end_out_of_step(\"panicked before the call this child was started for\");",
+  "to": "",
+  "test": "testing_child_steps_an_early_panic",
+  "preset": "windows-clang",
+  "why": "a panic on the way to the call passes for the call's own"
+ },
+ {
+  "file": "tools/testing/src/child_windows.cpp",
+  "from": "  ::SetUnhandledExceptionFilter(&end_crashed);",
+  "to": "  (void)&end_crashed;",
+  "test": "testing_child_steps_an_early_crash",
+  "preset": "windows-clang",
+  "why": "a crash on the way to the call passes for the call's own"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/detached.hpp",
+  "from": "    return &typeid(thrown);",
+  "to": "    return thrown.what() ? nullptr : &typeid(thrown);",
+  "test": "coro_exception_test",
+  "filter": "an exception escaping a detached task with no hook panics, naming it",
+  "preset": "windows-clang",
+  "why": "the panic does not name the exception's type on Windows"
+ }
+]

@@ -110,13 +110,12 @@ struct app_host {
   exec::executor own_ex;
 
   model::guest_memory memory{host};
-  bool refuse_shared = false; // the memory for the adapter and the disk
+  bool refuse_shared = false;  // the memory for the adapter and the disk
+  bool refuse_records = false; // the bus's memory for offers and shares
   std::unique_ptr<std::array<hv::page, 2>> pages_of_synic =
       std::make_unique<std::array<hv::page, 2>>();
   hv::basic_synic<model::access> synic{hv::features{~std::uint64_t{0}, true}, (*pages_of_synic)[0],
                                        (*pages_of_synic)[1], model::access{&hyper}};
-  std::array<hv::offer_slot, 8> offers;
-  std::array<hv::gpadl_slot, 8> gpadls;
   hv::vmbus bus;
   hv::vmbus_interrupts interrupts{synic};
   network_adapter net_adapter;

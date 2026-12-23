@@ -11,14 +11,17 @@
 //
 // The environment and build_stack are mirrored in rpi_app.hpp: change both.
 //
-// Under VTR_WEB_APP_TEST_SERVICES the app also serves TCP discard, chargen and /stats (the
-// test image; the twin is built that way).
+// Under VTR_WEB_APP_TEST_SERVICES the app also serves TCP discard, chargen and /stats, and the
+// machine TCP echo (hyperv_echo.hpp): the test image; the twin is built that way.
 #pragma once
 
 #include "app.hpp"
 #include "hyperv_disk.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
+#ifdef VTR_WEB_APP_TEST_SERVICES
+#include "hyperv_echo.hpp"
+#endif
 
 #include <optional>
 #include <string_view>
@@ -127,10 +130,12 @@ public:
 #ifdef VTR_WEB_APP_TEST_SERVICES
     auto ds = net::legacy::tcp_listen(*st, 9);
     auto cg = net::legacy::tcp_listen(*st, 19);
-    if (!ds || !cg)
+    auto es = net::legacy::tcp_listen(*st, echo_port);
+    if (!ds || !cg || !es)
       return false;
     discard.emplace(std::move(*ds));
     chargen.emplace(std::move(*cg));
+    echo.emplace(std::move(*es));
 #endif
     st->join_group(mdns::group);
     host.emplace(*st);
@@ -142,6 +147,14 @@ public:
     service.emplace(surroundings);
     host->on_change(&composition::address_changed, this);
     return true;
+  }
+
+  // The services, each a task of its own, on the stack that build_stack made.
+  void start_services(io::cancel_token stop) {
+    ex.spawn(service->run(stop));
+#ifdef VTR_WEB_APP_TEST_SERVICES
+    ex.spawn(serve_echo(*echo, ex, conn_pool, stop));
+#endif
   }
 
   // The device's link came or went: DHCP confirms the lease, and mDNS probes again.
@@ -174,7 +187,7 @@ public:
   std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::legacy::udp_socket> mdns_sock, dhcp_sock;
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  std::optional<net::legacy::tcp_listener> discard, chargen;
+  std::optional<net::legacy::tcp_listener> discard, chargen, echo;
 #endif
   std::optional<notifying_dhcp_host> host;
   std::optional<dhcp_client> dhcp;
@@ -210,7 +223,7 @@ template <class Composition, class Memory>
 task<adapter_end> serve(Composition& machine, adapter<Memory>& network, boot_disk<Memory>& disk,
                         io::cancel_token stop) {
   machine.ex.spawn(disk.keep(stop));
-  machine.ex.spawn(machine.service->run(stop));
+  machine.start_services(stop);
   co_return co_await network.keep(*machine.st, machine.rx_pool, stop);
 }
 

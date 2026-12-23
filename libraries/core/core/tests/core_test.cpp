@@ -1,10 +1,9 @@
-#include <sys/wait.h>
 #include <type_traits>
-#include <unistd.h>
 #include <vtr/core/address.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/core/memory.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -101,20 +100,14 @@ TEST_CASE("core: intrusive queue knows its members and removes any of them") {
 }
 
 TEST_CASE("core: pushing an element already in a queue panics") {
-  // In a child process: the panic ends it.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
+  CHECK(vtr::testing::panics([] {
     item a{1}, b{2};
     vtr::intrusive_queue<item> q;
     q.push(a);
     q.push(b);
     q.push(a); // would make b's link point back at a: a cycle, and b lost on pop
     vtr::testing::exit_child(0);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!(WIFEXITED(status) && WEXITSTATUS(status) == 0));
+  }));
 }
 
 // The byte-order helpers run at compile time.

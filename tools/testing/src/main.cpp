@@ -2,11 +2,23 @@
 
 #include <cstdio>
 #include <cstring>
+#ifdef _WIN32
+#include "child_windows.hpp"
+#endif
 
 int main(int argc, char** argv) {
   // Line-buffered: a test's printf diagnostics reach the log even when a timeout kills
-  // the run (review 2026-12-09, C-T3). stderr is unbuffered already.
+  // the run. stderr is unbuffered already. Windows' C library has no line buffering.
+#ifdef _WIN32
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  vtr::testing::quiet_failures();
+  if (unsigned position = 0; argc == 2 && vtr::testing::parse_child(argv[1], &position)) {
+    vtr::testing::run_child_case(position);
+    vtr::testing::end_out_of_step("ended without the call this child was started for");
+  }
+#else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
   std::string_view filter;
   bool list = false;
   unsigned shard = 0, shards = 1;

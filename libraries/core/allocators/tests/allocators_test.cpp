@@ -5,6 +5,7 @@
 #include <vtr/allocators/testing/provider_contract.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <new>
 #include <random>
 #include <vector>
 #include <vtr/testing/panics.hpp>
@@ -21,6 +22,18 @@ struct throwing_deallocate {
   }
   void deallocate(std::span<std::byte>, std::size_t) {}
   [[nodiscard]] std::size_t page_size() const noexcept { return 4096; }
+};
+
+// `Size` bytes aligned to `Align`, from the heap: Windows aligns a program's own objects to
+// no more than a 4096-byte page.
+template <std::size_t Size, std::size_t Align>
+struct aligned_bytes {
+  aligned_bytes() : data(static_cast<std::byte*>(::operator new(Size, std::align_val_t{Align}))) {}
+  ~aligned_bytes() { ::operator delete(data, std::align_val_t{Align}); }
+  aligned_bytes(const aligned_bytes&) = delete;
+  aligned_bytes& operator=(const aligned_bytes&) = delete;
+  std::span<std::byte> span() const noexcept { return {data, Size}; }
+  std::byte* data;
 };
 } // namespace
 
@@ -93,8 +106,9 @@ TEST_CASE("allocators: span provider takes a chunk freed out of order back first
 }
 
 TEST_CASE("allocators: span provider puts the chunks an alignment skips on the free list") {
-  alignas(16384) static std::byte mem[8 * 4096];
-  span_provider p(mem);
+  const aligned_bytes<8 * 4096, 16384> bytes;
+  std::byte* const mem = bytes.data;
+  span_provider p(bytes.span());
   auto first = p.allocate(4096, 4096);
   auto aligned = p.allocate(4096, 16384);
   REQUIRE((first && aligned));
@@ -140,21 +154,22 @@ TEST_CASE("allocators: span provider lowers its bump over chunks freed below it"
 }
 
 TEST_CASE("allocators: span provider trims its span to chunk boundaries") {
-  alignas(8192) static std::byte mem[4 * 4096];
+  const aligned_bytes<4 * 4096, 8192> bytes;
+  std::byte* const mem = bytes.data;
   span_provider p(std::span<std::byte>(mem + 100, 3 * 4096), 4096, 4096);
   CHECK_EQ(p.capacity(), 2u * 4096);
   auto a = p.allocate(4096, 4096);
   REQUIRE(a.has_value());
   CHECK(a->data() == mem + 4096);
-  span_provider chunked(mem, 4096, 8192);
+  span_provider chunked(bytes.span(), 4096, 8192);
   CHECK_EQ(chunked.chunk_size(), 8192u);
-  CHECK_EQ(chunked.capacity(), sizeof mem);
+  CHECK_EQ(chunked.capacity(), bytes.span().size());
   auto b = chunked.allocate(4096, 4096);
   REQUIRE(b.has_value());
   CHECK_EQ(chunked.used(), 8192u);
   // Its whole chunk goes back: at the bump, so the bump drops to the span's start.
   chunked.deallocate(*b, 4096);
-  CHECK(chunked.allocate(sizeof mem, 4096).has_value());
+  CHECK(chunked.allocate(bytes.span().size(), 4096).has_value());
   CHECK(span_provider(std::span<std::byte>(mem + 1, 4096)).capacity() == 0);
   CHECK(!span_provider(std::span<std::byte>(mem + 1, 4096)).allocate(1, 1).has_value());
 }
@@ -177,9 +192,9 @@ TEST_CASE("allocators: region provider takes a chunk back into the region it cam
 }
 
 TEST_CASE("allocators: region provider gives its regions its chunk size") {
-  alignas(8192) static std::byte mem[4 * 8192];
+  const aligned_bytes<4 * 8192, 8192> bytes;
   region_provider<1> p(4096, 8192);
-  CHECK(p.add(mem));
+  CHECK(p.add(bytes.span()));
   CHECK_EQ(p.chunk_size(), 8192u);
   auto a = p.allocate(4096, 4096);
   REQUIRE(a.has_value());

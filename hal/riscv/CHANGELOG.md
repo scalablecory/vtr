@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `print` and `write` wait 100 ms once for a UART that takes nothing, then drop text and
+  say how much, where each character waited for up to 100,000 reads. New:
+  `console_try_again`, for a panic. New hazard: "A console that takes nothing loses text".
+
+- `console_hook.hpp`: `VTR_RISCV_CONSOLE`, an image's own console in place of the
+  NS16550. The HAL's output calls `vtr_rv_console_put`, a weak alias of its own function.
+
 - `interrupt_hook.hpp`: `VTR_RISCV_INTERRUPT_HOOK`, an image's own code on one interrupt
   cause, run on the interrupted stack. The trap entry calls `vtr_rv_route`, a weak alias
   of `vtr_rv_trap`.

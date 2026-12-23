@@ -186,6 +186,9 @@ not reported to the sender. The callers' conversion boundary is netstack's
 
 ## Known hazards
 
+- Class drivers lend their own members to the controller: `ecm_device` and `hid::keyboard`
+  need static storage under a controller driver that may keep a buffer for good
+  (`hal/xhci`, when its controller does not halt; `vtr/usb/host.hpp`).
 - One bulk IN in flight per `receive()`: a function that sends faster than the host
   receives is throttled by USB flow control (NAKs), not dropped, but throughput is one
   transfer at a time.

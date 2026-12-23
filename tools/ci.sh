@@ -140,6 +140,8 @@ stage_standalone() {
   for d in libraries/*/*/ hal/*/ hal/*/*/; do
     [ -f "$d/CMakeLists.txt" ] || continue
     name=$(basename "$d")
+    # g++ cannot build these; `check.py gate` builds each alone with Windows' toolchain.
+    case $d in hal/windows/*) echo "== standalone: $name: skipped, for Windows only"; continue ;; esac
     b="build/standalone/$name"
     echo "== standalone: $name"
     # A cache another checkout configured (a copy-on-write worktree copies build/, or the

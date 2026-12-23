@@ -50,6 +50,43 @@
 // within `command_limit` (5 s), or a host system or controller error, halts the
 // controller (it does no DMA once halted) and fails every transfer with closed.
 //
+// A failed command that was to stop DMA. The buffers go back only on an answer that says
+// the controller is done with them; any other code halts the controller, like a command
+// that never completes, since the driver cannot tell what it still does:
+//  - Disable Slot: Success, or Slot Not Enabled (the slot runs nothing);
+//  - Stop Endpoint: Success, or Slot or Endpoint Not Enabled (there is no such endpoint).
+//    Context State depends on the endpoint's context and the TD's events. Halted and Error
+//    end the TD; Stopped does once an event has shown that the endpoint ran after the TD's
+//    doorbell. Otherwise the endpoint may be about to start (some controllers do so
+//    milliseconds after the doorbell, their context still saying Stopped), so Stop
+//    Endpoint is sent again every `stop_recheck`; after `stop_limit` the controller is
+//    halted. The transfer keeps its buffer, uncompleted, meanwhile, and other endpoints go
+//    on. The README's table names the source of each row.
+//
+// Quarantine. The controller has stopped when USBSTS.HCHalted reads 1: it has finished its
+// transactions, and on PCI Express that read passes no write the controller made before.
+// When it does not within `halt_limit` after Run/Stop is cleared, memory may still be
+// written, so nothing the controller was given is given back: a transfer whose buffer is
+// mapped completes as `closed` with no lease, wedged() is true, and the leases, the rings
+// and the contexts stay as they are, still mapped. Transfers that had not reached a ring,
+// or are submitted meanwhile, complete as `closed` with their leases at the next poll().
+// Nobody has to ask for the release: poll() looks again, next_due() is at most
+// `wedged_recheck` away, and once the controller has halted the leases go back to their
+// owners and init() brings it up again, for the devices to be enumerated anew. Until then
+// init() refuses with `halt_timeout`.
+//
+// Destroying the driver halts the controller (a bounded wait). If it is wedged, or that
+// halt fails, the destructor waits no longer and frees nothing: it leaks the leases, never
+// calling their release. So
+// - what the leases came from must stay alive for the rest of the program (static storage):
+//   a buffer pool destroyed with one still out panics, rather than reuse the memory. The
+//   same goes for an object that lends the driver its own members, as
+//   usb::cdc::ecm_device and usb::hid::keyboard do;
+// - the driver itself must have static storage: the rings and contexts are its members, and
+//   the controller writes to the event ring and the device contexts;
+// - init() of a new driver on the controller finds it running, clears Run/Stop and refuses
+//   with `halt_timeout` until it has halted; then it resets the controller and works.
+//
 // Interrupts: interrupter 0 with one event ring segment. The platform delivers the
 // controller's MSI-X, MSI or INTx (a composition binds it; hal/xhci never names a
 // platform); it only wakes the core, poll() does the work and acknowledges IMAN.IP and
@@ -122,6 +159,12 @@ inline constexpr std::uint32_t max_transfer = 16 * max_trb_bytes;
 inline constexpr time::duration command_limit = time::seconds(5);
 inline constexpr time::duration reset_limit = time::seconds(1);
 inline constexpr time::duration halt_limit = time::milliseconds(100); // HCH within 16 ms
+// How often a controller that did not halt is looked at again.
+inline constexpr time::duration wedged_recheck = time::milliseconds(1);
+// An endpoint that Stop Endpoint does not stop: how often it is sent again, and how long
+// after the first failure the controller is halted instead.
+inline constexpr time::duration stop_recheck = time::milliseconds(1);
+inline constexpr time::duration stop_limit = time::milliseconds(100);
 inline constexpr std::uint32_t wait_polls = 10'000'000;
 inline constexpr std::uint16_t interrupt_moderation = 160; // 40 us (250 ns units)
 
@@ -130,7 +173,8 @@ enum class init_error : std::uint8_t {
                  // register set outside the bus's window
   unsupported,   // no 4 KiB page size
   reset_timeout, // CNR or HCRST never cleared
-  halt_timeout,  // the controller did not halt (before the reset) or start
+  halt_timeout,  // the controller did not halt (before the reset; or this driver is
+                 // wedged: try again later) or start
   no_memory,     // the domain could not map the rings and contexts (or above 4 GiB
                  // without AC64), or the controller wants more scratchpads than `limits`
 };
@@ -139,6 +183,8 @@ struct host_stats {
   std::uint64_t transfers = 0, tds = 0, commands = 0;
   std::uint64_t short_packets = 0, stalls = 0, babble = 0, transaction_errors = 0, other_errors = 0;
   std::uint64_t cancels = 0;          // Stop Endpoint for a cancellation
+  std::uint64_t stop_retries = 0;     // Stop Endpoint answered as if the endpoint may yet run
+  std::uint64_t stop_timeouts = 0;    // ... until stop_limit: the controller was halted
   std::uint64_t resets = 0;           // Reset Endpoint after a halt
   std::uint64_t dequeues = 0;         // Set TR Dequeue Pointer
   std::uint64_t reconfigurations = 0; // endpoints dropped and added (stale, or changed)
@@ -194,7 +240,9 @@ public:
   host() noexcept = default;
   host(const host&) = delete;
   host& operator=(const host&) = delete;
-  ~host() { shutdown(); }
+  // shutdown(); a controller that did not halt keeps every lease and mapping it has, and
+  // may go on writing to this object's memory (see Quarantine above).
+  ~host();
 
   // Takes the controller from firmware (legacy support), halts and resets it, and brings
   // it up: slots enabled, DCBAA, scratchpads, command ring, interrupter 0 with its event
@@ -206,8 +254,14 @@ public:
                                        time::clock_ref clock) noexcept;
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
+  // The controller did not halt when it was told to and may still write to memory: see
+  // Quarantine above.
+  [[nodiscard]] bool wedged() const noexcept { return wedged_; }
   [[nodiscard]] const host_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] unsigned ports() const noexcept { return ports_; }
+  // Root ports the controller has past `max_ports`: they are not powered, and a device on
+  // one is never seen. Not 0: say so to the user.
+  [[nodiscard]] unsigned ports_left_out() const noexcept { return ports_left_out_; }
   [[nodiscard]] unsigned slots_enabled_limit() const noexcept { return slots_en_; }
   [[nodiscard]] unsigned scratchpads() const noexcept { return scratchpads_; }
   [[nodiscard]] unsigned context_bytes() const noexcept { return stride_; }
@@ -241,9 +295,17 @@ public:
   }
 
   bool poll() noexcept;
+  // When poll() has something to do that no interrupt announces: a command's limit, a Stop
+  // Endpoint to send again, or the next look at a wedged controller; instant::max() for none.
+  [[nodiscard]] time::instant next_due() noexcept {
+    if (wedged_)
+      return clock_.now() + wedged_recheck;
+    return cmd_.active ? std::min(stop_due_, cmd_.issued + command_limit) : stop_due_;
+  }
 
   // Halts the controller (at most halt_limit), fails every transfer with closed, and gives
-  // back the domain's mapping. init() brings it up again.
+  // back the domain's mapping; a controller that does not halt leaves the driver wedged().
+  // init() brings it up again.
   void shutdown() noexcept;
 
 private:
@@ -276,6 +338,10 @@ private:
     bool need_stop = false, need_reset = false, reset_tsp = false, need_dequeue = false;
     bool need_hub = false, need_deconfigure = false, need_address = false;
     bool short_seen = false, cmd_busy = false;
+    // Its Stop Endpoint failed though it may yet run: since `stop_since`, and until
+    // `stop_due_` it is not sent again (`stop_waits`). Only with need_stop.
+    bool stop_again = false, stop_waits = false;
+    std::uint32_t stop_since = 0; // low half of the clock's microseconds
     std::uint16_t td_first = 0, td_count = 0;
     std::uint32_t moved = 0;
     io::result<std::size_t> result{std::size_t{0}};
@@ -474,6 +540,10 @@ private:
 
   void on_command(const event& ev) noexcept;
   void on_configured(slot& s, endpoint& e, const command& c, bool ok, std::uint8_t code) noexcept;
+  void on_stopped(endpoint& e, std::uint8_t code, unsigned state) noexcept;
+  void stop_later(endpoint& e) noexcept;
+  // The endpoints whose Stop Endpoint waited may send it again, once `stop_due_` is past.
+  void release_stops() noexcept;
   // A recovery command failed: the endpoint is dropped and added before its next use.
   void fallback(endpoint& e) noexcept;
 
@@ -482,21 +552,41 @@ private:
   // --- the end ---------------------------------------------------------------------------------
   void fail_controller() noexcept { halt_and_release(); }
   void halt_and_release() noexcept;
+  // USBSTS.HCHalted reads 1. All ones is no answer: a function that left the bus.
+  bool at_halt() noexcept {
+    const std::uint32_t status = rd(op_ + op::usbsts);
+    return status != 0xffffffffu && (status & bits::sts_hch) != 0;
+  }
+  // Run/Stop is clear: waits for the halt, or marks the driver wedged.
+  void await_halt() noexcept;
+  // Wedged: once the controller has halted, gives the quarantined leases and the mapping
+  // back. False: it has not.
+  bool leave_quarantine() noexcept;
   void unmap_memory() noexcept;
 
   regs::block<B> r_{};
   Dma* dma_ = nullptr;
   time::clock_ref clock_{null_clock_};
   std::uint32_t op_ = 0, rt_ = 0, db_ = 0, hcc_ = 0;
-  unsigned slots_en_ = 0, ports_ = 0, scratchpads_ = 0, stride_ = 32;
+  unsigned slots_en_ = 0, ports_ = 0, ports_left_out_ = 0, scratchpads_ = 0, stride_ = 32;
   std::uint64_t base_ = 0;
   bool mapped_ = false, ready_ = false;
+  bool wedged_ = false; // the controller did not halt; never with ready_
+  // While wedged_, the leases the controller may still use, by the transfer ring they were
+  // on; empty otherwise.
+  struct quarantined {
+    vtr::lease buffer;
+    machine::dma_direction dir = machine::dma_direction::to_device;
+  };
+  std::array<quarantined, L::rings> kept_{};
   std::array<port_protocol, max_ports> port_info_{};
   std::array<psi, 32> psi_{};
   unsigned psi_used_ = 0;
   unsigned cmd_enq_ = 0, ev_deq_ = 0, first_at_ = 0;
   bool cmd_cycle_ = true, ev_cycle_ = true;
   command cmd_{};
+  // When every endpoint that waits to send Stop Endpoint again may: max() while none does.
+  time::instant stop_due_ = time::instant::max();
   attach pending_{};
   std::uint32_t ring_free_ = 0;
   std::array<slot, L::slots> slots_{};

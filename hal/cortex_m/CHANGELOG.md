@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `print` and `write` wait 100 ms once for a UART that takes nothing, then drop text and
+  say how much, where each character waited for up to 100,000 reads. New:
+  `console_try_again`, for a panic. New hazard: "A console that takes nothing loses text".
 - First version (decision 0038): NVIC interrupt lines and the software trigger, a
   CMSDK-timer clock counted to 64 bits, a one-shot idle deadline, the main stack limit
   (MSPLIM), fault reports on their own stack, the CMSDK UART console and semihosting

@@ -1213,9 +1213,21 @@ RV32 platform (M: the SiFive UART or semihosting, the second hart parked, the CL
 
 **QEMU deviations.** The SiFive SPI drives chip select as `!CSMODE` (`sifive_spi.c:84`):
 AUTO deselects, HOLD and OFF select, where the manual's OFF never asserts; use HOLD for a
-command and AUTO to end it, and keep the model faithful to the manual. m25p80 takes the
-RDSFDP address in 4 bytes in 4-byte mode (`m25p80.c:1576`), where JESD216 says 24 bits:
-read SFDP before entering 4-byte mode. WIP never sets: the busy wait is model-only.
+command and AUTO to end it, and keep the model faithful to the manual. m25p80
+(`hw/block/m25p80.c`) takes the RDSFDP address in 3 bytes in 4-byte mode too
+(`get_addr_length`), as W25Q128JV 8.2.28 says. It differs from the datasheets where a
+driver's mistakes would show, so these are the model's to catch:
+
+- WEL is cleared by a status write, WRDI and a reset, but not by a program or an erase: one
+  WREN serves for all later ones, and WEL says nothing about a failure.
+- A program that passes the end of its page runs on into the next one, and takes effect
+  byte by byte, not when the chip select rises.
+- An erase starts at the exact address given, and ignores the block protection.
+- WIP never sets.
+
+is25wp256's table (dword 1) says 3-byte addresses only for 32 MiB, and has no 4-byte
+instruction table; dword 16 offers dedicated 4-byte opcodes, B7h, and the bank register
+17h, which in QEMU only sets the high address byte.
 
 **Table subset.** SFDP header (8 bytes at 0: signature "SFDP" 0x50444653, minor, major,
 NPH = headers - 1, access protocol 0xFF), then 8-byte parameter headers (ID LSB, minor,
@@ -1236,13 +1248,13 @@ geometry) in a new libraries/storage/spi-nor, with the hardware-neutral SFDP par
 datasheets (WEL and WIP, page wrap within 256 bytes, erase to 0xFF, program only clearing
 bits). Accept: geometry from SFDP; read, erase, program, read back. Refuse: no SFDP
 signature or a BFPT under 9 dwords (fall back to RDID or refuse); program without WEL (the
-verify catches it). Late: WIP past the erase bound is a timeout (suspending between polls).
-Twice: a program over unerased bytes caught by verify; WREN twice harmless. Never: all
-0xFF or 0x00 answers refused at RDID. Exhaustion: the controller's queue full. Fuzz:
-`sfdp_fuzz` (header, parameter headers, BFPT of every revision), seeds read from QEMU's
-parts over the wire and from datasheet tables. QEMU: `kernel_spi_nor_sifive_u_qemu` reads
-SFDP, erases, programs and reads back a sector of an `-drive if=mtd` image and checks the
-file.
+model's: see the deviations above). Late: WIP past the erase bound is a timeout
+(suspending between polls). Twice: a program over unerased bytes caught by verify; WREN
+twice harmless. Never: all 0xFF or 0x00 answers refused at RDID. Exhaustion: the
+controller's queue full. Fuzz: `sfdp_fuzz` (header, parameter headers, BFPT of every
+revision), seeds read from QEMU's parts over the wire and from datasheet tables. QEMU:
+`rv_spi_nor_sifive_u_qemu` reads SFDP, erases, programs and reads back a sector of an
+`-drive if=mtd` image and checks the file.
 
 **Size.** L: the library with parser and fuzz (M), the SiFive SPI driver (S-M), the
 sifive_u board variant (M). M without the board, but then "on QEMU's emulated flash" is

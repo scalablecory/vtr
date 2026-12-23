@@ -58,8 +58,8 @@ private:
 };
 
 vmbus::vmbus(exec::executor& executor, port_ref hypercalls, std::span<offer_slot> offers,
-             std::span<gpadl_slot> gpadls) noexcept
-    : ex_(&executor), port_(hypercalls), offers_(offers), gpadls_(gpadls) {
+             std::span<gpadl_slot> gpadls, io::op_page_source more) noexcept
+    : ex_(&executor), port_(hypercalls), offers_(offers, more), gpadls_(gpadls, more) {
   for (offer_slot& slot : offers_)
     VTR_ASSERT(!slot.live);
   for (gpadl_slot& share : gpadls_)
@@ -195,6 +195,12 @@ std::optional<channel_offer> vmbus::find_offer(const guid& type, unsigned index)
   return std::nullopt;
 }
 
+bool vmbus::offered(std::uint32_t serial) const noexcept {
+  return std::ranges::any_of(offers_, [serial](const offer_slot& slot) noexcept {
+    return slot.live && !slot.rescinded && slot.offer.serial == serial;
+  });
+}
+
 task<std::optional<channel_offer>>
 vmbus::wait_offer(guid type, unsigned index, time::instant deadline, io::cancel_token token) {
   (void)co_await waits_.until(
@@ -220,8 +226,9 @@ gpadl_slot& vmbus::begin_share(offer_slot& offer, lease memory) {
   if (bytes == 0 || !whole_pages(bytes) || bytes / shared_page_bytes > gpadl_pages_max ||
       !whole_pages(reinterpret_cast<std::uintptr_t>(memory.storage())))
     raise<invalid_argument>(error::bad_shared_memory);
-  const auto slot = std::ranges::find(gpadls_, stage::free, &gpadl_slot::state);
-  if (slot == gpadls_.end())
+  const auto found = std::ranges::find(gpadls_, stage::free, &gpadl_slot::state);
+  gpadl_slot* const slot = found != gpadls_.end() ? &*found : gpadls_.grow();
+  if (slot == nullptr)
     raise<out_of_space>(error::too_many_shares);
   const auto taken = [&](std::uint32_t id) noexcept {
     return id == 0 || std::ranges::any_of(gpadls_, [id](const gpadl_slot& other) noexcept {
@@ -363,8 +370,8 @@ task<lease> vmbus::take_back(gpadl_slot& share, io::cancel_token token) {
     return share.state == stage::returned || share.state == stage::stuck;
   };
   wait_outcome outcome = co_await until(ended, reply_timeout_, token);
-  // After a rescind reclaim() ends the wait, whatever the host does.
-  if (outcome == wait_outcome::timed_out && share.offer->rescinded)
+  // Answered, so settle() ends the wait.
+  if (outcome == wait_outcome::timed_out && share.state == stage::settling)
     outcome = co_await waits_.until(*ex_, ended, time::instant::max(), token);
   if (outcome == wait_outcome::canceled)
     co_return lease{};
@@ -407,7 +414,8 @@ void vmbus::let_go(gpadl_slot& share) noexcept {
 }
 
 void vmbus::free(gpadl_slot& share) noexcept {
-  --share.offer->shares;
+  if (share.offer != nullptr)
+    --share.offer->shares;
   share = {}; // releases the memory
   due_ = true;
 }

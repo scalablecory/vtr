@@ -29,6 +29,7 @@ namespace vtr::platform {
 
 // --- the machine (hal/aarch64) --------------------------------------------------------------
 namespace cpu = aarch64::cpu;
+using aarch64::console_try_again;
 using aarch64::counter_clock;
 using aarch64::counter_hz;
 using aarch64::device_mmio;
@@ -165,7 +166,5 @@ using interrupt_lines = gic_lines;
 using mmio = device_mmio;
 using config_access = pci::ecam_access;
 inline void disable_interrupts() noexcept { cpu::irq_disable(); }
-// The panic handler's (uefi-common): this console has no stalled state to try again.
-inline void console_try_again() noexcept {}
 
 } // namespace vtr::platform

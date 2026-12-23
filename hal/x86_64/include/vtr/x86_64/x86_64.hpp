@@ -26,9 +26,9 @@ namespace vtr::x86_64 {
 // --- serial console (COM1) -------------------------------------------------------------
 // write and print wait for the UART, and lose nothing on one that sends. Where the far end
 // takes nothing (a virtual machine's console on a pipe nobody reads), the first of them waits
-// 50 to 300 ms (src/serial_line.hpp), and gives its text up; each one after that looks at the
-// port once and drops its text, until a look finds room. Then a line says how many characters
-// were lost.
+// 50 to 300 ms, and gives its text up; each one after that looks at the port once and drops
+// its text, until a look finds room. Then a line says how many characters were lost
+// (machine::serial_line).
 void console_init() noexcept;
 void write(const char* s, std::size_t n) noexcept;
 void write(const char* s) noexcept;
