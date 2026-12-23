@@ -23,15 +23,14 @@ constexpr std::uint32_t sdhost_level(std::uint32_t edm) noexcept {
 template <regs::bus B>
 void sdhost<B>::init(B bus, time::clock_ref clock, const sdhost_config& config) {
   shutdown();
-  const auto divider = sdhost_divider(config.core_hz, identification_hz);
-  if (config.core_hz == 0 || !divider)
+  if (!config.valid())
     raise<invalid_argument>(error::bad_config);
   bus_ = bus;
   clock_ = clock;
   core_hz_ = config.core_hz;
   // SLOW_CARD: the whole divisor counts in data mode too, not only its low three bits.
   config_ = sdhost_regs::cfg_slow_card | sdhost_regs::cfg_wide_int;
-  divider_ = *divider;
+  divider_ = *sdhost_divider(core_hz_, sdhost_identification_hz);
   timeout_clocks_ = core_hz_ / (divider_ + 2) / 2;
   ready_ = true;
   begin_reset();

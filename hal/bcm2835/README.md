@@ -162,8 +162,8 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   driver computes the divisor once, from the `core_hz` it is given. If the firmware raises
   that clock later, the card runs above its rated speed by the same factor and the block's
   data timeout gets shorter; if it lowers it, the card is only slower. A composition must
-  hold the core clock still: `core_freq` and `core_freq_min` equal in config.txt (or
-  `force_turbo=1`), and `core_hz` read from the firmware (`firmware::clock_rate`, checked
+  hold the core clock still: core_freq and core_freq_min equal in config.txt (or
+  force_turbo=1), and `core_hz` read from the firmware (`firmware::clock_rate`, checked
   against `measured_clock_rate`) after that. Nothing here detects a change. The Raspberry
   Pi kernel can give the divisor to the firmware instead (its SET_SDHOST_CLOCK property),
   which then follows the core clock; this driver does not use it.

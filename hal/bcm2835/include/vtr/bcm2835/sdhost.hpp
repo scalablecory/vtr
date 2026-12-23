@@ -120,9 +120,17 @@ constexpr std::optional<std::uint32_t> sdhost_divider(std::uint32_t core_hz,
   return static_cast<std::uint32_t>(value);
 }
 
+inline constexpr std::uint32_t sdhost_identification_hz = 400'000; // the card's clock at first
+
 // What the composition says of the board.
 struct sdhost_config {
   std::uint32_t core_hz = 0; // required: the core clock that feeds the block
+
+  // Refuses a clock that was not given, and one that no divisor brings down to
+  // sdhost_identification_hz.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return core_hz != 0 && sdhost_divider(core_hz, sdhost_identification_hz).has_value();
+  }
 };
 
 // What a composition can watch a card and its controller by; counted since construction.
@@ -144,7 +152,6 @@ public:
   static constexpr time::duration command_limit = time::milliseconds(100);
   static constexpr time::duration wait_limit = time::milliseconds(750);
   static constexpr time::duration power_settle = time::milliseconds(20);
-  static constexpr std::uint32_t identification_hz = 400'000;
 
   sdhost() noexcept = default;
   sdhost(const sdhost&) = delete;
