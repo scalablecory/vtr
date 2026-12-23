@@ -137,6 +137,41 @@ task<void> post(exec::executor& ex, hyperv::hypercall_page& calls, std::uint32_t
   check(false, "the host never had a buffer");
 }
 
+// Posts `first`, which stays in its slot, and `second`, which finds it there; the host marks
+// that in the slot's flags, and has no buffer for a third. (The third has the same bytes as
+// the second: the device keeps the last it was given, and sends that when it tries again.)
+// With interrupts off, as the end of the first's interrupt has the device try again: a post
+// that comes between that and its trying ends QEMU (an assertion in hyperv_testdev.c).
+void fill_the_slot(hyperv::hypercall_page& calls, std::span<const std::byte> first,
+                   std::span<const std::byte> second) {
+  const std::byte* const slot = message_page.bytes + source * hyperv::message_slot_bytes;
+  const auto* const type = reinterpret_cast<const std::uint32_t*>(slot);
+  // Over 10 us before each try, and over 100 ms in all. The device counts its references
+  // without a lock, and a post just as it finishes the one before can end QEMU too.
+  constexpr int tries = 10'000, pauses = 5'000;
+  const auto until = [](auto done) {
+    for (int i = 0; i < tries; ++i) {
+      for (int waited = 0; waited < pauses; ++waited)
+        x86_64::cpu::pause();
+      if (done())
+        return true;
+    }
+    return false;
+  };
+  platform::disable_interrupts();
+  const bool two =
+      until([&] { return hyperv::post_message(calls, message_connection, 2, first); }) &&
+      until([&] { return __atomic_load_n(type, __ATOMIC_ACQUIRE) != 0; }) &&
+      until([&] { return hyperv::post_message(calls, message_connection, 3, second); });
+  const bool third = hyperv::post_message(calls, message_connection, 3, second);
+  const auto flags =
+      __atomic_load_n(reinterpret_cast<const std::uint8_t*>(slot + 5), __ATOMIC_RELAXED);
+  x86_64::cpu::sti();
+  check(two, "the host never had a buffer, or the first message never came");
+  check(!third, "the host took a third message with two on the way");
+  check(flags & 1, "the host did not mark the slot it found full");
+}
+
 task<void> messages(exec::executor& ex, exec::interrupt_source& irq, hyperv::synic& synic,
                     hyperv::hypercall_page& calls) {
   std::array<std::byte, 239> payload; // the most the test device takes
@@ -146,22 +181,8 @@ task<void> messages(exec::executor& ex, exec::interrupt_source& irq, hyperv::syn
   const auto whole = co_await next_message(irq, synic);
   check(same(whole, 1, payload), "a message did not come back whole");
 
-  // The first stays in its slot; the second finds it there, which the host marks in the
-  // slot's flags; the third the host has no buffer for. (The same bytes as the second: the
-  // device keeps the last it was given, and sends that when it tries again.)
   const auto first = std::span(payload).first(8), second = std::span(payload).subspan(8, 16);
-  const std::byte* const slot = message_page.bytes + source * hyperv::message_slot_bytes;
-  const auto* const type = reinterpret_cast<const std::uint32_t*>(slot);
-  co_await post(ex, calls, 2, first);
-  while (__atomic_load_n(type, __ATOMIC_ACQUIRE) == 0)
-    if (!co_await irq.wait(line))
-      co_return;
-  co_await post(ex, calls, 3, second);
-  check(!hyperv::post_message(calls, message_connection, 3, second),
-        "the host took a third message with two on the way");
-  const auto flags =
-      __atomic_load_n(reinterpret_cast<const std::uint8_t*>(slot + 5), __ATOMIC_RELAXED);
-  check(flags & 1, "the host did not mark the slot it found full");
+  fill_the_slot(calls, first, second);
   const auto got_first = co_await next_message(irq, synic);
   check(same(got_first, 2, first), "the first of two messages is wrong");
   const auto got_second = co_await next_message(irq, synic);
