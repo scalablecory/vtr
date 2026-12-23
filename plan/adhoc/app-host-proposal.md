@@ -1,6 +1,8 @@
 # Proposal: from hello-web to a framework for applications
 
-- Status: proposed; nothing here is built or scheduled
+- Status: scheduled (2026-12-23, the owner): A1, B1, B2, A2, A3 and the collector as
+  phase 12i, milestone M5b, after M5 and before M6; the Windows web host in phase 13g;
+  B3's order in 12d. Nothing here is built
 - Date: 2026-12-23
 - Author: Claude, at the owner's request
 - Read at: `57390cc0f` (`origin/main`)
