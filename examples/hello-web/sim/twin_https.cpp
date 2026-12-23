@@ -363,7 +363,17 @@ TEST_CASE("hello-web https twin: one table answers on HTTP, HTTPS/1.1 and HTTPS/
   CHECK_EQ(doc.code, 200);
   CHECK(doc.body.find(R"("requests":{"http1":{"1xx":0,"2xx":3,"3xx":0,"4xx":2,"5xx":0,)"
                       R"("bad_requests":0},"http2":{"1xx":0,"2xx":2,"3xx":0,"4xx":2,"5xx":0,)"
+                      R"("bad_requests":0},"http3":{"1xx":0,"2xx":0,"3xx":0,"4xx":0,"5xx":0,)"
                       R"("bad_requests":0},"unknown":{"refused":0}})") != std::string::npos);
+  // Over HTTP/2 the same document, with HTTP/3's service (no QUIC connection yet).
+  const auto over_h2 = host.request_h2({"/metrics"});
+  REQUIRE(over_h2.size() == 1);
+  CHECK_EQ(over_h2[0].code, 200);
+  CHECK(over_h2[0].body.find(R"("http3":{"1xx":0,"2xx":0,"3xx":0,"4xx":0,"5xx":0,)"
+                             R"("bad_requests":0},)") != std::string::npos);
+  CHECK(over_h2[0].body.find(R"("h3":{"connections":0,"refused_connections":0,)"
+                             R"("refused_requests":0,"slot_refusals":0,"no_datagram_buffer":0})") !=
+        std::string::npos);
 }
 
 TEST_CASE("hello-web https twin: an HTTP/2 POST body several times the connection buffer "

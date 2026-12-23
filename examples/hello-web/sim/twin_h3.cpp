@@ -182,6 +182,31 @@ TEST_CASE("hello-web h3 twin: one table answers over HTTP/3, pages, JSON and /me
   CHECK_EQ(host.client.auth.accepted, 1u);
 }
 
+TEST_CASE("hello-web h3 twin: /metrics counts HTTP/3's answers in their own row, its refusals "
+          "and its service's counters") {
+  h3_twin host;
+  // A 200, a 404 and a field section past HTTP/3's limit, which the connection answers 431
+  // itself.
+  exchange big = get("/");
+  const std::string value(17000, 'v');
+  REQUIRE(value.size() > http3::config{}.max_field_section_size);
+  big.fields = {{"x-big", value}};
+  const auto first = host.fetch_all({get("/"), get("/items/7"), big});
+  REQUIRE(first.size() == 3);
+  CHECK_EQ(first[0].status, 200u);
+  CHECK_EQ(first[1].status, 404u);
+  CHECK_EQ(first[2].status, 431u);
+  const auto doc = host.fetch_all({get("/metrics")});
+  REQUIRE(doc[0].status == 200u);
+  const std::string& body = doc[0].response_body;
+  CHECK(body.find(R"("http2":{"1xx":0,"2xx":0,"3xx":0,"4xx":0,"5xx":0,"bad_requests":0},)"
+                  R"("http3":{"1xx":0,"2xx":1,"3xx":0,"4xx":1,"5xx":0,"bad_requests":1},)") !=
+        std::string::npos);
+  CHECK(body.find(R"("h3":{"connections":2,"refused_connections":0,"refused_requests":0,)"
+                  R"("slot_refusals":0,"no_datagram_buffer":0})") != std::string::npos);
+  CHECK_EQ(host.env.h3->protocol_answers, 1u);
+}
+
 TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h3 alone") {
   h3_twin host;
   const auto plain = host.request("/");

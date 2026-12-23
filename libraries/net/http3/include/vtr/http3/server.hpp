@@ -109,6 +109,10 @@ struct server_stats {
   std::uint64_t invalid_status = 0;      // a status outside 200 to 599: 500
   std::uint64_t write_timeouts = 0;      // streaming writes that waited write_timeout: reset
   std::uint64_t running_peak = 0;        // the most handler tasks at once
+  // Requests the connections answered without the handler (http3::stats' answered_here:
+  // 413, 431 and 503) or reset with a stream error (stream_errors): added after each turn
+  // of a connection and when its state goes.
+  std::uint64_t protocol_answers = 0;
 };
 
 namespace detail {
@@ -214,6 +218,7 @@ private:
   void sweep() noexcept;
   void free_dead() noexcept;
   void free_session(session& s) noexcept;
+  void count_answers(session& s) noexcept;
   void on_reset(session& s, quic::stream_id id) noexcept;
   void wake_writers(session& s) noexcept;
   // Requests: started, answered (detail/server_impl.hpp).

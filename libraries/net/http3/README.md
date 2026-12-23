@@ -154,14 +154,15 @@ memory.
 - `http3_steps_test` (9 cases): a response in steps, lowercased, its declared length and a
   caller's never, HEAD, steps out of order, the heap refused, back-pressure, claimed
   requests and release.
-- `http3_server_test` (15 cases, over the simulator's datagrams with QUIC's test
+- `http3_server_test` (16 cases, over the simulator's datagrams with QUIC's test
   handshake): each handler kind, fields, a throw before and after the head, 503 on no
-  response buffer (buffered and awaited), back-pressure and its timeout, a peer's reset,
-  stop, a lossy link at three seeds.
+  response buffer (buffered and awaited), a 431 counted in `protocol_answers`,
+  back-pressure and its timeout, a peer's reset, stop, a lossy link at three seeds.
 - `http3_frame_fuzz`: the frame reader, chunked reading equal to whole reading.
 - `http3_hello_runs`: the example.
-- Mutations: `tests/mutations.json`. One entry survives by design: the 431 test of a
-  decoded list size the decoder already reports as overflow.
+- Mutations: `tests/mutations.json`. Two entries survive by design: the 431 test of a
+  decoded list size the decoder already reports as overflow, and `protocol_answers`'
+  count at a connection's end, which no case reaches after the last turn's count.
 
 ## Benchmarks
 

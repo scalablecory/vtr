@@ -464,6 +464,28 @@ std::vector<vtr::lease> drain(buffer_pool& pool) {
 
 } // namespace
 
+TEST_CASE("http3 server: a request its connection answers itself counts in protocol_answers") {
+  buffered_handler h;
+  scenario<buffered_handler> sc(h);
+  h3::testing::exchange big = get("/big");
+  const std::string value(17000, 'v');
+  REQUIRE(value.size() > h3::config{}.max_field_section_size);
+  big.fields = {{"x-big", value}};
+  sc.app.requests.push_back(get("/"));
+  sc.app.requests.push_back(big);
+  sc.app.close_when_done = false; // counted while the connection lives, not at its end
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done && sc.app.requests[1].done; }));
+  const std::uint64_t turns = sc.dstats.turns;
+  // Later turns (the client's acknowledgments) add nothing more.
+  REQUIRE(sc.fx.run_until([&] { return sc.dstats.turns > turns + 1; }));
+  CHECK_EQ(sc.app.requests[0].status, 200u);
+  CHECK_EQ(sc.app.requests[1].status, 431u);
+  CHECK_EQ(sc.server.sessions(), 1u);
+  CHECK_EQ(sc.stats.requests, 1u); // the handler saw the first alone
+  CHECK_EQ(sc.stats.protocol_answers, 1u);
+}
+
 TEST_CASE("http3 server: no response buffer is answered 503 at once, buffered") {
   buffered_handler h;
   scenario<buffered_handler> sc(h);

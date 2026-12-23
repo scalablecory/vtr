@@ -69,6 +69,8 @@ struct server<Socket, Timers, Handler>::session {
   io::ipv6_endpoint peer{};
   std::array<std::byte, 20> odcid{}; // the QUIC connection's original DCID, which names it
   std::uint8_t id_size = 0;
+  std::uint64_t counted = 0; // of h3's answered_here and stream_errors, what count_answers
+                             // has added to the server's protocol_answers
 };
 
 // One request served by a task: what the task and the turns share.
@@ -179,8 +181,19 @@ void server<Socket, Timers, Handler>::on_turn(quic::connection& c) noexcept {
     }
     if (s->live)
       wake_writers(*s);
+    count_answers(*s);
   }
   free_dead();
+}
+
+// Adds what `s`'s connection answered or reset itself since the last call to
+// protocol_answers.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
+void server<Socket, Timers, Handler>::count_answers(session& s) noexcept {
+  const http3::stats& st = s.h3.statistics();
+  const std::uint64_t now = st.answered_here + st.stream_errors;
+  stats_->protocol_answers += now - s.counted;
+  s.counted = now;
 }
 
 // The live state of `c`, or nullptr.
@@ -248,6 +261,7 @@ void server<Socket, Timers, Handler>::free_session(session& s) noexcept {
       break;
     }
   --session_count_;
+  count_answers(s);
   s.~session();
   memory_->give(memory_->ctx, &s, sizeof(session), alignof(session));
 }

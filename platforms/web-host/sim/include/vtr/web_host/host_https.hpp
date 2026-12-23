@@ -139,6 +139,11 @@ public:
   {
     return h3_;
   }
+  [[nodiscard]] const h3_type& h3_part() const noexcept
+    requires h3
+  {
+    return h3_;
+  }
 
   // With web::ipv6 and no credentials: where the usable IPv6 addresses are (the set, once
   // every part is built), and the hook after they change, which reissues the self-signed

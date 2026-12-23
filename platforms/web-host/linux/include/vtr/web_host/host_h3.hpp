@@ -54,6 +54,10 @@ public:
   // The serving lines of HTTP/3 (hello_linux_test.py reads them: change both).
   void announce() const { print_serving<V6>("h3", side_->socket->local_endpoint().port()); }
   [[nodiscard]] side_type& side() const noexcept { return *side_; }
+  // The service, for its counters; null until open has built it.
+  [[nodiscard]] const auto* service() const noexcept {
+    return side_ != nullptr ? &side_->service : nullptr;
+  }
 
 private:
   static auto bind(uring::ring& ring, std::uint16_t port) {

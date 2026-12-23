@@ -212,6 +212,26 @@ void print_limits(web_host::limits_report report) noexcept {
                     "holds is refused (a SYN dropped, a 503)\n");
 }
 
+// Mirrored from print_limits(report) above, HTTP/3's slots added: change both.
+void print_limits(web_host::limits_report report, std::uint64_t h3_bytes) noexcept {
+  report.present = platform::info().conventional_bytes;
+  const auto kib = [](std::uint64_t bytes) {
+    return static_cast<unsigned long long>((bytes + 1023) / 1024);
+  };
+  const std::uint64_t total = report.total() + h3_bytes;
+  // hello_qemu_test.py reads this line: change both.
+  platform::print("limits: %u connections, request head %u bytes; at worst %llu KiB (tables of "
+                  "%llu TCP connections %llu KiB, TCP buffers %llu KiB, HTTP %llu KiB, bodies "
+                  "%llu KiB, TLS %llu KiB, HTTP/3 %llu KiB) of %llu MiB of RAM\n",
+                  report.connections, static_cast<unsigned>(report.head_bytes), kib(total),
+                  static_cast<unsigned long long>(report.tcp_connections), kib(report.tables),
+                  kib(report.tcp_buffers), kib(report.http), kib(report.bodies), kib(report.tls),
+                  kib(h3_bytes), static_cast<unsigned long long>(report.present >> 20));
+  if (report.present != 0 && total > report.present)
+    platform::print("limits: at worst more than the RAM present: a connection past what memory "
+                    "holds is refused (a SYN dropped, a 503)\n");
+}
+
 fetcher& fetcher_for(machine& m, web_host::dns_hook reports) noexcept {
   fetch_pools& pools = fetch_storage();
   static net::legacy::udp_socket_source sockets(net::udp_socket_source{&m.stack});

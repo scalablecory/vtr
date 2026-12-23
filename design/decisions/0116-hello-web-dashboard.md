@@ -2,11 +2,11 @@
 
 - Status: auto-accepted (items 1 to 7 implemented 2026-12-17); amendment A1 (item 8)
   auto-accepted (implemented 2026-12-17); amendment A2 (item 9) auto-accepted (implemented
-  2026-12-18); amendments A3 to A5 proposed (2026-12-22)
+  2026-12-18); amendments A3 to A6 proposed (2026-12-22)
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
-  `showcases/hello-web.md`, `tests/hello-minimal/`
+  `libraries/net/http3/`, `showcases/hello-web.md`, `tests/hello-minimal/`
 
 ## Context
 
@@ -288,6 +288,23 @@ dashboard on top of them. Constraints from the tree:
   `"unknown":{"refused":N}` (`rejected_connections`) says so rather than guessing. A
   connection whose task's frame the heap refused (`frame_refusals`) is a refusal of
   memory, not of a request, and stays out of `requests`.
+
+- **A6. HTTP/3 in `/metrics` and in the boot report (amends A1 and A5, 2026-12-22).**
+  `requests` gains an `http3` row beside `http2`'s: the answers to requests whose head
+  has `version_major` 3 (before, they were counted in `http2`), and as its
+  `bad_requests` the requests its connections answered without the handler (413, 431,
+  503) or reset for a stream error (`http3::server_stats::protocol_answers`, added from
+  each connection's `http3::stats` after its turns). The row is present on every host, 0
+  without `web::h3`, as `http2`'s is without `web::h2`. With `web::h3`, a top-level `h3`
+  object holds the service's own counters: `connections` and `refused_connections`
+  (QUIC connections served, and closed for want of their state), `refused_requests`
+  (no record for a request), `slot_refusals` (serve runs whose slots the heap refused:
+  HTTP/3 neither served nor announced) and `no_datagram_buffer` (datagrams dropped or
+  not sent for want of a buffer, decision 0124). The dashboard's panel renders every
+  object of the document, so it shows both with no change to its code. The UEFI boot
+  report's worst case gains `HTTP/3 N KiB`: `web::h3::connections` slots of
+  `h3_service::slot_bytes` each. HTTP/3's datagram buffers and request streams are not
+  counted, as no limit of the report bounds them.
 
 ## Consequences
 

@@ -181,11 +181,11 @@ public:
   {
     return server_->versions().stats;
   }
-  // With web::h3, its side (the service's counters; only after open).
-  [[nodiscard]] const auto& h3_side() const noexcept
+  // With web::h3, its service (web::metrics reads its counters; null until open built it).
+  [[nodiscard]] const auto* h3_service() const noexcept
     requires H3
   {
-    return h3_.side();
+    return h3_.service();
   }
 
 private:

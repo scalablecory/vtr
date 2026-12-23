@@ -140,9 +140,19 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           transports needs a change to quic's provider shape.
     - [ ] Request bodies over HTTP/3 are gathered whole before the handler's body reader
           sees them, not streamed with flow control as back-pressure.
-    - [ ] `/metrics` counts HTTP/3 requests in its `http2` row (`request_counter` counts
-          every version from 2 there), and `h3_service`'s counters are not in the page;
-          the boot report's worst case leaves out HTTP/3's slots and connections.
+    - [x] `/metrics` counts HTTP/3's answers in a `requests.http3` row, its refusals as
+          that row's `bad_requests` (`http3::server_stats::protocol_answers`), and the
+          service's counters in an `h3` object (connections, refused connections and
+          requests, slot refusals, datagrams without a buffer); the dashboard's panel
+          renders both as it does every object; the UEFI boot report's worst case adds
+          `HTTP/3 N KiB` (the QUIC connection slots) with web::h3 alone (decision 0116
+          amendment A6, proposed). `hello_web_h3_twin` (a new case), `hello_web_twin`'s
+          `/metrics` cases over HTTP/1.1 and HTTP/2. With item 1, hello_web against the
+          merge base: kvm-x86_64 .text +1,904, .rodata +80, .data +48; qemu-aarch64 .text
+          +0, .rodata +112, .data +168; hello_minimal and hello_web_events +0 (kvm-x86_64;
+          hello_web_events on linux-gcc too).
+      - [ ] HTTP/3's datagram buffers and request streams are not in the boot report's
+            worst case: no limit of the report bounds them.
     - [ ] A coroutine frame refused by the default pool (`no_frame`) in the HTTP/3 server
           has no test; `vtr_http3`'s server template is not built on a 32-bit preset.
     - [x] `quic::driver` answers an empty datagram pool at once (decision 0124): a send

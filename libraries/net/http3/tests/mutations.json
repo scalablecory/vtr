@@ -487,5 +487,30 @@
   "test": "http3_server_test",
   "why": "the configured server name goes as the server field",
   "filter": "a buffered handler's answer"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "      wake_writers(*s);\n    count_answers(*s);",
+  "to": "      wake_writers(*s);\n    (void)0;",
+  "test": "http3_server_test",
+  "why": "a connection's own answers reach protocol_answers after its turn",
+  "filter": "counts in protocol_answers"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "  stats_->protocol_answers += now - s.counted;",
+  "to": "  stats_->protocol_answers += now;",
+  "test": "http3_server_test",
+  "why": "each turn adds only what the connection answered since the last",
+  "filter": "counts in protocol_answers"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "  --session_count_;\n  count_answers(s);",
+  "to": "  --session_count_;\n  (void)0;",
+  "test": "http3_server_test",
+  "why": "the count at a connection's end. Survives: only a stream error a task causes outside a turn (its release resetting an unanswered stream) and the connection's close before its next turn reach this, and no case stages that order",
+  "filter": "counts in protocol_answers",
+  "expect": "survives"
  }
 ]

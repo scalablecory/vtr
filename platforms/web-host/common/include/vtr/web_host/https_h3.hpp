@@ -78,8 +78,9 @@ struct h3_slot {
 template <io::datagram_socket Socket, io::timer_service Timers>
 class h3_service {
 public:
-  // The memory one connection slot holds while serve runs.
-  static constexpr std::size_t slot_bytes = sizeof(h3_slot);
+  // The memory one connection slot holds while serve runs (the slot and the pointer to its
+  // connection the endpoint reads): what the boot report counts per connection.
+  static constexpr std::size_t slot_bytes = sizeof(h3_slot) + sizeof(quic::connection*);
 
   // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
   // must outlive the service, as must the source behind `entropy` (the DRBG reseeds from it,
@@ -178,12 +179,12 @@ public:
     return endpoint_ != nullptr ? endpoint_->statistics() : endpoint_stats_;
   }
   [[nodiscard]] unsigned connections() const noexcept { return connections_; }
+  // Serve runs whose slots the heap refused (reserve).
+  [[nodiscard]] std::uint64_t slot_refusals() const noexcept { return slot_refusals_; }
 
 private:
   // The slots' block: the slots, then a pointer to each one's connection.
-  [[nodiscard]] std::size_t slots_bytes() const noexcept {
-    return connections_ * (sizeof(h3_slot) + sizeof(quic::connection*));
-  }
+  [[nodiscard]] std::size_t slots_bytes() const noexcept { return connections_ * slot_bytes; }
   quic::config quic_config() const noexcept {
     quic::config c{.entropy = entropy_, .static_key = static_key_};
     c.max_streams_bidi = h3_request_streams;
