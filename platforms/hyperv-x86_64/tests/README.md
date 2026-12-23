@@ -91,7 +91,7 @@ in the first run one connection to `/log`:
 |---|---|
 | the adapter removed, and added 5 s later with its address | nothing failed but what was asked meanwhile; the longest time without an answer 7.5 s. The connection to `/log` went on: 474 events in 95 s |
 | the switch disconnected for 8 s, the VM suspended for 8 s | the same, 10.3 s at most |
-| another adapter 3 s after the first was removed | a reset after the minute; the next boot served on its new address, 73 s after the last answer |
+| another adapter 3 s after the first was removed | a reset after the minute; the next boot served on its new address, 73 to 80 s after the last answer in three runs |
 | the console connected and not read for 65 s, then disconnected for 15 s | 480 of 480 answered, none later than 1.4 s after the one before; "244 console lines cut short" |
 
 Not seen there, and why:
