@@ -400,7 +400,9 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   after each worker merge, each self-review merge and the lead's own commits that
   follow. Only `main`: never a `worktree-agent-*` branch, never a force push. A push
   refused because `origin` moved means the owner pushed: fetch, merge, check, push. A
-  failing check means fix first, then push.
+  failing check means fix first, then push. In one command, the push follows the check
+  by `&&` with nothing between that hides its status (`ci.sh deps > LOG && tail -1 LOG &&
+  git push`, never `ci.sh deps > LOG; tail -1 LOG && git push`).
   - Gate the push on the check's own exit status, never a pipe's: `tools/ci.sh deps > LOG
     2>&1 && git push ...`. Then read the job's `rc=` line itself (`grep '^rc=' OUTPUT`)
     before anything else: a chain whose push was skipped leaves main ahead, and the next
