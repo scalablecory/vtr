@@ -201,6 +201,11 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 Done:
 
+- [x] **A36.** `mutate.py` keeps its 10-minute limit in the run, not only in the estimate:
+  without `--yes` it starts no oracle after 10 minutes, keeps the verdicts it has, says
+  how many entries are left and prints the command that goes on with them (exit 3). The
+  17 entries of A35 ran 10.6 minutes past an estimate that had let them start. (The
+  Windows PC's lead, 2026-12-23.)
 - [x] **A1.** `mutate.py --since` selects by what a change can affect, not by file, and
   says per reason how many entries it selected and how many it left out; `--all-inputs`
   also runs those whose test is built from a changed file elsewhere (6af3c2a04,

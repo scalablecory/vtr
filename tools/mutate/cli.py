@@ -5,6 +5,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -23,6 +24,8 @@ from . import times
 
 # A run whose low estimate is over this many seconds needs --yes.
 YES_OVER = 600
+# One that is still running after this many seconds stops before its next oracle without it.
+STOP_AFTER = YES_OVER
 # tools/mutate/cli.py: the checkout is two levels up.
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
@@ -67,7 +70,8 @@ def parse_args(doc, argv=None):
                     help='print per spec the selected entries by oracle kind and what they '
                     'would cost, and run nothing')
     ap.add_argument('--yes', action='store_true',
-                    help='run also when the estimate is over %d minutes' % (YES_OVER // 60))
+                    help='run also when the estimate, or the run itself, is over %d minutes'
+                         % (YES_OVER // 60))
     ap.add_argument('--keep-going', action='store_true',
                     help='run the other mutants when one cannot be written or does not build')
     ap.add_argument('--since', metavar='REV',
@@ -469,9 +473,14 @@ def run_main(doc, argv, root, held):
     results = []
     log = times.Recorder(tree, a.preset, lambda m: estimate.kind(m, a.preset, tables))
     held.callback(log.save)
+
+    def in_time():
+        """Called before each oracle: a run without --yes starts none past the limit."""
+        if not a.yes and time.monotonic() - began > STOP_AFTER:
+            raise OutOfTime
     try:
         status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
-                            skipped, proofs)
+                            skipped, proofs, in_time)
         proofs.save()
         if len(results) == sum(len(sel) for _, sel in groups):
             log.whole([m for _, sel in groups for _, m in sel], a.since,
@@ -483,6 +492,33 @@ def run_main(doc, argv, root, held):
               'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
                                results.count('killed')))
         return 130
+    except OutOfTime:
+        proofs.save()
+        oracle.summarize(results, None, left, skipped)
+        print(out_of_time(argv, time.monotonic() - began, len(results),
+                          sum(len(sel) for _, sel in groups), proofs.kept()))
+        return OUT_OF_TIME
+
+
+# The exit status of a run that stopped at its limit, as tools/wait.py's for "not done yet".
+OUT_OF_TIME = 3
+
+
+def out_of_time(argv, seconds, judged, entries, proved):
+    """The last lines of a run that stopped at STOP_AFTER."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    go_on = argv + ['--skip-proven'] * ('--skip-proven' not in argv)
+    lines = 'mutate: stopped after %s, over the limit without --yes: %d of %d entries have a ' \
+            'verdict, %d left' % (estimate.duration(seconds), judged, entries, entries - judged)
+    if not proved:  # it would come no further
+        return lines + '; none is proven, so --yes is needed to get further'
+    if proved < judged:
+        lines += '; %d verdict(s) are no proof and run again' % (judged - proved)
+    return lines + '\nmutate: continue with: ' + shlex.join(['tools/mutate.py'] + go_on)
+
+
+class OutOfTime(Exception):
+    """The run is over its limit and was not given --yes."""
 
 
 class Stopped(BaseException):
@@ -496,11 +532,12 @@ def stop(signum, _):
     raise Stopped(signal.Signals(signum).name)
 
 
-def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, proofs):
+def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, proofs, in_time):
     """Runs the selected entries of `groups`; the exit status. Each entry's verdict is
     appended to `results` as it is known, `log` (a times.Recorder) gets the times, `proofs`
     (a proven.Proofs) the verdicts, and the summary says that --since left out `left`
-    entries and --skip-proven `skipped`."""
+    entries and --skip-proven `skipped`. `in_time` is called before each oracle and may
+    raise."""
     many = len(groups) > 1
     # Every spec's mutants are compiled first (seconds each), so one that does not build
     # shows before any oracle's build and run (--check returned above unless --compile).
@@ -525,7 +562,7 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     for name, sel, early in ready:
         if sel and not a.no_baseline and oracle.baseline([m for _, m in sel], a.preset,
                                                          a.timeout, tree.root, seen, took,
-                                                         log):
+                                                         log, in_time):
             print('mutate: refused%s: an oracle fails without any mutation, so every mutant '
                   'would count as killed (fix it, or --no-baseline if it is known)'
                   % (' ' + name if many else ''))
@@ -536,6 +573,7 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
         if not a.no_baseline:
             proofs.baseline([m for _, m in sel])
         for i, m in sel:
+            in_time()
             proofs.start(m)
             results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, took, log))
             proofs.verdict(m, results[-1])

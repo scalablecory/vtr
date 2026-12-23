@@ -139,13 +139,13 @@ def oracle_key(m, preset, timeout):
     return ('test', m['test'], m.get('filter') or '', m.get('preset') or preset)
 
 
-def baseline(muts, preset, timeout, root, seen=None, times=None, log=None):
+def baseline(muts, preset, timeout, root, seen=None, times=None, log=None, before=None):
     """Runs each distinct oracle of `muts` once on the unmodified tree; prints a line for
     each that does not pass, and returns how many did not. `seen` ({oracle: verdict})
     carries the oracles an earlier call ran (another spec's): they are not run again, and
     one that failed then counts again. `times` ({oracle: seconds}), when given, gets each
     run's time, from which `limit` scales a mutant's; `log` (a times.Recorder) that of each
-    run that passed."""
+    run that passed. `before` is called before each run and may raise."""
     seen = {} if seen is None else seen
     keys = []
     for m in muts:
@@ -155,6 +155,8 @@ def baseline(muts, preset, timeout, root, seen=None, times=None, log=None):
         keys.append(key)
         if key in seen:
             continue
+        if before:
+            before()
         start = time.monotonic()
         out, status = run_oracle(m, m.get('preset') or preset, None, m.get('timeout')
                                  or timeout or DEFAULT_TIMEOUT, root)

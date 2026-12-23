@@ -57,7 +57,10 @@ and so is one whose unit does not build unmutated either (a generated header not
 made). `--no-compile` skips the pass. `--check --compile` does only that pass.
 
 A run first prints what it will cost, as `--estimate` does, and a selection that takes over
-10 minutes at the low end of its range is refused (exit 2) without `--yes`.
+10 minutes at the low end of its range is refused (exit 2) without `--yes`. A run that is
+still going after 10 minutes stops without it too (exit 3), before its next oracle and
+never within one: it keeps the verdicts it has, says how many entries are left and prints
+the command that goes on there (`--skip-proven`).
 
 `--check-spec` validates specs without building: every entry has "file", "from", "to"
 and "test" or "cmd"; its file exists; its `from` occurs exactly once there and differs

@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -397,6 +398,61 @@ class CommandLine(unittest.TestCase):
     def test_a_run_without_its_baseline_proves_nothing(self):
         self.tool('--no-baseline')
         self.assertNotIn('proven at this code', self.tool('--skip-proven'))
+
+    def limited(self, entries):
+        """The tool stops after a second; `entries`: (key in y.txt, seconds of its oracle on
+        the unmodified file, on the mutant), and whether the mutant is killed."""
+        cli = Path(self.root, 'tools/mutate/cli.py')
+        text = cli.read_text()
+        self.assertEqual(text.count('\nSTOP_AFTER = YES_OVER\n'), 1)
+        cli.write_text(text.replace('\nSTOP_AFTER = YES_OVER\n', '\nSTOP_AFTER = 1\n'))
+        write(self.root, {
+            'y.txt': ''.join('%s = 1\n' % k for k, *_ in entries),
+            'one_mutations.json': json.dumps([
+                {'file': 'y.txt', 'from': k + ' = 1', 'to': k + ' = 2',
+                 'cmd': 'if grep -q "%s = 1" y.txt; then sleep %s; else sleep %s; %s; fi'
+                        % (k, good, bad, 'false' if killed else 'true')}
+                for k, good, bad, killed in entries])})
+
+    def run_limited(self, *args):
+        """(exit status, the entries with a verdict, the lines after the summary's)."""
+        p = subprocess.run([sys.executable, 'tools/mutate.py', *args], cwd=self.root,
+                           env=self.env, capture_output=True, text=True)
+        lines = p.stdout.splitlines()
+        end = max(i for i, l in enumerate(lines) if re.match(r'mutate: \d+ of \d+ killed', l))
+        return p.returncode, [l.split()[1] for l in lines if l.startswith(
+            ('[killed]', '[SURVIVED]'))], lines[end + 1:]
+
+    def test_a_run_over_the_limit_stops_after_an_entry_and_says_how_to_go_on(self):
+        self.limited([('A', 0, 0, True), ('B', 0, 1.1, True), ('C', 0, 0, True),
+                      ('D', 0, 0, True)])
+        spec = ('--spec', 'one_mutations.json')
+        status, ran, end = self.run_limited(*spec)
+        self.assertEqual((status, ran), (3, ['#0', '#1']))  # the slow one was not cut
+        self.assertEqual(len(end), 2, end)
+        self.assertRegex(end[0], r'^mutate: stopped after \d s, over the limit without --yes: '
+                                 r'2 of 4 entries have a verdict, 2 left$')
+        self.assertEqual(end[1], 'mutate: continue with: tools/mutate.py --spec '
+                                 'one_mutations.json --skip-proven')
+        self.assertEqual(self.run_limited(*end[1].split()[4:]), (0, ['#2', '#3'], []))
+        self.assertEqual(self.run_limited(*spec, '--yes'), (0, ['#0', '#1', '#2', '#3'], []))
+
+    def test_over_the_limit_with_a_verdict_that_is_no_proof_or_with_none(self):
+        spec = ('--spec', 'one_mutations.json', '--skip-proven')
+        self.limited([('A', 0, 0, True), ('B', 0, 1.1, False), ('C', 0, 0, True)])
+        status, ran, end = self.run_limited(*spec)
+        self.assertEqual((status, ran), (3, ['#0', '#1']))
+        self.assertTrue(end[0].endswith(', 1 left; 1 verdict(s) are no proof and run again'),
+                        end)
+        self.assertEqual(end[1], 'mutate: continue with: tools/mutate.py ' + ' '.join(spec))
+
+    def test_baselines_over_the_limit_need_yes(self):
+        self.limited([('A', 1.1, 0, True), ('B', '0; touch b-ran', 0, True)])
+        status, ran, end = self.run_limited('--spec', 'one_mutations.json')
+        self.assertEqual((status, ran, len(end)), (3, [], 1))
+        self.assertFalse(Path(self.root, 'b-ran').exists())
+        self.assertTrue(end[0].endswith('0 of 2 entries have a verdict, 2 left; none is '
+                                        'proven, so --yes is needed to get further'), end)
 
     def test_after_a_stop_only_the_entries_without_a_verdict_run(self):
         # The third waits for a file outside the repository, which no proof covers.

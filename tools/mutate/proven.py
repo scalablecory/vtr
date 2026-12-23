@@ -359,6 +359,11 @@ class Proofs:
         if self.key(m) in self.ran:
             self.ran[self.key(m)][2][-1] = verdict
 
+    def kept(self):
+        """How many of the entries that ran have a proof (after save)."""
+        return sum(self.records.get(k, {}).get('verdict') in ('killed', 'expected')
+                   for k, v in self.ran.items() if v[2])
+
     def save(self):
         """Writes the verdicts the run has and drops those it unsettled, in one step."""
         ran = {k: v for k, v in self.ran.items() if v[2]}
@@ -391,3 +396,4 @@ class Proofs:
                        'reads': {n: [at[p] for p in read] for n, read in self.reads.items()}},
                       f)
         os.replace(temp, path_of(self.tree.save))
+        self.records = records
