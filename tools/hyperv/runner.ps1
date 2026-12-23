@@ -75,10 +75,11 @@ function read_request($path) {
       }
       'events' {
         if (@($value).Count -gt 50) { throw 'too many events' }
+        $order = 0 # of events with one time: Sort-Object alone does not keep it
         $request.events = @($value | ForEach-Object {
           if ($actions -cnotcontains $_.do) { throw 'unknown event' }
-          @{ at = (whole_number $_.at 'at' 0 3600); do = [string]$_.do }
-        } | Sort-Object { $_.at })
+          @{ at = (whole_number $_.at 'at' 0 3600); order = ($order++); do = [string]$_.do }
+        } | Sort-Object { $_.at }, { $_.order })
       }
       default { throw 'unknown field in the request' }
     }
@@ -113,9 +114,10 @@ function remove_ours {
   Get-ChildItem -LiteralPath $work -Force | Remove-Item -Recurse -Force
 }
 
-# The VM's console, not connected yet.
+# The VM's console, not connected yet. Whoever serves the pipe may learn who this is, and not
+# act as it: this process is elevated, and the pipe's name is anyone's to take.
 function new_console {
-  New-Object IO.Pipes.NamedPipeClientStream('.', $vm_name, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+  New-Object IO.Pipes.NamedPipeClientStream('.', $vm_name, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification)
 }
 
 # A blank disk in the work folder, which goes with the VM.

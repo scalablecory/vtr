@@ -65,8 +65,13 @@ the whole of what installing it gives away.
 ## What the installed runner cannot do
 
 The copy of `runner.ps1` here has these changes, and the installed one does not yet: it is
-the older. None of them has run: only the installed copy may be started. Test each on the
+the older. They have run against `runner_check.ps1`'s fake Hyper-V only: test each on the
 host once it is installed.
+
+- **Events of one second.** They run in no fixed order. Changed: in the order given. Until
+  then give each event a second of its own.
+- **Whoever serves the console's pipe** could act as the elevated runner that connects to
+  it. Changed: it may only learn who the runner is.
 
 - **The console after a reset.** Nothing that an image prints after a reset arrives, by the
   guest (`platform::reset()`) or by `--event SECONDS:reset`; Hyper-V's log shows the reset
@@ -109,5 +114,11 @@ of `runner.ps1` is installed by removing the old one first.
 ## Files
 
 - `hv_run.py`: the half in WSL. Tests: `tools/tests/test_hv_run.py`.
+- `hv_traffic.py`: boots `web_app_hyperv_test` with it and sends it traffic with Windows'
+  `curl.exe`, unelevated, to the address of that run only. Tests:
+  `tools/tests/test_hv_traffic.py`.
 - `runner.ps1`: the elevated half.
+- `runner_check.ps1`: runs it unelevated on Windows, by hand, against a fake Hyper-V and a
+  fake console: the order of the events, the console's resets and stalls, the clean-up. It
+  does not show whether the real Hyper-V accepts each command.
 - `install.ps1`: installs or removes it.
