@@ -65,15 +65,16 @@ if(VTR_BUILD_TESTS AND TARGET throw_trace_windows_test)
         "build-target:throw_trace_windows_test")
     endif()
   endfunction()
-  set(out -o ${CMAKE_CURRENT_BINARY_DIR}/throw_trace_refused)
+  # The gate builds the target that the output is named for, without its extension.
+  set(out -o ${CMAKE_CURRENT_BINARY_DIR}/throw_trace_windows_test)
   throw_trace_refused(needs_capture "undefined symbol: .*vtr::throw_trace::find"
-    ${probe} -fms-runtime-lib=static ${finds} $<TARGET_FILE:vtr_throw_trace> ${out}_1.exe)
+    ${probe} -fms-runtime-lib=static ${finds} $<TARGET_FILE:vtr_throw_trace> ${out}.refused_1)
   throw_trace_refused(needs_wraps "undefined symbol: .*__real__CxxThrowException"
-    ${probe} -fms-runtime-lib=static ${finds} ${capture} ${out}_2.exe)
+    ${probe} -fms-runtime-lib=static ${finds} ${capture} ${out}.refused_2)
   throw_trace_refused(needs_every_name "undefined symbol: .*__real___DestructExceptionObject"
-    ${probe} -fms-runtime-lib=static ${finds} ${capture} ${renamed} ${out}_3.exe)
+    ${probe} -fms-runtime-lib=static ${finds} ${capture} ${renamed} ${out}.refused_3)
   throw_trace_refused(refuses_dll_program "mismatch detected for 'RuntimeLibrary'"
-    ${probe} -fms-runtime-lib=dll ${finds} ${capture} ${options} ${out}_4.exe)
+    ${probe} -fms-runtime-lib=dll ${finds} ${capture} ${options} ${out}.refused_4)
   throw_trace_refused(refuses_dll_build "needs the static C\\+\\+ runtime"
     ${probe} -fms-runtime-lib=dll -fsyntax-only ${CMAKE_CURRENT_SOURCE_DIR}/src/capture.cpp)
   throw_trace_refused(refuses_link_exe "needs LLVM's lld-link"
@@ -84,7 +85,7 @@ if(VTR_BUILD_TESTS AND TARGET throw_trace_windows_test)
     -P ${CMAKE_CURRENT_SOURCE_DIR}/linker.cmake)
   # The control: the same command with nothing left out links.
   add_test(NAME throw_trace_windows_links COMMAND ${probe} -fms-runtime-lib=static ${finds}
-    ${capture} ${options} ${out}_0.exe)
+    ${capture} ${options} ${out}.links)
   set_tests_properties(throw_trace_windows_links PROPERTIES TIMEOUT 60)
   set_property(TEST throw_trace_windows_links APPEND PROPERTY LABELS
     "build-target:throw_trace_windows_test")

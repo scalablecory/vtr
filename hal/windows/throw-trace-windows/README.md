@@ -97,4 +97,19 @@ All on windows-clang; case by case in `tests/README.md`.
 
 ## Benchmarks
 `throw_trace_windows_bench` and `throw_untraced_windows_bench` are one source, linked with the
-capture and without. Not measured yet.
+capture and without. 2026-12-23, AMD Ryzen 9 5950X (32 hardware threads, not pinned),
+Windows 11 build 26300, windows-clang (Clang 20.1.2, optimized), the two in turn, five
+rounds of each program's median of five. Not a quiet window: a build began in the first
+round, and WSL's 1-minute load rose from 2.0 to 4.7.
+
+| ns/op, median of 5 rounds (range) | Traced | Untraced |
+|---|---:|---:|
+| raise and catch | 2,536 (2,535 to 2,601) | 1,700 (1,678 to 1,704) |
+| raise, hold, rethrow and catch | 5,195 (5,091 to 5,223) | 3,770 (3,742 to 3,818) |
+| an empty exception_ptr made and destroyed | 2.51 (2.43 to 2.52) | 3.19 (3.19 to 3.21) |
+
+A traced throw costs about 0.8 us more, for a stack a few frames deep. The last row is what
+every use of an empty pointer pays, a finished coroutine's included. It is lower with the
+capture because the replacement tests for an empty pointer first and returns; the runtime's
+own function goes through a shared one that saves registers and tests twice. It is no gain to
+count on.
