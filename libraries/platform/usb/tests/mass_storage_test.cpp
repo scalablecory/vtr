@@ -11,6 +11,7 @@
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/usb/mass_storage_legacy.hpp>
 #include <vtr/usb/testing/storage_rig.hpp>
 
 using namespace vtr;
@@ -240,6 +241,11 @@ TEST_CASE("mass storage: a medium is usable with 512 to 4096-byte blocks and a s
 }
 
 // --- the disk ------------------------------------------------------------------------------------
+
+TEST_CASE("mass storage: the disk is a block device, in the old form too") {
+  CHECK(io::block_device<msc::disk<sim_host, exec::executor>>);
+  CHECK(io::block_device<msc::legacy::disk<sim_host, exec::executor>>);
+}
 
 TEST_CASE("mass storage: a stick passes the block contract at full, high and super speed") {
   contract(at_speed(speed::full));

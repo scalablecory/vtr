@@ -198,6 +198,27 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     --input-after "usb: hub watched, 1 devices"
     EXPECT "usb: hub port 1: connected" "usb: hub port 3: connected" "usb: hub port 1: disconnected"
     "usb: hot-plug: 1 came, 1 went, 0 read errors, from the status-change endpoint" "usb demo ok")
+  # A USB stick (decision 0232) on the root port and behind a hub: blocks, FAT and exFAT, and
+  # what the last block holds in QEMU's file afterwards. A stick pulled out during a transfer is
+  # not tried here: QEMU's DWC2 model stops on an assertion when the device it is about to ask
+  # again is gone.
+  vtr_kernel_image(NAME kernel_usb_storage_demo SOURCES demo/usb_demo.cpp
+    DEPS aarch64-kernel bcm2835 dwc2 usb pools block fat exfat)
+  target_compile_definitions(kernel_usb_storage_demo PRIVATE VTR_USB_DEMO_KBD VTR_USB_DEMO_STORAGE)
+  set(stick_file --drive "if=none,id=d0,format=raw,file={tmp}/disk.img" --blank-disk)
+  set(stick_checked "64 KiB at block [0-9]+ and the last block, [0-9]+: written and read back"
+    "FAT on the stick: a file written, mounted again and read, the check clean"
+    "exFAT on the stick: a file written, mounted again and read, the check clean"
+    "blocks read, [0-9]+ written, 0 recoveries")
+  vtr_qemu_test(NAME kernel_usb_storage_raspi3b_qemu IMAGE kernel_usb_storage_demo TIMEOUT 120
+    ARGS ${raspi3b} ${stick_file} 64 --device usb-storage,drive=d0,port=1
+    --disk-holds "67108352=vtr: the last block"
+    EXPECT "usb: stick 'QEMU' 'QEMU HARDDISK', unit 0 of 1, 131072 blocks of 512 bytes, writable"
+    ${stick_checked} "usb demo ok")
+  vtr_qemu_test(NAME kernel_usb_storage_hub_raspi3b_qemu IMAGE kernel_usb_storage_demo TIMEOUT 120
+    ARGS ${raspi3b} ${stick_file} 64 --device usb-hub,port=1 --device usb-tablet,port=1.1
+    --device usb-storage,drive=d0,port=1.2 --disk-holds "67108352=vtr: the last block"
+    EXPECT "usb: device 46f4:0001 at address 3, full speed" ${stick_checked} "usb demo ok")
   # The console UART's interrupt through bind_irq: a GIC SPI on raspi4b, virt and
   # xlnx-zcu102, a BCM2835 line on raspi3b. The PL011 as an interrupt-driven byte stream
   # (hal/arm pl011_stream.hpp) in loopback; then a line typed on the host read through the
@@ -356,6 +377,54 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "xhci: ARP reply from 10.0.2.2"
     "xhci: hot-plug: 3 connected, 1 gone, 0 read errors, from the status-change endpoint"
     "xhci demo ok")
+  # USB sticks (decision 0232): QEMU's usb-storage, with 512-byte and 4 KiB blocks, over 2 TiB,
+  # write-protected, without a medium until the monitor puts one in, two logical units
+  # (usb-bot), and one pulled out while it is read.
+  vtr_kernel_image(NAME kernel_xhci_storage_demo SOURCES demo/xhci_demo.cpp
+    DEPS aarch64-kernel xhci usb pools executor block fat exfat)
+  target_compile_definitions(kernel_xhci_storage_demo PRIVATE VTR_XHCI_STORAGE)
+  set(xhci_stick --device usb-storage,id=stick,drive=d0,bus=xhci.0,port=1)
+  vtr_qemu_test(NAME kernel_xhci_storage_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} ${stick_file} 64 ${xhci_stick}
+    --disk-holds "67108352=vtr: the last block"
+    EXPECT "xhci: port 1: device 46f4:0001 class 00 at address 1 .slot [0-9]+., super speed"
+    "xhci: stick 'QEMU' 'QEMU HARDDISK', unit 0 of 1, 131072 blocks of 512 bytes, writable"
+    ${stick_checked} "xhci demo ok")
+  vtr_qemu_test(NAME kernel_xhci_storage_4k_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} ${stick_file} 64
+    --device usb-storage,drive=d0,bus=xhci.0,port=1,logical_block_size=4096,physical_block_size=4096
+    --disk-holds "67104768=vtr: the last block"
+    EXPECT "unit 0 of 1, 16384 blocks of 4096 bytes, writable" ${stick_checked} "xhci demo ok")
+  vtr_qemu_test(NAME kernel_xhci_storage_3tib_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} ${stick_file} 3145728 ${xhci_stick}
+    --disk-holds "3298534882816=vtr: the last block"
+    EXPECT "unit 0 of 1, 6442450944 blocks of 512 bytes, writable" ${stick_checked} "xhci demo ok")
+  vtr_qemu_test(NAME kernel_xhci_storage_readonly_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} --blank-disk 16
+    --drive "if=none,id=d0,format=raw,readonly=on,file={tmp}/disk.img" ${xhci_stick}
+    EXPECT "32768 blocks of 512 bytes, write-protected"
+    "xhci: a write to the protected medium is refused" "blocks read, 0 written" "xhci demo ok")
+  vtr_qemu_test(NAME kernel_xhci_storage_empty_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} --blank-disk 64 --drive if=none,id=d0
+    --device usb-storage,drive=d0,bus=xhci.0,port=1,removable=on --monitor
+    --input "\\x01cchange d0 {tmp}/disk.img raw\\n\\x01c"
+    --input-after "xhci: the stick has no medium" --disk-holds "67108352=vtr: the last block"
+    EXPECT "unit 0 of 1, 131072 blocks of 512 bytes, writable" ${stick_checked} "xhci demo ok")
+  vtr_qemu_test(NAME kernel_xhci_storage_units_virt_qemu IMAGE kernel_xhci_storage_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} ${stick_file} 64 --blockdev driver=null-co,node-name=d1,size=1048576
+    --device usb-bot,id=bot,bus=xhci.0,port=1 --device scsi-hd,bus=bot.0,scsi-id=0,lun=0,drive=d0
+    --device scsi-hd,bus=bot.0,scsi-id=0,lun=1,drive=d1 --monitor
+    --input "\\x01cqom-set bot attached true\\n\\x01c" --input-after "xhci: waiting for a stick"
+    EXPECT "unit 0 of 2, 131072 blocks of 512 bytes, writable" ${stick_checked} "xhci demo ok")
+  vtr_kernel_image(NAME kernel_xhci_storage_pull_demo SOURCES demo/xhci_demo.cpp
+    DEPS aarch64-kernel xhci usb pools executor block fat exfat)
+  target_compile_definitions(kernel_xhci_storage_pull_demo PRIVATE VTR_XHCI_STORAGE VTR_STORAGE_PULL)
+  vtr_qemu_test(NAME kernel_xhci_storage_pull_virt_qemu IMAGE kernel_xhci_storage_pull_demo
+    TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} ${stick_file} 64 ${xhci_stick} --monitor
+    --input "\\x01cdevice_del stick\\n\\x01c" --input-after "xhci: reading the stick"
+    EXPECT "the stick is gone during a read .io_failure, not_connected. after some reads"
+    "xhci demo ok")
   # Pay for use: an image without xHCI links none of it, and the DWC2 image (the Pis'
   # USB) none either.
   if(VTR_BUILD_TESTS)
@@ -367,7 +436,18 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --forbid "vtr::xhci::" --require "vtr::dwc2::")
     add_test(NAME kernel_xhci_demo_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_xhci_demo>
-      --require "vtr::xhci::host<" --forbid "vtr::dwc2::" --forbid "vtr::usb::hub_")
+      --require "vtr::xhci::host<" --forbid "vtr::dwc2::" --forbid "vtr::usb::hub_"
+      --forbid "vtr::usb::msc::")
+    add_test(NAME kernel_usb_storage_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_usb_kbd_demo>
+      --require "vtr::usb::hub_" --forbid "vtr::usb::msc::")
+    add_test(NAME kernel_xhci_storage_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_xhci_storage_demo>
+      --require "vtr::usb::msc::disk<")
+    set_tests_properties(kernel_usb_storage_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_usb_kbd_demo")
+    set_tests_properties(kernel_xhci_storage_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_xhci_storage_demo")
     set_tests_properties(kernel_xhci_footprint PROPERTIES
       LABELS "footprint;build-target:kernel_pci_demo")
     set_tests_properties(kernel_xhci_dwc2_footprint PROPERTIES

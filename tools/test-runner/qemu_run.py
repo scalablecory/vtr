@@ -98,6 +98,31 @@ def sd_pattern_image(path, mib):
             f.write(b)
 
 
+def blank_image(path, mib):
+    """A disk image of `mib` MiB of zeros, which takes no room until it is written."""
+    with open(path, 'wb') as f:
+        f.truncate(mib << 20)
+
+
+def parse_disk_text(text):
+    """`OFFSET=TEXT` as (offset, bytes)."""
+    offset, equals, wanted = text.partition('=')
+    if not equals or not wanted or not offset.isdecimal():
+        raise argparse.ArgumentTypeError('%r is not OFFSET=TEXT' % text)
+    return int(offset), wanted.encode()
+
+
+def disk_lacks(path, texts):
+    """The first of `texts` (offset, bytes) that the image does not hold, as a message."""
+    with open(path, 'rb') as f:
+        for offset, wanted in texts:
+            f.seek(offset)
+            found = f.read(len(wanted))
+            if found != wanted:
+                return 'the disk holds %r at %d, not %r' % (found, offset, wanted)
+    return None
+
+
 def nic_device(mac, queues):
     """The virtio-net device; with several queue pairs, multiqueue (the netdev must be
     opened with as many queues) and an MSI-X vector per queue plus config and control."""
@@ -355,7 +380,8 @@ class Guest:
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
                  sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
-                 vhdx=False, pause_after=None, pause_seconds=0.0, flash_mib=0, far_cores=None):
+                 vhdx=False, pause_after=None, pause_seconds=0.0, flash_mib=0, far_cores=None,
+                 options=(), blank_mib=0):
         self.pause_after = re.compile(pause_after) if pause_after else None
         self.pause_seconds = pause_seconds
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
@@ -383,6 +409,11 @@ class Guest:
                            far_cores=far_cores)
         for b in blockdevs:
             cmd += ['-blockdev', b]
+        for d in options:
+            cmd += ['-drive', d.replace('{tmp}', self.tmp)]
+        self.blank_disk = os.path.join(self.tmp, 'disk.img')
+        if blank_mib:
+            blank_image(self.blank_disk, blank_mib)
         if no_vga:
             cmd += ['-vga', 'none']
         if monitor:
@@ -622,6 +653,15 @@ def arg_parser():
     ap.add_argument('--blockdev', action='append', default=[],
                     help='an extra QEMU -blockdev (repeatable), for a --device to name: '
                          'driver=null-co,node-name=d0,size=1M for a usb-storage, say')
+    ap.add_argument('--drive', action='append', default=[],
+                    help='an extra QEMU -drive (repeatable), for a --device to name; {tmp} in '
+                         'it, as in --input, is the run\'s own directory')
+    ap.add_argument('--blank-disk', type=int, default=0, metavar='MIB',
+                    help='a disk image of MIB MiB of zeros at {tmp}/disk.img, for a --drive')
+    ap.add_argument('--disk-holds', action='append', default=[], metavar='OFFSET=TEXT',
+                    type=parse_disk_text,
+                    help='with --blank-disk: after the run the image has TEXT at byte OFFSET '
+                         '(repeatable)')
     ap.add_argument('--input', help='text typed into the console (backslash escapes: \\n)')
     ap.add_argument('--input-after', help='type --input once the output matches this regex')
     ap.add_argument('--pause-after', metavar='REGEX',
@@ -700,6 +740,8 @@ def main(argv=None):
         ap.error('machine %s does not go with --arch %s' % (machine, args.arch))
     if args.flash_check and machine != 'sifive_u':
         ap.error('--flash-check is for --machine sifive_u')
+    if args.disk_holds and not args.blank_disk:
+        ap.error('--disk-holds reads the --blank-disk image')
     g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
               queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
@@ -707,7 +749,7 @@ def main(argv=None):
               monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve,
               no_vga=args.no_vga, vhdx=args.vhdx, pause_after=args.pause_after,
               pause_seconds=args.pause_seconds, flash_mib=args.flash_check,
-              far_cores=args.far_cores)
+              far_cores=args.far_cores, options=args.drive, blank_mib=args.blank_disk)
     try:
         if args.serve:
             return serve(g, args.forward)
@@ -735,6 +777,11 @@ def main(argv=None):
             problem = nor_flash.problem_after(g.flash, args.flash_check)
             if problem:
                 print('qemu_run: ' + problem)
+                ok = False
+        if args.disk_holds and status is not None:
+            lacks = disk_lacks(g.blank_disk, args.disk_holds)
+            if lacks:
+                print('qemu_run: ' + lacks)
                 ok = False
         if args.screendump_after:
             ppm = os.path.join(g.tmp, 'screen.ppm')

@@ -478,9 +478,8 @@ std::optional<io::error> disk<H, T>::refusal() noexcept {
 }
 
 template <host_controller H, io::timer_service T>
-task<io::completion<std::size_t>> disk<H, T>::read_blocks(std::uint64_t lba, std::uint32_t count,
-                                                          vtr::lease buffer,
-                                                          io::cancel_token stop) {
+task<io::completion<std::size_t>> disk<H, T>::read(std::uint64_t lba, std::uint32_t count,
+                                                   vtr::lease buffer, io::cancel_token stop) {
   if (stop.requested())
     co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(buffer)};
   if (const auto no = refusal())
@@ -507,9 +506,8 @@ task<io::completion<std::size_t>> disk<H, T>::read_blocks(std::uint64_t lba, std
 }
 
 template <host_controller H, io::timer_service T>
-task<io::completion<std::size_t>> disk<H, T>::write_blocks(std::uint64_t lba, vtr::lease data,
-                                                           io::cancel_token stop,
-                                                           io::block_write how) {
+task<io::completion<std::size_t>> disk<H, T>::write(std::uint64_t lba, vtr::lease data,
+                                                    io::cancel_token stop, io::block_write how) {
   if (stop.requested())
     co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(data)};
   if (const auto no = refusal())
@@ -552,7 +550,7 @@ task<io::result<void>> disk<H, T>::sync(io::cancel_token stop) {
 }
 
 template <host_controller H, io::timer_service T>
-task<io::outcome<void>> disk<H, T>::flush(io::cancel_token stop) {
+task<io::outcome<void>> disk<H, T>::empty_cache(io::cancel_token stop) {
   if (stop.requested())
     co_return std::unexpected(io::error::canceled);
   if (const auto no = refusal())

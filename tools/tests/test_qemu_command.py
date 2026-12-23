@@ -220,6 +220,67 @@ class FlashCheck(unittest.TestCase):
         self.assertIn('33554433 bytes, not 33554432', said)
 
 
+class BlankDisk(unittest.TestCase):
+    def started_with(self, **options):
+        """A Guest whose QEMU is not started, and the command it would run."""
+        ran = []
+        with mock.patch.object(qemu_run, 'qemu_binary', lambda name: name), \
+                mock.patch.object(qemu_run.subprocess, 'Popen',
+                                  lambda cmd, **_: ran.append(cmd) or mock.Mock()), \
+                mock.patch.object(qemu_run.shutil, 'copy'), \
+                mock.patch.object(qemu_run.threading, 'Thread'):
+            guest = qemu_run.Guest('a.elf', arch='riscv32', machine='virt', **options)
+        self.addCleanup(qemu_run.shutil.rmtree, guest.tmp)
+        return guest, ran[0]
+
+    def test_a_drive_names_the_disk_in_the_runs_directory(self):
+        guest, cmd = self.started_with(options=['if=none,id=d0,file={tmp}/disk.img'],
+                                       blank_mib=3 << 20)
+        self.assertEqual(cmd[-2:], ['-drive', 'if=none,id=d0,file=%s/disk.img' % guest.tmp])
+        about = Path(guest.blank_disk).stat()
+        self.assertEqual(about.st_size, 3 << 40)
+        self.assertLess(about.st_blocks, 100)
+
+    def test_without_the_options_there_is_no_disk(self):
+        guest, cmd = self.started_with()
+        self.assertNotIn('-drive', cmd)
+        self.assertFalse(Path(guest.blank_disk).exists())
+
+    def run_with(self, *texts):
+        """main()'s status and output for a guest that wrote 'left' at byte 1000."""
+        def start(guest, *_, blank_mib, **__):
+            guest.blank_disk = str(Path(self.enterContext(tempfile.TemporaryDirectory())) / 'd')
+            qemu_run.blank_image(guest.blank_disk, blank_mib)
+            guest.reader, guest.output = mock.Mock(), ''
+
+        def finish(guest, _):
+            with open(guest.blank_disk, 'r+b') as disk:
+                disk.seek(1000)
+                disk.write(b'left')
+            return qemu_run.SUCCESS
+        said = io.StringIO()
+        with mock.patch.multiple(qemu_run.Guest, __init__=start, wait_exit=finish,
+                                 kill=lambda guest: None), contextlib.redirect_stdout(said):
+            status = qemu_run.main(['--image', 'x', '--blank-disk', '1',
+                                    *(arg for text in texts for arg in ('--disk-holds', text))])
+        return status, said.getvalue()
+
+    def test_a_text_the_guest_wrote_passes_and_any_that_is_not_there_fails(self):
+        self.assertEqual(self.run_with('1000=left', '1002=ft'), (0, ''))
+        self.assertEqual(self.run_with('1000=left', '1001=left'),
+                         (1, "qemu_run: the disk holds b'eft\\x00' at 1001, not b'left'\n"))
+
+    def test_a_text_needs_an_offset_and_a_disk(self):
+        for args, why in ((['--disk-holds', '0=a'], 'reads the --blank-disk image'),
+                          (['--blank-disk', '1', '--disk-holds', 'a'], 'is not OFFSET=TEXT'),
+                          (['--blank-disk', '1', '--disk-holds', '1='], 'is not OFFSET=TEXT'),
+                          (['--blank-disk', '1', '--disk-holds=-1=a'], 'is not OFFSET=TEXT')):
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
+                qemu_run.main(['--image', 'x', *args])
+            self.assertIn(why, said.getvalue())
+
+
 class ConsoleReader(unittest.TestCase):
     def test_a_pause_comes_after_each_line_that_matches_and_no_other(self):
         guest = qemu_run.Guest.__new__(qemu_run.Guest)

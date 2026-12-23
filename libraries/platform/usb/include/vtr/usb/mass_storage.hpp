@@ -54,10 +54,12 @@
 #pragma once
 
 #include <array>
+#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/block.hpp>
@@ -132,6 +134,28 @@ struct storage_stats {
   std::uint64_t refused_busy = 0;      // requests while another ran
 };
 
+// A request of the disk: its task as the awaiter that io::block_device asks for. Awaited once,
+// where it was made.
+template <class R>
+class [[nodiscard]] operation {
+public:
+  explicit operation(task<R> body) noexcept
+      : body_(std::move(body)), awaiter_(std::move(body_).operator co_await()) {}
+  operation(const operation&) = delete;
+  operation& operator=(const operation&) = delete;
+
+  bool await_ready() noexcept { return awaiter_.await_ready(); }
+  template <class P>
+  std::coroutine_handle<> await_suspend(std::coroutine_handle<P> caller) noexcept {
+    return awaiter_.await_suspend(caller);
+  }
+  R await_resume() { return awaiter_.await_resume(); }
+
+private:
+  task<R> body_; // owns the frame that awaiter_ refers to
+  typename task<R>::awaiter awaiter_;
+};
+
 // The stick as a block device (above). `host` and `timers` outlive it.
 template <host_controller H, io::timer_service T>
 class disk {
@@ -163,15 +187,28 @@ public:
   // Why the last command failed, if the unit said so.
   [[nodiscard]] const std::optional<scsi::sense>& last_sense() const noexcept { return sense_; }
 
+  using transfer = operation<io::completion<std::size_t>>;
   io::block_geometry geometry() const noexcept;
-  task<io::completion<std::size_t>> read_blocks(std::uint64_t lba, std::uint32_t count,
-                                                vtr::lease buffer, io::cancel_token stop = {});
-  task<io::completion<std::size_t>> write_blocks(std::uint64_t lba, vtr::lease data,
-                                                 io::cancel_token stop = {},
-                                                 io::block_write how = io::block_write::none);
-  task<io::outcome<void>> flush(io::cancel_token stop = {});
+  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                       io::cancel_token stop = {}) {
+    return transfer(read(lba, count, std::move(buffer), stop));
+  }
+  transfer write_blocks(std::uint64_t lba, vtr::lease data, io::cancel_token stop = {},
+                        io::block_write how = io::block_write::none) {
+    return transfer(write(lba, std::move(data), stop, how));
+  }
+  operation<io::outcome<void>> flush(io::cancel_token stop = {}) {
+    return operation<io::outcome<void>>(empty_cache(stop));
+  }
 
 private:
+  // The bodies of the three above.
+  task<io::completion<std::size_t>> read(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                                         io::cancel_token stop);
+  task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data, io::cancel_token stop,
+                                          io::block_write how);
+  task<io::outcome<void>> empty_cache(io::cancel_token stop);
+
   // A command and its data stage. IN data is appended to `data`, or without one kept in
   // `answer_`; OUT data is `data`'s active region.
   struct request {
