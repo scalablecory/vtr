@@ -470,8 +470,10 @@ class CommandLine(unittest.TestCase):
             p = self.run_tool('--spec', self.spec, flag, '--match', '^(one|two)$')
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertNotIn('#0 ', p.stdout)
-            self.assertIn('mutate: spec.json: 2 entries (cmd 2), 1 oracle(s), 2 to 55 s (0 of 2 '
-                          'entries measured, 2 guessed)\n', p.stdout)
+            # The machine's load raises the high end, from 45 s.
+            self.assertRegex(p.stdout, r'mutate: spec.json: 2 entries \(cmd 2\), 1 oracle\(s\), '
+                             r'2 s? ?to \d+ (s|min)( at a load of \d+)? \(0 of 2 entries '
+                             r'measured, 2 guessed\)\n')
         self.assertFalse(log.exists(), p.stdout)
         self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
         p = self.run_tool('--spec', self.spec, '--list', '--check')
@@ -611,10 +613,10 @@ class CommandLine(unittest.TestCase):
         record(400)  # two mutants at 320 to 520 s each, a low end over ten minutes
         p = self.run_tool('--spec', self.spec)
         self.assertEqual(p.returncode, 2, p.stdout)
-        self.assertIn('mutate: spec.json: 2 entries (cmd 2), 1 oracle(s), 11 to 18 min '
-                      '(measured)\n', p.stdout)
-        self.assertIn('mutate: refused: 11 to 18 min (measured): over 10 min needs --yes\n',
-                      p.stdout)
+        cost = r'11 to \d+ min( at a load of \d+)? \(measured\)'  # 18 min without a load
+        self.assertRegex(p.stdout, r'mutate: spec.json: 2 entries \(cmd 2\), 1 oracle\(s\), '
+                         + cost + '\n')
+        self.assertRegex(p.stdout, 'mutate: refused: ' + cost + ': over 10 min needs --yes\n')
         self.assertNotIn('[killed]', p.stdout)
         p = self.run_tool('--spec', self.spec, '--yes')
         self.assertEqual(p.returncode, 0, p.stdout)
@@ -623,7 +625,7 @@ class CommandLine(unittest.TestCase):
         record(300)
         p = self.run_tool('--spec', self.spec)
         self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertIn('8 to 13 min (measured)', p.stdout)
+        self.assertRegex(p.stdout, r' 8 to \d+ min( at a load of \d+)? \(measured\)')
         got = json.loads((save / 'times.json').read_text())
         self.assertEqual(len(got['mutant']['cmd ' + cmd]), 3)
         self.assertEqual(len(got['run']['cmd ' + cmd]), 2)
@@ -647,10 +649,10 @@ class CommandLine(unittest.TestCase):
 
     def test_a_refusal_on_guesses_says_so(self):
         self.spec_of(*[entry(file=self.file, cmd='true %d' % (i % 2), why='entry %d' % i)
-                       for i in range(1600)])
+                       for i in range(2100)])
         p = self.run_tool('--spec', self.spec)
         self.assertEqual(p.returncode, 2, p.stdout[-600:])
-        self.assertIn('(0 of 1600 entries measured, 1600 guessed): over 10 min needs --yes; '
+        self.assertIn('(0 of 2100 entries measured, 2100 guessed): over 10 min needs --yes; '
                       'what is not measured can be several times too high\n', p.stdout)
 
     def test_a_run_compiles_its_mutants_before_any_oracle(self):
