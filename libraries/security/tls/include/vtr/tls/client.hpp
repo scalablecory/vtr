@@ -133,6 +133,8 @@ struct client_config {
 template <tls_provider P, authenticator A = x509_authenticator<typename P::schemes>>
 class client : public detail::core<P, client<P, A>> {
   using base = detail::core<P, client<P, A>>;
+  // A client is QUIC's or a stream's, not both (with_quic<P> over it is QUIC only).
+  static_assert(is_quic<P> || !has_quic_option<P>, "with_quic_option is a server's");
   friend base;
   using suites = typename P::suites;
   using groups = typename P::groups;

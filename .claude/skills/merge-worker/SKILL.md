@@ -76,20 +76,21 @@ design choice in it skips this.
   quotes the item's whole "Done when" beside them, so the worker sees what else it covers.
   A pay-for-use brief names both programs to measure: one that uses the changed code
   without the optional feature, and one that links the feature without using the changed
-  code. Where the brief departs from a plan sub-item's text, it says which wins. It
-  quotes a decision's failure-path consequences (what is announced or refused when a
-  resource is refused at start), and names where out-of-tree test tools are installed
+  code. Where the brief departs from a plan sub-item's text, it says which wins. It quotes
+  a decision's failure-path consequences (what is announced or refused when a resource is
+  refused at start), and names where out-of-tree test tools are installed
   (`~/.local/opt/<tool>-<version>`). A size target on a witness that also links a change
   the plan asks for (the Linux host's multishot listener) says which wins; a change to a
-  shared backend (the ring) names a witness that links the backend without the feature.
-  A brief says whether a contract suite it names exists (`ls`), or asks for one. An item
-  that adds state or public API is a feature, briefed as one (its design, its own
-  tests), not listed among follow-ups. A twin or route test names the request's required
-  headers (content type). A gate already runs `ci.sh deps`: ask for it alone only after
-  a change since the gate. A research brief says that a priority list is an order, not
-  scope, and what to record when a primary source cannot be reached (the source tried
-  and "not checked"); it names every phase that may need a new item, not only those with
-  one.
+  shared backend (the ring) names a witness that links the backend without the feature. A
+  brief says whether a contract suite it names exists (`ls`), or asks for one. An item
+  that adds state or public API is a feature, briefed as one (its design, its own tests),
+  not listed among follow-ups. A twin or route test names the request's required headers
+  (content type). A gate already runs `ci.sh deps`: ask for it alone only after a change
+  since the gate. A size target is given per architecture, from that architecture's
+  measurement. A step conditional on something existing (a benchmark) is settled by a grep
+  before the brief is sent. A research brief says that a priority list is an order, not
+  scope, and what to record when a primary source cannot be reached (the source tried and
+  "not checked"); it names every phase that may need a new item, not only those with one.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not
