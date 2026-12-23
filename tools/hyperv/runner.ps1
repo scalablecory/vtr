@@ -19,8 +19,9 @@ $work = Join-Path $root 'work'
 $out_root = Join-Path $root 'out'
 $image_bytes_max = 1GB
 $console_bytes_max = 16MB
-$actions = 'remove-adapter', 'add-adapter', 'disconnect-adapter', 'connect-adapter',
-           'add-disk', 'remove-disk', 'suspend', 'resume', 'reset'
+$actions = 'remove-adapter', 'add-adapter', 'restore-adapter', 'disconnect-adapter',
+           'connect-adapter', 'add-disk', 'remove-disk', 'suspend', 'resume', 'reset'
+$removed_address = $null # of the adapter removed last, for restore-adapter
 
 function whole_number($value, $name, $least, $most) {
   if ($value -isnot [int] -and $value -isnot [long]) { throw "$name is not a whole number" }
@@ -110,8 +111,16 @@ function new_console {
 function do_event($vm, $what) {
   $extra = Join-Path $work 'extra.vhdx'
   switch ($what) {
-    'remove-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Remove-VMNetworkAdapter }
+    'remove-adapter' {
+      $adapter = Hyper-V\Get-VMNetworkAdapter -VM $vm
+      $script:removed_address = $adapter.MacAddress
+      $adapter | Hyper-V\Remove-VMNetworkAdapter
+    }
     'add-adapter' { Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' }
+    'restore-adapter' {
+      if (-not $script:removed_address) { throw 'no adapter was removed' }
+      Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' -StaticMacAddress $script:removed_address
+    }
     'disconnect-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Disconnect-VMNetworkAdapter }
     'connect-adapter' { Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Connect-VMNetworkAdapter -SwitchName 'Default Switch' }
     'add-disk' {
@@ -200,7 +209,8 @@ try {
     }
     if ($clock.ElapsedMilliseconds -ge $state_due) {
       $state_due = $clock.ElapsedMilliseconds + 500
-      if ((Hyper-V\Get-VM -Id $vm.Id).State -eq 'Off') { $result.ended = 'the VM turned off' }
+      # Not while its last words still come.
+      if (-not $came -and (Hyper-V\Get-VM -Id $vm.Id).State -eq 'Off') { $result.ended = 'the VM turned off' }
     }
     if ($clock.Elapsed.TotalSeconds -ge $request.seconds) { $result.ended = 'time was up' }
   }

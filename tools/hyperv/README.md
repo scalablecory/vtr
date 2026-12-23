@@ -15,6 +15,9 @@ python3 tools/hyperv/hv_run.py IMAGE.vhdx --seconds 60 --expect "demo ok"
   `add-adapter`, `disconnect-adapter`, `connect-adapter`, `add-disk` (blank, 64 MiB),
   `remove-disk`, `suspend`, `resume`, `reset`.
 - The VM is deleted after each run, and one run goes on at a time.
+- WSL cannot reach the VM's address: Windows does not route between the two networks. A
+  client on Windows can, such as its `curl.exe`. What the console has said so far is in
+  `out\ID\console.txt` in the runner's folder while the run goes on.
 
 ## What the runner may do
 
@@ -38,6 +41,11 @@ host once it is installed.
   and the next boot. The runner reads one connection to the pipe and never opens another.
   Changed: it connects again while the VM is on. That the pipe breaks at a reset is read
   from the code, not seen: if it only goes silent, this does not help.
+- **The last lines before the VM turns off.** Seen twice: the console ended in the middle of
+  a line that the image had printed whole. The runner looked at the VM's state and left what
+  was still in the pipe. Changed: it ends only after a look at the pipe that found nothing.
+- **An adapter that comes back with its address.** `add-adapter` makes one with a new
+  address, always. Changed: `restore-adapter` adds one with the address of the last removed.
 
 An image that resets by itself does so for as long as the run lasts, and each reset is a
 line in the host's event log. Let it wait before each, and give the run a short `--seconds`
