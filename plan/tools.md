@@ -26,6 +26,15 @@ spaces). Ticked items stay as the record.
     `DEBUGINFOD_URLS` (it sent build ids to debuginfod.ubuntu.com and waited, 842 s
     deps runs), with a test each.
 
+- [ ] From the one-tls-server self-review (2026-12-22):
+  - [ ] `decisions.py renumber OLD NEW`: the record, its citations and the index (by hand,
+    about 15 edits over 20 files).
+  - [ ] `mutate.py --skip-proven`: skip entries killed at the same code (10 of a closing
+    run's 11.7 minutes re-proved such entries).
+  - [ ] A probe-coverage listing: which libraries `tests/freestanding/` instantiates.
+  - [ ] `footprint.py diff` over several witnesses with the base built once (six serial
+    diffs, about 4 minutes each).
+
 - [ ] Two `ci.sh deps` tool tests fail under load (load 7.5, a 338 s deps run,
   2026-12-22) and pass alone: test_screenshots_dashboard's "a log stream that ends is
   stale whatever it showed" (its 2 s fill wait) and test_tcp_control's "successful

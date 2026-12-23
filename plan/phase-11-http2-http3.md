@@ -145,6 +145,16 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `tls_connection_option_test` (39 cases) and `tls_quic_option_test` (25) run
           both suites with every server over the option; `quic_tls_test` a handshake
           through it.
+      - [ ] With `web::h3`, each TCP TLS connection carries 32 bytes of QUIC state and
+            tests a handler pointer in each `receive`, `write`, `update_key` and `close`
+            (decision 0217); unmeasured. Claude's reading: a `tls_stream_bench` case over
+            `with_quic_option` first; then the state behind a pointer (8 bytes) or passed
+            through `provide()` and `start()`, and typed stream and QUIC handles so the
+            record path needs no test.
+      - [ ] No 32-bit preset instantiates `tls::server` (any provider) or quic's
+            `tls_server_session`: `vtr_freestanding_probe` has no tls file. Claude's
+            reading: a `tests/freestanding/` probe of the client and server over
+            `default_provider`, the server over `with_quic_option`, and the session.
       - [ ] quic_hq (QUIC only, `with_quic<P>`) grows .text by 16 bytes on linux-clang:
             the QUIC ClientHello checks moved into `server::check_quic_hello`, which that
             build does not inline (+101 there, `on_client_hello` -91).
