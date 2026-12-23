@@ -169,8 +169,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           hello_web_events on linux-gcc too).
       - [ ] HTTP/3's datagram buffers and request streams are not in the boot report's
             worst case: no limit of the report bounds them.
-    - [ ] A coroutine frame refused by the default pool (`no_frame`) in the HTTP/3 server
-          has no test; `vtr_http3`'s server template is not built on a 32-bit preset.
+    - [x] A handler task's frame refused (`no_frame`) is tested: `http3::server` takes its
+          tasks' frames from a fourth template argument, `Frames` (the default pool unless
+          named), and `http3_server_test` refuses one through `testing::counting_frames`
+          (503 at once, the response buffer back, the next request served). The server
+          template is built on every freestanding preset, qemu-cortex-m and qemu-riscv32
+          included (`vtr_freestanding_probe`, `tests/freestanding/http3_probe.cpp`). The
+          datagram driver's and `serve`'s frames stay the default pool's.
     - [x] `quic::driver` answers an empty datagram pool at once (decision 0124): a send
           stays with its connection, an arriving datagram is received into the driver's
           one reserve buffer and dropped, a send the socket refuses with `no_buffer_space`

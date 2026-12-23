@@ -648,5 +648,29 @@
   "test": "http3_server_test",
   "why": "a read wakes the driver, which sends the credit it extended",
   "filter": "past the stream's credit is read as it arrives"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/server.hpp",
+  "from": "      return frame_try_allocate(size, self.task_frames());",
+  "to": "      return (void)self, frame_try_allocate(size, alloc::default_pool{});",
+  "test": "http3_server_test",
+  "why": "a handler task's frame comes from the server's Frames",
+  "filter": "frame refused is answered 503"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "      ++stats_->no_frame;",
+  "to": "      (void)0;",
+  "test": "http3_server_test",
+  "why": "a refused handler frame is counted in no_frame",
+  "filter": "frame refused is answered 503"
+ },
+ {
+  "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
+  "from": "      return refuse(s, id, 503);\n    }\n    r->task = task.handle;",
+  "to": "      return refuse(s, id, 500);\n    }\n    r->task = task.handle;",
+  "test": "http3_server_test",
+  "why": "a refused handler frame is answered 503 (exhaustion, decision 0124)",
+  "filter": "frame refused is answered 503"
  }
 ]

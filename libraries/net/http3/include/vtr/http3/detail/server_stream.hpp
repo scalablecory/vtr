@@ -19,8 +19,8 @@ namespace vtr::http3 {
 // read(); an empty piece means the body ended. The stream's credit grows only by what has
 // been read. An error ends the body for good, as server.hpp's "Bodies" says. No trailers
 // are given (HTTP/3's are dropped).
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
-class server<Socket, Timers, Handler>::body_reader {
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+class server<Socket, Timers, Handler, Frames>::body_reader {
 public:
   static constexpr std::size_t chunk_bytes = 4096;
 
@@ -134,8 +134,8 @@ private:
 // write returning false means the response failed (the stream reset, the heap refused, the
 // connection ended): stop writing. finish() is called for the handler if it returns
 // without. Not offered: trailers (add_trailer refuses each).
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
-class server<Socket, Timers, Handler>::response_stream : public http::response_fields {
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+class server<Socket, Timers, Handler, Frames>::response_stream : public http::response_fields {
 public:
   static constexpr std::uint64_t unknown_length = server_connection::unknown_length;
   std::uint64_t content_length = unknown_length;
@@ -269,11 +269,10 @@ private:
   bool failed_ = false;
 };
 
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
-detail::request_run
-server<Socket, Timers, Handler>::run_streamed(server& self, run& r, const http::request_head& head,
-                                              std::span<const std::byte> body, alloc::arena& arena,
-                                              io::cancel_token stop) {
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streamed(
+    server& self, run& r, const http::request_head& head, std::span<const std::byte> body,
+    alloc::arena& arena, io::cancel_token stop) {
   io::linked_cancel_source handler_stop(stop);
   r.stop = &handler_stop.source();
   (void)body; // pulled (body_reader)
@@ -308,10 +307,10 @@ server<Socket, Timers, Handler>::run_streamed(server& self, run& r, const http::
 // A streaming handler threw: before its head, its failure_response (or a bare 500) is sent
 // as a buffered response in a response buffer taken now (none: the stream is reset); after
 // it, the stream is reset.
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
-void server<Socket, Timers, Handler>::stream_failed(run& r, const http::request_head& head,
-                                                    const std::exception* what,
-                                                    response_stream& out) noexcept {
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::stream_failed(run& r, const http::request_head& head,
+                                                            const std::exception* what,
+                                                            response_stream& out) noexcept {
   out.finished_ = true;
   out.failed_ = true;
   if (out.head_sent_ || r.gone) {

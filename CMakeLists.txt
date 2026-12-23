@@ -44,9 +44,10 @@ if(VTR_FREESTANDING)
   set_target_properties(vtr_native_stream_layout PROPERTIES EXCLUDE_FROM_ALL TRUE)
   target_link_libraries(vtr_native_stream_layout PRIVATE vtr_netstack vtr_warnings vtr_profile)
 
-  add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp)
+  add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp
+    tests/freestanding/http3_probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
-    vtr_async_io vtr_allocators vtr_warnings vtr_profile)
+    vtr_async_io vtr_allocators vtr_http3 vtr_quic vtr_warnings vtr_profile)
 
   # Every compiled portable library and driver, linked in whole against the platform
   # runtime, so a missing runtime symbol fails here (tests/freestanding/link_probe.cpp).

@@ -6,14 +6,14 @@
 // The handler is one of http's kinds, chosen at compile time (only that path is built):
 //   - buffered: `void operator()(const http::request&, http::response&)`, called when a
 //     request's stream has ended (server_connection offers it then) and answered at once;
-//   - buffered and awaited (decision 0102; 0108 item 16): the call returns an awaitable,
-//     which a task of the request's own awaits (a child of the endpoint's serve: the
-//     driver goes on meanwhile), at most one per open request stream, so at most the
-//     QUIC connection's max_streams_bidi at once. Its frame comes from the default pool
-//     (none: 503, `no_frame`). The request's stop (http::request::stop()) is requested
-//     at the server's stop, the connection's end, and the peer's reset of the stream
-//     (whose response is then dropped). A pulling one (http::pulling_handler) is given the
-//     body through request::streamed_body();
+//   - buffered and awaited (decision 0102; 0108 item 16): the call returns an awaitable, which a
+//     task of the request's own awaits (a child of the endpoint's serve: the driver goes on
+//     meanwhile), at most one per open request stream, so at most the QUIC connection's
+//     max_streams_bidi at once. Its frame comes from the server's frame source, `Frames` (the
+//     default pool unless named; none: 503, `no_frame`). The request's stop (http::request::stop())
+//     is requested at the server's stop, the connection's end, and the peer's reset of the stream
+//     (whose response is then dropped). A pulling one (http::pulling_handler) is given the body
+//     through request::streamed_body();
 //   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,
 //     response_stream&)`, its task started as an awaited one's. Its response's head goes
 //     with its first write or flush, each write a DATA frame; a write waits while more
@@ -70,10 +70,12 @@
 #include <exception>
 #include <span>
 #include <string_view>
+#include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/async_frame.hpp>
+#include <vtr/coro/frame.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/handler.hpp>
 #include <vtr/http/parser.hpp>
@@ -131,16 +133,30 @@ struct server_stats {
 };
 
 namespace detail {
-// A request's handler task: started by hand, its frame from the default pool (none: a
-// null handle), destroyed by the server once its end_of_run is reached. Its header
-// (vtr/coro/async_frame.hpp) ends a chain: nothing awaits it.
+// A request's handler task: started by hand, its frame from its server's `Frames` (its
+// first argument's task_frames(); none: a null handle), destroyed by the server once its
+// end_of_run is reached. Its header (vtr/coro/async_frame.hpp) ends a chain: nothing
+// awaits it.
+template <class Frames>
 struct request_run {
   struct promise_type : async_frame {
-    static void* operator new(std::size_t size) noexcept {
+    static void* operator new(std::size_t size) noexcept
+      requires std::same_as<Frames, alloc::default_pool>
+    {
       return alloc::default_pool::allocate(size);
     }
+    // Always inlined, as vtr/coro/frame.hpp's are: the frame's size is a constant there.
+    template <class Self, class... Args>
+      requires(!std::same_as<Frames, alloc::default_pool>)
+    VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t size, Self& self,
+                                                     Args&...) noexcept {
+      return frame_try_allocate(size, self.task_frames());
+    }
     static void operator delete(void* frame, std::size_t size) noexcept {
-      alloc::default_pool::deallocate(frame, size);
+      if constexpr (std::same_as<Frames, alloc::default_pool>)
+        alloc::default_pool::deallocate(frame, size);
+      else
+        frame_deallocate(frame, size);
     }
     static request_run get_return_object_on_allocation_failure() noexcept { return {}; }
     request_run get_return_object() noexcept {
@@ -158,16 +174,21 @@ struct request_run {
 } // namespace detail
 
 // HTTP/3 on one QUIC endpoint (the header comment).
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler>
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler,
+          class Frames = alloc::default_pool>
 class server {
+  static_assert(vtr::frame_allocator_source<Frames>);
+
 public:
   // Every argument is referenced and must outlive the server. `socket` is the endpoint's
   // UDP socket (failures as values: io::legacy_datagram_socket), `datagrams` its buffers
   // (at least 1500 octets each), `responses` the response buffers, `memory` the heap and
-  // the requests' arenas. Panics unless `cfg.valid()`.
+  // the requests' arenas, `frames` the handler tasks' coroutine frames (the datagram
+  // driver's and serve's come from the default pool). Panics unless `cfg.valid()`.
   server(Socket& socket, Timers& timers, buffer_pool& datagrams, buffer_pool& responses,
          Handler& handler, alloc::arena_memory& memory, const server_config& cfg,
-         server_stats& stats, quic::driver_stats& driver_stats) noexcept;
+         server_stats& stats, quic::driver_stats& driver_stats,
+         Frames& frames = vtr::default_frames) noexcept;
   server(const server&) = delete;
   server& operator=(const server&) = delete;
   // Requires that serve has returned (or never ran).
@@ -199,6 +220,8 @@ public:
   [[nodiscard]] std::size_t running() const noexcept { return running_; }
   // The driver, for its wake() (a task that queued output outside a turn calls it).
   [[nodiscard]] quic::driver<Socket, Timers>& datagram_driver() noexcept { return driver_; }
+  // The handler tasks' frame source. For detail::request_run only.
+  [[nodiscard]] decltype(auto) task_frames() const noexcept { return frames_.get(); }
 
 private:
   struct session;
@@ -254,12 +277,13 @@ private:
   void handler_failed(const http::request_head& head, const std::exception* what) noexcept;
   void handler_failed(const http::request_head& head, const std::exception* what, response& rs,
                       vtr::lease& rb) noexcept;
-  static detail::request_run run_awaited(server& self, run& r, const http::request_head& head,
-                                         std::span<const std::byte> body, alloc::arena& arena,
-                                         vtr::lease rb, io::cancel_token stop);
-  static detail::request_run run_streamed(server& self, run& r, const http::request_head& head,
-                                          std::span<const std::byte> body, alloc::arena& arena,
-                                          io::cancel_token stop);
+  static detail::request_run<Frames>
+  run_awaited(server& self, run& r, const http::request_head& head, std::span<const std::byte> body,
+              alloc::arena& arena, vtr::lease rb, io::cancel_token stop);
+  static detail::request_run<Frames> run_streamed(server& self, run& r,
+                                                  const http::request_head& head,
+                                                  std::span<const std::byte> body,
+                                                  alloc::arena& arena, io::cancel_token stop);
   void stream_failed(run& r, const http::request_head& head, const std::exception* what,
                      response_stream& out) noexcept;
   void wake() noexcept { driver_.wake(); }
@@ -276,6 +300,7 @@ private:
   std::size_t session_count_ = 0;
   std::size_t running_ = 0;                // handler tasks not yet ended
   std::coroutine_handle<> serve_waiter_{}; // serve, waiting for the last task to end
+  [[no_unique_address]] alloc::held_allocator<Frames> frames_; // the handler tasks' frames
 };
 
 } // namespace vtr::http3

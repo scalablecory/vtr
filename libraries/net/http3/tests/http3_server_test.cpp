@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http3/server.hpp>
 #include <vtr/http3/testing/client.hpp>
@@ -89,9 +90,8 @@ struct server_side {
   }
 };
 
-template <class Handler>
-task<void> serve(h3::server<socket_t, exec::executor, Handler>& s, quic::endpoint& ep,
-                 io::cancel_token stop, bool& ended) {
+template <class Server>
+task<void> serve(Server& s, quic::endpoint& ep, io::cancel_token stop, bool& ended) {
   co_await s.serve(ep, stop);
   ended = true;
 }
@@ -105,8 +105,9 @@ task<void> fetch(fixture& f, socket_t& sock, quic::connection& c, quic::testing:
   done = true;
 }
 
-// One server with `Handler` and one client, run until the client's requests are done.
-template <class Handler>
+// One server with `Handler` (its tasks' frames from `Frames`) and one client, run until the
+// client's requests are done.
+template <class Handler, class Frames = alloc::default_pool>
 struct scenario {
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
                     std::uint64_t seed = 1, h3::server_config cfg = {})
@@ -114,7 +115,8 @@ struct scenario {
         ep(quic::endpoint_config{.connection = fx.qcfg(), .tls = {srv.get(), &server_side::make}},
            srv->slots),
         ss(*socket_t::bind(fx.net, fx.server_ep)), cs(*socket_t::bind(fx.net, fx.client_ep)),
-        server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats),
+        server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats,
+               frames),
         cmem(std::make_unique<storage>()), client(cmem->memory()) {
     fx.ex.spawn(serve(server, ep, fx.stop.token(), served));
   }
@@ -131,7 +133,8 @@ struct scenario {
   socket_t ss, cs;
   h3::server_stats stats{};
   quic::driver_stats dstats{};
-  h3::server<socket_t, exec::executor, Handler> server;
+  Frames frames{};
+  h3::server<socket_t, exec::executor, Handler, Frames> server;
   std::unique_ptr<storage> cmem;
   quic::connection client;
   quic::testing::fake_tls ctls{{.seed = 3}};
@@ -690,6 +693,34 @@ TEST_CASE("http3 server: no response buffer is answered 503 at once, awaited") {
   CHECK_EQ(h.started, 0u); // never called
   CHECK_EQ(sc.stats.no_response_buffer, 1u);
   CHECK_EQ(sc.server.running(), 0u);
+}
+
+TEST_CASE("http3 server: a handler task's frame refused is answered 503 at once, the next "
+          "served") {
+  awaited_handler h{nullptr, time::milliseconds(1)};
+  scenario<awaited_handler, testing::counting_frames> sc(h);
+  h.ex = &sc.fx.ex;
+  sc.frames.refusals = 1; // the first task's frame
+  const std::size_t responses_free = sc.fx.responses.available();
+  sc.app.requests.push_back(get("/a"));
+  sc.app.close_when_done = false;
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }));
+  CHECK_EQ(sc.app.requests[0].status, 503u);
+  CHECK_EQ(h.started, 0u); // never called
+  CHECK_EQ(sc.stats.no_frame, 1u);
+  CHECK_EQ(sc.frames.refused, 1u);
+  CHECK_EQ(sc.server.running(), 0u);
+  CHECK_EQ(sc.fx.responses.available(), responses_free); // its response buffer went back
+  // The next request, on the same connection, has its frame and its answer.
+  sc.app.requests.push_back(get("/b"));
+  sc.app.close_when_done = true;
+  REQUIRE(sc.fx.run_until([&] { return sc.fetched; }));
+  CHECK_EQ(sc.app.requests[1].status, 200u);
+  CHECK_EQ(sc.app.requests[1].response_body, std::string("/b"));
+  CHECK_EQ(sc.stats.no_frame, 1u);
+  CHECK_EQ(sc.frames.allocations, 1u);
+  CHECK_EQ(sc.frames.in_use(), 0u);
 }
 
 namespace {

@@ -88,17 +88,18 @@ caller releases it. `respond`, `respond_head` and `respond_data` copy their argu
 
 `server` borrows its socket, timers, pools, handler, arena memory, config and counters,
 all of which must outlive `serve`. Each awaited or streaming request is a coroutine whose
-frame comes from the default pool (a refused frame: 503 at once); each takes one
-response buffer from the responses pool (none free: 503 at once, `no_response_buffer`).
-A streaming write waits while the stream's queued output is over `write_window`, bounded
-by `write_timeout` (then the stream is reset). The pulled kinds (pulling, streaming,
-mixed) start at the request's head; their body reader takes a 4096-octet piece buffer
+frame comes from the server's `Frames` (the default pool unless the fourth template
+argument names another `frame_allocator_source`; a refused frame: 503 at once, `no_frame`;
+the driver's and `serve`'s frames are the default pool's); each takes one response buffer
+from the responses pool (none free: 503 at once, `no_response_buffer`). A streaming write
+waits while the stream's queued output is over `write_window`, bounded by `write_timeout`
+(then the stream is reset). The pulled kinds (pulling, streaming, mixed) start at the
+request's head; their body reader takes a 4096-octet piece buffer
 (`body_reader::chunk_bytes`) from the request's arena at its first read, reads QUIC no
 further than that buffer, and waits for input at most `read_timeout` (408); a body past
 `max_body` is 413. A mixed handler's request it does not stream is gathered first. A
-peer's reset or the connection's end
-cancels the request's stop token; `serve` returns after the driver's loop and every
-request's task has ended.
+peer's reset or the connection's end cancels the request's stop token; `serve` returns
+after the driver's loop and every request's task has ended.
 
 Cancellation: a peer's RESET_STREAM drops the request's record (and a section it left
 unread is cancelled on the decoder stream, RFC 9204 4.4.2); a peer's STOP_SENDING drops
@@ -165,15 +166,18 @@ memory.
   body read in pieces with credit following the reads, a read past frame octets, the
   framing the head says, trailers (blocked on the encoder stream, past the limit), a
   Content-Length broken, the rest refused after an early answer, a reset, `gather`.
-- `http3_server_test` (23 cases, over the simulator's datagrams with QUIC's test
+- `http3_server_test` (24 cases, over the simulator's datagrams with QUIC's test
   handshake): each handler kind, fields, a throw before and after the head, 503 on no
-  response buffer (buffered and awaited), a 431 counted in `protocol_answers`, a pulled
-  body past the stream's credit, a stalled reader holding the client back, 413 and 408
-  on a pulled body, an early answer's STOP_SENDING, a mixed handler's gathered and pulled
-  bodies and a gathered 413, back-pressure and its timeout, a peer's reset, stop, a lossy
-  link at three seeds.
+  response buffer (buffered and awaited) and on a refused task frame, a 431 counted in
+  `protocol_answers`, a pulled body past the stream's credit, a stalled reader holding the
+  client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a mixed
+  handler's gathered and pulled bodies and a gathered 413, back-pressure and its timeout,
+  a peer's reset, stop, a lossy link at three seeds.
 - `http3_frame_fuzz`: the frame reader, chunked reading equal to whole reading.
 - `http3_hello_runs`: the example.
+- `vtr_freestanding_probe` (`tests/freestanding/http3_probe.cpp`): the server template
+  with a pulling and a streaming handler, built on every freestanding preset
+  (qemu-cortex-m and qemu-riscv32 among them).
 - Mutations: `tests/mutations.json`. Two entries survive by design: the 431 test of a
   decoded list size the decoder already reports as overflow, and `protocol_answers`'
   count at a connection's end, which no case reaches after the last turn's count.

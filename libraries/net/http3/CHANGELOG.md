@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `server`'s fourth template argument, `Frames` (default `alloc::default_pool`), is the
+  handler tasks' frame source, a constructor argument after the counters; a refused frame
+  is 503 at once (`no_frame`). `tests/freestanding/http3_probe.cpp` builds the server
+  template on every freestanding preset, the 32-bit ones included.
+
 - Pulled request bodies: `config::offer_heads` offers a request at its head and
   `server_connection::read_body` reads its body as it arrives, QUIC's stream credit
   following the reads (`body_piece`, `event_kind::body`, `body_pulled`, `gather`); a
