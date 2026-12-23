@@ -7,8 +7,12 @@ of the entire repository as a high quality enthusiast high perf design. the revi
 be conducted systematically, every file." The lead session then offered a phase document
 for its speed findings, and reports that the owner said yes. Shown a summary of this one
 and asked about it, the owner said "push the speed-plan branch". Claude's reading: that is
-the document alone. Everything else here is Claude's proposal, which the owner then
-accepted as recommended: the choice, order, limits and budgets.
+the document alone. The owner then accepted the phase, its milestone and the split of what
+may start before M5. The order inside it, the limits, the stop conditions and the byte
+budgets are Claude's estimates, which the lead may change with a reason. The owner, the
+same day: "i don't know what size budget you think i accepted. i'm not tracking any size
+budget. i'm not personally reviewing these plans." The budgets are check points: work that
+goes over one asks the lead.
 
 The review read code and measured nothing. So a finding here is a suspicion with a place
 in the code, and each item starts with the measurement that can end it. Lines are those

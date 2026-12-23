@@ -46,10 +46,22 @@ constexpr void store_le64(std::byte* p, std::uint64_t v) noexcept {
 
 // Overwrites `s` with zeros through a volatile pointer, so the stores survive even when
 // the object is about to die (a plain memset there is a dead store the optimizer drops).
-inline void wipe(std::span<std::byte> s) noexcept {
-  volatile std::byte* p = s.data();
-  for (std::size_t i = 0; i < s.size(); ++i)
-    p[i] = std::byte{0};
+// Words where the address allows. Never inlined: a compiler unrolls the volatile stores into
+// each of the many callers.
+[[gnu::noinline]] inline void wipe(std::span<std::byte> s) noexcept {
+  using word [[gnu::may_alias]] = std::size_t;
+  std::byte* p = s.data();
+  std::size_t left = s.size();
+  const auto store_octet = [&] {
+    *static_cast<volatile std::byte*>(p++) = std::byte{0};
+    --left;
+  };
+  while (left != 0 && reinterpret_cast<std::uintptr_t>(p) % sizeof(word) != 0)
+    store_octet();
+  for (; left >= sizeof(word); left -= sizeof(word), p += sizeof(word))
+    *reinterpret_cast<volatile word*>(p) = 0;
+  while (left != 0)
+    store_octet();
 }
 template <class T>
 void wipe_object(T& t) noexcept {

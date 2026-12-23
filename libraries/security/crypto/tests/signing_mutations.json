@@ -87,7 +87,7 @@
  },
  {
   "file": "libraries/security/crypto/include/vtr/crypto/detail/mp.hpp",
-  "from": "    mont_mul(acc, md.one.data(), md.one.data(), md);\n    [[maybe_unused]] volatile L used = acc[0];",
+  "from": "      mont_mul(acc, md.one.data(), md.one.data(), md);\n      [[maybe_unused]] volatile L used = acc[0];",
   "to": "",
   "test": "crypto_signing_test",
   "filter": "no key and no nonce",
@@ -111,5 +111,10 @@
   "why": "the DRBG leaves its output, a new private key, on the stack"
  },
  {"file": "libraries/security/crypto/include/vtr/crypto/detail/ec.hpp", "from": "assign_secret(V, hmac<H>::mac(K, V));\n      for", "to": "V = hmac<H>::mac(K, V);\n      for", "test": "crypto_signing_test", "filter": "no key and no nonce", "why": "the MAC that is the nonce is left on the stack"},
- {"file": "libraries/security/crypto/src/sha2.cpp", "from": "    p[i] = 0;", "to": "    (void)p[i];", "test": "crypto_signing_test", "filter": "message schedule", "why": "a message schedule, which may hold a key, is left on the stack"}
+ {"file": "libraries/security/crypto/src/sha2.cpp", "from": "  wipe_object(w); // the schedule of a block that may hold a key", "to": "", "test": "crypto_signing_test", "filter": "message schedule", "why": "SHA-256 leaves a message schedule, which may hold a key, on the stack"},
+ {"file": "libraries/security/crypto/src/sha2.cpp", "from": "  wipe_object(w); // as above", "to": "", "test": "crypto_signing_test", "filter": "message schedule", "why": "SHA-512 leaves a message schedule on the stack"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/bytes.hpp", "from": "  while (left != 0 && reinterpret_cast<std::uintptr_t>(p) % sizeof(word) != 0)\n    store_octet();", "to": "  while (left != 0 && reinterpret_cast<std::uintptr_t>(p) % sizeof(word) != 0) {\n    ++p;\n    --left;\n  }", "test": "crypto_hash_test", "filter": "wipe zeroes the bytes", "why": "the octets before the first whole word stay"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/bytes.hpp", "from": "    *reinterpret_cast<volatile word*>(p) = 0;", "to": "    (void)p;", "test": "crypto_hash_test", "filter": "wipe zeroes the bytes", "why": "the whole words stay"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/bytes.hpp", "from": "  while (left != 0)\n    store_octet();", "to": "", "test": "crypto_hash_test", "filter": "wipe zeroes the bytes", "why": "the octets after the last whole word stay"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/bytes.hpp", "from": "  for (; left >= sizeof(word); left -= sizeof(word)", "to": "  for (; left != 0; left -= left < sizeof(word) ? left : sizeof(word)", "test": "crypto_hash_test", "filter": "wipe zeroes the bytes", "why": "a word is written past the end"}
 ]

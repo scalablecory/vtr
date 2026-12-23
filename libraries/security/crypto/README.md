@@ -45,8 +45,8 @@ Public headers (`include/vtr/crypto/`):
 - `include/vtr/crypto/cpu_features.hpp`: `cpu_features`, the instructions the platform
   reports; the default selects the portable code.
 - `include/vtr/crypto/error.hpp`: `error`, why a public-key operation or the DRBG failed.
-- `include/vtr/crypto/bytes.hpp`: big- and little-endian loads and stores, `wipe`,
-  constant-time `equal` and selection.
+- `include/vtr/crypto/bytes.hpp`: big- and little-endian loads and stores, `wipe` and
+  `assign_secret` (which wipes what it assigned from), constant-time `equal`.
 - `include/vtr/crypto/secret.hpp`: `secret<N>`, a copyable fixed-size secret wiped on
   destruction.
 - `include/vtr/crypto/sha2.hpp`: `sha256`, `sha384`, `sha512` (incremental, state wiped).
@@ -73,6 +73,8 @@ Internals (`include/vtr/crypto/detail/`):
   limb arrays and Montgomery arithmetic, under every public-key algorithm.
 - `include/vtr/crypto/detail/weierstrass.hpp`: P-256 and P-384 parameters and
   `weierstrass<C, L>`, projective points with complete addition formulas.
+- `include/vtr/crypto/detail/generator_comb.hpp`: P-256's generator times a secret scalar,
+  for key generation and signing: a table of 1,024 bytes made by the compiler.
 - `include/vtr/crypto/detail/curve25519.hpp`: the 2^255 - 19 field, the X25519 ladder, the
   edwards25519 group, point encoding and the scalar field modulo L.
 - `include/vtr/crypto/detail/ec.hpp`: key generation, ECDH, ECDSA with hedged RFC 6979
@@ -182,9 +184,13 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   read the round keys from the key object (`crypto_aes_gcm_test` searches the stack after
   a seal and an open). The compiler may still spill a register: the search is evidence for
   GCC 14 at -Og and Clang 20 at -O2, the builds that run it, and no guarantee.
-- Only the long-lived secrets are wiped (private keys, nonces, shared secrets, the DRBG
-  state, the intermediate scalars of signing). Field temporaries left on the stack by the
-  arithmetic are not; a stack that outlives its secrets should be cleared by the caller.
+- What is wiped: private keys, nonces and the MACs they come from, a nonce's inverse,
+  shared secrets, the DRBG's state and output, the results and last table entries of
+  secret multiplications, 1/z, SHA-2's message schedules. `crypto_signing_test` searches
+  the stack for them after a P-256 signature and its parts, on linux-gcc, linux-clang and
+  linux-aarch64: evidence for those builds, no guarantee. The field arithmetic's other
+  temporaries are not wiped, a result's z among them (many of those would tell something
+  about the scalars); a stack that outlives its secrets should be cleared by the caller.
 - Ed25519 verification is cofactorless and accepts small- and mixed-order public keys
   (RFC 8032 allows both): a signer who chooses such a key can make signatures that
   cofactored verifiers judge differently. Protocols that need strong unforgeability
@@ -213,12 +219,15 @@ debug build); the 1,000-iteration one is.
   `crypto_rsa_test` in shards, `crypto_ed25519_test`).
 - Edge cases against OpenSSL, pyca/cryptography and Python's integers; every flipped
   bit, wrong size and non-canonical encoding refused.
+- `crypto_signing_test`: every entry of the generator's table and edge, patterned and
+  random scalars against the general multiplication; the stack searched for secrets.
 - `crypto_ct_test`: decision 0045's constant-time check under valgrind, with the
   `crypto_ct_planted` control.
 - `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`.
 
 Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths
-are in `tests/mutations.json`; the older ones are listed in `tests/README.md` as prose,
+are in `tests/mutations.json`, those of signing, SHA-2's schedule and the wipes in
+`tests/signing_mutations.json`; the older ones are listed in `tests/README.md` as prose,
 with the equivalent mutants.
 
 ## Benchmarks

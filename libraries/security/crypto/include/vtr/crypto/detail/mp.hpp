@@ -278,7 +278,8 @@ constexpr void mod_sub(L* r, const L* a, const L* b, const modulus<L, N>& md) no
 }
 
 // r = a^e (Montgomery form in and out) for a public exponent e of e_bits bits.
-template <class L, std::size_t N, std::size_t E>
+// SecretBase leaves nothing of the result on the stack, for one more product.
+template <bool SecretBase = false, class L, std::size_t N, std::size_t E>
 constexpr void mont_pow(L* r, const L* a, const std::array<L, E>& e, std::size_t e_bits,
                         const modulus<L, N>& md) noexcept {
   L acc[N] = {};
@@ -291,13 +292,14 @@ constexpr void mont_pow(L* r, const L* a, const std::array<L, E>& e, std::size_t
   }
   for (std::size_t i = 0; i < md.n; ++i)
     r[i] = acc[i];
-  // The result is a secret where the base is (the inverse of a nonce), and the working space
-  // of the last product still holds it: a product of public values covers that, and the read
-  // through a volatile keeps the compiler from leaving it out.
-  if !consteval {
-    mont_mul(acc, md.one.data(), md.one.data(), md);
-    [[maybe_unused]] volatile L used = acc[0];
-    wipe_object(acc);
+  // The working space of the last product still holds the result: a product of public values
+  // covers that, and the read through a volatile keeps the compiler from leaving it out.
+  if constexpr (SecretBase) {
+    if !consteval {
+      mont_mul(acc, md.one.data(), md.one.data(), md);
+      [[maybe_unused]] volatile L used = acc[0];
+      wipe_object(acc);
+    }
   }
 }
 
@@ -357,7 +359,7 @@ constexpr void mont_inv_prime(L* r, const L* a, const modulus<L, N>& md) noexcep
   std::array<L, N> e = md.m;
   const L two[N] = {2};
   sub(e.data(), e.data(), two, md.n);
-  mont_pow(r, a, e, md.n * limb_bits<L>, md);
+  mont_pow<true>(r, a, e, md.n * limb_bits<L>, md);
 }
 
 // Constant-time selection of table[index] (count entries of n limbs each) into r: every
