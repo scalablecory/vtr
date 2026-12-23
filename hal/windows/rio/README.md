@@ -170,7 +170,7 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 - `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
 - `rio_growth_test` (9 cases): growth of the buffers and the queue, and what a refusal
   says; Windows' refusals **by injection only**.
-- `rio_datagram_test` (13 cases): bursts up to and past the depth, batches, segments,
+- `rio_datagram_test` (16 cases): bursts up to and past the depth, batches, segments,
   refusals.
 - `rio_failure_test` (6 cases): **by injection only**, a call that Windows refuses.
 - **Not tested**: a real network, loss on the way, hops that ran out, a multicast

@@ -186,7 +186,8 @@ public:
     return {state_, std::move(buffer), token};
   }
   // The lease's bytes as one datagram. Canceled once it has started, the send ends canceled
-  // and the datagram still goes out. Values: io::is_datagram_outcome's.
+  // and the datagram still goes out; closed before the loop's next pass, the socket sends
+  // nothing of it and the send throws closed. Values: io::is_datagram_outcome's.
   // Throws: invalid_argument (message_too_long) for more than datagram_limits::send_size
   // or than UDP carries; state_conflict (closed); io_failure.
   send_awaiter send_to(vtr::lease buffer, const E& to, io::cancel_token token = {}) noexcept {

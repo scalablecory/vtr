@@ -3,10 +3,14 @@
 // datagrams.
 #include "fixtures.hpp"
 
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <thread>
 #include <vector>
 #include <vtr/io/testing/thrown.hpp>
+#include <vtr/testing/panics.hpp>
 
 using namespace vtr;
 using namespace vtr::rio::testing;
@@ -249,6 +253,71 @@ TEST_CASE("rio: a socket closed with receives posted and waiting ends them; its 
     CHECK(turn_until(p,
                      [&] { return on.stats().completions == 32u * static_cast<unsigned>(i + 1); }));
   }
+}
+
+TEST_CASE("rio: a socket closed right after a send, before the loop turned, ends it") {
+  iocp::port p;
+  rio::engine on(p, roomy(0));
+  pool_type pool;
+  auto to = bound(on, depth(4));
+  p.poll();
+  const std::size_t others = on.locked_bytes();
+  ended sent;
+  {
+    auto from = bound(on, depth(1));
+    start_detached(send(from, letter(pool, 10, 7), to.local_endpoint(), &sent));
+    from.close();
+    CHECK(!sent.done); // never from inside the call
+  }
+  CHECK(turn_until(p, [&] { return sent.done && on.locked_bytes() == others; }));
+  CHECK(sent.threw == (caught{thrown::state_conflict, vtr::errc::closed}));
+  CHECK_EQ(pool.available(), 64u);
+  // The datagram did not go out: Windows had not been told of it.
+  CHECK(!turn_until(p, [&] { return to.stats().received != 0; }, 10));
+}
+
+TEST_CASE("rio: a socket closed right after it took a datagram ends the receive it posted again") {
+  iocp::port p;
+  rio::engine on(p, roomy(0));
+  pool_type pool;
+  auto from = bound(on, depth(1));
+  p.poll();
+  const std::size_t others = on.locked_bytes();
+  {
+    auto to = bound(on, depth(4));
+    ended sent, in;
+    REQUIRE(drive(p, send(from, letter(pool, 10, 7), to.local_endpoint(), &sent)));
+    REQUIRE(turn_until(p, [&] { return to.stats().received == 1; }));
+    start_detached(receive(to, pool.try_acquire(), &in));
+    CHECK(in.done && in.size.has_value()); // taken inside the call: nothing committed since
+    to.close();
+  }
+  CHECK(turn_until(p, [&] { return on.locked_bytes() == others; }));
+}
+
+TEST_CASE("rio: an engine destroyed with requests that no pass committed ends") {
+  // In a child that ends itself: an engine that waits for good would hang the test.
+  CHECK(vtr::testing::holds_in_child([] {
+    std::thread([] {
+      std::this_thread::sleep_for(std::chrono::seconds(5));
+      std::_Exit(3);
+    }).detach();
+    iocp::port p;
+    pool_type pool;
+    ended sent, in;
+    {
+      rio::engine on(p, roomy());
+      auto from = bound(on, depth(1));
+      auto to = bound(on, depth(4));
+      if (!drive(p, send(from, letter(pool, 10, 7), to.local_endpoint(), &sent)) ||
+          !turn_until(p, [&] { return to.stats().received == 1; }))
+        return false;
+      sent = {};
+      start_detached(receive(to, pool.try_acquire(), &in));
+      start_detached(send(from, letter(pool, 10, 8), to.local_endpoint(), &sent));
+    }
+    return in.done && sent.done;
+  }));
 }
 
 TEST_CASE("rio: datagrams on the way survive a canceled receive; a canceled send still goes") {

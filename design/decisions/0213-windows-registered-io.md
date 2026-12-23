@@ -91,7 +91,7 @@ What the backend promises, and what ends each promise (cases of
 | A canceled read loses no bytes | the next read, which gets them | "a canceled read's receive serves the next read, with one buffer in all" |
 | A burst no deeper than the posted receives arrives | the first datagram past the depth | UDP: "a burst as deep as the posted receives arrives whole and in order", "a burst deeper than the posted receives loses its end; the socket goes on" |
 | No deferred request waits for a sleeping port | the pass that commits it | UDP: "sends and receives go to Windows in batches, all before the port sleeps" |
-| A closed UDP socket's memory is not reused too early | its last request | UDP: "a socket closed with receives posted and waiting ends them; its share is free" |
+| A closed UDP socket's memory is not reused too early | its last request | UDP: "a socket closed with receives posted and waiting ends them; its share is free"; with requests not committed, "a socket closed right after a send, before the loop turned, ends it", "a socket closed right after it took a datagram ends the receive it posted again", "an engine destroyed with requests that no pass committed ends" |
 
 **Against ordinary sockets.** The shared stream suite, its close cases included, passes on
 both backends unchanged. They differ in this, and only here:
@@ -147,7 +147,9 @@ Probes on the owner's PC (Ryzen 9 5950X, Windows 11 build 26300), loopback, 2026
   data of one 350-byte send arrived as 100, 100, 100 and 50. `UDP_RECV_MAX_COALESCED_SIZE`
   was accepted and had no effect; over loopback it has none on an ordinary socket either,
   even with 128 datagrams waiting, so this says nothing about a network card's traffic.
-  Deferred requests did nothing for 300 ms, and ran at `RIO_MSG_COMMIT_ONLY`.
+  Deferred requests did nothing for 300 ms, and ran at `RIO_MSG_COMMIT_ONLY`. Closing the
+  socket ends those not committed too, sends and receives, with an error each; a deferred
+  datagram does not go out (2026-12-23, by the three cases in the table above).
 - **7. Memory.** A socket's queues take 544 bytes of non-paged pool at depth 1 and 2,352
   at depth 16. Registering 16, 64, 256 and 1024 MB took 114, 395, 1,722 and 8,793
   microseconds, with no privilege.

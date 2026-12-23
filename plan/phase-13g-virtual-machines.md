@@ -230,7 +230,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         (decision 0210 item 9).
     - [ ] `pools` in the registry's Windows list: `pools_test.cpp` forks. With
           `vtr::testing::panics` in place of its `dies`, as in `time_test.cpp`, all 45 cases
-          of its three test programs pass on Windows (tried 2026-12-22, not committed).
+          of its three test programs pass on Windows (tried 2026-12-22; the change waits in
+          `plan/briefs/windows-pc-patches/pools.patch`).
     - [ ] The last-line tier's `standalone` stage (`tools/ci/run.py`) compiles nothing: it
           looks for a target named `tcp`, and the target is `vtr_tcp`. Run on `tcp` alone it
           reports success with no object file built (2026-12-22).
@@ -264,7 +265,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
             `cmake/registry.json`), nor does `libraries/net/quic/examples/hq.cpp`: `fork`,
             `dirent.h`, and in dns and quic one line each that only libstdc++ or the Itanium
             ABI accepts. `vtr/dns/connect.hpp` (Happy Eyeballs) is therefore unusable on
-            Windows until its `detail/race.hpp` changes.
+            Windows until its `detail/race.hpp` changes. All but `dns_connect_trace_test`
+            wait in `plan/briefs/windows-pc-patches/upper-layers.patch`.
       - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
             after each `connection_refused`, which any peer can cause on a socket that
             reports them. A refusal needs no wait: each is reported once.
@@ -300,6 +302,11 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           (2026-12-23; `INTENT.md`, "Memory" and "Limits").
     - [ ] What growth costs is not measured: the first read or write past the buffers there
           are registers a region, at most 64 MiB, on the loop's thread.
+    - [ ] One run of `rio_datagram_test` failed and printed nothing, not even its summary
+          (2026-12-23 00:58, after the usual 0.29 s, the first of a set of repeats beside
+          three other test programs). Windows logged no crash for it, though it does log
+          crashes here, and the exit code was not kept. The two causes found since fail with
+          a message, and it did not come back in 5 repeats. Should it: keep the exit code.
     - [ ] Nothing ran on a real network. That Windows resets a registered connection closed
           before its peer's end, and that the close avoids it, is measured on loopback.
     - [ ] Not tested, because this machine or the loopback-only rule cannot produce it: a
