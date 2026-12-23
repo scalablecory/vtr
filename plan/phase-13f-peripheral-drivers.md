@@ -453,6 +453,19 @@ QEMU models the blocks of the first six items; the last has register models.
 
 - [ ] PMU cycle and event counting for measurement, as a counter concept of its own (a
       cycle count is not a `time::clock`; research/drivers-13f.md).
+- From phase 12k, Items:
+  - [ ] 12. FAT and exFAT in runs of sectors. Not on hello-web's path; last for that reason.
+    - **Defect:** a file read asks the device for one sector at a time and copies it
+      (`libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp:111`,
+      `fat_impl.hpp:396-404`); exFAT does the same. **Basis:** 64 KiB are 128 requests. They
+      take FAT 36 us from memory (its README); no real or emulated device was timed.
+    - **Ends with no change if** 64 KiB from QEMU's SD card and NVMe take under twice as
+      long as one request of that size.
+    - **Change:** whole sectors in neighbouring clusters go straight to or from the caller's
+      buffer; the cache keeps the ends and the tables. FAT first, then exFAT.
+      **Budget:** 600 bytes each. **Given up:** one path for all data.
+    - **Regression guard:** the crash sweeps at every write, the fuzz targets, `fsck`, a
+      count of requests, and a case with a dirty cached sector inside a run.
 
 ## Precision-time hardware
 

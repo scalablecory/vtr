@@ -8,6 +8,12 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12k, speed from the whole-repository review, accepted in M6 (2026-12-23)
+
+- The owner took the lead's recommendations: 12k in M6 beside 12h and 12j; its items 1,
+  2, 6 and 9 may start before M5 is declared, 3 and 11 after M5's last line; its item 12
+  (FAT and exFAT in runs of sectors) moved to 13f, M8.
+
 ## Phases reorganized to follow the milestones (2026-12-17)
 
 - Each open phase now belongs to one milestone, so `tools/plan.py left --milestone MN`
