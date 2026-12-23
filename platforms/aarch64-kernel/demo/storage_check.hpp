@@ -93,6 +93,24 @@ vtr::task<bool> check_blocks(const char* who, Disk& disk) {
   co_return ok;
 }
 
+// What requests cost here: the longest read, then the same blocks one at a time.
+template <class Disk>
+vtr::task<bool> time_reads(const char* who, vtr::exec::executor& ex, Disk& disk) {
+  const std::uint32_t count = disk.geometry().max_transfer_blocks;
+  const auto begin = ex.now();
+  auto c = co_await disk.read_blocks(0, count, stick_lease());
+  const auto middle = ex.now();
+  for (std::uint32_t i = 0; c.status && i < count; ++i)
+    c = co_await disk.read_blocks(i, 1, stick_lease());
+  const auto end = ex.now();
+  if (!c.status)
+    co_return false;
+  vtr::platform::print("%s: 64 KiB read in %lld us by one request, in %lld us by %u\n", who,
+                       static_cast<long long>((middle - begin).ns / 1000),
+                       static_cast<long long>((end - middle).ns / 1000), count);
+  co_return true;
+}
+
 // A mounted volume of either kind: a file with a long name in a directory, written and synced.
 template <class Volume>
 vtr::task<bool> put_file(Volume& v, std::string_view text) {
@@ -194,7 +212,7 @@ vtr::task<bool> write_is_refused(const char* who, Disk& disk) {
 }
 
 template <class Disk>
-vtr::task<bool> check_medium(const char* who, Disk& disk) {
+vtr::task<bool> check_medium(const char* who, vtr::exec::executor& ex, Disk& disk) {
   const auto g = disk.geometry();
   if (g.block_count < 64)
     co_return false;
@@ -202,6 +220,8 @@ vtr::task<bool> check_medium(const char* who, Disk& disk) {
   // The last block can be read: a failure throws. What it holds does not matter.
   (void)co_await reads_filled(blocks, g.block_count - 1, 1, 0);
   const bool blank = co_await reads_filled(blocks, 0, 1, 0);
+  if (g.block_count >= g.max_transfer_blocks && !co_await time_reads(who, ex, blocks))
+    co_return false;
   if (g.read_only)
     co_return co_await write_is_refused(who, blocks);
   if (!blank) {
@@ -277,7 +297,7 @@ vtr::task<bool> check_stick(const char* who, Host& hc, vtr::exec::executor& ex, 
 #ifdef VTR_STORAGE_PULL
     ok = co_await read_until_pulled(who, disk.converted());
 #else
-    ok = co_await check_medium(who, disk);
+    ok = co_await check_medium(who, ex, disk);
 #endif
   } catch (const failure& failed) {
     platform::print("%s: the stick failed: %s (%s)\n", who,

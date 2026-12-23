@@ -91,7 +91,8 @@ inline void storage_model::execute_transfer(std::uint8_t code) {
     data.resize(moves);
     answer(std::move(data));
   }
-  residue_ = short_data != 0 ? asked_ - moves : 0;
+  residue_ = short_data != 0 ? asked_ - moves : padded != 0 ? asked_ / 2 : 0;
+  padded -= padded != 0;
   short_data -= short_data != 0;
   silent_short -= silent_short != 0;
 }

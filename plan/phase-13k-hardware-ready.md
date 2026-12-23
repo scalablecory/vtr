@@ -200,7 +200,7 @@ its old parent:
 
       **Prepare once.**
       1. Build: `tools/check.py build -p qemu-aarch64-kernel
-         kernel_bcm_demo,kernel_bus_demo,kernel_bus_irq_demo,kernel_usb_kbd_demo,kernel_usb_hotplug_demo,rpi_3b_sd,rpi_3b_sdhost`.
+         kernel_bcm_demo,kernel_bus_demo,kernel_bus_irq_demo,kernel_usb_kbd_demo,kernel_usb_hotplug_demo,kernel_usb_storage_demo,rpi_3b_sd,rpi_3b_sdhost`.
          The images are `build/qemu-aarch64-kernel/vtr/aarch64-kernel/<name>.img`, the last
          two in `vtr/rpi-3b/` beside it.
       2. A card of 4 GB or more, its first partition FAT32, holding `bootcode.bin`,
@@ -229,6 +229,14 @@ its old parent:
       | Their interrupts, and SPI's | `kernel_bus_irq_demo` | The same, and an SPI flash on SPI0 (pins 19, 21, 23, 24) | "an EEPROM page written and read back, and the line fired", "spi: flash identity" with the chip's three bytes, "3072 bytes copied in 3 control blocks, and the line fired", "bus irq demo ok" | A log that stops: that line's interrupt did not come. |
       | Split transactions | `kernel_usb_kbd_demo` | A USB keyboard in any socket. Type vtr within 20 s of "keyboard ready for keys" | "usb: power domain on"; a device at address 1, high speed (the hub); 0424:ec00 at address 2, high speed; the keyboard, low or full speed; "typed 'vtr'"; more than 0 "packets by split transactions", with 0 late, 0 abandoned and 0 uncleared; "usb demo ok" | Late packets: the interrupt came more than 250 us late. Send the whole line back with the log. |
       | A hub's hot-plug | `kernel_usb_hotplug_demo` | Nothing at first. At "hub watched, 1 devices" plug a keyboard in, wait for its "connected", pull it out; all within a minute | "connected" and "disconnected" with the same port, "hot-plug: 1 came, 1 went, 0 read errors, from the status-change endpoint", "usb demo ok" | "polling": the hub's status-change endpoint failed, and the watcher asked at intervals. |
+      | A USB stick | `kernel_usb_storage_demo` | A stick in any socket. **Whether it is written depends on its first block**: see below | "usb: stick" with its maker, name and size; "64 KiB read in"; on a blank stick also "written and read back", and "the check clean" for FAT and exFAT; "0 recoveries"; "usb demo ok" | More than 0 recoveries: the stick broke off a command. "the stick failed" names the error. Send the whole log. |
+
+      The stick's row. A stick that holds a file system or a partition table has something in
+      its first block: the demo then only reads it ("the stick is not blank"), and "usb demo
+      ok" still counts. A stick whose first block is all zeros is taken as blank and
+      **written**: its middle, its last block and its first 32 MiB, so what is there is lost.
+      To make one blank on Linux, with a stick whose contents do not matter:
+      `dd if=/dev/zero of=/dev/sdX bs=4096 count=1`, and check the name of the device twice.
 
       Wiring of the two bus rows, with the board off. Both parts take 3.3 V from the
       header, never 5 V (pins 2 and 4): the Pi's pins are not 5 V tolerant.

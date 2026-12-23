@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- USB sticks (decision 0232): `kernel_usb_storage_demo` and `kernel_xhci_storage_demo`,
+  with `demo/storage_check.hpp`, which writes only to a stick whose first block is zeros;
+  `kernel_xhci_storage_pull_demo`; their nine QEMU tests, and two footprint gates.
 - For a Pi 3B (13k's check sheet): `kernel_usb_kbd_demo` has the firmware power the USB
   block, looks for the keyboard on every port of the hub, and prints its split counts;
   `kernel_usb_hotplug_demo` with `kernel_usb_hotplug_raspi3b_qemu` watches the hub's ports;

@@ -49,6 +49,13 @@ an OUT's with data, and an interrupt split outside its microframes.
 
 Only this model covers splits: QEMU's DWC2 ignores HCSPLT.
 
+## dwc2_storage_test
+
+`tests/dwc2_storage_test.cpp`: a USB stick (`usb::msc::disk` over `usb`'s stick model) on
+the register model: the block contract at high and full speed; a 64 KiB request at full
+speed, which has more packets than one channel program; a stick pulled out while it moves
+data; a status that never comes, and the recovery after it with every toggle in step.
+
 ## dwc2_channel_fuzz
 
 `fuzz/channel_fuzz.cpp` feeds hostile halt status (HCINT, HCTSIZ) to running channels and
@@ -59,5 +66,6 @@ hub.
 ## QEMU
 
 On QEMU raspi3b: `kernel_usb_raspi3b_qemu`, a keyboard on the root port and behind a hub
-(`kernel_usb_kbd_raspi3b_qemu`, `kernel_usb_kbd_hub_raspi3b_qemu`), and the Pi compositions
-(`platforms/rpi-3b`, `platforms/rpi-zero-2w`).
+(`kernel_usb_kbd_raspi3b_qemu`, `kernel_usb_kbd_hub_raspi3b_qemu`), a stick in both places
+(`kernel_usb_storage_raspi3b_qemu`, `kernel_usb_storage_hub_raspi3b_qemu`), and the Pi
+compositions (`platforms/rpi-3b`, `platforms/rpi-zero-2w`).

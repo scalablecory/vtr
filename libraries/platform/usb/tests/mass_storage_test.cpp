@@ -110,6 +110,7 @@ void recovers_from(status_fault fault, io::error code = io::error::io_failure) {
   const auto bad = f.read(7);
   CHECK(bad.kind == thrown::io_failure);
   CHECK(bad.code() == code);
+  CHECK_EQ(f.drive.stats().failed, 0u); // no command that failed, whose sense is asked for
   f.stick.status_faults.clear();
   f.stick.recovery.clear();
   CHECK(f.reads_as(7, 0x5a));
@@ -534,6 +535,9 @@ TEST_CASE("mass storage: a command that passed with less data than asked is a fa
     CHECK(f.read(3, 4).kind == thrown::io_failure);
     CHECK(f.write(3, 4, 1).kind == thrown::io_failure);
     f.stick.silent_short = 2; // the residue says nothing is missing
+    CHECK(f.read(3, 4).kind == thrown::io_failure);
+    CHECK(f.write(3, 4, 1).kind == thrown::io_failure);
+    f.stick.padded = 2; // every byte moves, and the residue says half of them count
     CHECK(f.read(3, 4).kind == thrown::io_failure);
     CHECK(f.write(3, 4, 1).kind == thrown::io_failure);
     CHECK_EQ(f.drive.stats().recoveries, 0u);

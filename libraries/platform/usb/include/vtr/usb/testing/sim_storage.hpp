@@ -99,6 +99,7 @@ public:
   bool dead = false;             // NAK on both endpoints: it stopped answering
   unsigned short_data = 0;       // the next N data stages move half, with the residue saying so
   unsigned silent_short = 0;     // the same, the residue 0
+  unsigned padded = 0;           // the next N move all, the residue saying only half counts
   std::deque<status_fault> status_faults; // of the next commands' statuses
   bool ended_by_stall = false;            // after `short_data` the endpoint halts, though it passed
 

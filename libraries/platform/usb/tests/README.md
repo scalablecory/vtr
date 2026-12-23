@@ -40,7 +40,41 @@ phantom state and the POSTFail and ErrorUndefined reports, US characters, SET_PR
 and SET_IDLE, the event ring, a halted endpoint, a stalling endpoint read once per period,
 a usage repeated in one report, an endpoint of more than 64 bytes.
 
+## usb_mass_storage_test
+
+`tests/mass_storage_test.cpp`, 39 cases on linux-gcc, linux-clang and linux-asan, over the
+simulated host and stick, in virtual time with a bound on the loop's turns:
+
+- The parsers and command layouts; the shared block contract at full, high and super
+  speed, with 512-byte and 4 KiB blocks.
+- Media: over 2 TiB, exactly 2^32 - 1 blocks, capacities that make no sense, protected,
+  protected without saying so, absent and put in later, becoming ready, changed in use.
+- Commands that fail: each kind of sense in both formats, unit attentions once and without
+  end, a stick without a cache command, data that ends early with a STALL or a short
+  packet, and one that says passed and moved less.
+- The transport: seven kinds of wrong status, a status that stalls or is empty once and
+  for ever, one that never comes, a stick that stops answering and comes back, a
+  controller that hangs in the recovery, a bus error at each stage, a stick pulled out
+  while it reads and while it writes, a canceled request, two requests at once.
+
+`dwc2_storage_test` (4 cases) and `xhci_storage_test` (3) run the contract, a stick pulled
+out and a lost status over the register models. Their entries are in
+`mass_storage_mutations.json`.
+
+`usb_mass_storage_fuzz` drives the parsers and a whole disk against a stick whose every
+answer comes from the input; 60 s found nothing. Its 16 seeds are made by hand.
+
 ## On QEMU
+
+`usb-storage` (`platforms/aarch64-kernel`), a blank disk image each time. The demo writes
+and reads 64 KiB and the last block, then makes, uses, checks and mounts again a FAT and
+an exFAT volume; the runner looks for the last block's text in the image file afterwards.
+Over DWC2 on the root port and behind a hub (`kernel_usb_storage_raspi3b_qemu`,
+`kernel_usb_storage_hub_raspi3b_qemu`), and over xHCI (`kernel_xhci_storage_virt_qemu`)
+also with 4 KiB blocks, 3 TiB, write protection, a medium inserted later, two logical
+units and a stick pulled out while it is read (`kernel_xhci_storage_*_virt_qemu`). Pulled
+out over DWC2 it is tried on the register model only: QEMU's DWC2 asserts, as below.
+QEMU's stick breaks no rule, so stalls, wrong statuses and recoveries are the model's too.
 
 The Pi compositions (`platforms/rpi-3b` through usb-hub, `platforms/rpi-zero-2w`) on QEMU
 raspi3b. Recovery is not tested on QEMU: unplugging usb-net from raspi3b (`device_del`)

@@ -3,9 +3,9 @@
 Status: experimental (0.1.0). Decision 0070.
 
 The portable half of a USB host: what a class driver and a host controller driver share,
-with no controller in it (DWC2 is `hal/dwc2`, xHCI `hal/xhci`). It is the core the Raspberry Pi
-compositions use to bring up a CDC-ECM network function, directly on a root port or
-behind a hub; it is not a device-side (gadget) stack.
+with no controller in it (DWC2 is `hal/dwc2`, xHCI `hal/xhci`). It is the core the
+Raspberry Pi compositions use to bring up a CDC-ECM network function, directly on a root
+port or behind a hub; it is not a device-side (gadget) stack.
 
 - Chapter 9 setup packets, request builders and descriptor parsers (device,
   configuration walk, interface, endpoint, strings, the MAC address string). Speeds low
@@ -31,6 +31,9 @@ behind a hub; it is not a device-side (gadget) stack.
   press and release events with US-layout characters, a bounded event ring). Reports
   with an error usage (ErrorRollOver, POSTFail, ErrorUndefined) keep the state; a usage
   repeated in one report is one key; interrupt endpoints of 8 to 64 bytes.
+- `usb::msc::disk`: a USB stick or disk as an `io::block_device` (decision 0232): the
+  Bulk-Only Transport with the SCSI commands a stick needs, 512 to 4096-byte blocks, media
+  over 2 TiB, write protection, a medium put in or changed later, and the reset recovery.
 - Halted endpoints: the ECM driver and the HID keyboard clear a STALLed endpoint
   (CLEAR_FEATURE(ENDPOINT_HALT)) and restart its toggle at DATA0.
 - A transmit deadline: an ECM send the function does not take within `tx_limit` (2 s) is
@@ -51,7 +54,7 @@ behind a hub; it is not a device-side (gadget) stack.
   request refused for want of a resource (no_buffer_space) or canceled as "present",
   and asks again at the next check.
 
-Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
+Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device (`usb_descriptor_fuzz`), and a stick's status, data stages, sense, identity, capacity and mode data (`usb_mass_storage_fuzz`)
 Footprint gate: `usb_footprint`
 
 ## Files
@@ -79,6 +82,13 @@ Footprint gate: `usb_footprint`
   functions.
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
   `parse_report`, `to_ascii`, `keyboard`.
+- `include/vtr/usb/scsi.hpp`: the SCSI commands a stick needs and the parsers of its
+  answers, with no transport in it.
+- `include/vtr/usb/mass_storage.hpp`: `find_storage`, the transport's wrappers, and
+  `msc::disk`, declared with its contracts.
+- `include/vtr/usb/detail/mass_storage_impl.hpp`: their bodies.
+- `include/vtr/usb/mass_storage_legacy.hpp`: `msc::legacy::disk`, the disk with its
+  failures as codes, for FAT and exFAT.
 - `include/vtr/usb/recovery.hpp`: `find_function` (the ECM function of an enumerated
   device) and `ecm_finder`, `root_path`, `supervisor` (`ecm_supervisor`).
 - `include/vtr/usb/hub_path.hpp`: `hub_path`, the function behind a hub on the root port
@@ -89,6 +99,12 @@ Footprint gate: `usb_footprint`
 - `include/vtr/usb/testing/detail/sim_host_impl.hpp`: the bodies of the test doubles'
   member functions.
 - `include/vtr/usb/testing/sim_keyboard.hpp`: a HID boot keyboard function model.
+- `include/vtr/usb/testing/sim_storage.hpp`: a stick model with faults in its data, status
+  and sense; `include/vtr/usb/testing/detail/sim_storage_impl.hpp` has its bodies.
+- `include/vtr/usb/testing/storage_rig.hpp`: a disk, a stick model and their buffers over
+  any controller's test bed.
+- `tests/mass_storage_test.cpp`: `usb_mass_storage_test`; `tests/hid_test.cpp`:
+  `usb_hid_test`.
 - `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs),
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) and
   `tests/usb_hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
@@ -124,7 +140,34 @@ then rebuilds the pipes (toggles at DATA0). No completion of a torn-down functio
 reach a restarted one: nothing is resubmitted after detach, and start waits for every
 terminal completion.
 
+`msc::disk` allocates nothing. Data moves straight between the device and the caller's
+lease, which starts at a multiple of 64 bytes; the command, the status and the last part
+of a read that is no whole packet use the disk's own aligned buffers. What it keeps from
+one request to the next, and what ends it:
+
+- A reset recovery that is owed, after a command that broke off, ran over its limit or was
+  canceled: ended by a recovery that succeeds (the next request does it first), `start()`
+  or `detach()`.
+- The use of a medium: ended by sense data that says it is gone or another; begun by
+  `find_medium()`.
+- Writes in the stick's cache: ended by `flush()`.
+
 ### Errors
+
+`msc::disk`'s block operations throw as every block device's (`io::block_device`'s
+comment, `vtr/io/concepts.hpp`), with the lease back in its pool first; `start()` and
+`find_medium()` return codes.
+
+- `io_failure` (`io_failure`): the unit reported an error (`last_sense()` has it), moved
+  less than was asked, or broke the transport's rules; also a request it called illegal,
+  since the caller's request was checked. (`timed_out`): over the command's limit.
+  (`not_connected`): the stick is gone, or its medium is gone or another.
+- `state_conflict` (`closed`): not started, or the controller shut down. (`read_only`): a
+  write to a protected medium.
+- `invalid_argument`: a request the block checks refuse, before the bus.
+
+Values: `canceled`, and `no_buffer_space` while another request runs. After every failure
+the disk can be used again: a request then recovers the device, or fails in bounded time.
 
 `ecm_device`'s packet operations are converted (decision 0096; `io::packet_device`'s
 comment, `vtr/io/packet.hpp`); its `start()` and `detach()`, the transfers, enumeration,
@@ -193,11 +236,18 @@ not reported to the sender. The callers' conversion boundary is netstack's
 - Hub: up to `hub_max_ports` (15) ports; `start` waits twice the hub's power-on time
   plus 100 ms; a port reset is polled `hub_reset_polls` (10) times, 10 ms apart, then
   fails with `io_failure`; its pool's buffers are 64 bytes or more.
-- Hub watcher: a status-change endpoint of up to `hub_change_packet` (64) bytes, read
-  once an interval (256 ms at most); after `hub_read_tries` (3) failed reads in a row,
-  every port is looked at each `hub_poll_period` (250 ms) instead, until `run` ends. A port
-  whose requests fail is tried `hub_port_tries` (3) times, 250 ms apart. Ports are
-  handled one at a time, each connection debounced for 100 ms.
+- Hub watcher: a status-change endpoint of up to `hub_change_packet` (64) bytes, read once
+  an interval (256 ms at most); after `hub_read_tries` (3) failed reads in a row, every
+  port is looked at each `hub_poll_period` (250 ms) instead, until `run` ends. A port
+  whose requests fail is tried `hub_port_tries` (3) times, 250 ms apart. Ports are handled
+  one at a time, each connection debounced for 100 ms.
+- Mass storage: one command at a time, on logical unit 0; up to 64 KiB a request
+  (`max_transfer_bytes`), in transfers of at most 512 packets; 30 s for a command that
+  moves data or empties the cache (`data_limit`), 5 s for others (`command_limit`), 10 s
+  for a unit to become ready (`ready_limit`); a command repeated for at most 4 unit
+  attentions. Blocks of 512, 1024, 2048 or 4096 bytes. Frames: at most five deep (the
+  request, the command with its sense, one try, its stages, one stage), and the control
+  request's under a recovery.
 - Coroutine frames: one per awaited request (`control`, `enumerate`, `read_*`, `start`,
   `detach`) and one for `run`; `receive` is a hand-written awaiter (no frame),
   `try_transmit` is synchronous. The supervisor: one for its `run`, one per look
@@ -206,9 +256,9 @@ not reported to the sender. The callers' conversion boundary is netstack's
 
 ## Known hazards
 
-- Class drivers lend their own members to the controller: `ecm_device` and `hid::keyboard`
-  need static storage under a controller driver that may keep a buffer for good
-  (`hal/xhci`, when its controller does not halt; `vtr/usb/host.hpp`).
+- Class drivers lend their own members to the controller: `ecm_device`, `hid::keyboard`
+  and `msc::disk` need static storage under a controller driver that may keep a buffer for
+  good (`hal/xhci`, when its controller does not halt; `vtr/usb/host.hpp`).
 - One bulk IN in flight per `receive()`: a function that sends faster than the host
   receives is throttled by USB flow control (NAKs), not dropped, but throughput is one
   transfer at a time.
@@ -239,6 +289,20 @@ not reported to the sender. The callers' conversion boundary is netstack's
   down.
 - The CLEAR_FEATURE(ENDPOINT_HALT) of a stalled receive has no time limit of its own;
   the receive's token, or `detach()`, cancels it.
+- A stick that stops answering holds a request for up to 30 s, and the next one until its
+  recovery's control request fails (5 s).
+- A stick that says it has no SYNCHRONIZE CACHE is taken to have no cache. If it has one,
+  `flush()` promises what the stick does not keep (`sync_refused` counts it).
+- A stick pulled out loses the writes since the last `flush()`, and nothing tells the disk
+  before the next request: the composition watches the port.
+
+### To verify on hardware
+
+No real stick has been used, only the model and QEMU's `usb-storage`, which answers at
+once and never breaks a rule. On a board: a full-size read and write at high speed, a
+stick pulled out during a write, a card reader's empty slot and changed card, and which
+sticks refuse SYNCHRONIZE CACHE or MODE SENSE.
+`platforms/aarch64-kernel/demo/storage_check.hpp` is the image for it.
 
 ## Not supported
 
@@ -250,19 +314,23 @@ low-speed ones behind any hub, over a controller without `translates_transaction
 are refused with `unsupported`; xHCI has it, and DWC2 as an option,
 `vtr/dwc2/splits.hpp`), isochronous transfers, suspend and remote wake-up, device mode,
 RNDIS, NCM, multiple configurations in use at once, string languages other than the first
-offered.
+offered. For mass storage: USB Attached SCSI, logical units other than 0, blocks over 4096
+bytes, spinning a disk up or down (START STOP UNIT), locking or ejecting a medium, TRIM
+(UNMAP), CD drives, and the sticks that need special handling.
 
 ## Verification
 
-`usb_test` (linux-gcc, linux-clang, linux-asan), the `usb_descriptor_fuzz` target with
-its seed corpus, the shared packet contract for `ecm_device`, `dwc2_test` over the DWC2
+`usb_test` (linux-gcc, linux-clang, linux-asan), the `usb_descriptor_fuzz` target with its
+seed corpus, the shared packet contract for `ecm_device`, `dwc2_test` over the DWC2
 register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` through
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). The cases each test covers are in `tests/README.md`; the mutation
-specs, each killed by `usb_test`, `usb_hid_test` or `dwc2_test`, are in
-`tests/mutations.json`.
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (39 cases, the
+block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
+models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it. The cases
+each test covers are in `tests/README.md`; the mutation specs, each killed, are in
+`tests/mutations.json` and `tests/mass_storage_mutations.json`.
 
 ## Benchmarks
 
