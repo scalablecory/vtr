@@ -65,26 +65,10 @@
  },
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
-  "from": "  link_returned_ = true; // run() starts over",
-  "to": "  link_returned_ = false; // run() starts over",
-  "test": "dhcp_test",
-  "filter": "another hardware address is another client",
-  "why": "whatever the client was doing, it goes back to INIT"
- },
- {
-  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
-  "from": "from INIT, as nothing is bound\n  if (wake_)",
-  "to": "from INIT, as nothing is bound\n  if (wake_ && false)",
+  "from": "once its phase has ended\n  if (wake_)",
+  "to": "once its phase has ended\n  if (wake_ && false)",
   "test": "dhcp_test",
   "filter": "another hardware address is another client",
   "why": "the client starts over now, not when the lease would have been renewed"
- },
- {
-  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
-  "from": "  if (!running_)\n    return;\n  link_returned_ = true; // run() starts over",
-  "to": "  link_returned_ = true; // run() starts over",
-  "test": "dhcp_test",
-  "filter": "set before the client runs",
-  "why": "a client that has not started has nothing to start over: its first exchange counts"
  }
 ]

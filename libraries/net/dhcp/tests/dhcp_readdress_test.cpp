@@ -207,7 +207,8 @@ struct readdress_world {
 
 TEST_CASE("dhcp: another hardware address is another client: its lease goes at once, and it "
           "starts from DISCOVER, whatever it was doing (RFC 2131 2, 4.3.2)") {
-  for (const auto at : {dhcp::state::bound, dhcp::state::probing, dhcp::state::renewing}) {
+  for (const auto at :
+       {dhcp::state::requesting, dhcp::state::probing, dhcp::state::bound, dhcp::state::renewing}) {
     readdress_world world(6);
     world.server.renews = false;
     world.start();
@@ -265,4 +266,5 @@ TEST_CASE("dhcp: a hardware address set before the client runs is the one it ask
   CHECK(world.server.knows(other_mac));
   CHECK_EQ(world.server.records.size(), 1u);
   CHECK_EQ(world.client.stats().reboots, 0u);
+  CHECK_EQ(world.client.stats().discovers, 1u);
 }
