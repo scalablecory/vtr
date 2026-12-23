@@ -302,8 +302,12 @@ QEMU models the blocks of the first six items; the last has register models.
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.
       After a command without an answer the bus asks the card what became of it, and
       repeats only what is safe for certain (`sdio_fault_test.cpp`).
-  - [ ] No independent check: QEMU has no SDIO card and its controller never raises the
-        card interrupt. The models and the drivers share one reading of the specification.
+  - [ ] Independent check, partial: a published log of a real SD8686's start agrees with
+        the bus, and with the simulated card after three corrections to it
+        (`sdio_logged_card_test.cpp`). It has no CMD53 data, no errors and no interrupt:
+        for those the models and the drivers still share one reading of the
+        specification, since QEMU has no SDIO card and its controller never raises the
+        card interrupt.
   - [ ] `sdhci_status_fuzz` runs a memory card's host only: hostile status bits against a
         host with an `sdio_slot` (the card interrupt, odd block sizes, R5) are not fuzzed.
   - [ ] High speed (50 MHz), the 1.8 V modes and DMA for SDIO blocks.

@@ -8,6 +8,9 @@
 
 namespace vtr::sdio::testing {
 
+// CURRENT_STATE in R6 and R1 of a card without SD memory: 15 (4.10.8).
+inline constexpr std::uint32_t io_only_state = 15u << 9;
+
 // --- the card ------------------------------------------------------------------------------------
 
 inline sim_io_card::sim_io_card(card_options options) : common(cis_end), o_(options) {
@@ -134,7 +137,8 @@ inline reply sim_io_card::answer(const sd::command& c) {
     std::uint32_t word = std::uint32_t{o_.functions} << 28 | std::uint32_t{o_.memory} << 27 |
                          (o_.voltages & 0xff'ffff);
     if ((c.argument & 0xff'ffff) == 0) // an inquiry
-      return says(word);
+      return says(word | std::uint32_t{power_up_ == 0} << 31);
+    word &= 0xff00'0000 | c.argument; // of its voltages, those that were offered
     if ((c.argument & o_.voltages) == 0)
       violations.push_back("CMD5 with a voltage the card does not have");
     if (power_up_ != 0) {
@@ -149,13 +153,13 @@ inline reply sim_io_card::answer(const sd::command& c) {
       return refuse_command();
     state_ = state::standby;
     late_ = 0; // R6 and R1 have the flags too, and an answer clears them
-    return says(std::uint32_t{o_.address} << 16);
+    return says(std::uint32_t{o_.address} << 16 | io_only_state);
   case sd::cmd::select_card:
     if (state_ != state::standby || (c.argument >> 16) != o_.address)
       return refuse_command();
     state_ = state::command;
     late_ = 0;
-    return says(0x1e00);
+    return says(io_only_state);
   case cmd::io_rw_direct:
     return state_ == state::command ? direct(c.argument) : refuse_command();
   case cmd::io_rw_extended:

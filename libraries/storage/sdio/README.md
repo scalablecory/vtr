@@ -134,7 +134,10 @@ the SD memory of a combo card, more than one card on a controller.
 The SDIO Simplified Specification 3.00. It leaves out the timing of the interrupt period
 (8.1.3 to 8.1.6), the asynchronous interrupt (8.2) and parts of the abort (4.9): what this
 library does there rests on the registers' descriptions. No emulator the tree uses has an
-SDIO card, so nothing here has met one that this library's authors did not write.
+SDIO card. The one check against a card that this library's authors did not write is a
+published log of a real one, an SD8686 (`sdio_logged_card_test.cpp` names it): it covers
+CMD5, CMD3, CMD7, CMD52 on function 0 and both CIS chains. CMD53's data, errors and the
+interrupt are not in it.
 
 To verify on hardware:
 - that a card takes I/O Abort after an error, and when no transfer runs;
@@ -152,6 +155,8 @@ To verify on hardware:
 - `sdio_fault_test`: 23 cases. Each of five things that can happen to a command, on a
   register that counts its writes, a FIFO and the card's own registers; R5's flags; data
   that fails or stops; lost cards; every command of a start disturbed once.
+- `sdio_logged_card_test`: 2 cases. The bus starts a real card from its logged answers, and
+  the simulated card answers the logged commands with the logged words.
 - `sdio_card_fuzz` starts and uses a card whose registers and answers are the input: each
   operation ends, moves the bytes asked for and gives its lease back.
 - `hal/sdhci`'s `sdhci_sdio_test` runs the bus over that driver and its register model.

@@ -9,6 +9,8 @@ vtr_library(NAME sdio KIND portable HEADER_ONLY
 vtr_test(NAME sdio_protocol_test SOURCES tests/sdio_protocol_test.cpp DEPS sdio)
 vtr_test(NAME sdio_bus_test SOURCES tests/sdio_bus_test.cpp DEPS sdio pools simulation)
 vtr_test(NAME sdio_fault_test SOURCES tests/sdio_fault_test.cpp DEPS sdio pools simulation)
+vtr_test(NAME sdio_logged_card_test SOURCES tests/sdio_logged_card_test.cpp
+  DEPS sdio pools simulation)
 vtr_fuzz(NAME sdio_card_fuzz SOURCES fuzz/sdio_card_fuzz.cpp DEPS sdio pools simulation
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME sdio_example SOURCES examples/sdio_example.cpp DEPS sdio pools simulation
