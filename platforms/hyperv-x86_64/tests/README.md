@@ -56,7 +56,7 @@ counters in TCP, which are not kept, show two causes (2026-12-23):
 - **The host reorders**, seldom: a segment sent 304 us after a batch was reported before
   it. RACK took the batch for lost, sent it again and cut the window. One echo with 140
   such segments took 5.9 s. These runs were before RACK's reordering window adapted
-  (decision 0219).
+  (decision 0234).
 
 With a larger send buffer in the same image:
 

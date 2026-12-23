@@ -1,6 +1,6 @@
 # tcp
 
-Status: preview (0.4.0). Decisions 0019, 0022, 0042, 0219.
+Status: preview (0.4.0). Decisions 0019, 0022, 0042, 0234.
 
 TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): the caller passes segments and
 time in and pulls segments out. Sockets and demultiplexing live in `netstack`.
@@ -155,7 +155,7 @@ connections with `config::rack` (on by default):
   A timer covers the first transmission not yet due. RACK starts recovery like a third
   duplicate ACK (`rack_recoveries`), and in recovery it finds lost retransmissions
   (`rack_lost_retransmissions`) and holes above the highest SACK, which IsLost cannot.
-- **Late segments** (decision 0219). Reordering is seen when a segment never resent
+- **Late segments** (decision 0234). Reordering is seen when a segment never resent
   arrives after later ones, or when a D-SACK reports what the latest fast recovery resent.
   Such a D-SACK also widens the window by a quarter of the least RTT, once a round trip,
   to SRTT at most; after 16 recoveries without one it is a quarter again. Once reordering

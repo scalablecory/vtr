@@ -273,7 +273,7 @@ void connection::rack_adapt(const segment& s, seq old_una) noexcept {
   // the window allows, is resent before it arrives, and step 3 looks only at segments never
   // resent. The peer reports the second copy (a D-SACK, RFC 2883 4: a first block below the
   // ACK or inside the second). Both copies of what fast recovery resent arrived, so the
-  // first was late and not lost: reordering, as in step 3 (decision 0219). A probe's copy
+  // first was late and not lost: reordering, as in step 3 (decision 0234). A probe's copy
   // or one sent after a timeout says nothing of the kind: a timer sent it, not RACK.
   const seq a = s.acknowledgment;
   const seq una = old_una < a ? a : old_una;

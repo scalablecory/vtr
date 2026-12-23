@@ -159,7 +159,7 @@ record needs only its file; the record holds the full status.
 | [0215](0215-bcm2835-interrupts-and-dma-ownership.md) | The BCM2835's DMA and buses by interrupt, and memory the engine may still write | proposed |
 | [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md) | The BCM2835's clock outputs, PWM and PCM | proposed |
 | [0217](0217-one-tls-server-for-tcp-and-quic.md) | One TLS server type for TCP and QUIC (with_quic_option) | proposed |
-| [0219](0219-tcp-late-segments-and-d-sacks.md) | A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits | proposed |
+| [0234](0234-tcp-late-segments-and-d-sacks.md) | A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits | proposed |
 
-Proposed, waiting on the owner (14): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0207](0207-hyper-v-composition.md), [0208](0208-machine-found-at-boot.md), [0209](0209-hyper-v-host-time.md), [0215](0215-bcm2835-interrupts-and-dma-ownership.md), [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md), [0217](0217-one-tls-server-for-tcp-and-quic.md), [0219](0219-tcp-late-segments-and-d-sacks.md).
+Proposed, waiting on the owner (14): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0207](0207-hyper-v-composition.md), [0208](0208-machine-found-at-boot.md), [0209](0209-hyper-v-host-time.md), [0215](0215-bcm2835-interrupts-and-dma-ownership.md), [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md), [0217](0217-one-tls-server-for-tcp-and-quic.md), [0234](0234-tcp-late-segments-and-d-sacks.md).
 <!-- end generated -->

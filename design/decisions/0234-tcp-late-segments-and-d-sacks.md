@@ -1,4 +1,4 @@
-# 0219: A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits
+# 0234: A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits
 
 - Status: proposed
 - Date: 2026-12-23
@@ -28,7 +28,8 @@ is repaired only by a timeout.
   than the window.
 - **A fixed, larger window.** It delays every recovery, on paths that never reorder too.
 - **The window and the multiplier without the sending rules (items 4 and 5).** At 5% loss
-  the mean was 9% worse than before, and the worst of 1,000 runs took 21 s.
+  the mean was 9% worse than before, in an earlier run of the model whose times cannot be
+  compared with those below.
 - **Undoing the congestion window's cut when a D-SACK shows it was in vain** (as Linux
   does). It keeps the resending, needs the state before the cut, and is not needed for
   the numbers below. It stays open.
@@ -63,6 +64,7 @@ is repaired only by a timeout.
 - `connection` keeps its size: one counter became a byte, and the new state is in padding.
 - Without RACK, or without SACK on a connection, nothing changes.
 - RFC 6675's pipe estimate would replace items 4 and 5.
+- The effect on the real host has not been measured. The numbers are a model's.
 
 ## Evidence
 

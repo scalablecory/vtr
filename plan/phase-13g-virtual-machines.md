@@ -142,12 +142,13 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         lease is a new outcome of the write (`no_buffer_space`), with a case in the stream
         contract suite. The receive buffer of 128 KiB could follow at the first data.
   - [x] RACK's reordering window adapts to what the host reorders (2026-12-23; decision
-        0219; `rfc8985.md` #6; `tcp_test_reordering.cpp`). In a model with a segment in a
+        0234; `rfc8985.md` #6; `tcp_test_reordering.cpp`). In a model with a segment in a
         hundred late and none lost, 2 MiB take 710 ms in the mean, and took 2,881; with 1%
         and 5% lost it is 4% and 10% faster too. `hello_web` on kvm-x86_64: +1,024 of
         `.text`.
-    - [ ] Its effect on the real host has not been measured: the host reorders seldom, and
-          runs with and without a larger window could not be told apart.
+    - [ ] Its effect on the real host has not been measured: one echo with `tcp` from before
+          and one from after, the segments resent and the time of each, at a boot made for
+          something else. The host reorders seldom, so the two may not differ.
   - [x] TCP recovers from a loss after more than 2 GiB without one (2026-12-23; found with
         the item above): the mark of the last recovery compared as ahead of SND.UNA, so that
         only the retransmission timeout was left, and an ECN echo went unanswered.
