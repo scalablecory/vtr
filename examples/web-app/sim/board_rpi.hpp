@@ -234,8 +234,8 @@ struct app_host {
   // The composition's, under the names the twin's world uses.
   std::optional<native_stack>& st = c.st;
   std::optional<composition::dhcp_client>& dhcp = c.dhcp;
-  std::optional<web_app::app<composition::env>>& a = c.a;
-  bool& usb_up = c.usb_up;
+  std::optional<web_app::app<composition::env>>& service = c.a;
+  bool& brought_up = c.usb_up;
   bool vouch_all = false;    // ECM vouches for no checksum: unused
   std::uint64_t bridged = 0; // frames from the segment handed to the function
   port_failures port_failed; // the bridge's sends and receives `port` threw for

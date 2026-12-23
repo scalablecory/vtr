@@ -107,7 +107,7 @@ struct app_host {
   std::optional<notifying_dhcp_host> adapter;
   std::optional<dhcp_client> dhcp;
   env e{};
-  std::optional<web_app::app<env>> a;
+  std::optional<web_app::app<env>> service;
   std::optional<watch_type> watch;
   bool vouch_all = false;    // the GEM vouches for no checksum: unused
   std::uint64_t bridged = 0; // frames from the segment handed to the device
