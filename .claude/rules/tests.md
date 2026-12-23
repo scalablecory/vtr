@@ -84,6 +84,9 @@ to 4). This file is how tests are written here.
   outlives the request in flight (a held response, pipelined input) non-empty.
 - A test client that reuses its read buffer clears it after each read (`in.clear()`):
   `read` appends to the lease, and how many reads carry a response is not promised.
+- A new ctest label that a stage owns is excluded from every other selection: each
+  preset in `tools/ci/run.py` and the gate's standalone step in `tools/check.py` (grep
+  `-LE` under `tools/`).
 - A test that replaces `operator new` is not registered under ThreadSanitizer, whose
   runtime defines it (`libraries/io/async-io/CMakeLists.txt`).
 - Network behaviour above Ethernet runs in the deterministic simulator
