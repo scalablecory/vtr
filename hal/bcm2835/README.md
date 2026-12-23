@@ -18,16 +18,21 @@ nodes' `reg` through the bus ranges); nothing here knows a board.
   pad groups and edge interrupts.
 - The clock manager (PLL rates read, the ARM's generators programmed), the temperature
   sensor and the board revision code checked against the composition's board.
-- The buses and DMA (decision 0094), polled `io::event_source`s whose in-flight
+- The buses and DMA (decisions 0094, 0215), `io::event_source`s whose in-flight
   operation owns the lease: the BSC I²C masters, SPI0, SPI1 and SPI2, the pin groups,
-  and the legacy DMA channels through a `machine::dma_domain`.
+  and the legacy DMA channels through a `machine::dma_domain`. Polled, or by interrupt
+  with their last template argument.
+- The PL011's bytes by DMA: a device for `hal/arm`'s `arm::pl011::port` (decision 0215).
+- Clocks on pins (GP0 to GP2), the two PWM channels and the PCM block as an I²S
+  controller (decision 0216).
 
-API: `vtr/bcm2835/intc.hpp` (`armctrl`, `local_intc`), `system_timer.hpp`,
-`aux_uart.hpp`, `mailbox.hpp`, `firmware.hpp` (`firmware`), `framebuffer.hpp`,
-`rng.hpp`, `pm.hpp`, `gpio.hpp` (`gpio_bank`, `pads`), `cprman.hpp`, `thermal.hpp`,
-`revision.hpp` (`decode_revision`, `check_board`), `bsc.hpp`, `spi0.hpp`, `aux_spi.hpp`,
-`pins.hpp`, `dma.hpp` (`dma_channel`), all under `vtr/bcm2835/`; each header opens with
-its contract.
+API: `vtr/bcm2835/intc.hpp` (`armctrl`, `local_intc`), `system_timer.hpp`, `aux_uart.hpp`,
+`mailbox.hpp`, `firmware.hpp` (`firmware`), `framebuffer.hpp`, `rng.hpp`, `pm.hpp`,
+`gpio.hpp` (`gpio_bank`, `pads`), `cprman.hpp`, `thermal.hpp`, `revision.hpp`
+(`decode_revision`, `check_board`), `bsc.hpp`, `spi0.hpp`, `aux_spi.hpp`, `pins.hpp`,
+`dma.hpp` (`dma_channel`), `pl011_dma.hpp` (`pl011_dma_port`), `gpclk.hpp`
+(`clock_output`), `pwm.hpp` (`pwm_block`), `pcm.hpp` (`pcm_controller`), all under
+`vtr/bcm2835/`; each header opens with its contract.
 
 Example: `examples/firmware_example.cpp` (the property calls over the mailbox model).
 
@@ -46,7 +51,14 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `bsc.hpp`: the BSC I2C masters BSC0 to BSC2 (decision 0088's I2C controller).
 - `gpio.hpp`: the GPIO block's 54 pins (decision 0088's GPIO concepts).
 - `pins.hpp`: the pins each bus block reaches and their alternative functions.
-- `dma.hpp`: the DMA engine's legacy channels 0 to 14.
+- `dma.hpp`: the DMA engine's legacy channels 0 to 14, as transfers that own their leases.
+- `dma_engine.hpp`: one channel's registers: start, the bounded stop, and what it moved.
+- `pl011_dma.hpp`: the PL011's bytes through two DMA channels, for `arm::pl011::port`.
+- `gpclk.hpp`: a general-purpose clock on a pin.
+- `pwm.hpp`: the PWM block's two channels (decision 0088's PWM controller).
+- `pcm.hpp`: the PCM block (decision 0088's I2S controller).
+- `pcm_format.hpp`: a stream's format as the PCM block's mode and channel positions.
+- `error.hpp`: the codes the drivers throw, with their descriptions.
 - `intc.hpp`: the BCM2835 interrupt controller and the BCM2836 per-core local one.
 - `system_timer.hpp`: the 1 MHz system timer and its four compare channels.
 - `cprman.hpp`: the clock manager: the PLLs read, the per-peripheral clocks set.
@@ -74,22 +86,50 @@ awaiter until the slot takes it, so a refused or canceled copy returns both. The
 channel borrows its control blocks from the caller for its life (unmapped in the
 destructor). A domain map failure, or an address past 32 bits, is `unaddressable`.
 
+A stopped DMA channel may have writes under way. Until they have landed its memory is not
+given back: `dma_channel` and `pl011_dma` are `wedged()`, keep the leases, look again by
+themselves and go on when they can. Destroyed while wedged they leak the leases, so **the
+pool or arena a DMA buffer comes from must live as long as the program** (a pool destroyed
+with one still out panics). The control blocks may be reused, and a new driver on the
+channel is refused until the writes have landed (decision 0215 item 4).
+
+`clock_output` owns its pin for its life and its generator while started; `pwm_block` its
+generator for its life; `pcm_controller` its generator from an open stream's first
+operation to its end. None takes over a generator that already runs. A PCM buffer is
+copied by `poll()`: the hardware never has its address.
+
+### Errors
+The constructors of `clock_output`, `pwm_block`, `pcm_controller` and `pl011_dma`, and
+`clock_output`'s `start()` and `stop()`, throw; each declaration's comment lists the kinds
+(`invalid_argument`, `state_conflict` or `io_failure`) and the codes of `error.hpp`. A
+constructor that throws leaves nothing owned: its leases are released. After a `start()`
+or `stop()` that threw, the pin is an input and either may be called again. The operations
+of the bus, PWM, I²S and DMA concepts are `noexcept` and return their failures as values.
+A destructor's failed stop is not reported.
+
 ## Bounded waits
-Every wait on a register has a bound and a counter: CPRMAN's BUSY
-(`cprman_max_polls`, `clock_error::busy`, `timeouts()`), the thermal sensor's VALID
-(`thermal_max_polls`), GPPUD's set-up and hold (150 reads each), the mailbox's full and empty flags
-(`mailbox_max_polls`, `mailbox_error::busy` or `no_answer`), the mini UART's transmit
-FIFO (`aux_uart_max_polls`, a dropped byte is counted), the RNG's FIFO
-(`rng_max_polls`, `timeouts()`). An answer on another channel is counted (`foreign()`)
-and skipped, at most `mailbox_max_polls` times; `reclaim`'s wait for a late answer is
-bounded the same way.
+Every wait on a register has a bound and a counter: CPRMAN's BUSY (`cprman_max_polls`,
+`clock_error::busy`, `timeouts()`), the thermal sensor's VALID (`thermal_max_polls`),
+GPPUD's set-up and hold (150 reads each), the mailbox's full and empty flags
+(`mailbox_max_polls`, `mailbox_error::busy` or `no_answer`), the mini UART's transmit FIFO
+(`aux_uart_max_polls`, a dropped byte is counted), the RNG's FIFO (`rng_max_polls`,
+`timeouts()`). An answer on another channel is counted (`foreign()`) and skipped, at most
+`mailbox_max_polls` times; `reclaim`'s wait for a late answer is bounded the same way.
 
 The bus drivers never spin: each transaction has a deadline (twice its time on the bus,
 plus the BSC's stretch bound, plus a slack), checked at every `poll()`, and a transaction
 past it is `timeout` with the block stopped and the bytes known to have moved
 (`timeouts()`). A DMA transfer's bound is its length at `min_bytes_per_second` plus a
 slack; at the bound or a cancel the channel is paused, the writes in flight waited out
-(`dma_max_polls`, counted in `stuck_writes()`) and the channel reset.
+(`dma_max_polls`, counted in `stuck_writes()`) and the channel reset; if they do not land,
+see "Ownership and lifetime". With interrupts the bounds are the same: a lost one costs
+the wait until `next_due()`.
+
+PWM and PCM never spin either: each step waits by time (PWM) or for SYNC up to its bound
+(PCM). `pcm_controller`'s `poll()` has a deadline of the stream's own, `service_slack()`
+after `next_due()`: 979 µs for 16-bit stereo at 48 kHz, 119 µs for wider stereo at 192
+kHz. `pl011_dma`'s is `service_slack()` too: 18.4 ms for a ring of 256 characters at
+115200 baud.
 
 ## Known hazards
 - QEMU's GPIO has no pulls, pads, edge detection or GPIO interrupts (GPLEV mirrors
@@ -117,7 +157,12 @@ slack; at the bound or a cancel the channel is paused, the writes in flight wait
   data NACK reads as the byte before it (at the first data byte, as nack_address).
   QEMU's DMA runs a whole chain at the CS write and has no DREQ pacing, no lite channels
   (DEBUG reads 0) and no pause.
-- Polled only: the BSC, SPI and DMA interrupt lines are not used yet.
+- What the PWM, PCM, PL011 DMA and interrupt paths assume where the manual is silent or
+  its readers disagree is in decisions 0215 and 0216, "To verify on hardware". QEMU has no
+  PWM and no PCM, and wires no DMA to its PL011: those three run on register models only.
+- The BSC interrupts neither when a write segment's last byte leaves its FIFO nor at any
+  other moment that a repeated START could be queued from, so with interrupts too it is
+  queued by a timed poll (`next_due()`), and a late one is counted in `missed_restarts()`.
 
 ## Allocation
 None. Each driver is the size of its bus (one pointer) plus its counters. A `gpio_bank`
@@ -145,25 +190,25 @@ enable copies. A static pin is two pointers, a run-time pin three.
   bidirectional mode, chip-select set-up or hold above half a clock.
 - AUX SPI: LSB first, modes 1 and 3 (no CPHA), active-high chip selects, words over 24
   bits.
-- DMA: 2D mode, 128-bit widths, the DMA4 channels (BCM2711), interrupt completion, the
-  SPI, PCM and PWM drivers' DMA modes.
-- PCM/I²S, PWM and GPCLK as `i2s`, `pwm` concepts: not yet (the phase file says what is
-  left).
+- DMA: 2D mode, 128-bit widths, the DMA4 channels (BCM2711), the SPI, PCM and PWM drivers'
+  DMA modes.
+- PCM: DMA and interrupts, more than two channels, PDM, gray-code input. PWM: the FIFO,
+  the serialiser and the spread-pulse mode.
 
 ## Verification
-- Host tests against register models that check the device's rules: `bcm2835_test`
-  (interrupts, timer, mailbox, RNG, PM, mini UART), `bcm2835_gpio_test` (the GPIO
-  contract suite, pulls, pads, edges), `bcm2835_soc_test` (CPRMAN, thermal, revision
-  codes), `bcm2835_firmware_test` (the property interface and the framebuffer), and
-  `bcm2835_gpio_asm_check` (the code a static pin compiles to).
-- The buses and DMA in virtual time against event-driven models: `bcm2835_bsc_test` and
-  `bcm2835_spi_test`, `bcm2835_aux_spi_test` (the I²C and SPI contract suites, stalls,
-  stray bytes, abandon), `bcm2835_dma_test` (chains, lite channels, a non-coherent cache
-  model, cancel, the bound). Fuzzed: `bcm2835_firmware_fuzz`, `bcm2835_property_fuzz`.
-- Booted on QEMU raspi3b (`platforms/aarch64-kernel`): `kernel_bcm_raspi3b_qemu`,
-  `kernel_mini_uart_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`,
-  `kernel_poweroff_raspi3b_qemu`, `kernel_validate_raspi3b_qemu`, `kernel_soc_raspi3b_qemu`
-  (with a framebuffer screendump), `kernel_bus_raspi3b_qemu`, and the board checks.
+- Host tests against register models that check the device's rules: `bcm2835_test`,
+  `bcm2835_gpio_test`, `bcm2835_soc_test`, `bcm2835_firmware_test`; and
+  `bcm2835_gpio_asm_check` (the code a static pin compiles to). Fuzzed:
+  `bcm2835_firmware_fuzz`, `bcm2835_property_fuzz`.
+- In virtual time, with the shared contract suite of each concept: `bcm2835_bsc_test`,
+  `bcm2835_spi_test` and `bcm2835_aux_spi_test` (polled and by interrupt),
+  `bcm2835_pwm_test`, `bcm2835_pcm_test`, `bcm2835_pl011_dma_test`; and
+  `bcm2835_dma_test`, `bcm2835_gpclk_test`.
+- Booted on QEMU raspi3b (`platforms/aarch64-kernel`): `kernel_bus_raspi3b_qemu` (polled),
+  `kernel_bus_irq_raspi3b_qemu` (SPI0, and the BSC's and a DMA channel's interrupt lines),
+  `kernel_soc_raspi3b_qemu`, `kernel_bcm_raspi3b_qemu` and the others in
+  `tests/README.md`. QEMU ends every bus and DMA operation inside the access that starts
+  it, so waiting for one by interrupt is shown on the models only.
 - Per-test evidence, the survivors and two mutations without a spec are in
   `tests/README.md`; the mutation specs are in `tests/mutations.json`.
 

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `demo/bus_irq_demo.cpp` with `kernel_bus_irq_raspi3b_qemu`: the interrupt lines of
+  the BCM2835's BSC and a DMA channel, and SPI0 with a flash (decision 0215).
 - `mapped_page_sizes`, as on `x86_64-uefi`; `kernel_paging_*_qemu` checks it against the
   page tables on all four machines.
 - The GEM, USB and xHCI demos catch what their packet device throws (decision 0096,

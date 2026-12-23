@@ -4,8 +4,21 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
-- The bus drivers' submission queue is `vtr::io::op_queue` (`vtr/io/op_queue.hpp`, async-io);
-  `vtr/bcm2835/op_queue.hpp` is gone (breaking for a file that included it).
+- Interrupts (decision 0215): `bsc`, `spi0`, `aux_spi` and `dma_channel` take `bool
+  Interrupts` as their last template argument, off by default; the bounds stay.
+- A stopped DMA channel whose writes have not landed keeps its transfer's leases
+  (`wedged()`) until they have, where it gave them back (breaking for a caller that counts
+  on every buffer: such a transfer completes as `fault` with none). Destroyed then, the
+  driver leaks them.
+- `pl011_dma.hpp`: the PL011's bytes through two DMA channels, a device for
+  `arm::pl011::port`.
+- Decision 0216: `gpclk.hpp` (`clock_output`, a generator and its pin), `pwm.hpp`
+  (`pwm_block`, two channels in mark and space mode) and `pcm.hpp` (`pcm_controller`, one
+  polled I²S port in all five formats), with register models; the PWM and I²S contract
+  suites pass. `error.hpp`: the library's codes and error domain.
+
+- The bus drivers' submission queue is `vtr::io::op_queue` (`vtr/io/op_queue.hpp`,
+  async-io); `vtr/bcm2835/op_queue.hpp` is gone (breaking for a file that included it).
 
 ## 0.1.0
 
