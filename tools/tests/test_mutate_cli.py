@@ -421,7 +421,7 @@ class CommandLine(unittest.TestCase):
             p = self.run_tool('--spec', self.spec, flag, '--match', '^(one|two)$')
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertNotIn('#0 ', p.stdout)
-            self.assertIn('mutate: spec.json: 2 entries (cmd 2), 1 oracle(s), 1 to 40 s (0 of 2 '
+            self.assertIn('mutate: spec.json: 2 entries (cmd 2), 1 oracle(s), 2 to 55 s (0 of 2 '
                           'entries measured, 2 guessed)\n', p.stdout)
         self.assertFalse(log.exists(), p.stdout)
         self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
@@ -574,6 +574,23 @@ class CommandLine(unittest.TestCase):
         got = json.loads((save / 'times.json').read_text())
         self.assertEqual(len(got['mutant']['cmd ' + cmd]), 3)
         self.assertEqual(len(got['run']['cmd ' + cmd]), 2)
+        # What the run took beyond its oracles: something, and less than all of it.
+        (own,), = got['tool'].values()
+        self.assertEqual(list(got['tool']), ['cmd'])
+        self.assertTrue(0 < own < 60, own)
+
+    def test_a_run_with_an_oracle_that_gave_no_verdict_does_not_time_the_tool(self):
+        kill = 'grep -q alpha %s' % self.file
+        times = Path(self.env['VTR_MUTATE_SAVE'], 'times.json')
+        for cmd, verdict in ((kill + ' || { echo no ctest test named x; false; }', '[INVALID]'),
+                             ('! ' + kill, '[BASELINE FAILS]')):
+            self.spec_of(entry(file=self.file, cmd=kill), entry(file=self.file, cmd=cmd))
+            self.assertIn(verdict, self.run_tool('--spec', self.spec).stdout)
+            if times.exists():
+                self.assertEqual(json.loads(times.read_text())['tool'], {}, verdict)
+        self.spec_of(entry(file=self.file, cmd=kill))
+        self.run_tool('--spec', self.spec)
+        self.assertEqual(list(json.loads(times.read_text())['tool']), ['cmd'])
 
     def test_a_refusal_on_guesses_says_so(self):
         self.spec_of(*[entry(file=self.file, cmd='true %d' % (i % 2), why='entry %d' % i)

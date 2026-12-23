@@ -83,6 +83,8 @@ def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None, l
     verdict, why = classify(*got)
     if log and verdict != 'invalid':
         log.mutant(m, took)
+    elif log:
+        log.untimed()
     if verdict == 'invalid' and 'timed out' in why and seconds != limit(m, timeout, None):
         why += ' (the limit, %d s, is %d times its baseline\'s %.1f s, at least %d s; ' \
                '--timeout S sets it)' % (seconds, SCALE, base, FLOOR)

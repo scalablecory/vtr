@@ -15,8 +15,13 @@ every entry's compile check and mutant. An oracle's part is taken from
   2. else the middle half of what other oracles of its kind took;
   3. else GUESS below.
 
-The builds of a baseline are not in the range: they cost nothing in a built tree and can be
-an hour in a new one, so they are given apart ("first builds up to")."""
+To that comes once what the tool itself takes: its start, the reading of specs, CMake files
+and history, the digests of proven.py and the restores. It is what earlier runs took beyond
+their oracles, or GUESS.
+
+A baseline in a built tree rebuilds the unit that the last mutant left, so that much of a
+measured build is in the range. The rest is not: it can be an hour in a new tree, so it is
+given apart ("first builds up to")."""
 import os
 
 from . import times
@@ -26,7 +31,7 @@ from . import times
 GUESS = {'mutant cmd': (0.3, 10), 'mutant host': (3, 35), 'mutant image': (15, 180),
          'run cmd': (0.3, 10), 'run host': (0.2, 5), 'run image': (5, 60),
          'build cmd': (0, 0), 'build host': (0, 30), 'build image': (0, 120),
-         'compile': (0.1, 5)}
+         'compile': (0.1, 5), 'tool': (1, 15)}
 # A measured time holds for another run within these factors: the machine is shared.
 SPREAD = (0.8, 1.3)
 # Fewer timed oracles of a kind than this say nothing about the kind.
@@ -117,6 +122,20 @@ class Costs:
             low, high = max(low, t * SPREAD[0]), max(high, low + t * SPREAD[1])
         return (low, high), 'similar' if like else 'guessed'
 
+    def rebuild(self, m):
+        """((low, high), seconds above it) of the build in the baseline: the range is that of
+        one unit, no more than the mutant that compiles it takes. Nothing is in the range
+        while either was never timed."""
+        (low, high), basis = self.range('build', m)
+        (_, unit), mutant = self.range('mutant', m)
+        if basis != 'measured' or mutant != 'measured':
+            return (0, 0), high
+        return (low if low <= unit else 0, min(high, unit)), max(0, high - unit)
+
+    def tool(self, muts, since):
+        own = self.known['tool'].get(times.tool_name(muts, self.preset, since))
+        return (min(own) * SPREAD[0], max(own) * SPREAD[1]) if own else GUESS['tool']
+
     def compile(self, m):
         own = self.known['compile'].get(times.compile_name(m, self.preset))
         if own:
@@ -175,18 +194,26 @@ def total(sel, costs, seen, baseline=True):
             continue
         seen.add(key)
         t.add(costs.range('run', m)[0])
-        t.builds += costs.range('build', m)[0][1]
+        built, more = costs.rebuild(m)
+        t.add(built)
+        t.builds += more
     return t
 
 
-def summary(groups, preset, tests, tree, baseline=True):
+def summary(groups, preset, tests, tree, baseline=True, since=None):
     """(the lines of --estimate: per spec its selected entries by kind and their cost, then
-    with several specs the whole; the whole's Total)."""
+    with several specs the whole, the tool's own part included; the whole's Total). `since`:
+    --since chose the entries."""
     costs = Costs(times.known(tree), preset, tests, tree.root)
     lines, whole, seen = [], Total(), set()
+    muts = [m for _, sel in groups for _, m in sel]
+    own = costs.tool(muts, since) if muts else (0, 0)
+    whole.add(own)
     for name, sel in groups:
         t = total(sel, costs, seen, baseline)
         whole.merge(t)
+        if len(groups) == 1:
+            t.add(own)
         kinds = [kind(m, preset, tests) for _, m in sel]
         lines.append('mutate: %s: %d entr%s (%s), %d oracle(s), %s' % (
             name or 'the mutation', len(sel), 'y' if len(sel) == 1 else 'ies',

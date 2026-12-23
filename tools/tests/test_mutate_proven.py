@@ -179,6 +179,34 @@ class Depends(unittest.TestCase):
             os.utime(obj, ns=(kept[0].st_atime_ns, kept[0].st_mtime_ns))
         self.digest()
 
+    def test_a_proof_holds_in_a_tree_where_a_stopped_build_left_no_object(self):
+        tree = apply.Tree(self.root)
+        p = proven.Proofs(tree, 'linux-gcc')
+        p.baseline([ENTRY])
+        p.start(ENTRY)
+        p.verdict(ENTRY, 'killed')
+        self.addCleanup(shutil.rmtree, tree.save)
+        lib = Path(self.build, 'lib')
+        gone = [lib / 'CMakeFiles/x.dir/src/x.c.o', lib / 'x_test']
+        for path in gone:
+            path.rename(str(path) + '.kept')
+        try:
+            p.save()
+            again = proven.Proofs(tree, 'linux-gcc')
+            self.assertEqual(again.proven([ENTRY]), {id(ENTRY)})
+            header = Path(self.root, 'lib/include/x.h')  # only ninja's list names it
+            text = header.read_text()
+            header.write_text(text + '\n')
+            try:
+                self.assertEqual(again.proven([ENTRY]), set())
+            finally:
+                header.write_text(text)
+            again.reads.clear()
+            self.assertEqual(again.proven([ENTRY]), set())
+        finally:
+            for path in gone:
+                Path(str(path) + '.kept').rename(path)
+
     def test_a_flag_and_a_property_of_the_test(self):
         before = self.digest()
         for path, old, new in (('build.ninja', '-DDATA=', '-DMORE -DDATA='),
@@ -208,8 +236,8 @@ class Fake:
     """An Inputs whose digests the test sets."""
     value = 'a'
 
-    def __init__(self, root):
-        self.at = Fake.value
+    def __init__(self, root, reads=None):
+        self.at, self.found = Fake.value, {}
 
     def of(self, m, preset, timeout):
         if self.at is None:
@@ -227,7 +255,7 @@ class Records(unittest.TestCase):
     def proofs(self, **kw):
         return proven.Proofs(self.tree, 'linux-gcc', make=Fake, **kw)
 
-    def run_of(self, *verdicts, entry=ENTRY, stopped=False, after=None, unfinished=False):
+    def run_of(self, *verdicts, entry=ENTRY, after=None, unfinished=False):
         p = self.proofs()
         p.baseline([entry])
         for v in verdicts:
@@ -237,7 +265,7 @@ class Records(unittest.TestCase):
             p.start(entry)
         if after:
             Fake.value = after
-        p.save(stopped)
+        p.save()
 
     def is_proven(self, entry=ENTRY, **kw):
         entry = dict(entry)
@@ -289,14 +317,12 @@ class Records(unittest.TestCase):
         self.run_of('killed', 'survived')  # in one run (two specs hold the entry)
         self.assertFalse(self.is_proven())
 
-    def test_a_stopped_run_records_nothing_and_drops_what_it_ran(self):
-        self.run_of('killed', stopped=True)
+    def test_an_entry_running_at_the_stop_loses_its_proof_and_a_later_one_does_not(self):
+        self.run_of('killed')
+        self.run_of(unfinished=True)
         self.assertFalse(self.is_proven())
         self.run_of('killed')
-        self.run_of(unfinished=True, stopped=True)
-        self.assertFalse(self.is_proven())
-        self.run_of('killed')
-        self.run_of(stopped=True)  # stopped before its turn
+        self.run_of()  # stopped before its turn
         self.assertTrue(self.is_proven())
 
     def test_a_file_changed_during_the_run_records_nothing(self):
@@ -315,7 +341,7 @@ class Records(unittest.TestCase):
         self.run_of('killed')
         path = Path(proven.path_of(self.tree.save))
         good = path.read_text()
-        for text in ('{', '[]', good.replace('"version": 1', '"version": 0')):
+        for text in ('{', '[]', good.replace('"version": 2', '"version": 1')):
             path.write_text(text)
             self.assertFalse(self.is_proven(), text[:20])
         self.run_of('killed')
@@ -369,24 +395,32 @@ class CommandLine(unittest.TestCase):
         self.tool('--no-baseline')
         self.assertNotIn('proven at this code', self.tool('--skip-proven'))
 
-    def test_a_stopped_run_proves_nothing(self):
-        kill = 'grep -q "X = 1" x.txt'
-        write(self.root, {'one_mutations.json': json.dumps([
-            {'file': 'x.txt', 'from': 'X = 1', 'to': 'X = 2', 'cmd': kill},
-            {'file': 'x.txt', 'from': 'Y = 1', 'to': 'Y = 2',
-             'cmd': 'grep -q "Y = 1" x.txt || sleep 60'}])})
+    def test_after_a_stop_only_the_entries_without_a_verdict_run(self):
+        # The third waits for a file outside the repository, which no proof covers.
+        go = Path(self.enterContext(tempfile.TemporaryDirectory()), 'go')
+        slow = 'grep -q "C = 1" y.txt || { test -e %s || sleep 60; false; }' % go
+        write(self.root, {'y.txt': 'A = 1\nB = 1\nC = 1\nD = 1\n', 'one_mutations.json':
+                          json.dumps([{'file': 'y.txt', 'from': k + ' = 1', 'to': k + ' = 2',
+                                       'cmd': slow if k == 'C' else
+                                       'grep -q "%s = 1" y.txt' % k} for k in 'ABCD'])})
         p = subprocess.Popen([sys.executable, 'tools/mutate.py', '--spec', 'one_mutations.json'],
                              cwd=self.root, env=self.env, stdout=subprocess.PIPE, text=True)
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
         for line in p.stdout:
-            if line.startswith('[killed]'):
+            if line.startswith('[killed] #1'):
                 break
-        time.sleep(0.5)
+        while 'C = 2' not in Path(self.root, 'y.txt').read_text():
+            time.sleep(0.02)
         p.send_signal(signal.SIGTERM)
-        self.assertIn('stopped by SIGTERM: 1 of 2 entries have a verdict', p.stdout.read())
-        self.assertNotIn('proven at this code', self.tool('--skip-proven', '--only', '0'))
+        self.assertIn('stopped by SIGTERM: 2 of 4 entries have a verdict', p.stdout.read())
+        go.write_text('')
+        out = self.tool('--skip-proven')
+        self.assertEqual([l.split()[1] for l in out.splitlines() if l.startswith('[killed]')],
+                         ['#2', '#3'])
+        self.assertTrue(out.endswith('\nmutate: 2 of 2 killed; 2 not run, proven at this '
+                                     'code\n'), out)
 
 
 if __name__ == '__main__':

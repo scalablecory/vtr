@@ -84,15 +84,20 @@ class Cost(unittest.TestCase):
         self.assertEqual(lines[1], 'mutate: b.json: 1 entry (image 1), 1 oracle(s), 64 s to '
                                    '4 min, first builds up to 2 min more (0 of 1 entries '
                                    'measured, 1 guessed)')
-        self.assertEqual(lines[2], 'mutate: estimate: 2 spec(s), 4 entries, 73 s to 6 min, '
+        # The whole, and the tool's own part once: 1 to 15.
+        self.assertEqual(lines[2], 'mutate: estimate: 2 spec(s), 4 entries, 74 s to 6 min, '
                                    'first builds up to 2 min more (0 of 4 entries measured, '
                                    '4 guessed)')
-        self.assertAlmostEqual(whole.low, 73.0)
-        self.assertEqual(len(estimate.summary(groups[:1], 'linux-gcc', tests,
-                                              self.tree)[0]), 1)
+        self.assertAlmostEqual(whole.low, 74.0)
+        lines = estimate.summary(groups[:1], 'linux-gcc', tests, self.tree)[0]
+        self.assertEqual(len(lines), 1)
+        self.assertIn(' 10 s to 2 min ', lines[0])
+        # Nothing selected takes nothing.
+        self.assertEqual(estimate.summary([('a', [])], 'linux-gcc', tests, self.tree)[1].high, 0)
 
-    def record(self, *runs):
-        """Records (entry, [baseline seconds, ...], [mutant seconds, ...], build seconds)."""
+    def record(self, *runs, own=0, since=None):
+        """Records (entry, [baseline seconds, ...], [mutant seconds, ...], build seconds), and
+        that the run took `own` seconds more than they add up to."""
         log = times.Recorder(self.tree, 'linux-gcc',
                              lambda m: estimate.kind(m, 'linux-gcc', tests))
         for m, base, mutants, built in runs:
@@ -102,6 +107,9 @@ class Cost(unittest.TestCase):
             for s in mutants:
                 log.mutant(m, s)
             log.compile(m, 1)
+        if own:
+            parts = sum(sum(base) + sum(mutants) + 1 for _, base, mutants, _ in runs)
+            log.whole([m for m, *_ in runs], since, parts + own)
         log.save()
 
     def cost(self, *entries, **kw):
@@ -110,22 +118,52 @@ class Cost(unittest.TestCase):
 
     def test_measured_times_replace_the_guesses(self):
         m = {'file': 'a.cpp', 'test': 'host_test'}
-        self.record((m, [50, 60], [4, 6], 40))
+        self.record((m, [50, 60], [4, 6], 40), own=5)
         t = self.cost(m, m)
-        # Two compiles of 1 s, two mutants of 4 to 6 s, one baseline whose build is apart.
-        self.assertAlmostEqual(t.low, (2 * 1 + 2 * 4 + 10) * 0.8)
-        self.assertAlmostEqual(t.high, (2 * 1 + 2 * 6 + 20) * 1.3)
-        self.assertAlmostEqual(t.builds, 40 * 1.3)
+        # Two compiles of 1 s, two mutants of 4 to 6 s, one baseline whose build is apart but
+        # for the 6 s of a mutant's at most, and the tool's own 5 s.
+        self.assertAlmostEqual(t.low, (2 * 1 + 2 * 4 + 10 + 5) * 0.8)
+        self.assertAlmostEqual(t.high, (2 * 1 + 2 * 6 + 20 + 6 + 5) * 1.3)
+        self.assertAlmostEqual(t.builds, (40 - 6) * 1.3)
         self.assertTrue(t.text().endswith('(measured)'), t.text())
-        self.assertAlmostEqual(self.cost(m, baseline=False).low, (1 + 4) * 0.8)
+        self.assertAlmostEqual(self.cost(m, baseline=False).low, (1 + 4 + 5) * 0.8)
+
+    def test_a_build_no_longer_than_a_mutant_s_is_in_the_range(self):
+        m = {'file': 'a.cpp', 'test': 'host_test'}
+        self.record((m, [5], [6], 2), own=5)
+        t = self.cost(m)
+        self.assertAlmostEqual(t.low, (1 + 6 + 3 + 2 + 5) * 0.8)
+        self.assertAlmostEqual(t.high, (1 + 6 + 3 + 2 + 5) * 1.3)
+        self.assertEqual(t.builds, 0)
+
+    def test_the_tool_s_own_part_is_that_of_runs_of_the_same_presets_and_choice(self):
+        m, other = {'file': 'a.py', 'cmd': 'true'}, {'file': 'a.cpp', 'test': 'host_test'}
+        self.record((m, [10], [1], 0), own=20)
+        alone = (1 + 1 + 10) * 0.8
+        self.assertAlmostEqual(self.cost(m).low, alone + 20 * 0.8)
+        self.assertAlmostEqual(self.cost(m, since='main').low, alone + 1)
+        self.record((m, [10], [1], 0), own=40, since='main')
+        self.assertAlmostEqual(self.cost(m, since='main').low, alone + 40 * 0.8)
+        # A preset more is another key: a guess.
+        self.assertAlmostEqual(self.cost(m, other).low,
+                               self.cost(m).low - 20 * 0.8 + self.cost(other).low)
+
+    def test_a_run_with_an_oracle_that_has_no_time_says_nothing_of_the_tool(self):
+        m = {'file': 'a.py', 'cmd': 'true'}
+        log = times.Recorder(self.tree, 'linux-gcc', lambda m: 'cmd')
+        log.mutant(m, 1)
+        log.untimed()
+        log.whole([m], None, 300)
+        log.save()
+        self.assertEqual(times.known(self.tree)['tool'], {})
 
     def test_an_oracle_never_timed_takes_the_middle_of_its_kind(self):
         def cmd(i):
             return {'file': '%d.py' % i, 'cmd': 'test %d' % i}
         self.record(*[(cmd(i), [s], [s], 0) for i, s in enumerate((1, 2, 3, 4, 100))])
         t = self.cost(cmd(9))
-        self.assertAlmostEqual(t.low, 1 + 2 + 2)
-        self.assertAlmostEqual(t.high, 1 + 4 + 4)
+        self.assertAlmostEqual(t.low, 1 + 2 + 2 + 1)
+        self.assertAlmostEqual(t.high, 1 + 4 + 4 + 15)
         self.assertIn('(0 of 1 entries measured, 1 from similar ones)', t.text())
         # A kind with fewer than three timed oracles says nothing: a host test is a guess.
         self.record(({'file': 'b.cpp', 'test': 'host_test', 'filter': 'x'}, [9], [9], 0))
@@ -136,7 +174,7 @@ class Cost(unittest.TestCase):
         self.record((m, [10], [1], 0))
         whole = estimate.summary([('a', [(0, m)]), ('b', [(0, m)])], 'linux-gcc', tests,
                                  self.tree)[1]
-        self.assertAlmostEqual(whole.low, (1 + 1 + 10 + 1 + 1) * 0.8)
+        self.assertAlmostEqual(whole.low, (1 + 1 + 10 + 1 + 1) * 0.8 + 1)
 
     def test_a_wrapper_of_a_built_binary_is_a_host_test(self):
         class Tables:

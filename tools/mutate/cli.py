@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 
 from . import apply
 from . import compile as compile_
@@ -266,6 +267,7 @@ def main(doc, argv=None, root=ROOT):
 
 def run_main(doc, argv, root, held):
     """main's body; `held` closes what it enters when main returns."""
+    began = time.monotonic()
     ap, a = parse_args(doc, argv)
     # --spec A,B,C (or --spec A --spec B): several specs in one run, each oracle's baseline
     # once, a summary line per spec as it finishes and one for the run.
@@ -426,12 +428,14 @@ def run_main(doc, argv, root, held):
                     print('%s  [%s]' % (apply.label_of(m, tree.root, i),
                                         m.get('cmd') or '%s%s' % (m['test'], ' "%s"' % m[
                                             'filter'] if m.get('filter') else '')))
-        for line in estimate.summary(groups, a.preset, tables, tree, not a.no_baseline)[0]:
+        for line in estimate.summary(groups, a.preset, tables, tree, not a.no_baseline,
+                                     a.since)[0]:
             print(line)
         return 0
     if not a.check and any(sel for _, sel in groups):
         # What it costs, before anything is built.
-        lines, cost = estimate.summary(groups, a.preset, tables, tree, not a.no_baseline)
+        lines, cost = estimate.summary(groups, a.preset, tables, tree, not a.no_baseline,
+                                       a.since)
         print(lines[-1])
         if since_state:
             why = [since_state.why[id(m)] for _, sel in groups for _, m in sel]
@@ -469,9 +473,12 @@ def run_main(doc, argv, root, held):
         status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
                             skipped, proofs)
         proofs.save()
+        if len(results) == sum(len(sel) for _, sel in groups):
+            log.whole([m for _, sel in groups for _, m in sel], a.since,
+                      time.monotonic() - began)
         return status
     except Stopped as e:
-        proofs.save(stopped=True)
+        proofs.save()
         print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
               'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
                                results.count('killed')))

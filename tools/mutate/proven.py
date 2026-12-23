@@ -16,14 +16,18 @@ with a digest of the contents of everything the verdict depends on:
 
 An entry is skipped only when all of that is equal and it passed; what cannot be read means
 it runs. The digest is taken after the baseline, before any mutant, and again at the end: an
-entry whose files changed in between is not recorded. A run that is stopped records nothing.
-An entry that has no verdict (it timed out, say) or ran in a stopped run loses its older
-record, and one with two verdicts at one digest counts as unproven there (`differs`).
+entry whose files changed in between is not recorded. A stopped run keeps the verdicts it has.
+An entry that has none (it timed out, or was running at the stop) loses its older record, and
+one with two verdicts at one digest counts as unproven there (`differs`). The headers that
+ninja listed at the baseline are kept with the records: with the same commands and the same
+content of every listed file the list is still right, also when a build that was stopped or
+failed has left no object.
 
 Not covered: the C library, tools found on PATH, a new header that would be found before
 one the program includes now, and an oracle that fails by chance. The ledgers of
 tools/ci/run.py do not fit: they compare modification times, and a mutant changes both the
 file's and the built program's."""
+import functools
 import glob
 import hashlib
 import json
@@ -37,7 +41,7 @@ import tempfile
 from . import oracle
 from . import since
 
-VERSION = 1
+VERSION = 2
 ENVIRONMENT = re.compile(r'VTR_|CTEST_|CMAKE_|.*SAN_OPTIONS$|.*SEED|LC_ALL$|LANG$|NO_COLOR$|'
                          r'OMP_NUM_THREADS$|(?:CC|CXX|CFLAGS|CXXFLAGS|CPPFLAGS|LDFLAGS)$')
 # Where a run keeps its files is no input.
@@ -108,8 +112,10 @@ class Files:
         return sorted((p, i) for p, i in self.ids.items() if p.startswith(prefix))
 
 
+@functools.cache
 def machine_file(path):
-    """A file outside the repository (a system header, a compiler), by its stat."""
+    """A file outside the repository (a system header, a compiler), by its stat. Read once a
+    run: the Windows SDK's headers are on a drive that takes milliseconds for each."""
     try:
         s = os.stat(path)
     except OSError:
@@ -129,10 +135,13 @@ def run(cmd, cwd):
 
 class Inputs:
     """The digest of what an oracle's verdict depends on, in the tree at `root` as it is
-    now. Make a new one after anything was built or edited."""
+    now. Make a new one after anything was built or edited. `reads` ({'PRESET TARGET': the
+    files its objects include}) stands for ninja's lists; without it they are read, into
+    `found`."""
 
-    def __init__(self, root):
+    def __init__(self, root, reads=None):
         self.root = os.path.abspath(root)
+        self.reads, self.found = reads, {}
         self.files, self.tests, self.built, self.all, self.oracles = None, {}, {}, None, {}
 
     def of(self, m, preset, timeout):
@@ -193,9 +202,11 @@ class Inputs:
     def of_test(self, preset, name):
         import check  # tools/check.py: what it builds for a test (tools/ is on the path)
         test, where = self.ctest(preset).get(name, (None, None))
-        if test is None or where is None or not test.get('command'):
-            raise Unreadable('no built ctest test %s in %s' % (name, preset))
-        command, build = test['command'], self.build_dir(preset)
+        build = self.build_dir(preset)
+        # ctest leaves out the command of a program that is not built now.
+        command = test and (test.get('command') or check.ctest_file_command(build, name))
+        if not command or where is None:
+            raise Unreadable('no ctest test %s in %s' % (name, preset))
         props = {p['name']: p['value'] for p in test.get('properties', [])}
         targets = check.test_build_targets(command, props, build)
         if targets is None:
@@ -240,30 +251,27 @@ class Inputs:
         """(digest, build commands) of a built target."""
         if (preset, target) not in self.built:
             build = self.build_dir(preset)
-            ninja = ['ninja', '-C', build, '-t']
             inputs = run(['ninja', '-t', 'inputs', target], build).splitlines()
             commands = run(['ninja', '-t', 'commands', target], build)
             made = {l.rsplit(': ', 1)[0]
                     for l in run(['ninja', '-t', 'targets', 'all'], build).splitlines()}
-            objects = [i for i in inputs if i.endswith(('.o', '.obj'))]
-            deps, seen = set(), set()
-            if objects:
-                for line in run(ninja + ['deps'] + objects, build).splitlines():
-                    if line.startswith('    '):
-                        deps.add(line.strip())
-                    elif ': #deps ' in line and line.endswith('(VALID)'):
-                        seen.add(line.split(': #deps ')[0])
-            if set(objects) - seen:
-                raise Unreadable('%s of %s is not built' % (target, preset))
+            name = '%s %s' % (preset, target)
+            if self.reads is None:
+                included = self.found[name] = self.included(
+                    build, [i for i in inputs if i.endswith(('.o', '.obj'))])
+            elif name in self.reads:
+                included = self.reads[name]
+            else:
+                raise Unreadable('no list of what %s includes' % name)
             read = []
-            for path in sorted(deps | set(inputs)):
+            for path in sorted(set(inputs).union(included)):
                 full = os.path.normpath(os.path.join(build, path))
                 if path in made or os.path.relpath(full, build) in made:
                     continue  # a step's output: the step and its inputs are in the lists
-                if os.path.isdir(full):
-                    continue
-                read.append(self.files.one(full) if full.startswith(self.root + os.sep)
-                            else machine_file(full))
+                if not full.startswith(self.root + os.sep):
+                    read.append(machine_file(full))
+                elif not os.path.isdir(full):
+                    read.append(self.files.one(full))
             tools = {w for w in re.findall(r'(?:^|\s)(/[^\s;&|]+)', commands)
                      if not w.startswith(self.root + os.sep) and os.path.isfile(w)
                      and os.access(w, os.X_OK)}
@@ -271,23 +279,41 @@ class Inputs:
                 digest(target, commands, read, sorted(machine_file(t) for t in tools)), commands)
         return self.built[preset, target]
 
+    @staticmethod
+    def included(build, objects):
+        """The files that built objects were compiled from, as ninja recorded them."""
+        deps, seen = set(), set()
+        for line in run(['ninja', '-t', 'deps', *objects], build).splitlines() if objects else ():
+            if line.startswith('    '):
+                deps.add(line.strip())
+            elif ': #deps ' in line and line.endswith('(VALID)'):
+                seen.add(line.split(': #deps ')[0])
+        if set(objects) - seen:
+            raise Unreadable('%s is not built' % min(set(objects) - seen))
+        return sorted(deps)
+
 
 class Proofs:
     """The records of `tree` (apply.Tree), and what this run adds to them."""
 
     def __init__(self, tree, preset, timeout=None, make=Inputs):
         self.tree, self.preset, self.timeout, self.make = tree, preset, timeout, make
-        self.records = self.read()
+        self.records, self.reads = self.read()
         self.now = {}  # oracle key: the Inputs taken after its baseline
         self.ran = {}  # entry key: (entry, digest or None, verdicts)
 
     def read(self):
+        """({entry key: its record}, {'PRESET TARGET': the files it includes})."""
         try:
             with open(path_of(self.tree.save), encoding='utf-8') as f:
                 data = json.load(f)
-            return dict(data['entries']) if data.get('version') == VERSION else {}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return {}
+            if data.get('version') == VERSION:
+                paths = data['paths']
+                return dict(data['entries']), {
+                    name: [paths[i] for i in at] for name, at in data['reads'].items()}
+        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            pass
+        return {}, {}
 
     def key(self, m):
         """The entry's own text, with the options that change its run."""
@@ -299,7 +325,7 @@ class Proofs:
 
     def proven(self, entries):
         """The ids (id()) of those of `entries` with a record at the tree as it is."""
-        inputs, out = self.make(self.tree.root), set()
+        inputs, out = self.make(self.tree.root, self.reads), set()
         for m in entries:
             record = self.records.get(self.key(m))
             if not record or record['verdict'] not in ('killed', 'expected'):
@@ -322,6 +348,7 @@ class Proofs:
             except (Unreadable, ValueError, KeyError):
                 got = None
             self.ran.setdefault(self.key(m), (m, got, []))
+        self.reads.update(inputs.found)
 
     def start(self, m):
         """The entry's mutant is about to run: until it has a verdict, it has none."""
@@ -332,16 +359,16 @@ class Proofs:
         if self.key(m) in self.ran:
             self.ran[self.key(m)][2][-1] = verdict
 
-    def save(self, stopped=False):
-        """Writes the verdicts of the run and drops those it unsettled, in one step."""
+    def save(self):
+        """Writes the verdicts the run has and drops those it unsettled, in one step."""
         ran = {k: v for k, v in self.ran.items() if v[2]}
         if not ran:
             return
-        inputs = self.make(self.tree.root)
-        records = self.read()
+        inputs = self.make(self.tree.root, self.reads)
+        records = self.read()[0]
         for key, (m, before, verdicts) in ran.items():
             old = records.pop(key, None)
-            if stopped or before is None:
+            if before is None:
                 continue
             try:
                 if inputs.of(m, self.preset, self.timeout) != before:
@@ -355,8 +382,12 @@ class Proofs:
             elif 'invalid' not in verdicts:
                 # A survivor's is kept to tell a later kill at this digest from a proof.
                 records[key] = {'digest': before, 'verdict': verdicts[0]}
+        paths = sorted({p for read in self.reads.values() for p in read})
+        at = {p: i for i, p in enumerate(paths)}
         os.makedirs(self.tree.save, exist_ok=True)
         fd, temp = tempfile.mkstemp(dir=self.tree.save, prefix='proven.')
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump({'version': VERSION, 'entries': records}, f, indent=0)
+            json.dump({'version': VERSION, 'entries': records, 'paths': paths,
+                       'reads': {n: [at[p] for p in read] for n, read in self.reads.items()}},
+                      f)
         os.replace(temp, path_of(self.tree.save))

@@ -10,10 +10,12 @@ spec, and its file, from and test at `base`. For each range the tree of `head` i
 (git archive) into a temporary directory and every such entry, as it was at `base`, is asked
 for its reasons. It must be selected by `--since base` at `head`, where an edit of the entry
 itself (another test, usually) counts too; one with "all_inputs": true, whose cause was in
-another part of the program, by the rule of `--all-inputs`. --counts also prints how many
-old entries of the range's specs each selection takes. Exit 1 when an entry is not selected
-as it says. It needs the repository's history and builds nothing (25 s);
-tools/tests/test_mutation_history.py runs it when the rules changed since main.
+another part of the program, by the rule of `--all-inputs`. Of the 19 that --since selects,
+one rests on that edit alone: netstack's `stack_tcp.cpp` at 525d60457, where the rules for
+changed files say "elsewhere" (what changed was in another file of the program). --counts
+also prints how many old entries of the range's specs each selection takes. Exit 1 when an
+entry is not selected as it says. It needs the repository's history and builds nothing
+(25 s); tools/tests/test_mutation_history.py runs it when the rules changed since main.
 """
 import argparse
 import collections
