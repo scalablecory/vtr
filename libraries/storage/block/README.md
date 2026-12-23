@@ -19,6 +19,9 @@ does not depend on this library.
 - `vtr/block/slice.hpp`: `block::slice<D>(inner, first, count)`, blocks
   `[first, first + count)` of a device renumbered from 0. A request that leaves the
   window fails as the inner device fails one past its end (`invalid_argument`).
+- `vtr/block/sector_cache.hpp`, for a file system's cache of a few sectors: a slot's state
+  (`cached_sector`) and which slot to give up for another sector (`slot_to_reuse`), so that
+  a step which needs up to four sectors at the same time gets them.
 - `vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old form
   (every failure a code) for the file systems' tests until 13j's E9.
 - `vtr/block/testing/overwrite_mark.hpp`, for demos and tests: the text by which the owner
@@ -94,7 +97,8 @@ the test injects).
 - The same contract runs on `uring::block_file` (`uring_block_test`),
   `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
   (`sd_test`, `sdhci_test`).
-- Per-test evidence: `tests/README.md`; mutation specs, each killed by `block_test`:
+- `block_cache_test`: which slot a full cache gives up, and that a step gets four sectors.
+- Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 
 ## Benchmarks

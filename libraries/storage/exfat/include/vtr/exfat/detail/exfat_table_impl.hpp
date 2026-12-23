@@ -20,7 +20,7 @@ std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) no
       if (a != access::read) {
         e.dirty = true;
         if (k != kind::data)
-          e.k = k;
+          e.content = k;
       }
       if (a == access::overwrite) {
         std::memset(memory(i), 0, ss_);
@@ -95,34 +95,20 @@ task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lba, kind
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<std::size_t>> volume<D, CacheSectors>::victim() {
-  std::size_t best = CacheSectors;
-  for (int pass = 0; pass < 2; ++pass) {
-    for (std::size_t i = 0; i < CacheSectors; ++i) {
-      const cache_entry& e = cache_[i];
-      if (!e.valid)
-        co_return i;
-      const bool ok = pass == 0 ? !e.dirty : group(e) == kind::data;
-      if (ok && (best == CacheSectors || e.age < cache_[best].age))
-        best = i;
-    }
-    if (best != CacheSectors)
-      break;
-  }
+  const std::size_t slot = block::slot_to_reuse(std::span<const cache_entry>(cache_));
+  const cache_entry& e = cache_[slot];
+  if (!e.valid)
+    co_return slot;
   ++stats_.evictions;
-  if (best != CacheSectors) {
-    if (cache_[best].dirty)
-      if (auto r = co_await write_back(best); !r)
-        co_return std::unexpected(r.error());
-    co_return best;
+  if (e.dirty) {
+    const bool data = group(e) == kind::data;
+    if (!data)
+      ++stats_.metadata_evictions;
+    // Metadata: everything is written, in order.
+    if (auto r = co_await (data ? write_back(slot) : sync()); !r)
+      co_return std::unexpected(r.error());
   }
-  ++stats_.metadata_evictions;
-  if (auto r = co_await sync(); !r)
-    co_return std::unexpected(r.error());
-  best = 0;
-  for (std::size_t i = 1; i < CacheSectors; ++i)
-    if (cache_[i].age < cache_[best].age)
-      best = i;
-  co_return best;
+  co_return slot;
 }
 
 template <io::block_device D, std::size_t CacheSectors>

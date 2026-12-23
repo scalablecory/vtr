@@ -31,6 +31,13 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 The FUA write-back mutation survived until the FUA test overwrote an unflushed block.
 
+## block_cache_test
+
+`tests/block_cache_test.cpp`, on `vtr/block/sector_cache.hpp`: the slot given up is unused,
+clean, data or metadata, the oldest of each, and never one of the three used last; a model
+of a step run again after each load gets two and four sectors from a cache of 4 or 16
+dirty ones with a load for each, and five from a cache of 4 never.
+
 ## The same contract on the drivers
 
 The contract runs on `uring::block_file` (`uring_block_test`), on `virtio::blk_device`

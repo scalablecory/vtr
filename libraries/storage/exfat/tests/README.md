@@ -113,6 +113,13 @@ like file entries: a directory grown into such a cluster never lists them (nor n
 chain or a cluster the FAT and bitmap do not yet hold), and a file removed or truncated
 to 0 never names the bytes of the new file that reuses its clusters in the same sync.
 
+## exfat_cache_test
+
+`tests/exfat_cache_test.cpp`: a write that fills the cache with dirty data, to a file with a
+name of 255 characters, whose entry set takes two sectors or, when it begins in the last
+slot of one, three, with 16 slots and with 4: the write succeeds and the volume checks
+clean.
+
 ## Freestanding
 
 A translation unit instantiating `volume`, `format` and `check` over

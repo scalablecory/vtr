@@ -8,7 +8,7 @@
  },
  {
   "file": "libraries/storage/fat/include/vtr/fat/detail/fat_table_impl.hpp",
-  "from": "const std::uint64_t copies = e.k == kind::fat && l_.mirrored ? l_.num_fats : 1;",
+  "from": "const std::uint64_t copies = e.content == kind::fat && l_.mirrored ? l_.num_fats : 1;",
   "to": "const std::uint64_t copies = 1;",
   "test": "fat_test",
   "why": "a FAT sector is written to every copy"

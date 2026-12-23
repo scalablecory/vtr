@@ -2,8 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-fat VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME fat KIND portable HEADER_ONLY DEPS core buffer coro async-io charconv)
+vtr_library(NAME fat KIND portable HEADER_ONLY DEPS core buffer coro async-io block charconv)
 vtr_test(NAME fat_test SOURCES tests/fat_test.cpp DEPS fat block pools)
+vtr_test(NAME fat_cache_test SOURCES tests/fat_cache_test.cpp DEPS fat block)
 # The crash sweeps (every write of a workload, several fault draws, repair and writes after
 # each cut): most of the component's test time, so a test of their own.
 # VTR_CRASH_DRAWS=16 multiplies their draws for a soak.

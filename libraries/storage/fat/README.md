@@ -128,8 +128,13 @@ on a directory of a few thousand slots.
   length. A new handle, or a write before the position, walks from the first cluster.
 - Format takes a power-of-two cluster size up to 128 sectors, a media byte of 0xF0 or
   0xF8 to 0xFF, and a FAT12/16 root of at least one entry (`invalid_argument`).
-- The cache holds at least 4 sectors (`static_assert`): an allocation needs the FAT
-  sectors of two entries at once, each of which may straddle two sectors on FAT12.
+- The cache holds at least 4 sectors (`static_assert`), the most a step needs at the same
+  time (`detail::sectors_a_step`): an allocation the FAT sectors of two entries, each of
+  which may straddle two sectors on FAT12; a directory's next slot three (such an entry and
+  the slot's own); every other step one entry's or one sector. A step that lacks one is run
+  again after the load, and `block::slot_to_reuse` keeps the sectors it has, so four loads
+  are enough whatever the volume holds. The FAT's copies are written from one slot, and
+  checked one sector at a time.
 - The checker needs a bitmap of `check_bitmap_words(layout)` words (one bit a cluster)
   and walks directories to depth `max_check_depth` (32).
 
@@ -157,6 +162,8 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   flag, files and directories on each type (again with a four-sector cache, every
   eviction path), no space, a failing device, a read-only mount, and the checker finding
   each kind of damage.
+- `fat_cache_test`: an append that needs two or four FAT sectors at once, from a cache full
+  of dirty data, usual and smallest.
 - Interop with `mkfs.fat`, mtools and `fsck.fat -n`, both ways (a skip without the
   tools).
 - `fat_crash_test`: a power cut at every write of a workload on FAT12 and FAT16 (every

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed, since the first version: with every cached sector but one dirty, an operation
+  that needs two FAT sectors at once (an append whose last and next clusters have their
+  entries in different ones, a FAT12 entry across two) read the two in turn without end,
+  with a cache of any size. The cache now keeps the sectors used last
+  (`block::slot_to_reuse`; `fat` depends on `block`). Found by `fat_fuzz` (seed
+  `fat12_full_cache_append`). A cache of 4 slots may write its metadata out more often.
 - `with_tail` writes the `~k` digits with `charconv::format_integer`: `fat` depends on
   `charconv`.
 - The bodies of `volume` move to `detail/fat_impl.hpp`, `fat_table_impl.hpp` and

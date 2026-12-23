@@ -45,6 +45,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vtr/block/sector_cache.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/panic.hpp>
@@ -193,23 +194,30 @@ struct volume_stats {
 template <class V>
 struct checker;
 
-// CacheSectors: sectors the cache holds (at least 4: an allocation needs the FAT sectors
-// of two entries in the cache at once, each of which may straddle two sectors on FAT12);
+namespace detail {
+// What a cached sector holds, which decides when sync() writes it.
+enum class sector_kind : std::uint8_t { data, fat, dir, boot };
+
+// The most sectors a step (a *_step function, fat_peek or fat_poke) needs in the cache at the
+// same time: an allocation, the FAT entries of the chain's last cluster and of the new one,
+// each across two sectors on FAT12. A directory step needs three at most (such an entry and
+// the directory's sector), the others one entry's. A FAT sector's copies need no slots.
+inline constexpr std::size_t sectors_a_step = 4;
+} // namespace detail
+
+// CacheSectors: sectors the cache holds, at least the most a step needs at the same time;
 // `cache` memory must be CacheSectors * sector size bytes, aligned to the device's
 // buffer_alignment.
 template <io::block_device D, std::size_t CacheSectors = 8>
 class volume {
-  static_assert(CacheSectors >= 4);
+  static_assert(detail::sectors_a_step <= block::sectors_together &&
+                    CacheSectors >= block::sectors_together,
+                "a step would load its sectors in turn for ever");
   template <class V>
   friend struct checker;
-  enum class kind : std::uint8_t { data, fat, dir, boot };
+  using kind = detail::sector_kind;
   enum class access : std::uint8_t { read, write, overwrite };
-  struct cache_entry {
-    std::uint64_t lba = 0;
-    std::uint64_t age = 0;
-    kind k = kind::data;
-    bool valid = false, dirty = false, fresh = false;
-  };
+  using cache_entry = block::cached_sector<kind>;
   // What a step over cached sectors ended with.
   enum class step : std::uint8_t { ok, end, miss, eoc, corrupt, no_space };
 
@@ -309,7 +317,7 @@ private:
   // --- the sector cache
   // ------------------------------------------------------------------------------
   std::byte* memory(std::size_t i) const noexcept { return mem_.data() + i * ss_; }
-  static kind group(const cache_entry& e) noexcept { return e.fresh ? kind::data : e.k; }
+  static kind group(const cache_entry& e) noexcept { return e.fresh ? kind::data : e.content; }
   std::uint32_t clean_bit() const noexcept {
     return l_.type == fat_type::fat16 ? 0x8000u : 0x08000000u;
   }
@@ -334,8 +342,8 @@ private:
     co_return result<void>{};
   }
 
-  // A slot to reuse: an empty one, the least recently used clean one, the least recently
-  // used dirty data one (written back), else everything is synced first.
+  // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
+  // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
 
   result<void> fail_mount(error e) noexcept {

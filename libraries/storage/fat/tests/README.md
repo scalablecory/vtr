@@ -66,6 +66,13 @@ and repair given a bitmap of exactly `check_bitmap_words()` words, with all-ones
 after it): the checker counts a bad chain and no cross-link, and writes nothing past the
 bitmap. It fails without ASan when the range check before `marked()` is removed.
 
+## fat_cache_test
+
+`tests/fat_cache_test.cpp`: the cache holds only dirty file data, then a file grows by a
+cluster whose FAT entry is in another sector than that of its last one: two sectors on
+FAT16, four on FAT12 (clusters 341 and 1365, each entry across two), with 16 slots and
+with 4. It ends within the reads of one scan of the FAT, and the volume checks clean.
+
 ## fat_crash_test
 
 `tests/fat_crash_test.cpp`, a test of its own because its sweeps are most of the
@@ -97,4 +104,6 @@ of exactly the words the volume needs, so ASan reports an index past it. Seeds:
 `fuzz/corpus/fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the
 first file's chain one cluster past the end), and `fat16_dir_cluster_past_volume` and
 `fat32_dir_cluster_past_volume` (the root's subdirectory entry naming cluster `0xfff5`
-and `0x0fff0003`, which the checker must range-check before its bitmap).
+and `0x0fff0003`, which the checker must range-check before its bitmap), and
+`fat12_full_cache_append` (a FAT12 volume on which the write filled the cache and then
+needed a FAT entry across two sectors, which never came together).
