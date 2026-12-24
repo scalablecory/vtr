@@ -164,8 +164,8 @@ public:
   // transfers of a detached function are still in flight (detach() first). Again after
   // detach(): address_unavailable for a function with another MAC address or segment
   // size than the device had (counted in `refused`; the device stays down).
-  task<io::result<void>> start(device& d, const ecm_function& f, vtr::lease scratch,
-                               io::cancel_token stop);
+  [[gnu::noinline]] task<io::result<void>> start(device& d, const ecm_function& f,
+                                                 vtr::lease scratch, io::cancel_token stop);
 
   // Tears the function down (after a loss, gone() or the caller's own check; or before a
   // planned restart): sends and receives fail with not_connected from now on, the link

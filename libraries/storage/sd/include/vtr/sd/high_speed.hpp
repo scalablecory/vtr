@@ -157,7 +157,8 @@ private:
   bool unsettled(const io::cancel_token& stop) const noexcept {
     return (!settled_ || card_.lost_) && card_.ready() && !card_.busy_ && !stop.requested();
   }
-  task<io::result<void>> settle(io::cancel_token stop);
+  // Finds or identifies it. In a frame of its own, as card's find_card.
+  [[gnu::noinline]] task<io::result<void>> settle(io::cancel_token stop);
   // Identifies the card (card::identify) and raises its speed.
   task<io::result<void>> bring_up(io::cancel_token stop);
   // The switch: true at high speed, false where the card stays at default speed.

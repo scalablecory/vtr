@@ -27,16 +27,22 @@ task<io::error> hub_watcher<Hub, Sink>::watch(io::cancel_token stop) {
   change_address_ = 0; // the hub may have been started on another device
   period_ = hub_poll_period;
   while (!stop.requested()) {
-    if (auto r = co_await handle_pending(stop); !r)
+    bool again = true;
+    io::result<void> r{};
+    try {
+      r = co_await handle_pending(stop);
+      again = polling_ || pending_ != 0;
+      if (r && !again && !stop.requested())
+        r = co_await read_changes(stop);
+    } catch (const vtr::out_of_space&) { // a frame was refused: what is pending still is
+      ++stats_.no_memory;
+    }
+    if (!r)
       co_return r.error();
     if (stop.requested())
       break;
-    const bool again = polling_ || pending_ != 0;
-    if (polling_)
+    if (polling_ && again)
       pending_ |= every_port();
-    if (!again)
-      if (auto r = co_await read_changes(stop); !r)
-        co_return r.error();
     const auto wait = again ? hub_poll_period : period_;
     co_await io::pause_until(hub_->timers(), hub_->timers().now() + wait, stop);
   }
@@ -50,7 +56,10 @@ task<io::result<void>> hub_watcher<Hub, Sink>::read_changes(io::cancel_token sto
     co_return io::result<void>{}; // the next pass asks again
   if (change_address_ == 0) {
     device& d = hub_->dev();
-    const auto r = co_await read_configuration(hub_->host(), hub_->timers(), d, 0, buf, stop);
+    // In a frame of its own, as is each step of the watch below that is not one of every read:
+    // awaited where it is called it would be part of run()'s, which is there all the time.
+    auto first = read_configuration(hub_->host(), hub_->timers(), d, 0, buf, stop);
+    const auto r = co_await std::move(first);
     if (!r)
       co_return read_failed(r.error());
     const auto e = find_change_endpoint(buf.bytes());
@@ -85,8 +94,9 @@ task<io::result<void>> hub_watcher<Hub, Sink>::read_changes(io::cancel_token sto
   if (e == io::error::unsupported) { // halted (9.4.5)
     c.buffer.reset();
     changes_.toggle = false;
-    const auto cleared = co_await control(hub_->host(), hub_->timers(), hub_->dev().ep0,
-                                          clear_halt(change_address_), vtr::lease{}, stop);
+    auto clear = control(hub_->host(), hub_->timers(), hub_->dev().ep0, clear_halt(change_address_),
+                         vtr::lease{}, stop);
+    const auto cleared = co_await std::move(clear);
     stats_.halts += cleared.status.has_value();
   }
   co_return read_failed(e);
@@ -110,11 +120,8 @@ task<io::result<void>> hub_watcher<Hub, Sink>::handle_pending(io::cancel_token s
     const auto bit = static_cast<std::uint16_t>(1u << i);
     if ((pending_ & bit) == 0)
       continue;
-    auto r = io::result<void>{};
-    if (i == 0)
-      r = co_await look_at_hub(stop);
-    else
-      r = co_await look(i, stop);
+    auto looked = i == 0 ? look_at_hub(stop) : look(i, stop);
+    const auto r = co_await std::move(looked);
     if (r) {
       pending_ &= static_cast<std::uint16_t>(~bit);
     } else if (ends(r.error())) {
@@ -143,8 +150,10 @@ task<io::result<void>> hub_watcher<Hub, Sink>::look(std::uint8_t port, io::cance
   // looked at again, and it must not find a new device taken for the old one.
   const bool lost =
       now->connection_changed() || !now->connected() || ((taken_ & bit) != 0 && !now->enabled());
-  if ((seen_ & bit) != 0 && lost)
-    co_await lose(port);
+  if ((seen_ & bit) != 0 && lost) {
+    task<void> gone = lose(port);
+    co_await std::move(gone);
+  }
   for (std::uint16_t change = 0; change < 5; ++change) // C_PORT_CONNECTION to C_PORT_RESET
     if (now->change >> change & 1)
       if (auto r = co_await hub_->port_feature(
@@ -167,9 +176,10 @@ task<io::result<void>> hub_watcher<Hub, Sink>::look(std::uint8_t port, io::cance
     co_return std::unexpected(now.error());
   if (!now->connected() || now->connection_changed())
     co_return io::result<void>{}; // the change is still set: the hub reports the port again
-  seen_ |= bit;
+  const bool takes = co_await sink_->connected(port, stop);
+  seen_ |= bit; // now, not before: a frame of the sink's that is refused leaves it to be told
   ++stats_.connects;
-  if (co_await sink_->connected(port, stop)) {
+  if (takes) {
     taken_ |= bit;
   } else {
     ++stats_.refused;
@@ -181,12 +191,11 @@ task<io::result<void>> hub_watcher<Hub, Sink>::look(std::uint8_t port, io::cance
 template <class Hub, hub_sink Sink>
 task<void> hub_watcher<Hub, Sink>::lose(std::uint8_t port) {
   const auto bit = static_cast<std::uint16_t>(1u << port);
-  ++stats_.disconnects;
-  seen_ &= static_cast<std::uint16_t>(~bit);
-  if (taken_ & bit) {
-    taken_ &= static_cast<std::uint16_t>(~bit);
+  if (taken_ & bit)
     co_await sink_->disconnected(port);
-  }
+  taken_ &= static_cast<std::uint16_t>(~bit); // once it is told, as in look()
+  seen_ &= static_cast<std::uint16_t>(~bit);
+  ++stats_.disconnects;
   (void)co_await hub_->disable_port(port, {});
 }
 

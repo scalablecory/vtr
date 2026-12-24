@@ -83,7 +83,8 @@ public:
   root_path(const root_path&) = delete;
   root_path& operator=(const root_path&) = delete;
 
-  task<io::result<ecm_function>> attach(vtr::lease& scratch, io::cancel_token stop) {
+  [[gnu::noinline]] task<io::result<ecm_function>> attach(vtr::lease& scratch,
+                                                          io::cancel_token stop) {
     auto spd = co_await reset_root_port(*h_, *timers_, stop);
     if (!spd)
       co_return std::unexpected(spd.error());
@@ -129,18 +130,22 @@ public:
   supervisor& operator=(const supervisor&) = delete;
 
   // One bring-up: the path attached and the device started on what it found.
-  task<io::result<void>> attempt(io::cancel_token stop) {
+  [[gnu::noinline]] task<io::result<void>> attempt(io::cancel_token stop) {
     vtr::lease scratch = pool_->try_acquire();
     if (scratch.empty()) {
       ++stats_.no_scratch;
       co_return std::unexpected(io::error::no_buffer_space);
     }
-    auto f = co_await path_->attach(scratch, stop);
+    // The two steps in frames of their own, one after the other: awaited where they are called,
+    // both would be part of this one.
+    auto attached = path_->attach(scratch, stop);
+    auto f = co_await std::move(attached);
     if (!f) {
       last_error_ = f.error();
       co_return std::unexpected(f.error());
     }
-    auto r = co_await nic_->start(path_->function(), *f, std::move(scratch), stop);
+    auto started = nic_->start(path_->function(), *f, std::move(scratch), stop);
+    auto r = co_await std::move(started);
     if (!r)
       last_error_ = r.error();
     co_return r;
@@ -169,7 +174,16 @@ public:
       }
       // Reconnect: from the root port's reset, until the function is up again.
       while (!stop.requested()) {
-        if (co_await attempt(stop)) {
+        bool up = false;
+        try {
+          // Not in this frame, which is there all the time.
+          task<io::result<void>> work = attempt(stop);
+          const io::result<void> r = co_await std::move(work);
+          up = r.has_value();
+        } catch (const vtr::out_of_space&) { // a frame was refused
+          last_error_ = io::error::no_buffer_space;
+        }
+        if (up) {
           ++stats_.recoveries;
           break;
         }

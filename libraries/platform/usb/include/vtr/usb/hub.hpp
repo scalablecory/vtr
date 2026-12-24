@@ -182,7 +182,7 @@ public:
   // io_failure for a hub descriptor that does not parse, the requests' errors (host.hpp);
   // invalid_argument for a pool of smaller buffers, and while a request of an earlier start
   // is in flight.
-  task<io::result<void>> start(device& d, io::cancel_token stop) {
+  [[gnu::noinline]] task<io::result<void>> start(device& d, io::cancel_token stop) {
     if (in_flight_ != 0)
       co_return std::unexpected(io::error::invalid_argument);
     ready_ = false;
@@ -331,8 +331,9 @@ public:
   // SET_ADDRESS would otherwise go on answering at address 0 beside the next port's.
   // Errors: reset_port's and enumerate's (the disable's own failure is not reported over
   // them).
-  task<io::result<void>> enumerate_port(std::uint8_t port, std::uint8_t address,
-                                        vtr::lease& scratch, device& d, io::cancel_token stop) {
+  [[gnu::noinline]] task<io::result<void>> enumerate_port(std::uint8_t port, std::uint8_t address,
+                                                          vtr::lease& scratch, device& d,
+                                                          io::cancel_token stop) {
     auto s = co_await reset_port(port, stop);
     if (!s)
       co_return std::unexpected(s.error());

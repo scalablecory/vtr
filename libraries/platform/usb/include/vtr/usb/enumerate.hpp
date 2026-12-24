@@ -113,8 +113,9 @@ inline constexpr std::uint32_t scratch_bytes = 64;
 // too small), the transfer errors of host.hpp, and io_failure for a descriptor that does
 // not parse.
 template <host_controller H, io::timer_service T>
-task<io::result<void>> enumerate(H& h, T& timers, usb::speed spd, std::uint8_t address,
-                                 vtr::lease& scratch, device& d, io::cancel_token stop) {
+[[gnu::noinline]] task<io::result<void>> enumerate(H& h, T& timers, usb::speed spd,
+                                                   std::uint8_t address, vtr::lease& scratch,
+                                                   device& d, io::cancel_token stop) {
   if (address == 0 || address > max_address || scratch.capacity() < scratch_bytes)
     co_return std::unexpected(io::error::invalid_argument);
   // Eight bytes at address 0 with an 8-byte control endpoint: every device's first
@@ -162,9 +163,9 @@ task<io::result<void>> enumerate(H& h, T& timers, usb::speed spd, std::uint8_t a
 // if the configuration, in whole control packets, is larger than `buf`'s capacity;
 // io_failure if the header does not parse or the device returned fewer bytes than it said.
 template <host_controller H, io::timer_service T>
-task<io::result<configuration_header>> read_configuration(H& h, T& timers, device& d,
-                                                          std::uint8_t index, vtr::lease& buf,
-                                                          io::cancel_token stop) {
+[[gnu::noinline]] task<io::result<configuration_header>>
+read_configuration(H& h, T& timers, device& d, std::uint8_t index, vtr::lease& buf,
+                   io::cancel_token stop) {
   if (buf.capacity() < control_in_room(d.ep0, configuration_header_size))
     co_return std::unexpected(io::error::invalid_argument);
   buf.clear();

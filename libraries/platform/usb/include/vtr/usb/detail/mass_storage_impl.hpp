@@ -133,10 +133,9 @@ task<io::result<void>> disk<H, T>::recover(io::cancel_token stop) {
   io::result<void> r{};
   if (!c.status)
     r = std::unexpected(detail::transport_error(detail::request_error(c.status.error(), stop)));
-  if (r)
-    r = co_await clear(in_, stop);
-  if (r)
-    r = co_await clear(out_, stop);
+  for (pipe* halted : {&in_, &out_})
+    if (r)
+      r = co_await clear(*halted, stop);
   recovery_ = !r;
   ++(r ? stats_.recoveries : stats_.failed_recoveries);
   co_return r;
@@ -167,7 +166,8 @@ task<io::result<std::uint32_t>> disk<H, T>::data_in(const request& q, io::cancel
       if (c.status.error() != io::error::unsupported)
         co_return std::unexpected(detail::transport_error(c.status.error()));
       ++stats_.halts; // the unit ends its data early
-      if (auto r = co_await clear(in_, stop); !r)
+      task<io::result<void>> cleared = clear(in_, stop);
+      if (auto r = co_await std::move(cleared); !r)
         co_return std::unexpected(r.error());
       break;
     }
@@ -199,7 +199,8 @@ task<io::result<std::uint32_t>> disk<H, T>::data_out(const request& q, io::cance
       if (c.status.error() != io::error::unsupported)
         co_return std::unexpected(detail::transport_error(c.status.error()));
       ++stats_.halts; // the unit takes no more
-      if (auto r = co_await clear(out_, stop); !r)
+      task<io::result<void>> cleared = clear(out_, stop);
+      if (auto r = co_await std::move(cleared); !r)
         co_return std::unexpected(r.error());
       break;
     }
@@ -217,7 +218,8 @@ task<io::result<command_status>> disk<H, T>::status(io::cancel_token stop) {
       if (c.status.error() != io::error::unsupported || !again)
         co_return std::unexpected(detail::transport_error(c.status.error()));
       ++stats_.halts;
-      if (auto r = co_await clear(in_, stop); !r)
+      task<io::result<void>> cleared = clear(in_, stop);
+      if (auto r = co_await std::move(cleared); !r)
         co_return std::unexpected(r.error());
       continue;
     }
@@ -260,15 +262,19 @@ auto disk<H, T>::stages(const request& q, io::cancel_token stop) -> task<io::res
 
 template <host_controller H, io::timer_service T>
 auto disk<H, T>::exchange(request q, io::cancel_token stop) -> task<io::result<ending>> {
-  if (recovery_)
-    if (auto r = co_await recover(stop); !r)
+  if (recovery_) {
+    task<io::result<void>> recovered = recover(stop);
+    if (auto r = co_await std::move(recovered); !r)
       co_return std::unexpected(r.error());
+  }
   io::linked_cancel_source limited(stop);
   typename T::deadline limit(*timers_, limited.source(), timers_->now() + q.limit);
+  recovery_ = true; // until the command has ended, also for one that ends by a throw
   auto r = co_await stages(q, limited.token());
-  if (r)
+  if (r) {
+    recovery_ = false;
     co_return r;
-  recovery_ = true;
+  }
   if (r.error() == io::error::canceled && !stop.requested()) {
     ++stats_.timeouts;
     co_return std::unexpected(io::error::timed_out);
@@ -305,29 +311,48 @@ template <host_controller H, io::timer_service T>
 task<io::result<std::uint32_t>> disk<H, T>::run(request q, io::cancel_token stop) {
   const std::uint32_t before = q.data != nullptr ? q.data->size() : 0;
   sense_.reset();
-  for (unsigned tries = 1;; ++tries) {
-    const auto r = co_await exchange(q, stop);
-    if (!r)
-      co_return std::unexpected(r.error());
-    if (r->passed)
-      co_return r->moved;
-    ++stats_.failed;
-    const auto why =
-        co_await exchange({.command = scsi::request_sense(), .bytes = scsi::sense_bytes}, stop);
-    if (why && why->passed)
-      sense_ = scsi::parse_sense(std::span<const std::byte>(answer_).first(
-          std::min<std::size_t>(why->moved, answer_.size())));
-    if (!sense_) { // it may have said that the medium changed, and says so once
-      lose_medium();
-      co_return std::unexpected(why ? io::error::io_failure : why.error());
+  // The sense of a failed command may say that the medium changed, and says so once: without
+  // it, however that comes, the medium is not known to be the same.
+  struct unread_sense {
+    disk* of = nullptr;
+    unread_sense() = default;
+    unread_sense(const unread_sense&) = delete;
+    unread_sense& operator=(const unread_sense&) = delete;
+    ~unread_sense() {
+      if (of != nullptr)
+        of->lose_medium();
     }
+  } unread;
+  std::uint32_t moved = 0;
+  // One call for the command and for its sense: each call has the callee's frame in this one.
+  for (unsigned tries = 1;;) {
+    const bool asks_sense = unread.of != nullptr;
+    const auto r = co_await exchange(
+        asks_sense ? request{.command = scsi::request_sense(), .bytes = scsi::sense_bytes} : q,
+        stop);
+    if (!asks_sense) {
+      if (!r)
+        co_return std::unexpected(r.error());
+      if (r->passed)
+        co_return r->moved;
+      ++stats_.failed;
+      moved = r->moved;
+      unread.of = this;
+      continue;
+    }
+    if (r && r->passed)
+      sense_ = scsi::parse_sense(std::span<const std::byte>(answer_).first(
+          std::min<std::size_t>(r->moved, answer_.size())));
+    if (!sense_)
+      co_return std::unexpected(r ? io::error::io_failure : r.error());
+    unread.of = nullptr;
     // The command was carried out all the same: a recovered error, or nothing to report.
     if (sense_->key == scsi::sense_key::recovered_error ||
         (sense_->key == scsi::sense_key::no_sense && sense_->code == 0))
-      co_return r->moved;
+      co_return moved;
     if (const auto code = judge())
       co_return std::unexpected(*code);
-    if (tries == attention_tries)
+    if (tries++ == attention_tries)
       co_return std::unexpected(io::error::io_failure);
     ++stats_.attentions;
     if (q.dir == direction::in && q.data != nullptr)
@@ -358,16 +383,31 @@ task<io::result<void>> disk<H, T>::start(usb::device& on, storage_function funct
   if (!takes(function.in) || !takes(function.out))
     co_return std::unexpected(io::error::invalid_argument);
   detach();
-  busy_ = true;
-  dev_ = &on;
   info_ = {};
-  auto r = co_await bring_up(function, stop);
-  busy_ = false;
-  if (!r) {
-    detach();
-    co_return r;
+  io::result<void> r{};
+  {
+    // Detaches again what was not brought up, however that ended.
+    struct attachment {
+      disk* of;
+      explicit attachment(disk& d) noexcept : of(&d) {}
+      attachment(const attachment&) = delete;
+      attachment& operator=(const attachment&) = delete;
+      ~attachment() {
+        if (of != nullptr)
+          of->detach();
+      }
+    } made(*this);
+    dev_ = &on;
+    const running now(*this);
+    task<io::result<void>> step = bring_up(function, stop);
+    r = co_await std::move(step);
+    if (r)
+      made.of = nullptr;
   }
-  co_return co_await find_medium(stop);
+  if (!r)
+    co_return r;
+  task<io::result<void>> step = find_medium(stop);
+  co_return co_await std::move(step);
 }
 
 template <host_controller H, io::timer_service T>
@@ -421,27 +461,36 @@ task<io::result<void>> disk<H, T>::become_ready(io::cancel_token stop) {
 template <host_controller H, io::timer_service T>
 task<io::result<void>> disk<H, T>::measure(io::cancel_token stop) {
   const std::span<const std::byte> answer(answer_);
-  auto r =
-      co_await run({.command = scsi::read_capacity_10(), .bytes = scsi::capacity_10_bytes}, stop);
-  if (!r)
-    co_return std::unexpected(r.error());
-  auto size = scsi::parse_capacity_10(answer.first(*r));
-  if (size && size->blocks == 0) {
-    r = co_await run({.command = scsi::read_capacity_16(), .bytes = scsi::capacity_16_bytes}, stop);
+  // One call of run() for all three: each call has the callee's frame in this one.
+  request ask{.command = scsi::read_capacity_10(), .bytes = scsi::capacity_10_bytes};
+  for (bool large = false;;) {
+    const auto r = co_await run(ask, stop);
     if (!r)
       co_return std::unexpected(r.error());
-    size = scsi::parse_capacity_16(answer.first(*r));
+    const auto size = large ? scsi::parse_capacity_16(answer.first(*r))
+                            : scsi::parse_capacity_10(answer.first(*r));
+    if (!large && size && size->blocks == 0) {
+      large = true;
+      ask = {.command = scsi::read_capacity_16(), .bytes = scsi::capacity_16_bytes};
+      continue;
+    }
+    if (!size)
+      co_return std::unexpected(io::error::io_failure);
+    if (!scsi::usable(*size))
+      co_return std::unexpected(io::error::unsupported);
+    info_.capacity = *size;
+    co_return io::result<void>{};
   }
-  if (!size)
-    co_return std::unexpected(io::error::io_failure);
-  if (!scsi::usable(*size))
-    co_return std::unexpected(io::error::unsupported);
-  info_.capacity = *size;
-  r = co_await run({.command = scsi::mode_sense(), .bytes = scsi::mode_sense_bytes}, stop);
+}
+
+template <host_controller H, io::timer_service T>
+task<io::result<void>> disk<H, T>::read_protection(io::cancel_token stop) {
+  const auto r =
+      co_await run({.command = scsi::mode_sense(), .bytes = scsi::mode_sense_bytes}, stop);
   if (!r && !sense_) // the unit may refuse the command, but not break the transport
     co_return std::unexpected(r.error());
-  info_.write_protected =
-      r && scsi::parse_write_protect(answer.first(std::min<std::size_t>(*r, answer.size())));
+  info_.write_protected = r && scsi::parse_write_protect(std::span<const std::byte>(answer_).first(
+                                   std::min<std::size_t>(*r, answer_.size())));
   co_return io::result<void>{};
 }
 
@@ -453,14 +502,19 @@ task<io::result<void>> disk<H, T>::find_medium(io::cancel_token stop) {
     ++stats_.refused_busy;
     co_return std::unexpected(io::error::no_buffer_space);
   }
-  busy_ = true;
+  const running now(*this);
   ready_ = false;
-  auto r = co_await become_ready(stop);
-  if (r)
-    r = co_await measure(stop);
-  busy_ = false;
-  ready_ = r.has_value();
-  co_return r;
+  // Each step in a frame of its own, taken and given back in turn: awaited where it is called,
+  // it would be part of this one, and all three there at once.
+  constexpr task<io::result<void>> (disk::* steps[])(io::cancel_token) = {
+      &disk::become_ready, &disk::measure, &disk::read_protection};
+  for (const auto step : steps) {
+    task<io::result<void>> work = (this->*step)(stop);
+    if (auto r = co_await std::move(work); !r)
+      co_return r;
+  }
+  ready_ = true;
+  co_return io::result<void>{};
 }
 
 template <host_controller H, io::timer_service T>
@@ -499,13 +553,12 @@ task<io::completion<std::size_t>> disk<H, T>::read(std::uint64_t lba, std::uint3
   if (!bytes)
     co_return io::block_failed(bytes.error(), std::move(buffer));
   const std::uint32_t before = buffer.size();
-  busy_ = true;
+  const running now(*this);
   const auto moved = co_await run({.command = scsi::transfer(false, lba, count),
                                    .bytes = *bytes,
                                    .data = &buffer,
                                    .limit = data_limit},
                                   stop);
-  busy_ = false;
   if (!moved || *moved != *bytes) { // a unit that said passed and sent less has failed too
     if (buffer.size() > before)
       buffer.trim_back(buffer.size() - before);
@@ -527,7 +580,7 @@ task<io::completion<std::size_t>> disk<H, T>::write(std::uint64_t lba, vtr::leas
   if (!count)
     co_return io::block_failed(count.error(), std::move(data));
   const std::uint32_t bytes = data.size();
-  busy_ = true;
+  const running now(*this);
   const auto moved = co_await run({.command = scsi::transfer(true, lba, *count),
                                    .dir = direction::out,
                                    .bytes = bytes,
@@ -543,7 +596,6 @@ task<io::completion<std::size_t>> disk<H, T>::write(std::uint64_t lba, vtr::leas
     stats_.blocks_written += *count;
   if (r && how == io::block_write::fua)
     r = co_await sync(stop);
-  busy_ = false;
   if (!r)
     co_return io::block_failed(r.error(), std::move(data));
   co_return io::completion<std::size_t>{std::size_t{bytes}, std::move(data)};
@@ -566,9 +618,8 @@ task<io::outcome<void>> disk<H, T>::empty_cache(io::cancel_token stop) {
     co_return std::unexpected(io::error::canceled);
   if (const auto no = refusal())
     co_return io::block_failed(*no);
-  busy_ = true;
+  const running now(*this);
   const auto r = co_await sync(stop);
-  busy_ = false;
   if (!r)
     co_return io::block_failed(r.error());
   co_return io::outcome<void>{};

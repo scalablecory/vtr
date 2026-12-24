@@ -74,14 +74,16 @@
 
 - `.claude/agents/vtr-worker.md` says "Before writing a check meant to kill mutants, list the
   mutants it must kill". It is right, and I followed it only after two failures.
-- Nothing in the rules for coroutines says that `co_await f()` places `f`'s frame in the
-  caller's, once for each call site. `task.hpp` says it, as a benefit.
+- `.claude/rules/code.md` says "A coroutine awaits each callee coroutine from one call site"
+  and tells you to list the largest Clang frame at the first build. Both clients broke it,
+  some of it written before the rule. It leaves out the larger part here: *different* callees
+  that never run together add up as well, and a task in a variable is the way out.
 
 ## 8. Recommendations
 
 - script: `frames.py list` with several binaries, a lower limit and one line for each name;
   then a check at 16 KB with exceptions that may only fall, outside `ci.sh deps`.
-- rule: in the rules for headers, "On Clang each `co_await f()` of a task adds `f`'s frame to
-  yours, for each call site. For exclusive steps with large callees use one call site, or a
-  task in a variable where one more allocation is acceptable."
+- rule: add to `code.md`'s call-site bullet, "Callees that never run together add up too:
+  where one more allocation is acceptable, make the task in a variable and
+  `co_await std::move(step)`."
 - script: `compliance.py check` names a missing test's file when it exists and is untracked.

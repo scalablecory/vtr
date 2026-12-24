@@ -184,7 +184,23 @@ private:
                                           io::block_write);
   task<io::outcome<void>> check_idle(io::cancel_token stop);
 
+  // Marks the card in use, or says why it cannot be used.
   io::result<void> enter() noexcept;
+  // The end of what set `busy_`, however it ends: a coroutine frame that is refused throws, also
+  // between the commands of a request.
+  class in_use {
+  public:
+    explicit in_use(card& c) noexcept : card_(&c) {}
+    in_use(const in_use&) = delete;
+    in_use& operator=(const in_use&) = delete;
+    ~in_use() {
+      card_->req_.buffer.reset();
+      card_->busy_ = false;
+    }
+
+  private:
+    card* card_;
+  };
   std::uint32_t address(std::uint64_t lba) const noexcept {
     return static_cast<std::uint32_t>(info_.high_capacity ? lba : lba * block_bytes);
   }
@@ -212,8 +228,10 @@ private:
   task<io::result<void>> run(request& q, io::cancel_token stop);
 
   // Before a request on a card marked lost: is it still the card identified, in the
-  // transfer state? If not, identify the card in the slot again.
-  task<io::result<void>> find_card(io::cancel_token stop);
+  // transfer state? If not, identify the card in the slot again. Its frame, larger than all of a
+  // request's, is taken only then: the callers make the task in a variable, and `noinline` keeps
+  // Clang from putting its frame in theirs all the same (a call that is inlined it may).
+  [[gnu::noinline]] task<io::result<void>> find_card(io::cancel_token stop);
 
   // A command with no data; its first response word.
   task<io::result<std::uint32_t>> command(std::uint8_t index, std::uint32_t arg, response_type rt,

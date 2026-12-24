@@ -35,6 +35,11 @@
 // Each read takes a buffer from the hub's pool, and the status-change read keeps its own for
 // as long as nothing changes (on a controller that does not report NAKs, xHCI). The pool
 // needs that one and one more; with it empty, run() waits and tries again.
+//
+// A look at a port or at the hub, the first read's search for the endpoint and a halt's clear
+// take a coroutine frame each, for as long as they last; waiting for a change takes none. With
+// no memory for one, run() waits `hub_poll_period` and does the pass again (`no_memory`): a
+// sink is told again what it could not be told.
 #pragma once
 
 #include <concepts>
@@ -124,6 +129,7 @@ struct hub_watch_stats {
   std::uint64_t halts = 0;         // halted status-change endpoints cleared
   std::uint64_t read_errors = 0;   // status-change reads that failed (a STALL too)
   std::uint64_t port_errors = 0;   // ports whose requests failed (then tried again)
+  std::uint64_t no_memory = 0;     // passes a refused frame ended (then done again)
 };
 
 // Hub: a hub_device. The hub and the sink outlive the watcher.
@@ -160,10 +166,11 @@ private:
   io::result<void> read_failed(io::error e) noexcept;
   task<io::result<void>> handle_pending(io::cancel_token stop);
 
-  // Each returns whatever failed.
-  task<io::result<void>> look(std::uint8_t port, io::cancel_token stop);
-  task<io::result<void>> look_at_hub(io::cancel_token stop);
-  task<void> lose(std::uint8_t port);
+  // Each returns whatever failed. `noinline` keeps Clang from putting the frame of one that is
+  // made into a variable in its caller's (a call that is inlined it may put there).
+  [[gnu::noinline]] task<io::result<void>> look(std::uint8_t port, io::cancel_token stop);
+  [[gnu::noinline]] task<io::result<void>> look_at_hub(io::cancel_token stop);
+  [[gnu::noinline]] task<void> lose(std::uint8_t port);
 
   Hub* hub_;
   Sink* sink_;

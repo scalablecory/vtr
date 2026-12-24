@@ -16,6 +16,7 @@ task<io::result<void>> high_speed_card<H, T>::init(io::cancel_token stop) {
   }
   card_.ready_ = false;
   card_.busy_ = true;
+  const typename card<H, T>::in_use end(card_);
   auto r = co_await bring_up(stop);
   card_.hand_out(r.has_value());
   co_return r;
@@ -27,7 +28,8 @@ task<io::completion<std::size_t>>
 high_speed_card<H, T>::read(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
                             io::cancel_token stop) {
   if (unsettled(stop)) {
-    if (auto r = co_await settle(stop); !r)
+    task<io::result<void>> settled = settle(stop);
+    if (auto r = co_await std::move(settled); !r)
       co_return io::block_failed(r.error(), std::move(buffer));
   }
   const watch counted(*this);
@@ -40,7 +42,8 @@ task<io::completion<std::size_t>> high_speed_card<H, T>::write(std::uint64_t lba
                                                                io::cancel_token stop,
                                                                io::block_write how) {
   if (unsettled(stop)) {
-    if (auto r = co_await settle(stop); !r)
+    task<io::result<void>> settled = settle(stop);
+    if (auto r = co_await std::move(settled); !r)
       co_return io::block_failed(r.error(), std::move(data));
   }
   const watch counted(*this);
@@ -51,7 +54,8 @@ template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
 task<io::outcome<void>> high_speed_card<H, T>::check_idle(io::cancel_token stop) {
   if (unsettled(stop)) {
-    if (auto r = co_await settle(stop); !r)
+    task<io::result<void>> settled = settle(stop);
+    if (auto r = co_await std::move(settled); !r)
       co_return io::block_failed(r.error());
   }
   co_return co_await card_.check_idle(stop);
@@ -76,6 +80,7 @@ template <host_controller H, io::timer_service T>
   requires high_speed_host<H>
 task<io::result<void>> high_speed_card<H, T>::settle(io::cancel_token stop) {
   card_.busy_ = true;
+  const typename card<H, T>::in_use end(card_);
   bool found = false;
   if (settled_ && card_.h_->card_present()) { // lost: is it still there, as it was?
     auto s = co_await card_.command(cmd::send_status, std::uint32_t{card_.info_.rca} << 16,
@@ -92,7 +97,6 @@ task<io::result<void>> high_speed_card<H, T>::settle(io::cancel_token stop) {
     if (r)
       ++card_.stats_.reidentified;
   }
-  card_.busy_ = false;
   co_return r;
 }
 

@@ -18,6 +18,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
@@ -40,20 +41,32 @@ public:
   hub_path(const hub_path&) = delete;
   hub_path& operator=(const hub_path&) = delete;
 
-  task<io::result<function_type>> attach(vtr::lease& scratch, io::cancel_token stop) {
+  [[gnu::noinline]] task<io::result<function_type>> attach(vtr::lease& scratch,
+                                                           io::cancel_token stop) {
     hub_.stop(); // from the last start
     port_ = 0;
     auto spd = co_await reset_root_port(*h_, *timers_, stop);
     if (!spd)
       co_return std::unexpected(spd.error());
-    if (auto r = co_await enumerate(*h_, *timers_, *spd, hub_address, scratch, hub_dev_, stop); !r)
-      co_return std::unexpected(r.error());
-    if (auto r = co_await hub_.start(hub_dev_, stop); !r)
-      co_return std::unexpected(r.error());
+    // Each large step in a frame of its own, one after the other: awaited where it is called,
+    // each would be part of this one.
+    {
+      auto found = enumerate(*h_, *timers_, *spd, hub_address, scratch, hub_dev_, stop);
+      if (auto r = co_await std::move(found); !r)
+        co_return std::unexpected(r.error());
+    }
+    {
+      auto started = hub_.start(hub_dev_, stop);
+      if (auto r = co_await std::move(started); !r)
+        co_return std::unexpected(r.error());
+    }
     for (std::uint8_t p = 1; p <= hub_.ports(); ++p) {
       const auto address = static_cast<std::uint8_t>(hub_address + p);
-      if (!co_await hub_.enumerate_port(p, address, scratch, function_, stop))
-        continue;
+      {
+        auto found = hub_.enumerate_port(p, address, scratch, function_, stop);
+        if (!co_await std::move(found))
+          continue;
+      }
       if (auto f = co_await Finder::find(*h_, *timers_, function_, scratch, stop)) {
         port_ = p;
         co_return *f;

@@ -29,6 +29,7 @@ task<io::result<void>> card<H, T>::init(io::cancel_token stop) {
   }
   ready_ = false;
   busy_ = true;
+  const in_use end(*this);
   auto r = co_await identify(stop);
   hand_out(r.has_value());
   co_return r;
@@ -43,15 +44,15 @@ task<io::completion<std::size_t>> card<H, T>::read(std::uint64_t lba, std::uint3
     co_return io::block_failed(io::error::closed, std::move(buffer));
   if (auto e = enter(); !e)
     co_return io::block_failed(e.error(), std::move(buffer));
-  if (auto e = co_await find_card(stop); !e) {
-    busy_ = false;
-    co_return io::block_failed(e.error(), std::move(buffer));
+  const in_use end(*this);
+  if (lost_) {
+    task<io::result<void>> found = find_card(stop);
+    if (auto e = co_await std::move(found); !e)
+      co_return io::block_failed(e.error(), std::move(buffer));
   }
   const auto bytes = io::check_block_read(geometry(), lba, count, buffer);
-  if (!bytes) {
-    busy_ = false;
+  if (!bytes)
     co_return io::block_failed(bytes.error(), std::move(buffer));
-  }
   ++stats_.reads;
   request& q = req_;
   q.cmd = {count == 1 ? cmd::read_single_block : cmd::read_multiple_block, address(lba),
@@ -72,7 +73,6 @@ task<io::completion<std::size_t>> card<H, T>::read(std::uint64_t lba, std::uint3
     const std::uint32_t expected = lba + count == info_.blocks ? status::out_of_range : 0;
     r = co_await finish_transfer(r, count > 1, false, expected, stop);
   }
-  busy_ = false;
   if (!r) {
     if (buffer.size() > before) // a canceled read's lease comes back as it went in
       buffer.trim_back(buffer.size() - before);
@@ -91,15 +91,15 @@ task<io::completion<std::size_t>> card<H, T>::write(std::uint64_t lba, vtr::leas
     co_return io::block_failed(io::error::closed, std::move(data));
   if (auto e = enter(); !e)
     co_return io::block_failed(e.error(), std::move(data));
-  if (auto e = co_await find_card(stop); !e) {
-    busy_ = false;
-    co_return io::block_failed(e.error(), std::move(data));
+  const in_use end(*this);
+  if (lost_) {
+    task<io::result<void>> found = find_card(stop);
+    if (auto e = co_await std::move(found); !e)
+      co_return io::block_failed(e.error(), std::move(data));
   }
   const auto count = io::check_block_write(geometry(), lba, data);
-  if (!count) {
-    busy_ = false;
+  if (!count)
     co_return io::block_failed(count.error(), std::move(data));
-  }
   ++stats_.writes;
   request& q = req_;
   q.cmd = {*count == 1 ? cmd::write_block : cmd::write_multiple_block, address(lba),
@@ -115,7 +115,6 @@ task<io::completion<std::size_t>> card<H, T>::write(std::uint64_t lba, vtr::leas
   // then wait for the transfer state (also after a failure, so the next request finds
   // the card idle).
   r = co_await finish_transfer(r, *count > 1, true, 0, stop);
-  busy_ = false;
   if (!r)
     co_return io::block_failed(r.error(), std::move(data));
   stats_.blocks_written += *count;
@@ -128,12 +127,13 @@ task<io::outcome<void>> card<H, T>::check_idle(io::cancel_token stop) {
     co_return std::unexpected(io::error::canceled);
   if (auto e = enter(); !e)
     co_return io::block_failed(e.error());
-  if (auto e = co_await find_card(stop); !e) {
-    busy_ = false;
-    co_return io::block_failed(e.error());
+  const in_use end(*this);
+  if (lost_) {
+    task<io::result<void>> found = find_card(stop);
+    if (auto e = co_await std::move(found); !e)
+      co_return io::block_failed(e.error());
   }
   auto r = co_await send_status(stop);
-  busy_ = false;
   if (!r)
     co_return io::block_failed(r.error());
   co_return io::result<void>{};
@@ -184,8 +184,6 @@ task<io::result<void>> card<H, T>::run(request& q, io::cancel_token stop) {
 
 template <host_controller H, io::timer_service T>
 task<io::result<void>> card<H, T>::find_card(io::cancel_token stop) {
-  if (!lost_)
-    co_return io::result<void>{};
   if (h_->card_present()) {
     // Only the card that was given this address answers to it: one put in since has none.
     auto s =
