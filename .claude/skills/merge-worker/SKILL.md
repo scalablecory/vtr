@@ -44,7 +44,9 @@ instead of only at reviews.
 
 ## 1. The brief
 
-Start each worker with the `vtr-worker` agent and worktree isolation; one build-heavy
+Two leads (Linux and the Windows PC) merge into main. Before a brief, claim its paths and
+items in `plan/claims.md` and push the claim (its protocol); remove the claim in the
+merge commit. Start each worker with the `vtr-worker` agent and worktree isolation; one build-heavy
 worker at a time (documents-only workers don't count). A brief gives its base as a commit
 id. The prompt is the task and what the repository does not hold. A brief is a batch
 (`plan/rules.md`, "Batch the work"): several related items in one area or feature slice,
