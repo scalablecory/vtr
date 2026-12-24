@@ -1,0 +1,28 @@
+an honest server
+     6 s: the address is 2001:db8::50
+a router that does not speak of DHCPv6
+    15 s: no router has told us to ask for one
+   104 s: the address is 2001:db8::50
+a router that speaks of the name servers alone
+    15 s: the router has told us to ask for the name servers alone
+   104 s: the address is 2001:db8::50
+a silent server
+    15 s: no server answers
+   146 s: the address is 2001:db8::50
+a server without addresses
+    15 s: a server answers, but has no address for us
+   146 s: the address is 2001:db8::50
+a server that stops after its offer
+    15 s: a server offers an address, but does not give it
+   104 s: the address is 2001:db8::50
+an address in use already
+    15 s: another machine uses the address that we were given
+    20 s: the address is 2001:db8::51
+no buffer free on this machine
+    15 s: this machine has no buffer free
+   146 s: the address is 2001:db8::50
+a server that dies after a minute, for 4000 s
+     6 s: the address is 2001:db8::50
+  3604 s: the address is gone
+  3619 s: no server answers
+  4098 s: the address is 2001:db8::50

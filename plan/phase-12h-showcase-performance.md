@@ -957,6 +957,17 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     line. Measure first: receive on virtio with a cache-cold pool. On x86 the device
     writes into the cache, so the miss may not exist; move the node out of the buffer or
     add a batch call only if the number shows it.
+- From phase 12l, dhcp6's guide (2026-12-24):
+  - [ ] Clang's optimized build gives `dhcp6::client::run` a frame of 30,648 bytes
+    (linux-clang; 30,608 in `hello_web_twin`; `tools/frames/frames.py list`), where GCC's
+    debug build has at most 7,064 bytes of frames at once (`dhcp6_cost`). `run` awaits its
+    four state coroutines at once, so Clang puts all four into its frame, side by side
+    (`do_bound` alone 14,240), and the one block that they were to take turns in
+    (`state_frames`, decision 0040) is not used. Each holds a copy of `transact` (2,832)
+    per call site, and that several `message`s with two identifiers of 130 bytes each.
+    `dhcp::client::run` has the same shape at 4,920 bytes. The images were not measured.
+    A fix to check: keep `run`'s four awaits from being elided, so that they share the
+    block, and one call site of `transact`.
 
 ## Code size
 

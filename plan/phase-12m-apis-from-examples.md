@@ -501,6 +501,32 @@ Each batch of 12l appends its components' items under its own heading below.
       - "Only the first name server of a lease" breaks 4: wanted `lease.dns_servers()`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
+- [ ] `dhcp6` ([guide](../libraries/net/dhcp6/USAGE.md)): a client that says when its
+      address may be used, and why there is none, in the frames that one thing at a time
+      needs. Target example: examples/dhcp6_target.cpp (new): one coffee machine for both
+      families, with its test, in fifty lines, no server or router written.
+      - `co_await loop.sleep_for(vtr::time::milliseconds(250)); // the client has no event for it`
+        breaks 4: wanted `co_await client.wait_for_address(vtr::time::seconds(15))`. First,
+        because `bind` misleads: it comes before duplicate address detection has ended.
+      - `const char* why_no_address(const vtr::dhcp6::client_stats& before, const Client& client) {`
+        breaks 4: wanted `dhcp6::describe(client.last_trouble())`.
+      - `std::printf("frames:     at most %zu bytes at once\n", frames.peak);` breaks 2:
+        wanted the states' frames in one place under Clang too (the item in phase 12h).
+      - `return "a server answers, but has no address for us";` breaks 2: wanted
+        `client.stats().no_addresses`.
+      - `return "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
+        client drops what `send` returns, an empty pool included.
+      - `machine.set_router_flags_hook(nullptr, nullptr); // the client ends here, the machine goes on`
+        breaks 2: wanted `vtr::net::router_flags_report flags(machine, client);`.
+      - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
+        wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
+      - `struct small_server6 {` breaks 4: wanted `dhcp6::testing::server`, and a router
+        beside it. The tests and `hello-web`'s twin each have their own.
+      - "stored leases across restarts" breaks 4: wanted `dhcp`'s `lease_store`.
+      - Holds 3: the socket, clock, host, buffers and frames are the program's to choose.
+        Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `vtr/dhcp6/dhcp6.hpp other_config`,
+        `vtr/dhcp6/dhcp6.hpp config`.
 
 ### Batch 6, security
 

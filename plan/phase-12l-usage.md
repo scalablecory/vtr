@@ -361,7 +361,11 @@ parts of the same area, each closed as a batch.
   - [x] `dhcp`: an informed demo. It leads with a machine on the in-tree stack, and shows
         how the client's counters tell the causes of a missing address apart. Its first
         drafts found two defects, fixed before it (a refusing server asked without a
-        pause, an address that no host may have). The fresh reader's check is open.
+        pause, an address that no host may have).
+  - [x] `dhcp6`: an informed demo. It says first that most networks do not need it, and
+        serves both of the router's answers, an address or the name servers alone. Its
+        cost example found Clang's frame of 30 KB (phase 12h, "Memory").
+  - [ ] The fresh readers' checks of `dhcp`'s and `dhcp6`'s guides.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
