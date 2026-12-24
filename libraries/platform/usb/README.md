@@ -25,7 +25,8 @@ it in use.
   filter, link notifications, zero-length packet framing both ways).
 - `usb::hub_device`: the hub class (USB 2.0 ch. 11): configuration, port power, port
   status, port reset and disable, so a function behind a hub enumerates like one on a
-  root port (`enumerate_port` disables the port of a device that fails).
+  root port. However its enumeration ends, `enumerate_port` leaves no device at address 0
+  that could answer for the next port's: it disables the port.
 - `usb::hub_watcher`: hot-plug on every port of a hub. It reads the hub's status-change
   endpoint, clears each change, debounces a connection, and tells the composition's sink
   what connected and what went; it polls the ports of a hub whose endpoint is missing or
@@ -104,6 +105,8 @@ Footprint gate: `usb_footprint`.
 - `include/vtr/usb/testing/sim_keyboard.hpp`: a HID boot keyboard function model.
 - `include/vtr/usb/testing/sim_storage.hpp`: a stick model with faults in its data, status
   and sense; `include/vtr/usb/testing/detail/sim_storage_impl.hpp` has its bodies.
+- `include/vtr/usb/testing/next_port.hpp`: the contract that a controller and a hub keep:
+  an enumeration that ends early, in every way, does not change what the next port gives.
 - `include/vtr/usb/testing/storage_rig.hpp`: a disk, a stick model and their buffers over
   any controller's test bed.
 - `tests/usb_mass_storage_test.cpp` is a test of its own, as is `tests/hid_test.cpp`:
@@ -209,9 +212,13 @@ not reported to the sender. The callers' conversion boundary is netstack's
 conversion boundaries for a coroutine frame that is refused (`out_of_space`), the sink's
 frames included: they count it (`no_memory`), wait, and make the step again. The devices
 of a lost hub are told gone in the same way, before `run` returns; if it is stopped first,
-`taken()` has those that the sink was not told of. A frame refused within `enumerate` may
-leave the device at address 0: reset or disable its port before another device is
-enumerated. `hub_device::enumerate_port` does it for a port whose enumeration broke off.
+`taken()` has those that the sink was not told of.
+
+An `enumerate` that ends early in any way may leave the device at address 0, where it would
+answer for the next one: its port is disabled before another is reset. `enumerate` does
+not know the port, so `hub_device::enumerate_port` does it for its hub's ports, the
+controller for its root ports (`xhci::host`; the one port of the others resets
+everything), and the caller after `hub_device::reset_port`.
 
 ## Limits and frames
 
@@ -309,6 +316,10 @@ enumerated. `hub_device::enumerate_port` does it for a port whose enumeration br
 - A send cut by its deadline after some of its packets moved leaves a partial frame in
   the function, which it ends at the next frame's short packet: one malformed frame it
   may pass on. A function that NAKs a frame part way and then for 2 s is not expected.
+- A device can stay at address 0 behind a hub: a refused coroutine frame ended its
+  enumeration, or the hub did not disable its port. The hub's next `enumerate_port`
+  disables it first; before a root port of the same controller (xHCI) or a port of another
+  hub is reset, call `disable_port`.
 - Every recovery starts from the root port's reset, so a hub port flap re-enumerates the
   hub and every device behind it (simple and leaves no stale address, but slower than
   resetting one port).

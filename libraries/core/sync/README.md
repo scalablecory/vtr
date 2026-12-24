@@ -151,8 +151,9 @@ Cell padding (`mpsc_ring<T, N, A, cell_layout::padded>`): a cell takes a cache l
 instead of 16 bytes (a 1024-cell ring of 8-byte values: 64 KiB instead of 16 KiB), which
 saves 15% of a message when two producers contend for neighbouring cells and nothing on
 one thread (16.2 ns either way); packed stays the default. Measured the same day:
-core-cache's per-core caches, adjacent in one array, ran 3.6 times slower from two threads
-than from one until each was given a line (core-cache README); the multicore example's
+the caches of two cores, adjacent in one array, each written by its own thread at every
+allocation, took 43.6 ns an operation, and 12.1 once each had a line of its own (in
+`core-cache`, a library since removed: decision 0040); the multicore example's
 per-core counters next to the fields other cores write measured no difference (other
 cores write those only when they send a message), so they are not padded.
 

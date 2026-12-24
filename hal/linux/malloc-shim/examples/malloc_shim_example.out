@@ -1,0 +1,4 @@
+$ ./notebook
+the next note: milk
+$ LD_PRELOAD=./vtr_malloc_shim_preload.so ./notebook
+vtr panic: gheap: a freed block was written to (page.hpp:...)

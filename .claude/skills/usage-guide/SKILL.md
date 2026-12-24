@@ -177,6 +177,10 @@ second reader for every shippable grade and a sample of the others,
 `usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
 only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
 
+The quiet window for the batch's numbers comes before the intent review. Until it, a
+sentence leaves its conclusion open too ("about as fast"), not only its number. An example
+that prints how much memory it holds is not built under TSan, whose own memory counts.
+
 A batch that holds the first guide of a new kind, or the first one graded shippable, stops
 after that guide until its two reviews are in (the phase file, "More pilots").
 

@@ -10,4 +10,9 @@ if(TARGET wide_gnu_test)
   set_target_properties(wide_gnu_test PROPERTIES CXX_EXTENSIONS ON)
 endif()
 vtr_benchmark(NAME wide_bench SOURCES benchmarks/wide_bench.cpp DEPS wide)
-vtr_example(NAME wide_example SOURCES examples/exact_sums.cpp DEPS wide RUN FOOTPRINT wide)
+vtr_example(NAME wide_first SOURCES examples/wide_first.cpp DEPS wide
+  OUTPUT examples/wide_first.out FOOTPRINT wide)
+vtr_example(NAME wide_spread SOURCES examples/wide_spread.cpp DEPS wide
+  OUTPUT examples/wide_spread.out)
+vtr_example(NAME wide_limit SOURCES examples/wide_limit.cpp DEPS wide
+  OUTPUT examples/wide_limit.out)

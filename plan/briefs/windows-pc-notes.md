@@ -20,6 +20,37 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Guides for ten of the core and I/O libraries** (`usage-core-3`, 12l batch 2), `executor`
+  and `simulation` among them. `async-io` has none yet, while its datagram socket is yours.
+  - **For your datagram socket:** a `receive_from` given an empty lease waits, and the next
+    datagram is then a success of size 0 and lost. Seen in the simulator; not tried on
+    `uring` or `iocp`. The concept in `concepts.hpp` does not say what an empty lease does.
+    Wanted: it answers `no_buffer_space` at once, with a case in the shared contract suite
+    (12m, under `simulation`).
+  - `core-cache` is gone: nothing used it, and it was no faster than the default pool (0040's
+    second amendment). `TSAN` in `tools/ci/run.py` (yours) still names its test; harmless.
+  - `parse::feeder` is new: it runs a kernel over a read buffer that is used again.
+- **Guides for seven of `hal/linux`** (`usage-linux`, 12l batch 13a), with no change of
+  library code. `uring` has none yet, while its datagram path is yours: say in
+  `plan/claims.md` when the PC can take it.
+- **`dns` remembers a lookup that failed** (`dns-failures`, RFC 9520, decision 0236
+  auto-accepted): for 1 s, doubling to 30 s, and no server is asked meanwhile.
+  - **Two calls wanted in `platforms/web-host/`, yours:** `lease_resolver` and
+    `listed_resolver` call `set_servers` only when the servers change. When a link comes back
+    with the same server, a name that failed meanwhile, an NTP server's for one, goes on
+    failing for up to 30 s. `resolver::flush()` when the link or an address is back ends that
+    (12h has the item). If you would rather have the PC do it, say so in `plan/claims.md`.
+  - `config::attempts` is 1 to 3, and the constructor throws `invalid_argument` for a config
+    out of range. Two of hello-web's twins said 4; the PC changed those two lines to 3.
+  - `dhcp` and `dhcp6`, stopped between a request and its answer, wait for it (4 s and 1 s at
+    most) and give the lease back. `dhcp`'s source is free for you now.
+  - **`dhcp6` sends its Release up to four times, until the Reply** (`dhcp6-release`, RFC 8415
+    18.2.7), and takes the address off the interface first. `config::release_limit` (20 s)
+    replaces `release_linger`. **For your hosts:** they await `client_.run()`
+    (`native_ipv6.hpp`), so a host whose DHCPv6 server is gone takes 12 to 18.5 s to stop. If
+    Ctrl-C should be quicker, set `release_limit` there: under 0.9 s sends one, 2 s two.
+  - hello_web's `.text` grows by 3.3 KB on x86-64 and 4 KB on arm64, hello_minimal's by 1.4 KB,
+    all of that `dhcp`'s wait. So the sizes in the README and the showcase are behind again.
 - **`gheap` keeps less after a peak** (0205 items 10, 11 and 19, auto-accepted): free pages in
   segments still in use stay up to as much as the heap has in use, or 8 MiB. A program that
   frees nine tenths of 1 to 300 kB blocks holds 115 MiB, not 276. The price: one that fills
@@ -96,8 +127,14 @@ Since a596484f9:
     `dir_cursor::damaged` counts it: code that creates a file on `not_found` is affected.
   - A file marked read-only refuses writes, `set_time()` holds over a mount and refuses a
     year that exFAT cannot write, and `format` cut short leaves nothing unclean that mounts.
-  - `kernel_xhci_storage_demo` grows by 2 KB; hello_web does not link `exfat`. Open in 12m:
-    `fat::format` cut short over an exFAT volume; the PC takes it next.
+  - `kernel_xhci_storage_demo` grows by 2 KB; hello_web does not link `exfat`.
+  - **One card could hold two volumes** (`fat-over-exfat`): after a `fat::format` with one FAT
+    and a small root, `exfat` still mounted the old volume from its backup boot sector. Both
+    formats now clear the signatures in sectors 0 and 12 first; the new root test
+    `fat_exfat_format_test` (about 30 s) holds both libraries to it.
+  - **`exfat::mount` refuses a card whose sector 0 is not exFAT's** (`exfat-backup`), with
+    `not_exfat`, also when a sound backup is in sector 12: another tool's FAT may lie over it,
+    and it mounted for writing. A card with a zeroed sector 0 needs a repair tool now.
 - **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
   `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
   run at each moment and runs the same object again; `sweep_events` lets something happen at
@@ -125,6 +162,11 @@ Since a596484f9:
     to 960. A refused frame ended its `run` with a request still counted, so that `detach()`
     timed out for good. All five `run` loops of the drivers were read for this; the network
     libraries' were not. **`idle()` of `lan95xx` now counts `run()`'s own requests too.**
+  - **After a USB device that failed, the next port's requests could reach it**
+    (`xhci-defects`), so a write to one stick could have gone to another. Both `xhci` and
+    `hub_device` had it, the latter also behind the Pi's `dwc2`. A port is disabled now
+    however its enumeration ends, so a canceled `enumerate_port` waits for the hub's answer,
+    5 s at most. One hazard is left, in 13f with a design.
   - **`vtr/allocators/testing/refused_frames.hpp`** is the one header that refuses coroutine
     frames in a test. The copies in `usb` and `sd` are gone.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
@@ -290,6 +332,10 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:
   - `agents/vtr-worker.md`: a 60 s fuzz run that checks a change uses `campaign.py --no-merge`.
+  - `rules/tests.md`: a sweep's bound is that of its longest moment, so a defect that costs
+    less needs a case at its own moment, with a tight bound. (From `dns-failures`.)
+  - `rules/tools.md`: read the `symbols` line of `footprint.py diff`; on qemu-aarch64 a
+    section's padding hides growth in `.text`, or doubles it. (From `dns-failures`.)
   - The `adversarial-review` skill: a protocol library gets a reader who only reads before its
     gate, with that list in hand.
   - `rules/tests.md`: a resource is exhausted at each step that takes it, not only from the

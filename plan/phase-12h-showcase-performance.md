@@ -1099,15 +1099,20 @@ correctness objective are not in dispute. No held check is a pass or waiver.
   - [x] `dns`, `dhcp`, `dhcp6`, `mdns` and `linklocal` are held to the list
     (`tests/<name>_sweep_test.cpp`). One defect: `dns`'s doubled wait overflowed after 32
     rounds of servers that fail at once. What is left out, and why, is in the READMEs.
-  - [ ] `dns` does not remember a failure: a lookup repeated while the servers answer
-    SERVFAIL asks each of them again at once. RFC 9520 3.2 wants a resolution failure
-    cached for 1 s at least and 5 minutes at most. It is a design change (what a cached
-    failure is, whether a program can ask past it) and needs a row in
-    `research/protocols/standards.md`. RFC 9520 3.1 also allows three queries at most to a
-    server for a lookup; `config::attempts` takes any number.
-  - [ ] `dhcp` and `dhcp6`, stopped between a Request and its answer, leave the lease at
-    the server until it ends. The cure is to wait for the answer, and in `dhcp` for the
-    address check, before a stop ends.
+  - [x] `dns` remembers a failure and asks a server three times at most (RFC 9520, its
+    matrix `research/protocols/compliance/rfc9520.md`; decision 0236).
+    - [ ] The web hosts' `lease_resolver` and `listed_resolver` call `set_servers` only when
+      the servers' addresses change. When a link returns with the same server, a name whose
+      lookups failed while it was away fails for up to 30 s more: the hosts should call
+      `flush` when the link or an address is back.
+  - [x] `dhcp` and `dhcp6`, stopped between a Request and its answer, wait for the answer
+    (4 s and 1 s at most) and give the lease back.
+    - [x] `dhcp6` sends its Release, and its Decline after a stop too, up to four times,
+      until the Reply, with the address off the interface (RFC 8415 18.2.7, 18.2.8; its
+      matrix's rows 28 and 38 to 40). With a server that is gone a stop takes up to 18.5 s;
+      `config::release_limit` shortens it.
+    - [ ] `dhcp`'s RELEASE is sent once and lost with its packet, or when the server's
+      hardware address takes longer than `release_linger` to learn.
 
 ## Code size
 

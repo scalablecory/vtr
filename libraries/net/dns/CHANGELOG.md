@@ -4,9 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Fix: with more than 32 `attempts` and servers that fail at once, the doubled wait
-  overflowed, and later answers were not read. It stops at the longest duration.
-- New hazard in the README, there before: "A failure is not remembered".
+- **Changed**: a failed lookup (`server_failure`, `timed_out`) is remembered (RFC 9520,
+  decision 0236): for `config::failure_ttl` (1 s), doubling to `config::max_failure_ttl`
+  (30 s) while it goes on failing. Until `result::expires` the same lookup gives the same
+  failure with `from_cache` true, and asks no server; `resolver_stats::failure_hits`
+  counts them. `set_servers` and `flush` forget them. New hazard: "A failure is
+  remembered".
+- **Changed**: `config::attempts` is 1 to 3 (RFC 9520 3.1), and a server given twice is one
+  server. The constructor throws `invalid_argument` (`config_error`) for a config outside
+  its ranges.
+- Fix: the doubled wait stops at the longest duration and does not overflow.
 - A lookup that finds no socket or no buffer, at any step, ends at once with
   `no_resources` (decision 0124 item 3). It waited out every attempt, 6 s by default. A
   send or receive that ends `no_buffer_space` was taken for a server's silence.

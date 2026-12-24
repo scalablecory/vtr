@@ -16,14 +16,54 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
   - [x] Connection core, both roles... (done: plan/done/phase-11-http2-http3.md)
   - [x] Server and client adapters, cleartext... (done: plan/done/phase-11-http2-http3.md)
   - [x] HTTP/2 over TLS: ALPN "h2" from the... (done: plan/done/phase-11-http2-http3.md)
-  - [ ] Streaming handlers on HTTP/2 (request bodies as they arrive, responses in pieces)
-        and a whole-request deadline (README "Known hazards").
-  - [ ] The client on the HTTP/1.1 client's request API and send path, once the
-        pipelining section below lands (today `http2::client::exchange` has its own).
-        The pipelining section has landed (decision 0052); the move is not small (a
-        request handle over streams instead of byte positions, timing per stream), so it
-        stays a separate item: `pipelined_client::request`'s API and `request_timing`
-        are the shape to follow.
+  - [x] Streaming handlers on HTTP/2 (request bodies as they arrive, responses in pieces)
+        and a whole-request deadline (README "Known hazards"). The handlers landed with
+        12g (c): http's streaming kind, the pulling and the mixed kinds, bodies through at
+        most `body_buffers` per stream, responses in pieces with trailers
+        (`http2_streaming_test`, `http2_stream_interop`'s h2spec run). The deadline:
+        `server_config::request_timeout`, from a request's HEADERS to its END_STREAM,
+        with no default (zero: none, as INTENT.md's limits); past it a buffered body is
+        answered 408 and its stream ended (RST_STREAM NO_ERROR), a pulled body fails its
+        reader (408 before the head), counted in `request_timeouts`, the connection's
+        other streams going on. It bounds the connection's read even while a handler runs.
+        HTTP/1.1 has the same bound as two absolute deadlines, `head_timeout` and
+        `body_timeout` (with defaults); the web hosts set HTTP/2's to their sum
+        (`h1_h2::configure`), the reason in hello-web's README. Ten `http2_streaming_test`
+        cases (a body trickled in before each `read_timeout` for the buffered, streaming
+        and mixed kinds beside streams answered as usual; a silent one before
+        `read_timeout`; two requests each at its own deadline; a body ended in time with
+        its handler running past it; none unset; a stale deadline not ending the
+        connection; `valid()`), one `hello_web_events_h2_twin` case; nine mutations
+        killed, one defensive survivor. hello_web for the batch so far (kvm-x86_64,
+        against main): .text +320 (`expire_requests` 211, `start_deadline` 91, `run`
+        -285 with `stop_handlers` out of line); qemu-aarch64 .text +0 (symbols +348);
+        hello_minimal +0 on both.
+        - [ ] A response held back by its stream's window has no deadline: a client that
+          never reopens a stream's window, and sends a frame before each
+          `read_timeout`, holds that buffered response's buffers (README "Known
+          hazards"). `write_timeout` bounds each write and a streaming handler's piece,
+          not a response waiting for window; a whole-exchange deadline would close it.
+  - [ ] The client on the HTTP/1.1 client's request API and send path, once the pipelining
+        section below lands (today `http2::client::exchange` has its own). The pipelining
+        section has landed (decision 0052); the move is not small (a request handle over
+        streams instead of byte positions, timing per stream), so it stays a separate
+        item: `pipelined_client::request`'s API and `request_timing` are the shape to
+        follow.
+    - [ ] Not started in the batch that added `request_timeout`, for its size and its
+          evidence: `pipelined_client` is 1,516 lines (`pipeline.hpp` and
+          `detail/pipeline_read.hpp`) over one byte stream; the HTTP/2 handle needs the
+          same waits (a `Waits` wait queue, which changes `http2::client`'s template
+          parameters and its seven callers' types: the http2, web and web-json tests,
+          `examples/https/https_h2.hpp`, hello-web's `twin_https.cpp`), a reader that
+          hands each stream's events to its handle (headers, DATA pieces under the
+          stream's window, trailers, resets, GOAWAY), bodies sent under the stream window
+          from `write`, `write_borrowed` and leases, and `request_timing` per stream.
+          `exchange` is then a loop over handles, its API kept. The real-peer test needs
+          an HTTP/2 server this machine lacks (no nghttpd, nginx or Python `h2`; curl is a
+          client and h2spec tests servers): installing one under `~/.local/opt` is a
+          third-party dev tool, so a decision record first. What would let it be done:
+          that decision record for an HTTP/2 server peer (nghttp2's `nghttpd`), then the
+          handle API as a batch of its own.
   - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
         run`.
 - [ ] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table

@@ -127,7 +127,9 @@ Short form (Claude's choice, by what a program does with them; a batch may add o
 with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uefi`,
 `x86_64`, `aarch64`, `riscv`, and from batch 13b the Windows sides of components whose own
 guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
-`throw-trace-windows`.
+`throw-trace-windows`. From batch 13a the Linux sides for the same reason:
+`allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`;
+and `malloc-shim`, which a program is started with and does not call.
 
 ## Who does it
 
@@ -340,8 +342,7 @@ parts of the same area, each closed as a batch.
         photo (the line reader is a wish in 12m); `random` says that a key has one use;
         `log`'s example checks its thread's number.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
-      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
-      `core-cache`.
+      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`.
   - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
         programs, for a throw that is caught, one that nobody catches and one in a
         coroutine; Windows and images are only linked to. Cut: "only your application's
@@ -369,6 +370,66 @@ parts of the same area, each closed as a batch.
           a test that it does not have.
     - [ ] That test only configures. No test builds and runs a project for Windows; `iocp`'s
           first program did as one, by hand (RelWithDebInfo and Debug).
+  - [x] `unwind` and `cxxabi`: informed demos, in the short form. One image shows a throw,
+        its destructors and its `what()`, another a panic two calls deep with its
+        functions named; both boot in tests (`guides_qemu`, `guides_panic_qemu`). Cut: a
+        backtrace on microcontroller boards. A fresh agent wrote a greenhouse's sensor
+        errors (compiled, not booted). It had to guess how `symbolize.py` is called, that
+        an uncaught exception does not show its `what()`, and which boards print a trace;
+        the guides say so now.
+  - [x] `core-cache`: no guide, since the library is removed. Its guide had two programs
+        and a measurement (`research/core-cache/`), and what these showed was that a
+        reader should take `default_pool`: about as fast, and nothing to flush (decision
+        0040's second amendment).
+  - [x] `executor`: an informed demo. A rocket in seven programs: a countdown, a valve with
+        a time limit, a beacon that runs until it is stopped, engines of which one fails,
+        what a thousand tasks cost, one that lets nobody in, and a test. Cut: `yield` as the
+        whole cure for a task that computes, since timers still wait for 64 of them. A fresh
+        agent's coffee machine was right as soon as it compiled; it had to guess three
+        headers, now named. Its sceptical pass found the race's "go" when nobody had
+        answered, a `catch` that missed `std::bad_alloc`, and that `exec::when_all` was not
+        shown at all, though it is the easier tool.
+  - [x] `simulation`: an informed demo. A pizza ordered over a radio that loses messages: a
+        search over a thousand seeds finds the evening with two pizzas and shows the cure
+        in foul weather; memory that runs out; text in pieces. The same code orders over
+        `uring::udp_socket` (run by hand). Writing it found that a receive with an empty
+        lease loses a message (12m). A fresh agent's collector of readings was right after
+        three compiles; the guide had not named the settings of the network, now a table.
+        Its sceptical pass found the check that a storm breaks, a shop that remembered one
+        order, and that an allocator which refuses in the middle of a run changes nothing.
+        Cut: "Every network test runs on it".
+  - [ ] `async-io`, the last of the batch, waits for the branches that change it
+        (`plan/claims.md`).
+  - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
+        clock without floating point, and the shortest text of a `double`. Also run: odd
+        inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
+        agent's reader of `name=temperature` lines was right at once. Changed: what
+        `to_double` accepts, and a limit for text from strangers.
+  - [x] `parse`: an informed demo. The text of a mail over pieces, from a reused read
+        buffer and in a test of every cut; 400,000 random mails in random pieces gave what
+        a plain parser over the whole text gives. A sceptical reader ran the class that it
+        first told people to copy: a second message in one read waited for the next, and
+        after a refusal it kept all that came. That class is now `feeder`, in the library.
+        A fresh
+        agent's remover of C comments was right however it is cut, once it had
+        `check_splits`' header, which the guide did not name. It would write a loop over
+        the bytes instead, and the guide now says when that is better. Its doubts led to
+        a defect: a parser that looked further ahead than two bytes ended the program on
+        some cuts (fixed).
+  - [x] `wide`: an informed demo. Clock ticks, a standard deviation without rounding and a
+        factorial that stops in time; the results were checked in Python. A fresh agent's
+        largest Fibonacci number in 192 bits was right at once. Changed: what an
+        overflow leaves behind, and the types of `low64` and `isqrt`.
+  - [x] `fmath`: an informed demo. A dimmer's table made by the compiler, a die, a poll.
+        Measured against `<cmath>`: `pow` takes ten times as long, and the guide says to
+        use `<cmath>` where there is one. A fresh agent's sine table and load balancer
+        check compiled and ran. Cut: "works for anything that you can count", and errors
+        by weekday, which are not independent.
+  - [x] `linalg`: an informed demo. A scale's calibration and the ingredients of a granola.
+        Writing it showed that `nnls` called right answers not converged, and that both
+        functions let a NaN pass; a reader found more, now fixed (12m). A fresh agent's
+        thrown ball compiled, gave 9.78 m/s^2, and refused a lost reading. Cut: "five
+        lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
@@ -519,7 +580,42 @@ parts of the same area, each closed as a batch.
       - Claude's choice: the examples write the sounds (a WAV that the reader plays), and
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
-- [ ] Batch 13a, the Linux backends: `hal/linux`.
+- [ ] Batch 13a, the Linux backends: `hal/linux`. Seven of the eight have their guide, all
+      informed demos, each tried by a fresh reader.
+  - [ ] `uring`: left, because its datagram path is on the Linux lead's claim. It has the
+        full form, and is the last of the batch.
+  - [x] The pilot, `gheap-linux`: an informed demo. `today:` `malloc` and `malloc_trim(0)`,
+        and with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` they do most of what the first
+        program shows, so the guide opens with them. A fresh agent wrote a server that loads
+        and closes a document of 200 MiB and sleeps in `poll`. It compiled as written and
+        ran: 232 MiB, then 0, after 70 steps and 3 waits. It would have used `malloc_trim`
+        for that server, as the guide says. It missed the code for sleeping, which is an
+        example now (`gheap_linux_idle`), what `more::none` says of other threads, and why
+        42 MiB are held for 20.
+  - [x] `allocators-hosted`, `log-linux`, `malloc-shim`, `random-linux`, `throw-trace-linux`
+        and `topology-linux`, in the short form: informed demos. A fresh agent wrote one
+        program with five of them, a ticket booth, and a script that starts it on the sixth.
+        It compiled as written, as a project of its own, and ran both ways. It found that
+        the trace's places were wrong for a program linked with `-no-pie`; the example now
+        lets glibc print them, and was tried with both.
+    - [x] `allocators-hosted`: `today:` `mmap` and `madvise`. The reader would call them for
+          one region.
+    - [x] `log-linux`: `today:` `fprintf(stderr)`, which waits for the reader. The guide
+          says now when a loss is not reported, and that standard error keeps its flags.
+    - [x] `malloc-shim`: `today:` AddressSanitizer, `valgrind` and `MALLOC_CHECK_=3`. The
+          last finds the guide's bug too, and an overflow besides, and is slow with several
+          threads; the guide says all of it.
+    - [x] `random-linux`: `today:` `arc4random_uniform` and `getrandom`. The reader would
+          call the first for a few codes, and the guide now opens with it.
+    - [x] `throw-trace-linux`: `today:` `catch throw` in `gdb`, a core dump, and
+          `std::stacktrace`, which knows only the place that asks. The reader found this one
+          the most useful of the six.
+    - [x] `topology-linux`: `today:` `sched_setaffinity`, `taskset` and `hwloc`. Its README
+          said that the affinity is the program's to apply; `discover` applies it, and what
+          it does not see is a limit on CPU time.
+  - [x] `gheap`'s guide says below its table that glibc's column is without
+        `glibc.malloc.hugetlb=1`, with which 4 KiB takes 19 ns and not 779, and what small
+        blocks that stay cost. Why they do is a question in `gheap`'s 12m item.
 - [x] Batch 13b, the Windows backends: `hal/windows`. Eight guides, all informed demos,
       each tried by a fresh reader.
   - [x] The pilot, `iocp`: an informed demo. A fresh agent wrote a server for a guessing

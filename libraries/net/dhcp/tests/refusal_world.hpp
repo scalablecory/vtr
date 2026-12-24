@@ -137,6 +137,8 @@ struct breaking_socket : net::legacy::udp_socket {
 // The server at 10.0.0.1 and a running client on a host without an address, with `stored`
 // as the lease it remembers. With `starts` false the client does not run yet.
 struct refusal_world {
+  using client_type = dhcp::client<breaking_socket, exec::executor, net::dhcp_host_adapter,
+                                   slot_store, vtr::testing::counting_frames>;
   explicit refusal_world(refusing_server script = {}, std::optional<dhcp::stored_lease> stored = {},
                          duration initial_delay_max = {}, bool releases = true, bool starts = true)
       : server(std::move(script)), slot(stored), initial_delay(initial_delay_max),
@@ -147,7 +149,9 @@ struct refusal_world {
   }
   task<void> run_client(io::cancel_token until) {
     try {
-      co_await client.run(until);
+      // Through a pointer that Clang cannot see through, or it would elide the frame.
+      task<void> (client_type::* volatile the_run)(io::cancel_token) = &client_type::run;
+      co_await (client.*the_run)(until);
     } catch (const failure&) {
       client_threw = true;
     }
@@ -202,18 +206,16 @@ struct refusal_world {
   io::cancel_source stop, server_stop;
   bool client_ended, client_threw = false;
   vtr::testing::counting_frames frames;
-  dhcp::client<breaking_socket, exec::executor, net::dhcp_host_adapter, slot_store,
-               vtr::testing::counting_frames>
-      client{socket,
-             network.ex,
-             host,
-             client_host.net.mac(),
-             pool,
-             {.seed = random::key{0x6e61, 0x6b},
-              .initial_delay_max = initial_delay,
-              .release_on_stop = release_on_stop},
-             slot_store{&slot},
-             frames};
+  client_type client{socket,
+                     network.ex,
+                     host,
+                     client_host.net.mac(),
+                     pool,
+                     {.seed = random::key{0x6e61, 0x6b},
+                      .initial_delay_max = initial_delay,
+                      .release_on_stop = release_on_stop},
+                     slot_store{&slot},
+                     frames};
 };
 
 } // namespace vtr::dhcp::testing

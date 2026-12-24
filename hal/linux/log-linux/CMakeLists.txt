@@ -5,4 +5,5 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME log-linux KIND hosted DEPS log SOURCES src/linux.cpp)
 vtr_test(NAME log_linux_test SOURCES tests/log_linux_test.cpp DEPS log-linux)
 vtr_benchmark(NAME log_linux_bench SOURCES benchmarks/log_linux_bench.cpp DEPS log-linux)
-vtr_example(NAME log_linux_example SOURCES examples/stderr_log.cpp DEPS log-linux RUN FOOTPRINT log-linux)
+vtr_example(NAME log_linux_example SOURCES examples/stderr_log.cpp DEPS log-linux
+  OUTPUT examples/stderr_log.out FOOTPRINT log-linux)

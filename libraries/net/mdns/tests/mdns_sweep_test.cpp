@@ -116,6 +116,7 @@ struct named_host {
 // names, which starts 300 ms later.
 struct named_world {
   explicit named_world(bool rivalry) {
+    net.seg.config().latency = milliseconds(60); // longer than the sweeps' step
     net.ex.spawn(listen(net.add_host(4).net, cache, stop_others.token()));
     if (rivalry) {
       rival = std::make_unique<named_host>(net, 3);
@@ -132,6 +133,7 @@ struct named_world {
   net::testing::sim_network& network() { return net; }
   task<void> run(io::cancel_token stop) { return host.names.run(stop); }
   void wait(duration span) { net::testing::detail::run_for(net, span); }
+  std::size_t peer_timers() const { return rival ? 1 : 0; }
   std::string left() const {
     if (cache.of({addr(2), addr(9)}, net.w.now()) != 0)
       return "a neighbor holds a record";
@@ -162,7 +164,8 @@ struct named_world {
 constexpr sweep_plan plan{.length = seconds(4),
                           .step = milliseconds(50),
                           .bound = milliseconds(1),
-                          .settle = seconds(20)};
+                          .settle = seconds(20),
+                          .arrival = milliseconds(70)};
 
 } // namespace
 
@@ -211,7 +214,9 @@ namespace {
 task<void> run_and_catch(named_world& world, io::cancel_token stop, bool* ended, bool* threw) {
   *ended = *threw = false;
   try {
-    co_await world.run(stop);
+    // Through a pointer that Clang cannot see through, or it would elide the frame.
+    task<void> (web_responder::* volatile run)(io::cancel_token) = &web_responder::run;
+    co_await (world.host.names.*run)(stop);
   } catch (const out_of_space&) {
     *threw = true;
   }
@@ -308,7 +313,7 @@ TEST_CASE("mdns: a thousand queries a second get one answer a second") {
   CHECK(answers <= 11u);
   CHECK_EQ(world.works(), std::string());
   stop.request_cancel();
-  world.wait(milliseconds(10));
+  world.wait(milliseconds(70)); // the link's latency
   CHECK_EQ(world.left(), std::string());
 }
 

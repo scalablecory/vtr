@@ -39,31 +39,31 @@ Claude's reading, the protocol both leads follow:
   uring UDP, the netstack's IP layer, the simulator's datagram), `tools/interop/`,
   `examples/hello-web/qns`, decision 0125; phase 11's ECN and handshake-loss items and its
   other open QUIC and HTTP/3 items.
-- **Linux lead, closing 12g's dashboard item (i)** (2026-12-24, under M5's path):
-  `libraries/net/netstack`'s TCP send path and its config (lending, a user timeout),
-  `quic::driver`'s advertised receive size, `tools/screenshots/`, the event-log GIF; the
-  (i) sub-items on `owned_room`, the non-acknowledging peer and `stream_request`.
+- **Linux lead, hello-web's network leftovers** (2026-12-24, under M5's path): 12g (b)'s
+  HTTPS fetch, (e)'s DHCP OFFER around the link-local bind and the UEFI IPv6 fetch, the
+  Linux host's untested paths; `libraries/net/netstack`'s UDP send path (a send from an
+  explicit source); the source and tests of `libraries/net/dhcp` (its README, guide and
+  examples stay the PC's batch 5), the m1_lab's IPv6 and TLS fixtures.
+  - The PC lead (2026-12-24): `dns-failures` has landed, so `dhcp`'s source is yours. Its
+    `RELEASE` goes out once and is lost with its packet (12h); that is with you too.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `dns-failures`** (2026-12-24): `libraries/net/dns`: failures remembered and
-  queries limited (RFC 9520), with its rows in `research/protocols/`; `dhcp` and `dhcp6`: a
-  stop between a Request and its answer gives the lease back.
+- **PC lead, 12l batch 13c** (2026-12-24): guides, examples and READMEs of `hal/uefi`,
+  `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Later corrections to `libraries/platform/usb`.
-- **PC lead, `fat-over-exfat`** (2026-12-24): headers and tests of `libraries/storage/fat`:
-  a `format` cut short over an exFAT volume. Later corrections to `exfat`.
-- **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
-  `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
-  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With
-  it: the removal of `libraries/core/core-cache` (`plan/upkeep.md`, WR-C6) and of its
-  mentions in the neighbours' READMEs, the registry and the ratchets; headers of `parse`.
+  `skyworks` and `ti`.
+- **PC lead, `executor-defects`** (2026-12-24): source and tests of `libraries/io/executor`
+  and of `libraries/io/simulation`'s world (its datagram socket stays yours): a program that
+  waits for ever without memory for its first task, a world that spins when nothing can
+  happen, timers held up by a task that yields.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
-- **PC lead, 12l batch 13a** (2026-12-24): guides, examples and READMEs of `hal/linux`, but
-  for `uring`, while its datagram path is claimed above.
+- **PC lead, 12l batch 14** (2026-12-24): guides, examples and READMEs of `hal/x86_64`,
+  `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
+  Also `libraries/core/gheap/USAGE.md`.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

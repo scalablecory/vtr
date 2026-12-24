@@ -1,0 +1,7 @@
+ 0.00 s  customer: a pizza, please
+ 1.00 s  customer: a pizza, please
+ 2.00 s  customer: a pizza, please
+ 3.00 s  customer: a pizza, please
+ 3.00 s  shop:     it is on its way
+ 3.00 s  customer: thank you
+pizzas: 1, refused: yes

@@ -76,6 +76,11 @@ has the whole table and how it was measured.
 | with a tenth left, after asking for the rest back | 930 | 838 | 1147 | 718 |
 | with none left, 1.5 s later, without asking | 9 | 838 | 904 | 718 |
 
+**glibc's column is without a setting that you can make yourself.** With
+`GLIBC_TUNABLES=glibc.malloc.hugetlb=1` in the environment of the program (glibc 2.35 or
+later), 4 KiB took `malloc` 19 ns, about as long as this heap. 100 KiB still took some
+2,000. We have not measured the other rows with it.
+
 - **Take this heap** where a mistake with memory must not go unnoticed, for things whose
   size or lifetime you cannot foresee: documents, what a user opens, what a plug-in asks
   for.
@@ -130,14 +135,20 @@ The same program with `std::allocator`, seen from outside (MiB resident, same ma
 glibc gives each large block memory of its own, which goes back when it is freed. This
 heap packs blocks into pieces of 2 MiB. A piece that is wholly free goes back by itself,
 about a second later, as the program goes on allocating. Of a piece with blocks left, the
-pages of 64 KiB on which every block is freed can go back too. The heap keeps about as many
-of those as it has in use, or 8 MiB, for the next allocations, and sends back the rest as
-you free. `give_back()` returns them all.
+pages of 64 KiB on which every block is freed can go back too. The heap keeps about as
+many of those as it has in use, or 8 MiB, for the next allocations, and sends back the
+rest as you free. `give_back()` returns them all.
 
-A program that empties and fills its cache again and again would pay for each page twice, so
-the heap learns to keep what is soon wanted again. The first rounds cost time all the same.
-And the heap acts only when you call it: a program that has gone idle keeps what it has
-until the next `collect()` or `give_back()`.
+**Small blocks that stay cost more,** since one of them keeps its whole page. When one in
+a hundred of 200,000 blocks of 100 to 2,000 bytes stays, 2 MiB of the 228, this heap keeps
+198 MiB, and 103 after `give_back()`; glibc keeps 15 after `malloc_trim(0)`.
+[`gheap-linux`'s guide](../../../hal/linux/gheap-linux/USAGE.md#what-malloc-does) has the
+program.
+
+A program that empties and fills its cache again and again would pay for each page twice,
+so the heap learns to keep what is soon wanted again. The first rounds cost time all the
+same. And the heap acts only when you call it: a program that has gone idle keeps what it
+has until the next `collect()` or `give_back()`.
 
 ## Free on another thread
 

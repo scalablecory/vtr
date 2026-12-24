@@ -8,6 +8,8 @@ vtr_test(NAME dns_exhaustion_test SOURCES tests/dns_exhaustion_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_sweep_test SOURCES tests/dns_sweep_test.cpp
   DEPS dns netstack executor simulation)
+vtr_test(NAME dns_failures_test SOURCES tests/dns_failures_test.cpp
+  DEPS dns netstack executor simulation)
 vtr_test(NAME dns_connect_test SOURCES tests/dns_connect_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_connect_dual_test SOURCES tests/dns_connect_dual_test.cpp

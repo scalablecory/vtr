@@ -1,0 +1,5 @@
+"3,20": invalid number
+"12x": invalid number
+"": invalid number
+"1e999": number out of range
+sum: 19.75

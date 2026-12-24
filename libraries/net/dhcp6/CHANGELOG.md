@@ -4,8 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- The hazard "Release is sent once" names a second way to leave a binding at the server: a
-  stop between a Request and its Reply.
+- Fixed: the Release went out once, with the address still on the interface. The address now
+  leaves first, and the Release is sent up to four times, until the Reply (RFC 8415 18.2.7);
+  so is the Release of an address that the host did not take. A stop with a server that is
+  gone therefore takes up to 18.5 s. `config::release_limit` (20 s), which shortens it,
+  replaces `config::release_linger`. New: `state::returning`. `client_stats::releases`
+  counts the repeated ones. The hazard "Release is sent once" is gone; "A stop can take 20
+  seconds" and "A server that hears no Release keeps the address" are new.
+
+- Fixed: a stop cut a Decline short, and a change of the router's flags did too.
+
+- Fixed: a stop between a Request and its Reply left the address given to the client for
+  its valid lifetime. `run` now waits for the Reply, 1 s at most, and releases the address;
+  with `release_on_stop` false it ends at once, as before.
 
 - Added: a usage guide, `USAGE.md`, and its examples: a first address, the name servers
   alone, why there is no address, what can go wrong with one, a program's test on a

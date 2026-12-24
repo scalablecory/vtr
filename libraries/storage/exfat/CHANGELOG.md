@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `mount()` took the backup boot region also when sector 0 was another file system's,
+  a partition table or zeros, so a card that something else had formatted could mount as the
+  old exFAT volume, for writing too. It fails with `not_exfat` unless sector 0 still has
+  exFAT's name. Hazard: a device whose sector 0 is not exFAT's does not mount from its
+  backup boot region.
 - `repair()` brings back a file or directory whose entry set a torn sector left with a
   wrong checksum, with every synced byte and an end that is not sure; it deleted the set
   and freed its clusters. `repair_report::recovered` and `notes` count such sets, and a
@@ -15,9 +20,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   holds one is not removed as empty.
 - Fixed: entry sets that a power cut left behind a directory's end came back when new files
   moved the end, and named clusters that other files had by then.
-- Fixed: `format` cut short over an exFAT volume left the old boot region over new contents,
-  a volume that mounted and was damaged. The old boot sectors lose their signature first,
-  and a format makes three flushes instead of one.
+- Fixed: `format` cut short over an exFAT volume left the old boot region over new
+  contents, a volume that mounted and was damaged. The old boot sectors lose their
+  signature first, and a format makes two flushes, and one for each old boot sector,
+  instead of one.
 - Fixed: a file marked read-only could be written and truncated.
 - `set_time()` holds over a mount (`mount_options::time` is 0 by default), and takes a
   `calendar_time`, which it refuses when exFAT cannot write it.

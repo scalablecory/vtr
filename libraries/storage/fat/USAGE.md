@@ -348,7 +348,7 @@ in this repository's debug build:
                          bytes of     requests
                          frames   reads writes flushes
 nothing                     240       0      0       0
-format a card of 8 MiB     3552       1     12       2
+format a card of 8 MiB     3040       2     12       2
 mount                      2176       1      1       1
 unmount                    1824       0      1       1
 make a directory          18512       2      7       3

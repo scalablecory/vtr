@@ -230,11 +230,9 @@ void host<B, Dma, A>::snoop(slot& s, endpoint& e, const usb::transfer& t,
     mark_stale(s, reset);
     return;
   }
-  const std::uint8_t to_port = usb::request_type::class_ | usb::request_type::to_other;
-  if (r.request_type == to_port && s.dev_class == usb::class_hub && r.index >= 1 && r.index <= 15) {
+  if (to_hub_port(s, r)) {
     const auto port = static_cast<std::uint8_t>(r.index);
-    const bool reset =
-        r.request == usb::request::set_feature && r.value == usb::hub_feature::port_reset;
+    const bool reset = resets_hub_port(s, r);
     const bool disable =
         r.request == usb::request::clear_feature && r.value == usb::hub_feature::port_enable;
     if (!reset && !disable)
@@ -250,7 +248,6 @@ template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
 void host<B, Dma, A>::expect_behind(const slot& s, int me, std::uint8_t port) noexcept {
   if (s.where.tier >= 5) {
     ++stats_.no_route;
-    pending_ = attach{};
     return;
   }
   path w;
@@ -409,6 +406,8 @@ void host<B, Dma, A>::on_command(const event& ev) noexcept {
         doom([&](const slot& o) { return o.index == addr_[a] - 1; });
       s.st = slot_state::addressed;
       s.address = a;
+      if (!s.doomed && s.where.tier == 0 && s.where.root_port == zero_port_)
+        zero_port_ = 0;
       addr_[a] = static_cast<std::uint8_t>(c.slot + 1);
       e->configured = true;
       e->need_address = false;
@@ -574,6 +573,26 @@ void host<B, Dma, A>::on_port(unsigned n) noexcept {
   const bool usable = (v & bits::portsc_ccs) && (v & bits::portsc_ped);
   if (!usable && !(v & bits::portsc_pr))
     doom([&](const slot& s) { return s.where.root_port == n; });
+  // A reset that ends after another port's was begun leaves a device at address 0.
+  // (One that got its address has ended its reset, whose event came first.)
+  if ((v & bits::portsc_prc) && n != zero_port_)
+    disable_port(n);
+}
+
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::free_address_zero(std::uint8_t next) noexcept {
+  doom([&](const slot& s) { return s.st != slot_state::addressed; });
+  pending_ = attach{};
+  if (zero_port_ != 0 && zero_port_ != next)
+    disable_port(zero_port_);
+  zero_port_ = next;
+}
+
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::disable_port(unsigned n) noexcept {
+  const std::uint32_t v = rd(portsc(n));
+  if (port_major(n) == 2 && (v & bits::portsc_ped))
+    wr(portsc(n), (v & bits::portsc_preserve) | bits::portsc_ped);
 }
 
 template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>

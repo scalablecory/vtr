@@ -121,8 +121,11 @@ The client renews it after one, and you do nothing for it.
 - **`report_router_flags`** wakes the client when the router changes its mind. For that
   the stack keeps a pointer to the client. The host's destructor takes it back, which
   matters when the stack lives longer than the client.
-- **`run` works until you cancel its token.** Then it gives the address back, which takes
-  a tenth of a second. Let it end before you destroy the client.
+- **`run` works until you cancel its token.** Then it gives the address back, and ends as
+  soon as the server has confirmed that. A server that is gone confirms nothing: the client
+  then tries four times, which takes up to 19 seconds. If your program cannot wait so long,
+  set `release_limit` in the client's configuration, for example to two seconds. Let `run`
+  end before you destroy the client.
 - **`exec::when_all`** runs the client and your program side by side. When one of them
   ends by an exception, it stops the other. The plain `vtr::when_all` would let the
   program go on for its two hours without a client.
@@ -418,8 +421,8 @@ With GCC 14 in this repository's debug build:
 
 <!-- output: examples/dhcp6_cost.gcc.out -->
 ```text
-the client: 752 bytes
-frames:     at most 2464 bytes at once
+the client: 760 bytes
+frames:     at most 2312 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```
@@ -428,8 +431,8 @@ Clang 20 in its optimized one:
 
 <!-- output: examples/dhcp6_cost.clang.out -->
 ```text
-the client: 752 bytes
-frames:     at most 3280 bytes at once
+the client: 760 bytes
+frames:     at most 2920 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```

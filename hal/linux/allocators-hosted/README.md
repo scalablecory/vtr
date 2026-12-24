@@ -9,7 +9,7 @@ Names: target `vtr::allocators-hosted`, include `<vtr/allocators_hosted/...>`, n
 provider, anonymous private mappings with any power-of-two alignment, passing the provider
 contract of `allocators`. It is the hosted counterpart of the span provider a bare-metal
 platform builds from the firmware memory map. Separate from `allocators` so freestanding
-consumers never link OS code. Example: `examples/mmap_example.cpp`.
+consumers never link OS code. [USAGE.md](USAGE.md) shows it in use.
 
 It is a `paging_provider` too (`<vtr/allocators/paging.hpp>`, decision 0205 item 11): it
 gives pages back inside a live run (`MADV_DONTNEED`) and asks for transparent huge pages
@@ -56,9 +56,11 @@ a stale head may still read its side table (`chunk_heap.hpp`). A larger run is u
 It has no lock of its own: only the system page heap calls it, under its lock.
 
 ## Limits and frames
+
 None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Known hazards
+
 - **A system call per allocation.** Each `allocate` maps and each `deallocate` unmaps;
   used per object it is slow and fragments the address space. Use it for coarse regions
   (pools, arenas).
@@ -95,19 +97,13 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py mmap_bench`.
+Mapping is lazy, so the first touch of each page is the cost. 2026-12-24, AMD Ryzen 9
+5950X (32 hardware threads, not pinned), kernel 6.18.58.1-microsoft-standard-WSL2, clang
+20.1.2 optimized (linux-clang), under the measurement lock at a 1-minute load average of
+0.94 to 1.10, fastest of 5 runs. Reproduce with
+`tools/bench/collect.py --preset linux-clang --runs 5 mmap_bench`.
 
 | Benchmark | ns/op |
 |---|---|
-| map and unmap 64 KiB | 4653 |
-
-Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
-about 2; `mmap_bench --cpu 2`): mapping is lazy, so the first touch of each page is the
-cost.
-
-| Benchmark | ns/op |
-|---|---|
-| map 2 MiB, touch every page, unmap | 908854 (1.8 µs a page) |
-| map and unmap 64 KiB, untouched | 4414 |
+| map 2 MiB, touch every page, unmap | 697170 (1.4 µs a page) |
+| map and unmap 64 KiB, untouched | 3952 |

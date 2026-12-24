@@ -172,7 +172,9 @@ body, answered 503 before the response's head (`refused_no_buffer`). It takes on
 `forward()`ed body is sent from the retained buffer and released after. Every read and
 write has a deadline (`read_timeout` while streams are open, `idle_timeout` otherwise,
 `write_timeout`), always armed (decision 0093), except that a read has no deadline while
-an awaited handler runs (the peer is waiting for its answer, not idle). Stopping the
+an awaited handler runs (the peer is waiting for its answer, not idle). A request still
+arriving when `request_timeout` (none by default) passes bounds every read too, and is
+answered 408 (`request_timeouts`). Stopping the
 server sends GOAWAY(NO_ERROR): open streams finish, new ones are refused, and the
 connection closes when none is left.
 
@@ -241,7 +243,7 @@ Every limit is a template argument or a config value; the defaults:
 - Each config has a `valid()` saying what it refuses (`config::valid`: settings outside
   RFC 9113 6.5.2's ranges, a connection window under 65,535, empty budgets;
   `server_config::valid` and `client_config::valid`: also timeouts and the accept backoff
-  that are not positive, no request buffers). An invalid
+  that are not positive, a negative `request_timeout`, no request buffers). An invalid
   one is refused where it is used: a `connection` starts failed and writes nothing,
   `serve()` returns at once, a server connection closes its stream at once
   (`server_stats::invalid_config`), and `client::exchange` sends nothing and fails every
@@ -257,9 +259,15 @@ Every limit is a template argument or a config value; the defaults:
   buffers is parked (a peer over our window before it acknowledged our SETTINGS), the
   connection reads nothing more, so its other streams wait too, up to `read_timeout`. A
   slow reader within its window does not: its window holds its sender back.
-- **No whole-request deadline.** A client that keeps a stream open and sends a frame
-  before each `read_timeout` holds its request buffer (at most `max_request_buffers` per
-  connection) as long as it likes.
+- **No whole-request deadline unless one is configured.** `server_config::request_timeout`
+  has no default: unset, a client that keeps a stream open and sends a frame before each
+  `read_timeout` holds its request buffer (at most `max_request_buffers` per connection)
+  as long as it likes. Set, the request is answered 408 at it (the web hosts set it to
+  HTTP/1.1's `head_timeout` plus `body_timeout`).
+- **A response held back by its stream's window has no deadline.** A client that never
+  reopens a stream's window, and sends a frame before each `read_timeout`, holds that
+  response's buffers: `write_timeout` bounds each write to the stream, and a streaming
+  handler's piece waiting to be taken, but not a buffered response waiting for window.
 
 ## Not supported
 - TLS itself: the server runs over any byte stream, and the composition chooses it on
@@ -321,7 +329,11 @@ Every limit is a template argument or a config value; the defaults:
   the buffer of the unsent piece, none free: a bare 500; not after the head or an
   `abort()`), and a handler that took the arena into a local and freed it (a HEAD's writes
   dropped; a throw, after a take at once or at the body's end, giving `on_failure` an
-  empty head).
+  empty head); a streamed response with more added fields than `inline_fields`; the
+  whole-request deadline (`request_timeout`): a body trickled in before each
+  `read_timeout` answered 408 at it for the buffered, streaming and mixed kinds beside
+  streams answered as usual, none when unset, a deadline left by an ended request not
+  ending the connection, and a negative one refused.
 - `http2_altsvc_test` (7 cases): the ALTSVC frame of a handler naming alternative
   services (RFC 7838 4): one per connection on stream 0 before the response's HEADERS,
   the origin lower case without port 443 (another port and an IPv6 literal kept), an

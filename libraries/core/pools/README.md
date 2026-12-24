@@ -58,8 +58,8 @@ through and gives the slot back first.
 
 ### Concurrency
 
-Single core, no synchronization. Per-core caches with remote frees are a separate
-component, `core-cache` (`libraries/core/core-cache`).
+Single core, no synchronization. `alloc::default_pool` (`allocators`) takes a block back
+from any core.
 
 ### Allocation
 
@@ -117,7 +117,8 @@ No coroutines, no frames.
 
 ## Not supported
 
-- Per-core caches and remote frees: use `core-cache`.
+- Giving a buffer back on another core: send it home through one of `sync`'s rings, or
+  take the memory from `alloc::default_pool`.
 - Variable-sized buffers within one pool (use pools of different sizes).
 - Taking an object out of its handle (`create`/`destroy` by raw pointer): a slot's release
   needs its slab, which only the handle carries.

@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `server_config::request_timeout`, a whole-request deadline from a request's
+  HEADERS to its END_STREAM, with no default (zero: none). Past it a buffered body is
+  answered 408 and its stream ended (RST_STREAM NO_ERROR), a pulled body fails its reader
+  with `timed_out` (408 before the head); counted in `server_stats::request_timeouts`.
+  Known hazards: "No whole-request deadline unless one is configured" replaces "No
+  whole-request deadline"; "A response held back by its stream's window has no deadline"
+  is named.
+- Changed: a streaming handler's `response_stream::add_field` takes any number of fields
+  (past `inline_fields`, into the response's memory, as `http::response`'s); it refused
+  them until a trailer had been added.
 - Added: `client_response::order`, when each response of an exchange completed (from 1).
 - Added: a streaming handler's response trailers (`response_stream::add_trailer`, which
   refused each) are sent after its body as a HEADERS frame with END_STREAM (RFC 9113

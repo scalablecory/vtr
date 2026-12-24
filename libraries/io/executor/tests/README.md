@@ -1,0 +1,26 @@
+# executor tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/io/executor/tests/mutations.json`),
+each killed. The one of `timer_heap::erase`'s debug check that `timer_owner_test` kills is
+in `time`'s `tests/mutations.json`: weakening the always-on root check survives this
+binary, whose debug climb catches the root too, and `time_test` kills that one.
+
+- `executor_test.cpp`, deterministic under `simulation`, with a threaded interrupt test
+  that runs under TSan. Among its cases:
+  - "arming never fails: 5000 sleeps and deadlines at once all fire on time";
+  - "pause_until waits out every period, and cancellation ends it at once";
+  - "drain waits for a scope's children through the spawned task that owns it";
+  - "spawn and task_scope::spawn run the task to its first suspension before they return",
+    the eager start that `http::serve`'s connection tasks rely on.
+- `executor_exception_test.cpp`: a scope whose child throws cancels the sibling on its
+  token, joins the one without it, rethrows the first and counts the second; a join after
+  a rethrow returns; `when_any` ends on a throw; `exec::when_all` cancels the others on
+  the first throw and requests nothing when all return; under an optimizing Clang, its and
+  `when_any`'s entries take no frames of their own; cancellation stays a value through
+  three frames; the panics of a spawned and a run task, with their names; `static_assert`s
+  that the loop's entries are `noexcept`. `coro_exceptions_qemu` (the `coro` README) runs
+  the scope and `exec::when_all` on the in-tree runtime.
+- `timer_owner_test.cpp`, built with `VTR_DEBUG_CHECKS` in a binary of its own: disarming
+  another executor's timer panics, root or not; arming a timer another executor holds
+  panics; the owner's own disarm of the same shapes passes.

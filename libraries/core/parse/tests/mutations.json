@@ -68,5 +68,53 @@
   "test": "parse_seam_test",
   "filter": "check_splits reports the first split",
   "why": "a short input is also cut three ways"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/feeder.hpp",
+  "from": "    failed_ = true; // unless run_segments returns, and with another answer",
+  "to": "    failed_ = false;",
+  "test": "parse_feeder_test",
+  "filter": "after a refusal a feeder reads and keeps nothing",
+  "why": "a refusal is for good, so a peer that goes on costs nothing"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/feeder.hpp",
+  "from": "    failed_ = true; // unless run_segments returns, and with another answer",
+  "to": "    failed_ = false;",
+  "test": "parse_feeder_test",
+  "filter": "a sink's exception goes through",
+  "why": "after a throw nobody knows which parts were taken"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/feeder.hpp",
+  "from": "      std::memmove(kept_, kept_ + at.offset, count_);",
+  "to": "      (void)at;",
+  "test": "parse_feeder_test",
+  "filter": "a feeder over every two cuts",
+  "why": "the bytes kept move to the front when only the first of them were decided"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/feeder.hpp",
+  "from": "      count_ -= at.offset;",
+  "to": "      count_ = 0;",
+  "test": "parse_feeder_test",
+  "filter": "a feeder keeps the bytes after a message's end",
+  "why": "a message may end before bytes that the kernel had looked at"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/feeder.hpp",
+  "from": "      piece = piece.subspan(at.buffer == 1 ? at.offset : piece.size());",
+  "to": "      piece = piece.subspan(piece.size());",
+  "test": "parse_feeder_test",
+  "filter": "a feeder gives each message once",
+  "why": "what comes after a message in the same read is the next one"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/feeder.hpp",
+  "from": "      VTR_ASSERT(piece.size() < Lookahead - count_);",
+  "to": "      (void)Lookahead;",
+  "test": "parse_feeder_test",
+  "filter": "a kernel that leaves its whole lookahead undecided",
+  "why": "a kernel that leaves more than it may is found before it writes past the array"
  }
 ]

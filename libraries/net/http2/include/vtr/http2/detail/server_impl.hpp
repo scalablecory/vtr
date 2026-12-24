@@ -103,6 +103,8 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
     }
     if (broken)
       break;
+    if (next_request_until_ != time::instant{}) [[unlikely]]
+      expire_requests(); // the deadlines passed, if any
     if constexpr (tasked) {
       wake_.woken = false;
       if constexpr (streamed)
@@ -142,7 +144,8 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
 
     out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits
     const read_result rr = co_await read_more(stop, stopping);
-    if (rr == read_result::data) {
+    // Data, or a request's deadline (request_timeout) passed: the loop goes on.
+    if (rr == read_result::data || (rr == read_result::timeout && requests_due())) {
       if (take_output())
         continue;
       goaway = false; // nothing to write it with
@@ -228,6 +231,8 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     return;
   }
   entry->request_done = ev.end_stream;
+  if (cfg_->request_timeout != time::duration{} && !ev.end_stream)
+    start_deadline(*entry);
   if (ev.too_large) {
     ++stats_->too_large;
     refuse(*entry, 431);
@@ -342,6 +347,53 @@ void server_connection<Stream, Timers, Handler, Storage>::refuse(stream_ctx& sc,
   sc.big = nullptr; // was in the arena
   sc.gathered = sc.big_room = 0;
   answer(sc.id, status, &sc);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::start_deadline(stream_ctx& c) noexcept {
+  c.request_until = t_->now() + cfg_->request_timeout;
+  if (next_request_until_ == time::instant{}) // else it is earlier: one timeout for all
+    next_request_until_ = c.request_until;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::requests_due() const noexcept {
+  return next_request_until_ != time::instant{} && t_->now() >= next_request_until_;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::expire_requests() noexcept {
+  const time::instant now = t_->now();
+  if (now < next_request_until_)
+    return;
+  time::instant next{};
+  for (auto& c : ctx_) {
+    if (c.id == 0 || c.request_until == time::instant{})
+      continue;
+    if (c.request_done || c.answered) { // ended in time, or already answered
+      c.request_until = {};
+      continue;
+    }
+    bool wait = c.request_until > now;
+    if constexpr (pulled) {
+      if (!wait && pulls_body(c)) { // its reader sees timed_out (408 before the head)
+        c.request_until = {};
+        ++stats_->request_timeouts;
+        fail_body(c, io::error::timed_out, 408);
+        continue;
+      }
+    }
+    wait = wait || out_.tailroom() < response_room + 64; // its 408 after the flush
+    if (wait) {
+      if (next == time::instant{} || c.request_until < next)
+        next = c.request_until;
+      continue;
+    }
+    c.request_until = {};
+    ++stats_->request_timeouts;
+    refuse(c, 408); // ends the stream: RST_STREAM(NO_ERROR) after the answer (response_done)
+  }
+  next_request_until_ = next;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -594,15 +646,22 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
   // Once stopping, `stop` no longer cancels reads (it already has been requested).
   io::linked_cancel_source src(stopping ? io::cancel_token{} : stop);
   const time::duration limit = c_->active_streams() == 0 ? cfg_->idle_timeout : cfg_->read_timeout;
-  // No deadline while an awaited handler runs: the peer waits for its answer.
+  // No deadline while an awaited handler runs: the peer waits for its answer. A request's
+  // deadline (request_timeout) bounds the read in any case.
   std::optional<typename Timers::deadline> dl;
   bool handlers_running = false;
   if constexpr (tasked) {
     handlers_running = wake_.running != 0;
     wake_.reading = &src.source(); // a handler's end, read or post cancels the read (wake)
   }
-  if (!handlers_running)
-    dl.emplace(*t_, src.source(), t_->now() + limit);
+  time::instant until = next_request_until_;
+  if (!handlers_running) {
+    const time::instant idle = t_->now() + limit;
+    if (until == time::instant{} || idle < until)
+      until = idle;
+  }
+  if (until != time::instant{})
+    dl.emplace(*t_, src.source(), until);
   auto r = co_await s_->read(std::move(in_), src.token());
   if constexpr (tasked)
     wake_.reading = nullptr;

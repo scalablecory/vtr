@@ -37,8 +37,15 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize" AND NOT VTR_FREESTANDING)
 
   vtr_test(NAME malloc_shim_test SOURCES tests/malloc_shim_test.cpp DEPS malloc-shim)
   vtr_benchmark(NAME malloc_shim_bench SOURCES benchmarks/malloc_shim_bench.cpp DEPS malloc-shim)
+  # The notebook of the guide, which has a bug: linked with the shim, for its footprint, and
+  # without it, which the driver runs with and without the preloaded library.
   vtr_example(NAME malloc_shim_example SOURCES examples/malloc_shim_example.cpp DEPS malloc-shim
-    RUN FOOTPRINT malloc-shim)
+    FOOTPRINT malloc-shim)
+  vtr_example(NAME malloc_shim_notebook SOURCES examples/malloc_shim_example.cpp
+    OUTPUT examples/malloc_shim_example.out DRIVER examples/malloc_shim_example.py)
+  if(TEST malloc_shim_notebook_runs)
+    _vtr_build_target(malloc_shim_notebook_runs vtr_malloc_shim_preload)
+  endif()
 
   # Real programs over the preloaded library: what is installed, and tests of this tree that
   # use many threads, coroutines or irregular sizes. An emulated program's loader is not ours.

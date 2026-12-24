@@ -1,7 +1,8 @@
 // hello_web_events_h2 (tests/events_app.cpp with HELLO_EVENTS_H2: web::https and web::h2, no
 // web::h3) on the simulated web host: what it announces by Alt-Svc (decision 0108 item 17). Port 80
 // names every TLS alternative the host serves, HTTP/2 alone here; the HTTPS port names none. And a
-// live-log stream over HTTP/2 logged from its client's address. Host 2 is the application, 4 the
+// live-log stream over HTTP/2 logged from its client's address, and the HTTP/2 server's request
+// deadline taken from HTTP/1.1's timeouts. Host 2 is the application, 4 the
 // client; one segment, fixed seeds.
 #include <optional>
 #include <span>
@@ -124,6 +125,19 @@ TEST_CASE("hello-web events h2 twin: an HTTP/2 connection on the HTTPS port gets
   REQUIRE(seen.h2);
   CHECK_EQ(seen.payloads(http2::frame_type::headers, 1).size(), 1u);
   CHECK(seen.payloads(http2::frame_type::altsvc, 0).empty());
+}
+
+TEST_CASE("hello-web events h2 twin: the host's HTTP/2 server bounds a request's receipt by "
+          "HTTP/1.1's head and body timeouts together") {
+  http::server_config h1;
+  h1.head_timeout = seconds(3);
+  h1.body_timeout = seconds(4);
+  web_host::h1_h2 versions;
+  CHECK(versions.cfg.request_timeout == duration{}); // http2's: none until configured
+  versions.configure(h1);
+  CHECK(versions.cfg.request_timeout == seconds(7));
+  CHECK(versions.cfg.read_timeout == seconds(4));
+  CHECK(versions.cfg.valid());
 }
 
 TEST_CASE("hello-web events h2 twin: a live-log stream over HTTP/2 is logged when it ends, "

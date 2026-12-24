@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, a guide with seven programs that ctest runs; `ticker` is gone, and
+  `executor_launch` takes its place in the footprint gate.
+- Known hazards (README): A task that only yields can hold up timers and I/O.
+- Known hazards (README): `run` over `sim::world` never returns when every task waits for
+  something that cannot happen.
 - Known hazards (README): A throw between a `task_scope`'s first spawn and its join panics.
 - `executor::spawn` and `task_scope::spawn` return `bool`: false when the detached
   starter's frame was refused (decision 0124), the task destroyed unstarted. A test pins

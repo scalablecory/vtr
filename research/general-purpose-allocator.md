@@ -61,7 +61,7 @@ is for the owner to accept, change or reject (the open questions are at the end)
     27 allocators it builds, time and RSS reported).
   - vtr: `libraries/core/allocators/README.md`, `include/vtr/allocators/pool.hpp`
     (lines 15 to 40: the default pool's per-CPU state and inbox),
-    `libraries/core/core-cache/README.md`, decisions
+    the README of `core-cache` (removed on 2026-12-24), decisions
     [0029](../design/decisions/0029-multicore-execution.md) (points 11 to 13) and
     [0040](../design/decisions/0040-allocator-family-and-frame-allocation.md)
     (Consequences), [plan/adhoc/coro-alloc.md](../plan/adhoc/coro-alloc.md).

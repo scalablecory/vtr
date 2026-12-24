@@ -419,6 +419,11 @@ Done:
   each new child the old test failed 5 of 5 times with that message, and the new one
   passed 5 of 5. (The Linux lead, 2026-12-24; the Windows PC's tools batch 12.)
 
+- [ ] **A44.** The compile pass misses a header mutant that only a test's template
+  instantiation reaches: compiling the mutant's file alone passed, while the oracle's
+  build failed after 835 s. Compile the oracle's test sources for header entries, and have
+  the 10-minute refusal print the exact command to rerun with `--yes`.
+
 ## B. check.py test, build and list
 
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
@@ -602,6 +607,15 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C67.** `check.py gate NAME` names the tests outside the component that use it
+  (`tests/`, `examples/`, `platforms/` whose targets link `vtr::NAME`, on every preset that
+  has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
+  its gate passed, and `iocp_layers_test` in `tests/windows/` failed at the merge. (The PC
+  lead, 2026-12-24.)
+- [ ] **C66.** `check.py gate NAME` ends with "windows-clang: not run" when the registry
+  lists the component for Windows. The gate tests on linux-gcc, linux-clang and
+  linux-asan; one that passed whole hid that `json`, `nmea` and `wide` gave Windows
+  another answer for `__int128`. (From the math-defects self-review, 2026-12-24.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
@@ -761,6 +775,10 @@ Done:
   names the rewrap command beside a long comment line (2026-12-15).
 - [x] `check.py lint --changed` checks changed Python files (`tools/lint/py_lint.py`,
   2026-12-15).
+
+- [ ] **C20.** `check.py precheck NAME` runs `tools/boards.py check` when NAME is on a
+  board's support page, since a change to such a component leaves the generated page stale
+  until the gate's deps step.
 
 ## D. footprint.py and image sizes
 
@@ -939,6 +957,9 @@ Done:
 - [x] `footprint.py` counts RISC-V's `amo*`, `lr` and `sc` as atomics, and
   `gheap_page_footprint` is registered on every preset without a sanitizer, qemu-riscv32
   included (dd995f653; asked by the Windows PC's 13g and 13i self-reviews, 2026-12-22).
+
+- [ ] **D32.** `footprint.py diff --symbols --group NAME=RE`: one total per symbol group,
+  such as the hot and the cold paths, instead of summing the matched symbols by hand.
 
 ## E. ci.sh, tiers and the deps stage
 
@@ -1639,7 +1660,11 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G65.** `usage.py sync` names every block without a marker, not only the first. (From
+  the usage-linux self-review, 2026-12-24.)
 - [ ] **G5.** `rewrap.py` fixes:
+  - [ ] `--check` takes several files, and a mode refills every paragraph that it finds (the
+    usage-linux self-review, 2026-12-24);
   - [ ] it keeps the one-line fields `check_release.py` reads (`Untrusted input:`,
     `Footprint gate:`) on their own lines (the Windows PC's NetVSC, VMBus, heap and shim
     self-reviews, 2026-12-22);
@@ -1822,7 +1847,7 @@ Done:
 - [ ] **H7.** `lock.py run -- tools/bench/collect.py` waits on itself (collect.py takes
   the lock its parent holds) until the wait runs out: a tool that takes the lock inside
   `lock.py run` is told so at once, or is admitted as its holder's child. (From the QPACK
-  batch, 2026-12-22.)
+  batch, 2026-12-22; met again by usage-linux, 2026-12-24.)
 - [ ] **H8.** Lock and collect limits labelled as maximum admission load, with admission,
   sampled range and release load apart; median-of-process-medians apart from collect's
   fastest median; idle exit work out of counters; bounded parameter selections and
@@ -1859,7 +1884,9 @@ Done:
 - [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
   in, one table of median and range with the load out; it reads a Windows program's CRLF.
   `window.sh` and `summary.py` were written by hand and changed between two windows. (From
-  the usage-windows self-review, 2026-12-24.)
+  the usage-windows self-review, 2026-12-24.) An entry has an environment of its own
+  (`LD_PRELOAD`, `GLIBC_TUNABLES`), and any number in a line can be taken, not only
+  `ns/op`. (From the usage-linux self-review, 2026-12-24.)
 - [ ] **H60.** `tools/perf/uprof.py bench --filter` with a space in the text fails: uProf
   splits the program's arguments, the benchmark prints its usage, and the tool says only
   "the benchmark did not finish under uProf". It should quote the argument, or refuse the
@@ -2524,3 +2551,7 @@ Code:
 - [ ] The twin's DHCP metrics case copies `dhcp::client_stats`'s member names in a local
   struct: a test that fails off the UEFI build when a name changes. (12g DHCP and mDNS
   metrics, 2026-12-17.)
+- [ ] Split HTTP/2's deadline cases (about 240 lines) out of `http2_streaming_test.cpp`,
+  which has 42 cases, into `http2_deadline_test.cpp`. The http2 README's Verification
+  names the interop tests (`http2_interop`, `http2_stream_interop`) next to the gate. (11
+  HTTP/2 deadline, 2026-12-24.)
