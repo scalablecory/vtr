@@ -1811,15 +1811,12 @@ Each batch of 12l appends its components' items under its own heading below.
         (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet (12.2.10.4)
         says only that the controller issues the STOP and flushes its FIFO, not that the
         lines are free. A device that still held SDA made the next transaction fail.
-- [ ] Shared: a bus's operation without a program around it. Every guide of the
-      asynchronous buses writes the loop that drives the controller, and a task that only
-      stores what another one returned. Wanted: one `run(task)` that takes the task, the
-      event sources and, where there is one, the executor, and gives back the task's
-      result. `exec::run` has the loop and drops the result. The simulated controllers of
-      `i2c`, `spi`, `i2s`, `pwm` and `adc` cannot be its sources as they are: each has a
-      time of its own that nobody moves, and no `next_deadline()`, so the program hangs.
-      The items of `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc` below cite this one;
-      settle it before their own APIs.
+- [x] Shared: a bus's operation has no program around it (decision 0243, rule 2;
+      `vtr/exec/run.hpp`). `exec::run` takes the task, the event sources and, where there
+      is one, the executor, and gives back the task's result. It moves the time of the
+      simulated controllers of `i2c`, `spi`, `i2s`, `pwm` and `adc`, needs no source that
+      can sleep, and panics when a simulation can go no further. The guides of those five
+      and of `gpio` are written with it.
 - [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
       `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
       `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
@@ -1858,14 +1855,14 @@ Each batch of 12l appends its components' items under its own heading below.
 - [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
       Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
       function that fills or looks at frames of numbers, with no buffer and no second task.
-      - `vtr::start_detached(play(*port, a440, two, end_two));` breaks 1: wanted
+      - `co_await vtr::when_all(play_from(one, port, sound, end_one),` breaks 1: wanted
         `co_await i2s::stream(port, memory, fill)`.
       - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
         breaks 1: wanted `frame = {sample, sample};`.
       - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
         breaks 1: wanted `for (const auto [left, right] : got.frames())`.
-      - `controller.advance_to(controller.next_due()); // simulated time` breaks 4: the
-        shared item above.
+      - [x] The guide's programs are run by `exec::run` (decision 0243), and need no loop
+            of their own.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.
       - Holds 3: one task plays on the simulated port and on a board's.

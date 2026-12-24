@@ -6,7 +6,7 @@
 - Governs: `hal/bcm2835/`, `hal/rp2350/`, `hal/sciosense/`, `hal/skyworks/`,
   `libraries/core/core/`, `libraries/io/async-io/`, `libraries/io/executor/`,
   `libraries/platform/adc/`, `libraries/platform/gpio/`, `libraries/platform/i2c/`,
-  `libraries/platform/pwm/`, `libraries/platform/spi/`
+  `libraries/platform/i2s/`, `libraries/platform/pwm/`, `libraries/platform/spi/`
 
 ## Context
 
