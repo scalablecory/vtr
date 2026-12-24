@@ -137,4 +137,5 @@ and once the library throws, its README records executions per second before and
   one the library stays `partial: adversarial review not run`, carried into the plan.
 - A decision record in `design/decisions/` for any policy or cost with alternatives.
 - The checkbox in `plan/phase-NN-*.md`; `libraries/README.md` if the library is new.
-  Moving scope between phases or closing a phase with items open needs the owner.
+  Moving scope between phases or closing a phase with items open is the lead's to decide,
+  record and report (`plan/rules.md`, "Go autonomously").

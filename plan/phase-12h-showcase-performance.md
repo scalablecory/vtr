@@ -917,6 +917,13 @@ correctness objective are not in dispute. No held check is a pass or waiver.
   - [ ] Whether `alloc::arena` (which replaced the removed `arena_ref`, decision 0114) is
     a `frame_allocator_source` (the client's frames from the request's arena under
     GCC): not checked.
+- From the whole-repository review (placed by the lead, 2026-12-23):
+  - [ ] The buffer pool's free-list node lives in the buffer, and there is no batch call
+    (WR-C2, M): `try_acquire`'s `free_ = n->next`
+    (`libraries/core/pools/include/vtr/pools/buffer_pool.hpp`) reads the buffer's first
+    line. Measure first: receive on virtio with a cache-cold pool. On x86 the device
+    writes into the cache, so the miss may not exist; move the node out of the buffer or
+    add a batch call only if the number shows it.
 
 ## Code size
 
@@ -1157,6 +1164,20 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         mDNS or DHCPv6 part.
   - [ ] IPv6 socket and stream sources for a resolver (`udp6_socket_source`,
         `tcp6_stream_source`), and a scope id for link-local peers.
+- From the whole-repository review (placed by the lead, 2026-12-23):
+  - [ ] The executor reads the clock on every pass (WR-C10, S): `fire_timers`
+    (`libraries/io/executor/include/vtr/exec/executor.hpp`) calls `now()` before it
+    looks at the timer heap. Skip the read when the heap is empty. Not measured; the read
+    is dearer on Windows (13g's item on the Windows clock).
+  - [ ] The chargen bulk sender divides for each octet (WR-H12, S): `(line + column) %
+    95` in `fill` (`platforms/web-host/common/include/vtr/web_host/bulk.hpp`). Before
+    the next bulk measurement, give the sender a number of its own and write it a line
+    at a time, so that the sender is not what the measurement measures.
+  - [ ] The packet device takes one frame at a time (WR-I5, M): `try_transmit(lease)`
+    only (`libraries/io/async-io/include/vtr/io/concepts.hpp`). One notification for a
+    burst is 12k's item 4, driver part, with no new interface; header and payload in
+    separate buffers is the larger design left here, decided by a measurement of
+    hello-web's large answers.
 
 ## HTTP and routing
 
@@ -1562,6 +1583,13 @@ M5 leftovers that neither block the dashboard nor add a feature, moved word for 
       shares its connection pool (the `h2_request_buffers` item under "No fixed cache
       of frame buffers"); the README's "Why this is not `web_host::https_server`" says
       the same.
+  - [ ] The web host does not use TLS session tickets (WR-S6, S to M; from the
+    whole-repository review, placed by the lead 2026-12-23):
+    `platforms/web-host/README.md`, "TLS session tickets". Smaller than the review
+    thought: with 12k's item 6 a resumed handshake costs the server 325 us against 410 for
+    a full one (measured, `tls`'s README), since X25519 stays. It spares the client a
+    chain and a verification, 1.14 ms against 0.30. `https_server` taking ticket keys is
+    also what the item above needs.
 - From phase 12g, A streaming handler's throw before its head is answered by its failure_response (decision 0105 item 1, amended), as the buffered and awaited kinds' are, on HTTP/1.1 (http_failure_test, http_entries_test) and at HTTP/2's per-stream boundary (http2_streaming_test; http2_awaited_test already covered the awaited kind) (the owner, 2026-12-22):
   - [ ] With no response buffer free, or an answer that forwards a body, the bare 500
     stands (HTTP/2 also after `abort()`); on HTTP/1.1 with no buffer free at all the

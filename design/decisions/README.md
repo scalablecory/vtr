@@ -147,35 +147,35 @@ record needs only its file; the record holds the full status.
 | [0122](0122-http-buffer-sources.md) | The HTTP server waits for its buffers | superseded by 0124 |
 | [0123](0123-host-buffer-waits.md) | An application asks its host to wait for HTTP buffers | superseded by 0124 |
 | [0124](0124-resources-grow-exhaustion-fails.md) | Resources grow; exhaustion fails at once | accepted |
-| [0125](0125-http3-qpack.md) | HTTP/3 and QPACK: components, stream mapping, table policy | proposed |
+| [0125](0125-http3-qpack.md) | HTTP/3 and QPACK: components, stream mapping, table policy | auto-accepted |
 | [0200](0200-hyper-v-guest.md) | The Hyper-V guest: one component, x86-64 first, and where each protocol comes from | auto-accepted |
 | [0201](0201-vmbus-guest.md) | The VMBus guest: who talks to the host, whose shared memory is, and how a device uses a channel | auto-accepted |
-| [0202](0202-netvsc-and-rndis.md) | NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed | proposed |
-| [0203](0203-storvsc.md) | StorVSC: Hyper-V's disks as block devices, and when a write is done | proposed |
-| [0204](0204-generation-2-image.md) | The Generation 2 image: a fixed VHDX of our own making, and Secure Boot off | proposed |
-| [0205](0205-general-heap.md) | The general heap | proposed |
-| [0206](0206-allocator-benchmark-peers.md) | The allocators the general heap is measured against | proposed |
-| [0207](0207-hyper-v-composition.md) | The Hyper-V image: two network devices in one, chosen at boot, and a reset where it cannot go on | proposed |
-| [0208](0208-machine-found-at-boot.md) | One image for Hyper-V and KVM: the machine is found at boot, once | proposed |
-| [0209](0209-hyper-v-host-time.md) | On Hyper-V the clock starts from the host's time service, read once, not from the RTC | proposed |
-| [0210](0210-windows-toolchain.md) | Building for Windows, and testing on it | proposed |
-| [0211](0211-iocp-backend.md) | The I/O completion port backend | proposed |
-| [0212](0212-windows-io-rings.md) | Files on Windows I/O rings | proposed |
-| [0213](0213-windows-registered-io.md) | TCP and UDP on Windows Registered I/O | proposed |
-| [0214](0214-windows-threads-beside-the-loop.md) | Threads beside the loop on Windows | proposed |
-| [0215](0215-bcm2835-interrupts-and-dma-ownership.md) | The BCM2835's DMA and buses by interrupt, and memory the engine may still write | proposed |
-| [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md) | The BCM2835's clock outputs, PWM and PCM | proposed |
+| [0202](0202-netvsc-and-rndis.md) | NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed | auto-accepted |
+| [0203](0203-storvsc.md) | StorVSC: Hyper-V's disks as block devices, and when a write is done | auto-accepted |
+| [0204](0204-generation-2-image.md) | The Generation 2 image: a fixed VHDX of our own making, and Secure Boot off | auto-accepted |
+| [0205](0205-general-heap.md) | The general heap | auto-accepted |
+| [0206](0206-allocator-benchmark-peers.md) | The allocators the general heap is measured against | auto-accepted |
+| [0207](0207-hyper-v-composition.md) | The Hyper-V image: two network devices in one, chosen at boot, and a reset where it cannot go on | auto-accepted |
+| [0208](0208-machine-found-at-boot.md) | One image for Hyper-V and KVM: the machine is found at boot, once | auto-accepted |
+| [0209](0209-hyper-v-host-time.md) | On Hyper-V the clock starts from the host's time service, read once, not from the RTC | auto-accepted |
+| [0210](0210-windows-toolchain.md) | Building for Windows, and testing on it | auto-accepted |
+| [0211](0211-iocp-backend.md) | The I/O completion port backend | auto-accepted |
+| [0212](0212-windows-io-rings.md) | Files on Windows I/O rings | auto-accepted |
+| [0213](0213-windows-registered-io.md) | TCP and UDP on Windows Registered I/O | auto-accepted |
+| [0214](0214-windows-threads-beside-the-loop.md) | Threads beside the loop on Windows | auto-accepted |
+| [0215](0215-bcm2835-interrupts-and-dma-ownership.md) | The BCM2835's DMA and buses by interrupt, and memory the engine may still write | auto-accepted |
+| [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md) | The BCM2835's clock outputs, PWM and PCM | auto-accepted |
 | [0217](0217-one-tls-server-for-tcp-and-quic.md) | One TLS server type for TCP and QUIC (with_quic_option) | accepted |
-| [0218](0218-raw-flash-contract.md) | Raw flash: what a flash device promises | proposed |
-| [0219](0219-sdio-bus-and-functions.md) | SDIO: what a card's functions and their bus promise | proposed |
+| [0218](0218-raw-flash-contract.md) | Raw flash: what a flash device promises | auto-accepted |
+| [0219](0219-sdio-bus-and-functions.md) | SDIO: what a card's functions and their bus promise | auto-accepted |
 | [0220](0220-h3spec.md) | h3spec as the QUIC and HTTP/3 server conformance suite | auto-accepted |
 | [0221](0221-quic-interop-runner.md) | the QUIC interop runner, with a vtr server image | auto-accepted |
 | [0222](0222-curl-over-http3.md) | curl with ngtcp2 and nghttp3 as an HTTP/3 peer | auto-accepted |
-| [0223](0223-uprof-profiling.md) | uProf timer profiles for Windows builds | proposed |
-| [0230](0230-throw-traces-on-windows.md) | Throw traces on Windows | proposed |
-| [0231](0231-dwc2-split-transactions.md) | Split transactions on the DWC2 | proposed |
-| [0232](0232-usb-mass-storage.md) | USB mass storage as a block device | proposed |
-| [0234](0234-tcp-late-segments-and-d-sacks.md) | A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits | proposed |
+| [0223](0223-uprof-profiling.md) | uProf timer profiles for Windows builds | auto-accepted |
+| [0230](0230-throw-traces-on-windows.md) | Throw traces on Windows | auto-accepted |
+| [0231](0231-dwc2-split-transactions.md) | Split transactions on the DWC2 | auto-accepted |
+| [0232](0232-usb-mass-storage.md) | USB mass storage as a block device | auto-accepted |
+| [0234](0234-tcp-late-segments-and-d-sacks.md) | A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits | auto-accepted |
 
-Proposed, waiting on the owner (24): [0082](0082-connectable-streaming-filters.md), [0125](0125-http3-qpack.md), [0202](0202-netvsc-and-rndis.md), [0203](0203-storvsc.md), [0204](0204-generation-2-image.md), [0205](0205-general-heap.md), [0206](0206-allocator-benchmark-peers.md), [0207](0207-hyper-v-composition.md), [0208](0208-machine-found-at-boot.md), [0209](0209-hyper-v-host-time.md), [0210](0210-windows-toolchain.md), [0211](0211-iocp-backend.md), [0212](0212-windows-io-rings.md), [0213](0213-windows-registered-io.md), [0214](0214-windows-threads-beside-the-loop.md), [0215](0215-bcm2835-interrupts-and-dma-ownership.md), [0216](0216-bcm2835-clock-outputs-pwm-and-pcm.md), [0218](0218-raw-flash-contract.md), [0219](0219-sdio-bus-and-functions.md), [0223](0223-uprof-profiling.md), [0230](0230-throw-traces-on-windows.md), [0231](0231-dwc2-split-transactions.md), [0232](0232-usb-mass-storage.md), [0234](0234-tcp-late-segments-and-d-sacks.md).
+Proposed, waiting on the owner (1): [0082](0082-connectable-streaming-filters.md).
 <!-- end generated -->

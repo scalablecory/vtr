@@ -1,6 +1,7 @@
 # 0214: Threads beside the loop on Windows
 
-- Status: proposed (decided by Claude under the owner's delegation of 2026-12-13)
+- Status: auto-accepted (decided by Claude under the owner's delegation of 2026-12-13;
+  implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 13g
 - Governs: `hal/windows/iocp/`, `hal/windows/log-windows/`, `libraries/core/core/`
