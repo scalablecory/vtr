@@ -78,7 +78,6 @@
     "rp2350-gpsdo-hat": ["The composition", "The image and its budget"],
     "sciosense": ["Where it lives, and why", "API", "Register model", "Datasheet questions"],
     "sd": ["Status errors and lost cards"],
-    "serial-bus": ["SPI and I2C transfers"],
     "simulation": ["Ownership and lifetime", "Known hazards after Not supported"],
     "skyworks": ["Where it lives, and why", "API", "Register model", "Datasheet questions"],
     "spi": ["Transactions"],
