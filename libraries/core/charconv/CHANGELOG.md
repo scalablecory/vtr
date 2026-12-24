@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `hex.hpp`: unsigned integers to and from hexadecimal text (`hex_to_integer`,
+  `format_hex`, `hex_digit`), for the color libraries first. Usage guide unchanged: its
+  reader has decimal numbers, and `color`'s guide shows hexadecimal at work.
 - A usage guide (`USAGE.md`) and three examples in place of `integer_only.cpp`.
 - Doubles are checked against exact rational arithmetic (`charconv_exact_oracle`), on
   the no-OS presets' own arithmetic (`charconv_values_qemu`), and at the interval ends

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Four headers that a program includes by name: `hex.hpp` (`to_hex`, `parse_hex`, the
+  `_srgb` literal, on `charconv`), `contrast.hpp` (WCAG 2's ratio), `vision.hpp` (protan,
+  deutan and tritan vision) and `gamut_edge.hpp` (`max_chroma`). `color.hpp` does not
+  include them. New hazards: "A simulated vision is an average, and tritan's is an
+  approximation" and "`max_chroma` stops where the gamut first ends". The usage guide's
+  examples use the text form and `contrast`.
 - `USAGE.md`, the usage guide, with seven examples whose output is tested; they replace
   the example `palette.cpp`. The README has the common sections, and names the text forms
   and the contrast ratio under "Not supported"; its hazard on hue is corrected and

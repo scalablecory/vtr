@@ -15,7 +15,7 @@
 namespace c = vtr::color;
 
 namespace {
-constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+constexpr double no_number = std::numeric_limits<double>::quiet_NaN();
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
 c::color<c::srgb, double> hex(std::uint32_t code) {
@@ -48,7 +48,8 @@ TEST_CASE("the contrast of two colors does not depend on their order or their sp
   CHECK(near(c::contrast(light, dark), ratio, 1e-12));
   CHECK(near(c::contrast(c::convert<c::oklch>(dark), c::convert<c::display_p3>(light)), ratio,
              1e-9));
-  static_assert(c::contrast(c::color<c::srgb>{0, 0, 0}, c::color<c::srgb>{1, 1, 1}) > 20.9);
+  constexpr double known = c::contrast(c::color<c::srgb>{0, 0, 0}, c::color<c::srgb>{1, 1, 1});
+  CHECK(near(known, 21, 1e-6));
 }
 
 TEST_CASE("the luminance of the sRGB primaries is WCAG's 0.2126, 0.7152 and 0.0722") {
@@ -58,7 +59,7 @@ TEST_CASE("the luminance of the sRGB primaries is WCAG's 0.2126, 0.7152 and 0.07
 }
 
 TEST_CASE("the dichromats' matrices are the published ones") {
-  // Machado, Oliveira and Fernandes, the rows for severity 1.0, typed from the authors' page.
+  // Machado, Oliveira and Fernandes, the rows for severity 1.0, as on the authors' page.
   constexpr double want[3][9] = {
       {0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998},
       {0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881},
@@ -95,7 +96,7 @@ TEST_CASE("a severity between two published ones is their mean, and others are h
   const c::mat3 high = c::vision_matrix(c::vision::deutan, 0.5);
   CHECK(near(half.m[0][0], (low.m[0][0] + high.m[0][0]) / 2, 1e-12));
   CHECK(near(c::vision_matrix(c::vision::protan, 0.05).m[0][0], (1 + 0.856167) / 2, 1e-12));
-  for (const double none : {0.0, -1.0, -infinity, nan})
+  for (const double none : {0.0, -1.0, -infinity, no_number})
     CHECK_EQ(c::vision_matrix(c::vision::protan, none).m[0][0], 1.0);
   for (const double all : {1.0, 2.0, infinity})
     CHECK_EQ(c::vision_matrix(c::vision::protan, all).m[0][0], 0.152286);
@@ -127,33 +128,48 @@ TEST_CASE("the strongest chroma is inside the gamut and a little more is outside
   for (double lightness = 0.05; lightness < 1; lightness += 0.05)
     for (double hue = 0; hue < 360; hue += 7.5) {
       const double most = c::max_chroma<c::srgb>(lightness, hue);
-      const auto at = [&](double chroma) {
-        return c::convert<c::srgb>(c::color<c::oklch, double>{lightness, chroma, hue});
+      const auto fits = [&](double chroma, double slack) {
+        const auto shown = c::convert<c::srgb>(c::color<c::oklch, double>{lightness, chroma, hue});
+        return shown[0] >= -slack && shown[1] >= -slack && shown[2] >= -slack &&
+               shown[0] <= 1 + slack && shown[1] <= 1 + slack && shown[2] <= 1 + slack;
       };
       CHECK(most > 0);
-      CHECK(c::in_gamut(at(most), 1e-4));
-      CHECK(!c::in_gamut(at(most + 1e-3), 1e-6));
+      CHECK(fits(most, 1e-4));
+      CHECK(!fits(most + 1e-3, 1e-6));
       ++looked_at;
     }
   CHECK(looked_at >= 19 * 48);
 }
 
-TEST_CASE("the strongest chroma of the sRGB primaries is their own") {
-  for (const std::uint32_t code : {0xff0000u, 0x00ff00u, 0x0000ffu, 0xffff00u, 0x00ffffu}) {
+TEST_CASE("the strongest chroma at a corner of the gamut is the corner's own") {
+  for (const std::uint32_t code : {0xff0000u, 0x00ff00u, 0xffff00u, 0x00ffffu, 0xff00ffu}) {
     const auto corner = c::convert<c::oklch>(hex(code));
-    CHECK(near(c::max_chroma<c::srgb>(corner[0], corner[2]), corner[1], 2e-3));
+    CHECK(near(c::max_chroma<c::srgb>(corner[0], corner[2]), corner[1], 2e-5));
   }
   CHECK(near(c::max_chroma<c::srgb>(0.7, 145), 0.220, 5e-4));
 }
 
+TEST_CASE("at the hue of pure blue the edge is where the gamut bends in, before the blue") {
+  const auto blue = c::convert<c::oklch>(hex(0x0000ff));
+  const double most = c::max_chroma<c::srgb>(blue[0], blue[2]);
+  CHECK(near(blue[1], 0.313, 5e-4));
+  CHECK(near(most, 0.266, 5e-4));
+  // Everything on the way there is inside.
+  for (int i = 0; i <= 100; ++i) {
+    const auto light =
+        c::convert<c::srgb_linear>(c::color<c::oklch, double>{blue[0], most * i / 100, blue[2]});
+    CHECK(light[0] >= -1.1e-6);
+  }
+}
+
 TEST_CASE("a wider space shows a stronger green") {
-  CHECK(c::max_chroma<c::display_p3>(0.8, 145) > c::max_chroma<c::srgb>(0.8, 145) + 0.02);
-  CHECK(c::max_chroma<c::rec2020>(0.8, 145) > c::max_chroma<c::display_p3>(0.8, 145) + 0.02);
+  CHECK(c::max_chroma<c::display_p3>(0.8, 165) > c::max_chroma<c::srgb>(0.8, 165) + 0.05);
+  CHECK(c::max_chroma<c::rec2020>(0.8, 165) > c::max_chroma<c::display_p3>(0.8, 165) + 0.1);
 }
 
 TEST_CASE("a lightness no screen shows has no chroma") {
-  for (const double lightness : {-0.1, 1.1, nan, infinity, -infinity})
+  for (const double lightness : {-0.1, 1.1, no_number, infinity, -infinity})
     CHECK_EQ(c::max_chroma<c::srgb>(lightness, 30), 0.0);
   CHECK(c::max_chroma<c::srgb>(1.0, 30) < 1e-3);
-  CHECK_EQ(c::max_chroma<c::srgb>(0.5, nan), 0.0);
+  CHECK_EQ(c::max_chroma<c::srgb>(0.5, no_number), 0.0);
 }

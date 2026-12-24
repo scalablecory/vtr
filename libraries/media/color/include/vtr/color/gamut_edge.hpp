@@ -24,6 +24,9 @@ constexpr bool shows(double lightness, double a, double b) noexcept {
 // The chroma at which the color leaves S's gamut on the way out from grey, to within 1e-5
 // (never outside by more than rounding). 0 when the grey itself is outside: lightness below
 // 0 or above 1, or NaN. S is an SDR space under D65 (srgb, display_p3, rec2020).
+//
+// Everything up to that chroma is in the gamut; a stronger color can be too, near blue, where
+// the edge bends in: at the lightness and hue of #0000ff (chroma 0.313) it is 0.266.
 template <rgb_space S>
   requires convertible<oklab, S> && (rgb_max<S> == 1.0)
 [[nodiscard]] constexpr double max_chroma(double lightness, double hue_degrees) noexcept {
