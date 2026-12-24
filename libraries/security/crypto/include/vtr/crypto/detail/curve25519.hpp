@@ -253,12 +253,13 @@ struct curve25519 {
     return true;
   }
 
-  // Whether P is one of the eight points whose order divides the cofactor. [8]P is in the
-  // subgroup of prime order, where only the identity has x = 0. Public input.
+  // Whether P is one of the eight points whose order divides the cofactor: [8]P is the
+  // identity exactly when [4]P is it or the point of order 2, (0, -1), the only two points
+  // with x = 0. Public input.
   [[nodiscard]] static bool small_order(const point& P) noexcept {
-    point r = P;
-    for (int i = 0; i < 3; ++i)
-      dbl(r, r);
+    point r;
+    dbl(r, P);
+    dbl(r, r);
     return mp::zero_mask(r.x.data(), N) != 0;
   }
 

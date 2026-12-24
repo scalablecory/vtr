@@ -201,8 +201,9 @@ which RFC 8032 5.1.7 allows.
   needs no key, verifies whenever R = -[k]A. A key of 32 zero bytes, one that was never
   filled in, is such a point: 83 of 400 messages verified under it, and a certificate
   chain to an anchor with that key did.
-- **How:** [8]A is the identity, three doublings after decoding, so that no list of
-  encodings can miss one; decoding already refuses the non-canonical ones.
+- **How:** x of [4]A is zero, two doublings after decoding: only the identity and the
+  point of order 2 have x = 0, so this holds exactly when [8]A is the identity. No list of
+  encodings that could miss one; decoding already refuses the non-canonical ones.
 - **A small-order R is still accepted.** Under any other key the equation then needs
   S from the private key; only its holder can make one, and S tells that key.
 - **A mixed-order A is still accepted.** Signing under it needs the discrete logarithm of
