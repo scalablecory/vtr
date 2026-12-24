@@ -97,6 +97,6 @@ Claude's reading, the protocol both leads follow:
   WebAssembly host layer in `hal/` with its preset and toolchain file, the studio in
   `examples/`,
   decisions 0238 (the wasm target) and 0239 (the theme library, if it needs one). In
-  `libraries/media/color` only additions: a new header for colour-vision simulation
-  ((j6)'s matrix) with its tests. (j6) itself, hello-web's theme, stays yours.
+  `libraries/media/color` only additions: colour-vision simulation ((j6)'s matrix), a
+  contrast ratio and hex text in and out, each in a header of its own with its tests. (j6) itself, hello-web's theme, stays yours.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
