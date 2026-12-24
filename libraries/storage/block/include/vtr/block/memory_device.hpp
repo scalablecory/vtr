@@ -6,20 +6,26 @@
 //   media  the durable image: what survives power loss. block_count = media.size() /
 //          block_size.
 //   cache  what reads see (the media plus every write the cache holds), media.size()
-//          bytes. Empty for a write-through device (options::volatile_cache false): then
-//          writes go to the media and the log is unused.
+//          bytes. Empty for a write-through device (options::volatile_cache false): then a
+//          write is on the media once it completes, and the log is unused.
 //   log    copies of the unflushed writes, for replaying them at a power cut. When the log
 //          or the record table (MaxPending) has no room for a write, the device writes
 //          every unflushed write back to the media first, as a cache may at any time. A
 //          write larger than the whole log (any write, when the log is empty) is still
 //          unflushed: its record points at the cache, which holds its data until a later
-//          write overlaps it (that later write first writes every unflushed write back).
+//          write overlaps it (that later write first writes every unflushed write back; so
+//          does one that overlaps a write in flight).
 //
-// Durability model (the contract's, decision 0051): a flush writes every unflushed write
-// back; a FUA write first does that, then writes through (the device has no native FUA).
+// Durability model (the contract's, decision 0051): a flush writes back every write that had
+// completed when it was submitted, and none in flight; a FUA write does that when it
+// completes, with itself (the device has no native FUA). When a flush fails (fail_next())
+// each write that it covered is on the media or is lost, as options::seed chooses, and stays
+// so: reads go on seeing it until the power goes, and a later flush succeeds without it, as a
+// file's does on Linux. Only writing it again helps.
 // At a power cut (power_cut(), or the n-th write after cut_power_after_writes(n)) each
 // unflushed write, in flight or completed, is independently kept, lost or torn, and the
-// survivors land in a shuffled order, all chosen by the fault's seed. A torn write lands
+// survivors land in a shuffled order, all chosen by the fault's seed; without a write cache,
+// and for FUA, that is each write in flight. A torn write lands
 // block by block: each block old, new, or part of each in any arrangement of bytes
 // (tear_shape::any; tear_shape::new_prefix is the narrower earlier model). Every operation
 // not yet completed then fails with io_failure, and the device stays off (every request
@@ -59,7 +65,7 @@ struct memory_options {
   bool read_only = false;
   bool shuffle_completions = false; // complete in a seeded random order, not FIFO
   bool cancel_aborts = true;        // a cancel completes the operation as canceled
-  std::uint64_t seed = 1;           // for shuffle_completions
+  std::uint64_t seed = 1;           // for shuffle_completions, and for what a failed flush loses
 };
 
 // The shape of a torn write.
@@ -237,6 +243,8 @@ public:
       --done_count_;
       slot* s = table_.lookup(e.id);
       std::int64_t res = e.result;
+      if (res >= 0) // while the slot still has the lease, which may hold the data
+        write_completed(e.id);
       if (s != nullptr && s->payload.cancel_requested && res >= 0) {
         res = -static_cast<std::int64_t>(io::error::canceled);
         ++stats_.canceled;
@@ -294,7 +302,8 @@ public:
   void fail_writes(std::uint64_t first, std::uint64_t count) noexcept {
     bad_writes_ = {first, count};
   }
-  // The next n requests (any kind) fail with io_failure.
+  // The next n requests (any kind) fail with io_failure. A flush among them may lose writes
+  // for good (the header comment).
   void fail_next(std::uint32_t n) noexcept { fail_next_ = n; }
 
   // What the media holds now (after a power cut: what survived), and what reads see.
@@ -317,11 +326,20 @@ private:
       return lba >= first ? lba - first < count : first - lba < n;
     }
   };
-  static constexpr std::size_t in_cache = ~std::size_t{0}; // record data: the cache's blocks
+  // Where a record's data is: in the log at its offset; in the cache's blocks (a write too
+  // large for the log); in the lease of the operation, which holds it until it completes (a
+  // device without a cache).
+  enum class place : std::uint8_t { log, cache, lease };
+  // A write that the media does not have yet. `completed` and `through` are of the operation
+  // `id`: whether it has completed, and whether it is durable from then on.
   struct record {
     std::uint64_t lba;
     std::uint32_t count;
-    std::size_t log_offset; // in_cache: too large for the log, the cache holds it
+    place where;
+    bool completed, through;
+    std::size_t log_offset;
+    const std::byte* lent;
+    io::op_id id;
   };
   struct done_entry {
     io::op_id id;
@@ -379,22 +397,24 @@ private:
       return false;
     }
     const auto data = s.buffer.bytes();
-    if (p.option == io::block_write::fua) {
+    const bool fua = p.option == io::block_write::fua;
+    if (fua)
       ++stats_.fua_writes;
+    // A record whose data is the cache's must not see its blocks change, and of two writes in
+    // flight to one block the later one stays: write back first, as a cache may at any time.
+    if (must_land_before(p.lba, *count))
       destage_all();
-      std::memcpy(at(media_, p.lba, *count).data(), data.data(), data.size());
-      if (opts_.volatile_cache)
-        std::memcpy(at(cache_, p.lba, *count).data(), data.data(), data.size());
-    } else if (!opts_.volatile_cache) {
-      std::memcpy(at(media_, p.lba, *count).data(), data.data(), data.size());
-    } else {
-      // A record whose data is the cache's must not see its blocks change: write it back
-      // first, as a cache may at any time.
-      if (overlaps_cached(p.lba, *count))
-        destage_all();
+    if (opts_.volatile_cache)
       std::memcpy(at(cache_, p.lba, *count).data(), data.data(), data.size());
-      log_write(p.lba, *count, data);
-    }
+    keep_record({.lba = p.lba,
+                 .count = *count,
+                 .where = opts_.volatile_cache ? place::log : place::lease,
+                 .completed = false,
+                 .through = fua || !opts_.volatile_cache,
+                 .log_offset = 0,
+                 .lent = data.data(),
+                 .id = table_.id_of(s)},
+                data);
     finish_later(s, static_cast<std::int64_t>(data.size()));
     if (cut_after_ != 0 && --cut_after_ == 0)
       power_cut(cut_faults_);
@@ -405,53 +425,93 @@ private:
     s.payload.kind = detail::op_kind::flush;
     ++stats_.flushes;
     if (injected_failure()) {
+      if (powered_)
+        settle([](const record& r) { return r.completed; },
+               [this](const record&) { return rng_.below(2) == 0; });
       finish_later(s, err(io::error::io_failure));
       return false;
     }
-    destage_all();
+    destage_completed();
     finish_later(s, 0);
     return false;
   }
 
-  [[nodiscard]] bool overlaps_cached(std::uint64_t lba, std::uint32_t count) const noexcept {
+  // Whether a write to these blocks waits for the records there (submit_write()).
+  [[nodiscard]] bool must_land_before(std::uint64_t lba, std::uint32_t count) const noexcept {
     for (std::size_t i = 0; i < record_count_; ++i) {
       const record& r = records_[i];
-      if (r.log_offset == in_cache && r.lba < lba + count && lba < r.lba + r.count)
+      if ((r.where == place::cache || !r.completed) && r.lba < lba + count && lba < r.lba + r.count)
         return true;
     }
     return false;
   }
-  // Where a record's data is: its copy in the log, or the cache's blocks.
   const std::byte* data_of(const record& r) const noexcept {
-    return r.log_offset == in_cache
-               ? cache_.data() + static_cast<std::size_t>(r.lba) * opts_.block_size
-               : log_.data() + r.log_offset;
+    switch (r.where) {
+    case place::cache:
+      return cache_.data() + static_cast<std::size_t>(r.lba) * opts_.block_size;
+    case place::lease:
+      return r.lent;
+    case place::log:
+      break;
+    }
+    return log_.data() + r.log_offset;
   }
-  // Keeps a copy of an unflushed write for the power-cut replay.
-  void log_write(std::uint64_t lba, std::uint32_t count, std::span<const std::byte> data) noexcept {
-    const bool fits = log_.size() >= data.size();
-    if (record_count_ == MaxPending || (fits && log_.size() - log_used_ < data.size()))
+  // Adds the record of a write, with a copy of its data in the log where it goes there.
+  void keep_record(record r, std::span<const std::byte> data) noexcept {
+    const bool logged = r.where == place::log && log_.size() >= data.size();
+    if (record_count_ == MaxPending || (logged && log_.size() - log_used_ < data.size()))
       destage_all();
-    if (!fits) { // larger than the whole log: the cache holds its data
-      records_[record_count_++] = {lba, count, in_cache};
-      return;
+    if (logged) {
+      std::memcpy(log_.data() + log_used_, data.data(), data.size());
+      r.log_offset = log_used_;
+      log_used_ += data.size();
+    } else if (r.where == place::log) {
+      r.where = place::cache; // larger than the whole log
     }
-    std::memcpy(log_.data() + log_used_, data.data(), data.size());
-    records_[record_count_++] = {lba, count, log_used_};
-    log_used_ += data.size();
+    records_[record_count_++] = r;
   }
-  // Writes every unflushed write back, oldest first.
-  void destage_all() noexcept {
-    if (record_count_ == 0)
-      return;
-    ++stats_.destages;
+  // Takes the records that `which` says off the table, oldest first, and writes those back
+  // that `lands` says. The others move up, their data in the log too.
+  template <class Which, class Lands>
+  void settle(Which which, Lands lands) noexcept {
+    std::size_t kept = 0, used = 0;
     for (std::size_t i = 0; i < record_count_; ++i) {
-      const record& r = records_[i];
-      std::memcpy(at(media_, r.lba, r.count).data(), data_of(r),
-                  std::size_t{r.count} * opts_.block_size);
+      record r = records_[i];
+      const std::size_t bytes = std::size_t{r.count} * opts_.block_size;
+      if (which(r)) {
+        if (lands(r))
+          std::memcpy(at(media_, r.lba, r.count).data(), data_of(r), bytes);
+        continue;
+      }
+      if (r.where == place::log) {
+        std::memmove(log_.data() + used, log_.data() + r.log_offset, bytes);
+        r.log_offset = used;
+        used += bytes;
+      }
+      records_[kept++] = r;
     }
-    record_count_ = 0;
-    log_used_ = 0;
+    if (kept != record_count_)
+      ++stats_.destages;
+    record_count_ = kept;
+    log_used_ = used;
+  }
+  void destage_all() noexcept {
+    settle([](const record&) { return true; }, [](const record&) { return true; });
+  }
+  void destage_completed() noexcept {
+    settle([](const record& r) { return r.completed; }, [](const record&) { return true; });
+  }
+  // The operation `id` completes. A write is unflushed from now on, or durable.
+  void write_completed(io::op_id id) noexcept {
+    for (std::size_t i = 0; i < record_count_; ++i) {
+      record& r = records_[i];
+      if (r.id.pack() != id.pack() || r.completed)
+        continue;
+      r.completed = true;
+      if (r.through)
+        destage_completed();
+      return;
+    }
   }
   // Block `b` of a torn write lands in part: the new bytes are a prefix, a suffix or a
   // range between old ones, at least one byte of each.

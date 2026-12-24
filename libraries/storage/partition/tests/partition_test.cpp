@@ -237,9 +237,17 @@ TEST_CASE("partition: GPT entries outside the usable range, reversed or overlapp
           "refused") {
   const auto l = pt::layout_for(2048, 512);
   const auto refused = [&](pt::gpt_spec a, pt::gpt_spec b) {
-    disk d(2048);
-    const pt::gpt_spec parts[] = {a, b};
-    REQUIRE(pt::build_gpt(d.image, 512, disk_id, parts));
+    disk d = two_partitions();
+    std::byte* entry = d.block(2).data(); // build_gpt() refuses these: written over good ones
+    for (const pt::gpt_spec& part : {a, b}) {
+      store_le64(entry + 32, part.first);
+      store_le64(entry + 40, part.last);
+      entry += 128;
+    }
+    const std::span<const std::byte> image = d.image;
+    store_le32(d.block(1).data() + 88, pt::crc32(image.subspan(2 * 512, 128 * 128)));
+    reseal(d, 1);
+    d.block(2047)[0] = std::byte{0}; // no backup to turn to
     auto t = read(d);
     CHECK(!t);
     if (!t)
@@ -468,7 +476,8 @@ TEST_CASE("partition: a device that fails its reads is an I/O error") {
 // The last blocks of a disk: the backup entry array and the backup header.
 void take_backup_of(disk& d, const disk& from) {
   const std::size_t bytes = 33 * std::size_t{d.bs};
-  std::ranges::copy(std::span(from.image).last(bytes), std::span(d.image).last(bytes).begin());
+  std::memcpy(d.image.data() + d.image.size() - bytes,
+              from.image.data() + from.image.size() - bytes, bytes);
 }
 
 TEST_CASE("partition: two sound GPT copies with other partitions are said to differ") {
