@@ -1,45 +1,36 @@
-// The one arena (decision 0114), as a server uses it per request: an arena_memory made once
-// over a pool of 4 KiB pages, an arena per request that takes typed entries and text, a
-// run for a request larger than a page, a mark to drop a rejected step, and the release
-// that gives everything back when the request ends.
+// Name badges for two parties. All that one party needed goes back in one go.
 #include <cstdio>
 #include <string_view>
 #include <vtr/arena/arena.hpp>
-#include <vtr/pools/buffer_pool.hpp>
 
-namespace {
+using namespace vtr;
 
-struct field { // trivially destructible: an arena runs no destructor
+struct badge {
   std::string_view name;
-  std::string_view value;
+  int table;
 };
 
-} // namespace
+void print_badges(alloc::arena& party, int guests) {
+  const auto badges = party.make_array<badge>(static_cast<std::size_t>(guests));
+  if (badges.data() == nullptr)
+    return; // the computer has no more memory
+  for (int i = 0; i < guests; ++i) {
+    char text[20]; // used again for each guest, so the arena keeps a copy
+    const int length = std::snprintf(text, sizeof text, "guest %d", i + 1);
+    const auto name = party.copy({text, static_cast<std::size_t>(length)});
+    if (!name)
+      return; // here too
+    badges[static_cast<std::size_t>(i)] = {*name, 1 + i % 2};
+  }
+  for (const badge& b : badges)
+    std::printf("[%.*s, table %d] ", static_cast<int>(b.name.size()), b.name.data(), b.table);
+  std::printf("%d bytes\n", static_cast<int>(party.used()));
+}
 
 int main() {
-  static vtr::fixed_buffer_pool<4096, 8> pages; // the composition's arena pages
-  vtr::alloc::arena_memory memory{.pages = &pages};
-
-  for (int request = 0; request < 2; ++request) {
-    vtr::alloc::arena arena(memory);
-    std::span<field> fields = arena.make_array<field>(3);
-    const auto host = arena.copy("example.test");
-    if (fields.empty() || !host)
-      return 1; // the memory refused: a server answers 503
-    fields[0] = {"Host", *host};
-
-    // A step that may be rejected: its allocations go back with a rewind.
-    const vtr::alloc::arena::position before = arena.mark();
-    (void)arena.allocate(200, 8);
-    arena.rewind(before);
-
-    // A request larger than a page's room is a run from the heap of its own size.
-    if (arena.allocate(10000, 8) == nullptr)
-      return 1;
-    std::printf("request %d: %zu bytes used, %zu held, peak %zu, %u pages free\n", request,
-                arena.used(), arena.held(), arena.peak(), pages.available());
-  } // each arena gives its page and run back here
-  std::printf("pages taken %zu given %zu, runs taken %zu given %zu\n", memory.stats.pages_taken,
-              memory.stats.pages_given, memory.stats.runs_taken, memory.stats.runs_given);
-  return memory.stats.pages_given == memory.stats.pages_taken ? 0 : 1;
+  alloc::arena_memory memory; // one for the program
+  for (const int guests : {3, 2}) {
+    alloc::arena party(memory);
+    print_badges(party, guests);
+  } // badges and names go back here
 }

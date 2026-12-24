@@ -333,6 +333,97 @@ Each batch of 12l appends its components' items under its own heading below.
         values of the tests that hold one. In the tree nothing is affected: `netstack`
         derives a key for each purpose, and the others use theirs in one way. Until
         then the guide and the README say that a key has one use.
+- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): minutes that can be written and
+      printed, a list that knows what it holds, and the system's clock ready made. Target
+      example: examples/time_target.cpp (new): the kitchen with `noon + 12_min`, a
+      `time::timer_heap<pot>`, and no `.ns`.
+      - `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: wanted
+        `noon + 12_min`.
+      - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: wanted
+        `time::text(took)`, which says `2.500 ms`.
+      - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
+        `first()` that shows the next pot and leaves it in (a newcomer searched for it).
+      - `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4:
+        wanted `time::system_clock`.
+      - Holds 2: any clock, and nodes that live wherever the program keeps them.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] A copy of an armed `timer_node` copies its links (found with this guide,
+        2026-12-24): after `stove.insert(a); pot b = a;`, `b.armed()` is true,
+        `stove.erase(b)` empties the list while `a` still says that it is in it, and a
+        `std::vector<pot>` that grows leaves the list pointing at freed memory
+        (AddressSanitizer: "heap-use-after-free" in `timer_heap::link`). Wanted: a node
+        that cannot be copied or moved.
+  - [ ] Durations take a floating value and cut it in silence (found by a reader,
+        2026-12-24): `seconds(0.5)` and `seconds(1) * 0.5` are 0, `milliseconds(1.9)` is
+        1 ms. GCC warns only with `-Wconversion`, and Clang by itself only for a literal.
+        The likely fix is a compile error: `seconds` and its siblings, `*` and `/` take
+        integers only.
+- [ ] `arena` ([guide](../libraries/core/arena/USAGE.md)): a list that grows in an arena,
+      one way to say no, and late reads that a debug build shows. Target example:
+      examples/arena_target.cpp (new): the badges and the guest list with
+      `alloc::arena_vector`, in the order in which the guests were read.
+      - `const guest* before; // the one who came before on the list` breaks 4: wanted
+        `alloc::arena_vector<guest>`, or that a `std::vector` takes an arena.
+      - `if (badges.data() == nullptr)` breaks 1: wanted `if (!badges)`, for all three
+        calls.
+      - `winner = first_party.copy("Anna").value_or("");` breaks 3: wanted a debug build
+        that overwrites what goes back, as `test_memory` does.
+      - Holds 2: each call does what its name says, `mark` and `rewind` included.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `rewind` takes a mark of another arena without a word (found by a reader,
+        2026-12-24): `a.rewind(fresh.mark())`, with `fresh` empty and over the same
+        memory, drops all that `a` holds. A position carries its block's address and
+        serial, and an empty arena has no block. Refuse it, for instance with the arena's
+        own address in the position.
+  - [ ] Design question: an arena over a fixed pool falls back to the heap when the pool
+        is empty (a pool of 2 pages: 100 of 100 pieces of 2000 bytes were given, 96 from
+        the heap; found by a reader, 2026-12-24). Whoever sets `.pages` to a fixed pool
+        expects a limit. Today that takes a `take` that returns `nullptr`, as the guide's
+        `arena_order.cpp` has. Is that the right default, or should the two be named
+        apart ("pages from here first", "pages from here only")?
+- [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
+      call, the pool says how many are out, and old bytes do not look new. Target example:
+      examples/pools_target.cpp (new): the post office with `letter.append(text)` and
+      `envelopes.in_use()`, no cast and no `memcpy`.
+      - `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: wanted
+        `letter.append(text)` (the same wish as `buffer`'s).
+      - `static_cast<int>(envelopes.count() - envelopes.available()),` breaks 1: wanted
+        `envelopes.in_use()`, as an object pool has `live()`.
+      - `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
+        breaks 3: wanted a debug build that overwrites what comes back.
+      - "An object pool is slow in random order." breaks 4: wanted one that is never
+        slower than the general heap.
+      - Holds 2: an empty lease or handle is the one answer for "none left".
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `object_pool` is slower than the heap when objects go back in random order
+        (2026-12-24, Ryzen 9 5950X, `-O2`, GCC 14, load about 3, best of 9; the numbers
+        wait for a quiet window). One object given back and another taken, for 20 and
+        1500 bytes: 1000 alive, 17.9 and 17.9 ns against `new`'s 9.8 and 19.5 and
+        `gheap`'s 10.0 and 19.7; 100,000 alive, 52.8 and 120.6 against 27.4 and 93.7 and
+        19.6 and 60.7. One object again and again: 5.4 and 5.4 against 9.7 and 27.1 and
+        10.6 and 10.6. `INTENT.md` names pools for things of one size that are reused
+        constantly, so random order counts. A slot of 20 bytes takes 64.
+        A guess from the code, not profiled: no slab is searched for (the lease carries
+        it), but almost every pair moves two of them. The slab of the object that goes
+        back is usually full, so `release` unlinks it from `full_` and links it into
+        `partial_`; the current slab has no free buffer left, so the next `try_acquire`
+        goes through `grow`, which links that one into `full_` and takes the other out of
+        `partial_` again, with one free buffer in it. That is four list changes, which
+        write to the records of neighbouring slabs too, and with 100,000 alive those are
+        not in the cache. Before any fix, count the list moves per pair in the benchmark's
+        random order: near four confirms the guess, near none refutes it.
+        The probe is `research/object-pool-order/op_fair.cpp`; its cases belong in
+        `pools_bench`. Every allocator there must construct the same object: a first
+        measurement zeroed the pool's and not the heap's, and said wrongly that large
+        objects take twice as long in the pool.
+  - [ ] `fixed_buffer_pool<0, N>` compiles, and its first use divides by zero
+        (`buffer_pool.hpp`; UBSan: "division by zero"; found by a reader, 2026-12-24).
+        Refuse a size of 0 at compile time, and in `buffer_pool`'s constructor.
+  - [ ] A buffer that is handed out starts with the free list's words, the address of
+        another buffer among them (found by a reader, 2026-12-24: `try_acquire()`, then
+        `append(8)`; `owns()` says yes to the pointer read there). Whoever sends a buffer
+        that is not fully written tells a peer where the memory lies. Decide whether
+        `try_acquire` clears those three words, and what that costs.
 
 ### Batch 2, I/O and the runtime's corners
 

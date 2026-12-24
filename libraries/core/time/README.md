@@ -1,52 +1,72 @@
 # time
 
-Status: preview (0.4.0).
+Status: preview (0.4.0). Decisions 0015, 0093.
 
 Names: target `vtr::time`, include `<vtr/time/...>`, namespace `vtr::time`; in `core`,
 not the `time` area (`libraries/time/`, the timekeeping algorithms; decision 0035).
 
-Monotonic time for every profile (decision 0015): `vtr::time::duration` and `instant`
-(signed nanoseconds, no `<chrono>`, freestanding), the `clock` concept, `clock_ref` for
-untemplated code, and `timer_heap`, an intrusive pairing heap of timer nodes whose links
-live in the nodes, so it has no storage and no capacity: `insert` cannot fail
-(decision 0093).
-`tick_scale.hpp` converts hardware counter ticks (the TSC, the Arm generic timer) to and
-from nanoseconds with 128-bit multiplies and no division, saturating (tested by
-`tsc_math_test`).
+Monotonic time for every profile: lengths, moments, clocks and the queue of what is due
+next. It is not the date: there is no calendar and no time zone. Header-only,
+freestanding, no `<chrono>`, no allocation. [USAGE.md](USAGE.md) shows it in use.
+
+- `duration` and `instant`, signed nanoseconds that saturate instead of overflowing;
+- the `clock` concept, and `clock_ref` for code that is not a template;
+- a timer queue whose links live in its nodes, so inserting cannot fail and there is no
+  capacity;
+- a hardware counter's ticks to and from nanoseconds, without a division.
 
 Clocks live with their environment: Linux `CLOCK_MONOTONIC` in `uring`, each no-OS
 platform's (the TSC, the Arm generic timer, the RV32 machine timer, the Cortex-M board
 timer), the virtual clock in `simulation`. All pass the clock contract in `async-io`
 (`vtr/io/testing/clock_contract.hpp`). Reading a clock has no failure: `clock` requires
-`now()` to be `noexcept` (decision 0096 items 4 and 15). Example:
-`examples/time_example.cpp`.
+`now()` to be `noexcept` (decision 0096 items 4 and 15).
 
-Untrusted input: none
-Footprint gate: `time_footprint`
+API: `vtr/time/time.hpp` (`duration`, `instant`, `clock`, `clock_ref`),
+`vtr/time/timer_heap.hpp` (`timer_heap`, `timer_node`), `vtr/time/tick_scale.hpp`
+(`tick_scale`).
 
-## Ownership and lifetime
+Examples: `examples/time_example.cpp` (an egg timer on the system's clock),
+`examples/time_kitchen.cpp` (a timer queue), `examples/time_blink.cpp` (a timer that
+repeats), `examples/time_board.cpp` (a hardware counter), `examples/time_never.cpp` (the
+ends of time) and `examples/time_egg_test.cpp` (a test with a clock set by hand).
 
-The heap never owns nodes; a node must be erased before it is destroyed. Its links are
-in the nodes (`timer_node`: the deadline and three pointers, 32 bytes on 64-bit targets
-and 24 on 32-bit ones, from 16), and the heap is a root pointer and a count, so nothing
-allocates and nothing can be full. Inserting an armed node, or erasing an unarmed node
-or another heap's root, panics (`VTR_ASSERT`); erasing any other node of another heap
-panics only under `VTR_DEBUG_CHECKS`, where `erase` climbs to the node's root
-(`contains`, up to O(n)). Single owner, no synchronization: a heap and its nodes are
-touched by one executor on one core (decision 0093). Arithmetic on `duration` and `instant`
-saturates instead of overflowing (`instant::max()` is "never"). Header-only.
+Untrusted input: none.
+Footprint gate: `time_footprint`.
+
+## Ownership, cancellation, allocation
+
+The heap never owns nodes; a node must be erased before it is destroyed. Its links are in
+the nodes (`timer_node`: the deadline and three pointers, 32 bytes on 64-bit targets and
+24 on 32-bit ones, from 16), and the heap is a root pointer and a count, so nothing
+allocates and nothing can be full. Inserting an armed node, or erasing an unarmed node or
+another heap's root, panics (`VTR_ASSERT`); erasing any other node of another heap panics
+only under `VTR_DEBUG_CHECKS`, where `erase` climbs to the node's root (`contains`, up to
+O(n)). Single owner, no synchronization: a heap and its nodes are touched by one executor
+on one core (decision 0093). Arithmetic on `duration` and `instant` saturates instead of
+overflowing (`instant::max()` is "never"). Header-only.
 
 ## Limits and frames
 A `timer_heap` holds any number of nodes. `insert` and `next` are O(1); `erase` and
 `pop_expired` are amortized O(log n), and one of them after n inserts with no removal
 merges a list of n (iteratively: time, never stack). Equal deadlines pop in an order
 fixed by the sequence of operations, not necessarily insertion order (the binary heap
-did not promise it either). `duration` and `instant` are signed 64-bit nanoseconds (about 292 years either way),
-saturating at the ends. No coroutines, no frames, no allocation.
+did not promise it either). `duration` and `instant` are signed 64-bit nanoseconds (about
+292 years either way), saturating at the ends. `tick_scale::from_hz` takes 1 Hz to 100
+GHz, and a count that does not wrap. No coroutines, no frames, no allocation.
 
 ## Known hazards
 - **A node destroyed while in the heap corrupts it.** The heap does not own its nodes;
-  owners erase them first (the executor's timers do, in their destructors).
+  owners erase them first (the executor's timers do, in their destructors). Moving one,
+  as a growing `std::vector` does, destroys it too.
+- **A copied node copies its links.** The copy of an armed node says `armed()`, and
+  erasing it empties or breaks the heap that the original is in.
+- **A fraction is cut off.** `seconds(0.5)` and `seconds(1) * 0.5` are 0: the arguments
+  are integers, and a floating one converts without an error.
+- **A repeating timer can keep its loop busy.** One set again to a time not later than
+  `now` comes out of the same `pop_expired` loop again, and one set from its old time
+  comes out once for each missed turn ([USAGE.md](USAGE.md) has the form that does not).
+- **A single removal can be long.** After n inserts with no removal, one merges a list of
+  n: milliseconds for a million nodes.
 
 ## Not supported
 
@@ -61,6 +81,8 @@ saturating at the ends. No coroutines, no frames, no allocation.
   and expiry, 100,000 nodes with no recursion, and random operation sequences against a
   sorted reference model (`tests/heap_model.hpp`); the panics on misuse.
 - `timer_heap_fuzz`: the same model driven by the fuzzer's bytes.
+- `tsc_math_test` (`hal/x86_64`): `tick_scale`'s conversions.
+- The examples' output, compared line for line.
 - The clock contract runs against each clock: `uring`'s and `simulation`'s in their
   tests, each no-OS platform's in `clock_contract_qemu` (`tests/freestanding/`, on every
   no-OS preset). `time_test` checks that a clock whose `now()` may throw is not a

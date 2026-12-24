@@ -42,12 +42,10 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
-- **PC lead, 12l batch 1** (2026-12-23): guides, examples and READMEs of `libraries/core/`
-  `time`, `pools`, `arena`, and later corrections to those of the batch's other components.
+- **PC lead, 12l batch 1** (2026-12-23): only the measured table in `pools`' guide, and
+  corrections to the batch's guides as `core-defects` lands.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, 12l batch 10, the buses** (2026-12-24): guides, examples and READMEs of
-  `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
 - **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
   `hal/linux/gheap-linux`; decision 0205.
 - **PC lead, `core-defects`** (2026-12-24): headers, source and tests of

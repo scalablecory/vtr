@@ -315,6 +315,25 @@ parts of the same area, each closed as a batch.
         nobody can forge, a source that fails) from the guide; it guessed one header's
         name wrong, which the guide now gives, and missed that a key must be kept for the
         codes to outlive the program. Found: `between` is wrong for wide ranges (12m).
+  - [x] `time`: an informed demo. A fresh agent wrote four chess clocks from the guide; it
+        compiled at the third try, because the guide named no header, which it does now.
+        Programs written to break the guide found that a copied timer node counts as being
+        in the list (12m).
+  - [x] `arena`: an informed demo. A fresh agent counted the words of a text in one arena:
+        it compiled and ran right the first time, and `allocate`, `extend` and `held()`
+        are now explained. Corrected: `test_memory` does not overwrite a room of the
+        caller's own; two arenas on one memory are only wrong on two threads; the guide's
+        first `read_line` took an empty line for an error.
+  - [x] `pools`: an informed demo. A fresh agent wrote a mixer that sends sound to several
+        listeners from both kinds of pool; it compiled at the third try, because the guide
+        did not name `fixed_buffer_pool`'s header, which it does now, with a packet that
+        gets its address in front. Found: `object_pool` is slower than `new` in random
+        order (12m); a first measurement said "always", because it zeroed the pool's large
+        objects and not the heap's. A fixed object pool is no wish: decision 0113 item 9
+        removed it.
+  - [x] The second reader's second round: `buffer`'s line reader broke twice and is now a
+        photo (the line reader is a wish in 12m); `random` says that a key has one use;
+        `log`'s example checks its thread's number.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.

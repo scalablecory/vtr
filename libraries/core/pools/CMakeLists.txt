@@ -7,4 +7,13 @@ vtr_test(NAME pools_test SOURCES tests/pools_test.cpp DEPS pools)
 vtr_test(NAME pools_paged_test SOURCES tests/pools_paged_test.cpp DEPS pools)
 vtr_test(NAME pools_object_test SOURCES tests/pools_object_test.cpp DEPS pools)
 vtr_benchmark(NAME pools_bench SOURCES benchmarks/pools_bench.cpp DEPS pools)
-vtr_example(NAME pools_example SOURCES examples/pools_example.cpp DEPS pools RUN FOOTPRINT pools)
+vtr_example(NAME pools_example SOURCES examples/pools_example.cpp DEPS pools
+  OUTPUT examples/pools_example.out)
+vtr_example(NAME pools_village SOURCES examples/pools_village.cpp examples/post.hpp
+  DEPS pools OUTPUT examples/pools_village.out)
+vtr_example(NAME pools_fireworks SOURCES examples/pools_fireworks.cpp DEPS pools
+  OUTPUT examples/pools_fireworks.out FOOTPRINT pools)
+vtr_example(NAME pools_used SOURCES examples/pools_used.cpp examples/post.hpp
+  DEPS pools OUTPUT examples/pools_used.out)
+vtr_example(NAME pools_post_test SOURCES examples/pools_post_test.cpp examples/post.hpp
+  DEPS pools OUTPUT examples/pools_post_test.out)
