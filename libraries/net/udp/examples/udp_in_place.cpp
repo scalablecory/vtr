@@ -14,23 +14,6 @@ using vtr::io::ipv4_endpoint;
 constexpr ipv4_endpoint me{ipv4_address::from_octets(192, 168, 1, 20), 40000};
 constexpr ipv4_endpoint screen{ipv4_address::from_octets(192, 168, 1, 30), 5004};
 
-// guide: headers
-using headers = std::array<std::byte, ip::header_size + udp::header_size>;
-
-// The 28 bytes that go before `data`, which is read for its checksum and not copied. At
-// most 1472 bytes of it, so that both fit one Ethernet frame.
-headers headers_for(std::span<const std::byte> data) {
-  headers out;
-  udp::write_header(std::span(out).last<udp::header_size>(), me, screen, data);
-  ip::write(out, {.total_length = static_cast<std::uint16_t>(out.size() + data.size()),
-                  .dont_fragment = true,
-                  .protocol = ip::proto::udp,
-                  .source = me.address(),
-                  .destination = screen.address()});
-  return out;
-}
-// guide: end
-
 // The bench: a device that is given two pieces and sends them as one packet.
 void send(std::span<const std::byte> first, std::span<const std::byte> second) {
   std::vector<std::byte> wire(first.begin(), first.end());
@@ -45,10 +28,11 @@ void send(std::span<const std::byte> first, std::span<const std::byte> second) {
 int main() {
   std::vector<std::byte> picture(4000, std::byte{0x5a}); // from a camera, say
   // guide: send
+  std::array<std::byte, 64> room;
   for (std::span<const std::byte> rest = picture; !rest.empty();) {
-    const auto block = rest.first(std::min<std::size_t>(rest.size(), 1472));
-    const headers before = headers_for(block);
-    send(before, block); // two pieces, one packet
+    const auto block = rest.first(std::min<std::size_t>(rest.size(), 1472)); // fits one frame
+    if (const auto headers = udp::write_headers(room, me, screen, block))
+      send(*headers, block); // two pieces, one packet
     rest = rest.subspan(block.size());
   }
   // guide: end

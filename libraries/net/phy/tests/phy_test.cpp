@@ -215,6 +215,32 @@ TEST_CASE("no common mode, or negotiation not complete, is link down") {
   CHECK(*t == phy::link_status{});
 }
 
+TEST_CASE("the link before a restart of negotiation is never reported after it") {
+  // The PHY begins the new negotiation at each access of status() in turn, and it does not end.
+  for (unsigned waits = 0; waits <= 12; ++waits) {
+    auto b = with_c22();
+    phy::c22_phy p(b, qemu_addr);
+    REQUIRE(p.start_autoneg().has_value());
+    REQUIRE(p.status()->up);
+    b.c22p[qemu_addr].an_hangs = true;
+    b.c22p[qemu_addr].an_waits = waits;
+    REQUIRE(p.start_autoneg().has_value());
+    CHECK_EQ(b.c22p[qemu_addr].an_pending, waits);
+    CHECK(*p.status() == phy::link_status{});
+
+    sim_mdio c;
+    c.add_c45(2);
+    phy::c45_phy q(c, 2);
+    REQUIRE(q.restart_autoneg().has_value());
+    REQUIRE(q.status()->up);
+    c.c45p[2].an_hangs = true;
+    c.c45p[2].an_waits = waits;
+    REQUIRE(q.restart_autoneg().has_value());
+    CHECK_EQ(c.c45p[2].an_pending, waits);
+    CHECK(*q.status() == phy::link_status{});
+  }
+}
+
 TEST_CASE("pause is resolved by table 28B-3 for full duplex links") {
   struct row {
     bool lp, la, rp, ra, tx, rx;

@@ -205,6 +205,30 @@ TEST_CASE("udp: finish and write_header make the header that write_packet makes"
   CHECK(std::ranges::equal(header, std::span(six).subspan(40, 8)));
 }
 
+TEST_CASE("udp: write_headers makes what write_packet puts before the payload, and only that") {
+  const auto check = [](const auto& from, const auto& to, std::size_t most) {
+    const std::size_t size = head<std::remove_cvref_t<decltype(from)>> + 8;
+    for (const auto device : {offload::no, offload::yes}) {
+      const ip::carriage how{
+          .tos = 0x20, .ttl = 9, .id = 77, .dont_fragment = false, .offload = device};
+      const bytes data = numbers(33);
+      bytes whole(size + 33), headers(size);
+      REQUIRE(udp::write_packet(whole, from, to, data, how).has_value());
+      const auto got = udp::write_headers(headers, from, to, data, how);
+      REQUIRE(got.has_value());
+      CHECK(std::ranges::equal(*got, std::span(whole).first(size)));
+    }
+    bytes small(size - 1, std::byte{0x5a});
+    CHECK(why(udp::write_headers(small, from, to, numbers(33))) == ip::error::no_room);
+    CHECK(small == bytes(size - 1, std::byte{0x5a}));
+    bytes room(size);
+    CHECK(udp::write_headers(room, from, to, bytes(most)).has_value());
+    CHECK(why(udp::write_headers(room, from, to, bytes(most + 1))) == ip::error::too_long);
+  };
+  check(a4, b4, 65'507);
+  check(a6, b6, 65'527);
+}
+
 TEST_CASE("udp: the longest datagram has 65507 bytes over IPv4 and 65527 over IPv6") {
   bytes room(66'000);
   const bytes data(65'528);

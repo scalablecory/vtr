@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <vtr/core/endian.hpp>
 #include <vtr/io/address.hpp>
@@ -92,6 +93,19 @@ inline std::expected<echo, error> parse_echo(const parsed& outer, verify sums) n
 }
 inline std::expected<echo, error> parse_echo(const v6::parsed& outer, verify sums) noexcept {
   return detail::read_echo(carried_by(outer, v6::next::icmp6), sums);
+}
+
+// The ping, or the answer, that an ICMP error is about; nothing if it is about another packet. Of
+// the data, `what` quotes as much as whoever reports the error chose to, often none. It is
+// for one whose packets go out uncut: of a later piece, data is read as if it were numbers.
+inline std::optional<echo> quoted_echo(const icmp::error_info& what) noexcept {
+  if (what.protocol != proto::icmp || what.transport.size() < icmp::header_size)
+    return {};
+  const auto type = std::to_integer<std::uint8_t>(what.transport[0]);
+  if (type != icmp::echo_request && type != icmp::echo_reply)
+    return {};
+  return echo{type == icmp::echo_request, load_be16(what.transport.data() + 4),
+              load_be16(what.transport.data() + 6), what.transport.subspan(icmp::header_size)};
 }
 
 // A whole packet with `what`.

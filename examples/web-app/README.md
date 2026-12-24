@@ -113,7 +113,8 @@ in the file of its "Defined in" column) unless the row says otherwise.
   wakeups between two counter dumps: one timer (the dump) and 30 PHY polls (2026-12-13: 1
   timer, 31 idle waits, 30 polls in 30 s); `m1_footprint_kernel` checks it holds the GEM
   and the clause 22 PHY and none of virtio, the Intel NICs, io_uring, storage, IPv6 or
-  TLS. Its twin is `m1_sim_gem`.
+  TLS. Its twin is `m1_sim_gem`; `m1_sim_gem_phy_loss` (`sim/gem.cpp`) takes its PHY's power
+  away and gives it back.
 - `rpi.cpp` (`qemu-aarch64-kernel` preset): the Raspberry Pi kernel images, built by
   `platforms/rpi-3b` (`web_app_rpi_3b`, a CDC-ECM function behind a USB hub) and
   `platforms/rpi-zero-2w` (`web_app_rpi_zero_2w`, the function on the root port, no hub

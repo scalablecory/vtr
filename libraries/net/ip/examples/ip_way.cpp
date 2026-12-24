@@ -38,7 +38,7 @@ std::optional<finding> read_answer(std::span<const std::byte> packet, ipv4_addre
     return {};
   }
 
-  // An error quotes our packet's beginning, and 8 bytes or more of what was in it.
+  // An error quotes the beginning of the packet that it is about.
   const auto message = ip::carried_by(*outer, ip::proto::icmp);
   if (!message || ip::checksum(message->bytes) != 0)
     return {};
@@ -46,9 +46,9 @@ std::optional<finding> read_answer(std::span<const std::byte> packet, ipv4_addre
   if (!error || (error->type != ip::icmp::time_exceeded && // the others are only advice
                  error->type != ip::icmp::dest_unreachable))
     return {};
-  if (error->original_source != me || error->original_destination != to ||
-      error->protocol != ip::proto::icmp || vtr::load_be16(error->transport.data() + 4) != my_id ||
-      vtr::load_be16(error->transport.data() + 6) != hops)
+  const auto ping = ip::quoted_echo(*error);
+  if (error->original_source != me || error->original_destination != to || !ping ||
+      !ping->request || ping->id != my_id || ping->sequence != hops)
     return {};
   return finding{error->reporter, false, error->type};
 }

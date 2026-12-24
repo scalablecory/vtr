@@ -14,11 +14,11 @@ for them to be closed. The wishes are Claude's, from writing the guides. The own
 asked for them.
 
 Two bounds: `netstack` keeps compiling and grows by no byte (`hello_minimal`, `hello_web`),
-and `tcp::connection` does not grow. The target programs are written out in full, and were
-written before the library: `udp_target.cpp`, `ip_target.cpp`, `ethernet_target.cpp`,
-`tcp_target.cpp` and `phy_target.cpp` in the components' `examples/`, and one that crosses
-the layers, `ethernet_report.cpp`: a report by UDP in a frame to a machine whose address has
-to be found first.
+and `tcp::connection` does not grow. The target programs were written out in full before the
+library. They are now the components' examples, built and run by tests: `udp_report.cpp`,
+`ip_ping.cpp`, `ip_pieces.cpp`, `ethernet_send.cpp`, `tcp_page.cpp`, `phy_follow.cpp`, and one
+that crosses the layers, `ethernet_report.cpp`: a report by UDP in a frame to a machine whose
+address has to be found first.
 
 ## Alternatives
 
@@ -58,26 +58,43 @@ to be found first.
 - **6. State with time**: `next_deadline()`, `now` as an argument, and output that is pulled
   until there is none, as `tcp::connection` has it. No callbacks. `ethernet::resolver` gives
   its questions and its failures through one `next_output`, so that neither is forgotten.
+  `phy::link_follower` reports a cable that was out between two looks: down, then up at the
+  next.
 - **7. What costs is a type of its own**: `tcp::limited_connection` has `close(now, limit)`
   and `give_up_at`. It inherits `connection` privately, so no `connection&` can be made of it
   that would skip the limit; `view()` gives the read-only side. `connection` is unchanged.
+  There is one deadline. Of several limits the earliest stands, whether they came from
+  `close` or from `give_up_at`, so a visitor who sends a byte now and then cannot move it.
+  `reset` clears it.
 - **8. `ip::carriage`** holds everything that a writer would otherwise decide in silence:
   `tos` 0 (IPv6: the traffic class), `ttl` 64 (IPv6: the hop limit), `id` 0 and
   `dont_fragment` true (IPv4 only; RFC 6864 4.1 lets such a datagram have any
-  identification), `flow_label` 0 (IPv6 only: unlabelled, RFC 6437 2), `offload` no.
-- **9. Reassembly has one engine**, `ip::fragment_table<Address, Store>`: slots that the
-  caller owns, each holding a buffer that the caller's `Store` gives and takes back, which is
-  an array for `ip::reassembler<Packets, Bytes>` and can be `netstack`'s lease. It drops a
-  packet whose pieces overlap, for both families (RFC 5722 for IPv6, the same policy for
-  IPv4), and remembers it until its time is over, so that its other pieces do not start it
-  anew. An exact repeat of a piece is harmless and ignored.
+  identification), `flow_label` 0 (IPv6 only: unlabelled, RFC 6437 2), `offload` no. The two
+  low bits of `tos` are TCP's own: `tcp::write_packet` takes them from `segment.ecn` (RFC
+  3168 5) and keeps the caller's upper six, and `tcp::parse` fills `segment.ecn` in.
+- **9. Reassembly has one engine**, `ip::fragment_table<Address, Store>`: places that the
+  caller owns, each with a buffer that the caller's `Store` gives and takes back
+  (`acquire(place)`, `bytes(buffer)`, `release(buffer)`). `ip::reassembler<Packets, Bytes>`
+  is made of it with arrays inside itself, `ip::reassembler_in<Store, Packets>` with the
+  program's memory, and both exist in `ip::v6`. It drops a packet whose pieces overlap, for
+  both families (RFC 5722 for IPv6, the same policy for IPv4), and remembers it until its time
+  is over, so that its other pieces do not start it anew. An exact repeat of a piece is
+  harmless and ignored.
+- **10. A datagram without a sum**: `udp::received::checked` says whether a sum was looked at
+  and is right. Over IPv4 a sender may leave it out, and `checked` is then false, with
+  `ip::verify::yes` too. Over IPv6 such a datagram is refused (RFC 8200 8.1).
+- **11. Frames are filled up**: `ethernet::write_frame`, `write_arp_frame` and
+  `write_arp_reply` write zeros up to 60 bytes, so nothing of the buffer's past goes out.
+- **12. `phy` does its first steps itself**: `port.wait_for_link(clock, 5s)` asks ten times a
+  second until the link is up or the time is over, and `c45_phy::status()` finds out by itself
+  which parts the PHY has.
 
 ### State, memory and strangers
 
 | | memory | what a stranger can do | time |
 |---|---|---|---|
 | `ethernet::resolver<N>` | N entries inside the object | An ARP packet not meant for us adds nothing. One that is meant for us adds an entry, and the entry with a MAC that was used longest ago goes. Entries still being asked for never go, and are at most half. A lie about a neighbour is believed, as ARP has no proof | `now`; `next_deadline()` |
-| `ip::reassembler<P, B>` | P buffers of B bytes inside the object, and about 130 bytes for each | Fill the places with first pieces. The packet that began first then goes, and a source that holds half of the places loses its own oldest instead. A packet whose pieces come within milliseconds survives a slow stranger, not a flood | `now`; 60 s for each packet (RFC 1122 3.3.2) |
+| `ip::reassembler<P, B>` | P buffers of B bytes inside the object, and for each about 180 bytes (IPv6: 220) | Fill the places with first pieces. The packet that began first then goes, and a source that holds half of the places loses its own oldest instead. A packet whose pieces come within milliseconds survives a slow stranger, not a flood | `now`; 60 s for each packet (RFC 1122 3.3.2) |
 | `phy::link_follower<Phy>` | itself, no buffer | Nothing: the bus is on the board | `now`; `next_deadline()` |
 | `tcp::limited_connection` | `connection`, a deadline and a flag; the two buffers are the caller's | Keep the place until `give_up_at` or the limit of `close`, and no longer | `now`; `next_deadline()` |
 

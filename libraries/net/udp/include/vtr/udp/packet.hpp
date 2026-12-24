@@ -97,6 +97,18 @@ ip::written put_packet(std::span<std::byte> room, const Endpoint& from, const En
   return packet;
 }
 
+template <class Endpoint>
+ip::written put_headers(std::span<std::byte> room, const Endpoint& from, const Endpoint& to,
+                        std::span<const std::byte> payload, const ip::carriage& how) noexcept {
+  using address = typename Endpoint::address_type;
+  const auto headers = ip::packet_room<address>(room, header_size + payload.size(), payload.size());
+  if (!headers)
+    return headers;
+  put_header(headers->subspan(ip::header_size_for<address>), from, to, payload, how.offload);
+  ip::write_header(*headers, ip::proto::udp, from.address(), to.address(), how, payload.size());
+  return headers;
+}
+
 } // namespace detail
 
 // The datagram in a whole packet. Beside what ip::carried_by refuses: a length that is wrong, a
@@ -120,6 +132,20 @@ inline ip::written write_packet(std::span<std::byte> room, const io::ipv6_endpoi
                                 const io::ipv6_endpoint& to, ip::content payload,
                                 const ip::carriage& how = {}) noexcept {
   return detail::put_packet(room, from, to, payload.bytes(), how);
+}
+
+// What goes before `payload` in its packet, the IP header and the datagram's, 28 bytes or 48, for
+// a device that takes a packet in two pieces. The payload is read for its checksum, not copied; it
+// does not lie in the bytes that are written, and stays as it is until the packet has left.
+inline ip::written write_headers(std::span<std::byte> room, io::ipv4_endpoint from,
+                                 io::ipv4_endpoint to, ip::content payload,
+                                 const ip::carriage& how = {}) noexcept {
+  return detail::put_headers(room, from, to, payload.bytes(), how);
+}
+inline ip::written write_headers(std::span<std::byte> room, const io::ipv6_endpoint& from,
+                                 const io::ipv6_endpoint& to, ip::content payload,
+                                 const ip::carriage& how = {}) noexcept {
+  return detail::put_headers(room, from, to, payload.bytes(), how);
 }
 
 // Writes the header over the first header_size bytes of `datagram`, whose payload is in place.

@@ -16,3 +16,5 @@ foreach(example phy_bus phy_follow phy_ten_gig)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp DEPS phy
     OUTPUT examples/${example}.out)
 endforeach()
+vtr_example(NAME phy_task SOURCES examples/phy_task.cpp DEPS phy executor simulation
+  OUTPUT examples/phy_task.out)

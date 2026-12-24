@@ -51,6 +51,23 @@ TEST_CASE("a follower starts the PHY at its first poll and says that the link is
   CHECK(f.port.next_deadline() == second(1));
 }
 
+TEST_CASE("a follower never tells of the link that a PHY had before the follower started it") {
+  sim_mdio bus;
+  bus.add_c22(at); // which whoever ran before left with a link of 1000 Mb/s
+  REQUIRE(phy::c22_phy(bus, at).start_autoneg().has_value());
+  REQUIRE(phy::c22_phy(bus, at).status()->up);
+  bus.c22p[at].an_waits = 30; // more accesses than a poll makes
+  phy::link_follower port(phy::c22_phy(bus, at), {.offer = {.mbps1000 = false}});
+  CHECK(!port.poll({}));
+  CHECK(bus.c22p[at].an_pending > 0);
+  bus.c22p[at].an_pending = 1;
+  std::optional<phy::link_status> link;
+  for (int s = 1; s <= 3 && !link; ++s)
+    link = port.poll(second(s));
+  REQUIRE(link.has_value());
+  CHECK_EQ(link->mbps, 100u);
+}
+
 TEST_CASE("a follower offers what its options say") {
   sim_mdio bus;
   bus.add_c22(at);

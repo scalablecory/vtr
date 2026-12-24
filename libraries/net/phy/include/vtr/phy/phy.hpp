@@ -186,7 +186,8 @@ public:
 
   // The link now: BMSR read twice (its link bit latches low), then the mode, resolved from
   // the advertisements when auto-negotiation is on (up only once it completed and the two
-  // sides share a mode), or from BMCR when it is forced.
+  // sides share a mode), or from BMCR when it is forced. Down while a restart is asked for and
+  // has not begun: until then the PHY's registers tell of the link before (22.2.4.1.7).
   std::expected<link_status, error> status() noexcept;
 
   // The new state if it differs from the last one this returned. While the link was up,
@@ -242,7 +243,8 @@ public:
   std::expected<void, error> set_loopback(bool on) noexcept;
 
   // Up when the PMA/PMD and (if present) the PCS report receive link (each read twice:
-  // the bits latch low) and, with auto-negotiation enabled, it completed. The speed is
+  // the bits latch low) and, with auto-negotiation enabled, it completed since the last
+  // restart, down while that has not begun (45.2.7.1.5). The speed is
   // PMA/PMD control 1's selection; clause 45 links are taken as full duplex.
   std::expected<link_status, error> status() noexcept;
 

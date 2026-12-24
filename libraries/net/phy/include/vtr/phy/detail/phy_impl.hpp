@@ -197,19 +197,20 @@ std::expected<void, error> c22_phy<B>::set_loopback(bool on) noexcept {
 
 template <mdio_bus B>
 std::expected<link_status, error> c22_phy<B>::status() noexcept {
+  // BMCR first: once its restart bit is found clear, what BMSR says is not of the time before.
+  const auto bmcr = answered(c22::bmcr);
+  if (!bmcr)
+    return std::unexpected(bmcr.error());
   if (!read(c22::bmsr))
     return detail::bus_failed<link_status>();
   const auto bmsr = answered(c22::bmsr);
   if (!bmsr)
     return std::unexpected(bmsr.error());
-  const auto bmcr = answered(c22::bmcr);
-  if (!bmcr)
-    return std::unexpected(bmcr.error());
   link_status s;
   if (!(*bmsr & c22::bmsr_link))
     return s;
   if (*bmcr & c22::bmcr_an_enable) {
-    if (!(*bmsr & c22::bmsr_an_complete))
+    if ((*bmcr & c22::bmcr_an_restart) || !(*bmsr & c22::bmsr_an_complete))
       return s;
     const auto anar = answered(c22::anar);
     if (!anar)
@@ -404,7 +405,7 @@ std::expected<link_status, error> c45_phy<B>::status() noexcept {
       return std::unexpected(st.error());
     if (*c & c45::an_ctrl_enable) {
       s.autoneg = true;
-      up = up && (*st & c45::an_stat_complete);
+      up = up && !(*c & c45::an_ctrl_restart) && (*st & c45::an_stat_complete);
     }
   }
   if (!up)

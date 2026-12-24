@@ -127,24 +127,26 @@ inline constexpr std::size_t header_size_for =
     std::same_as<Address, io::ipv4_address> ? header_size : v6::header_size;
 
 // The packet in `room` that carries `size` bytes behind a header for `Address`. The caller puts
-// them there, at header_size_for<Address>, and then calls write_header.
+// them there, at header_size_for<Address>, and then calls write_header. With `apart`, the last so
+// many of the bytes are kept elsewhere, and neither need room nor are in the result.
 template <class Address>
-written packet_room(std::span<std::byte> room, std::size_t size) noexcept {
+written packet_room(std::span<std::byte> room, std::size_t size, std::size_t apart = 0) noexcept {
   constexpr std::size_t head = header_size_for<Address>;
   // The length field counts the header in IPv4, and only what follows it in IPv6.
   constexpr std::size_t most = 65535 - (std::same_as<Address, io::ipv4_address> ? head : 0);
   if (size > most)
     return std::unexpected(error::too_long);
-  if (room.size() < head + size)
+  const std::size_t here = head + size - apart;
+  if (room.size() < here)
     return std::unexpected(error::no_room);
-  return room.first(head + size);
+  return room.first(here);
 }
 
-// The header at the start of `packet`, which packet_room gave.
+// The header at the start of `packet`, which packet_room gave, for `apart` bytes more than it has.
 inline void write_header(std::span<std::byte> packet, std::uint8_t protocol, io::ipv4_address from,
-                         io::ipv4_address to, const carriage& how) noexcept {
+                         io::ipv4_address to, const carriage& how, std::size_t apart = 0) noexcept {
   write(packet, {.tos = how.tos,
-                 .total_length = static_cast<std::uint16_t>(packet.size()),
+                 .total_length = static_cast<std::uint16_t>(packet.size() + apart),
                  .id = how.id,
                  .dont_fragment = how.dont_fragment,
                  .ttl = how.ttl,
@@ -154,10 +156,11 @@ inline void write_header(std::span<std::byte> packet, std::uint8_t protocol, io:
 }
 inline void write_header(std::span<std::byte> packet, std::uint8_t protocol,
                          const io::ipv6_address& from, const io::ipv6_address& to,
-                         const carriage& how) noexcept {
+                         const carriage& how, std::size_t apart = 0) noexcept {
+  const std::size_t size = packet.size() + apart - v6::header_size;
   v6::write(packet, {.traffic_class = how.tos,
                      .flow_label = how.flow_label,
-                     .payload_length = static_cast<std::uint16_t>(packet.size() - v6::header_size),
+                     .payload_length = static_cast<std::uint16_t>(size),
                      .next_header = protocol,
                      .hop_limit = how.ttl,
                      .source = from,

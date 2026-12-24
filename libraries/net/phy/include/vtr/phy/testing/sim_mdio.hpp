@@ -2,7 +2,8 @@
 // clauses 22, 28, 40 and 45 (not from any driver):
 //  - a clause 22 PHY: BMCR reset restores the defaults (self-clearing, or stuck), restart
 //    of auto-negotiation completes it against the link partner's abilities (ANLPAR and
-//    1000BASE-T status filled in, BMSR's complete bit set) when a cable is in, the link
+//    1000BASE-T status filled in, BMSR's complete bit set) when a cable is in, at once or
+//    some accesses later, until when the restart bit and the old result stand, the link
 //    bit of BMSR latches low (a drop reads once as down even if the link is back), a PHY
 //    powered down or isolated in BMCR has no link, the MMD access registers 13 and 14
 //    reach its clause 45 registers;
@@ -46,8 +47,11 @@ public:
     partner lp{};
     bool reset_sticks = false;
     bool qemu_gem = false;
+    unsigned an_waits = 0; // accesses that find a restart not begun yet: its bit is still set
+    bool an_hangs = false; // a restart begins, and never completes
     // State.
     std::uint16_t regs[32]{};
+    unsigned an_pending = 0; // accesses until a restart of auto-negotiation begins
     bool link_latch = false; // BMSR's link bit as the next read sees it
     bool an_done = false;
     std::uint16_t mmd_devad = 0, mmd_addr = 0;
@@ -63,6 +67,9 @@ public:
     bool cable = true;
     bool pcs_link = true;
     bool reset_sticks = false;
+    unsigned an_waits = 0; // as a clause 22 PHY's, and the two below
+    bool an_hangs = false;
+    unsigned an_pending = 0;
     bool an_enabled = true, an_done = false;
     bool pma_latch = false, pcs_latch = false;
     std::map<std::pair<std::uint8_t, std::uint16_t>, std::uint16_t> regs{};
@@ -115,6 +122,8 @@ public:
     c22_model& p = c22p[address];
     if (gone_ || !p.present)
       return std::uint16_t{0xffff};
+    if (p.an_pending != 0 && --p.an_pending == 0)
+      begin_an(p);
     switch (reg) {
     case c22::bmsr: {
       std::uint16_t v = p.regs[c22::bmsr] & static_cast<std::uint16_t>(~c22::bmsr_link);
@@ -171,35 +180,38 @@ public:
       return std::unexpected(mdio_error::timeout);
     if (address > max_address || devad > max_address)
       return std::unexpected(mdio_error::bad_frame);
-    c45_model& p = c45p[address];
-    if (gone_ || !p.present || !(p.devices & (1u << devad)))
+    c45_model& chip = c45p[address];
+    if (gone_ || !chip.present || !(chip.devices & (1u << devad)))
       return std::uint16_t{0xffff};
+    if (chip.an_pending != 0 && --chip.an_pending == 0)
+      chip.an_done = chip.cable && !chip.an_hangs;
     if (reg == c45::devs1)
-      return static_cast<std::uint16_t>(p.devices);
+      return static_cast<std::uint16_t>(chip.devices);
     if (reg == c45::devs2)
-      return static_cast<std::uint16_t>(p.devices >> 16);
+      return static_cast<std::uint16_t>(chip.devices >> 16);
     if (devad == mmd::pma_pmd && reg == c45::stat1) {
-      const std::uint16_t v = p.pma_latch ? c45::stat1_link : 0;
-      p.pma_latch = p.cable;
+      const std::uint16_t v = chip.pma_latch ? c45::stat1_link : 0;
+      chip.pma_latch = chip.cable;
       return v;
     }
     if (devad == mmd::pcs && reg == c45::stat1) {
-      const std::uint16_t v = p.pcs_latch ? c45::stat1_link : 0;
-      p.pcs_latch = p.cable && p.pcs_link;
+      const std::uint16_t v = chip.pcs_latch ? c45::stat1_link : 0;
+      chip.pcs_latch = chip.cable && chip.pcs_link;
       return v;
     }
     if (devad == mmd::an && reg == c45::ctrl1)
-      return p.an_enabled ? c45::an_ctrl_enable : 0;
+      return static_cast<std::uint16_t>((chip.an_enabled ? c45::an_ctrl_enable : 0) |
+                                        (chip.an_pending != 0 ? c45::an_ctrl_restart : 0));
     if (devad == mmd::an && reg == c45::stat1)
-      return p.an_done ? c45::an_stat_complete : 0;
+      return chip.an_done ? c45::an_stat_complete : 0;
     if (devad == mmd::pma_pmd && reg == c45::ctrl1)
-      return p.ctrl1;
+      return chip.ctrl1;
     if (devad == mmd::pma_pmd && reg == c45::id1)
-      return p.id1;
+      return chip.id1;
     if (devad == mmd::pma_pmd && reg == c45::id2)
-      return p.id2;
-    const auto it = p.regs.find({devad, reg});
-    return it == p.regs.end() ? std::uint16_t{0} : it->second;
+      return chip.id2;
+    const auto it = chip.regs.find({devad, reg});
+    return it == chip.regs.end() ? std::uint16_t{0} : it->second;
   }
   std::expected<void, mdio_error> write45(std::uint8_t address, std::uint8_t devad,
                                           std::uint16_t reg, std::uint16_t value) {
@@ -224,7 +236,9 @@ public:
       p.an_enabled = value & c45::an_ctrl_enable;
       if (value & c45::an_ctrl_restart) {
         ++p.an_restarts;
-        p.an_done = p.cable;
+        p.an_pending = p.an_waits;
+        if (p.an_pending == 0)
+          p.an_done = p.cable && !p.an_hangs;
       }
       return {};
     }
@@ -267,6 +281,7 @@ private:
     if (p.an_done)
       complete_an(p);
     p.link_latch = false;
+    p.an_pending = 0;
   }
   void complete_an(c22_model& p) {
     p.an_done = true;
@@ -298,13 +313,22 @@ private:
       return;
     }
     p.regs[c22::bmcr] = static_cast<std::uint16_t>(v & ~c22::bmcr_an_restart);
+    p.an_pending = 0;
     if ((v & c22::bmcr_an_enable) && (v & c22::bmcr_an_restart)) {
       ++p.an_restarts;
-      p.an_done = false;
-      p.regs[c22::bmsr] &= static_cast<std::uint16_t>(~c22::bmsr_an_complete);
-      if (p.cable)
-        complete_an(p);
+      p.an_pending = p.an_waits;
+      if (p.an_pending == 0)
+        begin_an(p);
+      else
+        p.regs[c22::bmcr] = v; // 22.2.4.1.7: set until the negotiation has begun
     }
+  }
+  void begin_an(c22_model& p) {
+    p.regs[c22::bmcr] &= static_cast<std::uint16_t>(~c22::bmcr_an_restart);
+    p.an_done = false;
+    p.regs[c22::bmsr] &= static_cast<std::uint16_t>(~c22::bmsr_an_complete);
+    if (p.cable && !p.an_hangs)
+      complete_an(p);
   }
   void reset45(c45_model& p) {
     ++p.resets;
@@ -312,6 +336,7 @@ private:
     p.an_enabled = true;
     p.an_done = p.cable;
     p.pma_latch = p.pcs_latch = false;
+    p.an_pending = 0;
   }
 };
 

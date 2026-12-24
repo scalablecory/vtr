@@ -441,10 +441,13 @@ TEST_CASE("tcp: a window that is full of what nobody reads does not hold a closi
   CHECK_EQ(v.visitor.write(bytes(4096)), 4096u);
   v.run(5);
   CHECK_EQ(v.server.readable_bytes(), 4096u);
-  v.visitor.write(bytes(4096));
-  v.visitor.shutdown_write();
   v.server.close(v.now, seconds(10));
   CHECK_EQ(v.server.readable_bytes(), 0u);
+  for (int windows = 0; windows < 3; ++windows) { // more than the memory that close() emptied
+    CHECK_EQ(v.visitor.write(bytes(4096)), 4096u);
+    v.run(20);
+  }
+  v.visitor.shutdown_write();
   v.run(20);
   CHECK(v.server.current() == tcp::state::closed || v.server.current() == tcp::state::time_wait);
   CHECK(!v.server.error().has_value());

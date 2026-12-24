@@ -319,6 +319,39 @@ TEST_CASE("ip: a message that is no echo, or is cut short, is refused as such") 
   CHECK(why(parse_echo(*parse(*udp, verify::yes), verify::yes)) == error::other_protocol);
 }
 
+TEST_CASE("ip: quoted_echo reads the ping in an ICMP error, and nothing where there is none") {
+  const bytes quoted{std::byte{8},    std::byte{0},    std::byte{0},
+                     std::byte{0},    std::byte{0x7a}, std::byte{0x11},
+                     std::byte{0x01}, std::byte{0x02}, std::byte{5}};
+  icmp::error_info what{};
+  what.protocol = proto::icmp;
+  what.transport = std::span(quoted).first(8);
+  const auto ping = quoted_echo(what);
+  REQUIRE(ping.has_value());
+  CHECK(ping->request);
+  CHECK_EQ(ping->id, 0x7a11);
+  CHECK_EQ(ping->sequence, 0x0102);
+  CHECK(ping->data.empty());
+
+  bytes answer = quoted;
+  answer[0] = std::byte{icmp::echo_reply};
+  what.transport = answer;
+  const auto reply = quoted_echo(what);
+  REQUIRE(reply.has_value());
+  CHECK(!reply->request);
+  CHECK(std::ranges::equal(reply->data, std::span(answer).subspan(8)));
+
+  answer[0] = std::byte{13}; // a timestamp has an id, too, and is no ping
+  CHECK(!quoted_echo(what).has_value());
+  what.transport = quoted;
+  what.protocol = proto::udp;
+  CHECK(!quoted_echo(what).has_value());
+  const bytes cut(quoted.begin(), quoted.begin() + 7);
+  what.protocol = proto::icmp;
+  what.transport = cut;
+  CHECK(!quoted_echo(what).has_value());
+}
+
 TEST_CASE("ip: an echo's checksum is made here even if the device makes those of UDP and TCP") {
   bytes room(100);
   const auto sent = write_echo(room, {.data = numbers(9)}, a4, b4, {.offload = offload::yes});
