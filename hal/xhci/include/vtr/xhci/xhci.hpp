@@ -50,14 +50,14 @@
 // transfer starts clean. Other errors stop the endpoint first. A recovery command that
 // fails leaves the endpoint stale (dropped and added before its next use).
 //
-// Cancellation is Stop Endpoint, then Set TR Dequeue Pointer past the TD; the transfer
-// completes with canceled only after the stop, when the controller no longer touches its
-// buffer (one that completed first delivers its data). A transfer not yet on a ring
-// completes at once. Port loss (a root port that disconnects or is disabled, a hub port
-// reset or disabled, a root port reset) dooms the slots below it: Disable Slot, after
-// which their transfers complete with not_connected. A command that does not complete
-// within `command_limit` (5 s), or a host system or controller error, halts the
-// controller (it does no DMA once halted) and fails every transfer with closed.
+// Cancellation is Stop Endpoint, then Set TR Dequeue Pointer past the TD; the transfer completes
+// with canceled only after the stop, when the controller no longer touches its buffer (one that
+// completed first delivers its data). A transfer not yet on a ring completes at once. Port loss (a
+// root port that disconnects, though another device be there by now, or is disabled, a hub port
+// reset or disabled, a root port reset) dooms the slots below it: Disable Slot, after which their
+// transfers complete with not_connected. A command that does not complete within `command_limit` (5
+// s), or a host system or controller error, halts the controller (it does no DMA once halted) and
+// fails every transfer with closed.
 //
 // A failed command that was to stop DMA. The buffers go back only on an answer that says
 // the controller is done with them; any other code halts the controller, like a command
