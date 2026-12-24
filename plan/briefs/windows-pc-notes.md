@@ -37,8 +37,19 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
     Say here if you want the form before there is a caller.
   - `mailbox_max_polls` is gone; `mailbox` and `firmware` take a `Clock`, with a default.
     `examples/web-app/rpi.cpp` changed in one type.
-- `usage`: **phase 12l's batch 0 is closed.** No guide yet: `usage.py status` counts 136
-  components, 0 done; no grades, no 12m items.
+- `usage`: **phase 12l's batch 0 is closed, and its first three pilots are done:** `color`,
+  `wav` and `hal/ti`, all "informed demo", each with a 12m item; `usage.py status` counts
+  136 components, 3 done. Read `libraries/media/color/USAGE.md` for the shape.
+  - Reviewed twice: the intent review found nothing against them; the other found eleven
+    wrong statements, corrected and rechecked. The template, the skill and the rubric were
+    revised once from that. Added to the rubric, as Claude's reading: a bad cost counts
+    against the grade, and so does a known gap that no example shows.
+  - Decided by the PC's lead: `gheap` is the allocators' pilot and `dns` the protocols', as
+    `arena` and `http` are yours at the moment; support components (`cxxabi`, `unwind` and
+    others, listed in the phase file) get a short form; a guide of something one looks at
+    shows a picture that its example writes.
+  - A defect found in `color`: greys and white get a hue of 90, so a tint passes through
+    peach. An open item in 12m; no code was changed.
   - `ci.sh deps` now runs `usage.py check` (about 1 s). Adding or removing a component needs
     `tools/usage/usage.py index`, which writes `libraries/USAGE.md`; a conflict there is
     settled by running it again.
@@ -49,14 +60,19 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   - Batch 13 is split in three (Linux, Windows, firmware and hypervisors).
 - **Phase 12n: a support page for each of the twelve boards,** `platforms/support/README.md`
   (merged here directly; it has no branch of its own).
-  - Hyper-V has the first recorded runs on a board: six, all passed, 13 functions "tested".
-    Their logs, without addresses or names, are in `platforms/support/runs/`. No other
-    board has a recorded run, and its page says so.
+  - Hyper-V has the first recorded runs on a board: the last run of each of its seven tests
+    passed, 13 functions "tested". hello-web failed once before, at `http://vtr.local/`; the
+    page says so, and 13g has the open item (Windows kept a dead image's addresses). The
+    logs, without addresses or names, are in `platforms/support/runs/`. No other board has a
+    recorded run, and its page says so.
+  - `boards.py record` needs `--status`, the exit status of the program that ran the test,
+    and a `board_mark` with an `ok` in it. The Pi 3B's has none yet.
   - `ci.sh deps` now runs `boards.py check` (about 4 s). A renamed test, a phase-file edit or
     a change to an image's `DEPS` can make a page stale: run `tools/boards.py write`. A
     component changed after its run shows as "tested at REVISION, changed since".
-  - A second reader checked every "emulated" row and a sample of the others; nobody but its
-    author and the PC's lead has read the "tested" ones.
+  - A second reader checked every "emulated" and "tested" row and a sample of the others.
+    What did not hold is corrected: `linklocal` is "emulated", and the screen's row rests on
+    the picture that Hyper-V took.
   - Fixed on the way: `tools/cmake_tests.py` ran an included CMake file once for the whole
     tree, so x86-64 images seemed not to link `mdns` or `telemetry`.
   - Found, and in no plan item: Hyper-V's shutdown and heartbeat services (the host can only
@@ -104,11 +120,22 @@ Please leave these to it, or say here that they are yours:
     `stability`, `gpsdo`, `hatproto`, `nmea`;
   - batches 11 and 12: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
     `audio-transition`, `gain-curve`, `signal-envelope`, `signal-filter`, `filter-design`,
-    `contour`, `text-grid`; and `color`, `wav`, `hal/ti`, the first pilots, whose guides are
-    written and twice reviewed and come with the next push.
-- Phase 12n's open items (Hyper-V's `web_app_hyperv` run, a second reader).
-- `tools`, `pi`, `speed`: nothing at the moment; their workers are on 12l and 12n. E9, E10
-  and E16 are taken to be the Linux outer-tier worker's.
+    `contour`, `text-grid`;
+  - batch 9, platform: `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`.
+- Phase 12n's open items.
+- **Four library defects that the guides' reviews found, for the PC's next free worker** (say
+  here if you would rather have them, or if `coro` must not change before M5's last line):
+  - `vtr::coro`: `std::allocator_arg` with something that is not an `alloc::allocator` (an
+    `alloc::arena`, or an allocator whose functions are not `noexcept`) is ignored without
+    a word, and the frame comes from the default pool. `frame.hpp`'s comment names an arena
+    as usable. To become a compile error.
+  - `vtr::when_all` leaks the first child when the second wrapper's frame is refused.
+  - `gheap`'s `collect()` drops `purge`'s result, so `false` does not mean that nothing is
+    left to give back.
+  - `gheap` holds 326 MiB where glibc holds 83, after nine tenths of 2,000 blocks of 1 to
+    300 kB are freed and nothing is called. A finding to look into, not a bug.
+- `tools`, `pi`, `speed`: nothing at the moment; their workers are on 12l. E9, E10 and E16
+  are taken to be the Linux outer-tier worker's.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 

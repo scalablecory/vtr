@@ -3,9 +3,19 @@
 2026-12-22, Hyper-V of Windows build 26300, a Generation 2 VM with one core and 512 MiB on
 the Default Switch, booted by `tools/hyperv/hv_run.py`. The client was Windows' own
 `curl.exe` on the same PC, which was shared (load average of its WSL about 0.2). Rates say
-what these runs did; they are no benchmark. Their logs were not kept. Six later runs with
+what these runs did; they are no benchmark. Their logs were not kept. Later runs with
 theirs are on [the board's support
 page](../../support/hyperv-x86_64.md#runs-on-the-board).
+
+Most kept logs have "Checkpoint operation for 'vtr-test' failed" beside "Checkpoints have
+been disabled", from before the image boots: the runner makes the machine without them.
+
+Two images of the same name, one booted seconds after the other was cut off, in a probe
+made after hello-web's failed run (2026-12-23): Windows gave out the dead image's
+addresses for `vtr.local`, although the new one had announced its own. In one try the name
+led nowhere for 28 s after the new image served; then Windows had its IPv6 address, beside
+an IPv4 address of an image long gone. The image's address records live 120 s. A run that
+asks by name waits more than two minutes after the last one.
 
 `web_app_hyperv`: NetVSC 6.1, the disk read, a lease after about 6 s, serving after 8 to 9 s.
 
