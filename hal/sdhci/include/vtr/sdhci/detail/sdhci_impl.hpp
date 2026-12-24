@@ -77,8 +77,8 @@ io::result<std::uint32_t> host<B>::set_clock(std::uint32_t hz) noexcept {
     ++stats_.reset_timeouts;
     return std::unexpected(io::error::io_failure);
   }
+  clock_hz_ = actual; // what the next write waits for
   write_slowly<reg::clock_control>(cc | bits::cc_sd_enable);
-  clock_hz_ = actual;
   return actual;
 }
 
@@ -529,8 +529,12 @@ template <regs::bus B>
 template <class Reg>
 void host<B>::write_slowly(std::uint32_t value) noexcept {
   r_.template write<Reg>(value);
+  time::duration wait = crossing_time;
+  if (clock_hz_ != 0)
+    wait = std::max<time::duration>(
+        wait, time::microseconds(crossing_clocks * 1'000'000 / clock_hz_ + 1));
   const time::instant start = clock_.now();
-  for (std::uint32_t i = 0; i < crossing_polls && clock_.now() - start < crossing_time; ++i)
+  for (std::uint32_t i = 0; i < crossing_polls && clock_.now() - start < wait; ++i)
     (void)r_.template read<reg::present>().raw();
 }
 

@@ -73,9 +73,13 @@ TEST_CASE("sdhci: a controller gets the time to take one write before the next t
   REQUIRE(host.init(dev.bus(), time::clock_ref(clock)).has_value());
   REQUIRE(host.set_high_speed(true).has_value());
   REQUIRE(host.set_clock(50'000'000).has_value());
+  CHECK(dev.s.reads() < 3000u); // 11 waits of about 10 us each, not of crossing_polls
+  REQUIRE(host.set_clock(100'000).has_value());
+  const auto before = dev.s.reads();
+  REQUIRE(host.set_bus_width(4).has_value());
+  CHECK(dev.s.reads() - before >= 400u); // four clocks are 40 us now
   host.shutdown();
   CHECK(dev.violations.empty());
-  CHECK(dev.s.reads() < 3000u); // 12 waits of 10 us each, not of crossing_polls
 }
 
 TEST_CASE("sdhci: a version 2 controller divides by powers of two") {

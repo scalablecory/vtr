@@ -95,9 +95,9 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
   waits for the inhibit bits at most `inhibit_limit` (750 ms by the clock `init` is
   given, longer than an SDXC erase's 500 ms busy), then the lines are reset and it fails
   with `io_failure`.
-- After each write to Host Control or Clock Control the driver reads for `crossing_time`
-  (10 µs), or `crossing_polls` (1000) times when the clock stands still: `init` waits so
-  six times, `set_clock` three times.
+- After each write to Host Control or Clock Control the driver waits for four SD clocks
+  (`crossing_clocks`), at least 10 µs (`crossing_time`), or for `crossing_polls` (4000)
+  reads when its clock stands still: `init` does so six times, `set_clock` three times.
 - Before a command the completion, buffer and error status bits are cleared, so status
   left from an earlier request cannot end it; a Transfer Complete before every block moved
   fails the request (`io_failure`) after a DAT line reset.

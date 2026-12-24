@@ -51,10 +51,13 @@ namespace vtr::sdhci {
 inline constexpr std::uint32_t reset_polls = 100'000;
 inline constexpr time::duration inhibit_limit = time::milliseconds(750);
 // The BCM2835's controller can lose a write to a register that follows another one to the same
-// register within two SD clocks (Linux's drivers/mmc/host/sdhci-iproc.c): four at 400 kHz are
-// waited for, as Linux does, or this many reads if the clock stands still.
+// register within two SD clocks (Linux's drivers/mmc/host/sdhci-iproc.c, bcm2835 variant): 5 us
+// at the 400 kHz a card is met at. As Linux does, the driver waits for four SD clocks, and for
+// crossing_time at least, which also covers a clock that is off; or for crossing_polls reads, if
+// the clock that init() was given stands still.
+inline constexpr std::uint32_t crossing_clocks = 4;
 inline constexpr time::duration crossing_time = time::microseconds(10);
-inline constexpr std::uint32_t crossing_polls = 1000;
+inline constexpr std::uint32_t crossing_polls = 4000;
 
 namespace reg {
 using regs::access;

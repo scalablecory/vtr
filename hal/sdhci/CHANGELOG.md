@@ -9,7 +9,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   replace `sdhci_example`.
 - Fixed: the BCM2835's block could lose a write to Host Control or Clock Control that
   followed another one at once, and with it the bus power or the SD clock. The driver
-  waits 10 µs after each. Hazard: lost writes on the BCM2835, not tried on hardware.
+  waits for four SD clocks after each, at least 10 µs. Hazard: lost writes on the BCM2835,
+  not tried on hardware.
 - Fixed: `shutdown()` told the running request before the host's state was final, so a
   program that called `init` or submitted from there had its new start undone, or its new
   request ended. It ends what was submitted before it, and nothing else.
