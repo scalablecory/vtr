@@ -97,10 +97,13 @@ A fast path that rose: read its disassembly's prologue first. A slow-path call s
 the function makes it save registers on every call; moving that call out of line
 (`noinline`) is the usual fix, before any structural change.
 
-Code that grew: before moving a function out of line to save bytes, check with `nm` on
-the base image that it is not already a single out-of-line copy. To find what a feature
-costs, build the program with the feature disabled and diff the two ELFs
-(`footprint.py diff --symbols A B --disasm FUNCTION`) first: it answers in minutes.
+Code that grew: before moving a function out of line to save bytes, check with `nm` on the
+base image that it is not already a single out-of-line copy. To find what a feature costs,
+build the program with the feature disabled and diff the two ELFs
+(`footprint.py diff --symbols A B --disasm FUNCTION`) first: it answers in minutes. When a
+change must leave a program that does not opt in at +0, price the opting-in program's
+duplicated code in the same diff, and report both shapes: one shared out-of-line body, or
+copies inlined into each caller.
 
 For a ratio or a before/after of a micro-benchmark, count instructions first: they do not
 depend on the machine's load.

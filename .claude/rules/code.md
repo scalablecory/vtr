@@ -65,9 +65,11 @@ Advice, but for the bullets that name their check.
   branch never taken.
 - No `&&`, `||`, `?:` or comma operand after a `co_await` in one full-expression, and no
   `co_await` beside `&&` or `||` in a loop condition: GCC 13 and 14 build the later
-  operand's class-type objects before the await, even when it short-circuits. Await into
-  a local first: `const bool shaken = co_await handshake_ended(ts); if (shaken &&
-  conn.alpn() == "h2")`. An `if` whose last operand is the await is correct
+  operand's class-type objects before the await, even when it short-circuits. Await into a
+  local first:
+  `const bool shaken = co_await handshake_ended(ts); if (shaken && conn.alpn() == "h2")`.
+  That includes `co_await (c ? x : y)`: call a plain function that returns the chosen
+  operation and await its result. An `if` whose last operand is the await is correct
   (`research/gcc-coawait-operands.md`). Ratcheted (`await-operand`).
 - Sequence, window and counter arithmetic is checked at the limit of its type (clamp
   cwnd; wrap sequence numbers through the comparison helpers).

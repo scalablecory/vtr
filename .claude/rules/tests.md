@@ -296,6 +296,11 @@ deadline runs its program with short timeouts of its own, never the shipped defa
 the program takes no such option, the missing option is an open sub-item with the time
 it costs.
 
+A new network test that asserts which address family or path wins runs five times before
+its first commit: RFC 6724's default policy ranks IPv4 above a ULA, so one pass can hide a
+race. A test's listener does not join a multicast group the product must join itself:
+Linux's IPv6 multicast-all default then hides a missing join.
+
 On virtual time, a wait with no due event does not advance the clock: a test that needs
 time to pass runs a sleeping task (`after()` in `http2_streaming_test.cpp`).
 

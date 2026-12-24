@@ -189,6 +189,18 @@ inline bool host_address(const message& m) noexcept {
   const std::uint32_t host = given.value & all_ones;
   return host != 0 && host != all_ones;
 }
+
+// The send of `buffer` (moved from) to `to`, from 0.0.0.0 when `unspecified`
+// (unspecified_source), else from the socket's address: one operation, so client::send
+// awaits it from one place (a `co_await` of `?:` is one GCC miscompiles:
+// research/gcc-coawait-operands.md). The lease by reference, so no copy of it outlives the
+// call in the awaiting frame.
+template <class Socket>
+auto send_operation(Socket& socket, vtr::lease& buffer, io::ipv4_endpoint to, bool unspecified) {
+  if (unspecified)
+    return socket.send_from(std::move(buffer), io::ipv4_address{}, to);
+  return socket.send_to(std::move(buffer), to);
+}
 } // namespace detail
 
 inline std::optional<message> parse(std::span<const std::byte> d) noexcept {
@@ -451,10 +463,19 @@ vtr::task<bool> client<Socket, Timers, Host, Store, Frames>::send(const request_
     co_return false;
   }
   l.commit(static_cast<std::uint32_t>(n));
-  auto r = co_await sock_->send_to(std::move(l), to);
-  if (!r.status)
-    ++stats_.send_errors;
-  co_return r.status.has_value();
+  if constexpr (unspecified_source<Host, Socket>) {
+    // One await of either send, so the frame holds one awaiter.
+    const bool unspecified = f.ciaddr.is_any(); // not from the address the host holds
+    auto r = co_await detail::send_operation(*sock_, l, to, unspecified);
+    if (!r.status)
+      ++stats_.send_errors;
+    co_return r.status.has_value();
+  } else {
+    auto r = co_await sock_->send_to(std::move(l), to);
+    if (!r.status)
+      ++stats_.send_errors;
+    co_return r.status.has_value();
+  }
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
