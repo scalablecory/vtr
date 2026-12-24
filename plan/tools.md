@@ -945,6 +945,16 @@ Done:
     web, x509, http3, hyperv, the netstack test variants, the hello-web twins,
     `m1_sim_https`); targets of several sources hold 38 % of the compile time. Or a
     narrower tree-wide list (a `cmake/` file only some components include).
+  - [ ] **Next (decided by the lead, 2026-12-23, from the merge's intent review): outer
+    fills its remaining budget with dependents.** After the changed components' own tests
+    pass, `linux-gcc-changed` builds and tests their dependents, nearest first by the
+    dependency graph, and stops at a dependent boundary predicted from `.ninja_log` times
+    and the ledger's test times to stay inside 1200 s, with a margin that holds under load
+    (measure it loaded). It never ends a run over budget; the verdict lists what it did
+    not reach, which the last line runs. A tree-wide change gets the same treatment
+    (components nearest the changed file first), which closes the item above. Evidence:
+    a cold `failure.hpp` change passes outer in 203 s having compiled 16 build steps and
+    no caller, so a signature change in a core header could merge with its callers broken.
   - [ ] Deps is now most of a change-scoped outer run (163 s and 169 s of 203 s and
     229 s): its tool-test discovery runs in full every time.
   - [ ] A component with no test defined under it (a hal driver tested from elsewhere)
