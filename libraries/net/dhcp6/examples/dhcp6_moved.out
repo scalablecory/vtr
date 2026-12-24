@@ -1,4 +1,0 @@
-  60 s: the first network            its address: 2001:db8::50
-  61 s: just moved                   its address: none
-  70 s: ten seconds later            its address: 2001:db8::77
-  70 s: switched off                 its address: none

@@ -19,17 +19,12 @@ class telling_host : public vtr::net::dhcp_host_adapter {
 public:
   telling_host(vtr::net::stack& machine, vtr::exec::executor& loop)
       : dhcp_host_adapter(machine), machine_(&machine), loop_(&loop) {}
-  // Leaves the machine without the client, and without an address that nobody renews.
-  ~telling_host() {
-    machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it
-    if (has_address_)
-      unbind(); // the client ended by an exception
-  }
+  // The client is gone: the network stack must not tell it anything. report_address_loss set this.
+  ~telling_host() { machine_->set_address_lost_hook(nullptr, nullptr); }
 
   // We have an address, or may keep the one we have for longer.
   void bind(const dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
-    has_address_ = true;
     char address[16] = {}, router[16] = {}, dns[16] = {};
     io::format(lease.address, address);
     io::format(lease.router, router);
@@ -41,7 +36,6 @@ public:
   // The address is no longer ours.
   void unbind() noexcept {
     dhcp_host_adapter::unbind();
-    has_address_ = false;
     std::printf("%5.0f s: no address\n", seconds());
   }
 
@@ -49,7 +43,6 @@ private:
   [[nodiscard]] double seconds() const { return static_cast<double>(loop_->now().ns) * 1e-9; }
   vtr::net::stack* machine_;
   vtr::exec::executor* loop_;
-  bool has_address_ = false;
 };
 
 // The program's own work. The client works beside it, until `stop`.

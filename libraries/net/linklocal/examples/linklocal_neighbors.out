@@ -1,0 +1,10 @@
+a neighbor has the address already
+   9.0 s: 169.254.102.42
+a neighbor takes it later
+   6.1 s: 169.254.195.236
+  60.0 s: (a neighbor takes the address)
+  60.0 s: the address is lost
+  66.1 s: 169.254.212.89
+a neighbor takes every address
+ 600.0 s: (it stops, after 19 addresses)
+ 640.9 s: 169.254.197.133

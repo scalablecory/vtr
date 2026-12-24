@@ -101,7 +101,7 @@ vtr::task<void> machine_moves(small_office& office, client_type& client) {
   io::format(office.machine.interface().address, address);
   std::printf("%6.0f s: still %s, which is of no use here\n", office.seconds(), address);
   // guide: anew
-  client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine
+  client.start_over(); // forget the address, and ask for one as a new machine
   // guide: end
   tell(office, "it asks anew");
   co_await office.loop.sleep_for(vtr::time::seconds(60));

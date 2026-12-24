@@ -1,0 +1,22 @@
+{
+ "why": "Per-coroutine frame budgets of the mDNS responder (mdns_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. While the responder runs it holds run's frame and the block of the largest step (handle), on GCC also the frames of what the step awaits. A step that run awaits without own_frame grows run past its budget under Clang, which places the frame of each call that is awaited at once in the caller's (coro's VTR_CORO_AWAIT_ELIDABLE). Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::mdns::responder<.*>::",
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::mdns::responder<>::answer_multicast": 256,
+   "vtr::mdns::responder<>::goodbye": 512,
+   "vtr::mdns::responder<>::handle": 2432,
+   "vtr::mdns::responder<>::run": 960,
+   "vtr::mdns::responder<>::send_deferred": 320,
+   "vtr::mdns::responder<>::send_pending": 384
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::mdns::responder<>::answer_multicast": 320,
+   "vtr::mdns::responder<>::goodbye": 576,
+   "vtr::mdns::responder<>::handle": 1152,
+   "vtr::mdns::responder<>::run": 1152,
+   "vtr::mdns::responder<>::send_deferred": 512,
+   "vtr::mdns::responder<>::send_pending": 384
+  }
+ }
+}

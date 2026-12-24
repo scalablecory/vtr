@@ -408,7 +408,7 @@
   "libraries/media/color/include/vtr/color/signal.hpp": ["rec2020_display_definition", "signal_bits", "ycbcr", "ycbcr_space"],
   "libraries/media/color/include/vtr/color/space.hpp": ["color_space", "d50", "lab", "lch", "luv", "mat3", "oklab", "oklch", "rgb", "rgb_linear", "transfer_function", "white_point", "xyy", "xyz"],
   "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp": ["client_stats", "config", "lease_info", "message", "message_type", "no_lease_store", "state"],
-  "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp": ["client_stats", "config", "dhcp6_host", "duid", "message_type", "other_config", "state", "status"],
+  "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp": ["client_stats", "config", "duid", "message_type", "other_config", "state", "status"],
   "libraries/net/dns/include/vtr/dns/message.hpp": ["header", "reader", "reader::question", "reader::record"],
   "libraries/net/dns/include/vtr/dns/resolver.hpp": ["config", "rcode", "resolver_stats", "result"],
   "libraries/net/ethernet/include/vtr/ethernet/ethernet.hpp": ["arp_op", "arp_packet", "header", "neighbor_cache::config", "neighbor_cache::entry"],
@@ -1370,7 +1370,6 @@
   "examples/web-app/sim/https.cpp": ["co_await browse() then ?:"],
   "hal/lan95xx/examples/lan95xx_example.cpp": ["co_await enumerate() then ||"],
   "hal/lan95xx/fuzz/rx_fuzz.cpp": ["co_await enumerate() then ||"],
-  "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp": ["co_await refresh() then ||", "co_await refresh() then ||"],
   "libraries/net/http/tests/http_test.cpp": ["co_await finish() then ?:", "co_await finish() then ?:", "co_await write() then ||"],
   "libraries/platform/usb/tests/hid_test.cpp": ["co_await enumerate() then ||"],
   "libraries/platform/usb/tests/recovery_test.cpp": ["co_await until_down() then &&"]

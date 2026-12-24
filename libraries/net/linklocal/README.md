@@ -9,7 +9,8 @@ address in 169.254/16, checks it with ARP probes, claims it and claims another w
 loses it. A sans-I/O engine and a coroutine driver over a timer service and a host that
 probes and configures; it names no stack, and the native stack's side is netstack's
 `net::link_local_host_adapter`. When to start and stop it (no lease for a while, a lease
-arriving) is the host's policy: the web hosts' `web::link_local` option.
+arriving) is the host's policy: the web hosts' `web::link_local` option, or the class of
+the guide. [USAGE.md](USAGE.md) shows it in use, alone and beside `dhcp`.
 
 - The first candidate is a hash of the MAC, the same at every start; later ones come
   from a generator keyed by the MAC and an entropy key.
@@ -25,16 +26,6 @@ arriving) is the host's policy: the web hosts' `web::link_local` option.
 API: `vtr/linklocal/engine.hpp` (`engine`, `engine_config`, `first_candidate`),
 `vtr/linklocal/agent.hpp` (`agent`, `host`), `vtr/linklocal/arp.hpp`
 (`broadcast_link_local_arp`).
-
-```cpp
-net::link_local_host_adapter host(stack);
-linklocal::agent<exec::executor, net::link_local_host_adapter> agent(
-    ex, host, {.seed = entropy_key, .mac = stack.mac()});
-stack.set_address_lost_hook(
-    [](void* a) noexcept { static_cast<decltype(agent)*>(a)->lost(); }, &agent);
-net::attach_device<&linklocal::broadcast_link_local_arp>(stack, nic);
-co_await agent.run(stop);   // claims and keeps an address until `stop`
-```
 
 Standards: RFC 3927 (May 2005).
 
@@ -54,9 +45,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3927.md`.
 ## Ownership, cancellation, allocation
 The engine holds its state by value. The agent keeps pointers to its timer service and
 host, which must outlive it; `run()` is one coroutine whose frame comes from the
-caller's task allocation, held for the agent's whole run. Cancelling `run()`'s token
-ends a probe series in progress or unbinds the bound address, then returns. Nothing
-allocates.
+default pool, held for the agent's whole run. Cancelling `run()`'s token ends a probe
+series in progress or unbinds the bound address, then returns; `run()` may be called
+again. Nothing else allocates.
 
 ### Errors
 The engine's and the agent's constructors throw `invalid_argument` (`invalid_argument`)
@@ -65,17 +56,29 @@ rate limit are outcomes the engine handles; the host's calls are `noexcept` in t
 stack's adapter.
 
 ## Limits and frames
-One task per agent, one frame, no buffers. A host with `max_conflicts` conflicts in a
-row probes one candidate per `rate_limit_interval` (60 s) from then on.
+One task per agent, one frame, no buffers. `run`'s frame is 256 bytes with GCC 14 (debug)
+and 208 with Clang 20 (optimized) in `examples/linklocal_cost.cpp` on x86-64, by
+`tools/frames/frames.py list`; it comes from the default pool. After `max_conflicts` (10)
+conflicts a new candidate is probed at most once per `rate_limit_interval` (60 s). The
+count begins anew after an address that was held for that long.
 
 ## Known hazards
-- The stack has one probe series, which a DHCP client and the agent share through
-  `net::probe_series` (decision 0112 item 7): a DHCP probe replaces the agent's series,
-  the agent waits until the client's ends and probes the same candidate again from the
-  start (`engine::interrupted`), and neither reads the other's verdict. A host that
+- **The address-lost hook outlives the agent.** The composition wires
+  `stack::set_address_lost_hook` to `lost()`. If the stack lives longer, clear the hook
+  before the agent goes. Without the hook a lost address is not replaced.
+- **Without the ARP rewrite, a duplicate can stay unseen.** Nothing reports that a
+  composition did not attach its device with `broadcast_link_local_arp`. With it, two
+  hosts that had one address before their networks were joined can still both keep it for
+  long.
+- **A DHCP client beside the agent needs a host of its own.** It shares the probe series
+  (below) and declares `broadcast_replies()`: the guide's `any_address.hpp` has one.
+- **One probe series for two.** The stack has one, which a DHCP client and the agent share
+  through `net::probe_series` (decision 0112 item 7): a DHCP probe replaces the agent's
+  series, the agent waits until the client's ends and probes the same candidate again from
+  the start (`engine::interrupted`), and neither reads the other's verdict. A host that
   probes through a plain `net::dhcp_host_adapter` beside the agent still shares the raw
   series; the UEFI host's `link_local_dhcp_host` does not.
-- The rewrite is not applied to frames the device segments (TCP only), which are never
+- **The rewrite skips segmented frames.** Those the device segments are TCP only, never
   ARP.
 
 ## Not supported

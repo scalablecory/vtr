@@ -222,6 +222,27 @@ TEST_CASE("linklocal: from MAX_CONFLICTS on, a new candidate waits RATE_LIMIT_IN
   CHECK(e.step(now + time::seconds(60), false).what == action::kind::probe);
 }
 
+TEST_CASE("linklocal: the conflicts before an address that was held for RATE_LIMIT_INTERVAL no "
+          "longer count; those before one lost sooner do") {
+  for (const bool held_long : {true, false}) {
+    linklocal::engine e(config_for(mac_a));
+    time::instant now = at_s(0);
+    e.start(now);
+    for (int i = 0; i < 9; ++i) {
+      REQUIRE(next_act(e, now).what == action::kind::probe);
+      REQUIRE(e.step(now, true).what == action::kind::retry);
+    }
+    while (e.current() != state::bound)
+      (void)next_act(e, now);
+    now = now + (held_long ? time::seconds(60) : time::milliseconds(59'999));
+    e.lost(now);
+    CHECK_EQ(e.stats().conflicts, 10u);
+    CHECK_EQ(e.stats().rate_limited, held_long ? 0u : 1u);
+    const time::instant next = e.step(now, false).next;
+    CHECK(held_long ? next <= now + time::seconds(1) : next == now + time::seconds(60));
+  }
+}
+
 TEST_CASE("linklocal: a series another prober took starts again for the same candidate, later") {
   linklocal::engine e(config_for(mac_a));
   time::instant now = at_s(0);

@@ -14,7 +14,7 @@
 // - lost(): the stack gave the address up; it counts as a conflict and the next
 //   candidate is probed.
 // - After MAX_CONFLICTS conflicts, a new candidate is probed at most once per
-//   RATE_LIMIT_INTERVAL (2.2.1).
+//   RATE_LIMIT_INTERVAL (2.2.1). An address held for that long begins the count anew.
 //
 // Candidates are uniform over 169.254.1.0 to 169.254.254.255 (2.1). The first is a hash
 // of the MAC alone, so a host takes the same address each time it starts on a quiet link;
@@ -145,8 +145,10 @@ private:
   random::generator rng_;
   io::ipv4_address candidate_;
   state state_ = state::idle;
-  unsigned sent_ = 0;                       // probes sent for this candidate
-  time::instant at_ = time::instant::max(); // when the current state next acts
+  unsigned sent_ = 0;             // probes sent for this candidate
+  unsigned recent_conflicts_ = 0; // since an address was last held for a rate limit interval
+  time::instant bound_at_ = time::instant::max(); // the last bind; max after a conflict
+  time::instant at_ = time::instant::max();       // when the current state next acts
   engine_stats stats_{};
 };
 

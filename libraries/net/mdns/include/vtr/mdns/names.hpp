@@ -14,13 +14,19 @@ namespace vtr::mdns {
 inline constexpr std::size_t max_hostname = 50;
 static_assert(max_hostname + 1 + 10 <= 63);
 
-// Whether `name` can be config::hostname: 1 to max_hostname bytes. A responder given any
-// other has no name: run() returns at once and sends nothing.
+// Whether `name` can be config::hostname: 1 to max_hostname letters, digits and hyphens, no
+// hyphen first or last (RFC 952 as RFC 1123 2.1 amends it). A responder given any other has
+// no name: run() returns at once and sends nothing. Only for the name this host gives
+// itself: mDNS lets others use any UTF-8 (RFC 6762 16), and theirs are not checked by it.
 constexpr bool valid_hostname(const char* name) noexcept {
   std::size_t n = 0;
-  while (name && name[n] != '\0' && n <= max_hostname)
-    ++n;
-  return n >= 1 && n <= max_hostname;
+  for (; name && name[n] != '\0'; ++n) {
+    const char c = name[n];
+    const bool alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    if (n == max_hostname || !(alnum || (c == '-' && n != 0)))
+      return false;
+  }
+  return n != 0 && name[n - 1] != '-';
 }
 
 // Whether `type` is a service type: `_name._tcp` or `_name._udp`, the name 1-15 bytes of

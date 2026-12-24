@@ -7,6 +7,16 @@ vtr_test(NAME linklocal_test SOURCES tests/linklocal_test.cpp DEPS linklocal exe
          TIMEOUT 60)
 vtr_test(NAME linklocal_stack_test SOURCES tests/linklocal_stack.cpp
          DEPS linklocal netstack executor simulation TIMEOUT 60)
-vtr_example(NAME linklocal_example SOURCES examples/linklocal_example.cpp DEPS linklocal RUN
-            FOOTPRINT linklocal)
+vtr_example(NAME linklocal_example SOURCES examples/linklocal_example.cpp DEPS linklocal
+            OUTPUT examples/linklocal_example.out FOOTPRINT linklocal)
+foreach(example linklocal_first linklocal_neighbors linklocal_cost)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/workshop.hpp
+              DEPS linklocal dhcp netstack executor simulation OUTPUT examples/${example}.out)
+endforeach()
+foreach(example linklocal_dhcp linklocal_moved)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/any_address.hpp
+              examples/workshop.hpp
+              DEPS linklocal dhcp netstack executor sync simulation
+              OUTPUT examples/${example}.out)
+endforeach()
 vtr_benchmark(NAME linklocal_bench SOURCES benchmarks/linklocal_bench.cpp DEPS linklocal)
