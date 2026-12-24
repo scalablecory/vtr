@@ -344,11 +344,12 @@ class Changed(Fixture):
         self.assertIsNone(run.stage_build('linux-gcc', run.Deadline(0), True, select=[],
                                           only={'no_such_test'}))
 
-    def test_a_cmake_change_runs_every_test(self):
+    def test_a_cmake_change_leaves_every_component_to_the_dependents_stage(self):
         self.changed = ['libraries/core/core/src/a.cpp', 'cmake/vtr.cmake']
         r = self.stage()
-        self.assertEqual(self.presets, [('linux-gcc', None)])
-        self.assertIn('a tree-wide file, every test', r.note)
+        self.assertEqual((r.state, self.presets), ('clean', []))
+        self.assertIn('a tree-wide file: every component is a dependent', r.note)
+        self.assertEqual(self.bases, 1)
 
     def test_documents_alone_build_nothing(self):
         self.changed = ['libraries/net/http2/README.md', 'plan/tools.md']
@@ -376,8 +377,10 @@ class Tiers(unittest.TestCase):
         self.assertNotIn('tidy', run.OUTER)
 
     def test_the_last_line_holds_every_other_stage_and_the_full_tidy(self):
-        self.assertEqual(set(run.LAST_LINE), set(run.STAGES) - {'tidy-changed',
-                                                               'linux-gcc-changed'})
+        self.assertEqual(set(run.LAST_LINE), set(run.STAGES) - {
+            'tidy-changed', 'linux-gcc-changed', 'linux-gcc-dependents'})
+        # The dependents fill what outer's budget leaves: after every other stage.
+        self.assertEqual(run.OUTER[-1], 'linux-gcc-dependents')
         # The full tidy reads the image presets' trees: it comes after them.
         for p in ('linux-clang', 'kvm-x86_64', 'qemu-riscv32'):
             self.assertLess(run.LAST_LINE.index(p), run.LAST_LINE.index('tidy'))

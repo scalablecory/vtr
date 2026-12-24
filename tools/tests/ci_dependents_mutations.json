@@ -1,0 +1,205 @@
+[
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "a component reached twice keeps the longer path's distance",
+  "from": "                if u not in dist:",
+  "to": "                if True:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "every dependent is one step from the change",
+  "from": "                    dist[u] = dist[n] + 1",
+  "to": "                    dist[u] = 1",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "a test belongs to the shallowest component holding it",
+  "from": "    best = max((c for c in component_dirs",
+  "to": "    best = min((c for c in component_dirs",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "an application's tests are grouped by its area (examples/) alone",
+  "from": "'/'.join(definer.split('/')[:2])",
+  "to": "'/'.join(definer.split('/')[:1])",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "the changed component is listed as its own dependent",
+  "from": "            elif dist.get(name, 0) > 0:",
+  "to": "            elif dist.get(name, -1) >= 0:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "dependents come in manifest order, not nearest first",
+  "from": "                comps.append(((dist[name], index), g))",
+  "to": "                comps.append(((index,), g))",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "an application counts as a dependent only through the changed components, not their dependents",
+  "from": "by_dir.items() if n in dist]",
+  "to": "by_dir.items() if n in changed]",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "after a tree-wide change an application not naming a component is left out",
+  "from": "    apps = [a for a in sorted(apps) if tree_wide or uses(a, reached)]",
+  "to": "    apps = [a for a in sorted(apps) if uses(a, reached)]",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "the applications come before the components",
+  "from": "    return [g for _, g in sorted(comps)] + apps",
+  "to": "    return apps + [g for _, g in sorted(comps)]",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "a build is priced as if on one job",
+  "from": "    build = sum(prices[c] for c in commands) / jobs",
+  "to": "    build = sum(prices[c] for c in commands) / 1",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "a test run is predicted shorter than its longest test",
+  "from": "    run = max(sum(tests) / jobs, max(tests, default=0))",
+  "to": "    run = sum(tests) / jobs",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "a step two groups share is priced twice",
+  "from": "        if round_cost + predict(commands | set(cmds),",
+  "to": "        if round_cost + predict(list(commands) + list(cmds),",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "a group with nothing to do is passed over and named as not reached",
+  "from": "        if not cmds and not secs:",
+  "to": "        if False:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "the first group that does not fit ends the choice, so a later smaller one is never taken",
+  "from": "            over.append(g)",
+  "to": "            over.extend(order[order.index(g):])\n            break",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/dependents.py",
+  "why": "a directory's name prefix counts as the directory (tcpx for tcp)",
+  "from": "    marks = tuple(d.rstrip('/') + '/' for d in dirs)",
+  "to": "    marks = tuple(d.rstrip('/') for d in dirs)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/run.py",
+  "why": "the dependents are started before the changed components' own tests passed",
+  "from": "    if any(not ledger.done(n, fps.get(n)) for n in own):",
+  "to": "    if False and any(not ledger.done(n, fps.get(n)) for n in own):",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/run.py",
+  "why": "a dependent with nothing to build or run is not counted as reached",
+  "from": "        done += [g for g in left if not (work[g][0] or work[g][1])]  # built and passed",
+  "to": "        pass",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/run.py",
+  "why": "the choice spends the time the round's stop keeps for the end of the tier",
+  "from": "        taken, left = dependents.choose(left, work, priced, dl.left() - dependents.STOP, JOBS)",
+  "to": "        taken, left = dependents.choose(left, work, priced, dl.left(), JOBS)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/run.py",
+  "why": "a round's build and tests may run to the tier's deadline",
+  "from": "        r = as_result(stage_preset(preset, select, Deadline(dl.left() - dependents.STOP),",
+  "to": "        r = as_result(stage_preset(preset, select, Deadline(dl.left()),",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/run.py",
+  "why": "a failed round does not name the dependents it left",
+  "from": "            r.unreached = left",
+  "to": "            pass",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/run.py",
+  "why": "a round stopped short counts its groups as reached",
+  "from": "            left = cut + left",
+  "to": "            left = left",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/run.py",
+  "why": "the base advances with dependents not reached, so no later run comes back to them",
+  "from": "    if not left:\n        record_tidy_base(ch.stages, DEPENDENTS_BASES)",
+  "to": "    if True:\n        record_tidy_base(ch.stages, DEPENDENTS_BASES)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/run.py",
+  "why": "the tier's verdict does not name what the dependents stage did not reach",
+  "from": "        unreached += r.unreached",
+  "to": "        pass",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/cost.py",
+  "why": "a command's last 1 to 7 bytes are not hashed",
+  "from": "    if rest:",
+  "to": "    if False:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/cost.py",
+  "why": "a block is not mixed as ninja's MurmurHash64A mixes it",
+  "from": "        k ^= k >> 47",
+  "to": "        k ^= k >> 46",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/cost.py",
+  "why": "a ccache hit is priced at its hit time, not a cold compile's",
+  "from": "        if s is not None and s >= CACHE_HIT:",
+  "to": "        if s is not None:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/cost.py",
+  "why": "a reference ratio needs one sample more than RATIO_SAMPLES",
+  "from": "        if len(pairs) >= RATIO_SAMPLES:",
+  "to": "        if len(pairs) > RATIO_SAMPLES:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/cost.py",
+  "why": "a test ctest has no record of costs a fixed 2 s, not the median",
+  "from": "    default = statistics.median(costs.values()) if costs else 2.0",
+  "to": "    default = 2.0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ },
+ {
+  "file": "tools/ci/cost.py",
+  "why": "a test run's wall time ignores its longest test",
+  "from": "    return build_cpu / jobs, max(sum(tests) / jobs, max(tests, default=0))",
+  "to": "    return build_cpu / jobs, sum(tests) / jobs",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
+ }
+]

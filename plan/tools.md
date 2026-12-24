@@ -1079,9 +1079,11 @@ Done:
     count as not done: the first runs after the merge redo everything.
   - [x] Every preset stage and `regenerate` configure from the preset each run (seconds),
     so a flag a preset gains reaches an existing tree.
-  - [ ] **A cold outer run after a tree-wide change does not fit.** A change to `cmake/`,
-    `tools/ci/` or the root CMake files tests every component, so linux-gcc builds and
-    tests the whole tree: measured with the whole tree in outer (load 0.94 when the lock
+  - [x] **A cold outer run after a tree-wide change ends inside its budget:** it is the
+    dependents stage's (below), every component a dependent in manifest order, so it
+    stops at what fits instead of at the budget. Before, a change to `cmake/`,
+    `tools/ci/` or the root CMake files tested every component, so linux-gcc built and
+    tested the whole tree: measured with the whole tree in outer (load 0.94 when the lock
     admitted it, 13.50 at the end; `CCACHE_DISABLE=1`, a comment added to `failure.hpp`,
     `-fno-var-tracking`), linux-gcc's build was at step 2,122 of 2,199 when the budget
     stopped it (1,156 s); its tests alone: 1,312 in 246 s (user 885 s, sys 120 s; load
@@ -1092,16 +1094,48 @@ Done:
     web, x509, http3, hyperv, the netstack test variants, the hello-web twins,
     `m1_sim_https`); targets of several sources hold 38 % of the compile time. Or a
     narrower tree-wide list (a `cmake/` file only some components include).
-  - [ ] **Next (decided by the lead, 2026-12-23, from the merge's intent review): outer
-    fills its remaining budget with dependents.** After the changed components' own tests
-    pass, `linux-gcc-changed` builds and tests their dependents, nearest first by the
-    dependency graph, and stops at a dependent boundary predicted from `.ninja_log` times
-    and the ledger's test times to stay inside 1200 s, with a margin that holds under load
-    (measure it loaded). It never ends a run over budget; the verdict lists what it did
-    not reach, which the last line runs. A tree-wide change gets the same treatment
-    (components nearest the changed file first), which closes the item above. Evidence:
-    a cold `failure.hpp` change passes outer in 203 s having compiled 16 build steps and
-    no caller, so a signature change in a core header could merge with its callers broken.
+  - [x] **Outer fills its remaining budget with dependents** (decided by the lead,
+    2026-12-23, from the merge's intent review; 2026-12-24, `tools/ci/dependents.py`,
+    `tools/ci/cost.py`, `stage_dependents` in `tools/ci/run.py`;
+    `tools/tests/test_ci_dependents.py`, 24 cases; `tools/tests/ci_dependents_mutations.json`,
+    29, all killed). A stage of its own, `linux-gcc-dependents`, last in outer: once the
+    changed components' own tests have passed at this tree, the tests of their dependents,
+    grouped by the component (else the application directory) that defined them, nearest
+    first by the manifest's reverse dependencies, then the applications whose build
+    commands name a changed component or a dependent; in rounds, each the groups
+    predicted to fit in what is left (build steps `ninja -n` would run, priced from
+    `.ninja_log` by ninja's own command hash, ccache hits and unseen compiles at the
+    tree's mean real compile; tests at ctest's `CTestCostData.txt` means; a shared step
+    counted once; times 1.5, plus 15 s a round), a group that does not fit passed over for
+    a later smaller one, each round's build and tests stopped 10 s before the deadline.
+    The tier's verdict names the dependents not reached ("not reached in the budget, for
+    the last line: N dependents (...)"); the stage's base advances only when it reached
+    them all, so the next outer run comes back to them. After a tree-wide change
+    `linux-gcc-changed` runs nothing and every component is a dependent, in manifest order
+    (every dependency first). Evidence before: a cold `failure.hpp` change passed outer in
+    203 s having compiled 16 build steps and no caller. Planned on main's linux-gcc tree
+    with every build step cold (read only): a `core` change has 135 dependent groups, of
+    which 41 (361 tests: allocators to web) fit in the 990 s an outer run leaves after
+    the 203 s above; the planning took 9 s.
+    - Decided here: a stage of its own after `tidy-changed`, not inside
+      `linux-gcc-changed` as the item had it, so that the dependents cannot starve the
+      tidy of what changed; the alternative reserved tidy's predicted time inside one
+      stage. A group passed over does not end the choice (the item's "stops at a
+      boundary"): a later, smaller dependent may still fit, and every one passed over is
+      named. Dependents are found by the manifest graph, not by which tests' objects
+      include the changed file: on a warm tree a dependent the change does not reach has
+      nothing to build and its tests are current, so it costs nothing; on a cold tree
+      nothing tells them apart.
+    - [ ] Measure the margin loaded (the item's "measure it loaded"; needs the build
+      slot): a cold outer run after a `failure.hpp` comment, `CCACHE_DISABLE=1`, under
+      `tools/perf/lock.py` beside a `check.py build -p linux-clang` load: `tools/ci.sh
+      outer`; it must end inside 1,200 s, and its `linux-gcc-dependents` line's predicted
+      against actual round times say whether 1.5 holds. Then a tree-wide one (a comment in
+      `cmake/vtr.cmake`).
+    - [ ] Predictions take a ccache hit's cold cost from the tree's mean compile (10.4 s
+      on linux-gcc, 376 of its 1,335 compiles last recorded as hits): a per-command
+      record of the longest time each command took (`build/ci-state/`) would price them
+      from their own history.
   - [ ] Deps is now most of a change-scoped outer run (163 s and 169 s of 203 s and
     229 s): its tool-test discovery runs in full every time.
   - [ ] A component with no test defined under it (a hal driver tested from elsewhere)

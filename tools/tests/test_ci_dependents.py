@@ -1,0 +1,337 @@
+"""tools/ci/run.py's linux-gcc-dependents stage, tools/ci/dependents.py's choice of the
+dependents that fit, and tools/ci/cost.py's prices, on fixture graphs, logs and trees.
+The stage runs under main(), so its verdict line is the tier's; every program it would
+run (ctest, ninja, the build) is faked. Mutations: tools/tests/ci_dependents_mutations.json."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location('ci_dependents_subject', ROOT / 'tools/ci/run.py')
+run = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(run)
+dependents, cost = run.dependents, run.cost
+
+MANIFEST = [  # manifest order: every dependency before its dependents
+    {'name': 'core', 'dir': 'libraries/core/core', 'deps': []},
+    {'name': 'zlib', 'dir': 'libraries/core/zlib', 'deps': []},
+    {'name': 'tcp', 'dir': 'libraries/net/tcp', 'deps': ['core']},
+    {'name': 'http', 'dir': 'libraries/net/http', 'deps': ['tcp', 'zlib']},
+    {'name': 'dns', 'dir': 'libraries/net/dns', 'deps': ['core']},  # after http, nearer core
+]
+
+
+class Graph(unittest.TestCase):
+    def test_distance_is_the_shortest_path_up_the_reverse_dependencies(self):
+        self.assertEqual(dependents.reverse_distances(MANIFEST, {'core'}),
+                         {'core': 0, 'tcp': 1, 'http': 2, 'dns': 1})
+        # Through either changed component, the nearer one counts.
+        self.assertEqual(dependents.reverse_distances(MANIFEST, {'core', 'zlib'}),
+                         {'core': 0, 'zlib': 0, 'tcp': 1, 'http': 1, 'dns': 1})
+        self.assertEqual(dependents.reverse_distances(MANIFEST, {'http'}), {'http': 0})
+
+    def test_a_test_belongs_to_the_deepest_component_else_its_application(self):
+        comps = ['libraries/net/http', 'libraries/net/http/sub']
+        self.assertEqual(dependents.owner('libraries/net/http/sub/tests', comps),
+                         'libraries/net/http/sub')
+        self.assertEqual(dependents.owner('libraries/net/http', comps), 'libraries/net/http')
+        self.assertEqual(dependents.owner('libraries/net/httpx', comps), 'libraries/net')
+        self.assertEqual(dependents.owner('examples/web-app/sim', comps), 'examples/web-app')
+        self.assertEqual(dependents.owner('.', comps), '.')
+
+    def candidates(self, changed, tree_wide=False, uses=lambda app, dirs: True):
+        groups = ['examples/b', 'libraries/net/http', 'examples/a', 'libraries/net/tcp',
+                  'libraries/core/core', 'libraries/core/zlib', 'libraries/net/dns']
+        manifest = [dict(c, dir='/r/' + c['dir']) for c in MANIFEST]
+        return dependents.candidates(groups, manifest, '/r', changed, tree_wide, uses)
+
+    def test_dependents_come_nearest_first_then_the_applications(self):
+        # dns, one step from core, before http, two steps, though the manifest lists it later.
+        self.assertEqual(self.candidates({'core'}), [
+            'libraries/net/tcp', 'libraries/net/dns', 'libraries/net/http', 'examples/a',
+            'examples/b'])
+        # zlib's nearest dependent is http; the changed component itself is not listed.
+        self.assertEqual(self.candidates({'zlib'}),
+                         ['libraries/net/http', 'examples/a', 'examples/b'])
+
+    def test_an_application_is_a_dependent_only_when_its_build_names_one(self):
+        seen = []
+
+        def uses(app, dirs):
+            seen.append((app, sorted(dirs)))
+            return app == 'examples/b'
+        self.assertEqual(self.candidates({'zlib'}, uses=uses), ['libraries/net/http',
+                                                               'examples/b'])
+        self.assertEqual(seen[0], ('examples/a', ['/r/libraries/core/zlib',
+                                                  '/r/libraries/net/http']))
+
+    def test_after_a_tree_wide_change_every_group_comes_in_manifest_order(self):
+        self.assertEqual(self.candidates(set(), tree_wide=True, uses=lambda a, d: False), [
+            'libraries/core/core', 'libraries/core/zlib', 'libraries/net/tcp',
+            'libraries/net/http', 'libraries/net/dns', 'examples/a', 'examples/b'])
+
+    def test_a_command_names_a_directory_by_a_path_under_it(self):
+        self.assertTrue(dependents.mentions(['g++ -I/r/lib/tcp/include -c x.cpp'], ['/r/lib/tcp']))
+        self.assertFalse(dependents.mentions(['g++ -I/r/lib/tcpx/include'], ['/r/lib/tcp']))
+
+
+class Choose(unittest.TestCase):
+    """dependents.choose on one job, so a prediction is MARGIN * (build + tests)."""
+
+    def choose(self, order, work, prices, available):
+        return dependents.choose(order, work, prices, available, jobs=1, margin=2,
+                                 round_cost=10)
+
+    def test_what_fits_is_taken_and_a_later_smaller_group_after_one_that_does_not(self):
+        work = {'a': (['ca'], [5]), 'big': (['cb'], [5]), 'c': (['cc'], [5])}
+        prices = {'ca': 20, 'cb': 100, 'cc': 10}
+        # a: 10 + 2 * 25 = 60; a+big: 10 + 2 * 130; a+c: 10 + 2 * (30 + 10) = 90.
+        self.assertEqual(self.choose(['a', 'big', 'c'], work, prices, 90), (['a', 'c'], ['big']))
+        self.assertEqual(self.choose(['a', 'big', 'c'], work, prices, 89), (['a'], ['big', 'c']))
+
+    def test_a_step_two_groups_share_is_counted_once(self):
+        work = {'a': (['shared', 'ca'], []), 'b': (['shared', 'cb'], [])}
+        prices = {'shared': 30, 'ca': 5, 'cb': 5}
+        # Both: 10 + 2 * (30 + 5 + 5) = 90; counted twice it would be 150.
+        self.assertEqual(self.choose(['a', 'b'], work, prices, 90), (['a', 'b'], []))
+
+    def test_tests_last_their_sum_over_the_jobs_or_the_longest(self):
+        self.assertEqual(dependents.predict(set(), [10, 10, 10, 10], {}, jobs=4, margin=1), 10)
+        self.assertEqual(dependents.predict(set(), [30, 1, 1], {}, jobs=4, margin=1), 30)
+        self.assertEqual(dependents.predict({'c'}, [], {'c': 40}, jobs=4, margin=1.5), 15)
+
+    def test_a_group_with_nothing_to_do_is_neither_taken_nor_passed_over(self):
+        work = {'a': ([], []), 'b': (['cb'], [1])}
+        self.assertEqual(self.choose(['a', 'b'], work, {'cb': 1}, 0), ([], ['b']))
+
+
+class Prices(unittest.TestCase):
+    # A ninja log line of `cp a.c a.o`, written by ninja 1.11.1 for this fixture.
+    LOG = '# ninja log v5\n0\t2\t1798094967331439634\ta.o\t2cccbefcc1ee8fa1\n'
+
+    def test_a_command_hashes_as_ninja_s_log_records_it(self):
+        self.assertEqual(cost.murmur64a(b'cp a.c a.o'), 0x2cccbefcc1ee8fa1)
+        self.assertEqual(cost.read_log(self.LOG), {0x2cccbefcc1ee8fa1: 0.002})
+        # Every tail length takes ninja's switch (1 to 7 bytes past a multiple of 8).
+        self.assertEqual(len({cost.murmur64a(b'x' * n) for n in range(17)}), 17)
+
+    def test_a_cache_hit_or_an_unseen_compile_costs_the_mean_of_the_real_ones(self):
+        cmds = ['cc -c a.cpp', 'cc -c b.cpp', 'cc -c hit.cpp', 'ld -o app']
+        times = {cost.murmur64a(c.encode()): s for c, s in zip(cmds, (4.0, 8.0, 0.05, 1.5))}
+        p = cost.Prices(times, cmds)
+        self.assertEqual([p.of(c) for c in cmds], [4.0, 8.0, 6.0, 1.5])
+        self.assertEqual(p.of('cc -c new.cpp'), 6.0)
+        self.assertEqual(p.of('script new'), 1.5)
+        self.assertEqual(p.unseen, 2)
+        self.assertEqual(p.total(['cc -c a.cpp', 'ld -o app']), 5.5)
+
+    def test_an_unseen_compile_takes_a_reference_tree_s_time_at_the_trees_ratio(self):
+        cmds = ['cc -c s%d.cpp' % i for i in range(dependents_samples())]
+        times = {cost.murmur64a(c.encode()): 3.0 for c in cmds}
+        reference = {'s%d.cpp' % i: 1.5 for i in range(len(cmds))}
+        reference['new.cpp'] = 10.0
+        p = cost.Prices(times, cmds, reference)
+        self.assertEqual((p.ratio, p.of('cc -c new.cpp')), (2.0, 20.0))
+        # With a sample fewer, the ratio is not believed: the tree's own mean.
+        p = cost.Prices(times, cmds[1:], reference)
+        self.assertEqual((p.ratio, p.of('cc -c new.cpp')), (None, 3.0))
+
+    def test_ctest_s_record_is_read_up_to_its_failed_tests(self):
+        costs = cost.read_test_costs('a_test 3 1.5\nb_test 1 4\n---\nb_test\n')
+        self.assertEqual(costs, {'a_test': 1.5, 'b_test': 4.0})
+        self.assertEqual(cost.test_seconds(['a_test', 'new'], costs), [1.5, 2.75])
+        self.assertEqual(cost.wall(80, [1, 1, 30], jobs=8), (10, 30))
+
+
+def dependents_samples():
+    return cost.RATIO_SAMPLES
+
+
+def listing(root, tests):
+    """ctest JSON of TESTS: (name, directory defining it, its target)."""
+    files = sorted({d for _, d, _ in tests})
+    return {'backtraceGraph': {
+        'files': [os.path.join(root, d, 'CMakeLists.txt') for d in files],
+        'nodes': [{'file': i} for i in range(len(files))]},
+        'tests': [{'name': n, 'backtrace': files.index(d), 'command': [],
+                   'properties': [{'name': 'LABELS', 'value': ['build-target:' + t]}]}
+                  for n, d, t in tests]}
+
+
+class Stage(unittest.TestCase):
+    """stage_dependents as the outer tier's one stage, on one job (run.JOBS = 1): a
+    prediction is 1.5 * (build + tests) + 15, and the round's work ends 10 s early."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.realpath(tmp.name)
+        gcc = os.path.join(self.root, 'build', 'linux-gcc')
+        os.makedirs(gcc)
+        Path(gcc, 'build.ninja').write_text('')
+        Path(gcc, 'vtr-manifest.json').write_text(json.dumps(
+            [dict(c, dir=os.path.join(self.root, c['dir'])) for c in MANIFEST]))
+        self.listing = listing(self.root, [
+            ('core_test', 'libraries/core/core', 'core_test'),
+            ('tcp_test', 'libraries/net/tcp/tests', 'tcp_test'),
+            ('http_test', 'libraries/net/http', 'http_test'),
+            ('web_sim', 'examples/web/sim', 'web'),
+            ('other_test', 'examples/other', 'other')])
+        self.dirty = {'tcp_test': ['c tcp'], 'http_test': ['c http'], 'web': ['c web'],
+                      'other': ['c other']}
+        self.prices = {'c tcp': 40, 'c http': 182, 'c web': 20, 'c other': 1}
+        self.uses = {'web': ['g++ -I%s/libraries/net/tcp/include -c w.cpp' % self.root],
+                     'other': ['g++ -I%s/examples/other/include -c o.cpp' % self.root]}
+        self.changed = ['libraries/core/core/include/vtr/core/failure.hpp']
+        self.rounds, self.bases, self.state = [], 0, 'ok'
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        for name, value in (
+                ('ROOT', self.root), ('STATE', self.root + '/state'),
+                ('LOGS', self.root + '/logs'), ('JOBS', 1),
+                ('TIERS', {'outer': (['linux-gcc-dependents'], 1200)}),
+                ('tidy_base', lambda ledger, key, what: ('abc', 'the fixture')),
+                ('changed_since', lambda base: self.changed),
+                ('record_tidy_base', self.recorded),
+                ('listing', lambda bdir, select: self.listing),
+                ('test_units', lambda p, s, only=None: [(n, 'fp') for n in sorted(only or ())]),
+                ('stage_preset', self.preset)):
+            stack.enter_context(patch.object(run, name, value))
+        for name, value in (('ninja_commands', self.ninja),
+                            ('tree_prices', lambda bdir: types_of(self.prices)),
+                            ('test_costs', lambda bdir: {'tcp_test': 10, 'http_test': 5,
+                                                         'web_sim': 5, 'other_test': 1})):
+            stack.enter_context(patch.object(cost, name, value))
+        stack.enter_context(patch.object(run.held, 'stop_if_held', lambda root: None))
+        self.addCleanup(setattr, run, 'RUN', run.RUN)
+        self.passed('core_test')
+
+    def passed(self, *names):
+        run.RUN = 'fixture-run'
+        ledger = run.Ledger('test-linux-gcc')
+        for n in names:
+            ledger.record(n, 'fp')
+        ledger.save()
+        runs = run.load_runs()
+        runs.setdefault('completed', []).append('fixture-run')
+        os.makedirs(os.path.dirname(run.runs_path()), exist_ok=True)
+        Path(run.runs_path()).write_text(json.dumps(runs))
+
+    def ninja(self, bdir, targets, cold=False):
+        return [c for t in targets for c in (self.uses if cold else self.dirty).get(t, [])]
+
+    def recorded(self, ledger, key):
+        self.assertEqual(key, run.DEPENDENTS_BASES)
+        self.bases += 1
+
+    def preset(self, preset, select, dl, dry, only=None):
+        self.rounds.append((sorted(only), round(dl.left())))
+        if self.state == 'ok':
+            self.passed(*only)
+            for n in only:
+                self.dirty.pop(next(t for t in self.listing['tests'] if t['name'] == n)
+                               ['properties'][0]['value'][0][len('build-target:'):], None)
+        return run.Result(self.state, 'ran')
+
+    def outer(self, budget):
+        out = io.StringIO()
+        with patch.object(sys, 'argv', ['run.py', 'outer', '--budget', str(budget)]), \
+                contextlib.redirect_stdout(out):
+            status = run.main()
+        self.out = out.getvalue()
+        return status, self.out.splitlines()[-1]
+
+    def test_the_dependents_that_fit_run_and_the_rest_are_named_for_the_last_line(self):
+        # tcp: 15 + 1.5 * 50 = 90; with http: 15 + 1.5 * (222 + 15), over 290; with web:
+        # 127.5. Then http alone: 15 + 1.5 * 187 = 295.5: inside the 300 s left, but not
+        # with the round's work ending 10 s before the deadline.
+        status, last = self.outer(300)
+        self.assertEqual(status, 0)
+        self.assertEqual([r[0] for r in self.rounds], [['tcp_test', 'web_sim']])
+        self.assertLessEqual(self.rounds[0][1], 290)  # its work ends 10 s early
+        self.assertGreater(self.rounds[0][1], 280)
+        self.assertIn('2 of 3 dependents tested in 1 rounds (128 s predicted, 0 s taken)',
+                      self.out)
+        self.assertIn('every stage has passed at this tree; not reached in the budget, for '
+                      'the last line: 1 dependents (libraries/net/http)', last)
+        self.assertEqual(self.bases, 0)  # the next run comes back to http
+
+    def test_a_second_round_takes_what_fits_once_the_first_has_built(self):
+        # With tcp: 15 + 1.5 * (190 + 15) = 322.5, over; alone, once tcp and web have
+        # built and passed: 15 + 1.5 * 155 = 247.5.
+        self.prices['c http'] = 150
+        status, last = self.outer(300)
+        self.assertEqual([r[0] for r in self.rounds], [['tcp_test', 'web_sim'], ['http_test']])
+        self.assertEqual((status, self.bases), (0, 1))
+        self.assertNotIn('not reached', last)
+
+    def test_a_dependent_built_and_passed_is_reached_without_a_round(self):
+        self.passed('tcp_test', 'http_test', 'web_sim')
+        self.dirty = {}
+        status, last = self.outer(300)
+        self.assertEqual((status, self.rounds, self.bases), (0, [], 1))
+        self.assertIn('3 of 3 dependents tested in 0 rounds', self.out)
+        self.assertNotIn('not reached', last)
+
+    def test_a_dependent_that_passed_before_its_build_changed_runs_again(self):
+        self.passed('tcp_test', 'http_test', 'web_sim')
+        self.dirty = {'tcp_test': ['c tcp']}
+        self.outer(300)
+        self.assertEqual([r[0] for r in self.rounds], [['tcp_test']])
+
+    def test_an_application_that_uses_no_changed_component_is_not_a_dependent(self):
+        self.outer(1200)
+        self.assertNotIn('other_test', [n for r in self.rounds for n in r[0]])
+
+    def test_a_dependent_that_fails_fails_the_tier(self):
+        self.state = 'FAIL'
+        status, last = self.outer(300)
+        self.assertEqual(status, 1)
+        self.assertIn('1 stages failed: linux-gcc-dependents', last)
+        self.assertIn('not reached in the budget, for the last line: 1 dependents', last)
+
+    def test_a_round_stopped_short_of_the_deadline_is_not_reached_not_over_budget(self):
+        self.state = 'left'
+        status, last = self.outer(300)
+        self.assertEqual((status, self.bases), (0, 0))
+        self.assertIn('every stage has passed at this tree; not reached in the budget, for '
+                      'the last line: 3 dependents (libraries/net/tcp, examples/web, '
+                      'libraries/net/http)', last)
+
+    def test_nothing_starts_before_the_changed_components_own_tests_passed(self):
+        Path(run.Ledger('test-linux-gcc').path).unlink()
+        status, last = self.outer(1200)
+        self.assertEqual((status, self.rounds), (0, []))
+        self.assertIn('3 dependents (libraries/net/tcp, libraries/net/http, examples/web)', last)
+
+    def test_a_tree_wide_change_takes_every_component_nearest_the_root_first(self):
+        self.changed = ['cmake/vtr.cmake']
+        self.dirty['core_test'] = ['c core']
+        self.prices['c core'] = 1
+        self.outer(1200)
+        self.assertEqual([r[0] for r in self.rounds],
+                         [['core_test', 'http_test', 'other_test', 'tcp_test', 'web_sim']])
+
+    def test_documents_alone_have_no_dependents(self):
+        self.changed = ['plan/tools.md']
+        status, _ = self.outer(1200)
+        self.assertEqual((status, self.rounds, self.bases), (0, [], 1))
+
+
+def types_of(prices):
+    """A stand-in for cost.Prices over a {command: seconds} table."""
+    class Table:
+        def of(self, command):
+            return prices[command]
+    return Table()
+
+
+if __name__ == '__main__':
+    unittest.main()
