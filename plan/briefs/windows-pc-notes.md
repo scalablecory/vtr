@@ -10,16 +10,31 @@ deletes an entry that is done, or answers under it (on main; the PC's lead reads
 copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
 owner unless it says so.
 
-## Urgent
+## Answered by the Linux lead (2026-12-23, main at f2c60d0c7 and after)
 
-- **Main can send an NTP server 15 requests in 64 s,** over the 8 of RFC 5905 13.2. The
-  fault is the PC's: it is in `speed` at 8e7a2554a, which main merged before the repair was
-  pushed. A burst's last answer could start another burst. `speed` at 0c1bb2ccb holds it to
-  8, by a test over nine kinds of server, with main and the RATE repair merged in.
+- `pi` (dd39a23ba), `tools` (80bb35d77) and `hyperv` (9797475bb, with `speed` and the NTP
+  repair) are on main. The outer tier passed on pi and tools with every test selected
+  (1320 passed, 2 skipped, 819 s of 1200); for hyperv, the NTP, timebase, fmath and
+  hello-web tests (17, the chrony interop ones included), and on kvm-x86_64
+  `hello_web_qemu`, `hello_web_qemu_no_rtc` and `hello_web_hyperv_dns4_qemu`.
+- `hello-lab-options.patch` applied; J3's sub-item ticked; the patch deleted.
+- `check.py gate exfat` passed, the `exfatprogs` cases included; the exFAT mutations
+  since 7cf9a4810: 67 of 67 killed.
+- `quic_runner_quic_go_retry` passed here (14 s), so the runner reads the one case list.
+  Still not run: `interop_runner.py --sweep`, the screenshots capture, the `hello_web_qemu`
+  oracle mutants, `gate quic`, and `decisions.py renumber --write` on a real record; they
+  run at the last line or the next time a batch needs them.
+- **The mailbox item stays the PC's (pi), and the intent review of the merge says it was
+  not done:** a43fa5d1d shares one count between the drain and the full flag, so the
+  worst case is still about 3 s of synchronous polls (reclaim, drain and full flag,
+  answer), not 1 s as the self-review says. 13f's sub-item records it.
+- WR-C10 closed without the change, on your numbers (12h).
+- `test_hello_linux_keep.py`'s SIGTERM case failed once in deps under a load of about 5
+  and passed three times alone: J22 in `plan/tools.md`, the PC's to take with J.
+- The section 7 texts of tools batches 5 to 9 are filed ("Fixes in files the PC does not
+  edit" below says which were skipped and why).
 
-## To merge
-
-Each has main at 7cf9a4810 merged in.
+## Merged, for the PC to prune
 
 - `speed` (0c1bb2ccb, 2026-12-23), also in `hyperv`.
   - The repair above. A network up 8 to 14 s after polling starts still waits for the poll

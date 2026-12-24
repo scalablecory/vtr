@@ -209,8 +209,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - A change to comments or README text only: `tools/check.py lint --fix --format-only` on
   the files, and compile each changed public header alone (a scratch `.cpp` that includes
   it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.
-- A documents-only item (plan, README, `.claude/`) builds nothing. Before writing a rule
-  or claim, grep for the text it replaces or contradicts; run
+- A documents-only item (plan, README, `.claude/`) builds nothing. Run
+  `tools/lint/rewrap.py --check` on each file before the first edit, and rewrap old
+  overlong paragraphs in a commit of their own, so the work's diff holds only its words.
+  Before writing a rule or claim, grep for the text it replaces or contradicts; run
   `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits it too: for a change of
   documents alone it skips the configure and the tool tests that read no document. A file
   that does not exist yet (a proposal) is written as plain text, not in backticks. Stage
@@ -225,20 +227,19 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   Markdown. A second `mutate.py` refuses and names the running one's PID: wait for that
   run's completion notice.
 - Background jobs: a long build, test, mutation spec or soak runs with
-  `run_in_background`, one job per command, its output to a file, under no timeout
-  shorter than its `--estimate`; act on its completion notice. A foreground command the
-  harness moves to the background is the same: end the turn and act on the notice.
-  Text that ends a turn does not reach the lead; only the final report
-  (`SubagentHandback`) does, so a report is sent once, when nothing is running.
-  Submit a potentially yielding launch separately from follow-up captures. Where the
-  runtime supports an initial wait, allow up to 30 seconds for verified warm short
-  commands; collect terminal results and continue serially in the same turn.
-  No watch loops, polling,
-  or waits on `pgrep -f` or on a marker in an output file (other workers run the same
-  commands, and a job that never prints the marker leaves the loop running for good).
-  To wait for a process you started that is not a background job of yours, run `tail
-  --pid=PID -f /dev/null` as one, under a timeout.
-  When a turn ends while a job runs, say which job and that the report is still to come.
+  `run_in_background`, one job per command, its output to a file, under no timeout shorter
+  than its `--estimate`; act on its completion notice. A foreground command the harness
+  moves to the background is the same: end the turn and act on the notice. Text that ends
+  a turn does not reach the lead; only the final report (`SubagentHandback`) does, so a
+  report is sent once, when nothing is running. Submit a potentially yielding launch
+  separately from follow-up captures. Where the runtime supports an initial wait, allow up
+  to 30 seconds for verified warm short commands; collect terminal results and continue
+  serially in the same turn. No watch loops, polling, or waits on `pgrep -f` or on a
+  marker in an output file (other workers run the same commands, and a job that never
+  prints the marker leaves the loop running for good). To wait for a process you started
+  that is not a background job of yours, run `tools/wait.py --pid PID --cap 0` as one (in
+  the foreground a call waits at most 100 s, then prints the command that resumes). When a
+  turn ends while a job runs, say which job and that the report is still to come.
 - Never filter a check's output to its last lines; read the log it names, or its
   summary, whole.
 - Scratch files go in a subdirectory of the scratchpad named for your task, written by

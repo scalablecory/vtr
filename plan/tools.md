@@ -1428,6 +1428,11 @@ Done:
 - [x] `tools/lint/rewrap.py FILE LINE`, `--check`, `--fix` (b0392471a);
   `--selftest-tree` (776cc6f4d) and `--selftest-tree --changed` in `ci.sh deps`
   (f521308d9).
+- [ ] **G22.** A document's backticked `tool --option` is not checked: `docs_check.py`
+  checks paths only, so the measure skill's claim that `collect.py` passes `--cpu K`
+  through stood though `collect.py` takes no `--cpu`. Check each cited option of an
+  in-tree tool against its `--help` or argparse table (a new `tools/check-deps/` check
+  in deps). (From the PC tools lessons self-review, 2026-12-23.)
 
 ## H. Perf, bench and the lock
 
@@ -1742,6 +1747,10 @@ Done:
 - [x] Obsolete: "`wait.py --cap` defaults to the timeout" (the workers' self-reviews,
   2026-12-13): the 100 s cap is deliberate, under the Bash tool's 120 s limit, and
   `--cap 0` waits the whole `--timeout`.
+- [ ] **L5.** Filing a self-review's section 7 means grepping by hand whether each text
+  is already in its target: a `lessons.py pending [SELF-REVIEW...]` that prints, per
+  proposed text, the file and line where it is filed or "absent". (From the PC tools
+  lessons self-review, 2026-12-23.)
 
 ## M. CMake helpers, test labels and cmake_tests.py
 

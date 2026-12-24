@@ -53,8 +53,10 @@ its marker and hanging indent.
   the test's and the feature's names. A measured regression (instructions, bytes, time) is
   an unticked sub-item with its numbers, not only a number in the tick's text.
 - A decision not to do a planned item (it cannot be done as written, or should not be)
-  is the owner's: leave the item open with an unticked sub-item saying why and what would
-  let it be done, and report it; never tick or close it.
+  is the lead's (`plan/rules.md` item 6): a worker leaves the item open with an unticked
+  sub-item saying why and what would let it be done, and reports it; the lead closes it as
+  "Closed without the change" with the reason and the alternative, and reports it to the
+  owner after.
 - An open item states the defect and its evidence; a fix it names is a suggestion, and
   the worker checks it first.
 - Run `tools/plan.py write` as the last step before any commit touching a phase file (an
