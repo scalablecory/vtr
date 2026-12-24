@@ -74,6 +74,7 @@ import readme_checks  # noqa: E402
 import registry  # noqa: E402  cmake/registry.json's header sets
 import usage_current  # noqa: E402
 import usage_guide  # noqa: E402
+from ci import run as ci_run  # noqa: E402  what the tiers run of a preset's tests
 
 KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 # The presets whose tests a README or a footprint gate may name; together they register
@@ -87,10 +88,10 @@ EXEMPLARS = ROOT / '.claude' / 'skills' / 'new-library' / 'exemplars.md'
 
 
 class Presets:
-    """What the presets' CMake files say, all presets together: `tests`, every test name;
-    `unread`, {preset: why its names could not be read}; `examples`, the tests that compare
-    an example's output (usage_guide.tested_examples), and `examples_whole`, whether every
-    preset's are in it; `components`, {name: manifest entry}."""
+    """What the presets' CMake files say, all presets together: `tests`, every test name; `unread`,
+    {preset: why its names could not be read}; `examples`, the tests that compare an example's
+    output (usage_guide.tested_examples) and those that a tier runs (usage_guide.tier_tests), and
+    `examples_whole`, whether every preset's are in it; `components`, {name: manifest entry}."""
 
     def __init__(self):
         self.tests, self.unread, self.examples, self.components = set(), {}, [], {}
@@ -102,7 +103,8 @@ def _preset_tests(preset):
     its components)."""
     try:
         it = cmake_tests.interpret(preset)
-        return (preset, it.tests, None, usage_guide.tested_examples(it),
+        tier = usage_guide.tier_tests(it, dict(ci_run.PRESETS).get(preset))
+        return (preset, it.tests, None, usage_guide.tested_examples(it) + tier,
                 cmake_tests.manifest_of(it))
     except cmake_tests.Unsupported as e:
         names = cmake_tests.ctest_names(preset)
