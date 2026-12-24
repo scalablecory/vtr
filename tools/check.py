@@ -15,7 +15,7 @@
                                                      check-spec on the mutation specs they touch,
                                                      tools/lint/py_lint.py on changed .py files
   tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] [--slowest N]
-                       COMPONENT[,COMPONENT...]      all new-library gates for each component
+                       [-k] COMPONENT[,COMPONENT...] all new-library gates for each component
                                                      (lint, deps and the link probe once)
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
@@ -72,7 +72,11 @@ header not written yet, a test that names no target.
 
 `build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
 formats the changed files first (`--no-fix` only checks them): re-read a file it reformatted before
-editing it. It then runs `ci.sh deps` and stops there if that fails, before any build. Its
+editing it. It then runs `ci.sh deps`, before any build. A `[run]` line says when each step
+starts. The gate stops when lint or deps fails and at the first configure or build that
+fails, and its last lines then name the steps that did NOT RUN; `-k` (`--keep-going`) runs
+every step whatever fails. A failed test or release check stops nothing. It ends with the
+build and test time of each preset and its slowest steps. Its
 standalone step builds and tests the component alone, and is skipped when no file of the component,
 no CMake file of a component it requires, nothing under cmake/ and no tool its build runs changed
 since main's merge base; `--standalone` runs it anyway. The QUIC interop runner's cases run on
@@ -1595,6 +1599,10 @@ def main():
                    help="for a batch that is still open: the components this branch changed "
                         "since main's merge base, without the steps their changed files "
                         'cannot reach, each named; a finished item needs `gate NAME`')
+    g.add_argument('-k', '--keep-going', action='store_true',
+                   help='run every step whatever fails: without it the gate stops when lint '
+                        'or deps fails and at its first failed build, and names the steps '
+                        'that did not run')
     g.add_argument('--slowest', type=positive, metavar='N',
                    help='name the N slowest tests of each preset')
     g.add_argument('--presets', default=None,

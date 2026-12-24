@@ -578,10 +578,6 @@ Done:
   `tools/gate_reach.py`). It is for an open batch; a finished item needs `gate NAME`.
   (From the 13j E8 sweep self-review, 2026-12-14: 20 gates ran for 4 real library changes,
   about 94 minutes; also hello-web directions, 2026-12-15.)
-- [ ] **C4.** A gate reports as it goes: a line as each step starts, failed tests apart
-  from the slowest, a build-time and test-time line per preset, and its five slowest
-  steps. (From the accept-loop batch self-review, 2026-12-22; also 12g https shared-pool
-  and NTP loose-ends, 2026-12-16; prepared heads, 2026-12-15.)
 - [ ] **C5.** Gate stage and aggregate results persist apart from the owning session:
   agent, handle, PID, revision and input identity, completed stages, start and end,
   monotonic elapsed and exit; a log-write interval is not elapsed time, per-stage passes
@@ -591,10 +587,6 @@ Done:
   parser experiments, 2026-12-20; selected source waits, 2026-12-21: a 590.15 s
   log-write interval, no stopwatch; selected exchange sources, 2026-12-21: 737.79 s;
   native capacity, 2026-12-21: 183.25 s, deps 108.2 s, tidy 17 units 9.2 s.)
-- [ ] **C6.** A gate stops on a lint failure (lint runs first, but the gate carries on to
-  the tests) and at its first failed build. (From the L1/L3 batch self-review,
-  2026-12-22: a lint-only failure came after 34 minutes of tests; also 13j E2/E3,
-  2026-12-13.)
 - [ ] **C7.** A gate checks the generated files first: the indexes before `ci.sh deps`'s
   slow steps, and it goes on past a deps failure that is only a stale `PLAN.md`. (From the
   12g request counts self-review, 2026-12-17: a stale decision index failed a
@@ -635,9 +627,6 @@ Done:
 - [ ] **C16.** `check.py lint --format-only` skips deleted paths instead of crashing, and
   formats C++ under `research/` too (then format research/web-minimal-api/). (From the
   12d HTTPS-on-host self-review, 2026-12-14; also web minimal-API research, 2026-12-13.)
-- [ ] **C18.** A command that `tools/check.py` stops at its time limit (`run`) leaves its
-  children alive: only the process it started is killed. `tools/mutate/contain.py` ends
-  them all. (From the refusals, stage logs and fuzz campaign self-review, 2026-12-23.)
 - [ ] **C19.** The source checks and the size rule read what follows a function with a
   requires-clause. (Found by the PC's lead; the PC's tools batch 6, 2026-12-23.)
   - [x] The body after `void f() requires X` was taken for an initializer that runs to the
@@ -657,6 +646,20 @@ Done:
 
 Done:
 
+- [x] **C6.** A gate stops when lint or `ci.sh deps` fails and at the first configure or
+  build that fails, names the steps that did `NOT RUN`, and ends with `FAILED at ...` and
+  status 1; `-k` (`--keep-going`) runs every step whatever fails, and a failed test or
+  release check stops nothing. A release check whose preset cannot be configured now
+  fails: it was left out, and the gate could pass. (The Windows PC's tools batch 10,
+  2026-12-23; `tools/gate_progress.py`. From the L1/L3 batch self-review, 2026-12-22: a
+  lint-only failure came after 34 minutes of tests; also 13j E2/E3, 2026-12-13.)
+- [x] **C4.** A gate reports as it goes: a `[run]` line as each step starts, the failed
+  tests by name before the excerpt, each preset's build and test time, and its five
+  slowest steps. (The same batch. From the accept-loop batch self-review, 2026-12-22;
+  also 12g https shared-pool and NTP loose-ends, 2026-12-16; prepared heads, 2026-12-15.)
+- [x] **C18.** A command that `tools/check.py` stops at its time limit (`run`) leaves none
+  of its children alive: landed with B25. (From the refusals, stage logs and fuzz
+  campaign self-review, 2026-12-23.)
 - [x] **C17.** The gate code is `tools/gate.py`, a pure move out of `tools/check.py`, whose
   options and output stay. (The Windows PC's tools batch 6, 2026-12-23; from the
   mutate-lock tools self-review, 2026-12-15.)
