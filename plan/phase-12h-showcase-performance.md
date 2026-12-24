@@ -220,10 +220,15 @@ correctness objective are not in dispute. No held check is a pass or waiver.
               chunks (512 KiB of frames on one core) would show it: a burst case in
               `hello_web_qemu` that reads `/metrics`' `memory.default_pool` (decision 0116
               amendment A3, which replaced the report) before and after.
-        - [ ] Giving a chunk back walks all of the CPU's free lists; a per-chunk mask of
-              the buckets it served would bound the walk to those. Not tried (2026-12-17):
-              the mask costs a store on every carve, and no benchmark measures a give-back
-              yet, so one is needed first to show the walk's cost.
+        - [x] Giving a chunk back no longer walks all of the CPU's free lists (decision
+              0235, 2026-12-24): done by sorting, not by the per-chunk mask of buckets
+              first proposed here. The frees of a burst move free blocks to lists in their
+              own chunks' headers, a bounded number each, and a chunk leaves with its
+              blocks. At most 1.07 blocks looked at a free for small blocks and 2 for
+              large ones, 1024 in one free (`allocators_burst_test`); `allocators_bench`
+              has two rows for a burst.
+          - [ ] The burst rows' numbers are not in the README yet: they wait for a quiet
+                machine.
         - [ ] `default_pool::prepare_cpu` counts its probe block (a block left counted
               would pin the CPU's first chunk); only the no-OS SMP platforms call it and no
               test checks the count it leaves.
