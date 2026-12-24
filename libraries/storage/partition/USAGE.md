@@ -301,10 +301,9 @@ Windows       14336        2015  photos
 the first copy of the table is not good
 ```
 
-**`build_gpt` does not check the partitions.** One that ends behind the disk or lies over
-another goes into the table, and then nothing can read it. `layout_for(blocks, 512)` says
-which blocks may be used. A mistyped number becomes zeros, and a partition with zeros for
-its type is not there. So read the image back once, as here.
+**`build_gpt` returns `false`, and writes nothing, for partitions that no reader would
+take**: one that ends behind the disk, lies over another, or has zeros for its type, as a
+mistyped number becomes. `layout_for(blocks, 512)` says which blocks may be used.
 
 The numbers with the dashes tell one disk from another. Make new ones for each disk, with
 `uuidgen` for example. `build_mbr` makes the old kind, in the first block, for up to four
@@ -348,8 +347,9 @@ the disk could not be read: check it and its connection
   this time, so read once more. Nothing repairs it here. On Linux, `sgdisk -e` does, or
   `sfdisk` with the command `write`.
 - **The second copy may be old.** A program that died while it changed the table leaves
-  two different ones. Nothing here compares the partitions of the two. So with
-  `primary_ok` false, show them, and do not write by them. `find` above refuses.
+  two different ones. While both can be read, you get the first one's partitions, and
+  `copies_differ` is true. With `primary_ok` false nothing can compare them: show the
+  partitions, and do not write by them. `find` above refuses.
 - **Copied to a larger disk**: the second copy is then in the middle. The list does not
   show that, because the first copy says where the second one is. Once the first one is
   damaged, you get an error, or the table that the larger disk had before.

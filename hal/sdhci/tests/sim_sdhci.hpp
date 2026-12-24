@@ -90,6 +90,7 @@ public:
   space s;
   std::vector<const char*> violations;
   bool inserted = true;
+  bool locked = false; // the card's lock switch, with a wire for it
   // A controller that ends the next data transfer after this many blocks with Transfer
   // Complete and no error (a fault the driver must not take as success); -1: never.
   int end_transfer_after = -1;
@@ -342,6 +343,8 @@ private:
       v |= m.reading_ ? bits::ps_buffer_read : bits::ps_buffer_write;
     if (m.inserted)
       v |= bits::ps_card_inserted | (1u << 17) | (1u << 18);
+    if (!m.locked)
+      v |= bits::ps_write_enabled;
     return v;
   }
   static void on_block(void* ctx, space::slot&, std::uint64_t) noexcept {

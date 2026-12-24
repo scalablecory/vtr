@@ -25,6 +25,9 @@ the test that proves it.
   `fat_exfat_format.cpp` (`fat_exfat_format_test`) formats a device with `fat` or `exfat`
   over a volume of either, whole and cut at each write, and mounts what is left with both,
   before and after a repair: one finds a volume at most, the old one whole or an empty one.
+  `whose_disk.cpp` (`whose_disk_test`) puts a partition table of either kind, a FAT volume
+  and an exFAT volume over each other and over a blank disk, whole and cut at each write,
+  and asks every reader: the new owner alone finds the disk, or after a cut at most one.
 - `consumer/`: vtr in a project of someone else's, copied out of the repository, then
   configured, built and run (`consumer_include`, `consumer_subdirectories`,
   `consumer_package`), and programs with a page source of their own

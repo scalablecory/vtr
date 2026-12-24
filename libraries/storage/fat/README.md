@@ -245,6 +245,11 @@ on a directory of a few thousand slots.
   point 8). Every file stays readable and no write is taken until a repair with
   `shared_clusters::copy` or `empty`. One of the two files then holds the other's bytes:
   the notes give the name of the one that was changed, not which of the two is right.
+- **A `sync()` after a failed one can report success for lost data.** The sectors count as
+  written once the device took them, so when the flush behind them fails, the next `sync()`
+  asks for a flush alone. A device that lost them then reports success (Linux's `fsync`
+  does so too), and a power cut takes the file: 102 of 640 tries on `block`'s device in
+  memory. After a failed `sync()`, `unmount()` or operation, mount again and write again.
 - **A failed operation can leave clusters that no file has**: a `mkdir`, `write`,
   `truncate`, `remove` or an `open` that empties, which a device error or a refused
   coroutine frame (`out_of_space`) broke off; or a chain longer than its file. They cost

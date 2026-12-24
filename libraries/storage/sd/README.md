@@ -20,6 +20,8 @@ at default speed; `sd::high_speed_card`, a type of its own, raises it to 50 MHz.
   wait after writes, recovery of the card after a failed or canceled transfer.
 - High speed by CMD6 where the card and the controller have it, with a fall-back to
   default speed for a card or a slot that does not carry it.
+- The card's lock switch, for a slot whose owner says that it has the wire
+  (`sd::obeys_lock<Host>`): a locked card is read-only.
 - The `io::block_device` contract; every command under a time limit.
 - `sd::testing::sim_card` and `sim_host`: a card model with faults and a host that runs
   it, for the library's tests and the controllers'.
@@ -36,7 +38,8 @@ Footprint gate: `sd_footprint`.
 ## Files
 
 - `include/vtr/sd/sd.hpp`: commands, response types, status and OCR bits, CSD and CID
-  parsing, `request`, the `host_controller` and `high_speed_host` concepts, `submit`.
+  parsing, `request`, the `host_controller`, `high_speed_host` and `lock_switch_host`
+  concepts, `obeys_lock`, `submit`.
 - `include/vtr/sd/card.hpp`: `card`, `card_info`, `card_stats`, the time limits.
 - `include/vtr/sd/detail/card_impl.hpp`: the bodies of `card`'s operations (init and
   identification, block reads and writes, flush, the commands under them).
@@ -115,6 +118,8 @@ request runs. `init()` keeps its `io::result<void>` until 13j's E9. `legacy::car
   not reset fails `init()`.
 - The requests that find out that high speed does not work are lost: up to three fail with
   `io_failure` before the card goes back to default speed.
+- **A locked card is written** where the host is not an `sd::obeys_lock`: the card itself
+  does not know of its lock.
 - **A card changed elsewhere and put back is not noticed.** The card is known by its CID
   alone. Taken out, written by another machine and put back before the driver looks for
   it, it goes on, and a mounted file system writes over it from what it remembers.
@@ -166,7 +171,8 @@ completes, cancellation), programming errors, and a card pulled and put back; an
 the fall-back; in `sd_exchange_test.cpp` a card exchanged while idle, within a write and
 within the switch. `sd_refused_test`: requests whose coroutine frames are refused;
 `sd_frames`: the frames' sizes. `sd_volume_test`: a FAT volume over either card, through
-`io::legacy_block_device`, and one whose card is exchanged within a sync. `sdhci_test`
+`io::legacy_block_device`, one whose card is exchanged within a sync, and a locked card,
+which only a slot that obeys the switch refuses to write. `sdhci_test`
 runs the same card driver behind the SDHCI register model, and `rpi_3b_sd_qemu` against
 QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers. Per-test evidence:
 `tests/README.md`; mutation specs, each killed by the test it names:
