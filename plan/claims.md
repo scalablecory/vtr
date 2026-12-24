@@ -52,11 +52,9 @@ Claude's reading, the protocol both leads follow:
   `dhcp6`, `mdns`, `linklocal`.
 - **PC lead, 12l batch 10, the buses** (2026-12-24): guides, examples and READMEs of
   `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
-- **PC lead, `coro-gheap`** (2026-12-23): `libraries/core/coro`, `libraries/core/gheap`,
-  `hal/linux/gheap-linux`, `libraries/net/dns`'s `connect.hpp`, `detail/connect_impl.hpp`
-  and `detail/race.hpp`; decisions 0040 and 0205. `coro`'s headers are in everything
-  asynchronous: its dependents run in outer before it is merged.
-- **PC lead, `core-defects`** (2026-12-24, after `coro-gheap`): headers, source and tests of
+- **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
+  `hal/linux/gheap-linux`; decision 0205.
+- **PC lead, `core-defects`** (2026-12-24): headers, source and tests of
   `libraries/core/` `sync`, `buffer` (`chain`, `shared_slice`), `random` (`between`) and
   `allocators` (`from_pmr`, `from_std`). No API that your claimed components call changes.
 - **PC lead, `pool-release`** (2026-12-24): `libraries/core/allocators` (`pool.hpp`,

@@ -63,6 +63,14 @@ struct store_options {
   std::size_t memory_target = SIZE_MAX;
 };
 
+// What is left to do after a step of giving memory back; the greater asks for the sooner call.
+enum class more : std::uint8_t {
+  none,  // nothing, until somebody allocates or frees
+  later, // something waits for its next use: call again when purge_delay_ms has passed
+  now    // the step's bound ended it: call again when there is time. Not for ever: each call
+         // gives something back, takes something back or looks at what is not looked at yet
+};
+
 // What a store holds, in bytes unless it says otherwise.
 struct store_stats {
   // From the provider for segments, large blocks and the cache, and not given back.
@@ -141,8 +149,9 @@ public:
   // go back, not even with the store. nullptr when there is none.
   [[nodiscard]] std::byte* allocate_permanent(std::size_t bytes) noexcept;
 
-  // Gives back up to `runs` cached runs whose delay has passed. Whether the cache is empty.
-  bool purge(std::size_t runs) noexcept;
+  // Gives back up to `runs` cached runs whose delay has passed. `now` when there are more of
+  // those, `later` when all that is cached still waits.
+  more purge(std::size_t runs) noexcept;
   // Gives back every cached run, whatever its delay.
   void purge_all() noexcept;
 

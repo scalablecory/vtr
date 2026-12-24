@@ -67,7 +67,11 @@ Cancellation is not built into the task: it is passed explicitly as a
 `vtr::io::cancel_token` to the operations that support it, and comes back as a value,
 never as an exception.
 
-What allocates is frames only, from the allocator given, else the default pool. A
+What allocates is frames only, from the allocator given, else the default pool. Something
+given that is no `alloc::allocator` is a compile error that names what it lacks. An
+`alloc::arena` is refused so: it frees nothing before all of it, so every child a request
+awaits would stay in it to the request's end, where the pool reuses one block for all, and
+a frame destroyed after the arena's release would be read there. A
 coroutine passes its allocator on to its children by type, or a single-instance pool over
 it (`alloc::single_instance_over<A>`) to a child called in a loop. `when_all`'s wrapper
 frames and a detached starter's come from the default pool whatever the tasks name. The
@@ -85,7 +89,8 @@ coro throws one failure of its own, and carries what a task's body lets escape (
   allocator refuses (decision 0124); nothing of the coroutine ran, and its by-value
   arguments are destroyed in the unwinding. A detached starter's refusal is a value
   instead: `make_detached` returns a null handle and `start_detached` false, the task
-  destroyed unstarted and the hook not called.
+  destroyed unstarted and the hook not called. `when_all` throws it when a wrapper's frame
+  is refused: no child has run, and every task and the wrappers already made are freed.
 - `co_await` of a `task` rethrows the exception that ended its body, after the body's
   frames have unwound; the task keeps it in its promise (an `exception_ptr`) from the
   end of the body until the await or its destruction. Guarantee: the awaiting frame is
@@ -149,10 +154,13 @@ nothing walks it in a program without throw-trace's capture.
 
 ## Known hazards
 
-- **An argument that is no allocator is ignored.** `std::allocator_arg` followed by an
-  object that does not meet `alloc::allocator` compiles, and the frame comes from the
-  default pool. `alloc::arena` is one: it has no `deallocate`. So is a type whose
-  functions are not `noexcept`. Assert the concept where the type is chosen.
+- **A private `coroutine_frame_allocator()` in a final class is not seen.** Its coroutines
+  take the default pool without a word. In other classes one that is private, takes
+  arguments or has constraints that are not met is a compile error, found by deriving from
+  the class: so it is also missed in a union and where the virtual destructor is private,
+  and a class that is not final but whose virtual destructor is does not compile (make the
+  class final). A class template whose allocator is there only for some arguments returns an
+  `alloc::default_pool` for the others, under `if constexpr`, in place of a `requires`.
 - **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
   caller (HALO), giving fewer and larger frames than GCC: a frame count or size measured
   with one compiler does not hold for the other (`counting_frames` measures either).
@@ -175,8 +183,6 @@ nothing walks it in a program without throw-trace's capture.
   refusal passes it by reference and the coroutine moves it first (`http::serve`'s
   connections). A detached starter's frame is taken without a throw. Protocol limits
   (connections, request heads) bound how many frames a composition holds.
-- **A refused `when_all` leaks a task.** When the wrapper frame of its second child, or a
-  later one, is refused, the children wrapped before it are never freed, nor their tasks.
 - **A stateful allocator must outlive its frames**: the frame's trailer holds its
   address, as does a class that keeps it (`held_allocator`).
 - **Held exceptions fill a small pool.** On no-OS, a task that catches a failure and
@@ -197,6 +203,8 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
+- `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is said.
+- `coro_refused_test`: the default pool empty under `when_all` and a detached start.
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor):
   the same on the in-tree runtime on all five no-OS presets, with the pool's slot counts.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program

@@ -37,6 +37,18 @@ work arrives, claims included; please go on merging it.
   after 35 s, not 27), and one of 0.002 ns/s with a single receiver no longer. Decision 0032
   is amended. The firmware's own copy of the value is gone. No threshold helps against noise
   that lasts minutes: 13e has an item to measure the real receiver's on the bench.
+- **Three defects of `coro` and `gheap`** (decisions 0040 and 0205 amended), outer passed on
+  the branch, and on the merge a whole linux-clang build and hello_web's boot (its HTTP/3
+  check does not run on the PC):
+  - `when_all` frees the children it made when a later one's frame is refused, and `dns`'s
+    racing connect throws `out_of_space` where it panicked.
+  - **Something that is no allocator, named for a coroutine's frame, is a compile error,** not
+    the default pool without a word. `alloc::arena` is one of those. So is a
+    `coroutine_frame_allocator()` that is private or whose `requires` is not met; the message
+    says what to write. Nothing in the tree is refused.
+  - **API:** gheap's `collect()` and `purge()` return `more` (`none`, `later`, `now`), not bool.
+  - hello_web grows by 96 bytes. Filed in 13j: a throw that leaves a `task_scope` with a live
+    child panics; http's `pipeline_client` example and the kernel's `uart_demo` spawn so.
 - **The guides of `sync`, `log`, `telemetry` and `random`,** and `buffer`'s rewritten; 39 of
   136 done. A sceptical reader tried to break them in two rounds, and found defects in the
   libraries that are open under batch 1 in 12m. The batch's gate runs when it closes.

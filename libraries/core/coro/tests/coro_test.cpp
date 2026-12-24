@@ -6,6 +6,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/task_awaiter.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -184,6 +185,7 @@ TEST_CASE("coro: when_all resumes parent after the last child") {
   manual_event a, b;
   int counter = 0;
   bool done = false;
+  const auto before = vtr::alloc::default_pool::stats();
   vtr::start_detached(join_three(a, b, counter, done));
   CHECK_EQ(counter, 1);
   CHECK(!done);
@@ -192,10 +194,22 @@ TEST_CASE("coro: when_all resumes parent after the last child") {
   a.fire();
   CHECK_EQ(counter, 3);
   CHECK(done);
+  const auto after = vtr::alloc::default_pool::stats(); // each frame freed, and freed once
+  CHECK_EQ(after.allocations - before.allocations, after.frees - before.frees);
+}
+
+TEST_CASE("coro: destroying a coroutine whose when_all still runs panics") {
+  CHECK(vtr::testing::panics([] {
+    manual_event a, b;
+    int counter = 0;
+    bool done = false;
+    const auto waiting = vtr::make_detached(join_three(a, b, counter, done));
+    waiting.resume();
+    waiting.destroy();
+  }));
 }
 
 TEST_CASE("coro: a when_all never awaited frees its children") {
-  // The children's frames (and the tasks they hold) leaked: nothing ever destroyed them.
   vtr::testing::counting_frames pool;
   owner<decltype(pool)> o{&pool, 1};
   int out = 0;

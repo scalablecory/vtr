@@ -2,13 +2,17 @@
 //
 // A coroutine takes its frame from, in order:
 //   - `std::allocator_arg, a` as its first two parameters (after the object, for a member
-//     coroutine): `a` is any allocator of the family (vtr/allocators: an arena, singleton
-//     or not, the default pool, a single-instance pool, pages, an adapter), its type a
-//     template argument:
+//     coroutine): `a` is any allocator of the family (vtr/allocators: the default pool, a
+//     single-instance pool, pages, an adapter) or of your own, its type a template argument:
 //         template <class A> task<int> child(std::allocator_arg_t, A& a, int x);
 //   - its object's coroutine_frame_allocator(), for a member coroutine of a
 //     frame_allocator_owner: a reference to a stateful allocator, or a stateless one;
 //   - otherwise alloc::default_pool, the thread-safe per-CPU bucketed pool.
+// Something else in either of the first two places is a compile error; a private
+// coroutine_frame_allocator() is one too, but in a few classes, final ones above all, it is
+// not seen (the README's hazards). alloc::arena (the `arena` component) is something else: it
+// frees nothing before all of it, while the pool takes each frame back when its coroutine
+// ends, for the next one.
 // Allocators are passed by type, never erased (the family's only type erasure is the pmr
 // adapter): a function that calls children passes its own `a` on, or a single-instance
 // pool over it for a child called in a loop.
@@ -18,7 +22,7 @@
 // word, at the frame's size rounded up to a pointer:
 //   0                    the default pool                            one word
 //   1                    nothing to free: A's deallocate does nothing  one word
-//                        (arenas, a single-instance pool): no call
+//                        (alloc::cpu_bump, a single-instance pool): no call
 //   &ops_for<A> | 1      A stateless                                 one word
 //   &ops_for<A> | 3      A stateful: the object's address follows      two words
 // detail::ops_for<A> is a constant per allocator type holding its deallocate function
@@ -42,6 +46,7 @@
 #include <new>
 #include <tuple> // std::allocator_arg_t, which tuple's allocator constructors take
 #include <type_traits>
+#include <utility>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/core/failure.hpp>
@@ -182,28 +187,107 @@ template <class First, class... Rest>
 inline constexpr bool leads_with_allocator_arg<First, Rest...> =
     std::is_same_v<std::remove_cvref_t<First>, std::allocator_arg_t>;
 
+template <class T>
+concept gives_frame_allocator = requires(T& t) { t.coroutine_frame_allocator(); };
+// Whether T has a member of that name that cannot be called so: a private one, one with
+// arguments, or one whose constraints T does not meet (nothing tells these apart). They hide
+// it from a call but not from the lookup of its name, which finds two in a class derived from
+// T and from another with such a member, and so fails.
+struct also_named {
+  int coroutine_frame_allocator;
+};
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor" // of T's; none is ever made
+template <class T>
+struct named_twice : T, also_named {};
+#pragma GCC diagnostic pop
+// What named_twice can derive from. Of the rest (a final class, a union, one whose virtual
+// destructor it cannot reach) only a member that can be called is seen.
+template <class T>
+concept lookup_base = std::is_class_v<T> && requires { sizeof(T); } && !std::is_final_v<T> &&
+                      (!std::has_virtual_destructor_v<T> || std::is_destructible_v<T>);
+template <class T>
+concept hides_frame_allocator =
+    lookup_base<T> && !requires { &named_twice<std::remove_cv_t<T>>::coroutine_frame_allocator; };
+// A class that names an allocator for its member coroutines, whether or not it does so as
+// frame_allocator_owner asks.
+template <class T>
+concept names_frame_allocator = gives_frame_allocator<T> || hides_frame_allocator<T>;
+
+// Fails to compile when A is no alloc::allocator, with what it lacks: the coroutine named
+// it for its frame, and the default pool in its place would be a silent surprise.
+template <class A>
+consteval void check_frame_allocator() {
+  using T = std::remove_cvref_t<A>;
+  constexpr bool allocates = requires(T& a, std::size_t n) {
+    { a.allocate(n, n) } -> std::same_as<void*>;
+  };
+  constexpr bool frees = requires(T& a, void* p, std::size_t n) {
+    { a.deallocate(p, n, n) } -> std::same_as<void>;
+  };
+  static_assert(allocates, "a coroutine's frame allocator lacks "
+                           "void* allocate(std::size_t size, std::size_t align) noexcept");
+  static_assert(frees, "a coroutine's frame allocator lacks "
+                       "void deallocate(void* p, std::size_t size, std::size_t align) noexcept "
+                       "(an alloc::arena, which frees only as a whole, holds no frames)");
+  if constexpr (allocates)
+    static_assert(
+        requires(T& a, std::size_t n) {
+          { a.allocate(n, n) } noexcept;
+        }, "a coroutine's frame allocator has an allocate that is not noexcept");
+  if constexpr (frees)
+    static_assert(
+        requires(T& a, void* p, std::size_t n) {
+          { a.deallocate(p, n, n) } noexcept;
+        }, "a coroutine's frame allocator has a deallocate that is not noexcept");
+}
+// The same for a class that names one with coroutine_frame_allocator().
+template <class Owner>
+consteval void check_frame_allocator_owner() {
+  static_assert(gives_frame_allocator<Owner>,
+                "a coroutine's promise cannot call coroutine_frame_allocator(): it is not "
+                "public, takes arguments, or has constraints that are not met (return an "
+                "alloc::default_pool where the class has no allocator of its own)");
+  if constexpr (gives_frame_allocator<Owner>) {
+    using returned = decltype(std::declval<Owner&>().coroutine_frame_allocator());
+    check_frame_allocator<returned>();
+    static_assert(noexcept(std::declval<Owner&>().coroutine_frame_allocator()),
+                  "coroutine_frame_allocator() is not noexcept");
+    static_assert(std::is_lvalue_reference_v<returned> ||
+                      alloc::is_stateless<std::remove_cvref_t<returned>>,
+                  "coroutine_frame_allocator() returns a stateful allocator by value: return a "
+                  "reference to one that outlives the frames");
+  }
+}
+
 // Mixin for promise types: the allocation order at the top of this header. The operators
-// are always inlined into each coroutine, where the frame size is a constant.
+// are always inlined into each coroutine, where the frame size is a constant. Those that
+// take an allocator accept any type and check it inside: constrained, they would leave a
+// type that is no allocator to the first, and its frames to the default pool.
 struct frame_allocation {
   VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n) {
     return frame_allocate(n, alloc::default_pool{});
   }
   template <class Self, class... Args>
-    requires frame_allocator_owner<Self> && (!leads_with_allocator_arg<Args...>)
+    requires names_frame_allocator<Self> && (!leads_with_allocator_arg<Args...>)
   VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n, Self& self, Args&...) {
-    return frame_allocate(n, self.coroutine_frame_allocator());
+    check_frame_allocator_owner<Self>();
+    if constexpr (frame_allocator_owner<Self>)
+      return frame_allocate(n, self.coroutine_frame_allocator());
   }
   template <class A, class... Args>
-    requires frame_allocator_source<A>
   VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n, std::allocator_arg_t, A& a,
                                                    Args&...) {
-    return frame_allocate(n, a);
+    check_frame_allocator<A>();
+    if constexpr (frame_allocator_source<A>)
+      return frame_allocate(n, a);
   }
   template <class Self, class A, class... Args>
-    requires frame_allocator_source<A>
   VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n, Self&, std::allocator_arg_t, A& a,
                                                    Args&...) {
-    return frame_allocate(n, a);
+    check_frame_allocator<A>();
+    if constexpr (frame_allocator_source<A>)
+      return frame_allocate(n, a);
   }
   VTR_ALLOC_FORCE_INLINE static void operator delete(void* p, std::size_t n) noexcept {
     frame_deallocate(p, n);
