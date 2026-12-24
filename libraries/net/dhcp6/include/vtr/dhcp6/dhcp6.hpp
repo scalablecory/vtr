@@ -97,7 +97,8 @@ struct message {
   std::uint32_t t1 = 0, t2 = 0;
   std::optional<status> ia_status;
   // Its first address with a nonzero valid lifetime no shorter than the preferred one
-  // (RFC 8415 21.6) and no status other than Success.
+  // (RFC 8415 21.6) and no status other than Success, passing over those no host may be given:
+  // unspecified, loopback, IPv4-mapped, multicast and link-local.
   bool has_address = false;
   io::ipv6_address address{};
   std::uint32_t preferred = 0, valid = 0;

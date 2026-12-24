@@ -167,6 +167,28 @@ inline void parse_static_routes(const option_areas& a, message& m) noexcept {
   out.has_static_routes = true;
   m = out;
 }
+
+// The prefix length of the lease that `m` gives: its mask's, or 24 without one.
+inline std::uint8_t prefix_of(const message& m) noexcept {
+  return m.subnet_mask ? prefix_from_mask(*m.subnet_mask) : 24;
+}
+
+// Whether a host may have the address that `m` gives (RFC 1122 3.2.1.3): not one of network
+// 0, loopback, multicast or 255.255.255.255, nor, under the prefix the lease would have, the
+// network's own or its broadcast address: the host's stack would take that one for a
+// broadcast. On a /31 (RFC 3021) and a /32 every address is a host's.
+inline bool host_address(const message& m) noexcept {
+  const io::ipv4_address given = m.yiaddr;
+  if ((given.value >> 24) == 0 || given.is_loopback() || given.is_multicast() ||
+      given.is_broadcast())
+    return false;
+  const std::uint8_t prefix = prefix_of(m);
+  if (prefix >= 31)
+    return true;
+  const std::uint32_t all_ones = ~std::uint32_t{0} >> prefix;
+  const std::uint32_t host = given.value & all_ones;
+  return host != 0 && host != all_ones;
+}
 } // namespace detail
 
 inline std::optional<message> parse(std::span<const std::byte> d) noexcept {
@@ -437,11 +459,11 @@ client<Socket, Timers, Host, Store, Frames>::receive(std::uint32_t xid, time::in
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
           class Frames>
 bool client<Socket, Timers, Host, Store, Frames>::take_lease(const message& m) noexcept {
-  if (!m.server_id && !m.siaddr.value)
+  if ((!m.server_id && !m.siaddr.value) || !detail::host_address(m))
     return false;
   lease_info l;
   l.address = m.yiaddr;
-  l.prefix_length = m.subnet_mask ? prefix_from_mask(*m.subnet_mask) : 24;
+  l.prefix_length = detail::prefix_of(m);
   // RFC 3442: with option 121, option 3 is ignored; the default route, if any, is the router.
   if (m.has_static_routes) {
     l.router = m.default_route.value_or(io::ipv4_address{});
@@ -477,8 +499,6 @@ bool client<Socket, Timers, Host, Store, Frames>::take_lease(const message& m) n
     l.t2 = t2;
   }
   l.obtained = request_sent_;
-  if (l.address.is_any() || l.address.is_multicast() || l.address.is_broadcast())
-    return false;
   lease_ = l;
   return true;
 }
@@ -504,7 +524,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
       auto m = co_await receive(xid, until, stop);
       if (!m)
         break;
-      if (*m->type == message_type::offer && !m->yiaddr.is_any() &&
+      if (*m->type == message_type::offer && detail::host_address(*m) &&
           (m->server_id || m->siaddr.value)) {
         ++stats_.offers;
         offer = m;
@@ -538,6 +558,11 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
       if (*m->type == message_type::nak) {
         ++stats_.naks;
         state_ = state::init;
+        // The first refusal since an address was bound starts over at once: another host may
+        // have taken the offer in between. A server that goes on refusing is asked on the
+        // retransmission's backoff, or the two would exchange messages without a pause.
+        if (refusals_++ > 0)
+          co_await wait_out(timers_->now() + backoff(refusals_ - 2), stop);
         co_return;
       }
     }
@@ -641,6 +666,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_reboot(std::allo
       }
       if (*m->type == message_type::nak) {
         ++stats_.naks;
+        ++refusals_;
         lose_lease();
         co_return;
       }
@@ -699,6 +725,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_bound(std::alloc
       }
       if (*m->type == message_type::nak) {
         ++stats_.naks;
+        ++refusals_;
         lose_lease();
         co_return;
       }

@@ -16,17 +16,22 @@ s, three ARP probes 1-2 s apart, 2 s for late answers; DECLINE on conflict, 10 s
 60 s after ten conflicts), BOUND, RENEWING (unicast to the server at T1), REBINDING
 (broadcast at T2), expiry (interface unconfigured, back to INIT), and INIT-REBOOT /
 REBOOTING (RFC 2131 3.2) to confirm a known address. Retransmission backs off
-exponentially from 4 s to 64 s with +/-1 s jitter. NAKs restart from INIT. Transaction IDs
-and jitter come from a generator keyed by `config::seed` (no default). T1 and T2 default
-to 0.5 and 0.875 of the lease with a random fuzz, and server values out of order are
-replaced by the defaults, as is a T1 under `least_renewal_wait` (60 s) or, for a lease
-shorter than 120 s, under half of it. A lease of a few seconds is taken as sent and
-renewed at half of it; one that runs out before its address is probed is not used; one of
-0 s is no lease, and its ACK is ignored. `address_lost()` (wired to the stack's
-address-lost hook with `net::report_address_loss`) drops a lease another host took and
-starts over. Requirement-level status: `research/protocols/compliance/rfc2131.md`,
-`rfc2132.md`, `rfc3396.md`, `rfc3442.md`, `rfc3927.md` (the BROADCAST flag a link-local
-host asks for) and `rfc5227.md`.
+exponentially from 4 s to 64 s with +/-1 s jitter. A NAK restarts from INIT: the first
+since an address was bound at once, each further one after the same backoff, so a server
+that always refuses is not asked in a loop. An offer or an ACK with an address that no
+host may have is ignored: one in 0/8 or 127/8, multicast, 255.255.255.255, and the
+network's own or its broadcast address under the mask sent, or under the /24 assumed
+without one (RFC 1122 3.2.1.3; not on a /31 or /32). The router is taken as sent: a wrong
+one acts like one that does not answer. Transaction IDs and jitter come from a generator
+keyed by `config::seed` (no default). T1 and T2 default to 0.5 and 0.875 of the lease with
+a random fuzz, and server values out of order are replaced by the defaults, as is a T1
+under `least_renewal_wait` (60 s) or, for a lease shorter than 120 s, under half of it. A
+lease of a few seconds is taken as sent and renewed at half of it; one that runs out
+before its address is probed is not used; one of 0 s is no lease, and its ACK is ignored.
+`address_lost()` (wired to the stack's address-lost hook with `net::report_address_loss`)
+drops a lease another host took and starts over. Requirement-level status:
+`research/protocols/compliance/rfc2131.md`, `rfc2132.md`, `rfc3396.md`, `rfc3442.md`,
+`rfc3927.md` (the BROADCAST flag a link-local host asks for) and `rfc5227.md`.
 
 - **Options:** every option is read as the concatenation of its instances, across the
   options field, `file` and `sname` in that order (RFC 3396). The lease carries the
@@ -113,12 +118,13 @@ NAK, silence), and option overload. `tests/dhcp_readdress_test.cpp`: another har
 address, before a run and while bound, with a server that keeps records and is silent to a
 client it does not know, or sends it a NAK. `tests/dhcp_lease_times_test.cpp`: T1 and
 leases too short to work with, zero included, and that a lease ended by a NAK or by its
-time ends the connections from its address. `fuzz/message_fuzz.cpp`
-(`dhcp_message_fuzz`) fuzzes the parser and a build/parse round trip, seeded from
-`fuzz/corpus/`. The TAP integration test in `examples/web-app` takes a lease from dnsmasq.
-Buffer bounds: "the longest message build writes is max_request_size", "build into a
-buffer shorter than max_request_size writes nothing" and "a pool of buffers too short for
-a message sends nothing, paced". Mutations: `tests/mutations.json`
+time ends the connections from its address. `tests/dhcp_refusal_test.cpp`: a server that
+refuses once or always, and offers, ACKs and renewals with an address no host may have.
+`fuzz/message_fuzz.cpp` (`dhcp_message_fuzz`) fuzzes the parser and a build/parse round
+trip, seeded from `fuzz/corpus/`. The TAP integration test in `examples/web-app` takes a
+lease from dnsmasq. Buffer bounds: "the longest message build writes is max_request_size",
+"build into a buffer shorter than max_request_size writes nothing" and "a pool of buffers
+too short for a message sends nothing, paced". Mutations: `tests/mutations.json`
 (`tools/mutate.py --spec`), each killed.
 
 ## Benchmarks

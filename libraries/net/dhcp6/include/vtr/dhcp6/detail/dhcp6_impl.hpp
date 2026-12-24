@@ -32,6 +32,14 @@ inline std::optional<status> parse_status(std::span<const std::byte> v) noexcept
   return static_cast<status>(load_be16(v.data()));
 }
 
+// Whether a server may give a host `a`: not the unspecified, loopback or an IPv4-mapped
+// address (RFC 4291 2.5.2, 2.5.3, 2.5.5.2), multicast, or a link-local one, which the host
+// makes itself.
+inline bool host_address(const io::ipv6_address& a) noexcept {
+  return !a.is_any() && !a.is_loopback() && !a.is_v4_mapped() && !a.is_multicast() &&
+         !a.is_link_local();
+}
+
 inline void parse_ia(std::span<const std::byte> v, message& m) noexcept {
   m.has_ia = true;
   m.t1 = load_be32(v.data() + 4);
@@ -61,6 +69,8 @@ inline void parse_ia(std::span<const std::byte> v, message& m) noexcept {
         }))
       return;
     if (m.has_address || (st && *st != status::success))
+      return;
+    if (!host_address(a))
       return;
     m.has_address = true;
     m.address = a;
@@ -353,6 +363,13 @@ client<Socket, Timers, Host, Frames>::transact(request_fields f, message_type wa
           best = m;
         continue;
       }
+      // RFC 8415 18.2.10.1, of a Reply to a Renew or Rebind without our IA: "the client MUST
+      // rate-limit its transmissions (see Section 14.1) and MAY just wait for the normal
+      // retransmission time (as if the Reply message had not been received)". It waits.
+      if (!m->has_ia && (f.type == message_type::renew || f.type == message_type::rebind)) {
+        ++stats_.ignored;
+        continue;
+      }
       co_return m;
     }
     if (best)
@@ -368,7 +385,7 @@ client<Socket, Timers, Host, Frames>::transact(request_fields f, message_type wa
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
 bool client<Socket, Timers, Host, Frames>::take_lease(const message& m,
                                                       time::instant sent) noexcept {
-  if (!m.has_address || m.address.is_any() || m.address.is_multicast() || m.address.is_link_local())
+  if (!m.has_address)
     return false;
   lease l;
   l.address = m.address;
