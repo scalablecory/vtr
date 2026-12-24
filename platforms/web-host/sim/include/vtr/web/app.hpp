@@ -189,6 +189,12 @@ struct environment {
   // into `out`, through `status_line(status_part, out)`.
   std::string_view (*status_line)(const void* part, std::span<char> out) noexcept = nullptr;
   const void* status_part = nullptr;
+  // Set by run when the event log has run-time levels (web::event_log_levels): sets a
+  // category's level while the host runs, through `set_level(level_part, category, at)`
+  // (log::logger::set_level: false for a category past its slots).
+  bool (*set_level)(void* part, const vtr::log::category& category,
+                    vtr::log::level at) noexcept = nullptr;
+  void* level_part = nullptr;
 
   explicit environment(random::key resolver_seed) noexcept : seed(resolver_seed) {}
   environment(const environment&) = delete;

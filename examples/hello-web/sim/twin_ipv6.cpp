@@ -23,6 +23,7 @@
 #include <vtr/web_host/ntp_service.hpp>
 
 #include "ipv6_link.hpp"
+#include "logged.hpp"
 #include "now_json.hpp"
 #include "ntp_servers.hpp"
 #include "read_all.hpp"
@@ -134,18 +135,10 @@ struct twin6 {
     REQUIRE(sim.run(lookup(resolver, name, type, &out), seconds(60)));
     return out;
   }
-  // What the event log recorded so far, each as "LEVEL CATEGORY MESSAGE".
+  // What the event log recorded so far, each as "LEVEL CATEGORY MESSAGE" (logged.hpp).
   std::vector<std::string> logged() {
     (void)sim.run_until([] { return false; }, milliseconds(1));
-    std::vector<std::string> out;
-    REQUIRE(env.log != nullptr);
-    for (std::size_t i = 0; i < env.log->size(); ++i) {
-      const log::record& r = (*env.log)[i];
-      std::array<char, 256> buf{};
-      out.push_back(std::string(1, log::level_letter(r.lvl())) + " " + std::string(r.cat().text()) +
-                    " " + std::string(env.log->message(i, buf)));
-    }
-    return out;
+    return hello_twin::logged_lines(env.log);
   }
   // The recorded lines that start with `prefix`.
   std::vector<std::string> logged_lines(std::string_view prefix) {
@@ -197,7 +190,11 @@ TEST_CASE("hello-web IPv6 twin: on a dual-stack link the host forms its SLAAC ad
   CHECK_EQ(over4.second, R"({"id":1,"name":"serve"})"sv);
   // The request lines name the peer: the client's IPv6 address, compressed; the mapped
   // IPv4 client as IPv4.
-  const auto lines6 = t.logged_lines("I http ");
+  // The ends (a request's start, "I http > ...", names the same peer).
+  std::vector<std::string> lines6;
+  for (std::string& line : t.logged_lines("I http "))
+    if (!line.starts_with("I http > "))
+      lines6.push_back(std::move(line));
   REQUIRE(lines6.size() == 2u);
   const std::string_view first = lines6[0];
   const std::size_t gap = first.find(' ', 7);
@@ -227,25 +224,28 @@ TEST_CASE("hello-web IPv6 twin: a request line too long for the console has its 
   REQUIRE(t.started == 0);
   REQUIRE(t.configured());
   // 30 backslashes (each logged as `\x5c`, four columns) and 30 letters.
-  const std::string path = "/items/" + std::string(30, '\\') + std::string(30, 'a');
+  const std::string path = "/" + std::string(30, '\\') + std::string(30, 'a');
   CHECK_EQ(t.request({t.slaac(), 80}, path).first, 404);
-  CHECK_EQ(t.request({t.slaac(), 80}, "/items/" + std::string(8, 'b')).first, 404);
+  CHECK_EQ(t.request({t.slaac(), 80}, "/" + std::string(8, 'b')).first, 404);
   const auto lines = t.logged_lines("N http ");
   REQUIRE(lines.size() == 2u);
-  // "N http " is the record's prefix here; on the console it is the 20-column time, level and
-  // category, so the message has 80 columns.
-  const std::string_view cut = std::string_view(lines[0]).substr(7);
-  CHECK(columns_of(cut) <= 80u);
-  CHECK(cut.find(" GET /items/\\x5c") != std::string_view::npos);
-  CHECK(cut.find("\\x5c... HTTP/1.1 404 ") != std::string_view::npos); // cut between escapes
+  // "N http " is the record's prefix here, and the time after the status is the twin's
+  // (logged.hpp); on the console the 20-column time, level and category come first, then an
+  // operation's mark, id and time (web_host's operation_columns), so the message has the 80
+  // columns less those.
+  const std::string_view line = std::string_view(lines[0]).substr(7);
+  const std::string_view cut = line.substr(0, line.rfind(" 404 ") + 4);
+  CHECK(columns_of(cut) <= 80u - 18u);
+  CHECK(cut.find(" GET /\\x5c") != std::string_view::npos);
+  CHECK(cut.ends_with("\\x5c... HTTP/1.1 404")); // cut between escapes
   const std::size_t gap = cut.find(' ');
   REQUIRE(gap != std::string_view::npos);
   CHECK(io::parse_ipv6(cut.substr(0, gap)).has_value()); // the peer kept whole
-  CHECK(cut.ends_with(" us") || cut.ends_with(" ms") || cut.ends_with(" ns"));
+  CHECK(line.ends_with(" us") || line.ends_with(" ms") || line.ends_with(" s"));
   // One that fits is not cut.
   const std::string fits = lines[1].substr(lines[1].find(" GET "));
   CHECK_EQ(fits.substr(0, fits.find(" 404 ") + 5),
-           " GET /items/" + std::string(8, 'b') + " HTTP/1.1 404 ");
+           " GET /" + std::string(8, 'b') + " HTTP/1.1 404 ");
 }
 
 TEST_CASE("hello-web IPv6 twin: on an IPv6-only link the pool's name resolves AAAA through "
@@ -300,7 +300,7 @@ TEST_CASE("hello-web IPv6 twin: the event log records the IPv6 address, DHCPv6's
   CHECK(!t.logged_lines("I dns pool.ntp.org: no records of the type").empty());
   // The pool waits for DHCPv6's DNS server: no lookup fails for want of one.
   for (const auto& line : t.logged_lines("W "))
-    CHECK_EQ(line, "W dns time.local: no such name");
+    CHECK(line.starts_with("W dns time.local: no such name ")); // then the lookup's time
 }
 
 TEST_CASE("hello-web IPv6 twin: without an IPv4 address the status line shows the SLAAC "
@@ -349,20 +349,24 @@ TEST_CASE("hello-web IPv6 twin: mDNS answers vtr.local's AAAA with the SLAAC add
   const auto ll_lines = t.logged_lines("I net IPv6 address fe80:");
   REQUIRE(!ll_lines.empty());
   const std::string ll = ll_lines[0].substr(19);
+  // Each probing a claim of the name (an operation); the change cancels the first.
   std::string seen;
   for (const std::string& line : t.logged_lines("I mdns "))
-    seen += line + "\n";
-  CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (1 of 1, added)\n"
-                 "I mdns vtr.local probing\nI mdns vtr.local announcing\n"
-                 "I mdns vtr.local advertises 10.0.0.2 (1 of 3)\n"
-                 "I mdns vtr.local advertises " +
+    seen += (line.starts_with("I mdns vtr.local serving ") ? "I mdns vtr.local serving" : line) +
+            "\n";
+  const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n"
+                            "I mdns ~ probe 2 of 3\nI mdns ~ probe 3 of 3\n"
+                            "I mdns ~ announcing\n";
+  CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (1 of 1, added)\n" + round +
+                     "I mdns vtr.local advertises 10.0.0.2 (1 of 3)\n"
+                     "I mdns vtr.local advertises " +
                      slaac +
                      " (2 of 3, added)\n"
                      "I mdns vtr.local advertises " +
                      ll +
                      " (3 of 3, added)\n"
-                     "I mdns vtr.local probing\nI mdns vtr.local announcing\n"
-                     "I mdns vtr.local serving\n");
+                     "I mdns < cancelled\n" +
+                     round + "I mdns vtr.local serving\n");
 }
 
 TEST_CASE("hello-web IPv6 twin: a SLAAC address that arrives after vtr.local is served is "

@@ -166,9 +166,10 @@ TEST_CASE("hello-web twin: the request counter files each version and status cla
   vtr::web_host::request_counter<void> counter(nullptr);
   vtr::http::request_head head;
   const vtr::io::ipv6_address peer{};
+  vtr::web_host::request_counter<void>::op_type op = counter.request_started(head, peer);
   const auto answer = [&](std::uint8_t version, std::uint16_t status) {
     head.version_major = version;
-    counter.request(head, peer, status, {});
+    counter.request(op, head, peer, status);
   };
   answer(1, 101);
   answer(1, 204);
@@ -184,7 +185,7 @@ TEST_CASE("hello-web twin: the request counter files each version and status cla
   answer(1, 99);  // under 100: 1xx
   answer(1, 600); // over 599: 5xx
   head.version_major = 2;
-  counter.request_failed(head, peer, {});
+  counter.request_failed(op, head, peer);
   vtr::web::server_metrics out;
   vtr::web_host::fill_requests(out, counter.counts(), vtr::http::server_stats{});
   REQUIRE(out.requests.has_value());

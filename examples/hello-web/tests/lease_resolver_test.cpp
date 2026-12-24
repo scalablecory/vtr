@@ -48,12 +48,17 @@ struct scripted_resolver {
   }
 };
 
-// Each answer reported: its status.
+// Each answer reported: its status, and the lookup's start before it (an operation token
+// that is the start's own count, so an answer reported without its start shows).
 struct recorded_reports {
   std::vector<dns::status>* seen = nullptr;
-  void answered(const char* /*name*/, std::uint16_t /*type*/,
+  [[nodiscard]] std::size_t lookup_started(const char* /*name*/,
+                                           std::uint16_t /*type*/) const noexcept {
+    return seen != nullptr ? seen->size() + 1 : 0;
+  }
+  void answered(const std::size_t& op, const char* /*name*/, std::uint16_t /*type*/,
                 const dns::result& answer) const noexcept {
-    if (seen != nullptr)
+    if (seen != nullptr && op == seen->size() + 1)
       seen->push_back(answer.code);
   }
 };

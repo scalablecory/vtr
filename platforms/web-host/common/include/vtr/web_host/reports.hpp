@@ -91,6 +91,10 @@ struct no_reports {
     return {};
   }
   template <class... Args>
+  [[nodiscard]] static no_operation ntp_query_started(const Args&... /*unused*/) noexcept {
+    return {};
+  }
+  template <class... Args>
   void answered(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
   void handshake(const Args&... /*unused*/) const noexcept {}
@@ -172,17 +176,20 @@ struct events_reports {
   void mdns_claim_failed(log::op_parts& claim, const Args&... args) const noexcept {
     events->mdns_claim_failed(claim, args...);
   }
-  template <class... Args>
-  void answered(const Args&... args) const noexcept {
-    events->answered(args...);
+  void mdns_claim_cancelled(log::op_parts& claim) const noexcept {
+    events->mdns_claim_cancelled(claim);
   }
-  template <class... Args>
-  void handshake(const Args&... args) const noexcept {
-    events->handshake(args...);
+  template <class Op, class... Args>
+  void answered(Op& op, const Args&... args) const noexcept {
+    events->answered(op, args...);
   }
-  template <class... Args>
-  void handshake_failed(const Args&... args) const noexcept {
-    events->handshake_failed(args...);
+  template <class Op, class... Args>
+  void handshake(Op& op, const Args&... args) const noexcept {
+    events->handshake(op, args...);
+  }
+  template <class Op, class... Args>
+  void handshake_failed(Op& op, const Args&... args) const noexcept {
+    events->handshake_failed(op, args...);
   }
   template <class... Args>
   void ntp_adjusted(const Args&... args) const noexcept {

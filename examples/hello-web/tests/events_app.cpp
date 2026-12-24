@@ -86,8 +86,10 @@ using api = web::routes<web::get<"/", hello>, web::get<"/fetch", fetch>,
                         web::get<"/fetch/fail", fetch_fail>, web::events<"/ticks", ticks>,
                         web::events<"/log", web::log_stream>>;
 
-// The live log's ring: the smallest, so a stream falls behind a burst of a few requests.
-constexpr web::live_log live{.records = 2};
+// The live log's ring: small, so a stream falls behind a burst of a few requests, but as
+// large as one request's records (a fetching request's start, its fetch's and its lookup's
+// starts and ends, the fetch's progress and the request's end), which one drain writes.
+constexpr web::live_log live{.records = 8};
 
 int vtr::platform::app_main() noexcept {
   namespace credentials = web_app::credentials;

@@ -68,13 +68,14 @@ TEST_CASE("hello-web events twin: the live log streams each record in order, as 
   CHECK_EQ(site.request("/fetch/fail").code, 500);
   std::string text;
   bool found = false;
-  REQUIRE(site.sim.run(read_until(*log, site.client_pool, &text, "GET /fetch/fail ", &found),
+  REQUIRE(site.sim.run(read_until(*log, site.client_pool, &text, "threw: 500", &found),
                        seconds(10)));
   REQUIRE(found);
-  const auto a = text.find("GET /a ");
-  const auto b = text.find("GET /b ");
-  const auto c = text.find("GET /c ");
-  const auto threw = text.find("GET /fetch/fail ");
+  // Each request's end (its start's line comes first, an info).
+  const auto a = text.find("GET /a HTTP/1.1 404");
+  const auto b = text.find("GET /b HTTP/1.1 404");
+  const auto c = text.find("GET /c HTTP/1.1 404");
+  const auto threw = text.find("GET /fetch/fail HTTP/1.1 threw: 500");
   REQUIRE(a != std::string::npos);
   CHECK(a < b);
   CHECK(b < c);
@@ -264,8 +265,8 @@ TEST_CASE("hello-web events twin: a live-log request with Last-Event-ID resumes 
   bool found = false;
   REQUIRE(t.sim.run(read_until(*first, t.client_pool, &text, "GET /b ", &found), seconds(10)));
   REQUIRE(found);
-  // The id of /a's line, read back from the stream.
-  const auto a = text.find("GET /a ");
+  // The id of /a's last line (its end; its start came before it), read back from the stream.
+  const auto a = text.find("GET /a HTTP/1.1 404");
   REQUIRE(a != std::string::npos);
   const auto id_at = text.rfind("\nid:", a);
   REQUIRE(id_at != std::string::npos);

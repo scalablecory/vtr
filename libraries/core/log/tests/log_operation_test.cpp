@@ -276,10 +276,10 @@ TEST_CASE("log: a start the ring drops still opens the operation; the end follow
   auto op = lg.start<log::cat::http, "dropped start">(parent.id());
   CHECK(op.open());
   CHECK_EQ(lg.stats().dropped, 2u);
-  CHECK_EQ(lg.drain_some(10), 4u);
+  CHECK_EQ(lg.drain_some(10), 5u); // the fills, then the report once every ring is empty
   clock.at = time::instant{90};
   op.done<"end">();
-  CHECK_EQ(lg.drain_some(10), 2u); // the report, then the end
+  CHECK_EQ(lg.drain_some(10), 1u);
   const rec_sink& s = lg.sinks().get<0>();
   REQUIRE(s.size() == 6);
   CHECK(s[4].kind() == log::kind::drops);
@@ -383,7 +383,7 @@ TEST_CASE("log: the console ties an operation's lines by id") {
     f.clock.at = time::instant{1'247'312'999};
   }
   f.lg.drain_some(10);
-  REQUIRE(f.sink().size() == 6);
+  REQUIRE(f.sink().size() == 7);
   const std::string r = std::to_string(request.id().value);
   const std::string l = std::to_string(lookup.id().value);
   CHECK_EQ(console_line(f.sink()[0]), "+1.204 I http > #" + r + " GET /now\n");
@@ -392,7 +392,8 @@ TEST_CASE("log: the console ties an operation's lines by id") {
   CHECK_EQ(console_line(f.sink()[2]), "+1.218 I dns  < #" + l + " (14 ms) found\n");
   CHECK_EQ(console_line(f.sink()[3]), "+1.218 I http ~ #" + r + " fetching\n");
   CHECK_EQ(console_line(f.sink()[4]), "+1.247 W http x #" + r + " (43 ms) 502\n");
-  CHECK_EQ(console_line(f.sink()[5]), "+1.247 I tls  < #3 (312 us) cancelled\n");
+  CHECK_EQ(console_line(f.sink()[5]), "+1.247 I tls  > #3 quick\n");
+  CHECK_EQ(console_line(f.sink()[6]), "+1.247 I tls  < #3 (312 us) cancelled\n");
 }
 
 TEST_CASE("log: the console colours an operation's mark by its kind") {

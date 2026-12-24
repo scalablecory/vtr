@@ -81,7 +81,7 @@ constexpr std::string_view describe(vtr::mdns::state now) noexcept {
 // the hostname is the one asked for (`wanted`) says whether a conflict renamed it. Each
 // change of the responder's addresses is reported too, as its cause. The claim of a name is
 // an operation (decision 0238): from probing, through each probe and announcing, to serving
-// (done) or to probing again or waiting for an address (failed).
+// (done), to waiting for an address (failed) or to probing again (cancelled).
 template <class Inner, class Reports>
 struct reported_states {
   Inner inner;
@@ -97,7 +97,7 @@ struct reported_states {
     switch (now) {
     case vtr::mdns::state::probing:
       if (claim.id != 0)
-        reports->mdns_claim_failed(claim, std::string_view("probing again"));
+        reports->mdns_claim_cancelled(claim);
       claim = reports->mdns_claim_started(name);
       if (renamed) // the cause, before the probes of the new name
         reports->mdns_state(describe(now), name, renamed);

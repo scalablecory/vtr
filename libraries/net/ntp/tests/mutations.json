@@ -208,7 +208,7 @@
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
-  "from": "          if (kiss)\n            on_event(ctx,",
+  "from": "          if (got.what == handled::kiss)\n            on_event(ctx,",
   "to": "          if (false)\n            on_event(ctx,",
   "test": "ntp_full_client_test",
   "filter": "on_event reports state changes, a DENY kiss",

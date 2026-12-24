@@ -46,6 +46,10 @@ public:
       context.env.live_log = &feed_;
     context.env.status_line = &status_of;
     context.env.status_part = this;
+    if constexpr (Slots > 0) {
+      context.env.set_level = &level_of;
+      context.env.level_part = this;
+    }
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
     events_.start_levels(context.template option<event_log_at<Min, Slots>>());
@@ -75,6 +79,10 @@ public:
   }
 
 private:
+  // The environment's set_level (Slots above 0).
+  static bool level_of(void* part, const log::category& category, log::level at) noexcept {
+    return static_cast<option_part*>(part)->events_.logger().set_level(category, at);
+  }
   struct no_view {};
   static std::string_view status_of(const void* part, std::span<char> out) noexcept {
     const auto* self = static_cast<const option_part*>(part);

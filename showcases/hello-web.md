@@ -160,7 +160,7 @@ int vtr::platform::app_main() noexcept {
     web::ipv6{},
     web::link_local{},
     web::error_page{},
-    web::event_log{},
+    web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug),
     web::live_log{}
   );
 }

@@ -675,7 +675,8 @@ public:
   // The claim of an mDNS name, an operation (decision 0238) the mDNS part's observer holds
   // as its parts (mdns_reports.hpp): "claim {name}.local" when probing begins, a progress
   // per probe sent and at announcing, done at serving ("{name}.local serving", a warning
-  // when a conflict renamed it), failed when it probes again or loses its address.
+  // when a conflict renamed it), failed when it loses its address, cancelled when it probes
+  // again.
   using claim_op = log::operation<logger_type, log::level::info, log::cat::mdns>;
   [[nodiscard]] log::op_parts mdns_claim_started(std::string_view hostname) noexcept {
     return lg_.template start<log::cat::mdns, "claim {name}.local">(hostname).release();
@@ -703,6 +704,13 @@ public:
     claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
     claim = {};
     op.template failed<"{why}">(why);
+  }
+  // A claim another took the place of (an address change probes the name again): cancelled,
+  // not failed, since nothing went wrong.
+  void mdns_claim_cancelled(log::op_parts& claim) noexcept {
+    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+    claim = {};
+    op.cancel();
   }
 
   // `state`: what the responder does now ("probing", "announcing", ...) for `hostname`;
